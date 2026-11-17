@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -65,6 +66,8 @@ func (f *files) OpenTree(ctx context.Context, dir string) (system.Tree, error) {
 func newTree(h *host, d *fdDir) *tree {
 	return &tree{h: h, d: d, owners: map[system.Owner][2]int{}}
 }
+
+var _ system.TreeTimes = (*tree)(nil)
 
 type tree struct {
 	h *host
@@ -211,6 +214,18 @@ func (t *tree) Symlink(target, name string, owner system.Owner) error {
 	}
 	defer dir.close()
 	return dir.symlink(target, last, uid, gid)
+}
+
+// SetModTime implements system.TreeTimes, on the name itself rather than
+// what a link points at.
+func (t *tree) SetModTime(name string, mtime time.Time) error {
+	dir, last, err := t.at(name)
+	if err != nil {
+		return err
+	}
+	defer dir.close()
+	ts := []unix.Timespec{unix.NsecToTimespec(time.Now().UnixNano()), unix.NsecToTimespec(mtime.UnixNano())}
+	return mapErr("set the time of", dir.full(last), unix.UtimesNanoAt(dir.fd, last, ts, unix.AT_SYMLINK_NOFOLLOW))
 }
 
 func (t *tree) Remove(name string) error {

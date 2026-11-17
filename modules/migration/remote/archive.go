@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/klauspost/compress/zstd"
@@ -42,6 +44,11 @@ const (
 	MaxExtractBytes = 1 << 40
 	maxExtractEntry = 5_000_000
 )
+
+// maxReadTotal bounds what one read of files answers with, so the answer
+// fits the agent's body in base64 with their names; the files past it are
+// left for the next read. Tests make it small.
+var maxReadTotal int64 = 48 << 20
 
 // ArchiveEntry is an entry of an archive, or of a mounted directory.
 type ArchiveEntry struct {
@@ -142,6 +149,32 @@ func (in ReadArchiveInput) Validate() error {
 // or isn't a file, is left out.
 type ReadOutput struct {
 	Files map[string][]byte `json:"files" doc:"What each file holds, by its name; those that aren't there are left out"`
+	// Left are files there that weren't read, since the answer had as much
+	// as one holds; a read of those alone answers with them.
+	Left []string `json:"left,omitempty" doc:"Files there that weren't read, as the answer was full; read them next"`
+}
+
+// readBudget keeps what one read answers with within maxReadTotal: a file
+// that would take it past goes to Left, unless nothing was read yet, as one
+// file within its own limit always fits.
+type readBudget struct {
+	out  *ReadOutput
+	used int64
+}
+
+// fits reports whether a file of size bytes goes in the answer, putting
+// it in Left otherwise.
+func (b *readBudget) fits(name string, size int64) bool {
+	if len(b.out.Files) > 0 && b.used+size > maxReadTotal {
+		b.out.Left = append(b.out.Left, name)
+		return false
+	}
+	return true
+}
+
+func (b *readBudget) add(name string, data []byte) {
+	b.out.Files[name] = data
+	b.used += int64(len(data))
 }
 
 // ReadArchive reads files out of an archive in a staging directory.
@@ -161,9 +194,16 @@ var ReadArchive = agent.Register(agent.Def[ReadArchiveInput, ReadOutput]{
 			c, _ := cleanEntry(n)
 			want[c] = true
 		}
+		budget := readBudget{out: &out}
 		err := walkArchive(ctx, env, in.Archive, func(e archiveItem) error {
 			if !want[e.entry.Name] || e.entry.Type != EntryFile {
 				return nil
+			}
+			delete(want, e.entry.Name)
+			// The size the archive gives goes first, so a file that can't
+			// fit isn't read; what it holds counts once it is.
+			if !budget.fits(e.entry.Name, min(max(e.entry.Size, 0), limit)) {
+				return stopWhenDone(want)
 			}
 			data, err := io.ReadAll(io.LimitReader(e.open(), limit+1))
 			if err != nil {
@@ -172,16 +212,22 @@ var ReadArchive = agent.Register(agent.Def[ReadArchiveInput, ReadOutput]{
 			if int64(len(data)) > limit {
 				return fmt.Errorf("%s in the archive is larger than %d bytes", e.entry.Name, limit)
 			}
-			out.Files[e.entry.Name] = data
-			delete(want, e.entry.Name)
-			if len(want) == 0 {
-				return errStop
+			if budget.fits(e.entry.Name, int64(len(data))) {
+				budget.add(e.entry.Name, data)
 			}
-			return nil
+			return stopWhenDone(want)
 		})
 		return out, err
 	},
 })
+
+// stopWhenDone ends a walk once every file wanted was found.
+func stopWhenDone(want map[string]bool) error {
+	if len(want) == 0 {
+		return errStop
+	}
+	return nil
+}
 
 // ExtractMember is what an extraction takes out of an archive.
 type ExtractMember struct {
@@ -295,7 +341,8 @@ var Extract = agent.Register(agent.Def[ExtractInput, ExtractOutput]{
 			return out, err
 		}
 		defer tree.Close()
-		x := &extraction{tree: tree, owner: owner, left: in.MaxBytes, made: map[string]bool{}}
+		x := &extraction{tree: tree, owner: owner, left: in.MaxBytes, made: map[string]bool{}, dirTimes: map[string]time.Time{}}
+		x.times, _ = tree.(system.TreeTimes)
 		var entries int
 		err = walkArchive(ctx, env, in.Archive, func(e archiveItem) error {
 			entries++
@@ -308,7 +355,9 @@ var Extract = agent.Register(agent.Def[ExtractInput, ExtractOutput]{
 					continue
 				}
 				out.Members[i].Found = true
-				if rel != "" && excludedPath(m.Exclude, rel) {
+				// What is below a directory left out is left out with it,
+				// as rsync never goes into it.
+				if rel != "" && excludedBelow(m.Exclude, rel, e.entry.Type == EntryDir) {
 					continue
 				}
 				dest := strings.TrimPrefix(m.Dest, dir+"/")
@@ -321,6 +370,11 @@ var Extract = agent.Register(agent.Def[ExtractInput, ExtractOutput]{
 			}
 			return nil
 		})
+		if err == nil {
+			// Directories keep their times once nothing more is written in
+			// them.
+			err = x.keepDirTimes()
+		}
 		return out, err
 	},
 })
@@ -344,6 +398,28 @@ type extraction struct {
 	owner system.Owner
 	left  int64
 	made  map[string]bool
+	// times keeps entries' modification times, as rsync -a does, when the
+	// tree can; dirTimes waits for the end, since what is written in a
+	// directory changes its time.
+	times    system.TreeTimes
+	dirTimes map[string]time.Time
+}
+
+// keepTime gives a name the modification time its entry had.
+func (x *extraction) keepTime(name string, t time.Time) error {
+	if x.times == nil || t.IsZero() {
+		return nil
+	}
+	return x.times.SetModTime(name, t)
+}
+
+func (x *extraction) keepDirTimes() error {
+	for _, dir := range slices.Sorted(maps.Keys(x.dirTimes)) {
+		if err := x.keepTime(dir, x.dirTimes[dir]); err != nil && !errors.Is(err, system.ErrNotFound) {
+			return err
+		}
+	}
+	return nil
 }
 
 func (x *extraction) take(ctx context.Context, e archiveItem, m ExtractMember, rel, dest string, st *ExtractStats) error {
@@ -355,12 +431,17 @@ func (x *extraction) take(ctx context.Context, e archiveItem, m ExtractMember, r
 		if rel == "" {
 			if !m.Directory {
 				st.Skipped++
+			} else {
+				// The member's own directory keeps its time too, as rsync -a
+				// gives the directory it copies into.
+				x.dirTimes[dest] = e.modTime
 			}
 			return nil
 		}
 		if err := x.dirs(dest); err != nil {
 			return err
 		}
+		x.dirTimes[dest] = e.modTime
 		st.Dirs++
 		return nil
 	case EntryFile:
@@ -376,6 +457,9 @@ func (x *extraction) take(ctx context.Context, e archiveItem, m ExtractMember, r
 			return err
 		}
 		if err != nil {
+			return fmt.Errorf("taking %s out: %w", e.entry.Name, err)
+		}
+		if err := x.keepTime(dest, e.modTime); err != nil {
 			return fmt.Errorf("taking %s out: %w", e.entry.Name, err)
 		}
 		st.Files++
@@ -431,6 +515,9 @@ func (x *extraction) hardLink(e archiveItem, m ExtractMember, rel, dest string, 
 	defer r.Close()
 	n, err := x.tree.Create(dest, &capped{r: r, left: &x.left}, info.Perm(), x.owner)
 	if err != nil {
+		return err
+	}
+	if err := x.keepTime(dest, info.ModTime); err != nil {
 		return err
 	}
 	st.Files++
@@ -491,6 +578,7 @@ type archiveItem struct {
 	entry ArchiveEntry
 	// hardLink is the name a tar's hard link names.
 	hardLink string
+	modTime  time.Time
 	open     func() io.Reader
 }
 
@@ -510,6 +598,11 @@ func cleanEntry(name string) (string, error) {
 	c := path.Clean(n)
 	if c == ".." || strings.HasPrefix(c, "../") {
 		return "", fmt.Errorf("the archive has an entry %q that leads outside where it is taken out", name)
+	}
+	// A name that climbs back to where it starts, such as a/.., is the
+	// archive's top, as . is.
+	if c == "." {
+		return "", nil
 	}
 	return c, nil
 }
@@ -531,6 +624,12 @@ func walkArchive(ctx context.Context, env *agent.Env, ref ArchiveRef, fn func(ar
 		return err
 	}
 	defer src.Close()
+	return walkSource(ctx, src, fn)
+}
+
+// walkSource calls fn with each entry of the archive src reads, the format
+// told by its first bytes, until fn returns errStop.
+func walkSource(ctx context.Context, src system.RandomReader, fn func(archiveItem) error) error {
 	head := make([]byte, 512)
 	n, _ := src.ReadAt(head, 0)
 	head = head[:n]
@@ -585,7 +684,7 @@ func walkTar(ctx context.Context, head []byte, src system.RandomReader, fn func(
 		if name == "" {
 			continue
 		}
-		it := archiveItem{entry: ArchiveEntry{Name: name, Mode: uint32(fs.FileMode(h.Mode).Perm())}, open: func() io.Reader { return tr }}
+		it := archiveItem{entry: ArchiveEntry{Name: name, Mode: uint32(fs.FileMode(h.Mode).Perm())}, modTime: h.ModTime, open: func() io.Reader { return tr }}
 		switch h.Typeflag {
 		case tar.TypeReg:
 			it.entry.Type, it.entry.Size = EntryFile, h.Size
@@ -627,7 +726,7 @@ func walkZip(ctx context.Context, src system.RandomReader, fn func(archiveItem) 
 			continue
 		}
 		mode := f.Mode()
-		it := archiveItem{entry: ArchiveEntry{Name: name, Mode: uint32(mode.Perm())}}
+		it := archiveItem{entry: ArchiveEntry{Name: name, Mode: uint32(mode.Perm())}, modTime: f.Modified}
 		var rc io.ReadCloser
 		it.open = func() io.Reader {
 			if rc == nil {
@@ -718,7 +817,7 @@ func PartName(i int) string { return fmt.Sprintf("%06d.part", i) }
 // holds, or -1 for another file.
 func PartIndex(name string) int {
 	var i int
-	if n, err := fmt.Sscanf(name, "%06d.part", &i); err != nil || n != 1 || PartName(i) != name {
+	if n, err := fmt.Sscanf(name, "%06d.part", &i); err != nil || n != 1 || i < 0 || PartName(i) != name {
 		return -1
 	}
 	return i
@@ -793,14 +892,29 @@ func (a *Archive) List(ctx context.Context) ([]ArchiveEntry, bool, error) {
 // ReadFiles reads files out of the archive, each up to max bytes (8 MiB
 // when zero), by their names; those it doesn't have are left out.
 func (a *Archive) ReadFiles(ctx context.Context, max int64, names ...string) (map[string][]byte, error) {
+	return readAll(names, func(batch []string) (ReadOutput, error) {
+		return ReadArchive.Call(ctx, a.client, ReadArchiveInput{Archive: a.ref, Names: batch, Max: max}, a.opts())
+	})
+}
+
+// readAll reads files a thousand names at a time, and again those an
+// answer left for the next.
+func readAll(names []string, read func([]string) (ReadOutput, error)) (map[string][]byte, error) {
 	out := map[string][]byte{}
-	for start := 0; start < len(names); start += 1000 {
-		res, err := ReadArchive.Call(ctx, a.client, ReadArchiveInput{Archive: a.ref, Names: names[start:min(start+1000, len(names))], Max: max}, a.opts())
+	queue := slices.Clone(names)
+	for len(queue) > 0 {
+		batch := queue[:min(1000, len(queue))]
+		queue = queue[len(batch):]
+		res, err := read(batch)
 		if err != nil {
 			return nil, err
 		}
-		for k, v := range res.Files {
-			out[k] = v
+		maps.Copy(out, res.Files)
+		if len(res.Left) > 0 {
+			if len(res.Files) == 0 {
+				return nil, fmt.Errorf("reading %s answered with nothing", res.Left[0])
+			}
+			queue = append(slices.Clone(res.Left), queue...)
 		}
 	}
 	return out, nil
@@ -837,24 +951,45 @@ func checkExcludes(patterns []string) error {
 }
 
 // excludedPath reports whether a path below what is copied matches a
-// pattern: against the whole path or its last element, and against the
-// whole path alone for one that starts with a slash, as rsync has it.
-func excludedPath(patterns []string, rel string) bool {
-	base := path.Base(rel)
+// pattern, as rsync matches its excludes: one that starts with a slash
+// against the whole path, one with a slash elsewhere against the end of the
+// path at a directory's boundary, and one without against the last
+// element; one that ends with a slash matches directories alone.
+func excludedPath(patterns []string, rel string, dir bool) bool {
 	for _, p := range patterns {
+		p, dirOnly := strings.CutSuffix(p, "/")
+		if dirOnly && !dir {
+			continue
+		}
 		if anchored, ok := strings.CutPrefix(p, "/"); ok {
-			if m, _ := path.Match(strings.TrimSuffix(anchored, "/"), rel); m {
+			if m, _ := path.Match(anchored, rel); m {
 				return true
 			}
 			continue
 		}
-		p = strings.TrimSuffix(p, "/")
-		if m, _ := path.Match(p, rel); m {
-			return true
-		}
-		if m, _ := path.Match(p, base); m {
-			return true
+		for i := 0; i <= len(rel); i++ {
+			if i > 0 && rel[i-1] != '/' {
+				continue
+			}
+			if m, _ := path.Match(p, rel[i:]); m {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// excludedBelow reports whether a path below what is copied is left out:
+// it matches a pattern, or a directory it is in does, as a copy that walks
+// the tree never goes into a directory left out.
+func excludedBelow(patterns []string, rel string, dir bool) bool {
+	if len(patterns) == 0 {
+		return false
+	}
+	for i := 0; i < len(rel); i++ {
+		if rel[i] == '/' && excludedPath(patterns, rel[:i], true) {
+			return true
+		}
+	}
+	return excludedPath(patterns, rel, dir)
 }

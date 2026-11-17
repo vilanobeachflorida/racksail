@@ -399,6 +399,132 @@ func TestMigrationFromUploadedArchive(t *testing.T) {
 	}
 }
 
+// sendPiece sends one piece of an archive through the API, as the screen
+// sends several at once.
+func sendPiece(base string, id store.ID, i int, data []byte) (UploadState, error) {
+	end := min((i+1)*remote.UploadChunkBytes, len(data))
+	req, err := http.NewRequest(http.MethodPut, fmt.Sprintf("%s/migrations/%s/upload/chunks/%d", base, id, i), bytes.NewReader(data[i*remote.UploadChunkBytes:end]))
+	if err != nil {
+		return UploadState{}, err
+	}
+	req.Header.Set("Content-Type", "application/octet-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return UploadState{}, err
+	}
+	defer resp.Body.Close()
+	var buf bytes.Buffer
+	_, _ = buf.ReadFrom(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return UploadState{}, fmt.Errorf("piece %d: %d %s", i, resp.StatusCode, buf.String())
+	}
+	var st UploadState
+	return st, json.Unmarshal(buf.Bytes(), &st)
+}
+
+// Pieces sent at once never lose one another: once they are all there,
+// the status says so, whichever answer came last. A piece sent again has
+// the archive checked again before it is read, and settings that describe
+// another archive, even one of the same size, start its upload over.
+func TestUploadPiecesAtOnce(t *testing.T) {
+	f := newFlow(t, "192.0.2.141")
+	srv := f.server(t, f.Admin)
+	base := srv.URL + "/api/v1/migration"
+	big := make([]byte, 2*remote.UploadChunkBytes)
+	if _, err := rand.Read(big); err != nil {
+		t.Fatal(err)
+	}
+	man, _ := json.Marshal(archiveManifest{Account: "Acme", Sites: []string{"example.org"}})
+	archive := makeArchive(t, []tarEntry{
+		{name: "manifest.json", body: string(man)},
+		{name: "sites/example.org/index.html", body: "<h1>Example</h1>"},
+		{name: "sites/example.org/blob.bin", body: string(big)},
+	})
+	n := remote.PartsOf(int64(len(archive)))
+	sum := sha256.Sum256(archive)
+	id := store.NewID("mig")
+	spec := MigrationSpec{Name: "Acme's backup", Source: archiveSource, Settings: source.Settings{
+		Upload:  &source.UploadSettings{Name: "acme.tar.gz", SizeBytes: int64(len(archive)), SHA256: hex.EncodeToString(sum[:])},
+		Options: map[string]string{"account": "acme"},
+	}}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),
+		Secrets: map[string]string{"settings.options.passphrase": "open sesame"},
+	}}})
+	all := func(data []byte) {
+		t.Helper()
+		var wg sync.WaitGroup
+		for i := range n {
+			wg.Go(func() {
+				if _, err := sendPiece(base, id, i, data); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+	}
+	whole := func(st *UploadState) bool {
+		return st != nil && st.Complete && st.Bytes == int64(len(archive)) && slices.Equal(st.Parts, []int{0, 1, 2})
+	}
+	for round := range 3 {
+		all(archive)
+		if st := f.get(t, id).Status.Upload; !whole(st) {
+			t.Fatalf("round %d: every piece is there, and the status says %+v", round, st)
+		}
+	}
+	if n != 3 {
+		t.Fatalf("the archive comes in %d pieces", n)
+	}
+	f.act(t, id, ActionScan, nil)
+	if st := f.get(t, id).Status.Upload; st.SHA256 != hex.EncodeToString(sum[:]) {
+		t.Fatalf("the upload checked: %+v", st)
+	}
+
+	// A piece sent again with something else in it: the archive is
+	// checked again, and refused.
+	changed := slices.Clone(archive)
+	changed[len(changed)-100] ^= 0xff
+	if st, err := sendPiece(base, id, 2, changed); err != nil || st.SHA256 != "" || !st.Complete {
+		t.Fatalf("a piece sent again: %+v %v", st, err)
+	}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: KindMigration, ID: id, Action: ActionScan}}})
+	f.Settle(t)
+	if mig := waitFor(t, f, id, func(st MigrationStatus) bool { return st.Failed != "" }); !strings.Contains(mig.Status.Failed, "isn't the one described") {
+		t.Fatalf("a scan of a changed archive: %q", mig.Status.Failed)
+	}
+	if _, err := sendPiece(base, id, 2, archive); err != nil {
+		t.Fatal(err)
+	}
+	f.act(t, id, ActionScan, nil)
+
+	// Another archive of the same size: the pieces there are the first
+	// archive's, so none counts, and the first piece sent removes them.
+	other := slices.Clone(archive)
+	other[4] ^= 0xff // the gzip header's time, which readers pass over
+	otherSum := sha256.Sum256(other)
+	mig := f.get(t, id)
+	mig.Spec.Settings.Upload = &source.UploadSettings{Name: "acme-again.tar.gz", SizeBytes: int64(len(other)), SHA256: hex.EncodeToString(otherSum[:])}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: KindMigration, ID: id, Spec: modulestest.JSON(t, mig.Spec)}}})
+	var progress UploadState
+	if code := call(t, http.MethodGet, base+"/migrations/"+string(id)+"/upload", nil, &progress); code != http.StatusOK || progress.Complete || len(progress.Parts) != 0 {
+		t.Fatalf("the upload of another archive before a piece = %d %+v", code, progress)
+	}
+	if st, err := sendPiece(base, id, 1, other); err != nil || st.Complete || !slices.Equal(st.Parts, []int{1}) {
+		t.Fatalf("the first piece of another archive: %+v %v", st, err)
+	}
+	if f.exists(t, remote.UploadDir(id)+"/"+remote.PartName(0)) {
+		t.Error("a piece of the first archive stayed")
+	}
+	all(other)
+	if st := f.get(t, id).Status.Upload; st == nil || !st.Complete || len(st.Parts) != 3 {
+		t.Fatalf("the other archive, every piece there: %+v", st)
+	}
+	f.act(t, id, ActionScan, nil)
+	if st := f.get(t, id).Status.Upload; st.SHA256 != hex.EncodeToString(otherSum[:]) {
+		t.Errorf("the other archive checked: %+v", st)
+	}
+}
+
 // A migration from a backup fetched over HTTPS: its token is kept as a
 // secret that only the fetch carries, a fetch cut off carries on where it
 // stopped at the next scan, and the copies read the archive fetched then
@@ -872,5 +998,228 @@ func TestMigrationFromAdoptedPool(t *testing.T) {
 	}
 	if !f.exists(t, "/mnt/racksail/array/www/media.example/index.html") {
 		t.Error("finishing touched the adopted pool")
+	}
+}
+
+// towerLayout is an old server's pool of a parity disk and a data disk,
+// with a site on the array and one on the data disk.
+func towerLayout(t *testing.T, serial string) []byte {
+	t.Helper()
+	layout, err := json.Marshal(poolsLayout{
+		Pool: capabilities.PoolItem{Name: "array", Type: "parity", Disks: []capabilities.PoolDisk{
+			{Slot: "parity", Role: "parity", Serial: "WD-PARITY" + serial, SizeBytes: 4 << 40},
+			{Slot: "disk1", Role: "data", Serial: "WD-DATA" + serial, SizeBytes: 4 << 40, FileSystem: "xfs"},
+		}},
+		Sites: map[string]string{"media.example": "array", "app.example": "disk1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return layout
+}
+
+// seedTower puts the old server's flash drive and disks where the storage
+// module mounts them.
+func seedTower(t *testing.T, f *flow, layout []byte) {
+	t.Helper()
+	ctx := context.Background()
+	files := f.Machine.Backend().Files
+	for p, body := range map[string]string{
+		"/mnt/flash/config/pools.json":                     string(layout),
+		"/mnt/racksail/array/www/media.example/index.html": "<h1>Media</h1>",
+		"/mnt/racksail/disk1/www/app.example/index.html":   "<h1>App</h1>",
+	} {
+		for _, dir := range ancestorsOf(path.Dir(p)) {
+			if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !isExist(err) {
+				t.Fatal(err)
+			}
+		}
+		if err := files.WriteFile(ctx, p, []byte(body), 0o644, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A pool mounted for a copy alone, as for a site on one of its disks, is
+// let go and taken in again to stay before a site on it is taken over
+// where it is: the pool is then kept, read-only until the migration
+// finishes, rather than let go at the end under the site that lives on it.
+func TestAdoptAfterMountedCopy(t *testing.T) {
+	ctx := context.Background()
+	storage := &fakeStorage{mounts: map[string]string{"array": "/mnt/racksail/array", "disk1": "/mnt/racksail/disk1"}}
+	f := newFlowWith(t, "192.0.2.146", fixtures.CWP(), nil, modulestest.StandIn("storage", capabilities.Storage.Provide(storage)))
+	f.TurnOn(t, "storage")
+	seedTower(t, f, towerLayout(t, "2"))
+	id := store.NewID("mig")
+	spec := MigrationSpec{Name: "Tower", Source: poolsSource, Settings: source.Settings{Mounted: &source.MountedSettings{Path: "/mnt/flash"}},
+		Selection: Selection{Skip: []string{"site:media.example"}}}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec)}}})
+	f.act(t, id, ActionScan, nil)
+	f.act(t, id, ActionSync, nil)
+	mig := f.get(t, id)
+	if len(storage.adopted) != 1 || storage.adopted[0].Keep || len(mig.Status.Adopted) != 0 || mig.Status.Mounts["array"] == "" {
+		t.Fatalf("the copy alone took the pool in as %+v: adopted %+v, mounts %v", storage.adopted, mig.Status.Adopted, mig.Status.Mounts)
+	}
+
+	mig.Spec.Selection.Skip = nil
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: KindMigration, ID: id, Spec: modulestest.JSON(t, mig.Spec)}}})
+	f.act(t, id, ActionScan, nil)
+	f.act(t, id, ActionSync, nil)
+	mig = f.get(t, id)
+	if len(storage.adopted) != 2 || !storage.adopted[1].Keep || !slices.Equal(storage.released, []store.ID{id}) {
+		t.Fatalf("the pool was taken in as %+v and let go for %v", storage.adopted, storage.released)
+	}
+	if len(mig.Status.Adopted) != 1 || mig.Status.Adopted[0].Name != "array" || mig.Status.Mounts["disk1"] != "/mnt/racksail/disk1" {
+		t.Fatalf("adopted %+v, mounts %v", mig.Status.Adopted, mig.Status.Mounts)
+	}
+	if media := transferOf(mig, "site:media.example"); media.Error != "" || media.Method != "adopt" || media.InPlace != "/mnt/racksail/array/www/media.example" {
+		t.Errorf("the adopted site: %+v", media)
+	}
+	if app := transferOf(mig, "site:app.example"); app.Error != "" || app.Method != "mounted" {
+		t.Errorf("the copied site: %+v", app)
+	}
+	writable := &hooks.Context{Change: &changeset.ResourceChange{Op: changeset.OpAction, Action: "make_writable", Kind: poolKind, ID: mig.Status.Adopted[0].Pool}}
+	if err := f.m.checkWritable(ctx, writable); err == nil {
+		t.Error("the pool a site was taken over on may be made writable while the migration reads it")
+	}
+	// Copying again takes nothing in again.
+	f.act(t, id, ActionSync, nil)
+	if len(storage.adopted) != 2 || len(storage.released) != 1 {
+		t.Errorf("copying again took the pool in %d times and let it go %d", len(storage.adopted), len(storage.released))
+	}
+}
+
+// A directory a person mounted stays theirs: a source can copy from it,
+// but nothing on it is taken over where it is.
+func TestAdoptRefusesMountedDirectory(t *testing.T) {
+	o := &opened{mig: &store.Object[MigrationSpec, MigrationStatus]{Status: MigrationStatus{Inventory: &hooks.ImportInventory{}}}}
+	o.env.Mounted = &remote.Mounted{}
+	err := o.supported(hooks.ImportTransfer{Item: "site:x", Data: "files", Method: hooks.TransferAdopt, Path: source.MountedPlace + "/www/x"}, nil, nil)
+	var why *unsupportedError
+	if !errors.As(err, &why) || why.why != whyMountedByHand {
+		t.Errorf("an adopt transfer on a directory mounted by hand: %v", err)
+	}
+}
+
+// Transfers that can't be copied when the copy runs, as once the storage
+// module was turned off after the scan, are kept as the scan keeps those
+// it finds, so the plan warns of them rather than the import refusing
+// their items as never copied; they go once they can be copied again.
+func TestSyncKeepsUnsupported(t *testing.T) {
+	storage := &fakeStorage{mounts: map[string]string{"array": "/mnt/racksail/array", "disk1": "/mnt/racksail/disk1"}}
+	f := newFlowWith(t, "192.0.2.147", fixtures.CWP(), nil, modulestest.StandIn("storage", capabilities.Storage.Provide(storage)))
+	f.TurnOn(t, "storage")
+	seedTower(t, f, towerLayout(t, "3"))
+	id := store.NewID("mig")
+	spec := MigrationSpec{Name: "Tower", Source: poolsSource, Settings: source.Settings{Mounted: &source.MountedSettings{Path: "/mnt/flash"}}}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec)}}})
+	f.act(t, id, ActionScan, nil)
+	warned := func() []string {
+		t.Helper()
+		var out []string
+		for _, w := range f.get(t, id).Status.Plan.Warnings {
+			if w.Code == "transfer_unsupported" && w.Params["why"] == "storage_off" && w.Params["data"] == "files" {
+				out = append(out, w.Item)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	if got := warned(); len(got) != 0 {
+		t.Fatalf("the plan warns of %v with the storage module on", got)
+	}
+	f.TurnOff(t, "storage")
+	f.act(t, id, ActionSync, nil)
+	mig := f.get(t, id)
+	if len(mig.Status.Unsupported) != 2 || mig.Status.Unsupported[0].Why != "storage_off" {
+		t.Fatalf("unsupported = %+v", mig.Status.Unsupported)
+	}
+	if got := warned(); !slices.Equal(got, []string{"site:app.example", "site:media.example"}) {
+		t.Errorf("once the storage module is off the plan warns of %v", got)
+	}
+	f.TurnOn(t, "storage")
+	f.act(t, id, ActionSync, nil)
+	if mig := f.get(t, id); len(mig.Status.Unsupported) != 0 || len(warned()) != 0 {
+		t.Errorf("with the storage module on again: unsupported %+v, warnings for %v", mig.Status.Unsupported, warned())
+	}
+}
+
+// addonImporter is an add-on's importer: it reads the settings it was
+// opened with, and copies its one site's files out of an archive, which
+// add-ons' importers aren't given.
+type addonImporter struct{}
+
+func (addonImporter) Scan(context.Context) (*hooks.ImportInventory, error) {
+	acct := hooks.ImportAccount{Account: capabilities.ArchivedAccount{Slug: "acme", Name: "Acme"}}
+	acct.Items = []capabilities.ArchiveItem{{
+		Type: capabilities.ItemSite, Key: source.Key(capabilities.ItemSite, "addon.example"), Title: "addon.example",
+		Site: &capabilities.SiteItem{Domain: "addon.example", Runtime: "static"},
+		Data: []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}},
+	}}
+	return &hooks.ImportInventory{Source: capabilities.ArchiveSource{Product: "hosting-panel"}, Accounts: []hooks.ImportAccount{acct}}, nil
+}
+
+func (addonImporter) Transfers(_ context.Context, items []capabilities.ArchiveItem) ([]hooks.ImportTransfer, error) {
+	var out []hooks.ImportTransfer
+	for _, it := range items {
+		out = append(out, hooks.ImportTransfer{Item: it.Key, Data: "files", Method: hooks.TransferArchive, Path: "sites/" + it.Site.Domain})
+	}
+	return out, nil
+}
+
+// An add-on's importer is opened through provide.importer with its
+// settings, the values of its secret options in place of their
+// references, as add-ons get them; its options are checked as text, and
+// the plan warns of what it would copy by a means this server doesn't have
+// for it, as for the sources the module comes with.
+func TestAddonImporter(t *testing.T) {
+	f := newFlow(t, "192.0.2.148")
+	var mu sync.Mutex
+	var opened []source.Settings
+	if err := f.Hooks.Registry.Register(hooks.Registration{
+		Point: hooks.ProvideImporter, Kind: hooks.Provide, Owner: "addon:hosting-panel",
+		Provider: &hooks.Provider{Name: "hosting-panel", Title: "Hosting panel", Settings: map[string]any{},
+			Open: func(_ context.Context, raw json.RawMessage) (any, error) {
+				var s source.Settings
+				if err := json.Unmarshal(raw, &s); err != nil {
+					return nil, err
+				}
+				mu.Lock()
+				opened = append(opened, s)
+				mu.Unlock()
+				return addonImporter{}, nil
+			}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	id := store.NewID("mig")
+	spec := MigrationSpec{Name: "From the panel", Source: "hosting-panel", Settings: source.Settings{Options: map[string]string{"account": "acme"}}}
+	bad := spec
+	bad.Settings.Options = map[string]string{"Not-A-Name": "x"}
+	if cs, err := f.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: KindMigration, ID: store.NewID("mig"), Scope: store.ServerScope(), Spec: modulestest.JSON(t, bad)}}}); err == nil && cs.State == changeset.StateApplied {
+		t.Error("an add-on importer's option with a name no setting has was taken")
+	}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),
+		Secrets: map[string]string{"settings.options.token": "panel-t0ken"},
+	}}})
+	if got := f.get(t, id).Spec.Settings.Options["token"]; got == "" || strings.Contains(got, "t0ken") {
+		t.Fatalf("the token is kept as %q", got)
+	}
+	f.act(t, id, ActionScan, nil)
+	mu.Lock()
+	got := slices.Clone(opened)
+	mu.Unlock()
+	if len(got) == 0 || got[0].Options["token"] != "panel-t0ken" || got[0].Options["account"] != "acme" {
+		t.Fatalf("the importer was opened with %+v", got)
+	}
+	mig := f.get(t, id)
+	if !slices.ContainsFunc(mig.Status.Plan.Warnings, func(w Warning) bool {
+		return w.Code == "transfer_unsupported" && w.Item == "site:addon.example" && w.Params["why"] == "no_archive" && w.Params["method"] == "archive"
+	}) {
+		t.Errorf("the plan doesn't warn of what the importer can't copy: %+v", mig.Status.Plan.Warnings)
+	}
+	if len(mig.Status.Unsupported) != 1 || mig.Status.Unsupported[0].Why != "no_archive" {
+		t.Errorf("unsupported = %+v", mig.Status.Unsupported)
 	}
 }

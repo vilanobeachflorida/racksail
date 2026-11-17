@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { KeyRound } from "lucide-react";
+import { KeyRound, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { useIntl } from "react-intl";
 import { createResource } from "@/app/screens/resources/api";
@@ -29,6 +29,7 @@ import {
   type Reach,
   reachesOf,
   type SourceField,
+  type SourceInfo,
   useSources,
   whereFrom,
 } from "../api";
@@ -94,6 +95,19 @@ const noHTTPS: HTTPS = { url: "", token: "", header: "", prefix: "", certSha256:
 /** Whether a source's field applies to the reach chosen. */
 const appliesTo = (f: SourceField, reach: Reach) => !f.reaches?.length || f.reaches.includes(reach);
 
+/** The names of settings kept as secrets, whatever source has them. */
+const secretOptions = ["password", "passphrase", "key", "token", "secret"];
+
+/** What a setting of an add-on's importer may be called. */
+const optionName = /^[a-z][A-Za-z0-9]{0,31}$/;
+
+/** A setting of an add-on's importer, as the form has it. */
+interface AddonOption {
+  id: number;
+  name: string;
+  value: string;
+}
+
 function NewMigration({ kind }: { kind: Kind }) {
   const intl = useIntl();
   const api = useApi();
@@ -109,8 +123,10 @@ function NewMigration({ kind }: { kind: Kind }) {
   const [picked, setPicked] = useState<Reach | null>(null);
   const reach: Reach = picked && reaches.includes(picked) ? picked : (reaches[0] ?? "ssh");
   // An add-on's importer reaches its server itself, with the SSH settings
-  // the migration keeps for it.
-  const overSSH = reach === "ssh" || reach === "addon";
+  // the migration keeps for it when it reads the server over SSH.
+  const [addonSSH, setAddonSSH] = useState(true);
+  const [addonOptions, setAddonOptions] = useState<AddonOption[]>([]);
+  const overSSH = reach === "ssh" || (reach === "addon" && addonSSH);
   const fields = list(chosen?.fields).filter((f) => appliesTo(f, reach));
   const [name, setName] = useState("");
   const [host, setHost] = useState("");
@@ -209,11 +225,25 @@ function NewMigration({ kind }: { kind: Kind }) {
         given[f.name] = value;
       }
     }
+    if (reach === "addon") {
+      for (const o of addonOptions) {
+        const optName = o.name.trim();
+        if (optName === "" || o.value === "") {
+          continue;
+        }
+        if (secretOptions.includes(optName)) {
+          secrets[`settings.options.${optName}`] = o.value;
+        } else {
+          given[optName] = o.value;
+        }
+      }
+    }
     if (Object.keys(given).length > 0) {
       settings.options = given;
     }
     return { settings, secrets };
   };
+  const optionProblems = addonOptionProblems(addonOptions);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -262,7 +292,10 @@ function NewMigration({ kind }: { kind: Kind }) {
   };
   const ready =
     chosen !== undefined &&
-    (overSSH ? reachReady.ssh : reachReady[reach as Exclude<Reach, "ssh" | "addon">]) &&
+    (overSSH
+      ? reachReady.ssh
+      : reach === "addon" || reachReady[reach as Exclude<Reach, "ssh" | "addon">]) &&
+    (reach !== "addon" || optionProblems.size === 0) &&
     fields.every((f) => !f.required || (options[f.name] ?? "").trim() !== "");
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
@@ -341,6 +374,22 @@ function NewMigration({ kind }: { kind: Kind }) {
                 placeholder={intl.formatMessage(m("migration.new.namePlaceholder"))}
               />
             </Field>
+            {reach === "addon" ? (
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id={`${ids}-addon-ssh`}
+                  checked={addonSSH}
+                  onCheckedChange={(v) => setAddonSSH(v === true)}
+                  className="mt-0.5"
+                />
+                <Label htmlFor={`${ids}-addon-ssh`} className="flex flex-col items-start gap-0.5">
+                  <span>{intl.formatMessage(m("migration.new.addonSSH"))}</span>
+                  <span className="font-normal text-muted-foreground text-sm">
+                    {intl.formatMessage(m("migration.new.addonSSHDescription"))}
+                  </span>
+                </Label>
+              </div>
+            ) : null}
             {overSSH ? (
               <>
                 <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
@@ -475,7 +524,14 @@ function NewMigration({ kind }: { kind: Kind }) {
                 />
               </Field>
             ) : null}
-            <SourceFields fields={fields} values={options} onChange={setOptions} />
+            <SourceFields source={chosen} fields={fields} values={options} onChange={setOptions} />
+            {reach === "addon" ? (
+              <AddonOptions
+                value={addonOptions}
+                onChange={setAddonOptions}
+                problems={optionProblems}
+              />
+            ) : null}
           </CardContent>
         </Card>
         {overSSH ? (
@@ -653,28 +709,170 @@ function HTTPSFields({
   );
 }
 
+/** Why each setting of an add-on's importer can't be kept, by its row. */
+function addonOptionProblems(options: AddonOption[]): Map<number, "name" | "twice"> {
+  const out = new Map<number, "name" | "twice">();
+  const seen = new Set<string>();
+  for (const o of options) {
+    const name = o.name.trim();
+    if (name === "" && o.value === "") {
+      continue;
+    }
+    if (!optionName.test(name)) {
+      out.set(o.id, "name");
+    } else if (seen.has(name)) {
+      out.set(o.id, "twice");
+    }
+    seen.add(name);
+  }
+  return out;
+}
+
 /**
- * A source's own settings, as its fields describe them, in the words the
- * source gives, since only it knows them. Secret ones are kept apart and
- * never shown again.
+ * The settings of an add-on's importer, which only its add-on describes:
+ * each by its name, those named as secrets kept apart and never shown
+ * again.
+ */
+function AddonOptions({
+  value,
+  onChange,
+  problems,
+}: {
+  value: AddonOption[];
+  onChange: (next: AddonOption[]) => void;
+  problems: Map<number, "name" | "twice">;
+}) {
+  const intl = useIntl();
+  const set = (id: number, patch: Partial<AddonOption>) =>
+    onChange(value.map((o) => (o.id === id ? { ...o, ...patch } : o)));
+  return (
+    <fieldset className="flex flex-col gap-3">
+      <legend className="font-medium text-sm">
+        {intl.formatMessage(m("migration.new.addonOptions"))}
+      </legend>
+      <p className="text-muted-foreground text-sm">
+        {intl.formatMessage(m("migration.new.addonOptionsDescription"), {
+          names: intl.formatList(secretOptions, { type: "disjunction" }),
+        })}
+      </p>
+      {value.map((o, i) => {
+        const problem = problems.get(o.id);
+        const secret = secretOptions.includes(o.name.trim());
+        return (
+          <div key={o.id} className="grid items-start gap-3 sm:grid-cols-[12rem_1fr_auto]">
+            <Field
+              label={intl.formatMessage(m("migration.new.addonOptionName"), { n: i + 1 })}
+              error={
+                problem === "name"
+                  ? intl.formatMessage(m("migration.new.addonOptionBad"))
+                  : problem === "twice"
+                    ? intl.formatMessage(m("migration.new.addonOptionTwice"))
+                    : undefined
+              }
+            >
+              <Input
+                value={o.name}
+                onChange={(e) => set(o.id, { name: e.target.value })}
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </Field>
+            <Field
+              label={intl.formatMessage(m("migration.new.addonOptionValue"), { n: i + 1 })}
+              description={secret ? intl.formatMessage(m("migration.new.secret")) : undefined}
+            >
+              <Input
+                type={secret ? "password" : "text"}
+                value={o.value}
+                onChange={(e) => set(o.id, { value: e.target.value })}
+                autoComplete={secret ? "new-password" : "off"}
+                spellCheck={false}
+              />
+            </Field>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="sm:mt-6"
+              aria-label={intl.formatMessage(m("migration.new.addonOptionRemove"), {
+                name: o.name.trim() || i + 1,
+              })}
+              onClick={() => onChange(value.filter((x) => x.id !== o.id))}
+            >
+              <Trash2 aria-hidden="true" />
+            </Button>
+          </div>
+        );
+      })}
+      <Button
+        type="button"
+        variant="outline"
+        className="self-start"
+        onClick={() =>
+          onChange([
+            ...value,
+            { id: Math.max(0, ...value.map((o) => o.id)) + 1, name: "", value: "" },
+          ])
+        }
+      >
+        <Plus aria-hidden="true" />
+        {intl.formatMessage(m("migration.new.addonOptionAdd"))}
+      </Button>
+    </fieldset>
+  );
+}
+
+/**
+ * A source's field in the person's words: for a source Racksail comes
+ * with, from its catalog by the source's and the field's names, when the
+ * catalog has them; in the words the source gives otherwise, as only an
+ * add-on knows its own.
+ */
+function useFieldWords(): (
+  source: SourceInfo | undefined,
+  f: SourceField,
+) => { title: string; description: string } {
+  const intl = useIntl();
+  return (source, f) => {
+    const words = (part: "title" | "description", fallback: string) => {
+      if (!source || source.owner) {
+        return fallback;
+      }
+      const id = `migration.source.${source.name}.field.${f.name}.${part}`;
+      return Object.hasOwn(intl.messages, id) ? intl.formatMessage({ id }) : fallback;
+    };
+    return {
+      title: words("title", f.title),
+      description: words("description", f.description ?? ""),
+    };
+  };
+}
+
+/**
+ * A source's own settings, as its fields describe them. Secret ones are
+ * kept apart and never shown again.
  */
 function SourceFields({
+  source,
   fields,
   values,
   onChange,
 }: {
+  source: SourceInfo | undefined;
   fields: SourceField[];
   values: Record<string, string>;
   onChange: (next: Record<string, string>) => void;
 }) {
   const intl = useIntl();
+  const fieldWords = useFieldWords();
   return fields.map((f) => {
     const value = values[f.name] ?? "";
     const set = (v: string) => onChange({ ...values, [f.name]: v });
     const kept = f.secret ? intl.formatMessage(m("migration.new.secret")) : "";
-    const description = [f.description, kept].filter(Boolean).join(" ");
+    const words = fieldWords(source, f);
+    const description = [words.description, kept].filter(Boolean).join(" ");
     return (
-      <Field key={f.name} label={f.title} description={description} required={f.required}>
+      <Field key={f.name} label={words.title} description={description} required={f.required}>
         {f.choices?.length ? (
           <Select value={value} onValueChange={set}>
             <SelectTrigger>

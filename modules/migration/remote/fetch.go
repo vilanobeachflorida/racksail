@@ -6,11 +6,13 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"path"
@@ -30,6 +32,13 @@ import (
 // line, a fetch cut off carrying on where it was, and the file's SHA-256
 // checked when the source gives it. A certificate pinned by its SHA-256
 // is fetched and compared first, and curl then takes no other public key.
+//
+// A file fetched whole is marked with what it was fetched for and the
+// validators the server sent with it. One whose SHA-256 the source gave
+// is that file for good, and isn't fetched again; any other is asked for
+// again on the condition that it changed, so a backup the URL now serves
+// newer replaces the one fetched before, and one the server sent without
+// validators is fetched again whole.
 
 // FetchInput fetches a file over HTTPS into a staging directory.
 type FetchInput struct {
@@ -121,8 +130,8 @@ var Fetch = agent.Register(agent.Def[FetchInput, FetchStats]{
 	Summary: "Fetch a file a migration imports",
 	Description: "Fetches a file over HTTPS into a migration's staging directory with curl, as the migration's own user, from the address " +
 		"the panel checked and following no redirect, such as a panel's backup of an account. A fetch cut off carries on where it was, a file " +
-		"fetched whole before isn't fetched again, a pinned certificate is compared before anything is sent, and the file's SHA-256 is checked " +
-		"when it is given.",
+		"fetched whole before is fetched again only when the server says it changed (never, when its SHA-256 is given), a pinned certificate " +
+		"is compared before anything is sent, and the file's SHA-256 is checked when it is given.",
 	Sensitive: true,
 	Effects: func(in FetchInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "copy", Target: in.Dest, Source: in.URL}}
@@ -139,13 +148,11 @@ var Fetch = agent.Register(agent.Def[FetchInput, FetchStats]{
 			return FetchStats{}, err
 		}
 		done := in.Dest + doneSuffix
+		partial := in.Dest + partialSuffix
 		mark := fetchMark(in)
-		if have, err := files.ReadFile(ctx, done, 1024); err == nil {
-			if size, sum, ok := parseMark(string(have), mark); ok {
-				if info, err := files.Stat(ctx, in.Dest); err == nil && info.Size == size && !info.IsSymlink() {
-					return FetchStats{SizeBytes: size, SHA256: sum}, nil
-				}
-			}
+		prev := wholeFetch(ctx, files, in.Dest, mark)
+		if prev != nil && in.SHA256 != "" {
+			return FetchStats{SizeBytes: prev.SizeBytes, SHA256: prev.SHA256}, nil
 		}
 		u, _ := url.Parse(in.URL)
 		var pin string
@@ -156,23 +163,39 @@ var Fetch = agent.Register(agent.Def[FetchInput, FetchStats]{
 			}
 			pin = key
 		}
-		var extra map[string][]byte
+		extra := map[string][]byte{}
 		if in.Header != "" {
-			extra = map[string][]byte{headerFile: []byte(in.Header + ": " + in.Value + "\n")}
+			extra[headerFile] = []byte(in.Header + ": " + in.Value + "\n")
+		}
+		// A file fetched whole is asked for again from the beginning, only
+		// if it changed since when the server sent validators with it.
+		conditions := prev.conditions()
+		if conditions != nil {
+			extra[conditionsFile] = conditions
+		}
+		if prev != nil {
+			_ = files.Remove(ctx, partial)
 		}
 		cl, err := openCall(ctx, env, nil, extra)
 		if err != nil {
 			return FetchStats{}, err
 		}
 		defer cl.close(ctx)
-		partial := in.Dest + partialSuffix
-		spec := CurlSpec{URL: in.URL, Addr: in.Addr, Pin: pin, Header: in.Header != "", Dir: cl.dir, Out: partial, MaxBytes: in.MaxBytes, BandwidthKiB: in.BandwidthKiB}
+		spec := CurlSpec{URL: in.URL, Addr: in.Addr, Pin: pin, Header: in.Header != "", Conditional: conditions != nil, Dir: cl.dir, Out: partial, MaxBytes: in.MaxBytes, BandwidthKiB: in.BandwidthKiB}
+		var status int
 		for attempt := 0; ; attempt++ {
-			spec.Resume = attempt == 0
+			spec.Resume = attempt == 0 && prev == nil
 			out, err := env.System.Exec.Run(ctx, system.Command{Path: programCurl, Args: curlArgs(spec), User: User, Env: []string{"HOME=" + cl.dir}, Timeout: copyTimeout, MaxOutput: 64 << 10})
 			code, err := exitOf(out, err)
 			if err != nil {
 				return FetchStats{}, err
+			}
+			status, _ = strconv.Atoi(strings.TrimSpace(string(out.Stdout)))
+			// A file fetched before that the server sends again, changed or
+			// without validators to tell, is no longer the one fetched: a
+			// fetch of it cut off carries on next time.
+			if prev != nil && code != 0 && status == http.StatusOK {
+				_ = files.Remove(ctx, done)
 			}
 			// 33 is a server that can't carry on from where the file was
 			// cut off: the fetch starts again from the beginning.
@@ -188,6 +211,23 @@ var Fetch = agent.Register(agent.Def[FetchInput, FetchStats]{
 				return FetchStats{}, fmt.Errorf("fetching %s failed (curl %d): %s", in.URL, code, trimStderr(out.Stderr))
 			}
 			break
+		}
+		switch {
+		case status == http.StatusNotModified && conditions != nil:
+			_ = files.Remove(ctx, partial)
+			return FetchStats{SizeBytes: prev.SizeBytes, SHA256: prev.SHA256}, nil
+		// curl takes a range past the end of what it carries on with as the
+		// file being whole.
+		case status == http.StatusOK, status == http.StatusPartialContent, status == http.StatusRequestedRangeNotSatisfiable && spec.Resume:
+		default:
+			// Without a redirect followed, an answer of another kind is a
+			// page about the file rather than the file.
+			_ = files.Remove(ctx, partial)
+			return FetchStats{}, fmt.Errorf("%s answered HTTP %d rather than with the file", in.URL, status)
+		}
+		next := &fetchedMark{Mark: mark}
+		if dump, err := cl.files.ReadFile(ctx, path.Join(cl.dir, responseFile), 64<<10); err == nil && status != http.StatusRequestedRangeNotSatisfiable {
+			next.ETag, next.LastModified = validators(dump)
 		}
 		info, err := files.Stat(ctx, partial)
 		if err != nil {
@@ -212,10 +252,20 @@ var Fetch = agent.Register(agent.Def[FetchInput, FetchStats]{
 			_ = files.Remove(ctx, partial)
 			return FetchStats{}, fmt.Errorf("%s isn't the file the source described: its SHA-256 is %s, not %s", in.URL, sum, in.SHA256)
 		}
+		// The mark of the file fetched before goes first, so a file
+		// replaced without its mark is never taken for the one before.
+		if err := files.Remove(ctx, done); err != nil && !missing(err) {
+			return FetchStats{}, err
+		}
 		if err := files.Rename(ctx, partial, in.Dest); err != nil {
 			return FetchStats{}, err
 		}
-		if err := files.WriteFile(ctx, done, []byte(fmt.Sprintf("%s %d %s\n", mark, info.Size, sum)), 0o600, system.Owner{User: User}); err != nil {
+		next.SizeBytes, next.SHA256 = info.Size, sum
+		data, err := json.Marshal(next)
+		if err != nil {
+			return FetchStats{}, err
+		}
+		if err := files.WriteFile(ctx, done, append(data, '\n'), 0o600, system.Owner{User: User}); err != nil {
 			return FetchStats{}, err
 		}
 		return FetchStats{SizeBytes: info.Size, SHA256: sum, Fetched: true}, nil
@@ -235,6 +285,14 @@ const (
 	curlTooLarge   = 63
 )
 
+// Files of a fetch's call directory: what the server answered with, as
+// curl dumps it, and the conditions a file fetched before is asked for
+// again on.
+const (
+	responseFile   = "response"
+	conditionsFile = "conditions"
+)
+
 // fetchMark names what was fetched, so a file fetched whole from another
 // URL, or for another SHA-256, is fetched again.
 func fetchMark(in FetchInput) string {
@@ -242,13 +300,93 @@ func fetchMark(in FetchInput) string {
 	return hex.EncodeToString(h[:8])
 }
 
-func parseMark(s, mark string) (int64, string, bool) {
-	f := strings.Fields(s)
-	if len(f) != 3 || f[0] != mark {
-		return 0, "", false
+// fetchedMark is kept beside a file fetched whole: what it was fetched
+// for, its size and SHA-256, and the validators the server sent with it.
+type fetchedMark struct {
+	Mark         string `json:"mark"`
+	SizeBytes    int64  `json:"sizeBytes"`
+	SHA256       string `json:"sha256"`
+	ETag         string `json:"etag,omitempty"`
+	LastModified string `json:"lastModified,omitempty"`
+}
+
+// wholeFetch is the mark of the file at dest when it was fetched whole for
+// mark and is still that size, or nil.
+func wholeFetch(ctx context.Context, files system.Files, dest, mark string) *fetchedMark {
+	data, err := files.ReadFile(ctx, dest+doneSuffix, 4096)
+	if err != nil {
+		return nil
 	}
-	n, err := strconv.ParseInt(f[1], 10, 64)
-	return n, f[2], err == nil && n >= 0 && sha256Hex(f[2])
+	var m fetchedMark
+	if json.Unmarshal(data, &m) != nil || m.Mark != mark || m.SizeBytes < 0 || !sha256Hex(m.SHA256) ||
+		(m.ETag != "" && !validatorValue(m.ETag)) || (m.LastModified != "" && !validatorValue(m.LastModified)) {
+		return nil
+	}
+	if info, err := files.Stat(ctx, dest); err != nil || info.Size != m.SizeBytes || info.IsSymlink() {
+		return nil
+	}
+	return &m
+}
+
+// conditions are the headers that ask for the file again only if it
+// changed, or nil when the server sent no validators to ask with.
+func (m *fetchedMark) conditions() []byte {
+	if m == nil {
+		return nil
+	}
+	var b strings.Builder
+	if m.ETag != "" {
+		b.WriteString("If-None-Match: " + m.ETag + "\n")
+	}
+	if m.LastModified != "" {
+		b.WriteString("If-Modified-Since: " + m.LastModified + "\n")
+	}
+	if b.Len() == 0 {
+		return nil
+	}
+	return []byte(b.String())
+}
+
+// validators reads the ETag and Last-Modified of the last answer in a
+// dump of the headers curl received.
+func validators(dump []byte) (etag, modified string) {
+	blocks := strings.Split(strings.ReplaceAll(string(dump), "\r\n", "\n"), "\n\n")
+	last := ""
+	for i := len(blocks) - 1; i >= 0; i-- {
+		if strings.TrimSpace(blocks[i]) != "" {
+			last = blocks[i]
+			break
+		}
+	}
+	lines := strings.Split(strings.TrimLeft(last, "\n"), "\n")
+	for _, line := range lines[1:] {
+		name, value, ok := strings.Cut(line, ":")
+		value = strings.TrimSpace(value)
+		if !ok || !validatorValue(value) {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(name)) {
+		case "etag":
+			etag = value
+		case "last-modified":
+			modified = value
+		}
+	}
+	return etag, modified
+}
+
+// validatorValue reports whether a validator the server sent can be sent
+// back as it is: printable ASCII of up to 512 bytes.
+func validatorValue(v string) bool {
+	if v == "" || len(v) > 512 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		if v[i] < 0x20 || v[i] > 0x7e {
+			return false
+		}
+	}
+	return true
 }
 
 // pinnedKey fetches the certificate the server shows at the checked
@@ -283,7 +421,10 @@ type CurlSpec struct {
 	Pin string
 	// Header reads the header that signs the request in from the call's
 	// directory.
-	Header       bool
+	Header bool
+	// Conditional reads from the call's directory the conditions that ask
+	// for a file fetched before only if it changed.
+	Conditional  bool
 	Dir          string
 	Out          string
 	MaxBytes     int64
@@ -298,7 +439,8 @@ const headerFile = "header"
 
 // curlArgs are curl's arguments for a fetch: https alone, no redirect,
 // the URL's host reached at the checked address, failing on an HTTP
-// error, and stopping a file larger than the room there is.
+// error, stopping a file larger than the room there is, and writing the
+// headers received to the call's directory and the status to stdout.
 func curlArgs(s CurlSpec) []string {
 	u, _ := url.Parse(s.URL)
 	port := u.Port()
@@ -315,6 +457,8 @@ func curlArgs(s CurlSpec) []string {
 		"--connect-timeout", "60", "--speed-limit", "1024", "--speed-time", "300",
 		"--max-filesize", strconv.FormatInt(s.MaxBytes, 10),
 		"--output", s.Out,
+		"--dump-header", path.Join(s.Dir, responseFile),
+		"--write-out", "%{http_code}",
 	}
 	if s.Resume {
 		args = append(args, "--continue-at", "-")
@@ -326,6 +470,9 @@ func curlArgs(s CurlSpec) []string {
 	}
 	if s.Header {
 		args = append(args, "--header", "@"+path.Join(s.Dir, headerFile))
+	}
+	if s.Conditional {
+		args = append(args, "--header", "@"+path.Join(s.Dir, conditionsFile))
 	}
 	if s.BandwidthKiB > 0 {
 		args = append(args, "--limit-rate", strconv.Itoa(s.BandwidthKiB)+"k")

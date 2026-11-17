@@ -3,7 +3,6 @@ package migration
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"net"
@@ -32,12 +31,12 @@ type opened struct {
 	// env is what the connect step opened, for a source the module comes
 	// with.
 	env source.Env
-	// uploadChecked and fetched are what opening found of the uploaded
-	// or fetched archive, which the job keeps in the status.
-	uploadChecked string
-	fetched       *FetchedState
-	m             *Module
-	mig           *store.Object[MigrationSpec, MigrationStatus]
+	// upload and fetched are what opening found of the uploaded or
+	// fetched archive, which the job keeps in the status.
+	upload  *openedUpload
+	fetched *FetchedState
+	m       *Module
+	mig     *store.Object[MigrationSpec, MigrationStatus]
 	// sessions are those of the SSH endpoints transfers name, by where
 	// they reach.
 	sessions map[string]*remote.Session
@@ -147,9 +146,18 @@ func (m *Module) open(ctx context.Context, mig *store.Object[MigrationSpec, Migr
 var (
 	ErrUploadIncomplete = i18n.Define("migration.upload_incomplete", http.StatusConflict,
 		"The archive isn't all uploaded yet: {bytes} of {size} are there. Carry on uploading it first.")
-	ErrUploadMismatch = i18n.Define("migration.upload_mismatch", http.StatusUnprocessableEntity,
-		"The uploaded archive isn't the one described: {reason}. Upload it again.")
+	// ErrUploadMismatch is the agent's, so it keeps its code from an agent
+	// on another server.
+	ErrUploadMismatch = remote.ErrUploadMismatch
 )
+
+// openedUpload is the upload a source was opened with: the state the agent
+// had of it, with the SHA-256 it was checked to make, and when, so a piece
+// that arrived since isn't taken as checked.
+type openedUpload struct {
+	state   *UploadState
+	checked time.Time
+}
 
 // reacher opens the reaches of a migration's source for its connect
 // step, with the migration's secrets and its staging directory.
@@ -163,33 +171,40 @@ func (r reacher) SSH(ctx context.Context, ep *hooks.SSHEndpoint) (*remote.Sessio
 	return s, err
 }
 
-// Uploaded opens the uploaded archive once every piece is there, checking
-// the SHA-256 they make the first time.
+// Uploaded opens the uploaded archive once every piece the settings
+// describe is there, as the agent has them rather than as the status last
+// said, checking the SHA-256 they make unless that was done since the last
+// piece arrived.
 func (r reacher) Uploaded(ctx context.Context) (*remote.Archive, error) {
 	mig, svc := r.o.mig, r.o.m.services()
 	up := mig.Spec.Settings.Upload
 	if up == nil {
 		return nil, fmt.Errorf("the source has no upload settings")
 	}
-	st := mig.Status.Upload
-	if st == nil || !st.Complete || st.SizeBytes != up.SizeBytes {
-		var have int64
-		if st != nil {
-			have = st.Bytes
+	dir := remote.UploadDir(mig.ID)
+	opts := agent.CallOptions{Owner: mig.ID}
+	prev := mig.Status.Upload
+	prog := remote.UploadProgress{Parts: []int{}}
+	if ours(up, prev) {
+		var err error
+		if prog, err = remote.UploadStatus.Call(ctx, svc.Agent, remote.UploadStatusInput{Dir: dir}, opts); err != nil {
+			return nil, err
 		}
-		return nil, ErrUploadIncomplete.New("bytes", sizeText(have), "size", sizeText(up.SizeBytes))
 	}
+	st := uploadState(up, prog, prev)
+	if !st.Complete {
+		return nil, ErrUploadIncomplete.New("bytes", sizeText(st.Bytes), "size", sizeText(up.SizeBytes))
+	}
+	started := time.Now().UTC()
 	if st.SHA256 == "" || (up.SHA256 != "" && st.SHA256 != up.SHA256) {
-		out, err := remote.CheckUpload.Call(ctx, svc.Agent, remote.CheckUploadInput{Dir: remote.UploadDir(mig.ID), SizeBytes: up.SizeBytes, SHA256: up.SHA256}, agent.CallOptions{Owner: mig.ID})
-		if errors.Is(err, remote.ErrUploadMismatch) {
-			return nil, ErrUploadMismatch.New("reason", err.Error())
-		}
+		out, err := remote.CheckUpload.Call(ctx, svc.Agent, remote.CheckUploadInput{Dir: dir, SizeBytes: up.SizeBytes, SHA256: up.SHA256}, opts)
 		if err != nil {
 			return nil, err
 		}
-		r.o.uploadChecked = out.SHA256
+		st.SHA256 = out.SHA256
 	}
-	return remote.OpenArchive(ctx, svc.Agent, mig.ID, remote.UploadDir(mig.ID))
+	r.o.upload = &openedUpload{state: st, checked: started}
+	return remote.OpenArchive(ctx, svc.Agent, mig.ID, dir)
 }
 
 // Fetch fetches an archive for the source into the staging directory and

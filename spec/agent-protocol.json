@@ -13521,6 +13521,16 @@
             },
             "description": "What each file holds, by its name; those that aren't there are left out",
             "type": "object"
+          },
+          "left": {
+            "description": "Files there that weren't read, as the answer was full; read them next",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -57929,7 +57939,7 @@
     },
     "/v1/ops/migration.Fetch": {
       "post": {
-        "description": "Fetches a file over HTTPS into a migration's staging directory with curl, as the migration's own user, from the address the panel checked and following no redirect, such as a panel's backup of an account. A fetch cut off carries on where it was, a file fetched whole before isn't fetched again, a pinned certificate is compared before anything is sent, and the file's SHA-256 is checked when it is given.",
+        "description": "Fetches a file over HTTPS into a migration's staging directory with curl, as the migration's own user, from the address the panel checked and following no redirect, such as a panel's backup of an account. A fetch cut off carries on where it was, a file fetched whole before is fetched again only when the server says it changed (never, when its SHA-256 is given), a pinned certificate is compared before anything is sent, and the file's SHA-256 is checked when it is given.",
         "operationId": "migration.Fetch",
         "parameters": [
           {

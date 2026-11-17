@@ -38358,8 +38358,28 @@
             "description": "How the source copies it",
             "type": "string"
           },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What the reason names",
+            "type": "object"
+          },
           "reason": {
-            "description": "Why it can't be copied here",
+            "description": "Why it can't be copied here, in English",
+            "type": "string"
+          },
+          "why": {
+            "description": "Why it can't be copied here, as a code the screens translate",
+            "enum": [
+              "download_directory",
+              "no_download",
+              "no_archive",
+              "no_place",
+              "storage_off",
+              "mounted_by_hand",
+              "method"
+            ],
             "type": "string"
           }
         },
@@ -38402,6 +38422,10 @@
       "MigrationUploadState": {
         "additionalProperties": false,
         "properties": {
+          "archive": {
+            "description": "Which archive the pieces are of: a digest of the name, size and SHA-256 the settings gave it",
+            "type": "string"
+          },
           "bytes": {
             "description": "How many of the archive's bytes are there",
             "format": "int64",
@@ -38428,7 +38452,7 @@
             ]
           },
           "sha256": {
-            "description": "The archive's SHA-256, once it was checked whole",
+            "description": "The archive's SHA-256, once it was checked whole since the last piece arrived",
             "type": "string"
           },
           "sizeBytes": {
@@ -128223,7 +128247,7 @@
     },
     "/api/v1/migration/migrations/{id}/upload/chunks/{index}": {
       "put": {
-        "description": "Sends one piece of the archive a migration's source is read from: 8 MiB, or what is left for the last. Sending a piece again replaces it, so a piece that was cut off is sent again. Once every piece is there, scan the migration; the pieces are checked then.",
+        "description": "Sends one piece of the archive a migration's source is read from: 8 MiB, or what is left for the last. Sending a piece again replaces it, so a piece that was cut off is sent again, and the archive is checked whole again before it is read. Pieces of an archive the settings no longer describe are removed with the first piece of the new one. Once every piece is there, scan the migration.",
         "operationId": "putMigrationUploadChunk",
         "parameters": [
           {

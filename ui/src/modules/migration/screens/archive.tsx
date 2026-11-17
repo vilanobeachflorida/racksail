@@ -26,6 +26,22 @@ import {
 const uploadKey = (id: string) => ["migration", "upload", id] as const;
 
 /**
+ * The upload of a migration's archive as the server has it now, which
+ * the archive panel shows and the scan waits for: read from the agent,
+ * it says the archive is all here as soon as it is, whatever the
+ * migration's status said when it loaded.
+ */
+export function useArchiveUpload(id: string, enabled: boolean) {
+  const api = useApi();
+  return useQuery({
+    queryKey: uploadKey(id),
+    queryFn: () => getArchiveUpload(api, id),
+    refetchOnWindowFocus: false,
+    enabled,
+  });
+}
+
+/**
  * The archive a migration's source is read from, which goes up from the
  * person's computer in pieces: how much of it is here, and the file the
  * rest is sent from. The file chosen on the screen that made the migration
@@ -46,11 +62,7 @@ export function ArchivePanel({
   const f = useFormat();
   const queryClient = useQueryClient();
   const archive = mig.spec.settings.upload;
-  const state = useQuery({
-    queryKey: uploadKey(mig.id),
-    queryFn: () => getArchiveUpload(api, mig.id),
-    refetchOnWindowFocus: false,
-  });
+  const state = useArchiveUpload(mig.id, true);
   const [file, setFile] = useState<File | null>(() => keptArchive(mig.id) ?? null);
   const [progress, setProgress] = useState<{ sent: number; total: number } | null>(null);
   const [error, setError] = useState<unknown>(null);

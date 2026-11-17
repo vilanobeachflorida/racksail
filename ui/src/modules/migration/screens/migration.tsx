@@ -29,7 +29,7 @@ import {
 import { type Change, useChange } from "../change";
 import { m } from "../m";
 import { MigrationScreen, StageBadge, useWork } from "../shared";
-import { ArchivePanel } from "./archive";
+import { ArchivePanel, useArchiveUpload } from "./archive";
 import { MappingPanel } from "./mapping";
 import { CopiesPanel, PreviewsPanel } from "./panels";
 import { PlanPanel } from "./plan";
@@ -132,6 +132,11 @@ function Detail({ kind }: { kind: Kind }) {
   const work = useWork();
   const [tab, setTab] = useState("plan");
   const mig = loaded.data ? asMigration(loaded.data) : undefined;
+  const archive = mig?.spec.settings.upload;
+  const stage = mig?.status?.stage ?? "new";
+  // A source read from an uploaded archive is scanned once it is all
+  // here, as the server has it now.
+  const upload = useArchiveUpload(mig?.id ?? "", archive !== undefined && stage !== "finished");
   usePageTitle(mig?.spec.name);
   useShowOnScreen({ kind: kind.name, ...(loaded.data ? { resource: loaded.data } : {}) });
   if (loaded.isPending) {
@@ -152,11 +157,9 @@ function Detail({ kind }: { kind: Kind }) {
   // Settings and imports take update; each action takes its own.
   const canChange = may(importPermission);
   const can = (action: string) => may(actionPermission(action));
-  const stage = mig.status?.stage ?? "new";
   const imported = list(mig.status?.imports).some((r) => r.state !== "rolled_back");
-  // A source read from an uploaded archive is scanned once it is all here.
-  const archive = mig.spec.settings.upload;
-  const uploading = archive !== undefined && mig.status?.upload?.complete !== true;
+  const uploading =
+    archive !== undefined && (upload.data?.complete ?? mig.status?.upload?.complete) !== true;
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-4">

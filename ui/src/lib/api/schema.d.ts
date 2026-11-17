@@ -11266,7 +11266,7 @@ export interface paths {
         get?: never;
         /**
          * Send a piece of a migration's archive
-         * @description Sends one piece of the archive a migration's source is read from: 8 MiB, or what is left for the last. Sending a piece again replaces it, so a piece that was cut off is sent again. Once every piece is there, scan the migration; the pieces are checked then.
+         * @description Sends one piece of the archive a migration's source is read from: 8 MiB, or what is left for the last. Sending a piece again replaces it, so a piece that was cut off is sent again, and the archive is checked whole again before it is read. Pieces of an archive the settings no longer describe are removed with the first piece of the new one. Once every piece is there, scan the migration.
          */
         put: operations["putMigrationUploadChunk"];
         post?: never;
@@ -34462,8 +34462,17 @@ export interface components {
             item: string;
             /** @description How the source copies it */
             method: string;
-            /** @description Why it can't be copied here */
+            /** @description What the reason names */
+            params?: {
+                [key: string]: string;
+            };
+            /** @description Why it can't be copied here, in English */
             reason: string;
+            /**
+             * @description Why it can't be copied here, as a code the screens translate
+             * @enum {string}
+             */
+            why?: "download_directory" | "no_download" | "no_archive" | "no_place" | "storage_off" | "mounted_by_hand" | "method";
         };
         MigrationUploadSettings: {
             /**
@@ -34480,6 +34489,8 @@ export interface components {
             sizeBytes: number;
         };
         MigrationUploadState: {
+            /** @description Which archive the pieces are of: a digest of the name, size and SHA-256 the settings gave it */
+            archive?: string;
             /**
              * Format: int64
              * @description How many of the archive's bytes are there
@@ -34494,7 +34505,7 @@ export interface components {
             complete?: boolean;
             /** @description The pieces there are, by number from 0 */
             parts?: number[] | null;
-            /** @description The archive's SHA-256, once it was checked whole */
+            /** @description The archive's SHA-256, once it was checked whole since the last piece arrived */
             sha256?: string;
             /**
              * Format: int64

@@ -16,7 +16,7 @@ Each source says how it is reached: over SSH, from a backup archive uploaded to 
 
 ## Turning it on
 
-Nothing is installed when the module is on. A migration installs what it needs the first time: sshpass when it signs in with a password, rsync with the first copy, isync's `mbsync` with OpenSSL when it first copies mail from an IMAP server, whose certificate it reads before connecting, and curl when it fetches an archive or files over HTTPS, with OpenSSL to read the key of a server whose certificate it pins. Everything that reaches the old server runs as `racksail-migration`, a system user of its own, so a server that answers something unexpected can't reach beyond the migration's own directory.
+Nothing is installed when the module is on. A migration installs what it needs the first time: sshpass when it signs in with a password, rsync with the first copy, isync's `mbsync` with OpenSSL when it first copies mail from an IMAP server, whose certificate it reads before connecting, and curl when it fetches an archive or files over HTTPS, with OpenSSL to read the key of a server whose certificate it pins. Everything that copies from the old server or writes what it sends runs as `racksail-migration`, a system user of its own: SSH, rsync, mbsync and curl, and taking data out of archives, so a server that answers something unexpected can't reach beyond the migration's own directory. The one exception is the client of an old panel's HTTPS API, which runs in the panel's own process and only reads the API's answers, up to a size it caps; like every connection a migration makes, it refuses this server's own addresses, loopback, link-local and multicast ones.
 
 ## How a migration goes
 

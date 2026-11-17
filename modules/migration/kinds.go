@@ -164,6 +164,9 @@ type MigrationStatus struct {
 
 // UploadState is how an upload to a migration is coming along.
 type UploadState struct {
+	// Archive marks the archive the pieces are of, as the settings
+	// described it when they came: a digest of its name, size and SHA-256.
+	Archive string `json:"archive,omitempty" doc:"Which archive the pieces are of: a digest of the name, size and SHA-256 the settings gave it"`
 	// Bytes is what is there of SizeBytes.
 	Bytes     int64 `json:"bytes" doc:"How many of the archive's bytes are there"`
 	SizeBytes int64 `json:"sizeBytes" doc:"The archive's size, in bytes"`
@@ -173,8 +176,9 @@ type UploadState struct {
 	// ChunkBytes is the size of every piece but the last.
 	ChunkBytes int  `json:"chunkBytes" doc:"The size of every piece but the last, in bytes"`
 	Complete   bool `json:"complete,omitempty" doc:"Whether every piece is there"`
-	// SHA256 is what the pieces make, once the archive was checked whole.
-	SHA256    string    `json:"sha256,omitempty" doc:"The archive's SHA-256, once it was checked whole"`
+	// SHA256 is what the pieces make, once the archive was checked whole
+	// since the last piece arrived.
+	SHA256    string    `json:"sha256,omitempty" doc:"The archive's SHA-256, once it was checked whole since the last piece arrived"`
 	UpdatedAt time.Time `json:"updatedAt,omitzero" doc:"When a piece last arrived"`
 }
 
@@ -469,8 +473,14 @@ func validateMigration(ctx context.Context, m, _ *store.Object[MigrationSpec, Mi
 		if !b.Mapping && s.Mapping != nil && (len(s.Mapping.Sites)+len(s.Mapping.Databases)+len(s.Mapping.Mailboxes)) > 0 {
 			fields = append(fields, field("spec.mapping", "this source reads what comes over itself; only a server that is no panel is mapped by hand"))
 		}
-	} else if s.Settings.Reach != "" || s.Settings.Upload != nil || s.Settings.Download != nil || s.Settings.API != nil || s.Settings.Mounted != nil {
-		fields = append(fields, field("spec.settings.reach", "an add-on's importer is reached as its add-on says, with its options"))
+	} else {
+		if s.Settings.Reach != "" || s.Settings.Upload != nil || s.Settings.Download != nil || s.Settings.API != nil || s.Settings.Mounted != nil {
+			fields = append(fields, field("spec.settings.reach", "an add-on's importer is reached as its add-on says, with its options"))
+		}
+		if s.Settings.SSH != nil {
+			fields = append(fields, source.CheckReach(source.ReachSSH, source.Settings{SSH: s.Settings.SSH})...)
+		}
+		fields = append(fields, source.CheckAddonOptions(s.Settings.Options)...)
 	}
 	if mail := s.Settings.Mail; mail != nil && mail.Host != "" && (len(mail.Host) > 253 || strings.ContainsAny(mail.Host, " /@\t\n")) {
 		fields = append(fields, field("spec.settings.mail.host", "use a host name or an address"))

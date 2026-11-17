@@ -666,15 +666,21 @@ func (m *Module) sync(ctx context.Context, mig *store.Object[MigrationSpec, Migr
 		}
 		transfers = append(transfers, passwordTransfers(mig, data, transfers)...)
 	}
-	// What can't be copied stays behind, as the plan said when the source
-	// was scanned, rather than failing copy by copy.
-	if bad := o.unsupported(transfers, data); len(bad) > 0 {
+	// What can't be copied stays behind, as the plan says, rather than
+	// failing copy by copy. What changed since the scan, such as the
+	// storage module turned off or on, is what the plan says from now on,
+	// and what the import leaves behind.
+	bad := o.unsupported(transfers, data)
+	if len(bad) > 0 {
 		transfers = slices.DeleteFunc(transfers, func(t hooks.ImportTransfer) bool {
 			return slices.ContainsFunc(bad, func(u UnsupportedTransfer) bool { return u.Item == t.Item && u.Data == t.Data })
 		})
 		for _, u := range bad {
 			rep.Log(slog.LevelWarn, "a copy the source asks for can't be made here, so it stays behind", "item", u.Item, "data", u.Data, "method", u.Method, "reason", u.Reason)
 		}
+	}
+	if err := m.keepUnsupported(ctx, mig, data, bad); err != nil {
+		return nil, 0, err
 	}
 	sizes := map[string]int64{}
 	for _, it := range data {
@@ -686,7 +692,7 @@ func (m *Module) sync(ctx context.Context, mig *store.Object[MigrationSpec, Migr
 		return nil, 0, err
 	}
 	states, failed := m.copyAll(ctx, o, c, transfers, rep)
-	if o.uploadChecked != "" || o.fetched != nil {
+	if o.upload != nil || o.fetched != nil {
 		if err := m.setStatus(ctx, mig.ID, o.keepOpened); err != nil {
 			return states, failed, err
 		}
@@ -700,6 +706,39 @@ func (m *Module) sync(ctx context.Context, mig *store.Object[MigrationSpec, Migr
 		}
 	}
 	return states, failed, nil
+}
+
+// keepUnsupported puts what a copy found it can't copy of the items given
+// in place of what the status said of them.
+func (m *Module) keepUnsupported(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus], items []capabilities.ArchiveItem, bad []UnsupportedTransfer) error {
+	keys := map[string]bool{}
+	for _, it := range items {
+		keys[it.Key] = true
+	}
+	update := func(list []UnsupportedTransfer) []UnsupportedTransfer {
+		out := slices.DeleteFunc(slices.Clone(list), func(u UnsupportedTransfer) bool { return keys[u.Item] })
+		out = append(out, bad...)
+		slices.SortFunc(out, func(a, b UnsupportedTransfer) int { return strings.Compare(a.Item+" "+a.Data, b.Item+" "+b.Data) })
+		return out
+	}
+	after := update(mig.Status.Unsupported)
+	if slices.EqualFunc(after, mig.Status.Unsupported, func(a, b UnsupportedTransfer) bool {
+		return a.Item == b.Item && a.Data == b.Data && a.Reason == b.Reason
+	}) {
+		return nil
+	}
+	// The plan warns of them now, as the scan's does of those it found; it
+	// reads the store, so it is worked out before the status is written.
+	cur := *mig
+	cur.Status.Unsupported = after
+	plan, err := computePlan(ctx, m.services().Store, m.services().Capabilities, &cur)
+	if err != nil {
+		return err
+	}
+	mig.Status.Unsupported, mig.Status.Plan = after, plan
+	return m.setStatus(ctx, mig.ID, func(st *MigrationStatus) {
+		st.Unsupported, st.Plan = update(st.Unsupported), plan
+	})
 }
 
 func (m *Module) runSync(ctx context.Context, job *jobs.Job, raw json.RawMessage, rep jobs.Reporter) (any, error) {

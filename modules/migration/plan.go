@@ -177,8 +177,15 @@ func computePlan(ctx context.Context, rd store.Reader, caps *capabilities.Regist
 		if !ok {
 			continue
 		}
-		warn(Warning{Code: "transfer_unsupported", Item: u.Item, Account: c.accountOf(u.Item),
-			Params:  map[string]string{"item": title, "data": u.Data, "method": u.Method, "reason": u.Reason},
+		// The screens put the reason in words from why, with what it
+		// names, and fall back to reason, in English.
+		params := map[string]string{"item": title, "data": u.Data, "method": u.Method, "reason": u.Reason, "why": u.Why}
+		for k, v := range u.Params {
+			if _, taken := params[k]; !taken {
+				params[k] = v
+			}
+		}
+		warn(Warning{Code: "transfer_unsupported", Item: u.Item, Account: c.accountOf(u.Item), Params: params,
 			Message: fmt.Sprintf("The %s of %s can't be copied here by %s, so it stays behind: %s", u.Data, title, u.Method, u.Reason)})
 	}
 	imported := map[string]store.ID{}

@@ -37,6 +37,7 @@ func TestCheckSource(t *testing.T) {
 		"field named twice":    func(s *Source) { s.Fields = []Field{{Name: "a", Title: "A"}, {Name: "a", Title: "A"}} },
 		"field of a bad name":  func(s *Source) { s.Fields = []Field{{Name: "Re Seller", Title: "R"}} },
 		"secret of other name": func(s *Source) { s.Fields = []Field{{Name: "apikey", Title: "Key", Secret: true}} },
+		"secret name unmarked": func(s *Source) { s.Fields = []Field{{Name: "password", Title: "Password"}} },
 		"secret with choices":  func(s *Source) { s.Fields = []Field{{Name: "key", Title: "Key", Secret: true, Choices: []string{"a"}}} },
 		"field of other reach": func(s *Source) { s.Fields = []Field{{Name: "path", Title: "Path", Reaches: []Reach{ReachMounted}}} },
 	} {
@@ -97,6 +98,24 @@ func TestSourceCheck(t *testing.T) {
 	} {
 		got := paths(s.Check(set))
 		if !slices.Contains(got, strings.TrimSpace(want)) {
+			t.Errorf("%s: fields %v", want, got)
+		}
+	}
+}
+
+// An add-on's importer takes options the migration doesn't know, checked
+// as names and text alone; those named as secrets hold references, which
+// the change pipeline checks.
+func TestCheckAddonOptions(t *testing.T) {
+	if errs := CheckAddonOptions(map[string]string{"account": "acme", "notes": "two\nlines", "token": "secret://migration/x"}); len(errs) != 0 {
+		t.Errorf("valid options were refused: %v", paths(errs))
+	}
+	for want, opts := range map[string]map[string]string{
+		"spec.settings.options":       {"Bad Name": "x"},
+		"spec.settings.options.notes": {"notes": strings.Repeat("x", maxMultilineOption+1)},
+		"spec.settings.options.blob":  {"blob": "\xff\xfe"},
+	} {
+		if got := paths(CheckAddonOptions(opts)); !slices.Contains(got, want) {
 			t.Errorf("%s: fields %v", want, got)
 		}
 	}

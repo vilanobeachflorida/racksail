@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"path"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -174,7 +175,14 @@ var ReadMounted = agent.Register(agent.Def[ReadMountedInput, ReadOutput]{
 			return out, err
 		}
 		defer tree.Close()
+		budget := readBudget{out: &out}
 		for _, n := range in.Names {
+			// Only files are read, never through a link, and one that can't
+			// fit what is left of the answer is left for the next read.
+			info, err := tree.Lstat(n)
+			if err != nil || info.Mode.Type() != 0 || !budget.fits(n, min(info.Size, limit)) {
+				continue
+			}
 			r, err := tree.Open(n)
 			if err != nil {
 				continue
@@ -187,7 +195,9 @@ var ReadMounted = agent.Register(agent.Def[ReadMountedInput, ReadOutput]{
 			if int64(len(data)) > limit {
 				return out, fmt.Errorf("%s is larger than %d bytes", n, limit)
 			}
-			out.Files[n] = data
+			if budget.fits(n, int64(len(data))) {
+				budget.add(n, data)
+			}
 		}
 		return out, nil
 	},
@@ -274,6 +284,7 @@ var CopyMounted = agent.Register(agent.Def[CopyMountedInput, CopyStats]{
 		}
 		defer dst.Close()
 		c := &mountedCopy{ctx: ctx, src: src, dst: dst, owner: system.Owner{User: User}, exclude: in.Exclude, left: in.MaxBytes, st: &st}
+		c.times, _ = dst.(system.TreeTimes)
 		if !in.Directory {
 			if info.Mode.Type() != 0 {
 				return st, fmt.Errorf("%s isn't a file", path.Join(in.Root, in.Path))
@@ -286,7 +297,10 @@ var CopyMounted = agent.Register(agent.Def[CopyMountedInput, CopyStats]{
 		if err := c.ensureDir(destName); err != nil {
 			return st, err
 		}
-		return st, c.dir(from, destName, "")
+		if err := c.dir(from, destName, ""); err != nil {
+			return st, err
+		}
+		return st, c.keepTime(destName, info.ModTime)
 	},
 })
 
@@ -298,6 +312,29 @@ type mountedCopy struct {
 	exclude  []string
 	left     int64
 	st       *CopyStats
+	// times keeps files' and directories' modification times, as rsync -a
+	// does, when the staging tree can.
+	times system.TreeTimes
+}
+
+func (c *mountedCopy) keepTime(name string, t time.Time) error {
+	if c.times == nil || t.IsZero() {
+		return nil
+	}
+	return c.times.SetModTime(name, t)
+}
+
+// same reports whether the copy there is the source's file as it was:
+// its size and time, as rsync's quick check has it, or, when the times
+// aren't kept, as large and newer.
+func (c *mountedCopy) same(cur, src system.FileInfo) bool {
+	if cur.Mode.Type() != 0 || cur.Size != src.Size {
+		return false
+	}
+	if c.times != nil {
+		return cur.ModTime.Equal(src.ModTime)
+	}
+	return !cur.ModTime.Before(src.ModTime)
 }
 
 func (c *mountedCopy) ensureDir(name string) error {
@@ -330,7 +367,7 @@ func (c *mountedCopy) dir(from, to, rel string) error {
 	for _, f := range list {
 		base := path.Base(f.Path)
 		r := path.Join(rel, base)
-		if excludedPath(c.exclude, r) || strings.HasPrefix(base, system.TreeTempPrefix) {
+		if excludedPath(c.exclude, r, f.IsDir()) || strings.HasPrefix(base, system.TreeTempPrefix) {
 			continue
 		}
 		s, d := path.Join(from, base), path.Join(to, base)
@@ -383,11 +420,11 @@ func (c *mountedCopy) dir(from, to, rel string) error {
 	return nil
 }
 
-// file copies one file, unless the copy there is as large and newer.
+// file copies one file, unless the copy there is the same.
 func (c *mountedCopy) file(from, to string, info system.FileInfo, alone bool) error {
 	c.st.Files++
 	c.st.Bytes += info.Size
-	if cur, err := c.dst.Lstat(to); err == nil && cur.Mode.Type() == 0 && cur.Size == info.Size && !cur.ModTime.Before(info.ModTime) {
+	if cur, err := c.dst.Lstat(to); err == nil && c.same(cur, info) {
 		return nil
 	}
 	if cur, err := c.dst.Lstat(to); err == nil && cur.Mode.Type() != 0 {
@@ -413,6 +450,9 @@ func (c *mountedCopy) file(from, to string, info system.FileInfo, alone bool) er
 	}
 	defer r.Close()
 	if _, err := c.dst.Create(to, r, fs.FileMode(info.Perm())|0o600, c.owner); err != nil {
+		return fmt.Errorf("copying %s: %w", from, err)
+	}
+	if err := c.keepTime(to, info.ModTime); err != nil {
 		return fmt.Errorf("copying %s: %w", from, err)
 	}
 	c.st.Copied++
@@ -473,17 +513,9 @@ func (m *Mounted) List(ctx context.Context, dir string, depth int) ([]ArchiveEnt
 // ReadFiles reads files below the root, each up to max bytes (8 MiB when
 // zero), by their paths; those that aren't there are left out.
 func (m *Mounted) ReadFiles(ctx context.Context, max int64, names ...string) (map[string][]byte, error) {
-	out := map[string][]byte{}
-	for start := 0; start < len(names); start += 1000 {
-		res, err := ReadMounted.Call(ctx, m.client, ReadMountedInput{Root: m.root, Names: names[start:min(start+1000, len(names))], Max: max}, m.opts())
-		if err != nil {
-			return nil, err
-		}
-		for k, v := range res.Files {
-			out[k] = v
-		}
-	}
-	return out, nil
+	return readAll(names, func(batch []string) (ReadOutput, error) {
+		return ReadMounted.Call(ctx, m.client, ReadMountedInput{Root: m.root, Names: batch, Max: max}, m.opts())
+	})
 }
 
 // CopyMountedPath copies a directory's contents, or a file, of a

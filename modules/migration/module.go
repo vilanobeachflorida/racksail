@@ -48,6 +48,8 @@ type Module struct {
 	approved func()
 	// following stops following applied change sets.
 	following func()
+	// uploading serializes the pieces uploaded to each migration.
+	uploading map[store.ID]*sync.Mutex
 }
 
 func init() {

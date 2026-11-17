@@ -17,6 +17,10 @@ backups.example.net:8443:[2001:db8::7]
 1073741824
 --output
 /srv/racksail/migration/mig_01h455vb4pex5vsknk084sn02q/.download/.source.partial
+--dump-header
+/run/racksail/migration/0123456789abcdef01234567/response
+--write-out
+%{http_code}
 --continue-at
 -
 --header

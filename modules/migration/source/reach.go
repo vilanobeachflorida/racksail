@@ -200,6 +200,10 @@ func checkSource(s Source) {
 			panic(fmt.Sprintf("migration source %s has a field %q without a name of its own or a title", s.Name, f.Name))
 		case f.Secret && !slices.Contains(SecretOptions, f.Name):
 			panic(fmt.Sprintf("migration source %s has the secret field %q: secret fields are called %s", s.Name, f.Name, strings.Join(SecretOptions, ", ")))
+		case !f.Secret && slices.Contains(SecretOptions, f.Name):
+			// The kind keeps a setting of that name as a secret whatever
+			// the source says, so the source has to say so too.
+			panic(fmt.Sprintf("migration source %s has the field %q, a name only secret fields have, without marking it secret", s.Name, f.Name))
 		case f.Secret && len(f.Choices) > 0:
 			panic(fmt.Sprintf("migration source %s has the secret field %q with choices", s.Name, f.Name))
 		}
@@ -379,6 +383,25 @@ func CheckOptions(fields []Field, options map[string]string) []i18n.FieldError {
 			out = append(out, fieldError("options."+f.Name, "use text of up to 64 KiB"))
 		case !f.Multiline && (len(v) > maxOption || !plainLine(v)):
 			out = append(out, fieldError("options."+f.Name, "use one line of text of up to 4096 bytes"))
+		}
+	}
+	return out
+}
+
+// CheckAddonOptions validates the options of an add-on's importer, whose
+// fields the migration doesn't know: names as a source's fields have them,
+// and text of up to 64 KiB. Those named as secret fields hold the
+// references the change pipeline puts there, which it checks itself.
+func CheckAddonOptions(options map[string]string) []i18n.FieldError {
+	var out []i18n.FieldError
+	for _, name := range slices.Sorted(maps.Keys(options)) {
+		v := options[name]
+		switch {
+		case !fieldName.MatchString(name):
+			out = append(out, fieldError("options", fmt.Sprintf("%q isn't a setting's name: use a small letter, then letters and digits, 32 at most", name)))
+		case slices.Contains(SecretOptions, name):
+		case len(v) > maxMultilineOption || !utf8.ValidString(v):
+			out = append(out, fieldError("options."+name, "use text of up to 64 KiB"))
 		}
 	}
 	return out

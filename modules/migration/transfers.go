@@ -2,6 +2,7 @@ package migration
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -35,7 +36,44 @@ type UnsupportedTransfer struct {
 	Item   string `json:"item" doc:"The key of the item whose data it is"`
 	Data   string `json:"data" doc:"The name of the item's data"`
 	Method string `json:"method" doc:"How the source copies it"`
-	Reason string `json:"reason" doc:"Why it can't be copied here"`
+	Reason string `json:"reason" doc:"Why it can't be copied here, in English"`
+	// Why is the reason as a code the screens translate with Params.
+	Why    string            `json:"why,omitempty" enum:"download_directory,no_download,no_archive,no_place,storage_off,mounted_by_hand,method" doc:"Why it can't be copied here, as a code the screens translate"`
+	Params map[string]string `json:"params,omitempty" doc:"What the reason names"`
+}
+
+// Why a transfer can't be copied here.
+const (
+	whyDownloadDirectory = "download_directory"
+	whyNoDownload        = "no_download"
+	whyNoArchive         = "no_archive"
+	whyNoPlace           = "no_place"
+	whyStorageOff        = "storage_off"
+	whyMountedByHand     = "mounted_by_hand"
+	whyMethod            = "method"
+)
+
+// unsupportedError is why a transfer can't be copied, in English and as a
+// code with what it names.
+type unsupportedError struct {
+	why    string
+	params map[string]string
+	text   string
+}
+
+func (e *unsupportedError) Error() string { return e.text }
+
+// cannot says why a transfer can't be copied; params are names and values
+// of what the reason names, in turns.
+func cannot(why, text string, params ...string) error {
+	e := &unsupportedError{why: why, text: text}
+	for i := 0; i+1 < len(params); i += 2 {
+		if e.params == nil {
+			e.params = map[string]string{}
+		}
+		e.params[params[i]] = params[i+1]
+	}
+	return e
 }
 
 // downloadDir holds the archives downloads fetch for archive transfers,
@@ -60,7 +98,10 @@ func (o *opened) mounts() map[string]string {
 }
 
 // supported says why a transfer can't be copied, or nil when it can: the
-// source copies it itself, or the migration has what its method needs.
+// source copies it itself, or the migration has what its method needs. An
+// adopt transfer takes data over where it is, so its place has to be on a
+// pool the storage module takes in to stay, never a directory a person
+// mounted, which stays theirs.
 func (o *opened) supported(t hooks.ImportTransfer, items map[string]capabilities.ArchiveItem, downloads map[string]bool) error {
 	if c, ok := o.inner.(source.Copier); ok && c.Copies(t) {
 		return nil
@@ -74,38 +115,48 @@ func (o *opened) supported(t hooks.ImportTransfer, items map[string]capabilities
 		}
 		if it, ok := items[t.Item]; ok {
 			if d, ok := it.DataNamed(t.Data); ok && directoryData(d.Format) {
-				return fmt.Errorf("a download fetches a file, and %s's %s is a directory, which archive transfers take out of a download", it.Title, t.Data)
+				return cannot(whyDownloadDirectory, fmt.Sprintf("a download fetches a file, and %s's %s is a directory, which archive transfers take out of a download", it.Title, t.Data),
+					"item", it.Title, "data", t.Data)
 			}
 		}
 		return nil
 	case hooks.TransferArchive:
 		if t.Archive != "" {
 			if !downloads[t.Archive] {
-				return fmt.Errorf("no download is called %s", t.Archive)
+				return cannot(whyNoDownload, fmt.Sprintf("no download is called %s", t.Archive), "download", t.Archive)
 			}
 			return nil
 		}
 		if o.env.Archive == nil {
-			return fmt.Errorf("the source is reached without an archive uploaded or fetched to take it out of")
+			return cannot(whyNoArchive, "the source is reached without an archive uploaded or fetched to take it out of")
 		}
 		return nil
-	case hooks.TransferMounted, hooks.TransferAdopt:
-		place, _, _ := strings.Cut(t.Path, "/")
+	case hooks.TransferMounted:
+		place := placeOf(t)
 		if _, ok := o.mounts()[place]; ok {
 			return nil
 		}
 		if o.poolOf(place) == nil {
-			return fmt.Errorf("%s is no place of a pool the source has, nor a directory mounted here", place)
+			return cannot(whyNoPlace, fmt.Sprintf("%s is no place of a pool the source has, nor a directory mounted here", place), "place", place)
 		}
-		if t.Method == hooks.TransferAdopt && !o.m.hasStorage() {
-			return fmt.Errorf("the storage module, which takes disks in where they are, is off")
+		if !o.m.hasStorage() {
+			return cannot(whyStorageOff, "the storage module, which mounts the source's disks, is off")
 		}
-		if t.Method == hooks.TransferMounted && !o.m.hasStorage() {
-			return fmt.Errorf("the storage module, which mounts the source's disks, is off")
+		return nil
+	case hooks.TransferAdopt:
+		place := placeOf(t)
+		if o.poolOf(place) == nil {
+			if _, ok := o.mounts()[place]; ok {
+				return cannot(whyMountedByHand, fmt.Sprintf("%s is a directory mounted by hand, which stays as it is, so its data is copied rather than taken over where it is", place), "place", place)
+			}
+			return cannot(whyNoPlace, fmt.Sprintf("%s is no place of a pool the source has, nor a directory mounted here", place), "place", place)
+		}
+		if !o.m.hasStorage() {
+			return cannot(whyStorageOff, "the storage module, which takes the source's disks in where they are, is off")
 		}
 		return nil
 	}
-	return fmt.Errorf("%s isn't a method this server copies by: it copies by %s", t.Method, methodNames())
+	return cannot(whyMethod, fmt.Sprintf("%s isn't a method this server copies by: it copies by %s", t.Method, methodNames()), "methods", methodNames())
 }
 
 // methodNames lists the methods the migration copies by.
@@ -123,6 +174,13 @@ func (o *opened) poolOf(place string) *capabilities.PoolItem {
 		return it.Pool
 	}
 	return nil
+}
+
+// kept reports whether the source's pool a place belongs to was taken in
+// to stay, as adopt transfers need.
+func (o *opened) kept(place string) bool {
+	it, ok := o.poolItemOf(place)
+	return ok && slices.ContainsFunc(o.mig.Status.Adopted, func(a AdoptedPool) bool { return a.Name == it.Pool.Name })
 }
 
 // poolItemOf is the item of the source's pool a place belongs to.
@@ -144,61 +202,119 @@ var ErrStorageOff = i18n.Define("migration.storage_off", http.StatusConflict,
 	"The source's disks are read where they are through the storage module, which is off. Turn it on and copy again.")
 
 // adoptPools has the storage module take in the source's pools that the
-// mounted and adopt transfers given read from and that aren't mounted
-// here yet, read-only: as pools of this server's for adopt transfers,
-// whose data stays where it is, and for the migration alone for mounted
-// ones, whose data is copied. It records where each of their places is
-// mounted, and the pools kept, which stay read-only until the migration
-// finishes. It answers why the places of each pool it couldn't take in
-// can't be read.
+// mounted and adopt transfers given read from, read-only: as pools of this
+// server's for adopt transfers, whose data stays where it is, and for the
+// migration alone for mounted ones, whose data is copied. A pool an adopt
+// transfer is on that is mounted for the migration alone, as for an
+// earlier copy, is let go first and taken in again to stay. It records
+// where each of their places is mounted, and the pools kept, which stay
+// read-only until the migration finishes. It answers why the places of
+// each pool it couldn't take in can't be read.
 func (m *Module) adoptPools(ctx context.Context, o *opened, transfers []hooks.ImportTransfer) map[string]error {
-	type need struct {
-		item capabilities.ArchiveItem
-		keep bool
+	failed := map[string]error{}
+	needs, order, remount := o.poolNeeds(transfers)
+	if len(order) == 0 {
+		return failed
 	}
-	needs := map[string]*need{}
+	fail := func(err error) map[string]error {
+		for _, name := range order {
+			for _, p := range needs[name].item.Pool.Places() {
+				failed[p] = err
+			}
+		}
+		return failed
+	}
+	alloc, err := capabilities.Storage.Get(m.services().Capabilities)
+	if err != nil {
+		return fail(ErrStorageOff.New())
+	}
+	if remount {
+		if err := m.releasePools(ctx, o.mig); err != nil {
+			return fail(err)
+		}
+		if err := m.dropMounts(ctx, o); err != nil {
+			return fail(err)
+		}
+		needs, order, _ = o.poolNeeds(transfers)
+	}
+	for _, name := range order {
+		n := needs[name]
+		if err := m.adoptPool(ctx, o, alloc, n.item, n.keep); err != nil {
+			for _, p := range n.item.Pool.Places() {
+				failed[p] = err
+			}
+		}
+	}
+	return failed
+}
+
+// poolNeed is a pool of the source transfers read from that isn't taken in
+// as they need yet.
+type poolNeed struct {
+	item capabilities.ArchiveItem
+	keep bool
+}
+
+// poolNeeds are the pools the transfers read from that aren't mounted
+// here as they need, by name and in the order they come, and whether one
+// an adopt transfer is on is mounted for the migration alone.
+func (o *opened) poolNeeds(transfers []hooks.ImportTransfer) (map[string]*poolNeed, []string, bool) {
+	needs := map[string]*poolNeed{}
 	var order []string
-	mounts := o.mounts()
+	remount := false
+	mounts := o.mig.Status.Mounts
 	for _, t := range transfers {
 		if t.Method != hooks.TransferMounted && t.Method != hooks.TransferAdopt {
 			continue
 		}
-		place, _, _ := strings.Cut(t.Path, "/")
-		if _, ok := mounts[place]; ok {
-			continue
-		}
+		place := placeOf(t)
 		it, ok := o.poolItemOf(place)
 		if !ok {
 			continue
 		}
+		_, mounted := mounts[place]
+		switch {
+		case t.Method == hooks.TransferAdopt && o.kept(place):
+			continue
+		case t.Method == hooks.TransferAdopt:
+			// The storage module mounts every place of a pool it takes in.
+			remount = remount || slices.ContainsFunc(it.Pool.Places(), func(p string) bool { _, ok := mounts[p]; return ok })
+		case mounted:
+			continue
+		}
 		n := needs[it.Pool.Name]
 		if n == nil {
-			n = &need{item: it}
+			n = &poolNeed{item: it}
 			needs[it.Pool.Name] = n
 			order = append(order, it.Pool.Name)
 		}
 		n.keep = n.keep || t.Method == hooks.TransferAdopt
 	}
-	failed := map[string]error{}
-	if len(order) == 0 {
-		return failed
-	}
-	alloc, err := capabilities.Storage.Get(m.services().Capabilities)
-	for _, name := range order {
-		n := needs[name]
-		perr := err
-		if perr != nil {
-			perr = ErrStorageOff.New()
-		} else {
-			perr = m.adoptPool(ctx, o, alloc, n.item, n.keep)
-		}
-		if perr != nil {
-			for _, p := range n.item.Pool.Places() {
-				failed[p] = perr
+	return needs, order, remount
+}
+
+// dropMounts forgets where the pools mounted for the migration alone were,
+// once they were let go; the places of pools kept stay.
+func (m *Module) dropMounts(ctx context.Context, o *opened) error {
+	keep := map[string]bool{}
+	for _, a := range o.mig.Status.Adopted {
+		for _, it := range inventoryItems(o.mig.Status.Inventory) {
+			if it.Pool != nil && it.Pool.Name == a.Name {
+				for _, p := range it.Pool.Places() {
+					keep[p] = true
+				}
 			}
 		}
 	}
-	return failed
+	drop := func(mounts map[string]string) {
+		for p := range mounts {
+			if !keep[p] {
+				delete(mounts, p)
+			}
+		}
+	}
+	drop(o.mig.Status.Mounts)
+	return m.setStatus(ctx, o.mig.ID, func(st *MigrationStatus) { drop(st.Mounts) })
 }
 
 // adoptPool takes in one of the source's pools through the change
@@ -234,14 +350,19 @@ func (m *Module) adoptPool(ctx context.Context, o *opened, alloc capabilities.St
 		o.mig.Status.Mounts = map[string]string{}
 	}
 	maps.Copy(o.mig.Status.Mounts, plan.Mounts)
+	adopted := AdoptedPool{Name: it.Pool.Name, Pool: plan.Pool.ID}
+	record := func(st *MigrationStatus) {
+		if keep && plan.Pool.ID != "" && !slices.ContainsFunc(st.Adopted, func(a AdoptedPool) bool { return a.Pool == plan.Pool.ID }) {
+			st.Adopted = append(st.Adopted, adopted)
+		}
+	}
+	record(&o.mig.Status)
 	return m.setStatus(ctx, o.mig.ID, func(st *MigrationStatus) {
 		if st.Mounts == nil {
 			st.Mounts = map[string]string{}
 		}
 		maps.Copy(st.Mounts, plan.Mounts)
-		if keep && plan.Pool.ID != "" && !slices.ContainsFunc(st.Adopted, func(a AdoptedPool) bool { return a.Pool == plan.Pool.ID }) {
-			st.Adopted = append(st.Adopted, AdoptedPool{Name: it.Pool.Name, Pool: plan.Pool.ID})
-		}
+		record(st)
 	})
 }
 
@@ -372,7 +493,12 @@ func (o *opened) unsupported(transfers []hooks.ImportTransfer, data []capabiliti
 			continue
 		}
 		if err := o.supported(t, items, downloads); err != nil {
-			out = append(out, UnsupportedTransfer{Item: t.Item, Data: t.Data, Method: string(t.Method), Reason: err.Error()})
+			u := UnsupportedTransfer{Item: t.Item, Data: t.Data, Method: string(t.Method), Reason: err.Error()}
+			var why *unsupportedError
+			if errors.As(err, &why) {
+				u.Why, u.Params = why.why, why.params
+			}
+			out = append(out, u)
 		}
 	}
 	return out
@@ -455,7 +581,10 @@ func (m *Module) copyMounted(ctx context.Context, o *opened, t hooks.ImportTrans
 // place taken in where it is, and answers where, which the import reads
 // in place.
 func (m *Module) checkAdopted(ctx context.Context, o *opened, t hooks.ImportTransfer) (string, error) {
-	root, rel, err := placePath(t, o.mounts())
+	if !o.kept(placeOf(t)) {
+		return "", fmt.Errorf("%s isn't on a pool taken in to stay, so its data isn't taken over where it is", t.Path)
+	}
+	root, rel, err := placePath(t, o.mig.Status.Mounts)
 	if err != nil {
 		return "", err
 	}
@@ -480,11 +609,15 @@ func (m *Module) checkAdopted(ctx context.Context, o *opened, t hooks.ImportTran
 }
 
 // keepOpened keeps in the status what opening the source found of the
-// archive it reads: the SHA-256 an upload was checked to make, and the
-// archive a download reach fetched.
+// archive it reads: the upload as the agent had it, with the SHA-256 it was
+// checked to make, unless a piece arrived since, and the archive a download
+// reach fetched.
 func (o *opened) keepOpened(st *MigrationStatus) {
-	if o.uploadChecked != "" && st.Upload != nil {
-		st.Upload.SHA256 = o.uploadChecked
+	if u := o.upload; u != nil {
+		cur := st.Upload
+		if cur == nil || cur.Archive != u.state.Archive || !cur.UpdatedAt.After(u.checked) {
+			st.Upload = u.state
+		}
 	}
 	if o.fetched != nil {
 		st.Fetched = o.fetched

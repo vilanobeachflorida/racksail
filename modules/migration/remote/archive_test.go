@@ -12,14 +12,18 @@ import (
 	"encoding/pem"
 	"errors"
 	"io/fs"
+	"net/http/httptest"
 	"net/netip"
 	"path"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/klauspost/compress/zstd"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
@@ -32,6 +36,7 @@ const migID = store.ID("mig_01h455vb4pex5vsknk084sn02q")
 type entry struct {
 	name, body, link string
 	typ              byte
+	mod              time.Time
 }
 
 func tarOf(t *testing.T, entries ...entry) []byte {
@@ -39,7 +44,7 @@ func tarOf(t *testing.T, entries ...entry) []byte {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
 	for _, e := range entries {
-		h := &tar.Header{Name: e.name, Mode: 0o644, Typeflag: e.typ, Linkname: e.link, Size: int64(len(e.body))}
+		h := &tar.Header{Name: e.name, Mode: 0o644, Typeflag: e.typ, Linkname: e.link, Size: int64(len(e.body)), ModTime: e.mod}
 		switch e.typ {
 		case 0:
 			h.Typeflag = tar.TypeReg
@@ -186,6 +191,65 @@ func TestExtract(t *testing.T) {
 	}
 }
 
+// What a member leaves out is matched as rsync matches its excludes, and
+// a directory left out takes everything in it along; what is taken out
+// keeps the modification times its entries had, directories' included.
+func TestExtractExcludes(t *testing.T) {
+	ctx := context.Background()
+	env := remotetest.New(t)
+	files := env.Machine.Backend().Files
+	old := time.Date(2021, 3, 4, 5, 6, 7, 0, time.UTC)
+	older := time.Date(2019, 1, 2, 3, 4, 5, 0, time.UTC)
+	archive := stage(t, env, ".download/excludes", gzipped(t, tarOf(t,
+		entry{name: "www/", typ: tar.TypeDir, mod: older},
+		entry{name: "www/index.html", body: "<h1>Hi</h1>", mod: old},
+		entry{name: "www/cache/", typ: tar.TypeDir, mod: old},
+		entry{name: "www/cache/page.html", body: "cached", mod: old},
+		entry{name: "www/cache/deep/x.html", body: "cached deeper", mod: old},
+		entry{name: "www/blog/cache/y.html", body: "a blog's cache", mod: old},
+		entry{name: "www/logs/a.txt", body: "a log", mod: old},
+		entry{name: "www/notes/logs", body: "a file called logs", mod: old},
+		entry{name: "www/shop/tmp/z.txt", body: "the shop's tmp", mod: old},
+		entry{name: "www/tmp/w.txt", body: "the top's tmp", mod: old},
+	)))
+	a, err := remote.OpenArchive(ctx, env.Agent, migID, archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		exclude []string
+		gone    []string
+		kept    []string
+	}{
+		{[]string{"cache"}, []string{"cache/page.html", "cache/deep/x.html", "blog/cache/y.html"}, []string{"index.html", "logs/a.txt"}},
+		{[]string{"/cache"}, []string{"cache/page.html", "cache/deep/x.html"}, []string{"blog/cache/y.html"}},
+		{[]string{"logs/"}, []string{"logs/a.txt"}, []string{"notes/logs"}},
+		{[]string{"shop/tmp"}, []string{"shop/tmp/z.txt"}, []string{"tmp/w.txt"}},
+		{[]string{"/*/y.html", "deep"}, []string{"cache/deep/x.html"}, []string{"blog/cache/y.html", "cache/page.html"}},
+	} {
+		dest := remote.StagingDir(migID) + "/excludes/" + strings.NewReplacer("/", "_", "*", "_").Replace(strings.Join(c.exclude, "+"))
+		if _, err := a.Extract(ctx, []remote.ExtractMember{{Path: "www", Dest: dest, Directory: true, Exclude: c.exclude}}, 1<<20); err != nil {
+			t.Fatalf("%v: %v", c.exclude, err)
+		}
+		for _, p := range c.gone {
+			if _, err := files.Stat(ctx, dest+"/"+p); err == nil {
+				t.Errorf("%v took out %s", c.exclude, p)
+			}
+		}
+		for _, p := range c.kept {
+			if _, err := files.Stat(ctx, dest+"/"+p); err != nil {
+				t.Errorf("%v left out %s: %v", c.exclude, p, err)
+			}
+		}
+	}
+	dest := remote.StagingDir(migID) + "/excludes/logs_"
+	for p, want := range map[string]time.Time{"index.html": old, "cache": old, "cache/page.html": old, "": older} {
+		if info, err := files.Stat(ctx, path.Join(dest, p)); err != nil || !info.ModTime.Equal(want) {
+			t.Errorf("%s was last modified %v, not %v: %v", path.Join(dest, p), info.ModTime, want, err)
+		}
+	}
+}
+
 // An entry whose name leaves where it goes stops the extraction, and an
 // archive that expands past the room given stops it too.
 func TestExtractRefuses(t *testing.T) {
@@ -307,8 +371,16 @@ func TestUploadPieces(t *testing.T) {
 	}
 	wrong := check
 	wrong.SHA256 = strings.Repeat("0", 64)
-	if _, err := remote.CheckUpload.Call(ctx, env.Agent, wrong, opts); err == nil || !strings.Contains(err.Error(), "isn't the one described") {
+	if _, err := remote.CheckUpload.Call(ctx, env.Agent, wrong, opts); !remote.ErrUploadMismatch.Is(err) || !strings.Contains(err.Error(), "isn't the one described") {
 		t.Errorf("an upload of another archive: %v", err)
+	}
+	// The agent's answer keeps its code when the agent is reached over
+	// HTTP, so the screens say what is wrong rather than that the agent
+	// failed.
+	ts := httptest.NewServer(agent.NewServer(env.Machine.Backend(), "test", nil).Handler())
+	defer ts.Close()
+	if _, err := remote.CheckUpload.Call(ctx, agent.NewHTTPClient(ts.URL, ts.Client()), wrong, opts); !remote.ErrUploadMismatch.Is(err) || i18n.CodeOf(err) != remote.ErrUploadMismatch.Code {
+		t.Errorf("an upload of another archive, over HTTP: %v (%s)", err, i18n.CodeOf(err))
 	}
 	a, err := remote.OpenArchive(ctx, env.Agent, migID, dir)
 	if err != nil {
@@ -361,6 +433,15 @@ func TestCopyMounted(t *testing.T) {
 	if err := files.Symlink(ctx, "index.html", root+"/www/site/home"); err != nil {
 		t.Fatal(err)
 	}
+	// What is copied keeps the times it has on the disk, as rsync -a
+	// keeps them, the directory copied into included.
+	then := time.Date(2022, 6, 7, 8, 9, 10, 0, time.UTC)
+	before := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	for p, at := range map[string]time.Time{"www/site/index.html": then, "www/site/old.html": then, "www/site": before} {
+		if err := env.Machine.SetModTime(root+"/"+p, at); err != nil {
+			t.Fatal(err)
+		}
+	}
 	stage(t, env, ".keep", nil)
 	dest := remote.StagingDir(migID) + "/old/site/files"
 	in := remote.CopyMountedInput{Root: root, Path: "www/site", Dest: dest, Directory: true, Exclude: []string{"cache"}, MaxBytes: 1 << 20}
@@ -371,6 +452,11 @@ func TestCopyMounted(t *testing.T) {
 	if stats.Files != 2 || stats.Copied != 2 || stats.Links != 1 || stats.Skipped != 1 {
 		t.Errorf("the first copy: %+v", stats)
 	}
+	for p, want := range map[string]time.Time{dest + "/index.html": then, dest: before} {
+		if info, err := files.Stat(ctx, p); err != nil || !info.ModTime.Equal(want) {
+			t.Errorf("%s was last modified %v, not %v: %v", p, info.ModTime, want, err)
+		}
+	}
 	for _, p := range []string{"shadow", "cache/page"} {
 		if _, err := files.Stat(ctx, dest+"/"+p); err == nil {
 			t.Errorf("%s was copied", p)
@@ -378,6 +464,18 @@ func TestCopyMounted(t *testing.T) {
 	}
 	if stats, err = remote.CopyMountedPath(ctx, env.Agent, migID, in); err != nil || stats.Copied != 0 {
 		t.Errorf("a copy again of what didn't change: %+v %v", stats, err)
+	}
+	// A file changed to the same size is told by its time, as rsync's
+	// quick check tells it.
+	write("www/site/old.html", "gone LATE")
+	if err := env.Machine.SetModTime(root+"/www/site/old.html", then.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if stats, err = remote.CopyMountedPath(ctx, env.Agent, migID, in); err != nil || stats.Copied != 1 {
+		t.Errorf("a copy again of a change of the same size: %+v %v", stats, err)
+	}
+	if got, _ := files.ReadFile(ctx, dest+"/old.html", 1<<10); string(got) != "gone LATE" {
+		t.Errorf("old.html = %q", got)
 	}
 	if err := files.Remove(ctx, root+"/www/site/old.html"); err != nil {
 		t.Fatal(err)
@@ -469,6 +567,55 @@ func TestFetch(t *testing.T) {
 		if _, err := files.Stat(ctx, bad.Dest); err == nil {
 			t.Errorf("%s left the file", name)
 		}
+	}
+
+	// A file fetched whole without a SHA-256 is asked for again on the
+	// validators the server sent: unchanged, it stays; changed, the new
+	// one replaces it, and a fetch of that cut off carries on.
+	served := &remote.SimDownload{Data: data, ETag: `"v1"`, LastModified: "Mon, 02 Nov 2026 10:00:00 GMT"}
+	t.Cleanup(remote.SimulateDownload(url+"?served", served))
+	fresh := remote.FetchInput{URL: url + "?served", Addr: in.Addr, Dest: dest + "-served", MaxBytes: 1 << 20}
+	if out, err := remote.Fetch.Call(ctx, env.Agent, fresh, opts); err != nil || !out.Fetched || out.SHA256 != hex.EncodeToString(sum[:]) {
+		t.Fatalf("the first fetch: %+v %v", out, err)
+	}
+	if out, err := remote.Fetch.Call(ctx, env.Agent, fresh, opts); err != nil || out.Fetched || out.SHA256 != hex.EncodeToString(sum[:]) || served.Fetches() != 1 || served.Unchanged() != 1 {
+		t.Fatalf("a file unchanged: %+v %v after %d fetches, %d unchanged", out, err, served.Fetches(), served.Unchanged())
+	}
+	newer := append(slices.Clone(data), "and more"...)
+	newerSum := sha256.Sum256(newer)
+	served.Replace(newer, `"v2"`, "")
+	served.CutAt = len(newer) / 2
+	if _, err := remote.Fetch.Call(ctx, env.Agent, fresh, opts); err == nil || !strings.Contains(err.Error(), "curl 18") {
+		t.Fatalf("the newer file's fetch cut off: %v", err)
+	}
+	served.CutAt = 0
+	if out, err := remote.Fetch.Call(ctx, env.Agent, fresh, opts); err != nil || !out.Fetched || out.SHA256 != hex.EncodeToString(newerSum[:]) || served.Fetches() != 3 {
+		t.Fatalf("the newer file: %+v %v after %d fetches", out, err, served.Fetches())
+	}
+	if got, err := files.ReadFile(ctx, fresh.Dest, 1<<20); err != nil || !bytes.Equal(got, newer) {
+		t.Fatalf("the newer file fetched has %d bytes, %v", len(got), err)
+	}
+	if out, err := remote.Fetch.Call(ctx, env.Agent, fresh, opts); err != nil || out.Fetched || served.Unchanged() != 2 {
+		t.Errorf("the newer file unchanged: %+v %v", out, err)
+	}
+	// One sent without validators is fetched again whole each time.
+	bare := &remote.SimDownload{Data: data}
+	t.Cleanup(remote.SimulateDownload(url+"?bare", bare))
+	plain := remote.FetchInput{URL: url + "?bare", Addr: in.Addr, Dest: dest + "-bare", MaxBytes: 1 << 20}
+	for range 2 {
+		if out, err := remote.Fetch.Call(ctx, env.Agent, plain, opts); err != nil || !out.Fetched {
+			t.Fatalf("a file without validators: %+v %v", out, err)
+		}
+	}
+	if bare.Fetches() != 2 || bare.Unchanged() != 0 {
+		t.Errorf("a file without validators was fetched %d times, %d unchanged", bare.Fetches(), bare.Unchanged())
+	}
+	// A fetch cut off once the file was all there finds it whole.
+	whole := &remote.SimDownload{Data: data}
+	t.Cleanup(remote.SimulateDownload(url+"?whole", whole))
+	stage(t, env, ".download/acme-whole.partial", data)
+	if out, err := remote.Fetch.Call(ctx, env.Agent, remote.FetchInput{URL: url + "?whole", Addr: in.Addr, Dest: dest + "-whole", MaxBytes: 1 << 20}, opts); err != nil || !out.Fetched || out.SHA256 != hex.EncodeToString(sum[:]) || whole.Fetches() != 0 {
+		t.Errorf("a file whole before its fetch ended: %+v %v after %d fetches", out, err, whole.Fetches())
 	}
 
 	// A self-signed certificate is taken only pinned, at the address

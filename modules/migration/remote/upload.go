@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"path"
 	"slices"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -160,8 +162,10 @@ type CheckedUpload struct {
 }
 
 // ErrUploadMismatch reports an upload whose pieces don't make the archive
-// people said.
-var ErrUploadMismatch = errors.New("the uploaded archive isn't the one described")
+// people said. It carries its code, so it reaches the panel as itself
+// from an agent on another server too.
+var ErrUploadMismatch = i18n.Define("migration.upload_mismatch", http.StatusUnprocessableEntity,
+	"The uploaded archive isn't the one described: {reason}. Upload it again.")
 
 // CheckUpload checks an upload is whole: every piece there, of the size
 // it has to be, and, when given, the SHA-256 they make.
@@ -183,7 +187,7 @@ var CheckUpload = agent.Register(agent.Def[CheckUploadInput, CheckedUpload]{
 		}
 		defer r.Close()
 		if r.Size() != in.SizeBytes {
-			return CheckedUpload{}, fmt.Errorf("%w: it has %d of its %d bytes", ErrUploadMismatch, r.Size(), in.SizeBytes)
+			return CheckedUpload{}, ErrUploadMismatch.New("reason", fmt.Sprintf("it has %d of its %d bytes", r.Size(), in.SizeBytes))
 		}
 		h := sha256.New()
 		if _, err := io.Copy(h, io.NewSectionReader(r, 0, r.Size())); err != nil {
@@ -191,7 +195,7 @@ var CheckUpload = agent.Register(agent.Def[CheckUploadInput, CheckedUpload]{
 		}
 		sum := hex.EncodeToString(h.Sum(nil))
 		if in.SHA256 != "" && sum != in.SHA256 {
-			return CheckedUpload{}, fmt.Errorf("%w: its SHA-256 is %s", ErrUploadMismatch, sum)
+			return CheckedUpload{}, ErrUploadMismatch.New("reason", "its SHA-256 is "+sum)
 		}
 		return CheckedUpload{SHA256: sum}, nil
 	},

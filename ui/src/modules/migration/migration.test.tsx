@@ -77,6 +77,28 @@ const scanned: Migration = {
           params: { site: "app.example.com", runtime: "node" },
           message: "app.example.com's .htaccess files say things only Apache does",
         },
+        {
+          code: "transfer_unsupported",
+          severity: "warning",
+          item: "site:far.example.org",
+          params: {
+            item: "far.example.org",
+            data: "files",
+            method: "mounted",
+            why: "no_place",
+            place: "disk3",
+            reason: "disk3 is no place of a pool the source has, nor a directory mounted here",
+          },
+          message:
+            "The files of far.example.org can't be copied here by mounted, so it stays behind",
+        },
+        {
+          code: "transfer_unsupported",
+          severity: "warning",
+          item: "database:shop",
+          params: { item: "shop", data: "dump", method: "teleport", reason: "it is far away" },
+          message: "The dump of shop can't be copied here by teleport, so it stays behind",
+        },
       ],
       modules: [
         { id: "web", on: true, types: ["site"] },
@@ -249,11 +271,20 @@ function panel() {
             name: "plesk",
             title: "Plesk",
             description: "Sites and mail from a Plesk server.",
-            reach: "ssh",
+            reach: "addon",
+            reaches: ["addon"],
             owner: "plesk-import",
           },
         ],
       }),
+    "POST /api/v1/migration/migrations": async (request) => {
+      sent.push({
+        method: "POST",
+        path: new URL(request.url).pathname,
+        body: await request.json(),
+      });
+      return json({}, 422);
+    },
     "POST /api/v1/migration/host-keys": async (request) => {
       sent.push({
         method: "POST",
@@ -487,6 +518,18 @@ describe("the migrations", () => {
         "app.example.com's .htaccess files say things only Apache does, which a Node.js site here doesn't read.",
       ),
     ).toBeInTheDocument();
+    // What can't be copied, and why, in the person's words; a reason the
+    // screens don't know is the server's.
+    expect(
+      screen.getByText(
+        "far.example.org (Files) stays behind, since it can't be copied from the mounted directory here: disk3 is neither a place on one of the source's pools nor a directory mounted here.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "shop (Database dump) stays behind, since it can't be teleport here: it is far away.",
+      ),
+    ).toBeInTheDocument();
     const rows = screen.getAllByRole("row");
     expect(within(rows[1] as HTMLElement).getByText("acme")).toBeInTheDocument();
     expect(screen.getByText("AuthType Basic")).toBeInTheDocument();
@@ -523,6 +566,50 @@ describe("the migrations", () => {
       screen.getByRole("checkbox", { name: "The fingerprint matches what the server shows" }),
     );
     expect(create).toBeEnabled();
+  });
+
+  it("start an add-on's importer with its own settings, over SSH or not", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: "/migration/new",
+      api,
+      states: { migration: "on" },
+    });
+    await user.click(await screen.findByText("Plesk"));
+    const overSSH = screen.getByRole("checkbox", {
+      name: /The importer reads the server over SSH/,
+    });
+    expect(overSSH).toBeChecked();
+    expect(screen.getByRole("textbox", { name: /Server/ })).toBeInTheDocument();
+    await user.click(overSSH);
+    expect(screen.queryByRole("textbox", { name: /Server/ })).not.toBeInTheDocument();
+    const create = screen.getByRole("button", { name: "Create the migration" });
+    await user.click(screen.getByRole("button", { name: "Add a setting" }));
+    await user.type(screen.getByRole("textbox", { name: "Name of setting 1" }), "Account Name");
+    expect(
+      screen.getByText("Use a small letter, then letters and digits, 32 at most."),
+    ).toBeInTheDocument();
+    expect(create).toBeDisabled();
+    await user.clear(screen.getByRole("textbox", { name: "Name of setting 1" }));
+    await user.type(screen.getByRole("textbox", { name: "Name of setting 1" }), "account");
+    await user.type(screen.getByRole("textbox", { name: "Value of setting 1" }), "acme");
+    await user.click(screen.getByRole("button", { name: "Add a setting" }));
+    await user.type(screen.getByRole("textbox", { name: "Name of setting 2" }), "token");
+    // A setting named as a secret is typed as one.
+    const token = screen.getByLabelText(/Value of setting 2/);
+    expect(token).toHaveAttribute("type", "password");
+    await user.type(token, "panel-t0ken");
+    expect(create).toBeEnabled();
+    await user.click(create);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({
+      spec: { name: "From plesk", source: "plesk", settings: { options: { account: "acme" } } },
+      scope: { level: "server" },
+      secrets: { "settings.options.token": "panel-t0ken" },
+    });
   });
 
   it("start from an uploaded archive, with the source's own settings and secrets", async () => {
@@ -579,7 +666,9 @@ describe("the migrations", () => {
     const { api, sent } = archivePanel();
     renderShell({
       modules: [migration],
-      messages,
+      // A field of a source Racksail comes with is in the person's words
+      // when the catalog has them.
+      messages: { ...messages, "migration.source.examplepanel.field.region.title": "Data centre" },
       path: "/migration/new",
       api,
       states: { migration: "on" },
@@ -595,7 +684,8 @@ describe("the migrations", () => {
     await user.type(url, "https://old.example.com/full.tar.gz");
     await user.type(screen.getByLabelText(/Token/), "s3cret-token");
     await user.type(screen.getByRole("textbox", { name: /Account/ }), "acme");
-    await user.type(screen.getByRole("textbox", { name: /Region/ }), "eu");
+    expect(screen.queryByRole("textbox", { name: /Region/ })).not.toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: /Data centre/ }), "eu");
     await user.click(screen.getByRole("button", { name: "Create the migration" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.body).toEqual({
@@ -672,6 +762,9 @@ describe("the migrations", () => {
     await user.upload(input, new File([new Uint8Array(9 * MiB)], "backup-acme.tar.gz"));
     await user.click(screen.getByRole("button", { name: "Carry on" }));
     expect(await screen.findByText("Every piece is here.")).toBeInTheDocument();
+    // The scan goes by the upload as the server has it, not by the status
+    // the migration loaded with.
+    expect(screen.getByRole("button", { name: "Scan the source" })).toBeEnabled();
     expect(sent).toEqual([
       {
         method: "PUT",
