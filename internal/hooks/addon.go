@@ -211,12 +211,24 @@ func ParseAddonManifest(data []byte) (*AddonManifest, error) {
 	if !slices.Contains(m.APIVersions, APIVersion) {
 		return nil, fmt.Errorf("add-on %s supports hook API %v, this server speaks %s", m.ID, m.APIVersions, APIVersion)
 	}
-	for _, h := range m.Hooks {
+	for i, h := range m.Hooks {
 		if !slices.Contains(m.Permissions.Hooks, h.Kind) {
 			return nil, fmt.Errorf("add-on %s registers a %s hook on %s without the %s permission", m.ID, h.Kind, h.Point, h.Kind)
 		}
 		if _, err := h.DeadlineDuration(); err != nil {
 			return nil, err
+		}
+		// The add-on is called once for each of its hooks that covers a
+		// point, and the call doesn't say which hook it is for, so two of
+		// one level covering the same point would each get every call.
+		for _, o := range m.Hooks[:i] {
+			if o.Kind == h.Kind && PointsOverlap(Point(o.Point), Point(h.Point)) {
+				where := "on " + o.Point
+				if o.Point != h.Point {
+					where += " and " + h.Point
+				}
+				return nil, fmt.Errorf("add-on %s has %s hooks %s, which cover the same points and would each be called for them; one hook there takes the calls of both, told apart by the call's point", m.ID, h.Kind, where)
+			}
 		}
 	}
 	for _, s := range m.Permissions.Read {

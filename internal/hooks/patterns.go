@@ -53,6 +53,59 @@ func MatchPoint(pattern, p Point) bool {
 	return true
 }
 
+// PointsOverlap reports whether two points or patterns name a point in
+// common, segment by segment.
+func PointsOverlap(a, b Point) bool {
+	as, bs := strings.Split(string(a), "."), strings.Split(string(b), ".")
+	if len(as) != len(bs) {
+		return false
+	}
+	for i := range as {
+		if !segmentsMeet(as[i], bs[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// segmentsMeet reports whether some segment matches both a and b, where *
+// stands for any run of characters and ? for one, by walking both at once:
+// each step either lets a * match nothing more or has both sides match the
+// same next character.
+func segmentsMeet(a, b string) bool {
+	type at struct{ i, j int }
+	seen := map[at]bool{}
+	todo := []at{{0, 0}}
+	for len(todo) > 0 {
+		p := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		i, j := p.i, p.j
+		if i == len(a) && j == len(b) {
+			return true
+		}
+		if i < len(a) && a[i] == '*' {
+			todo = append(todo, at{i + 1, j})
+			if j < len(b) {
+				todo = append(todo, at{i, j + 1})
+			}
+		}
+		if j < len(b) && b[j] == '*' {
+			todo = append(todo, at{i, j + 1})
+			if i < len(a) {
+				todo = append(todo, at{i + 1, j})
+			}
+		}
+		if i < len(a) && j < len(b) && a[i] != '*' && b[j] != '*' && (a[i] == b[j] || a[i] == '?' || b[j] == '?') {
+			todo = append(todo, at{i + 1, j + 1})
+		}
+	}
+	return false
+}
+
 // KindPattern returns the pattern of the points of one stage of some
 // operations on some kinds. An empty kind or operation stands for every
 // one, so KindPattern("", "create", "plan") is *.*.create.plan.

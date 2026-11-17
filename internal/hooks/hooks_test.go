@@ -677,6 +677,69 @@ permissions:
 	}
 }
 
+// The add-on is called once for each of its hooks that covers a point, so
+// two hooks of one level covering the same point are refused rather than
+// left to answer every call twice.
+func TestAddonManifestOverlappingHooks(t *testing.T) {
+	base := `
+format: 1
+id: site-guard
+name: Site guard
+version: 0.3.0
+license: Apache-2.0
+source: https://example.com/site-guard
+author: Example
+description: Blocks deploys that contain known web shells.
+apiVersions: [v1]
+permissions:
+  hooks: [validate, observe]
+hooks:
+`
+	for _, tc := range []struct {
+		name, hooks string
+		refused     bool
+	}{
+		{"one point twice", "  - {point: web.site.deploy.validate, kind: validate}\n  - {point: web.site.deploy.validate, kind: validate}", true},
+		{"a pattern over a point", "  - {point: web.site.*.validate, kind: validate}\n  - {point: web.site.deploy.validate, kind: validate}", true},
+		{"two patterns meeting", "  - {point: web.site.create.*, kind: observe}\n  - {point: web.site.*.applied, kind: observe}", true},
+		{"two levels at one point", "  - {point: web.site.create.applied, kind: observe}\n  - {point: web.site.create.validate, kind: validate}\n  - {point: web.*.create.validate, kind: observe}", false},
+		{"apart", "  - {point: web.site.create.validate, kind: validate}\n  - {point: web.site.delete.validate, kind: validate}", false},
+		{"of other shapes", "  - {point: backups.run.*, kind: observe}\n  - {point: backups.run.after.more, kind: observe}", false},
+	} {
+		_, err := ParseAddonManifest([]byte(base + tc.hooks + "\n"))
+		switch {
+		case tc.refused && (err == nil || !strings.Contains(err.Error(), "cover the same points")):
+			t.Errorf("%s: %v", tc.name, err)
+		case !tc.refused && err != nil:
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+}
+
+func TestPointsOverlap(t *testing.T) {
+	for _, tc := range []struct {
+		a, b Point
+		want bool
+	}{
+		{"web.site.create.validate", "web.site.create.validate", true},
+		{"web.site.*.validate", "web.site.create.validate", true},
+		{"web.*.create.*", "*.site.*.applied", true},
+		{"web.site.cr*", "web.site.*te", true},
+		{"web.site.a*b", "web.site.c*", false},
+		{"web.site.?reate.plan", "web.site.create.plan", true},
+		{"web.site.?.plan", "web.site.ab.plan", false},
+		{"web.site.create", "web.site.create.plan", false},
+		{"web.site.create.plan", "web.site.delete.plan", false},
+	} {
+		if got := PointsOverlap(tc.a, tc.b); got != tc.want {
+			t.Errorf("PointsOverlap(%s, %s) = %v", tc.a, tc.b, got)
+		}
+		if got := PointsOverlap(tc.b, tc.a); got != tc.want {
+			t.Errorf("PointsOverlap(%s, %s) = %v", tc.b, tc.a, got)
+		}
+	}
+}
+
 // Tabs and columns only show on the screens of the kind they name, and the
 // panel asks a column's values of the add-on's own route; an entry that
 // can't show is refused when the add-on is installed, not left out quietly.

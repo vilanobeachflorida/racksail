@@ -631,12 +631,14 @@ func TestChecks(t *testing.T) {
 	if _, err := Check(account(t, accountManifest), true); err != nil {
 		t.Errorf("an account's add-on at the points of changes: %v", err)
 	}
+	// One hook at a time, so the one tried never overlaps the other.
+	single := strings.Replace(accountManifest, "  - {point: web.site.*.applied, kind: observe}\n", "", 1)
 	for _, point := range []string{"auth.login.validate", "core.os_upgrade.check", "core.boot", "modules.web.on", "backups.run.*", "web.site.create.*", "core.update.before"} {
 		kind := "validate"
 		if !strings.HasSuffix(point, ".validate") && !strings.HasSuffix(point, ".check") {
 			kind = "observe"
 		}
-		man := strings.Replace(accountManifest, "{point: web.site.create.validate, kind: validate", "{point: \""+point+"\", kind: "+kind, 1)
+		man := strings.Replace(single, "{point: web.site.create.validate, kind: validate", "{point: \""+point+"\", kind: "+kind, 1)
 		if _, err := Check(account(t, man), true); !errors.Is(err, ErrTenancy) {
 			t.Errorf("an account's add-on at %s: %v", point, err)
 		}
