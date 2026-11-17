@@ -35,13 +35,12 @@ import {
   setFindingState,
   updateSignatures,
   useEngines,
-  useFindingCount,
   useFindings,
   useIntegrityReport,
   useQuarantine,
-  useQuarantineCount,
   useRuns,
   useSecurityActions,
+  useSecuritySummary,
 } from "./api";
 import { useSecurityChange } from "./change";
 import { m } from "./ids";
@@ -233,17 +232,11 @@ function MorePages({
   );
 }
 
-/** A count of up to a page, or more than that. */
-function countLabel(c: { count: number; more: boolean } | undefined) {
-  return c ? `${c.count}${c.more ? "+" : ""}` : "—";
-}
-
 function Overview() {
   const intl = useIntl();
   const f = useFormat();
   const can = usePermission();
-  const open = useFindingCount("open");
-  const quarantine = useQuarantineCount();
+  const summary = useSecuritySummary();
   const runs = useRuns();
   const engines = useEngines(can("security.finding.read"));
   const integrity = useIntegrityReport(can("security.integrity.read"));
@@ -265,12 +258,12 @@ function Overview() {
       <div className="grid gap-4 sm:grid-cols-3">
         <StatTile
           label={intl.formatMessage(m("security.overview.open"))}
-          value={countLabel(open.data)}
+          value={summary.data ? String(summary.data.open) : "—"}
           icon={ShieldAlert}
         />
         <StatTile
           label={intl.formatMessage(m("security.overview.quarantined"))}
-          value={countLabel(quarantine.data)}
+          value={summary.data?.quarantined === undefined ? "—" : String(summary.data.quarantined)}
           icon={ShieldCheck}
         />
         <StatTile
@@ -852,7 +845,11 @@ function Integrity() {
                     <TableCell>
                       {intl.formatMessage(m("security.integrity.changeName"), {
                         change: c.change,
-                        what: (c.what ?? []).join(", "),
+                        what: intl.formatList(
+                          (c.what ?? []).map((w) =>
+                            intl.formatMessage(m("security.integrity.what"), { what: w }),
+                          ),
+                        ),
                       })}
                     </TableCell>
                   </TableRow>

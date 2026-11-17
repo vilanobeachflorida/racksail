@@ -6,10 +6,10 @@ import { usePageTitle } from "@/app/page-title";
 import { runAction } from "@/app/screens/resources/api";
 import { ResourceForm } from "@/app/screens/resources/form";
 import { type Kind, type Resource, useKinds } from "@/app/screens/resources/kinds";
-import { useResource, useResourceList } from "@/app/screens/resources/queries";
+import { listCap, useResource, useResourceList } from "@/app/screens/resources/queries";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent } from "@/design/components/ui/card";
-import { Badge } from "@/design/components/ui/display";
+import { Alert, Badge } from "@/design/components/ui/display";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
 import {
@@ -182,6 +182,11 @@ function Scans() {
           </TableBody>
         </Table>
       )}
+      {list.data?.truncated ? (
+        <Alert tone="info">
+          {intl.formatMessage(m("security.scans.truncated"), { count: listCap })}
+        </Alert>
+      ) : null}
       {change.dialog}
     </>
   );

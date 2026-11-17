@@ -53707,6 +53707,34 @@
         ],
         "type": "object"
       },
+      "SecuritySummary": {
+        "additionalProperties": false,
+        "properties": {
+          "open": {
+            "description": "Findings nobody has dealt with yet",
+            "format": "int64",
+            "type": "integer"
+          },
+          "quarantined": {
+            "description": "Files the quarantine holds, for those who may see it",
+            "format": "int64",
+            "type": "integer"
+          },
+          "severity": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "The open findings by severity: critical, high and medium",
+            "type": "object"
+          }
+        },
+        "required": [
+          "open",
+          "severity"
+        ],
+        "type": "object"
+      },
       "SensorReading": {
         "additionalProperties": false,
         "properties": {
@@ -146184,6 +146212,50 @@
         "x-racksail-kind": "security.scan",
         "x-racksail-operation": "history",
         "x-racksail-permission": "security.scan.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/security/summary": {
+      "get": {
+        "description": "Counts the open findings in the files the caller may see, by severity, and the files the quarantine holds when the caller may see those, for the home screen and the module's overview.",
+        "operationId": "getSecuritySummary",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecuritySummary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Count what needs a look",
+        "tags": [
+          "Security scanning"
+        ],
+        "x-racksail-kind": "security.scan",
+        "x-racksail-operation": "show summary",
+        "x-racksail-permission": "security.finding.read",
         "x-racksail-risk": "read"
       }
     },

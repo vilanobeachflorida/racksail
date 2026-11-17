@@ -14272,6 +14272,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/security/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count what needs a look
+         * @description Counts the open findings in the files the caller may see, by severity, and the files the quarantine holds when the caller may see those, for the home screen and the module's overview.
+         */
+        get: operations["getSecuritySummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -42176,6 +42196,22 @@ export interface components {
             changed: boolean;
             /** @description What changed, or would change */
             effects?: components["schemas"]["Effect"][] | null;
+        };
+        SecuritySummary: {
+            /**
+             * Format: int64
+             * @description Findings nobody has dealt with yet
+             */
+            open: number;
+            /**
+             * Format: int64
+             * @description Files the quarantine holds, for those who may see it
+             */
+            quarantined?: number;
+            /** @description The open findings by severity: critical, high and medium */
+            severity: {
+                [key: string]: number;
+            };
         };
         SensorReading: {
             /**
@@ -89079,6 +89115,35 @@ export interface operations {
                 };
             };
             /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSecuritySummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecuritySummary"];
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;

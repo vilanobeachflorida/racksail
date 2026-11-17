@@ -18,6 +18,7 @@ export type Run = Schemas["SecurityRun"];
 export type IntegrityReport = Schemas["SecurityIntegrityReport"];
 export type FileChange = Schemas["SecurityFileChange"];
 export type Engines = Schemas["SecurityEngines"];
+export type Summary = Schemas["SecuritySummary"];
 export type FindingState = Finding["state"];
 
 /** Where the module's screens are. */
@@ -46,15 +47,15 @@ export function useFindings(state?: FindingState) {
   });
 }
 
-/** How many findings in a state there are, counted up to a page's worth. */
-export function useFindingCount(state: FindingState) {
+/**
+ * How many findings need a look and how many files the quarantine holds,
+ * of what the signed-in user may see, counted whole.
+ */
+export function useSecuritySummary() {
   const api = useApi();
   return useQuery({
-    queryKey: [...key, "findings", "count", state],
-    queryFn: () =>
-      unwrap(
-        api.GET("/api/v1/security/findings", { params: { query: { state, limit: pageSize } } }),
-      ).then((page) => ({ count: page.items?.length ?? 0, more: Boolean(page.next) })),
+    queryKey: [...key, "summary"],
+    queryFn: () => unwrap(api.GET("/api/v1/security/summary", {})),
   });
 }
 
@@ -141,18 +142,6 @@ export function useQuarantine() {
         }),
       ),
     getNextPageParam: (page) => page.next || undefined,
-  });
-}
-
-/** How many files the quarantine holds, counted up to a page's worth. */
-export function useQuarantineCount() {
-  const api = useApi();
-  return useQuery({
-    queryKey: [...key, "quarantine", "count"],
-    queryFn: () =>
-      unwrap(
-        api.GET("/api/v1/security/quarantine", { params: { query: { limit: pageSize } } }),
-      ).then((page) => ({ count: page.items?.length ?? 0, more: Boolean(page.next) })),
   });
 }
 

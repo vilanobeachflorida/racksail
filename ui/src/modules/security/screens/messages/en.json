@@ -91,7 +91,6 @@
   "security.tab.emptyHelp": "Scans that read these files report web shells and malware they find here.",
   "security.tab.open": "Open the findings",
   "security.card.open": "{count, plural, =0 {Nothing found that needs a look} one {# finding needs a look} other {# findings need a look}}",
-  "security.card.openMore": "More than {count} findings need a look",
   "security.card.link": "Open security scanning",
   "security.card.failed": "What scans found couldn't be read.",
   "security.scans.description": "What each scan reads and looks for, when it runs, and how it last went.",
@@ -141,5 +140,7 @@
   "security.settings.stopTitle": "Stop allowing {name}",
   "security.settings.stopDescription": "Scans that look for malware fail until {name} is allowed again. What is installed stays until the module is removed.",
   "security.settings.on": "{on, select, true {On} other {Off}}",
-  "security.settings.readOnly": "Only someone who may change modules can change these."
+  "security.settings.readOnly": "Only someone who may change modules can change these.",
+  "security.integrity.what": "{what, select, contents {contents} mode {permissions} owner {owner} type {type} target {link target} other {{what}}}",
+  "security.scans.truncated": "Only the first {count, number} scans are listed."
 }

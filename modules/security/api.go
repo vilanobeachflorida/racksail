@@ -51,6 +51,15 @@ type IntegrityReport struct {
 	Check     *Check           `json:"check,omitempty" doc:"The last check, with the files that differ"`
 }
 
+// Summary counts what needs a look, of what the caller may see.
+type Summary struct {
+	Open int `json:"open" doc:"Findings nobody has dealt with yet"`
+	// Severity counts the open findings by how sure their rule is.
+	Severity map[string]int `json:"severity" doc:"The open findings by severity: critical, high and medium"`
+	// Quarantined is left out for those who may not see the quarantine.
+	Quarantined *int `json:"quarantined,omitempty" doc:"Files the quarantine holds, for those who may see it"`
+}
+
 // Engines describes what scans look with.
 type Engines struct {
 	Rules  []Rule    `json:"rules" doc:"Racksail's rules for PHP web shells"`
@@ -126,7 +135,9 @@ type quarantinedOutput struct {
 type quarantineListOutput struct{ Body QuarantineList }
 type runListOutput struct{ Body RunList }
 type integrityOutput struct{ Body IntegrityReport }
+type summaryOutput struct{ Body Summary }
 type enginesOutput struct{ Body Engines }
+
 // SignatureUpdate is what asking ClamAV for new signatures did, or would
 // do for a dry run: restart its signature updater.
 type SignatureUpdate struct {
@@ -267,6 +278,46 @@ func (m *Module) page(ctx context.Context, rd *reader, q recordQuery, cursor str
 	}
 }
 
+// countVisible counts the rows of a query the reader may see by a field of
+// their records: in the database when the reader's grants narrow the query
+// to whole accounts or cover the server, and row by row otherwise.
+func (m *Module) countVisible(ctx context.Context, rd *reader, q recordQuery, field string) (map[string]int, error) {
+	rd.narrow(&q)
+	if !q.All || rd.may(store.ServerScope()) {
+		if field == "" {
+			n, err := m.records().count(ctx, q)
+			return map[string]int{"": n}, err
+		}
+		return m.records().countBy(ctx, q, field)
+	}
+	out := map[string]int{}
+	q.Limit = 1000
+	for {
+		rows, err := m.records().list(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			if !rd.may(rowScope(r)) {
+				continue
+			}
+			v := ""
+			if field != "" {
+				var doc map[string]any
+				if json.Unmarshal(r.Doc, &doc) == nil {
+					v, _ = doc[field].(string)
+				}
+			}
+			out[v]++
+		}
+		if len(rows) < q.Limit {
+			return out, nil
+		}
+		last := rows[len(rows)-1]
+		q.Before, q.BeforeID = last.At, last.ID
+	}
+}
+
 // RegisterAPI implements modules.APIProvider: what scans found, the
 // quarantine, the scans' runs, integrity monitoring's report and ClamAV.
 func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
@@ -327,6 +378,41 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 				return nil, err
 			}
 			return &findingListOutput{Body: FindingList{Items: decodeRows[Finding](rows), Next: next}}, nil
+		})
+
+	huma.Register(a, op("getSecuritySummary", http.MethodGet, "/security/summary", "Count what needs a look",
+		"Counts the open findings in the files the caller may see, by severity, and the files the quarantine holds when the caller may see "+
+			"those, for the home screen and the module's overview.", "show summary", PermFindingRead, store.RiskRead),
+		func(ctx context.Context, _ *struct{}) (*summaryOutput, error) {
+			if err := m.readsSomewhere(ctx, svc, PermFindingRead); err != nil {
+				return nil, err
+			}
+			rd, err := newReader(ctx, svc, PermFindingRead)
+			if err != nil {
+				return nil, err
+			}
+			bySeverity, err := m.countVisible(ctx, rd, recordQuery{Kind: recFinding, All: true, States: []string{StateOpen}}, "severity")
+			if err != nil {
+				return nil, err
+			}
+			out := Summary{Severity: map[string]int{}}
+			for sev, n := range bySeverity {
+				out.Severity[sev] += n
+				out.Open += n
+			}
+			if m.readsSomewhere(ctx, svc, PermQuarantineRead) == nil {
+				qrd, err := newReader(ctx, svc, PermQuarantineRead)
+				if err != nil {
+					return nil, err
+				}
+				held, err := m.countVisible(ctx, qrd, recordQuery{Kind: recQuarantine, All: true}, "")
+				if err != nil {
+					return nil, err
+				}
+				n := held[""]
+				out.Quarantined = &n
+			}
+			return &summaryOutput{Body: out}, nil
 		})
 
 	huma.Register(a, op("setSecurityFindingState", http.MethodPost, "/security/findings/{id}/state", "Ignore or resolve a finding",

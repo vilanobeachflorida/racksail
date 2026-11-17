@@ -248,15 +248,51 @@ describe("security scanning", () => {
     expect(screen.queryByRole("button", { name: "Quarantine" })).toBeNull();
   });
 
-  it("counts open findings beyond a page as more", async () => {
+  it("counts what needs a look whole, from the summary", async () => {
     const api = fakeApi({
-      "GET /api/v1/security/findings": reply({ items: [finding, finding], next: "more" }),
-      "GET /api/v1/security/quarantine": reply({ items: [] }),
+      "GET /api/v1/security/summary": reply({
+        open: 1203,
+        severity: { critical: 1203 },
+        quarantined: 0,
+      }),
       "GET /api/v1/security/runs": reply({ items: [] }),
     });
     show(api, "/security");
-    expect(await screen.findByText("2+")).toBeTruthy();
+    expect(await screen.findByText("1203")).toBeTruthy();
     expect(await screen.findByText("0")).toBeTruthy();
+  });
+
+  it("leaves the quarantine's count out for someone who may not see it", async () => {
+    const api = fakeApi({
+      "GET /api/v1/security/summary": reply({ open: 4, severity: { high: 4 } }),
+      "GET /api/v1/security/runs": reply({ items: [] }),
+    });
+    show(api, "/security");
+    expect(await screen.findByText("4")).toBeTruthy();
+    expect(screen.getAllByText("—").length).toBeGreaterThan(0);
+  });
+
+  it("says on the home card how many findings need a look and keeps it live", async () => {
+    let open = 0;
+    const { live, sources } = fakeLive();
+    const api = fakeApi({
+      "GET /api/v1/security/summary": () => reply({ open, severity: {}, quarantined: 0 })(),
+    });
+    renderShell({
+      modules: [security],
+      messages: { ...shellMessages, ...entry, ...screens, ...errors },
+      path: "/",
+      api,
+      states: { security: "on" },
+      live,
+    });
+    expect(await screen.findByText("Nothing found that needs a look")).toBeTruthy();
+    open = 3;
+    const events = sources.find((s) => s.url.includes("type=security."));
+    expect(events).toBeTruthy();
+    events?.open();
+    events?.emit("event", { type: "security.finding.created" });
+    expect(await screen.findByText("3 findings need a look")).toBeTruthy();
   });
 
   it("allows ClamAV from its settings page through a preview", async () => {

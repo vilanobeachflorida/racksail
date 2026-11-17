@@ -52,8 +52,8 @@ func TestOperationsAreDescribed(t *testing.T) {
 			}
 		}
 	}
-	if count != 10 {
-		t.Errorf("%d operations, want 10", count)
+	if count != 11 {
+		t.Errorf("%d operations, want 11", count)
 	}
 }
 
@@ -145,6 +145,20 @@ func TestFindingOperations(t *testing.T) {
 	}
 	if resp := apiAs(t, e, m, e.Admin).Get("/api/v1/security/findings?limit=500"); resp.Code != http.StatusOK || len(decodeBody[FindingList](t, resp.Body.Bytes()).Items) != 7 {
 		t.Errorf("the admin's findings = %d %s", resp.Code, resp.Body)
+	}
+	// The summary counts what each may see, however many there are.
+	for _, c := range []struct {
+		who  *auth.Actor
+		open int
+	}{{owner(mine.ID), len(ids)}, {e.Admin, 7}} {
+		resp := apiAs(t, e, m, c.who).Get("/api/v1/security/summary")
+		if resp.Code != http.StatusOK {
+			t.Fatalf("the summary = %d %s", resp.Code, resp.Body)
+		}
+		sum := decodeBody[Summary](t, resp.Body.Bytes())
+		if sum.Open != c.open || sum.Severity["high"] != c.open || sum.Quarantined == nil || *sum.Quarantined != 0 {
+			t.Errorf("%s's summary = %+v, want %d open", c.who.Name, sum, c.open)
+		}
 	}
 
 	// Another account's finding is not there for the owner.
