@@ -3,6 +3,9 @@
 // incoming webhooks, when a site is deployed and when a backup doesn't
 // succeed. The rooms are resources of chat.room, a kind the add-on adds,
 // so people add and change them as they do anything else in the panel.
+// A webhook's address is all it takes to post to its room, so it is a
+// secret field of the room: the panel keeps it as one of the room's
+// secrets, and the add-on reads it when it posts.
 //
 // Observe hooks can't hold a change up: the panel calls them once it is
 // done, and the SDK answers at once and posts in the background. Run by
@@ -18,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -45,7 +49,8 @@ const (
 	discordHooks = "https://discord.com/api/webhooks/"
 )
 
-// Room is a room's settings.
+// Room is a room's settings. URL holds the reference to the secret that
+// holds the webhook's address.
 type Room struct {
 	URL    string   `json:"url"`
 	Events []string `json:"events"`
@@ -70,7 +75,10 @@ func chatNotifier(client *http.Client) *addon.Addon {
 		Description: "Posts to Slack and Discord rooms when a site is deployed and when a backup doesn't succeed. " +
 			"A small example of observe hooks.",
 		Permissions: addon.Permissions{
-			Read:      []addon.DataScope{{Kind: "web.site", Fields: []string{"domains"}}, {Kind: RoomKind}},
+			Read: []addon.DataScope{{Kind: "web.site", Fields: []string{"domains"}}, {Kind: RoomKind}},
+			// Only to read the rooms' webhooks: with no more than the
+			// domains of sites, it reads none of theirs.
+			Secrets:   true,
 			Network:   []string{"hooks.slack.com", "discord.com"},
 			Resources: &addon.Resources{CPU: "5%", MemoryMB: 32},
 		},
@@ -79,7 +87,8 @@ func chatNotifier(client *http.Client) *addon.Addon {
 	a.Kind(addon.KindDecl{
 		Name: RoomKind, Prefix: "room", Scope: addon.ScopeServer, Title: "Chat room", Plural: "chat-rooms",
 		Description: "A Slack or Discord room the chat notifier posts to, by the room's incoming webhook. " +
-			"Anyone who may read rooms sees the webhook's address, which is all it takes to post there.",
+			"The webhook's address is all it takes to post there, so the panel keeps it as a secret.",
+		Secrets: []string{"url"},
 		Schema: map[string]any{
 			"type":                 "object",
 			"additionalProperties": false,
@@ -104,7 +113,9 @@ func chatNotifier(client *http.Client) *addon.Addon {
 }
 
 // rooms plans and applies rooms, which are only settings the add-on reads
-// when it posts, so they need no steps.
+// when it posts, so they need no steps. The panel checks a webhook's
+// address against the kind's schema as it keeps it, so a room's settings
+// only hold a reference to it here.
 type rooms struct{}
 
 func (rooms) Plan(_ context.Context, c *addon.KindCall) (addon.KindPlan, error) {
@@ -115,8 +126,8 @@ func (rooms) Plan(_ context.Context, c *addon.KindCall) (addon.KindPlan, error) 
 	if err := c.DecodeSpec(&r); err != nil {
 		return addon.KindPlan{}, err
 	}
-	if !strings.HasPrefix(r.URL, slackHooks) && !strings.HasPrefix(r.URL, discordHooks) {
-		return addon.KindPlan{}, addon.Invalid("%s isn't a Slack or Discord incoming webhook", r.URL)
+	if r.URL == "" {
+		return addon.KindPlan{}, addon.Invalid("the room has no webhook")
 	}
 	return addon.KindPlan{}, nil
 }
@@ -199,35 +210,46 @@ func (n *notifier) post(ctx context.Context, event, text string) error {
 		if err := res.DecodeSpec(&r); err != nil || !slices.Contains(r.Events, event) {
 			continue
 		}
-		if err := n.send(ctx, r.URL, text); err != nil {
+		hook, err := n.a.Panel.Secret(ctx, r.URL)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("reading the webhook of %s: %w", res.ID, err))
+			continue
+		}
+		if err := n.send(ctx, hook, text); err != nil {
 			errs = append(errs, fmt.Errorf("posting to %s: %w", res.ID, err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// send posts text to a webhook, in the shape its service takes.
-func (n *notifier) send(ctx context.Context, url, text string) error {
+// send posts text to a webhook, in the shape its service takes. What goes
+// wrong never names the webhook, which is the room's secret.
+func (n *notifier) send(ctx context.Context, hook, text string) error {
 	var body any
 	switch {
-	case strings.HasPrefix(url, slackHooks):
+	case strings.HasPrefix(hook, slackHooks):
 		body = map[string]string{"text": text}
-	case strings.HasPrefix(url, discordHooks):
+	case strings.HasPrefix(hook, discordHooks):
 		body = map[string]any{"content": text, "allowed_mentions": map[string]any{"parse": []string{}}}
 	default:
-		return fmt.Errorf("%s isn't a Slack or Discord incoming webhook", url)
+		return errors.New("the webhook isn't a Slack or Discord incoming webhook")
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, hook, bytes.NewReader(raw))
 	if err != nil {
-		return err
+		return errors.New("the webhook isn't an address")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := n.client.Do(req)
 	if err != nil {
+		// The client's errors name the address.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
 		return err
 	}
 	defer resp.Body.Close()

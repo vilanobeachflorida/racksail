@@ -18,6 +18,7 @@ permissions:
     - kind: web.site
       fields: [domains]
     - kind: chat.room
+  secrets: true
   network: [hooks.slack.com, discord.com]
   resources:
     cpu: 5%
@@ -28,7 +29,7 @@ kinds:
     scope: server
     title: Chat room
     plural: chat-rooms
-    description: A Slack or Discord room the chat notifier posts to, by the room's incoming webhook. Anyone who may read rooms sees the webhook's address, which is all it takes to post there.
+    description: A Slack or Discord room the chat notifier posts to, by the room's incoming webhook. The webhook's address is all it takes to post there, so the panel keeps it as a secret.
     schema:
       additionalProperties: false
       properties:
@@ -46,3 +47,4 @@ kinds:
           type: string
       required: [url, events]
       type: object
+    secrets: [url]

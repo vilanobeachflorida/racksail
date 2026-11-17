@@ -6,9 +6,9 @@ version: 1.0.0
 summary: Post to Slack and Discord rooms when a site is deployed and when a backup doesn't succeed.
 description: >-
   Adds chat rooms to the panel: a room is a Slack or Discord incoming webhook and what to post about there,
-  deploys of sites and backups that fail, partly fail or are held back. The add-on posts once a change is done,
-  so a room that doesn't answer never holds anything up. It is a small example of observe hooks built with the
-  Go SDK.
+  deploys of sites and backups that fail, partly fail or are held back. The panel keeps each webhook's address
+  as a secret of its room, which only the add-on reads. The add-on posts once a change is done, so a room that
+  doesn't answer never holds anything up. It is a small example of observe hooks built with the Go SDK.
 license: AGPL-3.0-or-later
 licenseClass: open-source
 homepage: https://github.com/vilanobeachflorida/racksail/tree/main/addons/chat-notifier

@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -17,6 +20,8 @@ import (
 type webhooks struct {
 	mu    sync.Mutex
 	posts []post
+	// down makes every post fail, as a service that can't be reached.
+	down bool
 }
 
 type post struct {
@@ -29,7 +34,11 @@ func (w *webhooks) RoundTrip(r *http.Request) (*http.Response, error) {
 	json.NewDecoder(r.Body).Decode(&body)
 	w.mu.Lock()
 	w.posts = append(w.posts, post{URL: r.URL.String(), Body: body})
+	down := w.down
 	w.mu.Unlock()
+	if down {
+		return nil, errors.New("connection refused")
+	}
 	return &http.Response{StatusCode: http.StatusNoContent, Status: "204 No Content", Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
 }
 
@@ -46,11 +55,15 @@ const (
 	discordRoom = "https://discord.com/api/webhooks/123/abc"
 )
 
+// newPanel is a fake panel with two rooms, whose webhooks it keeps as their
+// secrets, as the panel does.
 func newPanel(t *testing.T) (*addontest.Panel, *webhooks) {
 	hooks := &webhooks{}
 	p := addontest.New(t, chatNotifier(&http.Client{Transport: hooks}))
-	p.Put(RoomKind, addon.Resource{ID: "room_01", Spec: json.RawMessage(`{"url":"` + slackRoom + `","events":["deploys"]}`)})
-	p.Put(RoomKind, addon.Resource{ID: "room_02", Spec: json.RawMessage(`{"url":"` + discordRoom + `","events":["backups","deploys"]}`)})
+	p.Put(RoomKind, addon.Resource{ID: "room_01", Spec: json.RawMessage(`{"events":["deploys"]}`)})
+	p.PutSecrets("room_01", map[string]string{"url": slackRoom})
+	p.Put(RoomKind, addon.Resource{ID: "room_02", Spec: json.RawMessage(`{"events":["backups","deploys"]}`)})
+	p.PutSecrets("room_02", map[string]string{"url": discordRoom})
 	return p, hooks
 }
 
@@ -105,17 +118,46 @@ func TestBackups(t *testing.T) {
 
 func TestRooms(t *testing.T) {
 	p, _ := newPanel(t)
-	room := addon.KindResource{Kind: RoomKind, ID: "room_03", Spec: json.RawMessage(`{"url":"` + slackRoom + `","events":["deploys"]}`)}
+	room := addon.KindResource{Kind: RoomKind, ID: "room_03", Spec: json.RawMessage(`{"url":"room_03/url.chg_01","events":["deploys"]}`)}
 	if _, _, err := p.Apply(room, nil); err != nil {
-		t.Errorf("a Slack room: %v", err)
+		t.Errorf("a room: %v", err)
 	}
-	room.Spec = json.RawMessage(`{"url":"https://example.com/hook","events":["deploys"]}`)
+	room.Spec = json.RawMessage(`{"events":["deploys"]}`)
 	if _, err := p.Plan(room, nil); err == nil {
-		t.Error("a room that isn't Slack's or Discord's was planned")
+		t.Error("a room without a webhook was planned")
 	}
 	room.Deleted = true
 	if _, _, err := p.Apply(room, nil); err != nil {
 		t.Errorf("deleting a room: %v", err)
+	}
+}
+
+// A webhook's address is the room's secret, so what the add-on logs when
+// posting fails never names it.
+func TestFailuresKeepWebhooksSecret(t *testing.T) {
+	hooks := &webhooks{down: true}
+	var logged bytes.Buffer
+	a := chatNotifier(&http.Client{Transport: hooks})
+	a.Log = slog.New(slog.NewTextHandler(&logged, nil))
+	p := addontest.New(t, a)
+	p.Put(RoomKind, addon.Resource{ID: "room_01", Spec: json.RawMessage(`{"events":["backups"]}`)})
+	p.PutSecrets("room_01", map[string]string{"url": discordRoom})
+	p.Put(RoomKind, addon.Resource{ID: "room_02", Spec: json.RawMessage(`{"events":["backups"]}`)})
+	p.PutSecrets("room_02", map[string]string{"url": "https://example.com/hooks/s3cret"})
+	if err := p.Notify("backups.run.after", map[string]any{"name": "nightly", "record": map[string]any{"outcome": "failed"}}); err != nil {
+		t.Fatal(err)
+	}
+	said := logged.String()
+	if !strings.Contains(said, "posting to room_01: connection refused") || !strings.Contains(said, "posting to room_02: the webhook isn't a Slack or Discord incoming webhook") {
+		t.Errorf("the add-on logged %s", said)
+	}
+	if strings.Contains(said, "discord.com") || strings.Contains(said, "s3cret") {
+		t.Errorf("the add-on logged a webhook: %s", said)
+	}
+	for _, post := range hooks.take() {
+		if strings.Contains(post.URL, "example.com") {
+			t.Errorf("posted to %s", post.URL)
+		}
 	}
 }
 
