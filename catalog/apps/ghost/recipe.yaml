@@ -71,6 +71,7 @@ resources:
       compose: |
         services:
           ghost:
+            # renovate: datasource=docker depName=ghost
             image: ghost:6.76.0-alpine@sha256:471a5012d9ab392fe1622665f47dee4bdd12c5c0bbae1565b703f78b83c5e0bd
             restart: unless-stopped
             depends_on:
@@ -95,6 +96,7 @@ resources:
             volumes:
               - content:/var/lib/ghost/content
           db:
+            # renovate: datasource=docker depName=mysql versioning=regex:^(?<major>8)\.(?<minor>4)\.(?<patch>\d+)$
             image: mysql:8.4.13@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
             restart: unless-stopped
             environment:

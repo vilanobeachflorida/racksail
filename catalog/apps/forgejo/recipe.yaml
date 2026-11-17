@@ -46,6 +46,7 @@ resources:
       description: >-
         Forgejo at ${inputs.domain}. Until its setup page is finished, whoever opens the address first creates
         the administrator's account.
+      # renovate: datasource=docker depName=codeberg.org/forgejo/forgejo
       image: codeberg.org/forgejo/forgejo:17.0.1
       digest: sha256:fcd19ff4ebc85fb098a67e8e1d0d5a84d07dd6e8a23edcfdfd5b71a6178953be
       env:

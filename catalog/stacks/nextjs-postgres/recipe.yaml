@@ -48,6 +48,14 @@ inputs:
       - {value: "24", label: Node.js 24}
       - {value: "22", label: Node.js 22}
   - {name: databasePassword, type: password, label: Database password, description: The password the app's database user signs in with., required: true}
+# The site unpacks this download, so a new release and the checksums the pins
+# workflow writes for it reach the site's archive too.
+downloads:
+  - &release
+    # renovate: datasource=npm depName=create-next-app
+    url: https://registry.npmjs.org/create-next-app/-/create-next-app-16.4.6.tgz
+    sha256: a92618fad6f390baf4cc20a69a887ab4db0f616ef9cc53e562b839124456d4b8
+    size: 189031
 resources:
   - name: postgres
     kind: databases.server
@@ -75,9 +83,7 @@ resources:
       source:
         type: archive
         archive:
-          url: https://registry.npmjs.org/create-next-app/-/create-next-app-16.4.6.tgz
-          sha256: a92618fad6f390baf4cc20a69a887ab4db0f616ef9cc53e562b839124456d4b8
-          size: 189031
+          <<: *release
           format: tar.gz
           strip: 1
       build:
@@ -91,11 +97,6 @@ resources:
         NEXT_TELEMETRY_DISABLED: "1"
       database: "${resources.database.id}"
     dependsOn: [user]
-downloads:
-  # renovate: datasource=npm depName=create-next-app
-  - url: https://registry.npmjs.org/create-next-app/-/create-next-app-16.4.6.tgz
-    sha256: a92618fad6f390baf4cc20a69a887ab4db0f616ef9cc53e562b839124456d4b8
-    size: 189031
 health:
   - {type: http, target: "https://${inputs.domain}/", timeoutSeconds: 600}
   - {type: unit, target: "racksail-db-${inputs.name}-db.service"}

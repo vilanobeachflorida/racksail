@@ -38,6 +38,7 @@ resources:
       description: >-
         Uptime Kuma at ${inputs.domain}. Until its administrator's account is created, whoever opens the address
         first creates it.
+      # renovate: datasource=docker depName=louislam/uptime-kuma
       image: louislam/uptime-kuma:2.5.9
       digest: sha256:e88415a90dd2f7efecdbc18de0490aff292764a3ac471531bf1d0481725591bd
       env:

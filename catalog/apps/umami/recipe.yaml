@@ -55,6 +55,7 @@ resources:
       compose: |
         services:
           umami:
+            # renovate: datasource=docker depName=ghcr.io/umami-software/umami
             image: ghcr.io/umami-software/umami:3.4.1@sha256:e69d1a7932e9dab0fc523edc7be1f3a53f3c261f57856fc2167ae74a8fc022e8
             restart: unless-stopped
             depends_on:
@@ -65,6 +66,7 @@ resources:
               APP_SECRET: ${APP_SECRET:?Umami needs its app secret}
               DISABLE_TELEMETRY: "1"
           db:
+            # renovate: datasource=docker depName=postgres versioning=regex:^(?<major>17)\.(?<minor>\d+)-(?<compatibility>alpine)$
             image: postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0
             restart: unless-stopped
             environment:

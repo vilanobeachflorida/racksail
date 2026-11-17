@@ -30,6 +30,14 @@ inputs:
     description: The site's short name within its account, which names its directory; it can't be changed later.
     default: site
     pattern: "[a-z]([a-z0-9-]{0,30}[a-z0-9])?"
+# The site unpacks this download, so a new release and the checksums the pins
+# workflow writes for it reach the site's archive too.
+downloads:
+  - &release
+    # renovate: datasource=github-releases depName=h5bp/html5-boilerplate
+    url: https://github.com/h5bp/html5-boilerplate/releases/download/v9.0.1/html5-boilerplate_v9.0.1.zip
+    sha256: f8b02fecb4532381a49a2eb9f481cf46f4e3a420f09587ce5cc6309d9ec67076
+    size: 14047
 resources:
   - name: site
     kind: web.site
@@ -40,15 +48,8 @@ resources:
       source:
         type: direct
         archive:
-          url: https://github.com/h5bp/html5-boilerplate/releases/download/v9.0.1/html5-boilerplate_v9.0.1.zip
-          sha256: f8b02fecb4532381a49a2eb9f481cf46f4e3a420f09587ce5cc6309d9ec67076
-          size: 14047
+          <<: *release
           format: zip
-downloads:
-  # renovate: datasource=github-releases depName=h5bp/html5-boilerplate
-  - url: https://github.com/h5bp/html5-boilerplate/releases/download/v9.0.1/html5-boilerplate_v9.0.1.zip
-    sha256: f8b02fecb4532381a49a2eb9f481cf46f4e3a420f09587ce5cc6309d9ec67076
-    size: 14047
 health:
   - {type: http, target: "https://${inputs.domain}/"}
 upgrade:

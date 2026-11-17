@@ -89,6 +89,15 @@
         "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*version:\\s*\"?(?<currentValue>[^\"\\s]+)\"?",
         "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*-?\\s*url:\\s*\"?[^\"\\s]*?(?<currentValue>[0-9]+\\.[0-9]+(\\.[0-9]+)?)[^\"\\s]*\"?"
       ]
+    },
+    {
+      "customType": "regex",
+      "description": "Images catalog recipes pin by tag and digest, marked with a renovate comment on the line before: a compose file's image@digest, or a container app's image with its digest on the next line. Each update changes the tag and the digest together.",
+      "managerFilePatterns": ["/^catalog/.+/recipe\\.yaml$/"],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*-?\\s*image:\\s*\"?[^\"\\s@]+:(?<currentValue>[^\"\\s:@]+)@(?<currentDigest>sha256:[a-f0-9]{64})\"?",
+        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*image:\\s*\"?[^\"\\s@]+:(?<currentValue>[^\"\\s:@]+)\"?\\s*\\n\\s*digest:\\s*\"?(?<currentDigest>sha256:[a-f0-9]{64})\"?"
+      ]
     }
   ]
 }

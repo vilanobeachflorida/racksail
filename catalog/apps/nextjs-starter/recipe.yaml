@@ -45,6 +45,14 @@ inputs:
       - {value: "26", label: Node.js 26}
       - {value: "24", label: Node.js 24}
       - {value: "22", label: Node.js 22}
+# The site unpacks this download, so a new release and the checksums the pins
+# workflow writes for it reach the site's archive too.
+downloads:
+  - &release
+    # renovate: datasource=npm depName=create-next-app
+    url: https://registry.npmjs.org/create-next-app/-/create-next-app-16.4.6.tgz
+    sha256: a92618fad6f390baf4cc20a69a887ab4db0f616ef9cc53e562b839124456d4b8
+    size: 189031
 resources:
   - name: site
     kind: web.site
@@ -56,9 +64,7 @@ resources:
       source:
         type: archive
         archive:
-          url: https://registry.npmjs.org/create-next-app/-/create-next-app-16.4.6.tgz
-          sha256: a92618fad6f390baf4cc20a69a887ab4db0f616ef9cc53e562b839124456d4b8
-          size: 189031
+          <<: *release
           format: tar.gz
           strip: 1
       build:
@@ -70,11 +76,6 @@ resources:
         - {name: web, type: web, command: "node starter/node_modules/next/dist/bin/next start starter --hostname 127.0.0.1 --port {port}"}
       env:
         NEXT_TELEMETRY_DISABLED: "1"
-downloads:
-  # renovate: datasource=npm depName=create-next-app
-  - url: https://registry.npmjs.org/create-next-app/-/create-next-app-16.4.6.tgz
-    sha256: a92618fad6f390baf4cc20a69a887ab4db0f616ef9cc53e562b839124456d4b8
-    size: 189031
 health:
   - {type: http, target: "https://${inputs.domain}/", timeoutSeconds: 600}
 upgrade:
