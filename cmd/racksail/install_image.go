@@ -41,7 +41,13 @@ func lookForAnswers(cmd *cobra.Command, b *system.Backend) ([]byte, error) {
 	if err != nil && !errors.Is(err, system.ErrNotFound) {
 		return nil, err
 	}
-	data, source, err := installer.FindAnswersAtBoot(ctx, b, string(cmdline), time.Second)
+	data, source, err := installer.FindAnswersAtBoot(ctx, b, string(cmdline), installer.BootWait{
+		Every:   time.Second,
+		Network: installer.AnswersNetworkWait,
+		Retrying: func(err error) {
+			fmt.Fprintf(cmd.OutOrStdout(), "%v. Trying again for two minutes while the network comes up.\n", err)
+		},
+	})
 	if err != nil {
 		return nil, err
 	}

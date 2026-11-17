@@ -119,11 +119,57 @@ func FindAnswers(ctx context.Context, b *system.Backend, cmdline string) (data [
 // and an installer that looked once would show its questions to nobody.
 const AnswersSettle = 20 * time.Second
 
-// FindAnswersAtBoot is FindAnswers for an installer started right after the
-// image booted: while the machine has been up for less than AnswersSettle
-// and there are no answers yet, it looks again every interval. Later starts,
-// and systems that don't say how long they've been up, look once.
-func FindAnswersAtBoot(ctx context.Context, b *system.Backend, cmdline string, every time.Duration) (data []byte, source string, err error) {
+// AnswersNetworkWait is how long the installer image keeps trying the URL
+// the kernel command line gives for the answers. The image starts the
+// installer without waiting for the network, and a DHCP lease, or a switch
+// port that listens before it forwards, can take a while.
+const AnswersNetworkWait = 2 * time.Minute
+
+// BootWait says how FindAnswersAtBoot waits for answers that aren't there
+// yet.
+type BootWait struct {
+	// Every is how often it looks again.
+	Every time.Duration
+	// Network is how long it keeps trying the answers' URL, such as
+	// AnswersNetworkWait.
+	Network time.Duration
+	// Retrying, when set, is told why the URL didn't answer the first time
+	// it doesn't.
+	Retrying func(error)
+}
+
+// FindAnswersAtBoot is FindAnswers for the installer image. The answers' URL
+// is tried until it answers or w.Network has passed. Without a URL, while
+// the machine has been up for less than AnswersSettle and no volume holds
+// answers yet, it looks again every w.Every; later starts, and systems that
+// don't say how long they've been up, look once.
+func FindAnswersAtBoot(ctx context.Context, b *system.Backend, cmdline string, w BootWait) (data []byte, source string, err error) {
+	u, err := AnswersURL(cmdline)
+	if err != nil {
+		return nil, "", err
+	}
+	if u != "" {
+		deadline := time.Now().Add(w.Network)
+		for {
+			data, source, err := FindAnswers(ctx, b, cmdline)
+			if err == nil {
+				return data, source, nil
+			}
+			left := time.Until(deadline)
+			if left <= 0 {
+				return nil, source, err
+			}
+			if w.Retrying != nil {
+				w.Retrying(err)
+				w.Retrying = nil
+			}
+			select {
+			case <-ctx.Done():
+				return nil, source, ctx.Err()
+			case <-time.After(min(w.Every, left)):
+			}
+		}
+	}
 	// The uptime is read once; the wait is then measured on this process's
 	// own clock.
 	var deadline time.Time
@@ -146,7 +192,7 @@ func FindAnswersAtBoot(ctx context.Context, b *system.Backend, cmdline string, e
 		select {
 		case <-ctx.Done():
 			return nil, "", ctx.Err()
-		case <-time.After(min(every, left)):
+		case <-time.After(min(w.Every, left)):
 		}
 	}
 }

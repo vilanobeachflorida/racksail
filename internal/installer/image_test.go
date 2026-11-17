@@ -208,7 +208,7 @@ func TestFindAnswersAtBoot(t *testing.T) {
 	m := installerMachine(t)
 	b := m.Backend()
 	// No /proc/uptime: look once.
-	if data, _, err := FindAnswersAtBoot(ctx, b, "", time.Millisecond); err != nil || data != nil {
+	if data, _, err := FindAnswersAtBoot(ctx, b, "", BootWait{Every: time.Millisecond}); err != nil || data != nil {
 		t.Fatalf("without an uptime: %q, %v", data, err)
 	}
 	if err := simWrite(ctx, b.Files, "/proc/uptime", []byte("4.25 3.10\n"), 0o444); err != nil {
@@ -229,7 +229,7 @@ func TestFindAnswersAtBoot(t *testing.T) {
 		time.Sleep(30 * time.Millisecond)
 		plugged <- m.AddDisk(stick)
 	}()
-	data, source, err := FindAnswersAtBoot(ctx, b, "", 5*time.Millisecond)
+	data, source, err := FindAnswersAtBoot(ctx, b, "", BootWait{Every: 5 * time.Millisecond})
 	if err != nil || string(data) != answersYAML || source != "/dev/sdu" {
 		t.Fatalf("a stick that shows up late: %q, %q, %v", data, source, err)
 	}
@@ -243,7 +243,7 @@ func TestFindAnswersAtBoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	if data, _, err := FindAnswersAtBoot(ctx, other.Backend(), "", time.Hour); err != nil || data != nil {
+	if data, _, err := FindAnswersAtBoot(ctx, other.Backend(), "", BootWait{Every: time.Hour}); err != nil || data != nil {
 		t.Fatalf("nothing plugged in: %q, %v", data, err)
 	}
 	if waited := time.Since(start); waited > 5*time.Second {
@@ -254,7 +254,7 @@ func TestFindAnswersAtBoot(t *testing.T) {
 	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, _, err := FindAnswersAtBoot(cancelled, other.Backend(), "", time.Hour); !errors.Is(err, context.Canceled) {
+	if _, _, err := FindAnswersAtBoot(cancelled, other.Backend(), "", BootWait{Every: time.Hour}); !errors.Is(err, context.Canceled) {
 		t.Errorf("a cancelled wait: %v", err)
 	}
 	for _, bad := range []string{"", "soon 1.0", "-3 1.0"} {
@@ -264,6 +264,46 @@ func TestFindAnswersAtBoot(t *testing.T) {
 		if up, ok := Uptime(ctx, other.Backend().Files); ok {
 			t.Errorf("Uptime(%q) = %v", bad, up)
 		}
+	}
+}
+
+// The image starts the installer before the network is up, so the answers'
+// URL is tried again for a while, and the person at the console is told why
+// it waits.
+func TestFindAnswersAtBootWaitsForTheNetwork(t *testing.T) {
+	ctx := context.Background()
+	m := installerMachine(t)
+	const url = "https://deploy.example.test/web1.yaml"
+	cmdline := "boot=live racksail.answers=" + url
+	var told []string
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		time.Sleep(30 * time.Millisecond)
+		m.SetDownload(url, []byte(answersYAML))
+	}()
+	w := BootWait{Every: 5 * time.Millisecond, Network: 10 * time.Second, Retrying: func(err error) { told = append(told, err.Error()) }}
+	data, source, err := FindAnswersAtBoot(ctx, m.Backend(), cmdline, w)
+	<-answered
+	if err != nil || string(data) != answersYAML || source != url {
+		t.Fatalf("answers once the network is up: %q, %q, %v", data, source, err)
+	}
+	if len(told) != 1 || !strings.Contains(told[0], url) {
+		t.Errorf("the console was told %q", told)
+	}
+
+	// A URL that never answers is an error once the wait is over, and one
+	// that isn't https is refused at once.
+	other := installerMachine(t)
+	start := time.Now()
+	if _, _, err := FindAnswersAtBoot(ctx, other.Backend(), cmdline, BootWait{Every: time.Millisecond, Network: 20 * time.Millisecond}); err == nil {
+		t.Error("a URL that never answers")
+	}
+	if waited := time.Since(start); waited > 5*time.Second {
+		t.Errorf("waited %s for a URL given 20ms", waited)
+	}
+	if _, _, err := FindAnswersAtBoot(ctx, other.Backend(), "racksail.answers=http://deploy.example.test/a.yaml", BootWait{Every: time.Hour, Network: time.Hour}); err == nil {
+		t.Error("a plain http URL")
 	}
 }
 
