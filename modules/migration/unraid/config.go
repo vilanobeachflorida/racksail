@@ -227,6 +227,11 @@ func (c *Config) readDisks(data []byte, pools map[string]map[string]string) {
 		}
 		kind := strings.ToLower(v["type"])
 		id := strings.TrimSpace(v["id"])
+		if id == "" {
+			// A disk assigned to the slot but missing has no ID of its
+			// own, only the one the array knows it by.
+			id = strings.TrimSpace(v["idSb"])
+		}
 		if id == "" || kind == "flash" {
 			continue
 		}

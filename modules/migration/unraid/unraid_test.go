@@ -266,8 +266,17 @@ func TestPlanSafety(t *testing.T) {
 			t.Errorf("%s: %v", status, err)
 		}
 	}
-	// Without disks.ini nothing says which disk is where.
+	// A disk missing from its slot is known only by the ID the array
+	// keeps, and its files are only in parity too.
 	g := f
+	g.Disks = []byte(strings.Replace(string(f.Disks), `id="ST4000VN008-2DR166_ZGY0DAT2"`+"\nstatus=\"DISK_OK\"", `id=""`+"\nidSb=\"ST4000VN008-2DR166_ZGY0DAT2\"\nstatus=\"DISK_NP_DSBL\"", 1))
+	if c, err := Parse(g); err != nil {
+		t.Fatal(err)
+	} else if _, err := buildPlan(c, Options{}); i18n.From(err).Code != ErrEmulatedDisk.Code || !strings.Contains(err.Error(), "missing") {
+		t.Errorf("a missing disk: %v", err)
+	}
+	// Without disks.ini nothing says which disk is where.
+	g = f
 	g.Disks = nil
 	if _, err := Parse(g); i18n.From(err).Code != ErrNoAssignments.Code {
 		t.Errorf("no assignments: %v", err)
