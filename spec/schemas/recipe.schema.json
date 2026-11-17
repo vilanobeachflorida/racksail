@@ -60,7 +60,7 @@
         "features": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "enum": ["virtualization", "kvm", "iommu", "gpu"] }
+          "items": { "enum": ["virtualization", "kvm", "iommu", "gpu", "x86-64-v2"] }
         }
       }
     },
