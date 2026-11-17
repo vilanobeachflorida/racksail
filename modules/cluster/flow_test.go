@@ -106,8 +106,8 @@ func clusterOfTwo(t *testing.T) (*modulestest.Env, *Module, store.ID, *sim.Machi
 }
 
 // clusterOfTwoWith is clusterOfTwo with more of what the network and DNS
-// modules provide.
-func clusterOfTwoWith(t *testing.T, network, dns []capabilities.Provision) (*modulestest.Env, *Module, store.ID, *sim.Machine) {
+// modules provide, and more modules.
+func clusterOfTwoWith(t *testing.T, network, dns []capabilities.Provision, more ...modules.Module) (*modulestest.Env, *Module, store.ID, *sim.Machine) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -117,7 +117,7 @@ func clusterOfTwoWith(t *testing.T, network, dns []capabilities.Provision) (*mod
 		Reconcilers: func(*modules.Services) []reconcile.Reconciler {
 			return []reconcile.Reconciler{reconcile.Typed(account.Kind, readyAccount{})}
 		},
-	}, modulestest.StandIn("network", network...), modulestest.StandIn("dns", dns...), newPagesModule(), m)
+	}, append([]modules.Module{modulestest.StandIn("network", network...), modulestest.StandIn("dns", dns...), newPagesModule(), m}, more...)...)
 	e.TurnOn(t, "network")
 	if len(dns) > 0 {
 		e.TurnOn(t, "dns")
