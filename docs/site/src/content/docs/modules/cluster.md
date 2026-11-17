@@ -29,7 +29,9 @@ Join tokens are made only by **Add a server** and **New join token**, which need
 
 With the Network module, the panel's firewall lets each server reach the hub on port 8444, and Incus's port 8446 for virtual machines moving off the panel's server, from that server's address only. While a server's address is left out, the hub's port is open to every address, where joining still needs the token and connecting a certificate; give every server its address to close it to the rest.
 
-The joined servers let each other in: each joined server's firewall gets the addresses of the panel's server and of every other joined server in its allow list, so moves, standby copies, database connections and virtual machines go between them. The cluster takes out only the addresses it added, never what you put in a server's allow list yourself, and takes a server's addresses out of the others' lists once it is removed.
+The joined servers let each other in: each joined server's firewall gets the addresses of the panel's server and of every other joined server in its allow list, so moves, standby copies, database connections and virtual machines go between them. The cluster takes out only the addresses it added, never what you put in a server's allow list yourself, and takes a server's addresses out of the others' lists once it is removed. A server being removed loses the addresses the cluster added to its own list while its agent still answers.
+
+The module can't be turned off while the cluster has servers. Removing it with its data removes every server that way.
 
 ### Removing a server
 
@@ -126,7 +128,6 @@ The module's own records, its servers, placement settings, moves, standby pairs 
 - Moves copy an account's directories in full each time, rather than only what changed.
 - A database server on one server is reached from another over the network, which its own settings must allow.
 - Joined servers let each other in on every port, not only those Racksail uses.
-- Turning the module off leaves the joined servers' firewalls as they are; remove the servers first to take the cluster's addresses out of them.
 - A standby panel is up to a minute behind the panel: what changed after the replica last arrived isn't there once the standby is promoted.
 
 Virtual machines move between servers with the [Virtual machines](../vms/) module.

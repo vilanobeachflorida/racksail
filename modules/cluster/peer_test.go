@@ -120,3 +120,59 @@ func TestPeering(t *testing.T) {
 		t.Errorf("allow sets = %v, the address put there by hand went too", v4)
 	}
 }
+
+// firewalled gives web2 Racksail's firewall with an address let in by
+// hand, and has the cluster peer it again.
+func firewalled(t *testing.T, e *modulestest.Env, web2 store.ID, machine *sim.Machine) agent.Client {
+	t.Helper()
+	ctx := t.Context()
+	client := agent.NewLocal(machine.Backend(), nil)
+	ruleset := "table inet racksail {\n  set allow_v4 { type ipv4_addr; }\n  set allow_v6 { type ipv6_addr; }\n" +
+		"  chain input { type filter hook input priority 0; policy drop; }\n}\n"
+	if _, err := agent.ApplyFirewall.Call(ctx, client, agent.ApplyFirewallInput{Ruleset: ruleset}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.AddFirewallElements.Call(ctx, client, agent.SetElementsInput{
+		Set: system.FirewallSet("allow", false), Elements: []system.SetElement{{Value: "198.51.100.7"}},
+	}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Runner.Reconcile(ctx, web2, nil); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Server.Get(ctx, e.Store, web2)
+	if err != nil || len(s.Status.Peers) == 0 {
+		t.Fatalf("web2 wasn't peered: %+v, %v", s.Status, err)
+	}
+	return client
+}
+
+// The module can't be turned off while the cluster has servers; removing
+// it with its data removes them, each taking the addresses the cluster
+// added out of its firewall while its agent still answers, never what was
+// put there by hand.
+func TestRemovingTheModuleUnpeers(t *testing.T) {
+	e, _, web2, machine := clusterOfTwo(t)
+	client := firewalled(t, e, web2, machine)
+	s, err := Server.Get(t.Context(), e.Store, web2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed := append(elements(t, client, false), elements(t, client, true)...)
+	for _, p := range s.Status.Peers {
+		if !slices.Contains(allowed, p) {
+			t.Fatalf("%s isn't let in while web2 is in the cluster: %v", p, allowed)
+		}
+	}
+
+	e.Remove(t, "cluster", false)
+	allowed = append(elements(t, client, false), elements(t, client, true)...)
+	for _, p := range s.Status.Peers {
+		if slices.Contains(allowed, p) {
+			t.Errorf("%s is still let in after removing the module: %v", p, allowed)
+		}
+	}
+	if !slices.Contains(allowed, "198.51.100.7") {
+		t.Errorf("allow sets = %v, the address put there by hand went too", allowed)
+	}
+}
