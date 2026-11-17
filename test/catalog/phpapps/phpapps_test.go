@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -27,12 +28,10 @@ const appsDir = "../../../catalog/apps"
 type app struct {
 	// id is the recipe's directory under catalog/apps.
 	id string
-	// next is the version the upgrade moves to: the recipe's version is
-	// replaced with it wherever it appears, its download addresses too.
-	next string
-	// alsoNext are other releases the new version pins, old for new, such
-	// as the plugin a WordPress release comes with.
-	alsoNext map[string]string
+	// alsoMoves finds another release the new version moves up too, such
+	// as the plugin a WordPress release comes with; its group is the
+	// release's version.
+	alsoMoves *regexp.Regexp
 	// files are the release's files below its top folder: what the health
 	// checks ask for and what the app is recognized by.
 	files map[string]string
@@ -74,7 +73,7 @@ var wordpress = map[string]string{
 
 var apps = []app{
 	{
-		id: "wordpress-site", next: "7.1.5", files: wordpress,
+		id: "wordpress-site", files: wordpress,
 		keep: "wp-content/uploads/2026/11/photo.jpg",
 		log: []string{
 			"$ wp config create", "$ wp config set DB_NAME", "$ wp config set DB_HOST", "$ wp config set DISALLOW_FILE_EDIT",
@@ -85,7 +84,7 @@ var apps = []app{
 	{
 		// A new version is a new WordPress release, which moves WooCommerce
 		// up too.
-		id: "woocommerce-shop", next: "7.1.5", alsoNext: map[string]string{"11.2.2": "11.2.3"}, files: wordpress,
+		id: "woocommerce-shop", alsoMoves: regexp.MustCompile(`/woocommerce\.([0-9.]+)\.zip`), files: wordpress,
 		routes: map[string]int{"/wp-json/wc/store/v1/products": 200},
 		keep:   "wp-content/uploads/2026/11/product.jpg",
 		log: []string{
@@ -96,7 +95,7 @@ var apps = []app{
 		jobs: map[string]job{"wp-cron": {everyMinute, "3600s"}},
 	},
 	{
-		id: "laravel-app", next: "13.11.1",
+		id: "laravel-app",
 		files: map[string]string{
 			"artisan": "#!/usr/bin/env php\n<?php", "composer.json": `{"require": {"laravel/framework": "^13.0"}}`,
 			"bootstrap/app.php": "<?php", "public/index.php": "<?php", "storage/app/public/.gitignore": "*", "storage/logs/.gitignore": "*",
@@ -108,7 +107,7 @@ var apps = []app{
 		workers: []string{"queue"},
 	},
 	{
-		id: "symfony", next: "7.4.100",
+		id: "symfony",
 		// public/index.php stands for what the Flex recipes write.
 		files:  map[string]string{"composer.json": `{"require": {"symfony/flex": "^2"}}`, "public/index.php": "<?php"},
 		routes: map[string]int{"/": 404},
@@ -116,7 +115,7 @@ var apps = []app{
 		log:    []string{"$ php -r", "$ composer require symfony/console", "$ php bin/console cache:clear"},
 	},
 	{
-		id: "drupal", next: "11.4.13",
+		id: "drupal",
 		files: map[string]string{
 			"composer.json": `{"require": {"drupal/core-recommended": "^11.4"}}`, "composer.lock": "{}", "web/index.php": "<?php",
 			"web/core/lib/Drupal.php": "<?php", "web/sites/default/default.settings.php": "<?php",
@@ -129,7 +128,7 @@ var apps = []app{
 		jobs: map[string]job{"cron": {hourly, "3600s"}},
 	},
 	{
-		id: "joomla", next: "6.2.1",
+		id: "joomla",
 		files: map[string]string{
 			"index.php": "<?php", "administrator/index.php": "<?php", "administrator/manifests/files/joomla.xml": "<extension/>",
 			"installation/joomla.php": "<?php", "cli/joomla.php": "<?php", "images/joomla_black.png": "png",
@@ -141,7 +140,7 @@ var apps = []app{
 		},
 	},
 	{
-		id: "nextcloud", next: "35.0.3",
+		id: "nextcloud",
 		files: map[string]string{
 			"index.php": "<?php", "status.php": "<?php", "occ": "<?php", "cron.php": "<?php", "version.php": "<?php",
 			"config/config.sample.php": "<?php", "config/CAN_INSTALL": "", "apps/files/appinfo/info.xml": "<info/>",
@@ -151,7 +150,7 @@ var apps = []app{
 		jobs: map[string]job{"cron": {every5Minutes, "3600s"}},
 	},
 	{
-		id: "magento-open-source", next: "2.4.10",
+		id: "magento-open-source",
 		files: map[string]string{
 			"composer.json": `{"name": "magento/magento2ce", "require": {"magento/magento-composer-installer": "*"}}`, "composer.lock": "{}",
 			"bin/magento": "#!/usr/bin/env php\n<?php", "app/etc/di.xml": "<config/>", "pub/index.php": "<?php", "pub/health_check.php": "<?php",
@@ -170,7 +169,9 @@ var apps = []app{
 
 // TestApps installs each PHP app of the official catalog with its install
 // test's inputs, checks it, upgrades it to a newer release and uninstalls
-// it, keeping its data.
+// it, keeping its data. The newer release is the recipe's version with its
+// last number one up, wherever the recipe names it, so the test follows
+// the recipe through dependency updates.
 func TestApps(t *testing.T) {
 	for _, a := range apps {
 		t.Run(a.id, func(t *testing.T) {
@@ -195,9 +196,7 @@ func testApp(t *testing.T, a app) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(original), r.Version) || a.next == r.Version {
-		t.Fatalf("the upgrade moves %s from %s to %s", a.id, r.Version, a.next)
-	}
+	next := nextVersion(t, r.Version)
 	if got := r.Tests.Inputs["databaseServer"]; got != string(serverID) {
 		t.Fatalf("the install test names database server %v, not the tests' %s", got, serverID)
 	}
@@ -261,9 +260,16 @@ func testApp(t *testing.T, a app) {
 
 	// Upgrade. Upstream files the new version doesn't move stay as they
 	// were, byte for byte, as upstream's do.
-	newer := strings.ReplaceAll(string(original), r.Version, a.next)
-	for old, next := range a.alsoNext {
-		newer = strings.ReplaceAll(newer, old, next)
+	newer := strings.ReplaceAll(string(original), r.Version, next)
+	var moved []string
+	if a.alsoMoves != nil {
+		m := a.alsoMoves.FindStringSubmatch(newer)
+		if m == nil {
+			t.Fatalf("%s pins no release %s finds", a.id, a.alsoMoves)
+		}
+		to := strings.Replace(m[0], m[1], nextVersion(t, m[1]), 1)
+		newer = strings.ReplaceAll(newer, m[0], to)
+		moved = append(moved, to)
 	}
 	nr, err := recipes.Parse([]byte(newer))
 	if err != nil {
@@ -276,7 +282,7 @@ func testApp(t *testing.T, a app) {
 	}
 	te.apply(t, req)
 	inst = te.installation(t, inst.ID)
-	if inst.Spec.Version != a.next || inst.Status.Applied != a.next {
+	if inst.Spec.Version != next || inst.Status.Applied != next {
 		t.Fatalf("after the upgrade the installation is at %s, applied %s", inst.Spec.Version, inst.Status.Applied)
 	}
 	for _, h := range inst.Status.Health {
@@ -291,9 +297,9 @@ func testApp(t *testing.T, a app) {
 	te.checkLog(t, upgraded, "r2")
 	te.checkUnits(t, upgraded)
 	spec, _ := json.Marshal(upgraded.Spec)
-	for _, next := range a.alsoNext {
-		if !strings.Contains(string(spec), next) {
-			t.Errorf("after the upgrade the site doesn't pin %s", next)
+	for _, release := range moved {
+		if !strings.Contains(string(spec), release) {
+			t.Errorf("after the upgrade the site doesn't pin %s", release)
 		}
 	}
 	// The subvolume the site's files are on is snapshotted, labelled for
@@ -482,6 +488,17 @@ func (te *env) checkUnits(t *testing.T, site *store.Object[web.SiteSpec, web.Sit
 	if slices.Sort(workers); !slices.Equal(workers, te.app.workers) {
 		t.Errorf("the site's workers are %q, want %q", workers, te.app.workers)
 	}
+}
+
+// nextVersion is the version after another, its last number one up.
+func nextVersion(t *testing.T, v string) string {
+	t.Helper()
+	i := strings.LastIndex(v, ".") + 1
+	n, err := strconv.Atoi(v[i:])
+	if err != nil {
+		t.Fatalf("version %s doesn't end in a number", v)
+	}
+	return v[:i] + strconv.Itoa(n+1)
 }
 
 // archiveOf is the address of the release a recipe's site deploys.
