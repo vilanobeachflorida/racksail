@@ -564,10 +564,11 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		// make shares.
 		"listSharesPools": {},
 
-		// Automations: runs and exports are for who may read the workflow,
-		// an import for who may make or change workflows where it goes, and
-		// a webhook's address for who may change the workflow.
+		// Automations: runs, their overview and exports are for who may read
+		// the workflow, an import for who may make or change workflows where
+		// it goes, and a webhook's address for who may change the workflow.
 		"listAutomationsRuns":           {},
+		"getAutomationsOverview":        {},
 		"getAutomationsRun":             {path: map[string]string{"run": string(store.NewID("aurun"))}},
 		"exportAutomationsWorkflow":     {path: map[string]string{"id": string(store.NewID("auwf"))}},
 		"importAutomationsWorkflow":     {body: map[string]any{"yaml": "format: 1\nworkflow:\n  name: x\n", "scope": map[string]any{"level": "account", "id": string(account.ID)}}},
