@@ -587,7 +587,7 @@ func walkTar(ctx context.Context, head []byte, src system.RandomReader, fn func(
 		}
 		it := archiveItem{entry: ArchiveEntry{Name: name, Mode: uint32(fs.FileMode(h.Mode).Perm())}, open: func() io.Reader { return tr }}
 		switch h.Typeflag {
-		case tar.TypeReg, tar.TypeRegA:
+		case tar.TypeReg:
 			it.entry.Type, it.entry.Size = EntryFile, h.Size
 		case tar.TypeDir:
 			it.entry.Type = EntryDir
