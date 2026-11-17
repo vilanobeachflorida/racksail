@@ -52866,6 +52866,16 @@
             "description": "Why the public IPv4 address isn't known",
             "type": "string"
           },
+          "forward": {
+            "description": "Behind NAT, the ports to forward to the server on the router: the panel's, those of the modules that are on, and those the edge keeps open, as the server's firewall opens them; SSH's is left out",
+            "items": {
+              "$ref": "#/components/schemas/SetupPort"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "ipv4": {
             "description": "The IPv4 address the internet sees the server at",
             "examples": [
@@ -53106,6 +53116,42 @@
         "required": [
           "name",
           "state"
+        ],
+        "type": "object"
+      },
+      "SetupPort": {
+        "additionalProperties": false,
+        "properties": {
+          "for": {
+            "description": "What serves it: the panel, a module that is on, or the edge, which publishes the web interfaces of modules",
+            "examples": [
+              "Web hosting"
+            ],
+            "type": "string"
+          },
+          "port": {
+            "description": "The port",
+            "examples": [
+              443
+            ],
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "protocol": {
+            "description": "tcp or udp",
+            "enum": [
+              "tcp",
+              "udp"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "port",
+          "protocol",
+          "for"
         ],
         "type": "object"
       },
@@ -143297,7 +143343,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Marks steps of the setup wizard done, skipped or to do, and finishes the wizard so the panel stops offering it, or offers it again. The steps' own settings are saved by their own operations. With dryRun=true it only checks the request, and answers with the progress it would save.",
+        "description": "Marks steps of the setup wizard done, skipped or to do, and finishes the wizard so the panel stops offering it, or offers it again. The steps' own settings are saved by their own operations. Each save is kept in the audit log, and finishing the wizard, offering it again and skipping a step publish core.setup.finished, core.setup.reopened and core.setup.step_skipped. With dryRun=true it only checks the request, and answers with the progress it would save.",
         "operationId": "saveSetupWizard",
         "parameters": [
           {
@@ -143372,7 +143418,7 @@
     },
     "/api/v1/setup/checks": {
       "post": {
-        "description": "Looks at the server the way the internet does: its addresses and the one the internet sees it at, so NAT shows; what its name and its name servers' names resolve to; and, when asked, whether mail can leave on port 25 and what its public addresses' reverse DNS gives. Nothing changes.",
+        "description": "Looks at the server the way the internet does: its addresses and the one the internet sees it at, so NAT shows, with the ports to forward to it; what its name and its name servers' names resolve to; and, when asked, whether mail can leave on port 25 and what its public addresses' reverse DNS gives. Nothing changes.",
         "operationId": "checkSetup",
         "requestBody": {
           "content": {

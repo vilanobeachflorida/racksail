@@ -1,15 +1,37 @@
 import { RefreshCw } from "lucide-react";
+import type { ReactNode } from "react";
 import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
-import type { Checks } from "./api";
+import type { Checks, Port } from "./api";
 import { NameOutcome, Outcome, type Tone, useChecks } from "./checks";
 import { onboardingMessages as m } from "./messages";
 import type { StepProps } from "./step";
 
-/** The ports the internet needs to reach on a server behind NAT. */
-const forwardedPorts = "80, 443, 25, 465, 587, 993";
+/**
+ * The ports a router in front of the server forwards to it, as the checks
+ * list them from what is on, with what serves each.
+ */
+function ForwardedPorts({ ports }: { ports: Port[] }) {
+  const intl = useIntl();
+  if (ports.length === 0) {
+    return null;
+  }
+  return (
+    <ul className="mt-1 flex flex-col" aria-label={intl.formatMessage(m.natPorts)}>
+      {ports.map((p) => (
+        <li key={`${p.protocol}/${p.port}`} className="font-mono text-xs">
+          {intl.formatMessage(m.natPort, {
+            port: String(p.port),
+            protocol: p.protocol,
+            service: p.for,
+          })}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function Addresses({ checks }: { checks: Checks }) {
   const intl = useIntl();
@@ -18,7 +40,7 @@ function Addresses({ checks }: { checks: Checks }) {
   const privateAddress = (a.local ?? []).find((l) => !l.public && !l.address.includes(":"));
   let tone: Tone = "good";
   let title = intl.formatMessage(m.publicAddress, { ipv4: a.ipv4 ?? "" });
-  let help: string | null = intl.formatMessage(m.publicAddressHelp, { local });
+  let help: ReactNode = intl.formatMessage(m.publicAddressHelp, { local });
   if (a.carrierNat) {
     tone = "problem";
     title = intl.formatMessage(m.carrierNat, { ipv4: a.ipv4 ?? "" });
@@ -26,11 +48,12 @@ function Addresses({ checks }: { checks: Checks }) {
   } else if (a.nat && a.ipv4) {
     tone = "warning";
     title = intl.formatMessage(m.nat, { ipv4: a.ipv4 });
-    help = intl.formatMessage(m.natHelp, {
-      local: privateAddress?.address ?? local,
-      ports: forwardedPorts,
-      ipv4: a.ipv4,
-    });
+    help = (
+      <>
+        {intl.formatMessage(m.natHelp, { local: privateAddress?.address ?? local, ipv4: a.ipv4 })}
+        <ForwardedPorts ports={a.forward ?? []} />
+      </>
+    );
   } else if (!a.ipv4) {
     tone = "warning";
     title = intl.formatMessage(m.noPublicAddress);

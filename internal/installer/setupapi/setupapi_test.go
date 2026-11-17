@@ -43,6 +43,7 @@ type panel struct {
 	m     *sim.Machine
 	state string
 	log   *events.Log
+	svc   *modules.Services
 }
 
 func newPanel(t *testing.T, actor *auth.Actor) *panel {
@@ -58,7 +59,7 @@ func newPanel(t *testing.T, actor *auth.Actor) *panel {
 		Events: log, Audit: log,
 	}
 	srv := api.New(api.Options{Auth: signedIn{actor}, Services: services, Log: discard})
-	return &panel{h: srv.Handler(), m: m, state: state, log: log}
+	return &panel{h: srv.Handler(), m: m, state: state, log: log, svc: services}
 }
 
 // audited returns the audit records of the wizard, oldest first.
@@ -323,17 +324,54 @@ func TestChecksOfAServerWithItsOwnAddress(t *testing.T) {
 	}
 }
 
-func TestChecksOfAServerBehindNAT(t *testing.T) {
-	p := newPanel(t, admin)
-	ctx := context.Background()
-	err := p.m.Backend().Network.ApplyConfig(ctx, map[string][]byte{
+// manifestOnly is a module that is only its manifest.
+type manifestOnly struct{ man *modules.Manifest }
+
+func (m manifestOnly) Manifest() *modules.Manifest { return m.man }
+
+// edgeKeeping is the edge keeping its ports open.
+type edgeKeeping struct {
+	modules.Publishing
+	kept map[string]string
+}
+
+func (e edgeKeeping) KeptPorts(context.Context, store.Reader) (map[string]string, error) {
+	return e.kept, nil
+}
+
+// behindNAT gives the simulated server only a private address, behind a
+// router the internet sees at public.
+func behindNAT(t *testing.T, p *panel, public string) {
+	t.Helper()
+	err := p.m.Backend().Network.ApplyConfig(context.Background(), map[string][]byte{
 		"50-racksail-enp1s0.network": []byte("[Match]\nName=enp1s0\n\n[Network]\nAddress=192.168.1.10/24\nGateway=192.168.1.1\nDHCP=no\nIPv6AcceptRA=no\n"),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.m.SetDownload("https://ipv4.icanhazip.com/", []byte("198.51.100.7\n"))
+	p.m.SetDownload("https://ipv4.icanhazip.com/", []byte(public+"\n"))
+}
+
+func TestChecksOfAServerBehindNAT(t *testing.T) {
+	p := newPanel(t, admin)
+	behindNAT(t, p, "198.51.100.7")
 	p.m.SetDNS("home.example.com", netip.MustParseAddr("198.51.100.7"))
+	// Mail is on and DNS isn't; the panel listens on 9443, and the edge
+	// keeps the web's ports open.
+	reg := modules.NewRegistry()
+	for _, man := range []*modules.Manifest{
+		{ID: "network", Name: "Network", Required: true, Ports: []modules.Port{{Port: 22, Protocol: "tcp"}, {Port: 8443, Protocol: "tcp"}}},
+		{ID: "mail", Name: "Mail", Required: true, Ports: []modules.Port{{Port: 993, Protocol: "tcp"}, {Port: 25, Protocol: "tcp"}}},
+		{ID: "dns", Name: "DNS", Ports: []modules.Port{{Port: 53, Protocol: "udp"}, {Port: 53, Protocol: "tcp"}}},
+	} {
+		if err := reg.Add(manifestOnly{man}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.svc.Modules = modules.NewManager(reg, modules.ManagerOptions{Log: slog.New(slog.DiscardHandler)})
+	p.svc.Config.Panel.Listen = "[::]:9443"
+	p.svc.Publishing = edgeKeeping{kept: map[string]string{"tcp/443": "Edge", "udp/443": "Edge", "tcp/25": "Edge", "tcp/80": "Edge"}}
+
 	var c SetupChecks
 	if code := p.do(t, http.MethodPost, "/api/v1/setup/checks", SetupCheckInput{Name: "home.example.com"}, &c); code != http.StatusOK {
 		t.Fatalf("checks = %d", code)
@@ -342,9 +380,34 @@ func TestChecksOfAServerBehindNAT(t *testing.T) {
 	if !a.NAT || a.IPv4 != "198.51.100.7" || a.IPv6 != "" || len(a.Local) != 1 || a.Local[0].Address != "192.168.1.10" || a.Local[0].Public {
 		t.Errorf("addresses = %+v", a)
 	}
+	want := []SetupPort{
+		{Port: 25, Protocol: "tcp", For: "Mail"},
+		{Port: 80, Protocol: "tcp", For: "Edge"},
+		{Port: 443, Protocol: "tcp", For: "Edge"},
+		{Port: 443, Protocol: "udp", For: "Edge"},
+		{Port: 993, Protocol: "tcp", For: "Mail"},
+		{Port: 9443, Protocol: "tcp", For: panelName},
+	}
+	if !slices.Equal(a.Forward, want) {
+		t.Errorf("forward = %+v", a.Forward)
+	}
 	// The router's address is the server's as far as its names go.
 	if c.Name.State != NameHere {
 		t.Errorf("name = %+v", c.Name)
+	}
+}
+
+// Behind the carrier's own NAT nothing can be forwarded, and nothing is
+// said to be.
+func TestChecksOfAServerBehindCarrierNAT(t *testing.T) {
+	p := newPanel(t, admin)
+	behindNAT(t, p, "100.64.20.7")
+	var c SetupChecks
+	if code := p.do(t, http.MethodPost, "/api/v1/setup/checks", SetupCheckInput{}, &c); code != http.StatusOK {
+		t.Fatalf("checks = %d", code)
+	}
+	if a := c.Addresses; !a.NAT || !a.CarrierNAT || a.Forward != nil {
+		t.Errorf("addresses = %+v", a)
 	}
 }
 

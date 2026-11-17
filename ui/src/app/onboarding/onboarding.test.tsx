@@ -113,6 +113,11 @@ describe("the setup wizard", () => {
             local: [{ interface: "eth0", address: "192.168.1.10", public: false }],
             ipv4: "198.51.100.7",
             nat: true,
+            forward: [
+              { port: 25, protocol: "tcp", for: "Mail" },
+              { port: 443, protocol: "udp", for: "Edge" },
+              { port: 8443, protocol: "tcp", for: "The panel" },
+            ],
           },
           name: { name: "web1.example.com", state: "here", addresses: ["198.51.100.7"] },
           mail: { target: "gmail-smtp-in.l.google.com:25", open: false, error: "i/o timeout" },
@@ -124,9 +129,13 @@ describe("the setup wizard", () => {
     expect(
       await screen.findByText("The internet sees this server at 198.51.100.7, through NAT"),
     ).toBeInTheDocument();
+    expect(screen.getByText(/forward the ports it serves to it/)).toBeInTheDocument();
+    const ports = screen.getByRole("list", { name: "Ports to forward" });
     expect(
-      screen.getByText(/forward the ports it serves \(80, 443, 25, 465, 587, 993\) to it/),
-    ).toBeInTheDocument();
+      within(ports)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["25/tcp: Mail", "443/udp: Edge", "8443/tcp: The panel"]);
     expect(screen.getByText("Mail can't leave the server on port 25")).toBeInTheDocument();
     expect(screen.getByText(/What happened: i\/o timeout/)).toBeInTheDocument();
     expect(screen.getByText("198.51.100.7 has no reverse DNS")).toBeInTheDocument();

@@ -6,6 +6,7 @@ export type StepState = Schemas["SetupStep"]["state"];
 export type Checks = Schemas["SetupChecks"];
 export type CheckInput = Schemas["SetupCheckInput"];
 export type NameCheck = Schemas["SetupNameCheck"];
+export type Port = Schemas["SetupPort"];
 
 /** The wizard's steps in the order it shows them, as the panel keeps them. */
 export const stepIds: readonly StepId[] = [

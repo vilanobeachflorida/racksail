@@ -57,8 +57,11 @@ type SetupAddressCheck struct {
 	NAT bool `json:"nat" doc:"Whether the server reaches the internet through NAT: it has only a private IPv4 address, and a router forwards what reaches the public one"`
 	// CarrierNAT says even the router's address is the carrier's own,
 	// shared with other customers, so nothing can reach the server on it.
-	CarrierNAT bool   `json:"carrierNat,omitempty" doc:"Whether the internet sees an address in the range carriers share between customers, so nothing outside can reach the server on it"`
-	Error      string `json:"error,omitempty" doc:"Why the public IPv4 address isn't known"`
+	CarrierNAT bool `json:"carrierNat,omitempty" doc:"Whether the internet sees an address in the range carriers share between customers, so nothing outside can reach the server on it"`
+	// Forward lists, behind NAT, the ports the router forwards to the
+	// server, as its firewall opens them.
+	Forward []SetupPort `json:"forward,omitempty" doc:"Behind NAT, the ports to forward to the server on the router: the panel's, those of the modules that are on, and those the edge keeps open, as the server's firewall opens them; SSH's is left out"`
+	Error   string      `json:"error,omitempty" doc:"Why the public IPv4 address isn't known"`
 }
 
 // SetupLocalAddress is an address on one of the server's interfaces.

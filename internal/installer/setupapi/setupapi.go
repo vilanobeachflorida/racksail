@@ -188,7 +188,7 @@ func register(a huma.API, svc *modules.Services) {
 	op = huma.Operation{
 		OperationID: "checkSetup", Method: http.MethodPost, Path: api.Prefix + "/setup/checks", Tags: tags, Security: api.Protected,
 		Summary: "Check the server's names, addresses and mail",
-		Description: "Looks at the server the way the internet does: its addresses and the one the internet sees it at, so NAT shows; " +
+		Description: "Looks at the server the way the internet does: its addresses and the one the internet sees it at, so NAT shows, with the ports to forward to it; " +
 			"what its name and its name servers' names resolve to; and, when asked, whether mail can leave on port 25 and what its public addresses' reverse DNS gives. " +
 			"Nothing changes.",
 	}
@@ -203,7 +203,11 @@ func register(a huma.API, svc *modules.Services) {
 		if len(in.Body.Nameservers) > 13 {
 			return nil, i18n.Invalid(i18n.Field("body.nameservers", i18n.ErrBadValue, "reason", "give at most 13 name servers"))
 		}
-		return &checkOutput{Body: e.checks.run(ctx, in.Body)}, nil
+		out := e.checks.run(ctx, in.Body)
+		if out.Addresses.NAT && !out.Addresses.CarrierNAT {
+			out.Addresses.Forward = e.forwarded(ctx)
+		}
+		return &checkOutput{Body: out}, nil
 	})
 }
 

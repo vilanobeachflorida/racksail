@@ -43,6 +43,8 @@ export const onboardingMessages = {
   publicAddressHelp: m("onboarding.publicAddressHelp"),
   nat: m("onboarding.nat"),
   natHelp: m("onboarding.natHelp"),
+  natPorts: m("onboarding.natPorts"),
+  natPort: m("onboarding.natPort"),
   carrierNat: m("onboarding.carrierNat"),
   carrierNatHelp: m("onboarding.carrierNatHelp"),
   noPublicAddress: m("onboarding.noPublicAddress"),

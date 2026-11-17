@@ -13982,7 +13982,7 @@ export interface paths {
         get: operations["getSetupWizard"];
         /**
          * Save the setup wizard's progress
-         * @description Marks steps of the setup wizard done, skipped or to do, and finishes the wizard so the panel stops offering it, or offers it again. The steps' own settings are saved by their own operations. With dryRun=true it only checks the request, and answers with the progress it would save.
+         * @description Marks steps of the setup wizard done, skipped or to do, and finishes the wizard so the panel stops offering it, or offers it again. The steps' own settings are saved by their own operations. Each save is kept in the audit log, and finishing the wizard, offering it again and skipping a step publish core.setup.finished, core.setup.reopened and core.setup.step_skipped. With dryRun=true it only checks the request, and answers with the progress it would save.
          */
         put: operations["saveSetupWizard"];
         post?: never;
@@ -14003,7 +14003,7 @@ export interface paths {
         put?: never;
         /**
          * Check the server's names, addresses and mail
-         * @description Looks at the server the way the internet does: its addresses and the one the internet sees it at, so NAT shows; what its name and its name servers' names resolve to; and, when asked, whether mail can leave on port 25 and what its public addresses' reverse DNS gives. Nothing changes.
+         * @description Looks at the server the way the internet does: its addresses and the one the internet sees it at, so NAT shows, with the ports to forward to it; what its name and its name servers' names resolve to; and, when asked, whether mail can leave on port 25 and what its public addresses' reverse DNS gives. Nothing changes.
          */
         post: operations["checkSetup"];
         delete?: never;
@@ -41346,6 +41346,8 @@ export interface components {
             carrierNat?: boolean;
             /** @description Why the public IPv4 address isn't known */
             error?: string;
+            /** @description Behind NAT, the ports to forward to the server on the router: the panel's, those of the modules that are on, and those the edge keeps open, as the server's firewall opens them; SSH's is left out */
+            forward?: components["schemas"]["SetupPort"][] | null;
             /**
              * @description The IPv4 address the internet sees the server at
              * @example 203.0.113.10
@@ -41440,6 +41442,24 @@ export interface components {
              * @enum {string}
              */
             state: "here" | "partly" | "elsewhere" | "missing" | "invalid" | "error";
+        };
+        SetupPort: {
+            /**
+             * @description What serves it: the panel, a module that is on, or the edge, which publishes the web interfaces of modules
+             * @example Web hosting
+             */
+            for: string;
+            /**
+             * Format: int64
+             * @description The port
+             * @example 443
+             */
+            port: number;
+            /**
+             * @description tcp or udp
+             * @enum {string}
+             */
+            protocol: "tcp" | "udp";
         };
         SetupProgressChange: {
             /** @description true finishes the wizard, so the panel stops offering it; false offers it again */
