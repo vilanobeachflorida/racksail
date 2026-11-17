@@ -1,6 +1,7 @@
 package automations
 
 import (
+	"context"
 	"io/fs"
 	"log/slog"
 	"strings"
@@ -253,5 +254,56 @@ func TestQueueLimit(t *testing.T) {
 	}
 	if _, err := e.action(t, e.Admin, wf.ID, "run", RunInput{}); !ErrQueueFull.Is(err) {
 		t.Errorf("running by hand past the queue limit = %v", err)
+	}
+}
+
+// panicky is a change pipeline whose submissions break, as a bug in what a
+// step calls would.
+type panicky struct{ changeset.Pipeline }
+
+func (panicky) Submit(ctx context.Context, req changeset.Request) (*changeset.ChangeSet, error) {
+	panic("the pipeline broke")
+}
+
+// A step that breaks fails its run, as any failure does, rather than the
+// panel, and the engine goes on with the runs after it.
+func TestBrokenStep(t *testing.T) {
+	e := newEnv(t)
+	// The test moves runs on itself, so nothing else reads the services.
+	if err := e.m.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	real := e.Services.Pipeline
+	e.Services.Pipeline = panicky{real}
+	t.Cleanup(func() { e.Services.Pipeline = real })
+	server := store.ServerScope()
+	target := e.create(t, server, WorkflowSpec{Name: "Target", Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}})
+	broken := e.create(t, server, WorkflowSpec{
+		Name: "Broken",
+		Steps: []Step{
+			{ID: "change", Type: StepAction, Action: &ActionStep{Kind: Workflow.Name(), Op: "action", Resource: string(target.ID), Action: "run"}},
+			{ID: "after", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}},
+		},
+		Identity:  Identity{Permissions: []string{"automations.workflow.run"}},
+		OnFailure: []Recipient{{Email: "ops@example.com"}},
+	})
+	first := e.runNow(t, broken.ID, RunInput{})
+	second := e.runNow(t, target.ID, RunInput{})
+	e.m.drain(ctx)
+	got, err := e.m.records().Run(ctx, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != RunFailed || got.Error != "an internal error stopped the run" || got.Ended.IsZero() {
+		t.Errorf("the broken run = %s %q", got.State, got.Error)
+	}
+	if steps(got) != "change=failed after=skipped" || got.Steps[0].Error != "an internal error stopped the step" || got.Steps[0].Ended.IsZero() {
+		t.Errorf("the broken run's steps = %s, %q", steps(got), got.Steps[0].Error)
+	}
+	if notes := strings.Join(e.sent(t), "; "); notes != "ops@example.com: The run of Broken failed" {
+		t.Errorf("notifications = %s", notes)
+	}
+	if after, err := e.m.records().Run(ctx, second.ID); err != nil || after.State != RunSucceeded {
+		t.Errorf("the run after it = %+v, %v", after, err)
 	}
 }

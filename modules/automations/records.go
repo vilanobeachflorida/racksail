@@ -89,7 +89,7 @@ type Run struct {
 	Spec WorkflowSpec `json:"spec" doc:"The workflow as the run started, which it follows"`
 	// Redacted is set on a run shown to someone who may see the workflow
 	// but not all that its identity may read.
-	Redacted bool `json:"redacted,omitempty" doc:"Whether its steps' results, its variables and its trigger's data are left out, as they can hold what the workflow may read and the viewer may not"`
+	Redacted bool `json:"redacted,omitempty" doc:"Whether its steps' results, its variables, its trigger's data and its log lines' details are left out, as they can hold what the workflow may read and the viewer may not"`
 }
 
 // RunTrigger is what started a run.
@@ -146,15 +146,35 @@ type LogLine struct {
 	At      time.Time `json:"at" doc:"When"`
 	Level   string    `json:"level" enum:"info,warning,error" doc:"info, warning or error"`
 	Message string    `json:"message" doc:"What happened"`
+	// Detail is what the run's expressions gave the line, such as an
+	// approval's message or a notification's title, which can hold what
+	// the workflow read; Message reads on its own without it.
+	Detail string `json:"detail,omitempty" doc:"What the run's expressions gave the line, such as an approval's message or a notification's title; left out of a redacted run"`
 }
 
 // runQuery selects runs.
 type runQuery struct {
 	Workflows []store.ID
 	State     string
-	Limit     int
+	// Reason keeps the runs waiting for it, such as approval.
+	Reason string
+	// EndedSince keeps the runs that ended at or after it.
+	EndedSince time.Time
+	Limit      int
 	// Cursor is the queued time and ID of the last run of the page before.
 	Cursor string
+}
+
+// matches reports whether q selects r, its page aside.
+func (q runQuery) matches(r *Run) bool {
+	switch {
+	case q.Workflows != nil && !slices.Contains(q.Workflows, r.Workflow),
+		q.State != "" && r.State != q.State,
+		q.Reason != "" && (r.Waiting == nil || r.Waiting.Reason != q.Reason),
+		!q.EndedSince.IsZero() && (r.Ended.IsZero() || r.Ended.Before(q.EndedSince)):
+		return false
+	}
+	return true
 }
 
 // records keeps runs and the module's marks. The SQL one keeps them in
@@ -164,6 +184,8 @@ type records interface {
 	Run(ctx context.Context, id store.ID) (*Run, error)
 	// Runs lists runs newest first, with the cursor of the next page.
 	Runs(ctx context.Context, q runQuery) ([]*Run, string, error)
+	// Count counts the runs q selects, however many pages they fill.
+	Count(ctx context.Context, q runQuery) (int, error)
 	// Due lists the runs to look at: queued and running ones, and waiting
 	// ones whose wake time came.
 	Due(ctx context.Context, now time.Time) ([]*Run, error)
@@ -174,8 +196,9 @@ type records interface {
 	// Open lists every run that hasn't ended.
 	Open(ctx context.Context) ([]*Run, error)
 	DeleteRuns(ctx context.Context, workflow store.ID) error
-	// Prune deletes ended runs queued before a time.
-	Prune(ctx context.Context, before time.Time) error
+	// Prune deletes ended runs queued before a time, and those of each
+	// workflow past the newest keep that ended.
+	Prune(ctx context.Context, before time.Time, keep int) error
 	Mark(ctx context.Context, key string) (string, error)
 	SetMark(ctx context.Context, key, value string) error
 	DeleteMarks(ctx context.Context, prefix string) error
@@ -206,9 +229,9 @@ func (s *sqlRecords) PutRun(ctx context.Context, r *Run) error {
 	if r.State == RunWaiting {
 		wake = timeText(r.Wake)
 	}
-	_, err = s.db.Exec(ctx, `INSERT INTO automations_runs (id, workflow, state, queued, wake, doc) VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET state = excluded.state, wake = excluded.wake, doc = excluded.doc`,
-		string(r.ID), string(r.Workflow), r.State, store.FormatTime(r.Queued), wake, string(doc))
+	_, err = s.db.Exec(ctx, `INSERT INTO automations_runs (id, workflow, state, queued, wake, ended, doc) VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET state = excluded.state, wake = excluded.wake, ended = excluded.ended, doc = excluded.doc`,
+		string(r.ID), string(r.Workflow), r.State, store.FormatTime(r.Queued), wake, timeText(r.Ended), string(doc))
 	return err
 }
 
@@ -244,13 +267,10 @@ func (s *sqlRecords) Run(ctx context.Context, id store.ID) (*Run, error) {
 	return list[0], nil
 }
 
-func (s *sqlRecords) Runs(ctx context.Context, q runQuery) ([]*Run, string, error) {
-	limit := clampLimit(q.Limit)
+// where is the condition that selects what q selects, its page aside.
+func (q runQuery) where() (string, []any, error) {
 	where, args := []string{"1 = 1"}, []any{}
 	if q.Workflows != nil {
-		if len(q.Workflows) == 0 {
-			return nil, "", nil
-		}
 		// One JSON array rather than a placeholder each, which the
 		// database caps however many workflows there are.
 		list := make([]string, len(q.Workflows))
@@ -259,7 +279,7 @@ func (s *sqlRecords) Runs(ctx context.Context, q runQuery) ([]*Run, string, erro
 		}
 		raw, err := json.Marshal(list)
 		if err != nil {
-			return nil, "", err
+			return "", nil, err
 		}
 		where = append(where, "workflow IN (SELECT value FROM json_each(?))")
 		args = append(args, string(raw))
@@ -268,12 +288,32 @@ func (s *sqlRecords) Runs(ctx context.Context, q runQuery) ([]*Run, string, erro
 		where = append(where, "state = ?")
 		args = append(args, q.State)
 	}
+	if q.Reason != "" {
+		where = append(where, "json_extract(doc, '$.waiting.reason') = ?")
+		args = append(args, q.Reason)
+	}
+	if !q.EndedSince.IsZero() {
+		where = append(where, "ended >= ?")
+		args = append(args, store.FormatTime(q.EndedSince))
+	}
+	return strings.Join(where, " AND "), args, nil
+}
+
+func (s *sqlRecords) Runs(ctx context.Context, q runQuery) ([]*Run, string, error) {
+	limit := clampLimit(q.Limit)
+	if q.Workflows != nil && len(q.Workflows) == 0 {
+		return nil, "", nil
+	}
+	where, args, err := q.where()
+	if err != nil {
+		return nil, "", err
+	}
 	if at, id, ok := strings.Cut(q.Cursor, "|"); ok {
-		where = append(where, "(queued < ? OR (queued = ? AND id < ?))")
+		where += " AND (queued < ? OR (queued = ? AND id < ?))"
 		args = append(args, at, at, id)
 	}
 	args = append(args, limit+1)
-	rows, err := s.db.Reader().QueryContext(ctx, `SELECT doc FROM automations_runs WHERE `+strings.Join(where, " AND ")+
+	rows, err := s.db.Reader().QueryContext(ctx, `SELECT doc FROM automations_runs WHERE `+where+
 		` ORDER BY queued DESC, id DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, "", err
@@ -283,6 +323,19 @@ func (s *sqlRecords) Runs(ctx context.Context, q runQuery) ([]*Run, string, erro
 		return nil, "", err
 	}
 	return page(list, limit)
+}
+
+func (s *sqlRecords) Count(ctx context.Context, q runQuery) (int, error) {
+	if q.Workflows != nil && len(q.Workflows) == 0 {
+		return 0, nil
+	}
+	where, args, err := q.where()
+	if err != nil {
+		return 0, err
+	}
+	var n int
+	err = s.db.Reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM automations_runs WHERE `+where, args...).Scan(&n)
+	return n, err
 }
 
 func (s *sqlRecords) Due(ctx context.Context, now time.Time) ([]*Run, error) {
@@ -321,8 +374,15 @@ func (s *sqlRecords) DeleteRuns(ctx context.Context, workflow store.ID) error {
 	return err
 }
 
-func (s *sqlRecords) Prune(ctx context.Context, before time.Time) error {
-	_, err := s.db.Exec(ctx, `DELETE FROM automations_runs WHERE queued < ? AND state NOT IN ('queued', 'running', 'waiting')`, store.FormatTime(before))
+func (s *sqlRecords) Prune(ctx context.Context, before time.Time, keep int) error {
+	if _, err := s.db.Exec(ctx, `DELETE FROM automations_runs WHERE queued < ? AND state NOT IN ('queued', 'running', 'waiting')`, store.FormatTime(before)); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(ctx, `DELETE FROM automations_runs WHERE id IN (
+		SELECT id FROM (
+			SELECT id, ROW_NUMBER() OVER (PARTITION BY workflow ORDER BY queued DESC, id DESC) AS n
+			FROM automations_runs WHERE state NOT IN ('queued', 'running', 'waiting')
+		) WHERE n > ?)`, keep)
 	return err
 }
 
@@ -424,13 +484,7 @@ func (s *memoryRecords) Runs(ctx context.Context, q runQuery) ([]*Run, string, e
 	var out []*Run
 	for i := len(all) - 1; i >= 0; i-- {
 		r := all[i]
-		if q.Workflows != nil && !slices.Contains(q.Workflows, r.Workflow) {
-			continue
-		}
-		if q.State != "" && r.State != q.State {
-			continue
-		}
-		if q.Cursor != "" && cursorOf(r) >= q.Cursor {
+		if !q.matches(r) || q.Cursor != "" && cursorOf(r) >= q.Cursor {
 			continue
 		}
 		out = append(out, r)
@@ -439,6 +493,20 @@ func (s *memoryRecords) Runs(ctx context.Context, q runQuery) ([]*Run, string, e
 		}
 	}
 	return page(out, limit)
+}
+
+func (s *memoryRecords) Count(ctx context.Context, q runQuery) (int, error) {
+	all, err := s.all()
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, r := range all {
+		if q.matches(r) {
+			n++
+		}
+	}
+	return n, nil
 }
 
 func (s *memoryRecords) Due(ctx context.Context, now time.Time) ([]*Run, error) {
@@ -506,15 +574,21 @@ func (s *memoryRecords) DeleteRuns(ctx context.Context, workflow store.ID) error
 	return nil
 }
 
-func (s *memoryRecords) Prune(ctx context.Context, before time.Time) error {
+func (s *memoryRecords) Prune(ctx context.Context, before time.Time, keep int) error {
 	all, err := s.all()
 	if err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, r := range all {
-		if r.Queued.Before(before) && finished(r.State) {
+	kept := map[store.ID]int{}
+	for i := len(all) - 1; i >= 0; i-- {
+		r := all[i]
+		if !finished(r.State) {
+			continue
+		}
+		kept[r.Workflow]++
+		if r.Queued.Before(before) || kept[r.Workflow] > keep {
 			delete(s.runs, r.ID)
 		}
 	}

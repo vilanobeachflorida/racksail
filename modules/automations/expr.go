@@ -166,7 +166,7 @@ func (x *exprs) truth(source string, vars scope) (bool, error) {
 	}
 	b, ok := v.(bool)
 	if !ok {
-		return false, fmt.Errorf("%s gives %v, and it has to give true or false", source, v)
+		return false, withDetail(strings.TrimSpace(source)+" has to give true or false", "it gave "+text(v))
 	}
 	return b, nil
 }

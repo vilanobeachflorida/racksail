@@ -95,7 +95,7 @@ func (*monitor) Targets(ctx context.Context, rd store.Reader) ([]capabilities.Mo
 }
 
 // Collect returns how many workflows there are, on and paused, the runs
-// going on by state, and how the last day's runs ended.
+// going on by state, and how the runs that ended in the last day ended.
 func (mon *monitor) Collect(ctx context.Context) ([]capabilities.MetricSample, error) {
 	svc := mon.m.services()
 	if svc == nil || svc.Store == nil {
@@ -138,32 +138,15 @@ func (m *Module) collect(ctx context.Context, svc *modules.Services) ([]capabili
 			Labels: map[string]string{"state": state}, Value: float64(counts[state])})
 	}
 	out = append(out, capabilities.MetricSample{Name: "racksail_automations_approvals_waiting", Help: "How many runs wait for someone to approve them.", Value: float64(approvals)})
-	ended := map[string]int{RunSucceeded: 0, RunFailed: 0, RunCanceled: 0, RunRejected: 0, RunSkipped: 0}
+	// The runs that ended in the last day, counted however many there are.
 	since := m.clock().Add(-24 * time.Hour)
-	cursor := ""
-	for range 20 {
-		runs, next, err := m.records().Runs(ctx, runQuery{Limit: 200, Cursor: cursor})
+	for _, state := range []string{RunSucceeded, RunFailed, RunCanceled, RunRejected, RunSkipped} {
+		n, err := m.records().Count(ctx, runQuery{State: state, EndedSince: since})
 		if err != nil {
 			return nil, err
 		}
-		stop := false
-		for _, r := range runs {
-			if r.Queued.Before(since) {
-				stop = true
-				break
-			}
-			if finished(r.State) {
-				ended[r.State]++
-			}
-		}
-		if stop || next == "" {
-			break
-		}
-		cursor = next
-	}
-	for _, state := range []string{RunSucceeded, RunFailed, RunCanceled, RunRejected, RunSkipped} {
-		out = append(out, capabilities.MetricSample{Name: "racksail_automations_runs_last_day", Help: "How the runs of the last day ended, by state.",
-			Labels: map[string]string{"state": state}, Value: float64(ended[state])})
+		out = append(out, capabilities.MetricSample{Name: "racksail_automations_runs_last_day", Help: "How the runs that ended in the last day ended, by state.",
+			Labels: map[string]string{"state": state}, Value: float64(n)})
 	}
 	return out, nil
 }

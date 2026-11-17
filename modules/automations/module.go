@@ -197,6 +197,7 @@ func (m *Module) kick() {
 type settings struct {
 	MaxRunning        int `json:"maxRunning"`
 	KeepDays          int `json:"keepDays"`
+	KeepRuns          int `json:"keepRuns"`
 	EventsPerMinute   int `json:"eventsPerMinute"`
 	WebhooksPerMinute int `json:"webhooksPerMinute"`
 	WebhookKB         int `json:"webhookKB"`
@@ -204,7 +205,7 @@ type settings struct {
 }
 
 func defaultSettings() settings {
-	return settings{MaxRunning: 10, KeepDays: 30, EventsPerMinute: 30, WebhooksPerMinute: 60, WebhookKB: 256, QueueLimit: 100}
+	return settings{MaxRunning: 10, KeepDays: 30, KeepRuns: 1000, EventsPerMinute: 30, WebhooksPerMinute: 60, WebhookKB: 256, QueueLimit: 100}
 }
 
 // settingsOf reads the module's settings, with their defaults.
@@ -228,6 +229,7 @@ func (m *Module) settingsOf(ctx context.Context) settings {
 	}
 	s.MaxRunning = min(max(s.MaxRunning, 1), 100)
 	s.KeepDays = min(max(s.KeepDays, 1), 365)
+	s.KeepRuns = min(max(s.KeepRuns, 10), 100000)
 	s.EventsPerMinute = min(max(s.EventsPerMinute, 1), 600)
 	s.WebhooksPerMinute = min(max(s.WebhooksPerMinute, 1), 600)
 	s.WebhookKB = min(max(s.WebhookKB, 1), 4096)

@@ -40,6 +40,9 @@ const (
 	changePoll        = 2 * time.Second
 	defaultRetryDelay = 30 * time.Second
 	maxLogLines       = 200
+	// pruneEvery is how often the history of ended runs is cut back to what
+	// the settings keep, which bounds it however fast runs start.
+	pruneEvery = 10 * time.Minute
 )
 
 // Hook points outside the change pipeline, which the manifest declares.
@@ -87,13 +90,16 @@ func (m *Module) tick(ctx context.Context) {
 	m.followEvents(ctx, svc, workflows)
 	m.advanceDue(ctx, svc)
 	m.mu.Lock()
-	due := now.Sub(m.lastPrune) >= time.Hour
+	due := now.Sub(m.lastPrune) >= pruneEvery
 	if due {
 		m.lastPrune = now
 	}
 	m.mu.Unlock()
 	if due {
-		_ = m.records().Prune(ctx, now.AddDate(0, 0, -m.settingsOf(ctx).KeepDays))
+		s := m.settingsOf(ctx)
+		if err := m.records().Prune(ctx, now.AddDate(0, 0, -s.KeepDays), s.KeepRuns); err != nil {
+			m.warn(svc, "pruning the run history", err)
+		}
 	}
 }
 
@@ -319,17 +325,33 @@ func (m *Module) guarded(ctx context.Context, svc *modules.Services, run *Run) (
 	defer func() {
 		if p := recover(); p != nil {
 			err = fmt.Errorf("run %s broke: %v", run.ID, p)
-			now := m.clock()
+			ctx := context.WithoutCancel(ctx)
 			if run.Step < len(run.Steps) {
-				run.Steps[run.Step].State, run.Steps[run.Step].Error, run.Steps[run.Step].Ended = StepFailed, "an internal error stopped the step", now
+				run.Steps[run.Step].State, run.Steps[run.Step].Error, run.Steps[run.Step].Ended = StepFailed, "an internal error stopped the step", m.clock()
 			}
-			run.State, run.Error, run.Ended, run.Waiting, run.Wake = RunFailed, "an internal error stopped the run", now, nil, time.Time{}
-			if perr := m.records().PutRun(context.WithoutCancel(ctx), run); perr != nil {
-				err = errors.Join(err, perr)
+			wf, gerr := Workflow.Get(ctx, svc.Store, run.Workflow)
+			if gerr != nil {
+				wf = nil
+			}
+			if ferr := m.finishBroken(ctx, svc, run, wf); ferr != nil {
+				err = errors.Join(err, ferr)
 			}
 		}
 	}()
 	return m.advance(ctx, svc, run)
+}
+
+// finishBroken ends a run a step broke as failed, with its event and the
+// people told of failures; should that break too, the run is recorded as
+// failed all the same.
+func (m *Module) finishBroken(ctx context.Context, svc *modules.Services, run *Run, wf *store.Object[WorkflowSpec, WorkflowStatus]) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			run.State, run.Error, run.Ended, run.Waiting, run.Wake = RunFailed, "an internal error stopped the run", m.clock(), nil, time.Time{}
+			err = errors.Join(fmt.Errorf("ending run %s broke: %v", run.ID, p), m.records().PutRun(ctx, run))
+		}
+	}()
+	return m.finish(ctx, svc, run, wf, RunFailed, "an internal error stopped the run")
 }
 
 // outcome is what a step came to.
@@ -348,6 +370,30 @@ type outcome struct {
 func done(result any) outcome { return outcome{result: result, jump: -1} }
 
 func failed(err error) outcome { return outcome{err: err, jump: -1} }
+
+// detailed is an error that would say what the run's expressions gave,
+// which can be what the workflow read. Its plain words go where anyone who
+// may see the workflow reads them, such as why the run failed, and the
+// detail only into the log line, which a redacted run leaves out.
+type detailed struct{ plain, detail string }
+
+func (e *detailed) Error() string { return e.plain + ": " + e.detail }
+
+func withDetail(plain, detail string) error { return &detailed{plain: plain, detail: detail} }
+
+// split is what went wrong in plain words, and what the run's expressions
+// gave for it.
+func split(err error) (plain, detail string) {
+	var d *detailed
+	if errors.As(err, &d) {
+		return d.plain, d.detail
+	}
+	return err.Error(), ""
+}
+
+// templated reports whether a text holds expressions, whose values can be
+// what the workflow read, rather than only the workflow's own words.
+func templated(s string) bool { return strings.Contains(s, "{{") }
 
 // advance takes a run as far as it can go now.
 func (m *Module) advance(ctx context.Context, svc *modules.Services, run *Run) error {
@@ -393,9 +439,10 @@ func (m *Module) advance(ctx context.Context, svc *modules.Services, run *Run) e
 			if st.If != "" {
 				ok, err := m.exprs.truth(st.If, vars)
 				if err != nil {
-					m.logStep(run, "error", "Its condition couldn't be checked: "+err.Error())
-					rec.State, rec.Error, rec.Ended = StepFailed, err.Error(), now
-					return m.finish(ctx, svc, run, wf, RunFailed, err.Error())
+					plain, detail := split(err)
+					m.logDetail(run, "error", "Its condition couldn't be checked: "+plain, detail)
+					rec.State, rec.Error, rec.Ended = StepFailed, plain, now
+					return m.finish(ctx, svc, run, wf, RunFailed, plain)
 				}
 				if !ok {
 					rec.State, rec.Ended = StepSkipped, now
@@ -430,8 +477,9 @@ func (m *Module) advance(ctx context.Context, svc *modules.Services, run *Run) e
 			}
 			return m.records().PutRun(ctx, run)
 		case out.err != nil:
-			rec.Error = out.err.Error()
-			m.logStep(run, "error", out.err.Error())
+			plain, detail := split(out.err)
+			rec.Error = plain
+			m.logDetail(run, "error", plain, detail)
 			if r := st.Retry; r != nil && rec.Attempts < r.Attempts {
 				delay := retryDelay(r, rec.Attempts)
 				m.logStep(run, "info", fmt.Sprintf("Trying again in %s.", delay))
@@ -445,7 +493,7 @@ func (m *Module) advance(ctx context.Context, svc *modules.Services, run *Run) e
 				run.Step++
 				continue
 			}
-			return m.finish(ctx, svc, run, wf, RunFailed, "step "+st.ID+": "+out.err.Error())
+			return m.finish(ctx, svc, run, wf, RunFailed, "step "+st.ID+": "+plain)
 		}
 		rec.State, rec.Ended, rec.Error = StepSucceeded, now, ""
 		rec.Result = out.result
@@ -459,9 +507,10 @@ func (m *Module) advance(ctx context.Context, svc *modules.Services, run *Run) e
 			for name, expr := range st.Set {
 				v, err := m.exprs.evaluate(expr, vars)
 				if err != nil {
-					rec.State, rec.Error = StepFailed, err.Error()
-					m.logStep(run, "error", "Setting "+name+" failed: "+err.Error())
-					return m.finish(ctx, svc, run, wf, RunFailed, "step "+st.ID+": "+err.Error())
+					plain, detail := split(err)
+					rec.State, rec.Error = StepFailed, plain
+					m.logDetail(run, "error", "Setting "+name+" failed: "+plain, detail)
+					return m.finish(ctx, svc, run, wf, RunFailed, "step "+st.ID+": "+plain)
 				}
 				run.Vars[name] = v
 			}
@@ -563,7 +612,7 @@ func (m *Module) actionStep(ctx context.Context, svc *modules.Services, wf *stor
 		}
 		change.ID = store.ID(strings.TrimSpace(id))
 		if !change.ID.Valid() {
-			return failed(fmt.Errorf("%q isn't a resource ID", id))
+			return failed(withDetail("the step's resource isn't a resource ID", id))
 		}
 	}
 	switch a.Op {
@@ -594,7 +643,7 @@ func (m *Module) actionStep(ctx context.Context, svc *modules.Services, wf *stor
 		mayUpdate := err == nil && svc.Authorizer != nil && current.Kind == a.Kind &&
 			svc.Authorizer.Authorize(ctx, identity, auth.KindPermission(a.Kind, "update"), auth.Target{Scope: current.Scope, Object: current.ID}) == nil
 		if !mayUpdate {
-			return failed(fmt.Errorf("%s isn't a %s the workflow may change", change.ID, a.Kind))
+			return failed(withDetail("the step's resource isn't a "+a.Kind+" the workflow may change", string(change.ID)))
 		}
 		patch, err := m.exprs.renderTree(mapOrEmpty(a.Spec), vars)
 		if err != nil {
@@ -762,7 +811,7 @@ func (m *Module) readStep(ctx context.Context, svc *modules.Services, wf *store.
 		may := err == nil && svc.Authorizer != nil &&
 			svc.Authorizer.Authorize(ctx, identity, auth.KindPermission(r.Kind, "read"), auth.Target{Scope: res.Scope, Object: res.ID}) == nil
 		if !may || res.Kind != r.Kind || res.Deleted() {
-			return failed(fmt.Errorf("there's no %s %s the workflow may read", r.Kind, id))
+			return failed(withDetail("the step's resource isn't a "+r.Kind+" the workflow may read", id))
 		}
 		return done(resourceView(res))
 	}
@@ -821,14 +870,19 @@ func (m *Module) conditionStep(run *Run, st Step, vars scope) outcome {
 		m.logStep(run, "info", c.Expression+" holds.")
 		return done(true)
 	}
-	msg := c.Message
-	if msg == "" {
+	// A message that holds expressions goes into the log as the line's
+	// detail; its plain words say what didn't hold.
+	msg, detail := c.Message, ""
+	switch {
+	case msg == "":
+		msg = c.Expression + " doesn't hold."
+	case templated(msg):
+		if text, err := m.exprs.renderText(msg, vars); err == nil {
+			detail = text
+		}
 		msg = c.Expression + " doesn't hold."
 	}
-	if text, err := m.exprs.renderText(msg, vars); err == nil {
-		msg = text
-	}
-	m.logStep(run, "info", msg)
+	m.logDetail(run, "info", msg, detail)
 	if c.Goto != "" {
 		for i, s := range run.Spec.Steps {
 			if s.ID == c.Goto {
@@ -882,7 +936,7 @@ func (m *Module) waitStep(run *Run, st Step, rec *StepRecord, waiting *Waiting, 
 			return failed(err)
 		}
 		if until, err = time.Parse(time.RFC3339, strings.TrimSpace(text)); err != nil {
-			return failed(fmt.Errorf("%q isn't a time in RFC 3339, such as 2026-11-09T03:00:00Z", text))
+			return failed(withDetail("the time to wait until isn't in RFC 3339, such as 2026-11-09T03:00:00Z", text))
 		}
 	}
 	if run.DryRun {
@@ -922,7 +976,11 @@ func (m *Module) approvalStep(ctx context.Context, svc *modules.Services, wf *st
 		return failed(err)
 	}
 	if run.DryRun {
-		m.logStep(run, "info", "A dry run doesn't ask for approval; it would ask: "+text)
+		if templated(msg) {
+			m.logDetail(run, "info", "A dry run doesn't ask for approval; it would ask the approvers.", text)
+		} else {
+			m.logStep(run, "info", "A dry run doesn't ask for approval; it would ask: "+text)
+		}
 		return done(map[string]any{"approved": true})
 	}
 	timeout := defaultApproval
@@ -933,7 +991,11 @@ func (m *Module) approvalStep(ctx context.Context, svc *modules.Services, wf *st
 		timeout = time.Duration(st.TimeoutSeconds) * time.Second
 	}
 	w := &Waiting{Reason: "approval", Until: now.Add(timeout), Approvers: a.Approvers, Message: text}
-	m.logStep(run, "info", "Waiting for approval: "+text)
+	if templated(msg) {
+		m.logDetail(run, "info", "Waiting for approval.", text)
+	} else {
+		m.logStep(run, "info", "Waiting for approval: "+text)
+	}
 	data := ApprovalEvent{Run: run.ID, Workflow: run.WorkflowName, Step: st.ID, Message: text, Approvers: a.Approvers}
 	publish(ctx, svc, events.Event{Type: EventApprovalRequested, Severity: events.SeverityNotice, Subject: wf.ID, Kind: Workflow.Name(), Scope: wf.Scope,
 		Message: "Run " + string(run.ID) + " of " + run.WorkflowName + " waits for approval"}, data)
@@ -972,7 +1034,11 @@ func (m *Module) notifyStep(ctx context.Context, svc *modules.Services, run *Run
 		sev = events.SeverityInfo
 	}
 	if run.DryRun {
-		m.logStep(run, "info", fmt.Sprintf("A dry run doesn't notify anyone; it would tell %s: %s", recipients(len(n.To)), title))
+		if templated(n.Title) {
+			m.logDetail(run, "info", fmt.Sprintf("A dry run doesn't notify anyone; it would tell %s.", recipients(len(n.To))), title)
+		} else {
+			m.logStep(run, "info", fmt.Sprintf("A dry run doesn't notify anyone; it would tell %s: %s", recipients(len(n.To)), title))
+		}
 		return done(map[string]any{"title": title, "body": body, "sent": 0})
 	}
 	if svc.Notify == nil {
@@ -996,7 +1062,11 @@ func (m *Module) notifyStep(ctx context.Context, svc *modules.Services, run *Run
 		}
 		sent++
 	}
-	m.logStep(run, "info", fmt.Sprintf("Sent %q to %d of %s.", title, sent, recipients(len(n.To))))
+	if templated(n.Title) {
+		m.logDetail(run, "info", fmt.Sprintf("Sent the notification to %d of %s.", sent, recipients(len(n.To))), title)
+	} else {
+		m.logStep(run, "info", fmt.Sprintf("Sent %q to %d of %s.", title, sent, recipients(len(n.To))))
+	}
 	if sent == 0 && len(errs) > 0 {
 		return failed(errors.New(strings.Join(errs, "; ")))
 	}
@@ -1155,15 +1225,25 @@ func hookData(run *Run) map[string]any {
 
 // logStep adds a line to the log of the step a run is at.
 func (m *Module) logStep(run *Run, level, msg string) {
+	m.logDetail(run, level, msg, "")
+}
+
+// logDetail adds a line with what the run's expressions gave it, which a
+// redacted run leaves out, so msg has to read on its own.
+func (m *Module) logDetail(run *Run, level, msg, detail string) {
 	if len(run.Steps) == 0 {
 		return
 	}
 	i := min(run.Step, len(run.Steps)-1)
-	run.Steps[i].Logs = appendLog(run.Steps[i].Logs, m.clock(), level, msg)
+	run.Steps[i].Logs = appendLine(run.Steps[i].Logs, LogLine{At: m.clock(), Level: level, Message: msg, Detail: detail})
 }
 
 func appendLog(logs []LogLine, at time.Time, level, msg string) []LogLine {
-	logs = append(logs, LogLine{At: at, Level: level, Message: msg})
+	return appendLine(logs, LogLine{At: at, Level: level, Message: msg})
+}
+
+func appendLine(logs []LogLine, line LogLine) []LogLine {
+	logs = append(logs, line)
 	if len(logs) > maxLogLines {
 		logs = logs[len(logs)-maxLogLines:]
 	}

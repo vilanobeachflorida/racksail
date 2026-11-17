@@ -796,27 +796,41 @@ func TestRecipients(t *testing.T) {
 	}
 }
 
-// A run's record shows its steps' results, variables and trigger data
-// only to those who may read all that the workflow's identity may; others
-// who may see the workflow see how the run went without them.
+// A run's record shows its steps' results, variables, trigger data and
+// what its expressions gave its log only to those who may read all that
+// the workflow's identity may; others who may see the workflow see how the
+// run went without them, and an approval's message if they may decide.
 func TestRunRecordRedaction(t *testing.T) {
 	e := newEnv(t)
 	server := store.ServerScope()
 	wf := e.create(t, server, WorkflowSpec{
 		Name: "Reader",
-		Steps: []Step{{ID: "look", Type: StepRead, Read: &ReadStep{Kind: Workflow.Name()},
-			Set: map[string]string{"names": "result.items.map(i, i.spec.name)"}}},
+		Steps: []Step{
+			{ID: "look", Type: StepRead, Read: &ReadStep{Kind: Workflow.Name()}, Set: map[string]string{"names": "result.items.map(i, i.spec.name)"}},
+			{ID: "tell", Type: StepNotify, Notify: &NotifyStep{To: []Recipient{{Email: "ops@example.com"}}, Title: "Found {{ vars.names[0] }}"}},
+			{ID: "ask", Type: StepApproval, Approval: &ApprovalStep{Message: "Go on with {{ vars.names[0] }}?"}},
+		},
 	})
 	run := e.settle(t, e.runNow(t, wf.ID, RunInput{}).ID)
-	if run.State != RunSucceeded {
+	if run.State != RunWaiting {
 		t.Fatalf("the run = %s %s", run.State, run.Error)
 	}
 	as := func(a *auth.Actor) (*Run, error) {
 		return e.m.runRecord(auth.WithActor(ctx, a), e.Services, run.ID)
 	}
+	detail := func(r *Run, step int) string {
+		var out []string
+		for _, l := range r.Steps[step].Logs {
+			out = append(out, l.Message+"|"+l.Detail)
+		}
+		return strings.Join(out, " ")
+	}
 	full, err := as(e.Admin)
-	if err != nil || full.Redacted || full.Steps[0].Result == nil || len(full.Vars) == 0 {
+	if err != nil || full.Redacted || full.Steps[0].Result == nil || len(full.Vars) == 0 || full.Waiting.Message != "Go on with Reader?" {
 		t.Fatalf("the admin's view = %+v, %v", full, err)
+	}
+	if got := detail(full, 1); got != "Sent the notification to 1 of 1 recipient.|Found Reader" {
+		t.Errorf("the admin's log = %s", got)
 	}
 	reader := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "reader", Source: auth.SourceUI,
 		Grants: []auth.Grant{{Role: auth.RoleReadOnly, Scope: server}}}
@@ -829,14 +843,53 @@ func TestRunRecordRedaction(t *testing.T) {
 	if err != nil || !got.Redacted || got.Steps[0].Result != nil || got.Vars != nil || got.Steps[0].State != StepSucceeded {
 		t.Errorf("a view limited to workflows = %+v, %v", got, err)
 	}
-	if again, _ := as(e.Admin); again.Redacted || again.Steps[0].Result == nil {
+	if got.Waiting == nil || got.Waiting.Message != "" || got.Waiting.Reason != "approval" {
+		t.Errorf("the approval as someone who can't decide sees it = %+v", got.Waiting)
+	}
+	if text := detail(got, 1) + " " + detail(got, 2); strings.Contains(text, "Reader") || !strings.Contains(text, "Waiting for approval.") {
+		t.Errorf("the log as a view limited to workflows has it = %s", text)
+	}
+	approver := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "approver", Source: auth.SourceUI,
+		Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: server, Limit: []string{"automations.workflow.read", "automations.workflow.approve"}}}}
+	if got, err := as(approver); err != nil || !got.Redacted || got.Waiting.Message != "Go on with Reader?" || strings.Contains(detail(got, 2), "Reader") {
+		t.Errorf("an approver's view = %+v, %v", got, err)
+	}
+	if again, _ := as(e.Admin); again.Redacted || again.Steps[0].Result == nil || again.Waiting.Message == "" || detail(again, 1) != detail(full, 1) {
 		t.Error("redacting a view changed the record")
+	}
+	if s := summarize(full); s.Waiting == nil || s.Waiting.Message != "" {
+		t.Errorf("a run's summary has the approval's message: %+v", s.Waiting)
 	}
 	stranger := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "stranger", Source: auth.SourceUI,
 		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: e.Account(t)}}}
 	// Nobody learns of runs they may not see.
 	if _, err := as(stranger); !store.ErrNotFound.Is(err) {
 		t.Errorf("a stranger's view = %v", err)
+	}
+}
+
+// A condition's message that holds expressions, and an error that would
+// show what they gave, keep that in their log lines' details: why the run
+// failed says it in plain words.
+func TestPlainErrors(t *testing.T) {
+	e := newEnv(t)
+	wf := e.create(t, store.ServerScope(), WorkflowSpec{
+		Name:   "Strict",
+		Inputs: []Input{{Name: "site"}},
+		Steps: []Step{
+			{ID: "check", Type: StepCondition, Condition: &ConditionStep{Expression: "inputs.site == 'shop'", Message: "{{ inputs.site }} isn't the shop", Else: ElseContinue}},
+			{ID: "bad", Type: StepCondition, Condition: &ConditionStep{Expression: "inputs.site"}},
+		},
+	})
+	run := e.settle(t, e.runNow(t, wf.ID, RunInput{Inputs: map[string]any{"site": "blog"}}).ID)
+	if run.State != RunFailed || run.Error != "step bad: inputs.site has to give true or false" || strings.Contains(run.Error, "blog") {
+		t.Fatalf("the run = %s %q", run.State, run.Error)
+	}
+	if l := run.Steps[0].Logs[0]; l.Message != "inputs.site == 'shop' doesn't hold." || l.Detail != "blog isn't the shop" {
+		t.Errorf("the condition's line = %+v", l)
+	}
+	if l := run.Steps[1].Logs[0]; l.Level != "error" || l.Detail != "it gave blog" {
+		t.Errorf("the error's line = %+v", l)
 	}
 }
 

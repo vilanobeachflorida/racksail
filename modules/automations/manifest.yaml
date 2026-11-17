@@ -42,6 +42,12 @@ settings:
       maximum: 365
       default: 30
       description: How long the history of runs that ended is kept, in days.
+    keepRuns:
+      type: integer
+      minimum: 10
+      maximum: 100000
+      default: 1000
+      description: How many runs that ended are kept for each workflow at most; older ones go first, however few days old.
     eventsPerMinute:
       type: integer
       minimum: 1

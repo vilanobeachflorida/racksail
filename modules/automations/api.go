@@ -4,7 +4,9 @@ import (
 	"context"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -51,6 +53,22 @@ type RunPage struct {
 type runsOutput struct {
 	Body RunPage
 }
+
+// Overview is what the home screen and the automations screen say of
+// runs: those that wait for someone, and those that failed lately.
+type Overview struct {
+	Approvals int          `json:"approvals" doc:"How many runs wait for approval"`
+	Waiting   []RunSummary `json:"waiting" doc:"The runs waiting for approval, newest first, up to 50"`
+	Failed    int          `json:"failed" doc:"How many runs failed in the last day"`
+	Last      *RunSummary  `json:"last,omitempty" doc:"The newest run, when there is one"`
+}
+
+type overviewOutput struct {
+	Body Overview
+}
+
+// overviewWaiting is how many runs waiting for approval an overview lists.
+const overviewWaiting = 50
 
 type runInput struct {
 	Run store.ID `path:"run" doc:"The run's ID"`
@@ -146,25 +164,9 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		// Every workflow the person may read, page after page, so the runs
-		// of those past the first page of workflows show too.
-		q := store.Query{Kind: Workflow.Name(), Limit: store.MaxLimit}
-		if in.Workflow != "" {
-			q.IDs = []store.ID{in.Workflow}
-		}
-		ids := []store.ID{}
-		for {
-			page, err := api.List(ctx, svc.Authorizer, svc.Store, q)
-			if err != nil {
-				return nil, err
-			}
-			for _, r := range page.Items {
-				ids = append(ids, r.ID)
-			}
-			if page.Next == "" || page.Next == q.Cursor {
-				break
-			}
-			q.Cursor = page.Next
+		ids, err := readableWorkflows(ctx, svc, in.Workflow)
+		if err != nil {
+			return nil, err
 		}
 		runs, next, err := m.records().Runs(ctx, runQuery{Workflows: ids, State: in.State, Limit: in.Limit, Cursor: in.Cursor})
 		if err != nil {
@@ -179,11 +181,35 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	})
 
 	op = huma.Operation{
+		OperationID: "getAutomationsOverview", Method: http.MethodGet, Path: base + "/overview", Tags: tags, Security: api.Protected,
+		Summary: "Show what waits and what failed",
+		Description: "Counts the runs of the workflows you may read that wait for approval, newest first with the first 50 of them, and those that " +
+			"failed in the last day, however many runs there are, with the newest run of all.",
+	}
+	api.Describe(&op, api.Info{Kind: Workflow.Name(), Operation: "overview", Permission: string(read), Risk: store.RiskRead})
+	huma.Register(a, op, func(ctx context.Context, in *struct{}) (*overviewOutput, error) {
+		svc, err := m.ready()
+		if err != nil {
+			return nil, err
+		}
+		ids, err := readableWorkflows(ctx, svc, "")
+		if err != nil {
+			return nil, err
+		}
+		out, err := m.overview(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		return &overviewOutput{Body: out}, nil
+	})
+
+	op = huma.Operation{
 		OperationID: "getAutomationsRun", Method: http.MethodGet, Path: base + "/runs/{run}", Tags: tags, Security: api.Protected,
 		Summary: "Show a workflow run",
 		Description: "Shows a run with every step: how it went, how often it was tried, the change set it made, what it gave later steps, " +
-			"who decided an approval, and its log line by line, with the workflow as the run follows it. Steps' results, variables and the " +
-			"trigger's data are left out, and redacted set, for someone who may see the workflow but not read all its identity may.",
+			"who decided an approval, and its log line by line, with the workflow as the run follows it. For someone who may see the workflow " +
+			"but not read all its identity may, redacted is set and steps' results, variables, the trigger's data and what the run's expressions " +
+			"gave its log lines are left out, and an approval's message unless they may decide on it.",
 	}
 	api.Describe(&op, api.Info{Kind: Workflow.Name(), Operation: "run-record", Permission: string(read), Risk: store.RiskRead})
 	huma.Register(a, op, func(ctx context.Context, in *runInput) (*runOutput, error) {
@@ -317,6 +343,62 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	})
 }
 
+// readableWorkflows lists every workflow the person may read, page after
+// page, so the runs of those past the first page show too; only, when it
+// is set, narrows it to that one.
+func readableWorkflows(ctx context.Context, svc *modules.Services, only store.ID) ([]store.ID, error) {
+	q := store.Query{Kind: Workflow.Name(), Limit: store.MaxLimit}
+	if only != "" {
+		q.IDs = []store.ID{only}
+	}
+	ids := []store.ID{}
+	for {
+		page, err := api.List(ctx, svc.Authorizer, svc.Store, q)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range page.Items {
+			ids = append(ids, r.ID)
+		}
+		if page.Next == "" || page.Next == q.Cursor {
+			return ids, nil
+		}
+		q.Cursor = page.Next
+	}
+}
+
+// overview counts the runs of workflows that wait for approval and that
+// failed in the last day.
+func (m *Module) overview(ctx context.Context, workflows []store.ID) (Overview, error) {
+	rec := m.records()
+	approvals := runQuery{Workflows: workflows, State: RunWaiting, Reason: "approval"}
+	out := Overview{Waiting: []RunSummary{}}
+	var err error
+	if out.Approvals, err = rec.Count(ctx, approvals); err != nil {
+		return out, err
+	}
+	approvals.Limit = overviewWaiting
+	waiting, _, err := rec.Runs(ctx, approvals)
+	if err != nil {
+		return out, err
+	}
+	for _, r := range waiting {
+		out.Waiting = append(out.Waiting, summarize(r))
+	}
+	if out.Failed, err = rec.Count(ctx, runQuery{Workflows: workflows, State: RunFailed, EndedSince: m.clock().Add(-24 * time.Hour)}); err != nil {
+		return out, err
+	}
+	last, _, err := rec.Runs(ctx, runQuery{Workflows: workflows, Limit: 1})
+	if err != nil {
+		return out, err
+	}
+	if len(last) > 0 {
+		s := summarize(last[0])
+		out.Last = &s
+	}
+	return out, nil
+}
+
 // ready returns the panel's services once the module has them.
 func (m *Module) ready() (*modules.Services, error) {
 	svc := m.services()
@@ -380,7 +462,6 @@ func (m *Module) makeAddress(ctx context.Context, svc *modules.Services, in *add
 	return out, nil
 }
 
-// summarize leaves out a run's steps.
 // runRecord is a run as the actor may see it.
 func (m *Module) runRecord(ctx context.Context, svc *modules.Services, id store.ID) (*Run, error) {
 	read := auth.KindPermission(Workflow.Name(), "read")
@@ -396,7 +477,7 @@ func (m *Module) runRecord(ctx context.Context, svc *modules.Services, id store.
 		return nil, err
 	}
 	if !seesAll(ctx, svc, run) {
-		run = redact(run)
+		run = redact(run, decides(ctx, svc, run))
 	}
 	return run, nil
 }
@@ -416,24 +497,62 @@ func seesAll(ctx context.Context, svc *modules.Services, run *Run) bool {
 	return gc.CanGrant(ctx, actor, auth.Grant{Role: identityRole(run.Scope.Level), Scope: run.Scope, Limit: []string{"*.read"}}) == nil
 }
 
+// decides says whether the actor may decide on the approval a run waits
+// for, whom its message is for.
+func decides(ctx context.Context, svc *modules.Services, run *Run) bool {
+	actor, ok := auth.ActorFrom(ctx)
+	if !ok || svc.Authorizer == nil || run.Waiting == nil || run.Waiting.Reason != "approval" {
+		return false
+	}
+	if len(run.Waiting.Approvers) > 0 && !slices.Contains(run.Waiting.Approvers, actor.Person()) {
+		return false
+	}
+	target := auth.Target{Scope: run.Scope, Object: run.Workflow}
+	for _, action := range []string{"approve", "reject"} {
+		if svc.Authorizer.Authorize(ctx, actor, auth.KindPermission(Workflow.Name(), action), target) == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // redact is a run without what its identity read, for someone who may see
 // the workflow but not all of that: how each step went and what it logged
-// stay.
-func redact(run *Run) *Run {
+// stay, without what the run's expressions gave the log, and an approval's
+// message stays for those who decide on it.
+func redact(run *Run, decides bool) *Run {
 	out := *run
 	out.Redacted, out.Vars, out.Trigger.Data = true, nil, nil
+	if run.Waiting != nil && !decides {
+		w := *run.Waiting
+		w.Message = ""
+		out.Waiting = &w
+	}
 	out.Steps = make([]StepRecord, len(run.Steps))
 	for i, s := range run.Steps {
 		s.Result = nil
+		s.Logs = make([]LogLine, len(run.Steps[i].Logs))
+		for j, line := range run.Steps[i].Logs {
+			line.Detail = ""
+			s.Logs[j] = line
+		}
 		out.Steps[i] = s
 	}
 	return &out
 }
 
+// summarize leaves out a run's steps, and what its trigger handed it and
+// an approval's message, which can hold what the workflow read: the run's
+// own record has them for those who may see them.
 func summarize(r *Run) RunSummary {
 	s := RunSummary{
 		ID: r.ID, Workflow: r.Workflow, WorkflowName: r.WorkflowName, Scope: r.Scope, Trigger: r.Trigger, State: r.State, DryRun: r.DryRun,
-		Steps: len(r.Steps), Waiting: r.Waiting, Error: r.Error, Queued: timeText(r.Queued), Ended: timeText(r.Ended),
+		Steps: len(r.Steps), Error: r.Error, Queued: timeText(r.Queued), Ended: timeText(r.Ended),
+	}
+	if r.Waiting != nil {
+		w := *r.Waiting
+		w.Message = ""
+		s.Waiting = &w
 	}
 	s.Trigger.Data = nil
 	if r.Step < len(r.Steps) {
