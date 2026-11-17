@@ -525,7 +525,16 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 			}
 		}
 	}
-	values, err := r.Values(given)
+	// What is kept was checked against its pattern when it was given; the
+	// placeholder that stands in for it isn't.
+	checked := *r
+	checked.Inputs = slices.Clone(r.Inputs)
+	for i := range checked.Inputs {
+		if keep[checked.Inputs[i].Name] {
+			checked.Inputs[i].Pattern = ""
+		}
+	}
+	values, err := checked.Values(given)
 	if err != nil {
 		return changeset.Request{}, err
 	}
@@ -567,6 +576,13 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 	// References to resources that existed before point at them.
 	for i := range changes {
 		changes[i].Spec = replaceIDs(changes[i].Spec, ids)
+	}
+	before, err := Parse([]byte(inst.Spec.Recipe))
+	if err != nil {
+		return changeset.Request{}, err
+	}
+	if err := e.keepFilled(ctx, changes, ordered, before); err != nil {
+		return changeset.Request{}, err
 	}
 	if len(keep) > 0 {
 		if err := e.keepSecrets(ctx, changes, ordered, keep); err != nil {
@@ -631,6 +647,69 @@ func secretInput(res Resource, path string, keep map[string]bool) string {
 		}
 	}
 	return ""
+}
+
+// keepFilled carries into each updated spec what the resource has now and
+// neither version of the recipe sets, as the kind filled it in when the
+// resource was made (such as an app's data directory and the port the
+// edge reaches it at, which can't change) or as it was changed since, and
+// then fills in the kind's defaults, as creating the resource did, since
+// an update replaces the spec whole.
+func (e *Engine) keepFilled(ctx context.Context, changes []changeset.Change, ordered []Resource, before *Recipe) error {
+	set := map[string]map[string]any{}
+	for _, res := range before.Resources {
+		set[res.Name] = res.Spec
+	}
+	ctx = store.WithReader(ctx, e.opts.Store)
+	for i, ch := range changes {
+		if ch.Op != changeset.OpUpdate {
+			continue
+		}
+		k, ok := e.opts.Kinds.Get(ch.Kind)
+		if !ok {
+			continue
+		}
+		current, err := e.opts.Store.Get(ctx, ch.ID)
+		if err != nil {
+			return err
+		}
+		var doc, cur map[string]any
+		if err := json.Unmarshal(ch.Spec, &doc); err != nil || doc == nil {
+			continue
+		}
+		json.Unmarshal(current.Spec, &cur)
+		carry(doc, cur, set[ordered[i].Name])
+		next := current.Clone()
+		if next.Spec, err = json.Marshal(doc); err != nil {
+			return err
+		}
+		if err := k.Default(ctx, next); err != nil {
+			return err
+		}
+		changes[i].Spec = next.Spec
+	}
+	return nil
+}
+
+// carry copies into doc the fields cur has that neither doc nor set, the
+// recipe's spec before, has, going into the objects doc and cur both have.
+// Lists are taken whole from doc.
+func carry(doc, cur, set map[string]any) {
+	for k, v := range cur {
+		now, inDoc := doc[k]
+		was, inSet := set[k]
+		switch {
+		case !inDoc && !inSet:
+			doc[k] = v
+		case inDoc:
+			to, ok := now.(map[string]any)
+			from, isMap := v.(map[string]any)
+			if ok && isMap {
+				prev, _ := was.(map[string]any)
+				carry(to, from, prev)
+			}
+		}
+	}
 }
 
 // keepSecrets puts the existing secret references back into updated specs
