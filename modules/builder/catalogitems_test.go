@@ -131,40 +131,23 @@ func renderPHPItem(t *testing.T, rel Release) string {
 }
 
 // buildFacts are what the items of a runtime besides PHP say about it.
+// They wear the icon of the web module's items of the runtime.
 type buildFacts struct {
-	License, Homepage, Source, Categories, From, Icon string
+	License, Homepage, Source, Categories, From string
 }
 
 var builtRuntimes = map[string]buildFacts{
 	Node: {
 		License: "MIT", Homepage: "https://nodejs.org/", Source: "https://github.com/nodejs/node", Categories: "[nodejs, javascript]",
 		From: "the project's own binaries, checked against the checksum list the Node.js release keys sign",
-		Icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-  <path d="M12 1.5 21.1 6.75v10.5L12 22.5l-9.1-5.25V6.75z" fill="#5FA04E"/>
-  <path d="M12 5.2 17.9 8.6v6.8L12 18.8l-5.9-3.4V8.6z" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linejoin="round"/>
-  <path d="M12 9.4v5.2" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/>
-</svg>
-`,
 	},
 	Python: {
 		License: "Python-2.0", Homepage: "https://www.python.org/", Source: "https://github.com/python/cpython", Categories: "[python]",
 		From: "python.org's sources",
-		Icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-  <rect x="2" y="2" width="12" height="12" rx="4" fill="#3776AB"/>
-  <rect x="10" y="10" width="12" height="12" rx="4" fill="#FFD43B"/>
-  <circle cx="6.5" cy="6.5" r="1.4" fill="#FFFFFF"/>
-  <circle cx="17.5" cy="17.5" r="1.4" fill="#3776AB"/>
-</svg>
-`,
 	},
 	Ruby: {
 		License: "BSD-2-Clause", Homepage: "https://www.ruby-lang.org/", Source: "https://github.com/ruby/ruby", Categories: "[ruby]",
 		From: "the sources on cache.ruby-lang.org, under the BSD-2-Clause license Ruby is offered under besides its own",
-		Icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-  <path d="M7 3h10l5 6-10 12L2 9z" fill="#CC342D"/>
-  <path d="M2 9h20M7 3l5 18M17 3l-5 18M7 3l-1 6M17 3l1 6" fill="none" stroke="#F4B6B2" stroke-width=".9" stroke-linejoin="round"/>
-</svg>
-`,
 	},
 }
 
@@ -276,7 +259,26 @@ func renderItem(t *testing.T, rel Release) (recipe, icon string) {
 	if rel.Runtime == PHP {
 		return renderPHPItem(t, rel), phpIcon
 	}
-	return renderBuildItem(t, rel), builtRuntimes[rel.Runtime].Icon
+	return renderBuildItem(t, rel), webIcon(t, rel.Runtime)
+}
+
+// webIcon is the icon of the web module's items of a runtime, as the
+// catalog has it.
+func webIcon(t *testing.T, runtime string) string {
+	t.Helper()
+	for _, info := range web.Runtimes {
+		if info.Name != runtime || len(info.Lines) == 0 {
+			continue
+		}
+		line := info.Lines[len(info.Lines)-1].Version
+		data, err := os.ReadFile(filepath.Join(catalogRuntimes, runtime+"-"+strings.ReplaceAll(line, ".", "-"), "icon.svg"))
+		if err != nil {
+			t.Fatalf("the web module's %s items have no icon yet (run go test ./modules/web -update first): %v", info.Title, err)
+		}
+		return string(data)
+	}
+	t.Fatalf("the web module has no items of %s to take an icon from", runtime)
+	return ""
 }
 
 func TestTheCatalogHasThePopularBuildOfEveryLineOnlyTheBuilderMakes(t *testing.T) {
