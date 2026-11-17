@@ -522,9 +522,11 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 
 		// Security scanning: findings, the quarantine and runs list what the
 		// caller may see; one finding or quarantined file is for who may see
-		// its account's; integrity, the engines and signatures are the
-		// server's admins'.
+		// its account's; the summary counts for who may read findings
+		// somewhere; integrity, the engines and signatures are the server's
+		// admins'.
 		"listSecurityFindings":       {open: true},
+		"getSecuritySummary":         {},
 		"setSecurityFindingState":    {path: map[string]string{"id": "f0123456789abcdef01234567"}, body: map[string]any{"state": "ignored"}},
 		"quarantineSecurityFinding":  {path: map[string]string{"id": "f0123456789abcdef01234567"}},
 		"listSecurityQuarantine":     {open: true},
