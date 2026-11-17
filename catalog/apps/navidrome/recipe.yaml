@@ -1,0 +1,77 @@
+format: 1
+kind: app
+id: navidrome
+name: Navidrome
+version: "0.64.2"
+summary: A light music server that streams your collection to the browser and to Subsonic apps.
+description: >-
+  Navidrome streams the music collection on one of your file shares to its web player and to the many apps
+  that speak the Subsonic API, with playlists, favourites, ratings and transcoding for slow connections, in
+  very little memory. It reads the music share you choose, at /music, without ever writing to it, picks up
+  changes as they happen, and keeps its database, users and cache in its own data. The first visit to its
+  address creates the administrator.
+license: GPL-3.0-only
+licenseClass: open-source
+homepage: https://www.navidrome.org/
+source: https://github.com/navidrome/navidrome
+icon: icon.svg
+categories: [media, music, streaming]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 256, diskMB: 512}
+inputs:
+  - name: music
+    type: resource
+    kind: shares.share
+    label: Music share
+    description: The file share with your music, at /music. Navidrome only reads it.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Navidrome is served with HTTPS, such as music.example.com. Leave it empty for a temporary name under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Subsonic apps sign in to Navidrome itself and can't get past the panel's sign-in, so keep it open to
+      everyone unless you only listen in the browser.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Navidrome's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: navidrome
+      description: Navidrome music server
+      image: deluan/navidrome:0.64.2
+      volumes:
+        - {name: data, path: /data}
+        - {type: share, share: "${inputs.music}", path: /music, readOnly: true}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:4533/ping || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 3
+      web:
+        port: 4533
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /ping
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Navidrome migrates its database when a new version starts, and some versions scan the whole collection
+    again afterwards, so its data is snapshotted first.
+uninstall:
+  keepData: true
+  notes: >-
+    Navidrome's database, users, playlists and play counts are kept unless you choose otherwise. The music
+    share belongs to the Shares module and is kept either way.
+tests:
+  inputs: {music: share_047x7krsezf304se1b1fmmdq3s, domain: music.example.test}
+  timeoutSeconds: 600
