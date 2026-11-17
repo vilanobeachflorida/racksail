@@ -91,3 +91,23 @@ func TestCopyAndPlacePaths(t *testing.T) {
 		t.Errorf("index.php on the new server = %+v, %v; want acme's", info, err)
 	}
 }
+
+// Only a path that is a subvolume of its own, with none inside it, goes as
+// a snapshot: a snapshot of anything else would leave out what nested
+// subvolumes hold, or take along what isn't the account's.
+func TestOwnSubvolumes(t *testing.T) {
+	ctx := context.Background()
+	machine, client := simServer(t, "web1")
+	b := machine.Backend()
+	accounts := "/srv/racksail/accounts"
+	for _, p := range []string{accounts + "/own", accounts + "/nested", accounts + "/nested/apps"} {
+		if err := b.Btrfs.CreateSubvolume(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mkdirs(t, b.Files, accounts+"/plain", system.Owner{})
+	got := ownSubvolumes(ctx, client, []string{accounts + "/own", accounts + "/nested", accounts + "/plain", accounts + "/missing"})
+	if len(got) != 1 || got[0] != accounts+"/own" {
+		t.Errorf("ownSubvolumes = %q, want only %s", got, accounts+"/own")
+	}
+}
