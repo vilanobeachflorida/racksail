@@ -3,6 +3,7 @@ package phpapps
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -29,6 +30,9 @@ type app struct {
 	// next is the version the upgrade moves to: the recipe's version is
 	// replaced with it wherever it appears, its download addresses too.
 	next string
+	// alsoNext are other releases the new version pins, old for new, such
+	// as the plugin a WordPress release comes with.
+	alsoNext map[string]string
 	// files are the release's files below its top folder: what the health
 	// checks ask for and what the app is recognized by.
 	files map[string]string
@@ -43,8 +47,21 @@ type app struct {
 	log []string
 	// jobs are the site's scheduled jobs, by name: its framework preset's
 	// that the recipe keeps, and the recipe's own.
-	jobs []string
+	jobs map[string]job
+	// workers are the site's background processes, by name.
+	workers []string
 }
+
+// job is when a scheduled job runs, as its timer's calendar event, and
+// how long a run may take, as its service's start timeout.
+type job struct{ when, timeout string }
+
+// Calendar events of the jobs' schedules.
+const (
+	everyMinute   = "*-*-* *:*:00"
+	every5Minutes = "*-*-* *:00/5:00"
+	hourly        = "*-*-* *:00:00"
+)
 
 // wordpress are the files of a WordPress release that the checks and the
 // framework preset look for.
@@ -63,17 +80,20 @@ var apps = []app{
 			"$ wp config create", "$ wp config set DB_NAME", "$ wp config set DB_HOST", "$ wp config set DISALLOW_FILE_EDIT",
 			"$ wp eval --url=https://blog.example.test", "$ wp core update-db",
 		},
-		jobs: []string{"wp-cron"},
+		jobs: map[string]job{"wp-cron": {every5Minutes, "3600s"}},
 	},
 	{
-		id: "woocommerce-shop", next: "11.2.3", files: wordpress,
+		// A new version is a new WordPress release, which moves WooCommerce
+		// up too.
+		id: "woocommerce-shop", next: "7.1.5", alsoNext: map[string]string{"11.2.2": "11.2.3"}, files: wordpress,
 		routes: map[string]int{"/wp-json/wc/store/v1/products": 200},
 		keep:   "wp-content/uploads/2026/11/product.jpg",
 		log: []string{
 			"$ wp config create", "$ wp config set DB_HOST", "$ wp eval --url=https://shop.example.test", "$ wp core update-db",
 			"$ wp eval --url=https://shop.example.test", "$ wp plugin verify-checksums woocommerce", "$ wp wc update",
 		},
-		jobs: []string{"wp-cron"},
+		// Action Scheduler's queue is worked through every minute.
+		jobs: map[string]job{"wp-cron": {everyMinute, "3600s"}},
 	},
 	{
 		id: "laravel-app", next: "13.11.1",
@@ -83,8 +103,9 @@ var apps = []app{
 		},
 		routes: map[string]int{"/up": 200},
 		keep:   "storage/app/public/avatar.png",
-		log:    []string{"$ php -r", "$ composer install", "$ php artisan storage:link", "$ php artisan migrate --force", "$ php artisan optimize"},
-		jobs:   []string{"scheduler"},
+		log:     []string{"$ php -r", "$ composer install", "$ php artisan storage:link", "$ php artisan migrate --force", "$ php artisan optimize"},
+		jobs:    map[string]job{"scheduler": {everyMinute, "3600s"}},
+		workers: []string{"queue"},
 	},
 	{
 		id: "symfony", next: "7.4.100",
@@ -105,7 +126,7 @@ var apps = []app{
 		log: []string{
 			"$ composer require drush/drush", "$ php -r", "$ php -r", "$ php vendor/bin/drush updatedb --yes", "$ php vendor/bin/drush cache:rebuild",
 		},
-		jobs: []string{"cron"},
+		jobs: map[string]job{"cron": {hourly, "3600s"}},
 	},
 	{
 		id: "joomla", next: "6.2.1",
@@ -127,7 +148,7 @@ var apps = []app{
 		},
 		keep: "custom_apps/calendar/appinfo/info.xml",
 		log:  []string{"$ php -r", "$ php -r", "$ php occ upgrade --no-interaction"},
-		jobs: []string{"cron"},
+		jobs: map[string]job{"cron": {every5Minutes, "3600s"}},
 	},
 	{
 		id: "magento-open-source", next: "2.4.10",
@@ -141,8 +162,9 @@ var apps = []app{
 			"$ composer install", "$ php -r", "$ php bin/magento setup:upgrade --keep-generated", "$ php bin/magento setup:di:compile",
 			"$ php bin/magento setup:static-content:deploy", "$ php bin/magento cache:flush",
 		},
-		// The index and consumers groups run apart from the rest.
-		jobs: []string{"cron", "cron-consumers", "cron-index"},
+		// The index and consumers groups run apart from the rest, and a run
+		// may take a day, as a reindex can.
+		jobs: map[string]job{"cron": {everyMinute, "86400s"}, "cron-consumers": {everyMinute, "86400s"}, "cron-index": {everyMinute, "86400s"}},
 	},
 }
 
@@ -182,7 +204,7 @@ func testApp(t *testing.T, a app) {
 	te := newEnv(t, a)
 
 	// Install.
-	te.offer(t, te.standIn(t, string(original), r.Version), icon)
+	te.offer(t, te.standIn(t, string(original)), icon)
 	req, err := te.Services.Recipes.InstallRequest(ctx, recipes.InstallInput{
 		Source: recipes.Source{Catalog: te.cat, Item: a.id}, Scope: te.scope, Inputs: r.Tests.Inputs,
 	})
@@ -212,11 +234,11 @@ func testApp(t *testing.T, a app) {
 	if site.Status.Phase != store.PhaseReady || site.Status.Release != "r1" {
 		t.Fatalf("the site is %s at %q: %s", site.Status.Phase, site.Status.Release, site.Status.Message)
 	}
-	if got := te.liveFile(t, site, "release.txt"); got != r.Version {
-		t.Fatalf("the live release is %q, want %s", got, r.Version)
+	if got, want := te.liveFile(t, site, "release.txt"), archiveOf(t, r); got != want {
+		t.Fatalf("the live release is %q, want %s", got, want)
 	}
 	te.checkLog(t, site, "r1")
-	te.checkJobs(t, site)
+	te.checkUnits(t, site)
 	db, user := te.database(t, inst)
 	if name := r.Tests.Inputs["databaseName"]; db.Spec.Name != name || user.Spec.Username != name {
 		t.Errorf("the database is %s with user %s, want %v", db.Spec.Name, user.Spec.Username, name)
@@ -237,9 +259,17 @@ func testApp(t *testing.T, a app) {
 	kept := path.Join(siteDir(site.Spec.Name), "shared", a.keep)
 	te.write(t, kept, "kept")
 
-	// Upgrade.
+	// Upgrade. Upstream files the new version doesn't move stay as they
+	// were, byte for byte, as upstream's do.
 	newer := strings.ReplaceAll(string(original), r.Version, a.next)
-	te.offer(t, te.standIn(t, newer, a.next), icon)
+	for old, next := range a.alsoNext {
+		newer = strings.ReplaceAll(newer, old, next)
+	}
+	nr, err := recipes.Parse([]byte(newer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	te.offer(t, te.standIn(t, newer), icon)
 	req, err = te.Services.Recipes.UpgradeRequest(ctx, inst.ID, recipes.UpgradeInput{})
 	if err != nil {
 		t.Fatal(err)
@@ -255,11 +285,17 @@ func testApp(t *testing.T, a app) {
 		}
 	}
 	upgraded := te.site(t, inst)
-	if upgraded.ID != site.ID || upgraded.Status.Release != "r2" || te.liveFile(t, upgraded, "release.txt") != a.next {
+	if upgraded.ID != site.ID || upgraded.Status.Release != "r2" || te.liveFile(t, upgraded, "release.txt") != archiveOf(t, nr) {
 		t.Fatalf("after the upgrade the site is at %q", upgraded.Status.Release)
 	}
 	te.checkLog(t, upgraded, "r2")
-	te.checkJobs(t, upgraded)
+	te.checkUnits(t, upgraded)
+	spec, _ := json.Marshal(upgraded.Spec)
+	for _, next := range a.alsoNext {
+		if !strings.Contains(string(spec), next) {
+			t.Errorf("after the upgrade the site doesn't pin %s", next)
+		}
+	}
 	// The subvolume the site's files are on is snapshotted, labelled for
 	// the version the upgrade leaves.
 	label := "recipe_" + strings.NewReplacer("-", "_", ".", "_").Replace(a.id+"_"+r.Version)
@@ -396,33 +432,96 @@ func (te *env) checkLog(t *testing.T, site *store.Object[web.SiteSpec, web.SiteS
 	}
 }
 
-// checkJobs checks that the timers of the site's scheduled jobs are set,
-// and that it has no others.
-func (te *env) checkJobs(t *testing.T, site *store.Object[web.SiteSpec, web.SiteStatus]) {
+// checkUnits checks that the timers of the site's scheduled jobs are set
+// for when each should run, with the time a run may take, and that its
+// workers run, and that it has no other jobs or workers.
+func (te *env) checkUnits(t *testing.T, site *store.Object[web.SiteSpec, web.SiteStatus]) {
 	t.Helper()
-	prefix := "racksail-site-" + slug + "-" + site.Spec.Name + "-job-"
-	timers, err := te.Machine.Backend().Units.List(context.Background(), prefix+"*.timer")
+	ctx := context.Background()
+	units := te.Machine.Backend().Units
+	base := "racksail-site-" + slug + "-" + site.Spec.Name
+	timers, err := units.List(ctx, base+"-job-*.timer")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var jobs []string
 	for _, u := range timers {
-		name := strings.TrimSuffix(strings.TrimPrefix(u.Name, prefix), ".timer")
+		name := strings.TrimSuffix(strings.TrimPrefix(u.Name, base+"-job-"), ".timer")
 		jobs = append(jobs, name)
 		if u.ActiveState != "active" {
 			t.Errorf("the timer of the site's %s job is %s", name, u.ActiveState)
 		}
+		want, ok := te.app.jobs[name]
+		if !ok {
+			continue
+		}
+		timer, _ := units.ReadUnit(ctx, u.Name)
+		service, _ := units.ReadUnit(ctx, strings.TrimSuffix(u.Name, ".timer")+".service")
+		if !slices.Contains(strings.Split(string(timer), "\n"), "OnCalendar="+want.when) {
+			t.Errorf("the site's %s job doesn't run at %s:\n%s", name, want.when, timer)
+		}
+		if !slices.Contains(strings.Split(string(service), "\n"), "TimeoutStartSec="+want.timeout) {
+			t.Errorf("a run of the site's %s job may not take %s:\n%s", name, want.timeout, service)
+		}
 	}
-	if slices.Sort(jobs); !slices.Equal(jobs, te.app.jobs) {
-		t.Errorf("the site's scheduled jobs are %q, want %q", jobs, te.app.jobs)
+	if slices.Sort(jobs); !slices.Equal(jobs, slices.Sorted(maps.Keys(te.app.jobs))) {
+		t.Errorf("the site's scheduled jobs are %q, want those of %v", jobs, te.app.jobs)
+	}
+	running, err := units.List(ctx, base+"-worker-*.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workers []string
+	for _, u := range running {
+		name := strings.TrimSuffix(strings.TrimPrefix(u.Name, base+"-worker-"), ".service")
+		workers = append(workers, name)
+		if u.ActiveState != "active" {
+			t.Errorf("the site's %s worker is %s", name, u.ActiveState)
+		}
+	}
+	if slices.Sort(workers); !slices.Equal(workers, te.app.workers) {
+		t.Errorf("the site's workers are %q, want %q", workers, te.app.workers)
+	}
+}
+
+// archiveOf is the address of the release a recipe's site deploys.
+func archiveOf(t *testing.T, r *recipes.Recipe) string {
+	t.Helper()
+	for url := range siteArchives(t, r) {
+		return url
+	}
+	t.Fatalf("%s: no site deploys a release", r.ID)
+	return ""
+}
+
+// TestNewVersionsDeploy holds each recipe's sites to the version: a site
+// deploys a new release only when the release its archive names changes,
+// so a new version whose site archive stayed the same would deploy
+// nothing. The archive's address carries the version, so it changes with
+// every new version.
+func TestNewVersionsDeploy(t *testing.T) {
+	for _, a := range apps {
+		data, err := os.ReadFile(filepath.Join(appsDir, a.id, "recipe.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := recipes.Parse(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for url := range siteArchives(t, r) {
+			if !strings.Contains(path.Base(url), r.Version) {
+				t.Errorf("%s: version %s deploys %s, whose address doesn't carry it", a.id, r.Version, url)
+			}
+		}
 	}
 }
 
 // TestPinnedDownloads holds each recipe to the downloads it pins: a site
 // deploys a release the installation checked first, at the same address,
-// checksum and size, and every upstream file its commands fetch is one
-// of them, checked against its checksum before use, so a new version
-// moves them all together.
+// checksum and size, and every upstream file its commands fetch, or its
+// environment names for them, is one of them, checked against its
+// checksum before use, so a new version moves them all together.
 func TestPinnedDownloads(t *testing.T) {
 	for _, a := range apps {
 		data, err := os.ReadFile(filepath.Join(appsDir, a.id, "recipe.yaml"))
@@ -455,8 +554,21 @@ func TestPinnedDownloads(t *testing.T) {
 					Before []string `json:"before"`
 					After  []string `json:"after"`
 				} `json:"hooks"`
+				Env map[string]string `json:"env"`
 			}
 			json.Unmarshal(raw, &spec)
+			// A file the environment names has its checksum beside it.
+			for name, v := range spec.Env {
+				for _, url := range upstreamURL.FindAllString(v, -1) {
+					i := slices.IndexFunc(r.Downloads, func(d recipes.Download) bool { return d.URL == url })
+					switch {
+					case i < 0:
+						t.Errorf("%s: %s names %s, which the recipe's downloads don't pin", a.id, name, url)
+					case !slices.Contains(slices.Collect(maps.Values(spec.Env)), r.Downloads[i].SHA256):
+						t.Errorf("%s: %s names %s without its pinned checksum beside it", a.id, name, url)
+					}
+				}
+			}
 			for _, cmd := range slices.Concat(spec.Build.Commands, spec.Hooks.Before, spec.Hooks.After) {
 				for _, url := range upstreamURL.FindAllString(cmd, -1) {
 					i := slices.IndexFunc(r.Downloads, func(d recipes.Download) bool { return d.URL == url })

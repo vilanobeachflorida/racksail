@@ -586,9 +586,11 @@ var sizePattern = regexp.MustCompile(`(size:\s*)([0-9]+)\b`)
 
 // standIn rewrites a recipe for the test catalog: each upstream file it
 // pins is replaced by a stand-in at the same address, the site's release
-// holding the app's files and a release.txt that says the version, and
-// the recipe's checksums, sizes and signing key follow.
-func (te *env) standIn(t *testing.T, text, version string) []byte {
+// holding the app's files and a release.txt that says where it came from,
+// and the recipe's checksums, sizes and signing key follow. What a file
+// holds depends on its address alone, so a file a new version still pins
+// at the same address is the same file, as upstream's would be.
+func (te *env) standIn(t *testing.T, text string) []byte {
 	t.Helper()
 	r, err := recipes.Parse([]byte(text))
 	if err != nil {
@@ -598,7 +600,7 @@ func (te *env) standIn(t *testing.T, text, version string) []byte {
 	for _, d := range r.Downloads {
 		var data []byte
 		if a, ok := sites[d.URL]; ok {
-			files := map[string]string{"release.txt": version}
+			files := map[string]string{"release.txt": d.URL}
 			for name, content := range te.app.files {
 				files[name] = content
 			}
@@ -608,7 +610,7 @@ func (te *env) standIn(t *testing.T, text, version string) []byte {
 			}
 			data = archive(t, d.URL, top, files)
 		} else {
-			data = archive(t, d.URL, "extra", map[string]string{path.Base(d.URL) + ".txt": version})
+			data = archive(t, d.URL, "extra", map[string]string{path.Base(d.URL) + ".txt": d.URL})
 		}
 		te.upstream.set(d.URL, data)
 		text = strings.ReplaceAll(text, d.SHA256, sum(data))

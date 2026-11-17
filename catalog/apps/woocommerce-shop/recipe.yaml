@@ -2,19 +2,24 @@ format: 1
 kind: app
 id: woocommerce-shop
 name: WooCommerce
-# renovate: datasource=github-tags depName=woocommerce/woocommerce
-version: "11.2.2"
-summary: An online shop on WordPress, installed with WooCommerce, its database and an admin account.
+# The site deploys WordPress's release, so a new version of the recipe is a
+# new WordPress release: one with only a new WooCommerce would deploy
+# nothing.
+# renovate: datasource=github-tags depName=WordPress/WordPress
+version: "7.1.4"
+summary: An online shop on WordPress with WooCommerce, installed with its database and an admin account.
 description: >-
   Installs WordPress from wordpress.org as a PHP site with its own MariaDB or MySQL database and user, creates the
   admin account and installs and activates the WooCommerce plugin, so the shop's setup wizard is waiting when you
-  sign in. It is the WordPress recipe with WooCommerce on top: wp-config.php reads the database's connection from
-  the site's environment, and plugins, themes, translations and uploads are kept from one release to the next. A
-  new version of this recipe brings WooCommerce up to its version, never down, and updates the shop's tables,
-  after a snapshot of the site's files and database. Install the WooCommerce tuning preset for the site afterwards
-  for PHP, OPcache and page cache settings measured for shops, which never cache the cart, the checkout or the
-  account pages.
-license: GPL-3.0-or-later
+  sign in. It is the WordPress recipe with WooCommerce on top, and its version is the WordPress release it
+  installs: wp-config.php reads the database's connection from the site's environment, plugins, themes,
+  translations and uploads are kept from one release to the next, and WordPress can't update its own core files,
+  which each new version of this recipe replaces. WooCommerce is a plugin like the others, updated from
+  WordPress's dashboard; each new version of this recipe also brings it up to the WooCommerce release it pins when
+  it is older, never down, and updates the shop's tables. Install the WooCommerce tuning preset for the site
+  afterwards for PHP, OPcache and page cache settings measured for shops, which never cache the cart, the checkout
+  or the account pages.
+license: GPL-2.0-or-later AND GPL-3.0-or-later
 licenseClass: open-source
 homepage: https://woocommerce.com/
 source: https://github.com/woocommerce/woocommerce
@@ -32,7 +37,9 @@ inputs:
     label: Admin password
     required: true
     pattern: '[^"\\\x00-\x1f]+'
-    description: A long password of your own, without double quotes or backslashes.
+    description: >-
+      A long password of your own, without double quotes or backslashes. It stays in the site's encrypted
+      environment, which the site's PHP can read, so change it in WordPress once you have signed in.
   - name: name
     type: string
     label: Site name
@@ -113,6 +120,10 @@ resources:
         WORDPRESS_TITLE: "${inputs.title}"
         WORDPRESS_ADMIN_USER: "${inputs.adminUser}"
         WORDPRESS_ADMIN_EMAIL: "${inputs.adminEmail}"
+        # The WooCommerce release the hooks install, as the downloads pin it.
+        # renovate: datasource=github-tags depName=woocommerce/woocommerce
+        WOOCOMMERCE_URL: https://downloads.wordpress.org/plugin/woocommerce.11.2.2.zip
+        WOOCOMMERCE_SHA256: a4746183efd951de5837396aad119f7cf508f06cb699ccb590a01cada4c44932
       secretNames: [WORDPRESS_ADMIN_PASSWORD]
       secrets: '{"WORDPRESS_ADMIN_PASSWORD":"${inputs.adminPassword}"}'
       build:
@@ -130,6 +141,13 @@ resources:
           - wp config set WP_AUTO_UPDATE_CORE false --raw
           - wp config set DISABLE_WP_CRON true --raw
           - wp config set DISALLOW_FILE_EDIT true --raw
+          # Core files belong to the release, which a later deploy replaces,
+          # so the dashboard doesn't offer to update them in place.
+          - >-
+            php -r 'if (!is_dir("wp-content/mu-plugins") && !mkdir("wp-content/mu-plugins", 0755, true)) exit(1);
+            $php = "<?php\n// Each deploy writes this file: WordPress core comes with the releases of the site.\n"
+            . "add_filter(\"map_meta_cap\", function (\$caps, \$cap) { return \$cap === \"update_core\" ? [\"do_not_allow\"] : \$caps; }, 10, 2);\n";
+            if (file_put_contents("wp-content/mu-plugins/core-releases.php", $php) === false) exit(1);'
       hooks:
         # The first release installs WordPress with the admin account and
         # the permalinks WooCommerce's pages and API need.
@@ -142,17 +160,18 @@ resources:
             update_option("siteurl", "https://${inputs.domain}"); update_option("home", "https://${inputs.domain}");
             global $wp_rewrite; $wp_rewrite->set_permalink_structure("/%postname%/"); $wp_rewrite->flush_rules(false); WP_CLI::success("WordPress is installed."); }'
           - wp core update-db
-          # WooCommerce is installed from the release this recipe pins, once
-          # its checksum matches, and moved up to it later, but never down
-          # from one an admin updated to.
+          # WooCommerce is installed from the release the environment names,
+          # once it matches the checksum pinned beside it, and moved up to it
+          # later, but never down from one an admin updated to.
           - >-
             wp eval --url=https://${inputs.domain}
-            '$plugin = WP_PLUGIN_DIR . "/woocommerce/woocommerce.php";
+            '$url = getenv("WOOCOMMERCE_URL");
+            if (!preg_match("/\/woocommerce\.([0-9.]+)\.zip$/", $url, $release)) WP_CLI::error("WOOCOMMERCE_URL names no WooCommerce release.");
+            $plugin = WP_PLUGIN_DIR . "/woocommerce/woocommerce.php";
             $have = is_file($plugin) ? get_file_data($plugin, array("Version" => "Version"))["Version"] : "";
-            if ($have !== "" && version_compare($have, "11.2.2", ">=")) { WP_CLI::runcommand("plugin activate woocommerce"); return; }
-            $zip = ABSPATH . "woocommerce.11.2.2.zip";
-            if (!copy("https://downloads.wordpress.org/plugin/woocommerce.11.2.2.zip", $zip)
-            || hash_file("sha256", $zip) !== "a4746183efd951de5837396aad119f7cf508f06cb699ccb590a01cada4c44932") {
+            if ($have !== "" && version_compare($have, $release[1], ">=")) { WP_CLI::runcommand("plugin activate woocommerce"); return; }
+            $zip = ABSPATH . basename($url);
+            if (!copy($url, $zip) || hash_file("sha256", $zip) !== getenv("WOOCOMMERCE_SHA256")) {
             @unlink($zip); WP_CLI::error("The WooCommerce download does not match the checksum this recipe pins."); }
             WP_CLI::runcommand("plugin install " . $zip . " --force --activate"); unlink($zip);'
           - wp plugin verify-checksums woocommerce
@@ -166,11 +185,13 @@ health:
 upgrade:
   strategy: snapshot-then-replace
   notes: >-
-    The site's files and database are snapshotted, then the new WordPress release is deployed beside the live one;
-    WooCommerce is updated to this recipe's version when it is older, and WordPress's and WooCommerce's tables are
-    brought up to date before the release goes live. Rolling the site back puts WordPress's old files back but not
-    WooCommerce's, which live with the other plugins: restore the snapshot to undo it. Other plugins, themes,
-    translations and uploads stay as they are, so update them from WordPress's dashboard.
+    The site's files are snapshotted, then the new WordPress release is deployed beside the live one; WooCommerce is
+    updated to the release this recipe pins when it is older, and WordPress's and WooCommerce's tables are brought
+    up to date before the release goes live. The database isn't part of the snapshot, so dump it first, with the
+    database's Dump action, to have a point to restore the shop's orders and tables to. Rolling the site back puts
+    WordPress's old files back but not WooCommerce's, which live with the other plugins. Other plugins, themes,
+    translations and uploads stay as they are, so update them, and WooCommerce between versions of this recipe, from
+    WordPress's dashboard.
 uninstall:
   keepData: true
   notes: The database with the shop's orders and customers, its user and the site's files are kept unless you choose to remove them.
