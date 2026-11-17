@@ -84,6 +84,7 @@ const sidebar = [
     label: "Add-ons",
     items: [
       "addons/overview",
+      "addons/official",
       "addons/hooks",
       "addons/rules",
       "addons/manifest",
