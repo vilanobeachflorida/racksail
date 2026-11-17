@@ -99,6 +99,12 @@ resources:
         JOOMLA_SITE_NAME: "${inputs.title}"
         JOOMLA_ADMIN_USER: "${inputs.adminUser}"
         JOOMLA_ADMIN_EMAIL: "${inputs.adminEmail}"
+      rules:
+        # The command-line tools and the libraries, which Joomla's own
+        # server settings keep from visitors, are kept from them here too.
+        access:
+          - {path: /cli, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /libraries, deny: [0.0.0.0/0, "::/0"]}
       secretNames: [JOOMLA_ADMIN_PASSWORD]
       secrets: '{"JOOMLA_ADMIN_PASSWORD":"${inputs.adminPassword}"}'
       build:
@@ -128,7 +134,7 @@ resources:
             . ";dbname=" . getenv("DB_DATABASE");
             if (count((new PDO($dsn, getenv("DB_USERNAME"), getenv("DB_PASSWORD")))->query("SHOW TABLES")->fetchAll()) > 0) {
             fwrite(STDERR, "The database already holds tables, but the site has no configuration.php to use them with.\n"); exit(1); }
-            $host = getenv("DB_SOCKET") ? "localhost:" . getenv("DB_SOCKET") : getenv("DB_HOST") . ":" . getenv("DB_PORT");
+            $host = getenv("DB_SOCKET") ? "localhost:" . getenv("DB_SOCKET") : getenv("DB_HOST") . (getenv("DB_PORT") ? ":" . getenv("DB_PORT") : "");
             $run([PHP_BINARY, "installation/joomla.php", "install", "--no-interaction", "--site-name=" . getenv("JOOMLA_SITE_NAME"),
             "--admin-user=" . getenv("JOOMLA_ADMIN_USER"), "--admin-username=" . getenv("JOOMLA_ADMIN_USER"),
             "--admin-password=" . getenv("JOOMLA_ADMIN_PASSWORD"), "--admin-email=" . getenv("JOOMLA_ADMIN_EMAIL"),
@@ -158,6 +164,8 @@ upgrade:
     the extensions, templates and languages installed into the live release brought along, and the database's
     structure is brought up to date before it goes live. configuration.php and the images are kept. Read the release
     notes of a new major version first: its own upgrade steps, such as extensions it no longer runs, still apply.
+    Update Joomla with this recipe rather than Joomla Update in its administrator, which changes the live release
+    alone.
 uninstall:
   keepData: true
   notes: The database, its user and the site's files, configuration.php included, are kept unless you choose to remove them.

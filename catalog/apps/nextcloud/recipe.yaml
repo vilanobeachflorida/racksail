@@ -99,6 +99,25 @@ resources:
       php: {memoryLimitMB: 512, uploadMaxMB: 512, maxExecutionSeconds: 300, extensions: [imagick, gmp]}
       schedules:
         - {name: cron, when: "*/5 * * * *", command: php -f cron.php}
+      rules:
+        # Calendar and contacts apps look for the server at these addresses
+        # first, and what Nextcloud's own server settings keep from visitors
+        # is kept from them here too.
+        redirects:
+          - {from: /.well-known/carddav, to: /remote.php/dav/, code: 301}
+          - {from: /.well-known/caldav, to: /remote.php/dav/, code: 301}
+          - {from: /.well-known/webfinger, to: /index.php/.well-known/webfinger, code: 301}
+          - {from: /.well-known/nodeinfo, to: /index.php/.well-known/nodeinfo, code: 301}
+        access:
+          - {path: /3rdparty, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /build, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /config, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /console.php, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /lib, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /occ, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /templates, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /tests, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /updater, deny: [0.0.0.0/0, "::/0"]}
       env:
         NEXTCLOUD_DOMAIN: "${inputs.domain}"
         NEXTCLOUD_ADMIN_USER: "${inputs.adminUser}"
@@ -117,7 +136,8 @@ resources:
       hooks:
         before:
           # Nextcloud is installed into an empty database only, with its data
-          # directory beside the releases rather than in one.
+          # directory beside the releases rather than in one. Its web updater,
+          # which would change the live release alone, is turned off.
           - >-
             php -r '$CONFIG = []; if (is_file("config/config.php")) include "config/config.php"; if (!empty($CONFIG["installed"])) exit(0);
             $dsn = (getenv("DB_SOCKET") ? "mysql:unix_socket=" . getenv("DB_SOCKET") : "mysql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT"))
@@ -125,13 +145,14 @@ resources:
             if (count((new PDO($dsn, getenv("DB_USERNAME"), getenv("DB_PASSWORD")))->query("SHOW TABLES")->fetchAll()) > 0) {
             fwrite(STDERR, "The database already holds tables, but Nextcloud has no configuration to use them with.\n"); exit(1); }
             $run = function (array $cmd) { $p = proc_open($cmd, [STDIN, STDOUT, STDERR], $pipes); if ($p === false || proc_close($p) !== 0) exit(1); };
-            $host = getenv("DB_SOCKET") ? "localhost:" . getenv("DB_SOCKET") : getenv("DB_HOST") . ":" . getenv("DB_PORT");
+            $host = getenv("DB_SOCKET") ? "localhost:" . getenv("DB_SOCKET") : getenv("DB_HOST") . (getenv("DB_PORT") ? ":" . getenv("DB_PORT") : "");
             $run([PHP_BINARY, "occ", "maintenance:install", "--no-interaction", "--database=mysql", "--database-name=" . getenv("DB_DATABASE"),
             "--database-user=" . getenv("DB_USERNAME"), "--database-pass=" . getenv("DB_PASSWORD"), "--database-host=" . $host,
             "--admin-user=" . getenv("NEXTCLOUD_ADMIN_USER"), "--admin-pass=" . getenv("NEXTCLOUD_ADMIN_PASSWORD"),
             "--admin-email=" . getenv("NEXTCLOUD_ADMIN_EMAIL"), "--data-dir=" . dirname(getcwd(), 2) . "/shared/data"]);
             $run([PHP_BINARY, "occ", "config:system:set", "trusted_domains", "0", "--value=" . getenv("NEXTCLOUD_DOMAIN")]);
             $run([PHP_BINARY, "occ", "config:system:set", "overwrite.cli.url", "--value=https://" . getenv("NEXTCLOUD_DOMAIN")]);
+            $run([PHP_BINARY, "occ", "config:system:set", "upgrade.disable-web", "--value=true", "--type=boolean"]);
             $run([PHP_BINARY, "occ", "background:cron"]);'
           - php occ upgrade --no-interaction
     dependsOn: [database, databaseUser]
@@ -144,7 +165,7 @@ upgrade:
     The site's files and database are snapshotted, then the new Nextcloud release is deployed beside the live one and
     Nextcloud's upgrade runs before it goes live, which disables apps the new version can't run. The configuration,
     the apps from the app store and everyone's files are kept. Nextcloud moves one major version at a time, so take
-    each major version of this recipe in turn.
+    each major version of this recipe in turn, rather than Nextcloud's own updater.
 uninstall:
   keepData: true
   notes: The database, its user and the site's files, everyone's files in the data directory included, are kept unless you choose to remove them.
