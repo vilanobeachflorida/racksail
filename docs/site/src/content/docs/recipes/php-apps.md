@@ -51,7 +51,7 @@ Every PHP app upgrades with `snapshot-then-replace`: the site's files and its da
 | Nextcloud | `occ upgrade` |
 | Magento Open Source | `setup:upgrade`, `setup:di:compile` and `setup:static-content:deploy`, and `cache:flush` once the release is live |
 
-Plugins and extensions installed from WordPress's, Joomla's and Nextcloud's dashboards are kept outside the release or brought into each new one, so a new version of the recipe replaces the app's own code only; update them from the app. Drupal modules and Magento extensions belong in your own repository, added with Composer. While a new Magento release compiles, the store keeps answering from the release before against the upgraded database, so upgrade it at a quiet time. Nextcloud moves one major version at a time, so take each major version of its recipe in turn, and read the release notes of a new Joomla major version first.
+Plugins and extensions installed from WordPress's, Joomla's and Nextcloud's dashboards are kept outside the release or brought into each new one, so a new version of the recipe replaces the app's own code only; update them from the app. Drupal modules and Magento extensions belong in your own repository, added with Composer. While a new Magento release compiles, the store keeps answering, and its cron keeps running, from the release before against the upgraded database, so upgrade it at a quiet time. Nextcloud moves one major version at a time, so take each major version of its recipe in turn, and read the release notes of a new Joomla major version first.
 
 Uninstalling keeps the database, its user and the site's files unless you choose to remove them.
 
@@ -68,5 +68,6 @@ A PHP app's recipe of your own follows the same rules as the official ones:
 - Set the site's `www` to `"off"` for an app that knows its own address.
 - Pass passwords to the app through the site's `secrets`, never its `env`.
 - Write the app's configuration in the build, keep what the app makes once, such as its salts and keys, in the site's shared folder, and run the installer in a hook before the release goes live.
+- A scheduled job's end stops whatever it started, so when an app's cron leaves processes running, as Magento's does, run that work as jobs of their own, or have the job wait for it.
 
-Each official PHP app is installed, checked, upgraded to a newer release and uninstalled on the simulated server in CI, in `test/catalog/phpapps`, with the commands each deploy runs checked in order. The commands themselves only run on a real server, so [try a recipe on one](../testing/#try-it-on-a-real-server) before you publish it.
+Each official PHP app is installed, checked, upgraded to a newer release and uninstalled on the simulated server in CI, in `test/catalog/phpapps`, with the commands each deploy runs checked in order and its scheduled jobs set. The commands themselves only run on a real server, so [try a recipe on one](../testing/#try-it-on-a-real-server) before you publish it.
