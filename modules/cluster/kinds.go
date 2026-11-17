@@ -36,6 +36,9 @@ type ServerSpec struct {
 	// address on a private network between them.
 	Address string   `json:"address,omitempty" maxLength:"45" doc:"Where the cluster's other servers reach this one, such as its address on a private network; virtual machines and standby copies move between servers over it" example:"10.0.0.12"`
 	Roles   []string `json:"roles,omitempty" maxItems:"7" enum:"web,database,mail,dns,storage,vms,backups" doc:"What the server is for: web, database, mail, dns, storage, vms or backups. New accounts go only to servers with the web role"`
+	// PublicAddresses are where the server serves sites and mail, which
+	// moved accounts' DNS records point at.
+	PublicAddresses []string `json:"publicAddresses,omitempty" maxItems:"8" doc:"The addresses the server serves sites and mail at, which the DNS records of accounts moved to it point at; its address when left out" example:"[\"203.0.113.12\"]"`
 	// Labels are matched by placement rules, such as region=eu.
 	Labels map[string]string `json:"labels,omitempty" doc:"Labels placement can ask for, such as region=eu or disk=ssd" example:"{\"region\":\"eu\"}"`
 	// Drain keeps new resources off the server.
@@ -104,7 +107,7 @@ var Server = store.Define[ServerSpec, ServerStatus](store.KindInfo{
 			{Field: "status.version"}, {Field: "status.accounts"}, {Field: "status.phase", Format: "status"},
 		},
 		Groups: []store.FieldGroup{
-			{Name: "server", Fields: []string{"name", "address"}},
+			{Name: "server", Fields: []string{"name", "address", "publicAddresses"}},
 			{Name: "placement", Fields: []string{"roles", "labels", "drain", "maxAccounts"}},
 			{Name: "join", Fields: []string{"joinToken"}, Advanced: true},
 		},
@@ -131,6 +134,11 @@ func validateServer(ctx context.Context, obj, old *store.Object[ServerSpec, Serv
 	if s.Address != "" {
 		if a, err := netip.ParseAddr(s.Address); err != nil || a.Zone() != "" || a.IsUnspecified() || a.IsMulticast() || a.IsLoopback() {
 			f.bad("address", "use the address the other servers reach it at, such as 10.0.0.12")
+		}
+	}
+	for i, v := range s.PublicAddresses {
+		if a, err := netip.ParseAddr(v); err != nil || a.Zone() != "" || a.IsUnspecified() || a.IsMulticast() || a.IsLoopback() || a.IsPrivate() {
+			f.bad(fmt.Sprintf("publicAddresses[%d]", i), "use a public address the server serves at, such as 203.0.113.12")
 		}
 	}
 	seen := map[string]bool{}
@@ -182,9 +190,10 @@ const (
 // PlacementSpec is how new accounts are spread over the cluster's servers.
 type PlacementSpec struct {
 	Strategy string `json:"strategy,omitempty" enum:"balanced,packed" doc:"balanced puts each new account on the server with the most room left; packed fills one server before the next, keeping others free for large accounts. balanced when left out"`
-	// MemoryReserve and DiskReserve are kept free on every server.
-	MemoryReserve int `json:"memoryReserve,omitempty" minimum:"0" maximum:"90" doc:"The share of each server's memory, in percent, kept free: a server with less available takes no new accounts. 10 when left out"`
-	DiskReserve   int `json:"diskReserve,omitempty" minimum:"0" maximum:"90" doc:"The share of each server's disk, in percent, kept free. 15 when left out"`
+	// MemoryReserve and DiskReserve are kept free on every server; 0
+	// keeps nothing free.
+	MemoryReserve *int `json:"memoryReserve,omitempty" minimum:"0" maximum:"90" doc:"The share of each server's memory, in percent, kept free: a server with less available takes no new accounts. 10 when left out; 0 keeps none free"`
+	DiskReserve   *int `json:"diskReserve,omitempty" minimum:"0" maximum:"90" doc:"The share of each server's disk, in percent, kept free. 15 when left out; 0 keeps none free"`
 	// MaxAccounts caps the accounts on any one server; 0 sets no cap.
 	MaxAccounts int `json:"maxAccounts,omitempty" minimum:"0" maximum:"100000" doc:"The most accounts on any one server, unless the server says otherwise; no cap when left out"`
 	// IncludePanel lets accounts go on the panel's own server.
@@ -227,11 +236,11 @@ func (p PlacementSpec) policy() PlacementSpec {
 	if p.Strategy == "" {
 		p.Strategy = StrategyBalanced
 	}
-	if p.MemoryReserve == 0 {
-		p.MemoryReserve = 10
+	if p.MemoryReserve == nil {
+		p.MemoryReserve = new(10)
 	}
-	if p.DiskReserve == 0 {
-		p.DiskReserve = 15
+	if p.DiskReserve == nil {
+		p.DiskReserve = new(15)
 	}
 	return p
 }
@@ -250,4 +259,4 @@ func (f fields) err() error {
 	return i18n.Invalid(f...)
 }
 
-var kinds = []store.Kind{Server, Placement}
+var kinds = []store.Kind{Server, Placement, Move, Standby, PanelStandby}

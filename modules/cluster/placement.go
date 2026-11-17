@@ -3,8 +3,10 @@ package cluster
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -37,7 +39,58 @@ type Ranked struct {
 	// first.
 	Eligible bool    `json:"eligible" doc:"Whether the server can take a new account now"`
 	Score    float64 `json:"score" doc:"How well the server fits, from 0 to 1; the highest takes the next account"`
-	Reason   string  `json:"reason,omitempty" doc:"Why the server can't take a new account"`
+	// Refusal says why the server can't take it, as a code the screens
+	// word in the reader's language; Reason is the same in English.
+	Refusal *Refusal `json:"refusal,omitempty" doc:"Why the server can't take a new account, as a code with what fills it in"`
+	Reason  string   `json:"reason,omitempty" doc:"Why the server can't take a new account, in English"`
+}
+
+// Refusal codes: why a server can't take a new resource.
+const (
+	RefusePanel    = "panel"
+	RefuseDrained  = "drained"
+	RefuseOffline  = "offline"
+	RefuseSkew     = "skew"
+	RefuseRole     = "role"
+	RefuseLabel    = "label"
+	RefuseAccounts = "accounts"
+	RefuseMemory   = "memory"
+	RefuseDisk     = "disk"
+)
+
+// Refusal is why a server can't take a new resource.
+type Refusal struct {
+	Code string `json:"code" enum:"panel,drained,offline,skew,role,label,accounts,memory,disk" doc:"panel: the settings keep accounts off the panel's own server; drained; offline: its agent doesn't answer; skew: its release doesn't work with the panel's; role: it lacks the role; label: it lacks a label; accounts: it has as many accounts as it may; memory or disk: less than the reserve is free"`
+	// Role, Label, Count and Percent fill in the code's message.
+	Role    string `json:"role,omitempty" doc:"The role it lacks"`
+	Label   string `json:"label,omitempty" doc:"The label it lacks, as name=value"`
+	Count   int    `json:"count,omitempty" doc:"How many accounts it has"`
+	Percent int    `json:"percent,omitempty" doc:"The share of memory or disk kept free, in percent"`
+}
+
+// String words a refusal in English, for errors and logs.
+func (r Refusal) String() string {
+	switch r.Code {
+	case RefusePanel:
+		return "the placement settings keep accounts off the panel's own server"
+	case RefuseDrained:
+		return "it is drained"
+	case RefuseOffline:
+		return "its agent doesn't answer"
+	case RefuseSkew:
+		return "its Racksail release doesn't work with the panel's; upgrade it"
+	case RefuseRole:
+		return "it doesn't have the " + r.Role + " role"
+	case RefuseLabel:
+		return "it doesn't have the label " + r.Label
+	case RefuseAccounts:
+		return fmt.Sprintf("it has %d accounts, as many as it may", r.Count)
+	case RefuseMemory:
+		return fmt.Sprintf("less than %d%% of its memory is free", r.Percent)
+	case RefuseDisk:
+		return fmt.Sprintf("less than %d%% of its disk is free", r.Percent)
+	}
+	return r.Code
 }
 
 // free is the share of a total still free, or -1 when it isn't known.
@@ -57,8 +110,10 @@ func Rank(p PlacementSpec, role string, cands []Candidate) []Ranked {
 	out := make([]Ranked, 0, len(cands))
 	for _, c := range cands {
 		r := Ranked{Candidate: c}
-		r.Reason = refusal(p, role, c)
-		if r.Reason == "" {
+		r.Refusal = refusal(p, role, c)
+		if r.Refusal != nil {
+			r.Reason = r.Refusal.String()
+		} else {
 			r.Eligible = true
 			mem, disk := free(c.MemoryAvailableBytes, c.MemoryBytes), free(c.DiskFreeBytes, c.DiskBytes)
 			if mem < 0 {
@@ -98,23 +153,23 @@ func Rank(p PlacementSpec, role string, cands []Candidate) []Ranked {
 }
 
 // refusal says why a candidate can't take a new resource needing role, or
-// returns "" when it can.
-func refusal(p PlacementSpec, role string, c Candidate) string {
+// returns nil when it can. The panel's own server has every role.
+func refusal(p PlacementSpec, role string, c Candidate) *Refusal {
 	switch {
 	case c.Panel && !p.IncludePanel:
-		return "the placement settings keep accounts off the panel's own server"
+		return &Refusal{Code: RefusePanel}
 	case c.Drain:
-		return "it is drained"
+		return &Refusal{Code: RefuseDrained}
 	case !c.Online:
-		return "its agent doesn't answer"
+		return &Refusal{Code: RefuseOffline}
 	case !Placeable(c.Skew):
-		return "its Racksail release doesn't work with the panel's; upgrade it"
+		return &Refusal{Code: RefuseSkew}
 	case role != "" && !c.Panel && !slices.Contains(c.Roles, role):
-		return "it doesn't have the " + role + " role"
+		return &Refusal{Code: RefuseRole, Role: role}
 	}
 	for _, k := range sortedKeys(p.Labels) {
 		if c.Labels[k] != p.Labels[k] {
-			return fmt.Sprintf("it doesn't have the label %s=%s", k, p.Labels[k])
+			return &Refusal{Code: RefuseLabel, Label: k + "=" + p.Labels[k]}
 		}
 	}
 	limit := p.MaxAccounts
@@ -122,15 +177,15 @@ func refusal(p PlacementSpec, role string, c Candidate) string {
 		limit = c.MaxAccounts
 	}
 	if limit > 0 && c.Accounts >= limit {
-		return fmt.Sprintf("it has %d accounts, as many as it may", c.Accounts)
+		return &Refusal{Code: RefuseAccounts, Count: c.Accounts}
 	}
-	if m := free(c.MemoryAvailableBytes, c.MemoryBytes); m >= 0 && m*100 < float64(p.MemoryReserve) {
-		return fmt.Sprintf("less than %d%% of its memory is free", p.MemoryReserve)
+	if m := free(c.MemoryAvailableBytes, c.MemoryBytes); m >= 0 && m*100 < float64(*p.MemoryReserve) {
+		return &Refusal{Code: RefuseMemory, Percent: *p.MemoryReserve}
 	}
-	if d := free(c.DiskFreeBytes, c.DiskBytes); d >= 0 && d*100 < float64(p.DiskReserve) {
-		return fmt.Sprintf("less than %d%% of its disk is free", p.DiskReserve)
+	if d := free(c.DiskFreeBytes, c.DiskBytes); d >= 0 && d*100 < float64(*p.DiskReserve) {
+		return &Refusal{Code: RefuseDisk, Percent: *p.DiskReserve}
 	}
-	return ""
+	return nil
 }
 
 // placementPolicy reads the placement settings, or the defaults when none
@@ -196,8 +251,38 @@ func accountCounts(ctx context.Context, rd store.Reader) (map[store.ID]int, erro
 	}
 }
 
-// checkPlacement refuses placing a new account, or anything else, on a
-// server of the cluster that can't take it, or that isn't one.
+// kindRoles are the kinds placement puts on servers by role: a server needs
+// the role to run one, whether placement chose it or a person did.
+var kindRoles = map[string]string{
+	"core.account":     RoleWeb,
+	"databases.server": RoleDatabase,
+	"vms.machine":      RoleVMs,
+	"dns.secondary":    RoleDNS,
+	"storage.pool":     RoleStorage,
+}
+
+// roleOf is the role a server needs to run a resource of a kind; "" when
+// any server may.
+func roleOf(kind string) string { return kindRoles[kind] }
+
+// followsAccount reports whether a kind's resources run beside their
+// account's files, on the server the account is placed on: its sites and
+// apps, their previews, caches and analytics, and its archives and
+// restores. Databases follow their database server instead, and what the
+// panel serves for every account, such as zones and mail, stays there.
+func followsAccount(kind string) bool {
+	for _, prefix := range []string{"web.", "apps.", "containers.", "shop.", "notes.", "performance.", "backups."} {
+		if strings.HasPrefix(kind, prefix) {
+			return true
+		}
+	}
+	return kind == "monitoring.site_analytics"
+}
+
+// checkPlacement refuses placing a new resource on a server of the cluster
+// that can't run it: one that isn't in the cluster or doesn't answer, one
+// without the role its kind needs, and for an account, one the placement
+// rules keep it off.
 func (m *Module) checkPlacement(ctx context.Context, c *hooks.Context) error {
 	ch := c.Change
 	if ch == nil || ch.Op != changeset.OpCreate || ch.Server == "" {
@@ -211,8 +296,6 @@ func (m *Module) checkPlacement(ctx context.Context, c *hooks.Context) error {
 	if err != nil || srv.Deleted() {
 		return ErrNoServer.New("server", string(ch.Server))
 	}
-	// Only accounts are held to the capacity rules; whatever else is placed
-	// by hand needs the server to be there and answer.
 	cands, err := m.candidates(ctx, rd)
 	if err != nil {
 		return err
@@ -221,9 +304,18 @@ func (m *Module) checkPlacement(ctx context.Context, c *hooks.Context) error {
 	if i < 0 {
 		return ErrNoServer.New("server", srv.Spec.Name)
 	}
+	role := roleOf(ch.Kind)
 	if ch.Kind != "core.account" {
-		if !cands[i].Online {
-			return ErrNotPlaceable.New("server", srv.Spec.Name, "reason", "its agent doesn't answer")
+		// What hooks add for a server, such as its secondary, may go on it
+		// before its agent first connects.
+		byRequest := ch.Source.Type == changeset.RequestSource.Type
+		switch {
+		case !cands[i].Online && byRequest:
+			return ErrNotPlaceable.New("server", srv.Spec.Name, "reason", Refusal{Code: RefuseOffline}.String())
+		case !Placeable(cands[i].Skew) && byRequest:
+			return ErrNotPlaceable.New("server", srv.Spec.Name, "reason", Refusal{Code: RefuseSkew}.String())
+		case role != "" && !slices.Contains(cands[i].Roles, role):
+			return ErrNotPlaceable.New("server", srv.Spec.Name, "reason", Refusal{Code: RefuseRole, Role: role}.String())
 		}
 		return nil
 	}
@@ -231,12 +323,69 @@ func (m *Module) checkPlacement(ctx context.Context, c *hooks.Context) error {
 	if err != nil {
 		return err
 	}
-	// The panel's own server is never this one, so the panel rule doesn't
-	// apply to a choice made by hand.
-	if reason := refusal(p, RoleWeb, cands[i]); reason != "" {
-		return ErrNotPlaceable.New("server", srv.Spec.Name, "reason", reason)
+	if r := refusal(p, RoleWeb, cands[i]); r != nil {
+		return ErrNotPlaceable.New("server", srv.Spec.Name, "reason", r.String())
 	}
 	return nil
+}
+
+// place chooses the server a new resource goes on when its change names
+// none: an account by the placement settings among the servers with the
+// web role, a database server or a virtual machine on a server with its
+// role, what runs beside an account's files on the account's server, and
+// a database or its user on its database server's. Everything else, and
+// everything while no other server has the role, stays on the panel's own
+// server.
+func (m *Module) place(ctx context.Context, rd store.Reader, r *store.Resource) (store.ID, error) {
+	servers, err := listServers(ctx, rd)
+	if err != nil {
+		return "", err
+	}
+	joined := 0
+	for _, s := range servers {
+		if !s.Deleted() && s.Status.JoinedAt != nil {
+			joined++
+		}
+	}
+	if joined == 0 {
+		return "", nil
+	}
+	switch {
+	case r.Kind == "databases.database" || r.Kind == "databases.user":
+		var spec struct {
+			Server store.ID `json:"server"`
+		}
+		if json.Unmarshal(r.Spec, &spec) != nil || spec.Server == "" {
+			return "", nil
+		}
+		host, err := rd.Get(ctx, spec.Server)
+		if err != nil {
+			return "", nil
+		}
+		return host.Server, nil
+	case r.Scope.Level == store.ScopeAccount && followsAccount(r.Kind):
+		account, err := rd.Get(ctx, r.Scope.ID)
+		if err != nil {
+			return "", nil
+		}
+		return account.Server, nil
+	}
+	role := roleOf(r.Kind)
+	if role == "" || r.Kind == "dns.secondary" || r.Kind == "storage.pool" {
+		// Secondaries and pools belong to the server whose disks or name
+		// server they are, which whoever makes them names.
+		return "", nil
+	}
+	if !slices.ContainsFunc(servers, func(s *store.Object[ServerSpec, ServerStatus]) bool {
+		return !s.Deleted() && s.Status.JoinedAt != nil && slices.Contains(s.Spec.Roles, role)
+	}) {
+		return "", nil
+	}
+	best, _, err := m.Suggest(ctx, rd, role)
+	if err != nil {
+		return "", err
+	}
+	return best.ID, nil
 }
 
 // Suggest picks the server for a new resource that needs a role, by the
@@ -249,6 +398,11 @@ func (m *Module) Suggest(ctx context.Context, rd store.Reader, role string) (Ran
 	cands, err := m.candidates(ctx, rd)
 	if err != nil {
 		return Ranked{}, nil, err
+	}
+	if role != RoleWeb {
+		// The placement settings are about accounts; other resources go
+		// wherever their role is, the panel's own server included.
+		p.IncludePanel, p.Labels, p.MaxAccounts = true, nil, 0
 	}
 	ranked := Rank(p, role, cands)
 	if len(ranked) == 0 || !ranked[0].Eligible {

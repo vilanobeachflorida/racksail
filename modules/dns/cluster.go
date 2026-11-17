@@ -2,8 +2,6 @@ package dns
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -28,8 +26,7 @@ var (
 // 0 for the zone's.
 const movedTTLLabel = "racksail.com/ttl-before-move"
 
-// Secondary implements capabilities.DNSSecondaries. Transfers to the
-// secondary are signed with a key made for it the first time.
+// Secondary implements capabilities.DNSSecondaries.
 func (r *records) Secondary(ctx context.Context, rd store.Reader, req capabilities.DNSSecondaryRequest) ([]changeset.Change, error) {
 	if err := req.Owner.Validate(); err != nil {
 		return nil, err
@@ -66,19 +63,16 @@ func (r *records) Secondary(ctx context.Context, rd store.Reader, req capabiliti
 		}
 		return append(out, changeset.Change{Op: changeset.OpUpdate, Kind: Secondary.Name(), ID: cur.ID, Revision: cur.Revision, Spec: raw, Labels: maps.Clone(cur.Labels)}), nil
 	}
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		return nil, err
-	}
-	id := store.NewID(Secondary.Info().Prefix)
-	spec.TSIGName, spec.Algorithm = "racksail-cluster-"+string(id), "hmac-sha256"
+	// Hooks add the secondary, and what hooks add carries no secret, so
+	// its transfers aren't signed; the address lists keep them to the two
+	// servers.
 	raw, err := json.Marshal(spec)
 	if err != nil {
 		return nil, err
 	}
 	return append(out, changeset.Change{
-		Op: changeset.OpCreate, Kind: Secondary.Name(), ID: id, Scope: store.ServerScope(), Server: req.Server, Spec: raw,
-		Labels: req.Owner.Labels(nil), Secrets: map[string]string{"tsigKey": base64.StdEncoding.EncodeToString(key)},
+		Op: changeset.OpCreate, Kind: Secondary.Name(), ID: store.NewID(Secondary.Info().Prefix), Scope: store.ServerScope(),
+		Server: req.Server, Spec: raw, Labels: req.Owner.Labels(nil),
 	}), nil
 }
 

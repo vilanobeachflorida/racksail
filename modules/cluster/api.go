@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/netip"
 	"reflect"
 	"strconv"
 	"strings"
@@ -160,7 +161,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		return m.ticket(ctx, cs, id, token, expires)
+		return m.ticket(ctx, cs, id, spec, token, expires)
 	})
 
 	op = huma.Operation{
@@ -203,7 +204,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		return m.ticket(ctx, cs, s.ID, token, expires)
+		return m.ticket(ctx, cs, s.ID, s.Spec, token, expires)
 	})
 
 	op = huma.Operation{
@@ -281,11 +282,39 @@ func lifetime(hours int) time.Duration {
 	return time.Duration(hours) * time.Hour
 }
 
+// applyWait is how long adding a server or giving it a new token waits
+// for its change set to be applied before answering without the token.
+var applyWait = 30 * time.Second
+
 // ticket answers a change that gave a server a join token: the token and
-// how to join, once the change set was applied.
-func (m *Module) ticket(ctx context.Context, cs *api.ChangeSetOutput, id store.ID, token string, expires time.Time) (*ticketOutput, error) {
+// how to join, once the change set was applied, since the token works only
+// from then on. A change set that fails, or is still being applied after
+// applyWait, answers without it; the server then needs a new token.
+func (m *Module) ticket(ctx context.Context, cs *api.ChangeSetOutput, id store.ID, spec ServerSpec, token string, expires time.Time) (*ticketOutput, error) {
 	out := &ticketOutput{Status: cs.Status, Body: JoinTicket{ChangeSet: cs.Body, Server: id}}
-	if cs.Body.DryRun || cs.Body.State == changeset.StateFailed {
+	if cs.Body == nil || cs.Body.DryRun {
+		return out, nil
+	}
+	if cs.Body.State == changeset.StateApplying {
+		if svc := m.services(); svc != nil && svc.Pipeline != nil {
+			wait, cancel := context.WithTimeout(ctx, applyWait)
+			defer cancel()
+			for cs.Body.State == changeset.StateApplying {
+				select {
+				case <-wait.Done():
+					return out, nil
+				case <-time.After(100 * time.Millisecond):
+				}
+				fresh, err := svc.Pipeline.Get(wait, cs.Body.ID)
+				if err != nil {
+					return out, nil
+				}
+				cs.Body = fresh
+				out.Body.ChangeSet = fresh
+			}
+		}
+	}
+	if cs.Body.State != changeset.StateApplied {
 		return out, nil
 	}
 	_, ca, err := m.ensureHub(ctx)
@@ -294,9 +323,27 @@ func (m *Module) ticket(ctx context.Context, cs *api.ChangeSetOutput, id store.I
 	}
 	_, addr := m.running()
 	out.Body.Token, out.Body.Expires = token, &expires
-	out.Body.Hub, out.Body.Fingerprint = m.joinAddress(ctx, addr), ca.Fingerprint()
+	out.Body.Hub, out.Body.Fingerprint = m.joinHost(ctx, spec, addr), ca.Fingerprint()
 	out.Body.Command = "sudo racksail agent join " + out.Body.Hub + " " + token + " --fingerprint " + out.Body.Fingerprint
 	return out, nil
+}
+
+// joinHost is where a server joins and then connects, which its agent
+// keeps: the panel's own address on a private network when the server's
+// address is on one too, so the agent connects from the address the
+// panel's firewall lets in (openingsFor), and the panel's public name or
+// address otherwise.
+func (m *Module) joinHost(ctx context.Context, spec ServerSpec, listening string) string {
+	if a, err := netip.ParseAddr(spec.Address); err == nil && a.IsPrivate() {
+		if own := m.panelAddress(ctx); own.IsValid() && own.IsPrivate() {
+			_, port, err := net.SplitHostPort(listening)
+			if err != nil || port == strconv.Itoa(agent.DefaultHubPort) {
+				return own.String()
+			}
+			return net.JoinHostPort(own.String(), port)
+		}
+	}
+	return m.joinAddress(ctx, listening)
 }
 
 // joinAddress is the host and port new servers join at: the panel's name
@@ -313,12 +360,8 @@ func (m *Module) joinAddress(ctx context.Context, listening string) string {
 		host = svc.Config.Panel.Hostname
 	} else if ip := net.ParseIP(host); ip == nil || ip.IsUnspecified() {
 		host = ""
-		if svc != nil && svc.Agent != nil {
-			if state, err := agent.GetNetworkState.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{}); err == nil {
-				if a := clusterAddress(state.Interfaces); a.IsValid() {
-					host = a.String()
-				}
-			}
+		if a := m.panelAddress(ctx); a.IsValid() {
+			host = a.String()
 		}
 		if host == "" {
 			host = "localhost"

@@ -23,6 +23,7 @@ const upgradeWait = 5 * time.Minute
 // taken first, rolling back by itself if it doesn't come back healthy. It
 // then waits for the agent to connect again on the new release.
 func (m *Module) upgrade(ctx context.Context, obj *store.Object[ServerSpec, ServerStatus]) (UpgradeOutput, error) {
+	ctx = context.WithValue(ctx, upgradeCall{}, true)
 	out := UpgradeOutput{From: obj.Status.Version}
 	if _, busy := m.upgrading.LoadOrStore(obj.ID, true); busy {
 		return out, ErrUpgrade.New("server", obj.Spec.Name, "reason", "an upgrade of it is running already")

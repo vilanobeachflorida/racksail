@@ -43,6 +43,8 @@ type hub struct {
 	// clients are the servers' agents' clients, one each, which keep the
 	// connections they were handed for the next call.
 	clients map[string]*agent.HTTPClient
+	// creds are the panel's credentials the running hub presents.
+	creds agent.Credentials
 }
 
 // clientOf returns the one client of a server's agent the running hub
@@ -161,14 +163,18 @@ func authority(ctx context.Context, svc *modules.Services) (*agent.CA, agent.Cre
 }
 
 // hubAddress is where the hub listens: the hub port on the address the
-// panel listens on, so a panel kept to loopback, as in development, keeps
-// its hub there too.
+// panel listens on. A panel kept to loopback, as in development, keeps its
+// hub there on any free port, so two such panels on one machine don't
+// collide; no server elsewhere could join it anyway.
 func hubAddress(svc *modules.Services) string {
 	host := "::"
 	if svc != nil {
 		if h, _, err := net.SplitHostPort(svc.Config.Panel.Listen); err == nil && h != "" {
 			host = h
 		}
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() || host == "localhost" {
+		return net.JoinHostPort(host, "0")
 	}
 	return net.JoinHostPort(host, strconv.Itoa(agent.DefaultHubPort))
 }
@@ -220,8 +226,27 @@ func (m *Module) ensureHub(ctx context.Context) (*agent.Hub, *agent.CA, error) {
 		}
 	}()
 	m.hub.hub, m.hub.ca, m.hub.addr, m.hub.cancel, m.hub.done, m.hub.err = h, ca, ln.Addr().String(), cancel, done, nil
+	m.hub.creds = creds
 	log.Info("the cluster's hub is listening", "address", m.hub.addr)
 	return h, ca, nil
+}
+
+// renewHub restarts the running hub when the panel's certificate it
+// presents is due for renewal: the hub can't swap certificates while it
+// runs, and the agents connect again on their own.
+func (m *Module) renewHub(ctx context.Context) {
+	m.hub.mu.Lock()
+	due := m.hub.hub != nil && m.hub.creds.NeedsRenewal(time.Now())
+	m.hub.mu.Unlock()
+	if !due {
+		return
+	}
+	m.stopHub()
+	if _, _, err := m.ensureHub(ctx); err != nil {
+		if svc := m.services(); svc != nil && svc.Log != nil {
+			svc.Log.Warn("restarting the cluster's hub with a renewed certificate", "error", err)
+		}
+	}
 }
 
 // stopHub stops the hub and waits for it.
@@ -323,8 +348,16 @@ func (m *Module) redeem(ctx context.Context, token, hostname string) (string, er
 		if now.After(expires) {
 			return "", fmt.Errorf("the join token of %s expired at %s", s.Spec.Name, expires.Format(time.RFC3339))
 		}
-		// The token goes from the settings through the change pipeline, so
-		// the join is recorded and a second use finds nothing to match.
+		// The join is recorded first, so the change below plans what a
+		// joined server gets, such as its DNS secondary. The token then
+		// goes from the settings through the change pipeline, and a second
+		// use finds nothing to match.
+		joined := now.UTC()
+		if err := m.writeStatus(ctx, s.ID, func(st *ServerStatus) {
+			st.JoinedAt, st.Hostname, st.TokenExpires = &joined, hostname, nil
+		}); err != nil {
+			return "", err
+		}
 		spec := s.Spec
 		spec.JoinToken = ""
 		raw, err := json.Marshal(spec)
@@ -339,12 +372,7 @@ func (m *Module) redeem(ctx context.Context, token, hostname string) (string, er
 			}},
 		})
 		if err != nil {
-			return "", err
-		}
-		joined := now.UTC()
-		if err := m.writeStatus(ctx, s.ID, func(st *ServerStatus) {
-			st.JoinedAt, st.Hostname, st.TokenExpires = &joined, hostname, nil
-		}); err != nil {
+			_ = m.writeStatus(ctx, s.ID, func(st *ServerStatus) { st.JoinedAt, st.Hostname = nil, "" })
 			return "", err
 		}
 		m.publish(ctx, EventJoined, s, "The server "+s.Spec.Name+" joined the cluster.", JoinedData{Server: s.ID, Name: s.Spec.Name, Hostname: hostname})

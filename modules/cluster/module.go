@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -56,6 +58,35 @@ type UpgradedData struct {
 	To     string   `json:"to"`
 }
 
+// Events of moves and standby pairs.
+const (
+	EventMoveCopied        = "cluster.move.copied"
+	EventMoveCutOver       = "cluster.move.cut_over"
+	EventMoveFinished      = "cluster.move.finished"
+	EventMoveFailed        = "cluster.move.failed"
+	EventStandbyCopied     = "cluster.standby.copied"
+	EventStandbyFailedOver = "cluster.standby.failed_over"
+	EventStandbyFailedBack = "cluster.standby.failed_back"
+	EventStandbyFailed     = "cluster.standby.failed"
+)
+
+// MoveData is what a move's events carry.
+type MoveData struct {
+	Move    store.ID `json:"move"`
+	Account store.ID `json:"account"`
+	// From and To are the servers; empty for the panel's own.
+	From store.ID `json:"from,omitempty"`
+	To   store.ID `json:"to,omitempty"`
+}
+
+// StandbyData is what a standby pair's events carry.
+type StandbyData struct {
+	Pair    store.ID `json:"pair"`
+	Name    string   `json:"name"`
+	Primary store.ID `json:"primary,omitempty"`
+	Standby store.ID `json:"standby"`
+}
+
 // MovedData is what cluster.resource.moved carries.
 type MovedData struct {
 	Resource store.ID `json:"resource"`
@@ -84,6 +115,14 @@ type Module struct {
 	listen string
 	// upgrading keeps two upgrades of one server from running at once.
 	upgrading sync.Map
+	// moving keeps two copies or cutovers of one move or standby pair
+	// from running at once.
+	moving sync.Map
+	// queue is the job queue the module's job types are registered on.
+	queue jobs.Queue
+	// collected is when orphaned snapshots were last looked for on the
+	// servers.
+	collected time.Time
 	// watch stops the loop that has the servers read again now and then,
 	// and done closes when it has stopped.
 	watch context.CancelFunc
@@ -113,6 +152,18 @@ func (m *Module) use(svc *modules.Services) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.svc = svc
+	if svc.Jobs != nil && m.queue != svc.Jobs {
+		for _, t := range []jobs.Type{
+			{Name: jobMove, Timeout: 24 * time.Hour, Run: m.runMoveJob},
+			{Name: jobStandbyCopy, Timeout: 12 * time.Hour, Run: m.runStandbyCopy},
+			{Name: jobStandbyFailover, Timeout: 12 * time.Hour, Run: m.runStandbyFailover},
+		} {
+			if err := svc.Jobs.Handle(t); err != nil && svc.Log != nil {
+				svc.Log.Warn("registering a job type", "type", t.Name, "error", err)
+			}
+		}
+		m.queue = svc.Jobs
+	}
 }
 
 // services returns the panel's services, or nil before the module was
@@ -131,6 +182,9 @@ func (m *Module) Reconcilers() []reconcile.Reconciler {
 	return []reconcile.Reconciler{
 		reconcile.Typed(Server, &serverReconciler{m: m}),
 		reconcile.Typed(Placement, &placementReconciler{m: m}),
+		reconcile.Typed(Move, &moveReconciler{m: m}),
+		reconcile.Typed(Standby, &standbyReconciler{m: m}),
+		reconcile.Typed(PanelStandby, &panelStandbyReconciler{m: m}),
 	}
 }
 
@@ -157,14 +211,113 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		validate("cluster.server.delete.validate", m.checkRemovable),
 		validate("cluster.server.create.validate", m.checkTokenSource),
 		validate("cluster.server.update.validate", m.checkTokenSource),
+		validate("cluster.move.create.validate", m.checkMove),
+		validate("cluster.standby.create.validate", m.checkStandby),
+		validate("cluster.standby.update.validate", m.checkStandby),
+		validate("cluster.panel_standby.create.validate", m.checkPanelStandbyHook),
+		validate("cluster.panel_standby.update.validate", m.checkPanelStandbyHook),
 	}
 	for _, op := range []string{"create", "update", "delete"} {
 		regs = append(regs, hooks.Registration{
 			Point: hooks.KindPoint(Server.Name(), op, changeset.StagePlan), Kind: hooks.Modify, Owner: hookOwner,
-			Failure: hooks.Block, Deadline: 5 * time.Second, OnModify: m.serverOpenings,
+			Failure: hooks.Block, Deadline: 10 * time.Second, OnModify: m.serverPlan,
 		})
 	}
+	regs = append(regs, hooks.Registration{
+		Point: hooks.KindPoint(modules.Kind.Name(), "update", changeset.StagePlan), Kind: hooks.Modify, Owner: hookOwner,
+		Failure: hooks.Block, Deadline: 10 * time.Second, OnModify: m.moduleOpenings,
+	})
+	// New backup policies also back up to the standbys' destinations, when
+	// the panel has the backups module's policies at all.
+	if svc != nil && svc.Kinds != nil {
+		if _, ok := svc.Kinds.Get(backupPolicyKind); ok {
+			regs = append(regs, hooks.Registration{
+				Point: hooks.KindPoint(backupPolicyKind, "create", changeset.StagePlan), Kind: hooks.Modify, Owner: hookOwner,
+				Priority: 10, Failure: hooks.Allow, Deadline: time.Second, OnModify: m.standbyDestinations,
+			})
+		}
+	}
 	return regs
+}
+
+// backupPolicyKind is the backups module's policy, which the standby pairs'
+// destinations are added to.
+const backupPolicyKind = "backups.policy"
+
+// checkPanelStandbyHook refuses a standby panel on a server that isn't a
+// joined server of the cluster.
+func (m *Module) checkPanelStandbyHook(ctx context.Context, c *hooks.Context) error {
+	ch := c.Change
+	rd := readerOf(ctx, m.services())
+	if ch == nil || rd == nil {
+		return nil
+	}
+	var spec PanelStandbySpec
+	if err := json.Unmarshal(ch.After, &spec); err != nil {
+		return err
+	}
+	return m.checkPanelStandby(ctx, rd, spec)
+}
+
+// serverPlan adds what a server of the cluster needs beyond itself: the
+// panel's firewall opened to it and, while it has the dns role, a
+// secondary of every zone on it.
+func (m *Module) serverPlan(ctx context.Context, c *hooks.Context) error {
+	if err := m.serverOpenings(ctx, c); err != nil {
+		return err
+	}
+	return m.serverSecondaries(ctx, c)
+}
+
+// moduleOpenings closes the panel's firewall to the cluster's servers when
+// the module is turned off, since the hub stops, and opens it again when
+// the module is turned back on.
+func (m *Module) moduleOpenings(ctx context.Context, c *hooks.Context) error {
+	svc := m.services()
+	rd, ok := store.ReaderFrom(ctx)
+	if svc == nil || !ok {
+		return nil
+	}
+	fw, err := capabilities.Firewall.Get(svc.Capabilities)
+	if err != nil {
+		return nil
+	}
+	for _, i := range c.Changes {
+		ch := c.ChangeSet.Changes[i]
+		var before, after modules.ModuleSpec
+		if json.Unmarshal(ch.After, &after) != nil || after.Module != m.Manifest().ID {
+			continue
+		}
+		_ = json.Unmarshal(ch.Before, &before)
+		if before.Enabled == after.Enabled {
+			continue
+		}
+		list, err := listServers(ctx, rd)
+		if err != nil {
+			return err
+		}
+		panelPrivate := m.panelPrivate(ctx)
+		for _, s := range list {
+			if s.Deleted() {
+				continue
+			}
+			var changes []changeset.Change
+			if after.Enabled {
+				changes, err = fw.Open(ctx, rd, capabilities.OpeningsRequest{
+					Owner: capabilities.Owner{ID: s.ID, Kind: Server.Name(), Scope: s.Scope}, Openings: openingsFor(s.Spec, panelPrivate),
+				})
+			} else {
+				changes, err = fw.Close(ctx, rd, s.ID)
+			}
+			if err != nil {
+				return err
+			}
+			if err := capabilities.Contribute(c.ChangeSet, changes); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // serverOpenings opens the panel's firewall to each server of the cluster:
@@ -184,6 +337,7 @@ func (m *Module) serverOpenings(ctx context.Context, c *hooks.Context) error {
 	if err != nil {
 		return nil
 	}
+	panelPrivate := m.panelPrivate(ctx)
 	for _, i := range c.Changes {
 		ch := c.ChangeSet.Changes[i]
 		var changes []changeset.Change
@@ -192,7 +346,7 @@ func (m *Module) serverOpenings(ctx context.Context, c *hooks.Context) error {
 			changes, err = fw.Close(ctx, rd, ch.ID)
 		} else if err = json.Unmarshal(ch.After, &spec); err == nil {
 			changes, err = fw.Open(ctx, rd, capabilities.OpeningsRequest{
-				Owner: capabilities.Owner{ID: ch.ID, Kind: ch.Kind, Scope: ch.Scope}, Openings: openingsFor(spec),
+				Owner: capabilities.Owner{ID: ch.ID, Kind: ch.Kind, Scope: ch.Scope}, Openings: openingsFor(spec, panelPrivate),
 			})
 		}
 		if err != nil {
@@ -205,12 +359,17 @@ func (m *Module) serverOpenings(ctx context.Context, c *hooks.Context) error {
 	return nil
 }
 
-// openingsFor is what the panel's firewall lets in from a server.
-func openingsFor(spec ServerSpec) []capabilities.FirewallOpening {
+// openingsFor is what the panel's firewall lets in from a server: from its
+// address, which is where its agent connects from as long as it reaches
+// the panel on the network that address is on (joinHost). A server on a
+// private network the panel isn't on reaches the panel's public name from
+// another address, so the hub is open to every address for it, where
+// joining still needs the token and connecting a certificate.
+func openingsFor(spec ServerSpec, panelPrivate bool) []capabilities.FirewallOpening {
 	hubOpening := capabilities.FirewallOpening{Name: "hub", Protocol: "tcp", Port: agent.DefaultHubPort,
 		Description: "The cluster's hub, for the server " + spec.Name}
 	a, err := netip.ParseAddr(spec.Address)
-	if err != nil {
+	if err != nil || (a.IsPrivate() && !panelPrivate) {
 		return []capabilities.FirewallOpening{hubOpening}
 	}
 	from := []netip.Prefix{netip.PrefixFrom(a, a.BitLen())}
@@ -249,8 +408,59 @@ func (m *Module) checkRemovable(ctx context.Context, c *hooks.Context) error {
 	return ErrServerHosts.New("server", name, "count", n, "example", example)
 }
 
+// serverSecondaries keeps a secondary of every zone on each joined server
+// with the dns role, through the DNS module, and removes it when the
+// server loses the role or leaves. The secondary copies the zones from the
+// panel's own address on the network the servers share.
+func (m *Module) serverSecondaries(ctx context.Context, c *hooks.Context) error {
+	svc := m.services()
+	rd, ok := store.ReaderFrom(ctx)
+	if svc == nil || !ok {
+		return nil
+	}
+	dns, err := capabilities.DNS.Get(svc.Capabilities)
+	if err != nil {
+		return nil
+	}
+	secondaries, ok := dns.(capabilities.DNSSecondaries)
+	if !ok {
+		return nil
+	}
+	var primaries []netip.Addr
+	if own := m.panelAddress(ctx); own.IsValid() {
+		primaries = []netip.Addr{own}
+	}
+	for _, i := range c.Changes {
+		ch := c.ChangeSet.Changes[i]
+		var spec ServerSpec
+		_ = json.Unmarshal(ch.After, &spec)
+		joined := false
+		if s, err := Server.Get(ctx, rd, ch.ID); err == nil {
+			joined = s.Status.JoinedAt != nil
+		}
+		addr, addrErr := netip.ParseAddr(spec.Address)
+		var changes []changeset.Change
+		if ch.Op != changeset.OpDelete && joined && addrErr == nil && slices.Contains(spec.Roles, RoleDNS) {
+			changes, err = secondaries.Secondary(ctx, rd, capabilities.DNSSecondaryRequest{
+				Owner: capabilities.Owner{ID: ch.ID, Kind: Server.Name(), Scope: ch.Scope}, Server: ch.ID,
+				Title: "Cluster server " + spec.Name, Addresses: []netip.Addr{addr}, Primaries: primaries,
+			})
+		} else {
+			changes, err = secondaries.DropSecondary(ctx, rd, ch.ID)
+		}
+		if err != nil {
+			return err
+		}
+		if err := capabilities.Contribute(c.ChangeSet, changes); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // placedOn counts the resources of every kind placed on a server, and
-// names one of them for the message.
+// names one of them for the message. What the cluster made for the server
+// itself, such as its DNS secondary, goes with it and doesn't count.
 func placedOn(ctx context.Context, rd store.Reader, reg *store.KindRegistry, server store.ID) (int, string, error) {
 	n, example := 0, ""
 	for _, k := range reg.All() {
@@ -262,7 +472,7 @@ func placedOn(ctx context.Context, rd store.Reader, reg *store.KindRegistry, ser
 				return 0, "", err
 			}
 			for _, r := range page.Items {
-				if r.Deleted() || r.Server != server {
+				if r.Deleted() || r.Server != server || r.Labels[capabilities.OwnerLabel] == string(server) {
 					continue
 				}
 				if n == 0 {
@@ -374,6 +584,37 @@ func (m *Module) refresh(ctx context.Context, done chan struct{}) {
 		if list, _, err := Placement.List(ctx, svc.Store, store.Query{Limit: 1}); err == nil && len(list) > 0 {
 			svc.Modules.Enqueue(list[0].ID, "the cluster reads its servers every minute")
 		}
+		m.renewHub(ctx)
+		m.watchStandbys(ctx)
+		m.shipPanel(ctx)
+		m.collectSnapshots(ctx, servers)
+	}
+}
+
+// collectSnapshots deletes, once a day, the snapshots change sets took on
+// the cluster's servers that no kept change set lists, as the pipeline
+// does on the panel's own server.
+func (m *Module) collectSnapshots(ctx context.Context, servers []*store.Object[ServerSpec, ServerStatus]) {
+	svc := m.services()
+	collector, ok := svc.Pipeline.(interface {
+		CollectServerSnapshots(ctx context.Context, server store.ID) (int, error)
+	})
+	if !ok || time.Since(m.collected) < changeset.SnapshotCollection {
+		return
+	}
+	m.collected = time.Now()
+	for _, s := range servers {
+		if s.Deleted() || s.Status.JoinedAt == nil {
+			continue
+		}
+		if on, _ := m.online(s.ID); !on {
+			continue
+		}
+		if n, err := collector.CollectServerSnapshots(ctx, s.ID); err != nil && svc.Log != nil {
+			svc.Log.Warn("looking for snapshots no change set keeps", "server", s.Spec.Name, "error", err)
+		} else if n > 0 && svc.Log != nil {
+			svc.Log.Info("deleted snapshots no change set keeps", "server", s.Spec.Name, "count", n)
+		}
 	}
 }
 
@@ -450,6 +691,22 @@ func (m *Module) Events() []events.Type {
 			Description: "A server of the cluster runs the panel's Racksail release after an upgrade."},
 		{Name: EventMoved, Severity: events.SeverityInfo, Data: MovedData{},
 			Description: "A resource runs on another server of the cluster now."},
+		{Name: EventMoveCopied, Severity: events.SeverityInfo, Data: MoveData{},
+			Description: "A moving account's files were copied to its new server."},
+		{Name: EventMoveCutOver, Severity: events.SeverityNotice, Data: MoveData{},
+			Description: "A moving account runs on its new server, and its DNS records point there."},
+		{Name: EventMoveFinished, Severity: events.SeverityInfo, Data: MoveData{},
+			Description: "A moved account's old copy was removed from the server it left."},
+		{Name: EventMoveFailed, Severity: events.SeverityError, Data: MoveData{},
+			Description: "Copying or cutting over a moving account failed; it keeps running where it was."},
+		{Name: EventStandbyCopied, Severity: events.SeverityInfo, Data: StandbyData{},
+			Description: "A copy of a server went to its standby."},
+		{Name: EventStandbyFailedOver, Severity: events.SeverityWarning, Data: StandbyData{},
+			Description: "A standby took over from its primary: the primary's accounts and databases run on the standby."},
+		{Name: EventStandbyFailedBack, Severity: events.SeverityNotice, Data: StandbyData{},
+			Description: "A pair's accounts and databases run on their primary again."},
+		{Name: EventStandbyFailed, Severity: events.SeverityError, Data: StandbyData{},
+			Description: "A copy to a standby, a failover or a failback failed."},
 	}
 }
 
@@ -463,9 +720,40 @@ func (m *Module) Hints() []modules.Hint {
 		{Kind: Server.Name(), Action: "upgrade", Description: "Installs the panel's Racksail release on a server, which restarts its agent. " +
 			"Upgrade the panel first, then the servers one at a time; a server one minor release behind still works meanwhile.",
 			Examples: []string{"Upgrade web-2 to the panel's release"}},
+		{Kind: Move.Name(), Description: "Moves an account to another server while it keeps running: its files are copied as often as asked with its DNS TTLs kept short, " +
+			"the cutover action copies them a last time, runs its sites on the new server and points its records there, and finish removes the old copy once nobody reaches it.",
+			Examples: []string{"Move the account acme to web-2", "Cut the acme move over", "Which account moves are waiting for their cutover?"}},
+		{Kind: Standby.Name(), Description: "Keeps a warm copy of a server on another with Btrfs send and receive and database dumps every few minutes. " +
+			"failover runs the primary's accounts on the standby from the last copy and moves their traffic by DNS or a failover address; failback returns them.",
+			Examples: []string{"Keep web-2 as a standby of web-1", "Fail web-1 over to its standby", "When did web-1's standby last get a copy?"}},
+		{Kind: PanelStandby.Name(), Description: "Keeps a server ready to become the panel: Litestream streams the panel's database to it. " +
+			"If the panel's server is lost, run racksail cluster promote on the standby.",
+			Examples: []string{"Keep a standby panel on web-2"}},
 		{Kind: Placement.Name(), Description: "How new accounts are spread over the cluster: balanced puts each on the server with the most room, " +
 			"packed fills servers one at a time; servers short of free memory or disk, drained, offline or too far behind the panel's release are passed over.",
 			Examples: []string{"Keep accounts off the panel's own server", "Only place accounts on servers labelled region=eu"}},
+	}
+}
+
+// publishAbout records one of the module's events about a resource.
+func (m *Module) publishAbout(ctx context.Context, t string, subject store.ID, kind string, scope store.Scope, message string, data any) {
+	svc := m.services()
+	if svc == nil || svc.Events == nil {
+		return
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return
+	}
+	sev := events.SeverityInfo
+	for _, et := range m.Events() {
+		if et.Name == t {
+			sev = et.Severity
+		}
+	}
+	e := events.Event{Type: t, Severity: sev, Subject: subject, Kind: kind, Scope: scope, Actor: auth.System("cluster"), Message: message, Data: raw}
+	if err := svc.Events.Publish(ctx, e); err != nil && svc.Log != nil {
+		svc.Log.Warn("publishing an event", "type", t, "error", err)
 	}
 }
 

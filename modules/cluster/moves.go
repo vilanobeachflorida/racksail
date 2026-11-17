@@ -1,0 +1,799 @@
+package cluster
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/netip"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// A move takes an account to another server of the cluster while it keeps
+// running where it is: its files are copied to the new server, as often as
+// asked, while the TTLs of its DNS records are kept short; the cutover
+// copies them a last time, has the account's resources run on the new
+// server, puts the files in place there and points the records at it. The
+// old server keeps its copy, still serving whoever cached the old
+// addresses, until finishing the move removes the account from it.
+
+// DataDir is where the cluster keeps what moves and standby copies bring
+// to a server, on the filesystem accounts' data is on.
+const DataDir = dataMount + "/cluster"
+
+// Move stages.
+const (
+	StageCopying    = "copying"
+	StageReady      = "ready"
+	StageCuttingOut = "cutting-over"
+	StageCutOver    = "cut-over"
+	StageFinished   = "finished"
+	StageFailed     = "failed"
+)
+
+// Cutover modes.
+const (
+	CutoverManual = "manual"
+	CutoverAuto   = "auto"
+)
+
+// MoveSpec moves an account to another server of the cluster.
+type MoveSpec struct {
+	Account store.ID `json:"account" doc:"The account that moves. It can't be changed."`
+	// To is the server it goes to; empty for the panel's own.
+	To store.ID `json:"to,omitempty" doc:"The server the account moves to; the panel's own when left out. It can't be changed."`
+	// TTL is what the TTLs of the account's DNS records are lowered to
+	// while it moves.
+	TTL int `json:"ttl,omitempty" minimum:"30" maximum:"3600" doc:"How long resolvers may keep the account's DNS records while it moves, in seconds, so they soon learn the new server; 300 when left out"`
+	// Cutover says whether the move waits for the cutover action.
+	Cutover string `json:"cutover,omitempty" enum:"manual,auto" doc:"manual waits for the cutover action once the files are copied, so you can check them and copy again first; auto cuts over as soon as the first copy is done. manual when left out"`
+}
+
+// MoveStatus is how far a move got.
+type MoveStatus struct {
+	store.Status
+	// From is the server the account ran on when the move began.
+	From      store.ID   `json:"from,omitempty" doc:"The server the account ran on when the move began; empty for the panel's own"`
+	Stage     string     `json:"stage,omitempty" enum:"copying,ready,cutting-over,cut-over,finished,failed" doc:"copying the files, ready for the cutover, cutting over, cut over (the old server still has its copy), finished (the old copy is gone), or failed"`
+	Copies    int        `json:"copies" doc:"How many times the files were copied"`
+	LastCopy  *time.Time `json:"lastCopy,omitempty" doc:"When the files were last copied"`
+	Bytes     int64      `json:"bytes,omitempty" doc:"What the last copy sent, in bytes"`
+	Resources []store.ID `json:"resources,omitempty" doc:"The account's resources that run on the new server once it cuts over"`
+	Paths     []string   `json:"paths,omitempty" doc:"The files and directories copied"`
+	Lowered   bool       `json:"lowered,omitempty" doc:"Whether the TTLs of the account's DNS records are kept short"`
+	CutOver   *time.Time `json:"cutOver,omitempty" doc:"When the account began running on the new server"`
+	Error     string     `json:"error,omitempty" doc:"Why the last step failed"`
+}
+
+// Move is the cluster.move kind.
+var Move = store.Define[MoveSpec, MoveStatus](store.KindInfo{
+	Name: "cluster.move", Prefix: "move", Scope: store.ScopeServer,
+	Title: "Account move", Plural: "moves",
+	Description: "Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, " +
+		"with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. " +
+		"The old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server, which the new server reaches.",
+	Risks: store.Risks{Create: store.RiskMedium, Update: store.RiskLow, Delete: store.RiskMedium},
+	Actions: []store.Action{
+		{
+			Name: "sync", Title: "Copy again", Summary: "Copy the account's files to the new server again",
+			Description: "Copies the account's files to the new server again, so the cutover starts from a recent copy.",
+			Risk:        store.RiskLow, Long: true, Past: "copied", ChangeTitle: "Copy an account's files to its new server again",
+		},
+		{
+			Name: "cutover", Title: "Cut over", Summary: "Run the account on the new server",
+			Description: "Copies the account's files a last time, has its resources run on the new server, puts the files in place there and points its DNS records at the new server, " +
+				"giving back their TTLs. The old server keeps serving the old copy to whoever cached the old addresses until you finish the move.",
+			Risk: store.RiskHigh, Long: true, Past: "cut_over", ChangeTitle: "Cut an account over to its new server",
+		},
+		{
+			Name: "finish", Title: "Finish", Summary: "Remove the account's old copy",
+			Description: "Removes what the account had on the old server, its files and its sites' configuration, and the copies the move made on the new one. " +
+				"Do it once the TTLs have run out and nobody reaches the old server any more.",
+			Risk: store.RiskHigh, Long: true, Past: "finished", ChangeTitle: "Finish an account move",
+		},
+	},
+	UI: store.UIHints{
+		Icon: "move", TitleField: "account",
+		Columns: []store.Column{{Field: "spec.account"}, {Field: "spec.to"}, {Field: "status.stage", Format: "badge"}, {Field: "status.lastCopy", Format: "relative"}},
+		Fields:  map[string]store.FieldHint{"cutover": {Widget: "select"}},
+	},
+}).WithValidator(func(ctx context.Context, obj, old *store.Object[MoveSpec, MoveStatus]) error {
+	var f fields
+	if !obj.Spec.Account.Valid() {
+		f.bad("account", "name the account that moves")
+	}
+	if obj.Spec.To != "" && !obj.Spec.To.Valid() {
+		f.bad("to", "name a server of the cluster, or leave it out for the panel's own")
+	}
+	if old != nil && (old.Spec.Account != obj.Spec.Account || old.Spec.To != obj.Spec.To) {
+		f.bad("to", "a move keeps its account and server; remove it and start another")
+	}
+	return f.err()
+})
+
+func (s MoveSpec) ttl() uint32 {
+	if s.TTL <= 0 {
+		return 300
+	}
+	return uint32(s.TTL)
+}
+
+// jobMove copies a move's files and, when asked, cuts it over.
+const jobMove = "cluster.move"
+
+type moveArgs struct {
+	Move    store.ID `json:"move"`
+	Cutover bool     `json:"cutover,omitempty"`
+}
+
+// checkMove refuses a move that can't happen: of an account that isn't
+// there, to the server it is on, to a server that can't take it, or while
+// another move of it is unfinished.
+func (m *Module) checkMove(ctx context.Context, c *hooks.Context) error {
+	ch := c.Change
+	if ch == nil || ch.Kind != Move.Name() {
+		return nil
+	}
+	rd := readerOf(ctx, m.services())
+	if rd == nil {
+		return nil
+	}
+	var spec MoveSpec
+	if err := json.Unmarshal(ch.After, &spec); err != nil {
+		return err
+	}
+	account, err := rd.Get(ctx, spec.Account)
+	if err != nil || account.Kind != "core.account" || account.Deleted() {
+		return ErrMoveAccount.New("account", string(spec.Account))
+	}
+	if account.Server == spec.To {
+		return ErrMoveSame.New("account", string(spec.Account))
+	}
+	moves, _, err := Move.List(ctx, rd, store.Query{Limit: store.MaxLimit})
+	if err != nil {
+		return err
+	}
+	for _, mv := range moves {
+		if mv.ID != ch.ID && !mv.Deleted() && mv.Spec.Account == spec.Account && mv.Status.Stage != StageFinished {
+			return ErrMoveBusy.New("account", string(spec.Account))
+		}
+	}
+	if spec.To == "" {
+		return nil
+	}
+	srv, err := Server.Get(ctx, rd, spec.To)
+	if err != nil || srv.Deleted() || srv.Status.JoinedAt == nil {
+		return ErrNoServer.New("server", string(spec.To))
+	}
+	cands, err := m.candidates(ctx, rd)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(cands, func(c Candidate) bool { return c.ID == spec.To })
+	if i < 0 {
+		return ErrNoServer.New("server", srv.Spec.Name)
+	}
+	// A move is chosen by hand: the placement settings' panel rule and
+	// labels don't apply, the server's drain, health and room do.
+	p, err := placementPolicy(ctx, rd)
+	if err != nil {
+		return err
+	}
+	p.IncludePanel, p.Labels = true, nil
+	if r := refusal(p, RoleWeb, cands[i]); r != nil {
+		return ErrNotPlaceable.New("server", srv.Spec.Name, "reason", r.String())
+	}
+	return nil
+}
+
+// moveReconciler starts a new move's first copy and clears what a removed
+// move left on the new server.
+type moveReconciler struct{ m *Module }
+
+func (r *moveReconciler) Plan(ctx context.Context, obj *store.Object[MoveSpec, MoveStatus], req reconcile.Request) (reconcile.Plan, error) {
+	// The copies run as jobs between two servers' agents, which a plan for
+	// one server can't describe.
+	return reconcile.Plan{}, nil
+}
+
+func (r *moveReconciler) Apply(ctx context.Context, obj *store.Object[MoveSpec, MoveStatus], plan reconcile.Plan, ex reconcile.Executor) (MoveStatus, error) {
+	m := r.m
+	svc := m.services()
+	st := obj.Status
+	if fresh, err := Move.Get(ctx, svc.Store, obj.ID); err == nil {
+		st = fresh.Status
+	}
+	st.Status.ObservedGeneration = obj.Generation
+	if obj.Deleted() {
+		m.dropStaging(ctx, obj.Spec.To, obj.ID)
+		if st.Lowered && st.CutOver == nil {
+			// The account stays where it is, so its records keep pointing
+			// there, with their own TTLs again.
+			if err := m.repoint(ctx, obj, nil, nil); err != nil && svc.Log != nil {
+				svc.Log.Warn("giving back the TTLs of a move", "move", obj.ID, "error", err)
+			}
+		}
+		return st, nil
+	}
+	if st.Stage == "" {
+		account, err := svc.Store.Get(ctx, obj.Spec.Account)
+		if err != nil {
+			st.Stage, st.Error = StageFailed, err.Error()
+			st.Status.Phase, st.Status.Message = store.PhaseFailed, "The account to move isn't there."
+			return st, nil
+		}
+		st.From, st.Stage = account.Server, StageCopying
+		if _, err := svc.Jobs.Enqueue(ctx, jobMove, moveArgs{Move: obj.ID, Cutover: obj.Spec.Cutover == CutoverAuto},
+			jobs.Options{Title: "Copy an account to its new server", Actor: auth.System("cluster"), Resource: obj.ID}); err != nil {
+			return st, err
+		}
+	}
+	st.Status.Phase, st.Status.Message = movePhase(st)
+	return st, nil
+}
+
+// movePhase is the phase a move's stage shows as.
+func movePhase(st MoveStatus) (store.Phase, string) {
+	switch st.Stage {
+	case StageCopying, StageCuttingOut:
+		return store.PhaseApplying, ""
+	case StageFailed:
+		return store.PhaseFailed, st.Error
+	}
+	return store.PhaseReady, ""
+}
+
+// PlanAction implements reconcile.ActionPlanner. The work spans two
+// servers, so the plan lists it as effects on each, and ApplyAction does it
+// from the panel, which reaches both agents.
+func (r *moveReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	obj, err := Move.Decode(req.Resource)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	var effects []system.Effect
+	staging := path.Join(DataDir, "moves", string(obj.ID))
+	switch req.Action {
+	case "sync":
+		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: staging, Server: string(obj.Spec.To)})
+	case "cutover":
+		if obj.Status.Stage != StageReady && obj.Status.Stage != StageFailed {
+			return reconcile.ActionPlan{}, ErrMoveStage.New("stage", obj.Status.Stage)
+		}
+		effects = append(effects,
+			system.Effect{Type: system.EffectFile, Action: "write", Target: staging, Server: string(obj.Spec.To)},
+			system.Effect{Type: system.EffectFile, Action: "unpack", Target: "the account's files", Server: string(obj.Spec.To)})
+	case "finish":
+		if obj.Status.Stage != StageCutOver {
+			return reconcile.ActionPlan{}, ErrMoveStage.New("stage", obj.Status.Stage)
+		}
+		effects = append(effects,
+			system.Effect{Type: system.EffectFile, Action: "remove", Target: "the account's files", Server: string(obj.Status.From), Destructive: true},
+			system.Effect{Type: system.EffectFile, Action: "remove", Target: staging, Server: string(obj.Spec.To), Destructive: true})
+	default:
+		return reconcile.ActionPlan{}, fmt.Errorf("unknown action %s", req.Action)
+	}
+	return reconcile.ActionPlan{Plan: reconcile.Plan{Effects: effects}}, nil
+}
+
+// ApplyAction implements reconcile.ActionApplier: the copies and the
+// cutover move data between two servers' agents through the panel, which
+// is the only one that reaches both.
+func (r *moveReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
+	obj, err := Move.Decode(req.Resource)
+	if err != nil {
+		return nil, err
+	}
+	switch req.Action {
+	case "sync":
+		return nil, r.m.runMove(ctx, obj.ID, false, nil)
+	case "cutover":
+		return nil, r.m.runMove(ctx, obj.ID, true, nil)
+	case "finish":
+		return nil, r.m.finishMove(ctx, obj.ID)
+	}
+	return nil, fmt.Errorf("unknown action %s", req.Action)
+}
+
+// runMoveJob is the jobMove handler.
+func (m *Module) runMoveJob(ctx context.Context, job *jobs.Job, raw json.RawMessage, rep jobs.Reporter) (any, error) {
+	var args moveArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return nil, err
+	}
+	return nil, m.runMove(ctx, args.Move, args.Cutover, rep)
+}
+
+// writeMove changes some fields of a move's status, keeping the rest.
+func (m *Module) writeMove(ctx context.Context, id store.ID, fn func(st *MoveStatus)) error {
+	svc := m.services()
+	return svc.Store.Write(ctx, store.WriteMeta{Actor: "module:cluster"}, func(tx store.Tx) error {
+		mv, err := Move.Get(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		st := mv.Status
+		fn(&st)
+		st.Status.Phase, st.Status.Message = movePhase(st)
+		raw, err := json.Marshal(st)
+		if err != nil {
+			return err
+		}
+		return tx.UpdateStatus(ctx, id, raw)
+	})
+}
+
+// runMove copies a move's files and, with cutover, cuts it over.
+func (m *Module) runMove(ctx context.Context, id store.ID, cutover bool, rep jobs.Reporter) (err error) {
+	svc := m.services()
+	if svc == nil {
+		return ErrHubUnavailable.New("reason", "the cluster module hasn't started")
+	}
+	if _, busy := m.moving.LoadOrStore(id, true); busy {
+		return ErrMoveStage.New("stage", StageCopying)
+	}
+	defer m.moving.Delete(id)
+	mv, err := Move.Get(ctx, svc.Store, id)
+	if err != nil {
+		return err
+	}
+	if mv.Status.Stage == StageCutOver || mv.Status.Stage == StageFinished {
+		return ErrMoveStage.New("stage", mv.Status.Stage)
+	}
+	stage := StageCopying
+	if cutover {
+		stage = StageCuttingOut
+	}
+	_ = m.writeMove(ctx, id, func(st *MoveStatus) { st.Stage, st.Error = stage, "" })
+	defer func() {
+		if err != nil {
+			msg := err.Error()
+			_ = m.writeMove(context.WithoutCancel(ctx), id, func(st *MoveStatus) { st.Stage, st.Error = StageFailed, msg })
+			m.publishMove(context.WithoutCancel(ctx), mv, EventMoveFailed, "Moving an account failed: "+msg)
+		}
+	}()
+	progress := func(done, total int64, msg string) {
+		if rep != nil {
+			rep.Progress(done, total, msg)
+		}
+	}
+	from, to, err := m.moveAgents(ctx, mv)
+	if err != nil {
+		return err
+	}
+	resources, err := m.movable(ctx, mv.Spec.Account, mv.Status.From)
+	if err != nil {
+		return err
+	}
+	paths, err := m.dataPaths(ctx, resources)
+	if err != nil {
+		return err
+	}
+	if !mv.Status.Lowered {
+		progress(0, 4, "Keeping the account's DNS records' TTLs short")
+		if err := m.lowerTTLs(ctx, mv); err != nil {
+			return err
+		}
+		_ = m.writeMove(ctx, id, func(st *MoveStatus) { st.Lowered = true })
+	}
+	progress(1, 4, "Copying the account's files to the new server")
+	sent, err := copyPaths(ctx, from, to, paths, path.Join(DataDir, "moves", string(id)), id)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	ids := make([]store.ID, len(resources))
+	for i, r := range resources {
+		ids[i] = r.ID
+	}
+	_ = m.writeMove(ctx, id, func(st *MoveStatus) {
+		st.Copies++
+		st.LastCopy, st.Bytes, st.Paths, st.Resources, st.Stage = &now, sent, paths, ids, StageReady
+	})
+	if !cutover {
+		m.publishMove(ctx, mv, EventMoveCopied, "The account's files were copied to its new server.")
+		return nil
+	}
+	_ = m.writeMove(ctx, id, func(st *MoveStatus) { st.Stage = StageCuttingOut })
+	progress(2, 4, "Running the account's resources on the new server")
+	servers := &servers{m: m}
+	for _, r := range resources {
+		if err := servers.Moved(ctx, r.ID, mv.Spec.To); err != nil {
+			return err
+		}
+		svc.Modules.Enqueue(r.ID, "it moved to another server of the cluster")
+	}
+	if err := m.waitPlaced(ctx, ids, 5*time.Minute); err != nil {
+		return err
+	}
+	progress(3, 4, "Putting the account's files in place")
+	if err := placePaths(ctx, from, to, paths, path.Join(DataDir, "moves", string(id)), id); err != nil {
+		return err
+	}
+	if err := m.repoint(ctx, mv, m.serverAddrs(ctx, mv.Status.From), m.serverAddrs(ctx, mv.Spec.To)); err != nil {
+		return err
+	}
+	cut := time.Now().UTC()
+	_ = m.writeMove(ctx, id, func(st *MoveStatus) { st.Stage, st.CutOver, st.Lowered = StageCutOver, &cut, false })
+	m.publishMove(ctx, mv, EventMoveCutOver, "The account runs on its new server now.")
+	progress(4, 4, "Done")
+	return nil
+}
+
+// finishMove removes what a cut-over move's account left on the old
+// server, and the copies the move made on the new one.
+func (m *Module) finishMove(ctx context.Context, id store.ID) error {
+	svc := m.services()
+	mv, err := Move.Get(ctx, svc.Store, id)
+	if err != nil {
+		return err
+	}
+	if mv.Status.Stage != StageCutOver {
+		return ErrMoveStage.New("stage", mv.Status.Stage)
+	}
+	// What runs beside the account's files goes before the account, which
+	// owns them.
+	ids := slices.Clone(mv.Status.Resources)
+	slices.SortStableFunc(ids, func(a, b store.ID) int {
+		ra, rb := strings.HasPrefix(string(a), "acct"), strings.HasPrefix(string(b), "acct")
+		switch {
+		case ra == rb:
+			return 0
+		case rb:
+			return -1
+		}
+		return 1
+	})
+	for _, rid := range ids {
+		if err := svc.Modules.Unplace(ctx, rid, mv.Status.From); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+	}
+	m.dropStaging(ctx, mv.Spec.To, id)
+	if err := m.writeMove(ctx, id, func(st *MoveStatus) { st.Stage, st.Error = StageFinished, "" }); err != nil {
+		return err
+	}
+	m.publishMove(ctx, mv, EventMoveFinished, "The account's old copy was removed.")
+	return nil
+}
+
+// moveAgents are the agents of the servers a move goes from and to.
+func (m *Module) moveAgents(ctx context.Context, mv *store.Object[MoveSpec, MoveStatus]) (agent.Client, agent.Client, error) {
+	from, err := m.agentOf(ctx, mv.Status.From)
+	if err != nil {
+		return nil, nil, err
+	}
+	to, err := m.agentOf(ctx, mv.Spec.To)
+	if err != nil {
+		return nil, nil, err
+	}
+	return from, to, nil
+}
+
+// movable lists the resources a move takes along: the account and what
+// runs beside its files on its server.
+func (m *Module) movable(ctx context.Context, account, from store.ID) ([]*store.Resource, error) {
+	svc := m.services()
+	acct, err := svc.Store.Get(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+	out := []*store.Resource{acct}
+	scope := store.AccountScope(account)
+	for _, k := range svc.Kinds.All() {
+		info := k.Info()
+		if !followsAccount(info.Name) {
+			continue
+		}
+		cursor := ""
+		for {
+			page, err := svc.Store.List(ctx, store.Query{Kind: info.Name, Scope: &scope, Server: &from, Cursor: cursor, Limit: store.MaxLimit})
+			if err != nil {
+				return nil, err
+			}
+			for _, r := range page.Items {
+				if !r.Deleted() && r.Server == from {
+					out = append(out, r)
+				}
+			}
+			if page.Next == "" {
+				break
+			}
+			cursor = page.Next
+		}
+	}
+	return out, nil
+}
+
+// dataPaths are the files and directories that hold resources' data, as
+// their modules say, those under the cluster's data filesystem.
+func (m *Module) dataPaths(ctx context.Context, resources []*store.Resource) ([]string, error) {
+	svc := m.services()
+	data, err := capabilities.Data.Get(svc.Capabilities)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, r := range resources {
+		b, ok := data.Backup(r.Kind)
+		if !ok || b.Paths == nil {
+			continue
+		}
+		paths, err := b.Paths(ctx, r)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range paths {
+			p = path.Clean(p)
+			if !strings.HasPrefix(p, dataMount+"/") || strings.HasPrefix(p, DataDir+"/") || slices.Contains(out, p) {
+				continue
+			}
+			out = append(out, p)
+		}
+	}
+	slices.Sort(out)
+	// A path inside another one copied goes with it.
+	return slices.DeleteFunc(out, func(p string) bool {
+		return slices.ContainsFunc(out, func(q string) bool { return q != p && strings.HasPrefix(p, q+"/") })
+	}), nil
+}
+
+// archiveName is where a path's archive goes in a move's or standby's
+// directory on the receiving server.
+func archiveName(i int) string { return "data-" + strconv.Itoa(i) + ".tar.zst" }
+
+// copyPaths packs each path on the sending server, streams the archive to
+// the receiving one through the panel and keeps it there, under dir; it
+// returns how many bytes went over. Missing paths are skipped.
+func copyPaths(ctx context.Context, from, to agent.Client, paths []string, dir string, owner store.ID) (int64, error) {
+	src, ok := from.(agent.Streamer)
+	dst, ok2 := to.(agent.Streamer)
+	if !ok || !ok2 {
+		return 0, errors.New("the servers' agents can't stream files here")
+	}
+	if _, err := agent.EnsureDir.Call(ctx, to, agent.EnsureDirInput{Path: dir, Mode: 0o700, Parents: true}, agent.CallOptions{Owner: owner}); err != nil {
+		return 0, err
+	}
+	var sent int64
+	for i, p := range paths {
+		info, err := agent.StatPath.Call(ctx, from, agent.PathInput{Path: p}, agent.CallOptions{Owner: owner})
+		if err != nil {
+			return sent, err
+		}
+		if !info.Exists || !info.Info.IsDir() {
+			continue
+		}
+		name := ".racksail-copy-" + string(owner) + ".tar.zst"
+		root := path.Dir(p)
+		if _, err := agent.CreateArchive.Call(ctx, from, agent.CreateArchiveInput{
+			Root: root, Source: path.Base(p), Dest: name, Format: system.FormatTarZst, Mode: 0o600,
+		}, agent.CallOptions{Owner: owner}); err != nil {
+			return sent, err
+		}
+		archive := path.Join(root, name)
+		pr, pw := io.Pipe()
+		counted := &counter{r: pr}
+		go func() { pw.CloseWithError(src.Download(ctx, archive, pw)) }()
+		err = dst.Upload(ctx, agent.UploadInput{Path: path.Join(dir, archiveName(i)), Mode: 0o600}, counted)
+		pr.CloseWithError(err)
+		_, _ = agent.RemovePath.Call(context.WithoutCancel(ctx), from, agent.RemovePathInput{Path: archive}, agent.CallOptions{Owner: owner})
+		if err != nil {
+			return sent, err
+		}
+		sent += counted.n
+	}
+	return sent, nil
+}
+
+// placePaths unpacks the archives copyPaths kept under dir into the
+// paths they came from, owned as those are on the sending server.
+func placePaths(ctx context.Context, from, to agent.Client, paths []string, dir string, owner store.ID) error {
+	for i, p := range paths {
+		archive := path.Join(dir, archiveName(i))
+		if st, err := agent.StatPath.Call(ctx, to, agent.PathInput{Path: archive}, agent.CallOptions{Owner: owner}); err != nil || !st.Exists {
+			continue
+		}
+		var who system.Owner
+		if info, err := agent.StatPath.Call(ctx, from, agent.PathInput{Path: p}, agent.CallOptions{Owner: owner}); err == nil && info.Exists {
+			who = system.Owner{User: info.Info.Owner, Group: info.Info.Group}
+		}
+		parent := path.Dir(p)
+		if _, err := agent.EnsureDir.Call(ctx, to, agent.EnsureDirInput{Path: parent, Mode: 0o755, Parents: true}, agent.CallOptions{Owner: owner}); err != nil {
+			return err
+		}
+		rel := func(s string) string { return strings.TrimPrefix(strings.TrimPrefix(s, dataMount), "/") }
+		dest := rel(parent)
+		if dest == "" {
+			dest = "."
+		}
+		if _, err := agent.ExtractArchive.Call(ctx, to, agent.ExtractArchiveInput{
+			Root: dataMount, Archive: rel(archive), Dest: dest, Format: system.FormatTarZst, Owner: who, Merge: true,
+		}, agent.CallOptions{Owner: owner}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// counter counts what goes through it.
+type counter struct {
+	r io.Reader
+	n int64
+}
+
+func (c *counter) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
+// dropStaging removes the copies a move or a standby made on a server.
+func (m *Module) dropStaging(ctx context.Context, server, id store.ID) {
+	client, err := m.agentOf(ctx, server)
+	if err != nil {
+		return
+	}
+	for _, dir := range []string{path.Join(DataDir, "moves", string(id))} {
+		_, _ = agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: dir, Recursive: true}, agent.CallOptions{Owner: id})
+	}
+}
+
+// waitPlaced waits for resources that moved to be reconciled on their new
+// server, so what their files go into is there.
+func (m *Module) waitPlaced(ctx context.Context, ids []store.ID, limit time.Duration) error {
+	svc := m.services()
+	deadline := time.Now().Add(limit)
+	for {
+		pending := ""
+		for _, id := range ids {
+			r, err := svc.Store.Get(ctx, id)
+			if err != nil {
+				return err
+			}
+			st, err := r.CommonStatus()
+			if err != nil {
+				return err
+			}
+			switch st.Phase {
+			case store.PhaseFailed:
+				return ErrMoveResource.New("resource", string(id), "reason", st.Message)
+			case store.PhaseReady, store.PhaseDegraded:
+				if st.ObservedGeneration >= r.Generation {
+					continue
+				}
+			}
+			pending = string(id)
+		}
+		if pending == "" {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return ErrMoveResource.New("resource", pending, "reason", "it isn't ready on the new server yet")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
+// serverAddrs are a server's addresses the account's records may hold:
+// its cluster address and, for the panel's own, every address it has.
+func (m *Module) serverAddrs(ctx context.Context, server store.ID) []netip.Addr {
+	svc := m.services()
+	if server == "" {
+		if svc == nil || svc.Agent == nil {
+			return nil
+		}
+		state, err := agent.GetNetworkState.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
+		if err != nil {
+			return nil
+		}
+		var out []netip.Addr
+		for _, nic := range state.Interfaces {
+			for _, a := range nic.Addresses {
+				if p, err := netip.ParsePrefix(a.CIDR); err == nil && !p.Addr().IsLoopback() && !p.Addr().IsLinkLocalUnicast() {
+					out = append(out, p.Addr())
+				}
+			}
+		}
+		return publicFirst(out)
+	}
+	s, err := Server.Get(ctx, svc.Store, server)
+	if err != nil {
+		return nil
+	}
+	var out []netip.Addr
+	for _, v := range s.Spec.PublicAddresses {
+		if a, err := netip.ParseAddr(v); err == nil {
+			out = append(out, a)
+		}
+	}
+	if a, err := netip.ParseAddr(s.Spec.Address); err == nil {
+		out = append(out, a)
+	}
+	return out
+}
+
+// publicFirst orders addresses so the public ones come first: records
+// pointed at a server get the first of each family.
+func publicFirst(addrs []netip.Addr) []netip.Addr {
+	slices.SortStableFunc(addrs, func(a, b netip.Addr) int {
+		switch {
+		case a.IsPrivate() == b.IsPrivate():
+			return 0
+		case b.IsPrivate():
+			return -1
+		}
+		return 1
+	})
+	return addrs
+}
+
+// lowerTTLs keeps the account's records' TTLs short, through the DNS
+// module, as one change set.
+func (m *Module) lowerTTLs(ctx context.Context, mv *store.Object[MoveSpec, MoveStatus]) error {
+	moves, ok := m.dnsMoves()
+	if !ok {
+		return nil
+	}
+	svc := m.services()
+	changes, err := moves.LowerTTLs(ctx, svc.Store, mv.Spec.Account, mv.Spec.ttl())
+	if err != nil || len(changes) == 0 {
+		return err
+	}
+	_, err = svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("cluster"), Title: "Keep an account's DNS records short while it moves", Changes: changes})
+	return err
+}
+
+// repoint points the account's records holding from's addresses at to's
+// and gives back their TTLs; with no addresses it only gives back the
+// TTLs.
+func (m *Module) repoint(ctx context.Context, mv *store.Object[MoveSpec, MoveStatus], from, to []netip.Addr) error {
+	moves, ok := m.dnsMoves()
+	if !ok {
+		return nil
+	}
+	svc := m.services()
+	changes, err := moves.Repoint(ctx, svc.Store, mv.Spec.Account, from, to)
+	if err != nil || len(changes) == 0 {
+		return err
+	}
+	_, err = svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("cluster"), Title: "Point a moved account's DNS records at its new server", Changes: changes})
+	return err
+}
+
+// dnsMoves is the DNS module's part of moves, while it is on.
+func (m *Module) dnsMoves() (capabilities.DNSMoves, bool) {
+	svc := m.services()
+	if svc == nil || svc.Capabilities == nil {
+		return nil, false
+	}
+	dns, err := capabilities.DNS.Get(svc.Capabilities)
+	if err != nil {
+		return nil, false
+	}
+	moves, ok := dns.(capabilities.DNSMoves)
+	return moves, ok
+}
+
+// publishMove records one of the module's events about a move.
+func (m *Module) publishMove(ctx context.Context, mv *store.Object[MoveSpec, MoveStatus], t, message string) {
+	m.publishAbout(ctx, t, mv.ID, Move.Name(), mv.Scope, message, MoveData{Move: mv.ID, Account: mv.Spec.Account, From: mv.Status.From, To: mv.Spec.To})
+}

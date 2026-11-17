@@ -1,0 +1,1125 @@
+package cluster
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"path"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// A standby pair keeps a warm copy of a server on another one: every few
+// minutes the primary's data subvolumes go to the standby with Btrfs send
+// and receive, only what changed since the last copy, and with them a dump
+// of every database the primary serves. Failing over has the primary's
+// accounts and database servers run on the standby from the last copy and
+// sends their traffic there, by DNS or by moving a failover address;
+// failing back copies what changed on the standby back and returns them.
+
+// Standby states.
+const (
+	StateStandingBy  = "standing-by"
+	StateFailingOver = "failing-over"
+	StateFailedOver  = "failed-over"
+	StateFailingBack = "failing-back"
+)
+
+// Failover methods.
+const (
+	FailoverDNS        = "dns"
+	FailoverFloatingIP = "floating-ip"
+)
+
+// StandbySpec pairs a server with a warm standby.
+type StandbySpec struct {
+	Name string `json:"name" pattern:"^[a-z0-9][a-z0-9-]{0,62}$" doc:"What the pair is called" example:"web1-standby"`
+	// Primary is the server copied; empty for the panel's own.
+	Primary store.ID `json:"primary,omitempty" doc:"The server whose accounts and databases are copied; the panel's own when left out. It can't be changed."`
+	Standby store.ID `json:"standby" doc:"The server that keeps the copies and takes over. It can't be changed."`
+	Every   int      `json:"everyMinutes,omitempty" minimum:"5" maximum:"1440" doc:"How often a copy is made, in minutes; each sends only what changed since the last. 15 when left out"`
+	Keep    int      `json:"keep,omitempty" minimum:"1" maximum:"30" doc:"How many copies the standby keeps; 3 when left out"`
+	Paused  bool     `json:"paused,omitempty" doc:"Stop making copies until resumed"`
+	// Destination is added to new backup policies, so backups reach the
+	// standby's side too.
+	Destination store.ID     `json:"destination,omitempty" doc:"A backups destination new backup policies also send to, such as a repository the standby keeps"`
+	Failover    FailoverSpec `json:"failover,omitzero" doc:"How traffic reaches the standby once it takes over"`
+}
+
+// FailoverSpec is how a pair fails over.
+type FailoverSpec struct {
+	Method string `json:"method,omitempty" enum:"dns,floating-ip" doc:"dns points the accounts' DNS records at the standby; floating-ip moves a failover address to it through its provider. dns when left out"`
+	// Address and Provider are for floating-ip.
+	Address  store.ID `json:"address,omitempty" doc:"For floating-ip, the failover address that moves to the standby"`
+	Provider store.ID `json:"provider,omitempty" doc:"For floating-ip, the failover provider entry that routes the address to the standby"`
+	// Automatic fails over when the primary stops answering.
+	Automatic bool `json:"automatic,omitempty" doc:"Fail over on its own once the primary hasn't answered for afterMinutes"`
+	After     int  `json:"afterMinutes,omitempty" minimum:"2" maximum:"1440" doc:"How long the primary may not answer before an automatic failover, in minutes; 5 when left out"`
+}
+
+// StandbyStatus is how a pair stands.
+type StandbyStatus struct {
+	store.Status
+	State      string            `json:"state,omitempty" enum:"standing-by,failing-over,failed-over,failing-back" doc:"standing by with copies, failing over, failed over (the standby serves), or failing back"`
+	LastCopy   *time.Time        `json:"lastCopy,omitempty" doc:"When the last copy was made"`
+	NextCopy   *time.Time        `json:"nextCopy,omitempty" doc:"When the next copy is due"`
+	Bytes      int64             `json:"bytes,omitempty" doc:"What the last copy sent, in bytes"`
+	Copy       string            `json:"copy,omitempty" doc:"Where the last copy is on the standby"`
+	Subvolumes []CopiedSubvolume `json:"subvolumes,omitempty" doc:"The subvolumes copied, with the last copy of each"`
+	Databases  []store.ID        `json:"databases,omitempty" doc:"The databases whose dumps the last copy holds"`
+	Resources  []store.ID        `json:"resources,omitempty" doc:"What runs on the standby since it took over"`
+	FailedOver *time.Time        `json:"failedOver,omitempty" doc:"When the standby took over"`
+	// Down is when the primary was first seen not answering.
+	Down *time.Time `json:"down,omitempty" doc:"Since when the primary hasn't answered"`
+	// Provider is the address's provider before a failover moved it.
+	Provider store.ID `json:"provider,omitempty" doc:"The failover address's provider entry before the failover, which failing back gives back"`
+	Error    string   `json:"error,omitempty" doc:"Why the last copy, failover or failback failed"`
+}
+
+// CopiedSubvolume is a subvolume of the primary and its last copy.
+type CopiedSubvolume struct {
+	Source   string `json:"source" doc:"The subvolume on the primary" example:"/srv/racksail"`
+	Snapshot string `json:"snapshot" doc:"Its last snapshot on the primary, which the next copy is sent from"`
+	Copy     string `json:"copy" doc:"Its last copy on the standby"`
+}
+
+// Standby is the cluster.standby kind.
+var Standby = store.Define[StandbySpec, StandbyStatus](store.KindInfo{
+	Name: "cluster.standby", Prefix: "standby", Scope: store.ScopeServer,
+	Title: "Standby pair", Plural: "standby-pairs",
+	Description: "Keeps a warm copy of a server on another one: its data subvolumes go to the standby with Btrfs send and receive every few minutes, " +
+		"only what changed, with a dump of every database it serves. Failing over runs its accounts and database servers on the standby from the last copy " +
+		"and sends their traffic there by DNS or by moving a failover address; failing back copies what changed back and returns them.",
+	Indexes: []store.Index{{Name: "name", Path: "name", Unique: true, Fold: true, Conflict: ErrStandbyTaken}},
+	Risks:   store.Risks{Create: store.RiskMedium, Update: store.RiskMedium, Delete: store.RiskMedium},
+	Actions: []store.Action{
+		{
+			Name: "copy", Title: "Copy now", Summary: "Copy the primary to the standby now",
+			Description: "Makes a copy now rather than when the next is due: what changed since the last copy, and fresh database dumps.",
+			Risk:        store.RiskLow, Long: true, Past: "copied", ChangeTitle: "Copy a server to its standby",
+		},
+		{
+			Name: "failover", Title: "Fail over", Summary: "Run the primary's accounts on the standby",
+			Description: "Runs the primary's accounts and database servers on the standby from the last copy, loads the databases' dumps, " +
+				"and sends their traffic to the standby. What changed on the primary since the last copy isn't on the standby.",
+			Risk: store.RiskHigh, Long: true, Past: "failed_over", ChangeTitle: "Fail a server over to its standby",
+		},
+		{
+			Name: "failback", Title: "Fail back", Summary: "Return the accounts to the primary",
+			Description: "Copies what the accounts and databases are now on the standby back to the primary, runs them there again and sends their traffic back. " +
+				"The standby then keeps copies again.",
+			Risk: store.RiskHigh, Long: true, Past: "failed_back", ChangeTitle: "Fail a server back from its standby",
+		},
+	},
+	UI: store.UIHints{
+		Icon: "copy", TitleField: "name",
+		Columns: []store.Column{{Field: "spec.name"}, {Field: "spec.standby"}, {Field: "status.state", Format: "badge"}, {Field: "status.lastCopy", Format: "relative"}},
+		Fields:  map[string]store.FieldHint{"failover.method": {Widget: "select"}},
+	},
+}).WithValidator(func(ctx context.Context, obj, old *store.Object[StandbySpec, StandbyStatus]) error {
+	var f fields
+	s := obj.Spec
+	if !s.Standby.Valid() {
+		f.bad("standby", "name the server that keeps the copies")
+	}
+	if s.Standby == s.Primary {
+		f.bad("standby", "the standby is another server than the primary")
+	}
+	if s.Failover.Method == FailoverFloatingIP && (s.Failover.Address == "" || s.Failover.Provider == "") {
+		f.bad("failover.address", "a floating-ip failover names the failover address and the provider entry that routes it to the standby")
+	}
+	if old != nil && (old.Spec.Primary != s.Primary || old.Spec.Standby != s.Standby) {
+		f.bad("standby", "a pair keeps its servers; remove it and make another")
+	}
+	return f.err()
+})
+
+func (s StandbySpec) every() time.Duration {
+	if s.Every <= 0 {
+		return 15 * time.Minute
+	}
+	return time.Duration(s.Every) * time.Minute
+}
+
+func (s StandbySpec) keep() int {
+	if s.Keep <= 0 {
+		return 3
+	}
+	return s.Keep
+}
+
+func (f FailoverSpec) after() time.Duration {
+	if f.After <= 0 {
+		return 5 * time.Minute
+	}
+	return time.Duration(f.After) * time.Minute
+}
+
+// Standby jobs.
+const (
+	jobStandbyCopy     = "cluster.standby.copy"
+	jobStandbyFailover = "cluster.standby.failover"
+)
+
+type standbyArgs struct {
+	Standby store.ID `json:"standby"`
+}
+
+// checkStandby refuses a pair whose servers can't be one: the standby must
+// be a joined server, and a server is in one pair at most.
+func (m *Module) checkStandby(ctx context.Context, c *hooks.Context) error {
+	ch := c.Change
+	if ch == nil || ch.Kind != Standby.Name() {
+		return nil
+	}
+	rd := readerOf(ctx, m.services())
+	if rd == nil {
+		return nil
+	}
+	var spec StandbySpec
+	if err := json.Unmarshal(ch.After, &spec); err != nil {
+		return err
+	}
+	srv, err := Server.Get(ctx, rd, spec.Standby)
+	if err != nil || srv.Deleted() || srv.Status.JoinedAt == nil {
+		return ErrNoServer.New("server", string(spec.Standby))
+	}
+	if spec.Primary != "" {
+		if p, err := Server.Get(ctx, rd, spec.Primary); err != nil || p.Deleted() || p.Status.JoinedAt == nil {
+			return ErrNoServer.New("server", string(spec.Primary))
+		}
+	}
+	pairs, _, err := Standby.List(ctx, rd, store.Query{Limit: store.MaxLimit})
+	if err != nil {
+		return err
+	}
+	for _, p := range pairs {
+		if p.ID == ch.ID || p.Deleted() {
+			continue
+		}
+		if p.Spec.Primary == spec.Primary || p.Spec.Standby == spec.Primary || p.Spec.Primary == spec.Standby || p.Spec.Standby == spec.Standby {
+			return ErrStandbyPaired.New("name", p.Spec.Name)
+		}
+	}
+	return nil
+}
+
+// standbyDestinations adds the destination standby pairs name to a new
+// backup policy, so the backups it makes reach the standby's side too.
+func (m *Module) standbyDestinations(ctx context.Context, c *hooks.Context) error {
+	rd := readerOf(ctx, m.services())
+	if rd == nil {
+		return nil
+	}
+	pairs, _, err := Standby.List(ctx, rd, store.Query{Limit: store.MaxLimit})
+	if err != nil {
+		return err
+	}
+	var wanted []store.ID
+	for _, p := range pairs {
+		if !p.Deleted() && p.Spec.Destination != "" && !slices.Contains(wanted, p.Spec.Destination) {
+			wanted = append(wanted, p.Spec.Destination)
+		}
+	}
+	if len(wanted) == 0 {
+		return nil
+	}
+	for _, i := range c.Changes {
+		after, err := addStandbyDestination(c.ChangeSet.Changes[i].After, wanted)
+		if err != nil {
+			return err
+		}
+		c.ChangeSet.Changes[i].After = after
+	}
+	return nil
+}
+
+// maxPolicyDestinations is how many destinations a backup policy has at
+// most.
+const maxPolicyDestinations = 8
+
+// addStandbyDestination adds destinations to a backup policy's spec,
+// keeping every other field as it is.
+func addStandbyDestination(raw json.RawMessage, add []store.ID) (json.RawMessage, error) {
+	var spec map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		return nil, err
+	}
+	var have []store.ID
+	if d, ok := spec["destinations"]; ok {
+		if err := json.Unmarshal(d, &have); err != nil {
+			return nil, err
+		}
+	}
+	changed := false
+	for _, id := range add {
+		// A policy goes to eight destinations at most; one that has them
+		// all keeps them.
+		if !slices.Contains(have, id) && len(have) < maxPolicyDestinations {
+			have, changed = append(have, id), true
+		}
+	}
+	if !changed {
+		return raw, nil
+	}
+	d, err := json.Marshal(have)
+	if err != nil {
+		return nil, err
+	}
+	spec["destinations"] = d
+	return json.Marshal(spec)
+}
+
+// standbyReconciler schedules a pair's first copy and clears its copies
+// once it is removed.
+type standbyReconciler struct{ m *Module }
+
+func (r *standbyReconciler) Plan(ctx context.Context, obj *store.Object[StandbySpec, StandbyStatus], req reconcile.Request) (reconcile.Plan, error) {
+	// Copies run as jobs between two servers' agents.
+	return reconcile.Plan{}, nil
+}
+
+func (r *standbyReconciler) Apply(ctx context.Context, obj *store.Object[StandbySpec, StandbyStatus], plan reconcile.Plan, ex reconcile.Executor) (StandbyStatus, error) {
+	m := r.m
+	svc := m.services()
+	st := obj.Status
+	if fresh, err := Standby.Get(ctx, svc.Store, obj.ID); err == nil {
+		st = fresh.Status
+	}
+	st.Status.ObservedGeneration = obj.Generation
+	if obj.Deleted() {
+		m.dropStandby(ctx, obj, st)
+		return st, nil
+	}
+	if st.State == "" {
+		st.State = StateStandingBy
+		now := time.Now().UTC()
+		st.NextCopy = &now
+	}
+	st.Status.Phase, st.Status.Message = standbyPhase(obj.Spec, st)
+	return st, nil
+}
+
+// standbyPhase is the phase a pair's state shows as.
+func standbyPhase(spec StandbySpec, st StandbyStatus) (store.Phase, string) {
+	switch {
+	case st.State == StateFailingOver || st.State == StateFailingBack:
+		return store.PhaseApplying, ""
+	case st.Error != "":
+		return store.PhaseDegraded, st.Error
+	case st.State == StateFailedOver:
+		return store.PhaseDegraded, "The standby serves the primary's accounts."
+	case st.LastCopy == nil && !spec.Paused:
+		return store.PhasePending, "Waiting for the first copy."
+	}
+	return store.PhaseReady, ""
+}
+
+// PlanAction implements reconcile.ActionPlanner: the work spans the two
+// servers, so the plan lists it as effects on each.
+func (r *standbyReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	obj, err := Standby.Decode(req.Resource)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	copies := path.Join(DataDir, "standby", string(obj.ID))
+	var effects []system.Effect
+	switch req.Action {
+	case "copy":
+		if obj.Status.State == StateFailedOver {
+			return reconcile.ActionPlan{}, ErrStandbyState.New("state", obj.Status.State)
+		}
+		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "receive", Target: copies, Server: string(obj.Spec.Standby)})
+	case "failover":
+		if obj.Status.State != StateStandingBy || obj.Status.Copy == "" {
+			return reconcile.ActionPlan{}, ErrStandbyState.New("state", obj.Status.State)
+		}
+		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "restore", Target: "the primary's accounts and databases", Server: string(obj.Spec.Standby), Destructive: true})
+	case "failback":
+		if obj.Status.State != StateFailedOver {
+			return reconcile.ActionPlan{}, ErrStandbyState.New("state", obj.Status.State)
+		}
+		effects = append(effects,
+			system.Effect{Type: system.EffectFile, Action: "restore", Target: "the accounts and databases", Server: string(obj.Spec.Primary), Destructive: true},
+			system.Effect{Type: system.EffectFile, Action: "remove", Target: "the accounts' files", Server: string(obj.Spec.Standby), Destructive: true})
+	default:
+		return reconcile.ActionPlan{}, fmt.Errorf("unknown action %s", req.Action)
+	}
+	return reconcile.ActionPlan{Plan: reconcile.Plan{Effects: effects}}, nil
+}
+
+// ApplyAction implements reconcile.ActionApplier: copies, failovers and
+// failbacks move data between two servers' agents through the panel, the
+// only one that reaches both.
+func (r *standbyReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
+	switch req.Action {
+	case "copy":
+		return nil, r.m.copyStandby(ctx, req.Resource.ID, nil)
+	case "failover":
+		return nil, r.m.failover(ctx, req.Resource.ID, nil)
+	case "failback":
+		return nil, r.m.failback(ctx, req.Resource.ID, nil)
+	}
+	return nil, fmt.Errorf("unknown action %s", req.Action)
+}
+
+// runStandbyCopy is the jobStandbyCopy handler.
+func (m *Module) runStandbyCopy(ctx context.Context, job *jobs.Job, raw json.RawMessage, rep jobs.Reporter) (any, error) {
+	var args standbyArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return nil, err
+	}
+	return nil, m.copyStandby(ctx, args.Standby, rep)
+}
+
+// runStandbyFailover is the jobStandbyFailover handler, for automatic
+// failovers.
+func (m *Module) runStandbyFailover(ctx context.Context, job *jobs.Job, raw json.RawMessage, rep jobs.Reporter) (any, error) {
+	var args standbyArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return nil, err
+	}
+	return nil, m.failover(ctx, args.Standby, rep)
+}
+
+// writeStandby changes some fields of a pair's status, keeping the rest.
+func (m *Module) writeStandby(ctx context.Context, id store.ID, fn func(st *StandbyStatus)) error {
+	svc := m.services()
+	return svc.Store.Write(ctx, store.WriteMeta{Actor: "module:cluster"}, func(tx store.Tx) error {
+		p, err := Standby.Get(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		st := p.Status
+		fn(&st)
+		st.Status.Phase, st.Status.Message = standbyPhase(p.Spec, st)
+		raw, err := json.Marshal(st)
+		if err != nil {
+			return err
+		}
+		return tx.UpdateStatus(ctx, id, raw)
+	})
+}
+
+// busy keeps two copies, failovers or failbacks of one pair from running
+// at once.
+func (m *Module) busy(id store.ID) (release func(), err error) {
+	if _, taken := m.moving.LoadOrStore(id, true); taken {
+		return nil, ErrStandbyState.New("state", "busy")
+	}
+	return func() { m.moving.Delete(id) }, nil
+}
+
+// primaryResources lists what runs on a pair's primary and moves to the
+// standby on a failover: every account placed there with what runs beside
+// its files, and the database servers there with their databases and
+// users.
+func (m *Module) primaryResources(ctx context.Context, primary store.ID) ([]*store.Resource, []*store.Resource, error) {
+	svc := m.services()
+	var out, databases []*store.Resource
+	each := func(kind string, fn func(r *store.Resource) error) error {
+		cursor := ""
+		for {
+			page, err := svc.Store.List(ctx, store.Query{Kind: kind, Server: &primary, Cursor: cursor, Limit: store.MaxLimit})
+			if err != nil {
+				return err
+			}
+			for _, r := range page.Items {
+				if !r.Deleted() && r.Server == primary {
+					if err := fn(r); err != nil {
+						return err
+					}
+				}
+			}
+			if page.Next == "" {
+				return nil
+			}
+			cursor = page.Next
+		}
+	}
+	if err := each("core.account", func(r *store.Resource) error {
+		list, err := m.movable(ctx, r.ID, primary)
+		out = append(out, list...)
+		return err
+	}); err != nil {
+		return nil, nil, err
+	}
+	for _, kind := range []string{"databases.server", "databases.database", "databases.user"} {
+		if _, ok := svc.Kinds.Get(kind); !ok {
+			continue
+		}
+		if err := each(kind, func(r *store.Resource) error {
+			out = append(out, r)
+			if kind == "databases.database" {
+				databases = append(databases, r)
+			}
+			return nil
+		}); err != nil {
+			return nil, nil, err
+		}
+	}
+	return out, databases, nil
+}
+
+// dumpDir is where a database's dump goes on the primary before each
+// copy, inside the subvolume the copy sends.
+func dumpDir(pair, database store.ID) string {
+	return path.Join(DataDir, "dumps", string(pair), string(database))
+}
+
+// copyStandby makes one copy of a pair's primary on its standby.
+func (m *Module) copyStandby(ctx context.Context, id store.ID, rep jobs.Reporter) (err error) {
+	svc := m.services()
+	if svc == nil {
+		return ErrHubUnavailable.New("reason", "the cluster module hasn't started")
+	}
+	release, err := m.busy(id)
+	if err != nil {
+		return err
+	}
+	defer release()
+	pair, err := Standby.Get(ctx, svc.Store, id)
+	if err != nil {
+		return err
+	}
+	if pair.Status.State == StateFailedOver || pair.Status.State == StateFailingOver || pair.Status.State == StateFailingBack {
+		return ErrStandbyState.New("state", pair.Status.State)
+	}
+	defer func() {
+		next := time.Now().UTC().Add(pair.Spec.every())
+		msg := ""
+		if err != nil {
+			msg = err.Error()
+			m.publishStandby(context.WithoutCancel(ctx), pair, EventStandbyFailed, "A copy to the standby "+pair.Spec.Name+" failed: "+msg)
+		}
+		_ = m.writeStandby(context.WithoutCancel(ctx), id, func(st *StandbyStatus) { st.Error, st.NextCopy = msg, &next })
+	}()
+	progress := func(done, total int64, msg string) {
+		if rep != nil {
+			rep.Progress(done, total, msg)
+		}
+	}
+	from, err := m.agentOf(ctx, pair.Spec.Primary)
+	if err != nil {
+		return err
+	}
+	to, err := m.agentOf(ctx, pair.Spec.Standby)
+	if err != nil {
+		return err
+	}
+	src, ok := from.(agent.Streamer)
+	dst, ok2 := to.(agent.Streamer)
+	if !ok || !ok2 {
+		return errors.New("the servers' agents can't stream snapshots here")
+	}
+	resources, databases, err := m.primaryResources(ctx, pair.Spec.Primary)
+	if err != nil {
+		return err
+	}
+	paths, err := m.dataPaths(ctx, resources)
+	if err != nil {
+		return err
+	}
+	progress(0, 4, "Dumping the databases")
+	dumped, err := m.dumpDatabases(ctx, from, id, databases)
+	if err != nil {
+		return err
+	}
+	if len(dumped) > 0 {
+		paths = append(paths, path.Join(DataDir, "dumps", string(id)))
+	}
+	if len(paths) == 0 {
+		now := time.Now().UTC()
+		return m.writeStandby(ctx, id, func(st *StandbyStatus) { st.LastCopy, st.Bytes, st.Databases = &now, 0, nil })
+	}
+	progress(1, 4, "Taking the snapshots to copy")
+	stamp := time.Now().UTC().Format("20060102T150405")
+	label := "cluster_standby_" + strings.ToLower(idPart(id)) + "_" + strings.ToLower(stamp)
+	snaps, err := agent.SnapshotPaths.Call(ctx, from, agent.SnapshotPathsInput{Paths: paths, Label: label}, agent.CallOptions{Owner: id})
+	if err != nil {
+		return err
+	}
+	base := path.Join(DataDir, "standby", string(id))
+	dest := path.Join(base, stamp)
+	if _, err := agent.EnsureDir.Call(ctx, to, agent.EnsureDirInput{Path: dest, Mode: 0o700, Parents: true}, agent.CallOptions{Owner: id}); err != nil {
+		dropSnaps(context.WithoutCancel(ctx), from, snaps.Snapshots, id)
+		return err
+	}
+	progress(2, 4, "Sending what changed to the standby")
+	var sent int64
+	var copied []CopiedSubvolume
+	for _, s := range snaps.Snapshots {
+		parent := ""
+		for _, p := range pair.Status.Subvolumes {
+			if p.Source == s.Source && p.Snapshot != "" {
+				if st, err := agent.StatPath.Call(ctx, from, agent.PathInput{Path: p.Snapshot}, agent.CallOptions{}); err == nil && st.Exists {
+					parent = p.Snapshot
+				}
+			}
+		}
+		pr, pw := io.Pipe()
+		c := &counter{r: pr}
+		go func() {
+			pw.CloseWithError(src.SendSnapshot(ctx, agent.SnapshotStreamInput{Snapshot: s.Path, Parent: parent}, pw))
+		}()
+		err := dst.ReceiveSnapshot(ctx, dest, c)
+		pr.CloseWithError(err)
+		if err != nil {
+			dropSnaps(context.WithoutCancel(ctx), from, snaps.Snapshots, id)
+			_ = dropCopy(context.WithoutCancel(ctx), to, dest, id)
+			return err
+		}
+		sent += c.n
+		copied = append(copied, CopiedSubvolume{Source: s.Source, Snapshot: s.Path, Copy: path.Join(dest, path.Base(s.Path))})
+	}
+	progress(3, 4, "Keeping as many copies as the pair says")
+	// Here only the newest snapshot of each subvolume stays, to send the
+	// next copy from.
+	var old []agent.Snapshot
+	for _, p := range pair.Status.Subvolumes {
+		if p.Snapshot != "" && !slices.ContainsFunc(copied, func(c CopiedSubvolume) bool { return c.Snapshot == p.Snapshot }) {
+			old = append(old, agent.Snapshot{Source: p.Source, Path: p.Snapshot})
+		}
+	}
+	dropSnaps(ctx, from, old, id)
+	if err := pruneCopies(ctx, to, base, pair.Spec.keep(), id); err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) {
+		st.LastCopy, st.Bytes, st.Copy, st.Subvolumes, st.Databases = &now, sent, dest, copied, dumped
+	}); err != nil {
+		return err
+	}
+	m.publishStandby(ctx, pair, EventStandbyCopied, "A copy went to the standby "+pair.Spec.Name+".")
+	progress(4, 4, "Done")
+	return nil
+}
+
+// dumpDatabases writes a dump of each database under the pair's dump
+// directory on the server it runs on, through the databases module's own
+// dump steps, and lists those it dumped.
+func (m *Module) dumpDatabases(ctx context.Context, client agent.Client, pair store.ID, databases []*store.Resource) ([]store.ID, error) {
+	if len(databases) == 0 {
+		return nil, nil
+	}
+	svc := m.services()
+	data, err := capabilities.Data.Get(svc.Capabilities)
+	if err != nil {
+		return nil, err
+	}
+	var out []store.ID
+	for _, db := range databases {
+		b, ok := data.Backup(db.Kind)
+		if !ok || b.Dump == nil {
+			continue
+		}
+		dir := dumpDir(pair, db.ID)
+		if _, err := agent.EnsureDir.Call(ctx, client, agent.EnsureDirInput{Path: dir, Mode: 0o700, Parents: true}, agent.CallOptions{Owner: pair}); err != nil {
+			return nil, err
+		}
+		steps, err := b.Dump(ctx, db, dir)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := agent.Execute(ctx, client, steps, agent.CallOptions{Owner: pair}, nil); err != nil {
+			return nil, err
+		}
+		out = append(out, db.ID)
+	}
+	return out, nil
+}
+
+// restoreDatabases loads each database's dump from dir(database) on the
+// server it runs on now.
+func (m *Module) restoreDatabases(ctx context.Context, client agent.Client, owner store.ID, ids []store.ID, dir func(store.ID) string) error {
+	svc := m.services()
+	data, err := capabilities.Data.Get(svc.Capabilities)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		db, err := svc.Store.Get(ctx, id)
+		if err != nil {
+			continue
+		}
+		b, ok := data.Backup(db.Kind)
+		if !ok || b.Restore == nil {
+			continue
+		}
+		steps, err := b.Restore(ctx, db, dir(id))
+		if err != nil {
+			return err
+		}
+		if _, err := agent.Execute(ctx, client, steps, agent.CallOptions{Owner: owner}, nil); err != nil {
+			return ErrStandbyDatabase.New("database", string(id), "reason", err.Error())
+		}
+	}
+	return nil
+}
+
+// inCopy is where a path of the primary is in the last copy on the
+// standby, or "" when no copied subvolume holds it.
+func inCopy(subvolumes []CopiedSubvolume, p string) string {
+	best := -1
+	for i, s := range subvolumes {
+		if (p == s.Source || strings.HasPrefix(p, strings.TrimSuffix(s.Source, "/")+"/")) && (best < 0 || len(s.Source) > len(subvolumes[best].Source)) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return ""
+	}
+	s := subvolumes[best]
+	return path.Join(s.Copy, strings.TrimPrefix(p, s.Source))
+}
+
+// failover runs a pair's primary's accounts and database servers on the
+// standby from the last copy and sends their traffic there.
+func (m *Module) failover(ctx context.Context, id store.ID, rep jobs.Reporter) (err error) {
+	svc := m.services()
+	if svc == nil {
+		return ErrHubUnavailable.New("reason", "the cluster module hasn't started")
+	}
+	release, err := m.busy(id)
+	if err != nil {
+		return err
+	}
+	defer release()
+	pair, err := Standby.Get(ctx, svc.Store, id)
+	if err != nil {
+		return err
+	}
+	if pair.Status.State != StateStandingBy || pair.Status.Copy == "" {
+		return ErrStandbyState.New("state", pair.Status.State)
+	}
+	_ = m.writeStandby(ctx, id, func(st *StandbyStatus) { st.State, st.Error = StateFailingOver, "" })
+	defer func() {
+		if err != nil {
+			msg := err.Error()
+			_ = m.writeStandby(context.WithoutCancel(ctx), id, func(st *StandbyStatus) { st.Error = msg })
+			m.publishStandby(context.WithoutCancel(ctx), pair, EventStandbyFailed, "Failing over to the standby "+pair.Spec.Name+" failed: "+msg)
+		}
+	}()
+	progress := func(done, total int64, msg string) {
+		if rep != nil {
+			rep.Progress(done, total, msg)
+		}
+	}
+	standby, err := m.agentOf(ctx, pair.Spec.Standby)
+	if err != nil {
+		return err
+	}
+	resources, _, err := m.primaryResources(ctx, pair.Spec.Primary)
+	if err != nil {
+		return err
+	}
+	paths, err := m.dataPaths(ctx, resources)
+	if err != nil {
+		return err
+	}
+	ids := make([]store.ID, len(resources))
+	for i, r := range resources {
+		ids[i] = r.ID
+	}
+	// What moves is recorded first, so a failover that stops half way can
+	// still be failed back.
+	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) { st.Resources = ids }); err != nil {
+		return err
+	}
+	progress(0, 4, "Running the accounts and databases on the standby")
+	moved := &servers{m: m}
+	for _, rid := range ids {
+		if err := moved.Moved(ctx, rid, pair.Spec.Standby); err != nil {
+			return err
+		}
+		svc.Modules.Enqueue(rid, "its server failed over to a standby")
+	}
+	if err := m.waitPlaced(ctx, ids, 10*time.Minute); err != nil {
+		return err
+	}
+	progress(1, 4, "Putting the last copy's files in place")
+	for _, p := range paths {
+		from := inCopy(pair.Status.Subvolumes, p)
+		if from == "" {
+			continue
+		}
+		if st, err := agent.StatPath.Call(ctx, standby, agent.PathInput{Path: from}, agent.CallOptions{Owner: id}); err != nil || !st.Exists {
+			continue
+		}
+		if _, err := PlaceCopy.Call(ctx, standby, PlaceCopyInput{From: from, To: p}, agent.CallOptions{Owner: id}); err != nil {
+			return err
+		}
+	}
+	progress(2, 4, "Loading the databases' dumps")
+	if err := m.restoreDatabases(ctx, standby, id, pair.Status.Databases, func(db store.ID) string {
+		return inCopy(pair.Status.Subvolumes, dumpDir(id, db))
+	}); err != nil {
+		return err
+	}
+	progress(3, 4, "Sending the traffic to the standby")
+	provider, err := m.sendTraffic(ctx, pair, resources, pair.Spec.Primary, pair.Spec.Standby, pair.Spec.Failover.Provider)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) {
+		st.State, st.FailedOver, st.Provider, st.Down = StateFailedOver, &now, provider, nil
+	}); err != nil {
+		return err
+	}
+	m.publishStandby(ctx, pair, EventStandbyFailedOver, "The standby "+pair.Spec.Name+" took over from its primary.")
+	progress(4, 4, "Done")
+	return nil
+}
+
+// failback copies what the accounts and databases are now on the standby
+// back to the primary, runs them there again and sends their traffic back.
+func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (err error) {
+	svc := m.services()
+	if svc == nil {
+		return ErrHubUnavailable.New("reason", "the cluster module hasn't started")
+	}
+	release, err := m.busy(id)
+	if err != nil {
+		return err
+	}
+	defer release()
+	pair, err := Standby.Get(ctx, svc.Store, id)
+	if err != nil {
+		return err
+	}
+	if pair.Status.State != StateFailedOver {
+		return ErrStandbyState.New("state", pair.Status.State)
+	}
+	_ = m.writeStandby(ctx, id, func(st *StandbyStatus) { st.State, st.Error = StateFailingBack, "" })
+	defer func() {
+		if err != nil {
+			msg := err.Error()
+			_ = m.writeStandby(context.WithoutCancel(ctx), id, func(st *StandbyStatus) { st.State, st.Error = StateFailedOver, msg })
+			m.publishStandby(context.WithoutCancel(ctx), pair, EventStandbyFailed, "Failing back from the standby "+pair.Spec.Name+" failed: "+msg)
+		}
+	}()
+	progress := func(done, total int64, msg string) {
+		if rep != nil {
+			rep.Progress(done, total, msg)
+		}
+	}
+	primary, err := m.agentOf(ctx, pair.Spec.Primary)
+	if err != nil {
+		return err
+	}
+	standby, err := m.agentOf(ctx, pair.Spec.Standby)
+	if err != nil {
+		return err
+	}
+	var resources, databases []*store.Resource
+	for _, rid := range pair.Status.Resources {
+		r, err := svc.Store.Get(ctx, rid)
+		if err != nil || r.Deleted() {
+			continue
+		}
+		resources = append(resources, r)
+		if r.Kind == "databases.database" {
+			databases = append(databases, r)
+		}
+	}
+	paths, err := m.dataPaths(ctx, resources)
+	if err != nil {
+		return err
+	}
+	progress(0, 5, "Dumping the databases on the standby")
+	back := path.Join(DataDir, "failback", string(id))
+	dumped, err := m.dumpDatabases(ctx, standby, id, databases)
+	if err != nil {
+		return err
+	}
+	if len(dumped) > 0 {
+		paths = append(paths, path.Join(DataDir, "dumps", string(id)))
+	}
+	progress(1, 5, "Copying the accounts' files back to the primary")
+	if _, err := copyPaths(ctx, standby, primary, paths, back, id); err != nil {
+		return err
+	}
+	progress(2, 5, "Running the accounts and databases on the primary again")
+	ids := make([]store.ID, len(resources))
+	moved := &servers{m: m}
+	for i, r := range resources {
+		ids[i] = r.ID
+		if err := moved.Moved(ctx, r.ID, pair.Spec.Primary); err != nil {
+			return err
+		}
+		svc.Modules.Enqueue(r.ID, "it failed back to its server")
+	}
+	if err := m.waitPlaced(ctx, ids, 10*time.Minute); err != nil {
+		return err
+	}
+	progress(3, 5, "Putting the files and databases in place")
+	if err := placePaths(ctx, standby, primary, paths, back, id); err != nil {
+		return err
+	}
+	if err := m.restoreDatabases(ctx, primary, id, dumped, func(db store.ID) string { return dumpDir(id, db) }); err != nil {
+		return err
+	}
+	progress(4, 5, "Sending the traffic back")
+	if _, err := m.sendTraffic(ctx, pair, resources, pair.Spec.Standby, pair.Spec.Primary, pair.Status.Provider); err != nil {
+		return err
+	}
+	// The standby keeps copies again, not a running second set.
+	for _, rid := range ids {
+		if err := svc.Modules.Unplace(ctx, rid, pair.Spec.Standby); err != nil && !errors.Is(err, store.ErrNotFound) && svc.Log != nil {
+			svc.Log.Warn("removing a failed-back resource from the standby", "resource", rid, "error", err)
+		}
+	}
+	_, _ = agent.RemovePath.Call(ctx, primary, agent.RemovePathInput{Path: back, Recursive: true}, agent.CallOptions{Owner: id})
+	now := time.Now().UTC()
+	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) {
+		st.State, st.FailedOver, st.Resources, st.Provider, st.NextCopy = StateStandingBy, nil, nil, "", &now
+		// The primary's snapshots no longer match what it has; the next
+		// copy sends everything again.
+		st.Subvolumes = nil
+	}); err != nil {
+		return err
+	}
+	m.publishStandby(ctx, pair, EventStandbyFailedBack, "The accounts of "+pair.Spec.Name+" run on their primary again.")
+	progress(5, 5, "Done")
+	return nil
+}
+
+// sendTraffic points what moved from one server to the other: the
+// accounts' DNS records, or the pair's failover address, which moves to
+// the server with the provider entry that routes it there. It returns the
+// address's provider entry before the move.
+func (m *Module) sendTraffic(ctx context.Context, pair *store.Object[StandbySpec, StandbyStatus], resources []*store.Resource, from, to, provider store.ID) (store.ID, error) {
+	svc := m.services()
+	if pair.Spec.Failover.Method != FailoverFloatingIP {
+		moves, ok := m.dnsMoves()
+		if !ok {
+			return "", nil
+		}
+		fromAddrs, toAddrs := m.serverAddrs(ctx, from), m.serverAddrs(ctx, to)
+		var changes []changeset.Change
+		for _, r := range resources {
+			if r.Kind != "core.account" {
+				continue
+			}
+			c, err := moves.Repoint(ctx, svc.Store, r.ID, fromAddrs, toAddrs)
+			if err != nil {
+				return "", err
+			}
+			changes = append(changes, c...)
+		}
+		if len(changes) == 0 {
+			return "", nil
+		}
+		_, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("cluster"), Title: "Point the accounts' DNS records at " + serverLabel(ctx, svc.Store, to), Changes: changes})
+		return "", err
+	}
+	addr, err := svc.Store.Get(ctx, pair.Spec.Failover.Address)
+	if err != nil {
+		return "", err
+	}
+	var spec map[string]any
+	if err := json.Unmarshal(addr.Spec, &spec); err != nil {
+		return "", err
+	}
+	failover, _ := spec["failover"].(map[string]any)
+	if failover == nil {
+		return "", ErrStandbyAddress.New("address", string(addr.ID))
+	}
+	before, _ := failover["provider"].(string)
+	if provider != "" && provider != store.ID(before) {
+		failover["provider"] = string(provider)
+		raw, err := json.Marshal(spec)
+		if err != nil {
+			return "", err
+		}
+		if _, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("cluster"), Title: "Route the failover address through " + serverLabel(ctx, svc.Store, to), Changes: []changeset.Change{{
+			Op: changeset.OpUpdate, Kind: addr.Kind, ID: addr.ID, Revision: addr.Revision, Spec: raw, Labels: addr.Labels,
+		}}}); err != nil {
+			return "", err
+		}
+	}
+	if err := (&servers{m: m}).Moved(ctx, addr.ID, to); err != nil {
+		return "", err
+	}
+	svc.Modules.Enqueue(addr.ID, "its server failed over")
+	if _, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("cluster"), Title: "Move the failover address to " + serverLabel(ctx, svc.Store, to), Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: addr.Kind, ID: addr.ID, Action: "take_over",
+	}}}); err != nil {
+		return "", err
+	}
+	return store.ID(before), nil
+}
+
+// serverLabel names a server for titles: its name, or the panel's.
+func serverLabel(ctx context.Context, rd store.Reader, id store.ID) string {
+	if id == "" {
+		return "the panel's server"
+	}
+	if s, err := Server.Get(ctx, rd, id); err == nil {
+		return s.Spec.Name
+	}
+	return string(id)
+}
+
+// dropStandby deletes a removed pair's copies on the standby and the
+// snapshots and dumps it kept on the primary. A server that doesn't answer
+// keeps them.
+func (m *Module) dropStandby(ctx context.Context, obj *store.Object[StandbySpec, StandbyStatus], st StandbyStatus) {
+	if to, err := m.agentOf(ctx, obj.Spec.Standby); err == nil {
+		_ = pruneCopies(ctx, to, path.Join(DataDir, "standby", string(obj.ID)), 0, obj.ID)
+	}
+	if from, err := m.agentOf(ctx, obj.Spec.Primary); err == nil {
+		var snaps []agent.Snapshot
+		for _, s := range st.Subvolumes {
+			snaps = append(snaps, agent.Snapshot{Source: s.Source, Path: s.Snapshot})
+		}
+		dropSnaps(ctx, from, snaps, obj.ID)
+		_, _ = agent.RemovePath.Call(ctx, from, agent.RemovePathInput{Path: path.Join(DataDir, "dumps", string(obj.ID)), Recursive: true}, agent.CallOptions{Owner: obj.ID})
+	}
+}
+
+// dropSnaps deletes snapshots and the directories of their labels once
+// empty. A snapshot that can't be deleted only costs space until the next
+// try.
+func dropSnaps(ctx context.Context, client agent.Client, snaps []agent.Snapshot, owner store.ID) {
+	var dirs []string
+	for _, s := range snaps {
+		if s.Path == "" {
+			continue
+		}
+		if _, err := agent.DeleteSubvolume.Call(ctx, client, agent.SubvolumeInput{Path: s.Path}, agent.CallOptions{Owner: owner}); err != nil {
+			continue
+		}
+		if dir := path.Dir(s.Path); !slices.Contains(dirs, dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	for _, dir := range dirs {
+		_, _ = agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: dir}, agent.CallOptions{Owner: owner})
+	}
+}
+
+// pruneCopies deletes the oldest copies in dir past keep, and with keep 0
+// every copy and dir itself.
+func pruneCopies(ctx context.Context, client agent.Client, dir string, keep int, owner store.ID) error {
+	list, err := agent.ListDir.Call(ctx, client, agent.PathInput{Path: dir}, agent.CallOptions{Owner: owner})
+	if errors.Is(err, system.ErrNotFound) || agent.ErrNotFound.Is(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var runs []string
+	for _, e := range list.Entries {
+		if e.IsDir() {
+			runs = append(runs, e.Path)
+		}
+	}
+	sort.Strings(runs)
+	for len(runs) > keep {
+		if err := dropCopy(ctx, client, runs[0], owner); err != nil {
+			return err
+		}
+		runs = runs[1:]
+	}
+	if keep == 0 {
+		_, err := agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: dir, Recursive: true}, agent.CallOptions{Owner: owner})
+		return err
+	}
+	return nil
+}
+
+// dropCopy deletes one copy: the subvolumes it received, and its
+// directory.
+func dropCopy(ctx context.Context, client agent.Client, dir string, owner store.ID) error {
+	subs, err := agent.ListDir.Call(ctx, client, agent.PathInput{Path: dir}, agent.CallOptions{Owner: owner})
+	if errors.Is(err, system.ErrNotFound) || agent.ErrNotFound.Is(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, s := range subs.Entries {
+		if s.IsDir() {
+			if _, err := agent.DeleteSubvolume.Call(ctx, client, agent.SubvolumeInput{Path: s.Path}, agent.CallOptions{Owner: owner}); err != nil {
+				return err
+			}
+		}
+	}
+	_, err = agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: dir, Recursive: true}, agent.CallOptions{Owner: owner})
+	return err
+}
+
+// idPart is an ID without its prefix, for labels.
+func idPart(id store.ID) string {
+	s := string(id)
+	if i := strings.IndexByte(s, '_'); i >= 0 {
+		return s[i+1:]
+	}
+	return s
+}
+
+// watchStandbys makes the copies that are due, and fails a pair over on
+// its own once its primary hasn't answered for as long as it says.
+func (m *Module) watchStandbys(ctx context.Context) {
+	svc := m.services()
+	if svc == nil || svc.Jobs == nil {
+		return
+	}
+	pairs, _, err := Standby.List(ctx, svc.Store, store.Query{Limit: store.MaxLimit})
+	if err != nil {
+		return
+	}
+	now := time.Now().UTC()
+	for _, p := range pairs {
+		if p.Deleted() {
+			continue
+		}
+		up := true
+		if p.Spec.Primary != "" {
+			up, _ = m.online(p.Spec.Primary)
+		}
+		switch {
+		case p.Status.State == StateStandingBy && !up:
+			if p.Status.Down == nil {
+				_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Down = &now })
+				continue
+			}
+			if p.Spec.Failover.Automatic && p.Status.Copy != "" && now.Sub(*p.Status.Down) >= p.Spec.Failover.after() {
+				_, _ = svc.Jobs.Enqueue(ctx, jobStandbyFailover, standbyArgs{Standby: p.ID},
+					jobs.Options{Title: "Fail " + p.Spec.Name + " over to its standby", Actor: auth.System("cluster"), Resource: p.ID})
+			}
+		case p.Status.State == StateStandingBy:
+			if p.Status.Down != nil {
+				_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Down = nil })
+			}
+			if !p.Spec.Paused && (p.Status.NextCopy == nil || !now.Before(*p.Status.NextCopy)) {
+				if _, busy := m.moving.Load(p.ID); !busy {
+					_, _ = svc.Jobs.Enqueue(ctx, jobStandbyCopy, standbyArgs{Standby: p.ID},
+						jobs.Options{Title: "Copy " + p.Spec.Name + " to its standby", Actor: auth.System("cluster"), Resource: p.ID})
+				}
+			}
+		}
+	}
+}
+
+// publishStandby records one of the module's events about a pair.
+func (m *Module) publishStandby(ctx context.Context, p *store.Object[StandbySpec, StandbyStatus], t, message string) {
+	m.publishAbout(ctx, t, p.ID, Standby.Name(), p.Scope, message, StandbyData{Pair: p.ID, Name: p.Spec.Name, Primary: p.Spec.Primary, Standby: p.Spec.Standby})
+}

@@ -70,6 +70,13 @@ func (m *Module) agentOf(ctx context.Context, server store.ID) (agent.Client, er
 	if s.Status.JoinedAt == nil {
 		return nil, ErrServerOffline.New("server", s.Spec.Name)
 	}
+	// A server whose release doesn't work with the panel's gets no work,
+	// which could mean something else there than here, until it is
+	// upgraded; only upgrading it reaches it then.
+	if !upgrading(ctx) && (s.Status.Skew == SkewUnsupported || s.Status.Skew == SkewAhead) {
+		_, reason := SkewOf(updates.Build().Version, s.Status.Version)
+		return nil, ErrSkew.New("server", s.Spec.Name, "version", s.Status.Version, "panel", updates.Build().Version, "reason", reason)
+	}
 	h, _ := m.running()
 	if h == nil {
 		if h, _, err = m.ensureHub(ctx); err != nil {
@@ -77,6 +84,15 @@ func (m *Module) agentOf(ctx context.Context, server store.ID) (agent.Client, er
 		}
 	}
 	return m.clientOf(h, server), nil
+}
+
+// upgradeCall marks the context of an upgrade, which reaches a server
+// whatever release it runs.
+type upgradeCall struct{}
+
+func upgrading(ctx context.Context) bool {
+	ok, _ := ctx.Value(upgradeCall{}).(bool)
+	return ok
 }
 
 // online reports whether a server's agent keeps connections open to the
@@ -235,7 +251,7 @@ func (r *serverReconciler) Apply(ctx context.Context, obj *store.Object[ServerSp
 			m.publish(ctx, EventOffline, obj, "The server "+obj.Spec.Name+" stopped answering.", ServerData{Server: obj.ID, Name: obj.Spec.Name})
 		}
 	default:
-		client, err := m.agentOf(ctx, obj.ID)
+		client, err := m.agentOf(context.WithValue(ctx, upgradeCall{}, true), obj.ID)
 		if err == nil {
 			callCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			err = measure(callCtx, client, &st)
@@ -345,7 +361,15 @@ func (r *placementReconciler) Apply(ctx context.Context, obj *store.Object[Place
 // servers is cluster.servers.
 type servers struct{ m *Module }
 
-var _ capabilities.ClusterServers = (*servers)(nil)
+var (
+	_ capabilities.ClusterServers   = (*servers)(nil)
+	_ capabilities.ClusterPlacement = (*servers)(nil)
+)
+
+// Place implements capabilities.ClusterPlacement.
+func (c *servers) Place(ctx context.Context, rd store.Reader, r *store.Resource) (store.ID, error) {
+	return c.m.place(ctx, rd, r)
+}
 
 // Servers implements capabilities.ClusterServers.
 func (c *servers) Servers(ctx context.Context, rd store.Reader) ([]capabilities.ClusterServer, error) {
@@ -381,6 +405,27 @@ func (c *servers) Servers(ctx context.Context, rd store.Reader) ([]capabilities.
 		out = append(out, cs)
 	}
 	return out, nil
+}
+
+// panelAddress is the panel's own address the other servers reach it at,
+// or the zero address when the panel's agent doesn't say.
+func (m *Module) panelAddress(ctx context.Context) netip.Addr {
+	svc := m.services()
+	if svc == nil || svc.Agent == nil {
+		return netip.Addr{}
+	}
+	state, err := agent.GetNetworkState.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
+	if err != nil {
+		return netip.Addr{}
+	}
+	return clusterAddress(state.Interfaces)
+}
+
+// panelPrivate reports whether the panel has an address on a private
+// network, which servers on one reach it at.
+func (m *Module) panelPrivate(ctx context.Context) bool {
+	a := m.panelAddress(ctx)
+	return a.IsValid() && a.IsPrivate()
 }
 
 // clusterAddress is the panel's own address the other servers reach it

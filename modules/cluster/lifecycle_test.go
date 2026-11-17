@@ -27,7 +27,7 @@ func TestLifecycle(t *testing.T) {
 		Changes: func(e *modulestest.Env) []changeset.Change {
 			return []changeset.Change{
 				{Op: changeset.OpCreate, Kind: Server.Name(), Scope: store.ServerScope(),
-					Spec: modulestest.JSON(t, ServerSpec{Name: "web2", Address: "10.0.0.12", Roles: []string{RoleWeb, RoleDNS},
+					Spec: modulestest.JSON(t, ServerSpec{Name: "web2", Address: "203.0.113.12", Roles: []string{RoleWeb, RoleDNS},
 						Labels: map[string]string{"region": "eu"}})},
 				{Op: changeset.OpCreate, Kind: Placement.Name(), Scope: store.ServerScope(),
 					Spec: modulestest.JSON(t, PlacementSpec{Strategy: StrategyPacked, IncludePanel: true})},
@@ -50,7 +50,7 @@ func TestLifecycle(t *testing.T) {
 			}
 			openings, _ := fw.Openings(t.Context(), e.Store, list[0].ID)
 			for _, o := range openings {
-				if len(o.From) != 1 || o.From[0].String() != "10.0.0.12/32" {
+				if len(o.From) != 1 || o.From[0].String() != "203.0.113.12/32" {
 					t.Errorf("opening %s lets in %v, want the server's address alone", o.Name, o.From)
 				}
 			}
@@ -62,11 +62,21 @@ func TestLifecycle(t *testing.T) {
 }
 
 func TestOpeningsFor(t *testing.T) {
-	if got := openingsFor(ServerSpec{Name: "web2"}); len(got) != 1 || got[0].Port != agent.DefaultHubPort || len(got[0].From) != 0 {
+	if got := openingsFor(ServerSpec{Name: "web2"}, true); len(got) != 1 || got[0].Port != agent.DefaultHubPort || len(got[0].From) != 0 {
 		t.Errorf("a server without an address: %+v", got)
 	}
-	got := openingsFor(ServerSpec{Name: "web2", Address: "fd00::12"})
+	got := openingsFor(ServerSpec{Name: "web2", Address: "fd00::12"}, true)
 	if len(got) != 2 || got[1].Port != system.MigrationPort || got[1].From[0].String() != "fd00::12/128" {
-		t.Errorf("a server with an address: %+v", got)
+		t.Errorf("a server on the panel's private network: %+v", got)
+	}
+	// A private address the panel can't reach directly: the server comes
+	// from some other address, so only the hub opens, to everyone.
+	got = openingsFor(ServerSpec{Name: "web2", Address: "10.0.0.12"}, false)
+	if len(got) != 1 || len(got[0].From) != 0 {
+		t.Errorf("a server on a private network the panel isn't on: %+v", got)
+	}
+	got = openingsFor(ServerSpec{Name: "web2", Address: "203.0.113.12"}, false)
+	if len(got) != 2 || got[0].From[0].String() != "203.0.113.12/32" {
+		t.Errorf("a server with a public address: %+v", got)
 	}
 }
