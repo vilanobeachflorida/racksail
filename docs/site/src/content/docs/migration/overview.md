@@ -9,15 +9,21 @@ Turn on the [Migration](../../modules/migration/) module, then open **Migrations
 
 ## Before you start
 
-- The old server must be reachable over SSH from this one. A migration signs in with a password or a private key without a passphrase.
+- Know how this server reaches the old one. Each source is reached in the ways its guide says: over SSH, signing in with a password or a private key without a passphrase; from a backup archive you upload; from an archive this server fetches over HTTPS; through the old panel's HTTPS API with a token; or from the old server's disk or a share mounted on this server, below `/mnt` or `/media`.
 - Turn on the modules that keep what comes over: usually [Web hosting](../../modules/web/), [Databases](../../modules/databases/) and [Mail](../../modules/mail/), with [Hosting business](../../modules/hosting/) for plans and [DNS](../../modules/dns/) for zones. The plan says which are needed.
 - Make sure this server has room: the data is copied once into the migration's staging directory, `/srv/racksail/migration`, and once where it is imported, until the migration finishes. Copies and imports that wouldn't fit, with a twentieth of the disk and at least 1 GiB kept free for the server, are refused before they start.
 
-## 1. Connect and confirm the host key
+## 1. Connect
 
-Give the server's name or address, its SSH port, the user and the password or key, then **Look up its host key**. Compare the fingerprint with what the old server shows, for example with `ssh-keygen -l -f /etc/ssh/ssh_host_ed25519_key.pub` there, and choose the one that matches. Every connection afterwards refuses a server that answers with another key.
+Choose the kind of server, then how this server reaches it, when it can be reached in more than one way, and fill in what the screen asks for. Passwords, tokens, keys and passphrases are kept as the migration's secrets: they never show again, and nothing reads them back.
 
-The address is checked before anything connects: a migration never connects to this server itself, a loopback or link-local address, or one of this server's own addresses.
+- **Over SSH**: give the server's name or address, its SSH port, the user and the password or key, then **Look up its host key**. Compare the fingerprint with what the old server shows, for example with `ssh-keygen -l -f /etc/ssh/ssh_host_ed25519_key.pub` there, and choose the one that matches. Every connection afterwards refuses a server that answers with another key.
+- **From an uploaded archive**: choose the backup file, a `.tar`, `.tar.gz`, `.tgz`, `.tar.zst` or `.zip` of up to 1 TiB, and start the migration. The file goes up in pieces of 8 MiB with its progress shown; if the upload is cut off, choose the same file again and it carries on with the pieces that are missing. Give its SHA-256 to have it checked once it is all there. Nothing is read from it until it is.
+- **From an archive over HTTPS**: give its address, and the token the server wants, sent as `Authorization: Bearer` unless you name another header. Give the SHA-256 of the server's certificate when no authority signed it, and the archive's SHA-256 to have it checked. A download cut off carries on where it stopped at the next scan.
+- **Through an HTTPS API**: give the API's address and its token, with the certificate's SHA-256 when no authority signed it.
+- **From a mounted directory**: mount the old server's disk, or a share of it, below `/mnt` or `/media` on this server, read-only if you can, and give that directory. The migration never follows a link out of it and never writes to it.
+
+Addresses are checked before anything connects: a migration never connects to this server itself, a loopback or link-local address, or one of this server's own addresses.
 
 ## 2. Scan and read the plan
 
@@ -25,13 +31,14 @@ The address is checked before anything connects: a migration never connects to t
 
 - every account, with the name it gets here, which you can change, and whether it comes over;
 - what to know first: names that are taken or aren't valid account names, which block the copy until you change them; password hashes that can't come over, whose owners set new passwords; sites that need the Apache-compatible stack because of their `.htaccess` files, and the password files of their protected directories; modules that are off; and what nothing here imports;
-- the modules that keep what comes over, and how much data comes over.
+- the modules that keep what comes over, and how much data comes over;
+- what can't be copied here, item by item: the old server would bring it in a way this server can't, such as files on the old server's disks while the [Storage](../../modules/storage/) module is off. Those stay behind, and the items come over without them.
 
 Change the names and the accounts that come over, untick single items that stay behind, give domains other names here, and choose the reseller the accounts go to and the plans here they go on instead of copies of the old server's, then **Save the choices**. Scan again whenever the old server changed.
 
 ## 3. Copy the data
 
-**Copy the data** copies each site's files and each mailbox with rsync, and each database with `mysqldump` or `pg_dump` on the old server, into the staging directory, and keeps the password hashes the items need as the migration's own secret. **Copies** lists every piece with its size and when it was copied. Copy again as often as you like: only what changed comes over. To spare the old server, give the migration a bandwidth cap on the **Copies** tab: it caps each copy of files and each database dump, though not mail copied over IMAP.
+**Copy the data** copies each site's files and each mailbox with rsync, and each database with `mysqldump` or `pg_dump` on the old server, into the staging directory, and keeps the password hashes the items need as the migration's own secret. From an archive it takes each item's data out in one pass, stopping at an entry that would land outside where it goes and at an archive that expands past the room the migration has, and leaving out links that lead outside and devices; from a mounted directory it copies the files without following links. Files the old server keeps on its disks, once they are moved into this one, are read where they are: the [Storage](../../modules/storage/) module takes the disks in read-only, and what stays on them comes over in place, with the pool kept read-only until the migration finishes. **Copies** lists every piece with its size and when it was copied. Copy again as often as you like: only what changed comes over. To spare the old server, give the migration a bandwidth cap on the **Copies** tab: it caps each copy of files and each database dump, though not mail copied over IMAP.
 
 ## 4. Import
 
@@ -57,7 +64,7 @@ Mail sent while the records move may still reach the old server. **Catch up mail
 
 ## 7. Finish or roll back
 
-**Finish** takes the previews down and deletes the copies in the staging directory; everything imported stays. **Roll back** undoes the imports, which removes the accounts and everything they got, and puts back the zones the migration changed on the old server, exactly as they were, with a newer serial.
+**Finish** takes the previews down and deletes the copies in the staging directory, with an uploaded or fetched archive; everything imported stays. Disks taken in for the migration alone are let go, and a pool of the old server's taken in to keep becomes the server's own, which you can make writable from its page in [Storage](../../modules/storage/). **Roll back** undoes the imports, which removes the accounts and everything they got, and puts back the zones the migration changed on the old server, exactly as they were, with a newer serial.
 
 ## Guides
 

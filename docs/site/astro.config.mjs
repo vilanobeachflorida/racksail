@@ -90,6 +90,7 @@ const sidebar = [
       "addons/permissions",
       "addons/ui-extensions",
       "addons/sdks",
+      "addons/importers",
       "addons/publishing",
     ],
   },

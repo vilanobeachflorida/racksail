@@ -10,11 +10,13 @@ Racksail reads two kinds of servers so far:
 - **CentOS Web Panel**, read over SSH as root: see [From CentOS Web Panel](../../migration/cwp/).
 - **Any server over SSH**, whose sites, databases and mailboxes you map yourself: see [From any server over SSH](../../migration/ssh/).
 
-Add-ons can add more sources through the `provide.importer` hook point, and they show in the same list.
+Add-ons can add more sources through the `provide.importer` hook point, and they show in the same list; [Importers](../../addons/importers/) says how to write one.
+
+Each source says how it is reached: over SSH, from a backup archive uploaded to the migration, from an archive fetched over HTTPS, through the old panel's HTTPS API, or from a directory mounted on this server, such as the old server's disk. The new migration screen asks for what the chosen way needs, with the source's own settings beside it.
 
 ## Turning it on
 
-Nothing is installed when the module is on. A migration installs what it needs the first time: sshpass when it signs in with a password, rsync with the first copy, and isync's `mbsync` with OpenSSL when it first copies mail from an IMAP server, whose certificate it reads before connecting. Everything that reaches the old server runs as `racksail-migration`, a system user of its own, so a server that answers something unexpected can't reach beyond the migration's own directory.
+Nothing is installed when the module is on. A migration installs what it needs the first time: sshpass when it signs in with a password, rsync with the first copy, isync's `mbsync` with OpenSSL when it first copies mail from an IMAP server, whose certificate it reads before connecting, and curl when it fetches an archive or files over HTTPS, with OpenSSL to read the key of a server whose certificate it pins. Everything that reaches the old server runs as `racksail-migration`, a system user of its own, so a server that answers something unexpected can't reach beyond the migration's own directory.
 
 ## How a migration goes
 
@@ -54,7 +56,7 @@ Validate hooks at `migration.cutover.before` can stop a switch, and observe hook
 
 ## Permissions
 
-Migrations are the server's: people need `migration.migration.create` to start one and look up a server's host keys, and `migration.migration.update` to change its settings, mapping and plan and to import. Each step has a permission of its own: `migration.migration.scan`, `.sync`, `.prepare_cutover`, `.cutover`, `.catch_up`, `.finish` and `.rollback`, and the screens offer each step only to those who may take it. An import makes accounts and what they have as the person importing, so it also needs the permissions to make those.
+Migrations are the server's: people need `migration.migration.create` to start one and look up a server's host keys, and `migration.migration.update` to change its settings, mapping and plan, to upload its archive and to import. Each step has a permission of its own: `migration.migration.scan`, `.sync`, `.prepare_cutover`, `.cutover`, `.catch_up`, `.finish` and `.rollback`, and the screens offer each step only to those who may take it. An import makes accounts and what they have as the person importing, so it also needs the permissions to make those.
 
 ## Metrics and health
 
