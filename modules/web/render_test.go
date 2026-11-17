@@ -140,6 +140,35 @@ func TestRenderWordPress(t *testing.T) {
 	golden(t, "wordpress.txt", renderAll(t, c))
 }
 
+// A PHP site runs its framework's workers beside PHP-FPM, as Laravel's
+// queue worker, and the ones it adds.
+func TestRenderPHPWorkers(t *testing.T) {
+	c := configFor(t, testID(9), SiteSpec{
+		Name: "app", Domains: []SiteDomain{{Name: "app.example.com"}}, Stack: StackPHP, Framework: "laravel", Runtime: RuntimeRef{Version: "8.4"},
+		Source: SiteSource{Type: SourceGit, Git: GitSource{URL: "https://git.example.com/acme/app.git"}}, Release: "r1",
+		Processes: []Process{{Name: "reverb", Command: "php artisan reverb:start"}},
+	}, verified("app.example.com"))
+	out, err := renderSite(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []struct{ unit, command string }{
+		{"racksail-site-acme-app-worker-queue.service", "artisan queue:work"},
+		{"racksail-site-acme-app-worker-reverb.service", "artisan reverb:start"},
+	} {
+		unit, ok := out.Units[w.unit]
+		if !ok || !strings.Contains(string(unit), w.command) {
+			t.Errorf("%s isn't rendered to run %q:\n%s", w.unit, w.command, unit)
+		}
+		if !slices.Contains(out.Enable, w.unit) || !slices.Contains(out.Start, w.unit) {
+			t.Errorf("%s isn't enabled and started: %v %v", w.unit, out.Enable, out.Start)
+		}
+	}
+	if _, ok := out.Units[c.Base+".service"]; !ok {
+		t.Errorf("PHP-FPM isn't rendered: %v", slices.Sorted(mapsKeys(out.Units)))
+	}
+}
+
 func TestRenderLegacyPHP(t *testing.T) {
 	c := configFor(t, testID(4), SiteSpec{
 		Name: "old", Domains: []SiteDomain{{Name: "old.example.net"}}, Stack: StackPHP, Runtime: RuntimeRef{Version: "7.4"},

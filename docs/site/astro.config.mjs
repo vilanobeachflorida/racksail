@@ -77,6 +77,7 @@ const sidebar = [
       "recipes/overview",
       "recipes/format",
       "recipes/testing",
+      "recipes/php-apps",
       "recipes/catalogs",
     ],
   },

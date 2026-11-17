@@ -118,6 +118,18 @@ var suites = []suite{
 		if f.dbObj(t, f.db).Status.Phase != store.PhaseReady {
 			t.Errorf("the database is %s", f.dbObj(t, f.db).Status.Phase)
 		}
+		// A spec that leaves the character set out, as a recipe's for any
+		// engine does, keeps the one the database has; another is refused.
+		spec := f.dbObj(t, f.db).Spec
+		spec.Charset = ""
+		f.apply(t, "Leave the character set out", changeset.Change{Op: changeset.OpUpdate, Kind: Database.Name(), ID: f.db, Spec: mustJSON(spec)})
+		if mysqlLike(f.engine) && f.state(t, f.name).Databases[f.dbName()].Charset != "utf8mb4" {
+			t.Errorf("the database's character set became %q", f.state(t, f.name).Databases[f.dbName()].Charset)
+		}
+		spec.Charset = "latin1"
+		if _, err := f.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Database.Name(), ID: f.db, Spec: mustJSON(spec)}}}); !refusedAt(err, "spec.charset") {
+			t.Errorf("a new character set: %v", err)
+		}
 		other := store.NewID("db")
 		f.apply(t, "Create another", create(t, Database.Name(), other, f.scope, DatabaseSpec{Server: f.srv, Name: f.slug + "_other"}, nil))
 		f.apply(t, "Delete it", changeset.Change{Op: changeset.OpDelete, Kind: Database.Name(), ID: other})

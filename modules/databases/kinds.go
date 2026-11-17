@@ -775,6 +775,15 @@ func defaultUser(ctx context.Context, obj *store.Object[UserSpec, UserStatus]) e
 	return nil
 }
 
+// sameCharset says whether a database's character set stays as it is. One
+// left out is utf8mb4, the one a MySQL-family database is given when its
+// spec names none, so a spec that leaves it out keeps that, as a recipe's
+// does that puts its database on a server of any engine.
+func sameCharset(old, s string) bool {
+	const given = "utf8mb4"
+	return old == s || (old == "" && s == given) || (old == given && s == "")
+}
+
 func validateDatabase(ctx context.Context, obj, old *store.Object[DatabaseSpec, DatabaseStatus]) error {
 	s := obj.Spec
 	var fields []i18n.FieldError
@@ -792,7 +801,7 @@ func validateDatabase(ctx context.Context, obj, old *store.Object[DatabaseSpec, 
 	}
 	if old != nil {
 		for path, changed := range map[string]bool{
-			"server": old.Spec.Server != s.Server, "name": old.Spec.Name != s.Name, "charset": old.Spec.Charset != s.Charset,
+			"server": old.Spec.Server != s.Server, "name": old.Spec.Name != s.Name, "charset": !sameCharset(old.Spec.Charset, s.Charset),
 			"collation": old.Spec.Collation != s.Collation, "source": !sameSource(old.Spec.Source, s.Source),
 		} {
 			if changed {

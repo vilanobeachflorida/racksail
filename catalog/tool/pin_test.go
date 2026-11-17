@@ -110,3 +110,79 @@ func TestScalarText(t *testing.T) {
 		}
 	}
 }
+
+// repeatedRecipe pins its release in its downloads, again in the site's
+// source.archive, and its plugin's checksum in a variable the hooks read,
+// all at the versions before a dependency update moved the addresses.
+const repeatedRecipe = `format: 1
+kind: app
+id: shop
+name: Shop
+version: "2.0.0"
+summary: A shop.
+license: MIT
+licenseClass: open-source
+maintainers: [{name: Example maintainers, github: example}]
+downloads:
+  - url: HOST/shop-2.0.0.tar.gz
+    sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    size: 10
+  - url: HOST/plugin-2.0.0.zip
+    sha256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+    size: 20
+resources:
+  - name: site
+    kind: web.site
+    spec:
+      source:
+        type: archive
+        archive:
+          url: HOST/shop-2.0.0.tar.gz
+          sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # as pinned above
+          size: 10
+          strip: 1
+      env:
+        PLUGIN_URL: HOST/plugin-2.0.0.zip
+        PLUGIN_SHA256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        OTHER: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+`
+
+func TestPinRepeated(t *testing.T) {
+	release, plugin := []byte("the shop"), []byte("the plugin")
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/shop-2.0.0.tar.gz":
+			w.Write(release)
+		case "/plugin-2.0.0.zip":
+			w.Write(plugin)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	sum := func(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
+	doc := strings.ReplaceAll(repeatedRecipe, "HOST", srv.URL)
+	file := filepath.Join(t.TempDir(), "recipe.yaml")
+	if err := os.WriteFile(file, []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Pin(t.Context(), srv.Client(), file, true); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(file)
+	want := strings.NewReplacer(
+		strings.Repeat("a", 64), sum(release), "size: 10", "size: "+strconv.Itoa(len(release)),
+		strings.Repeat("b", 64), sum(plugin), "size: 20", "size: "+strconv.Itoa(len(plugin)),
+	).Replace(doc)
+	if string(got) != want {
+		t.Errorf("pinning didn't correct every place the files are pinned, or changed more:\n%s", got)
+	}
+
+	// A copy that went stale on its own is found by a check too.
+	stale := strings.Replace(want, "size: "+strconv.Itoa(len(release))+"\n          strip", "size: 11\n          strip", 1)
+	os.WriteFile(file, []byte(stale), 0o644)
+	results, err := Pin(t.Context(), srv.Client(), file, false)
+	if err != nil || !results[0].Changed || results[1].Changed {
+		t.Errorf("a stale source.archive should count as a change: %+v, %v", results, err)
+	}
+}

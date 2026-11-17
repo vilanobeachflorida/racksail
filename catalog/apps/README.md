@@ -6,13 +6,25 @@ Rules for apps, besides the catalog's:
 
 - At least one health check that shows the app answering, usually an `http` check of its address.
 - An install test with values for every required input, such as `domain: blog.example.test`.
-- Downloads of the app's own release, pinned by SHA-256 checksum and size, and verified against the upstream signature where there is one.
+- Downloads of the app's own release, pinned by SHA-256 checksum and size, and verified against the upstream signature where there is one, by a key the panel carries. A hook that fetches another upstream file reads its address and checksum from the site's `env`, where the recipe pins them as its downloads do, and checks the file before using it; addresses and checksums inside commands are out of reach of dependency updates and `catalog/tool pin`, which move every other copy.
 - Container images are the project's official ones, each pinned to a digest: a `# renovate: datasource=docker depName=<image>` comment on the line before `image:`, the tag in `image:` and the digest on the line after it, so Renovate moves the two together. The app's `version` is the tag of the image it's served from, without the `v` some tags start with, and is marked the same way, so a new release moves it with its images. An image that moves with another project's release instead, as Immich's PostgreSQL and Valkey move with the compose file of an Immich release, has no comment and is brought in by hand from that release, with the version. The catalog's tests check all of this.
 - An app whose image runs it as a user of its own, taking that user's group from a variable, as Syncthing's, Paperless-ngx's and Plex's images do, is given the group of the share it mounts, read from the share when it starts (`stat -c %g`), rather than run as root to reach the share. What it writes then belongs to the shares' group, as every file in a share does.
 - `upgrade.strategy` says how new versions are installed, and `uninstall.keepData` whether removing the app keeps its data by default.
+- An id of its own across the catalog: `wordpress`, `woocommerce`, `laravel` and `magento` are tuning presets, so their apps are `wordpress-site`, `woocommerce-shop` and so on.
+
+Rules for apps that upgrade by replacing their resources' settings, as every PHP app does:
+
+- Every new version changes the release the site's archive names, whose address carries the version: a site deploys again only when that release changes. That is why the WooCommerce shop is a WordPress preset, named WordPress with WooCommerce, whose version is the WordPress release its site deploys.
+- Spell out what a new resource would be given by default: a database's and a database user's `server` and a site's `stack`. Defaults are only filled in when a resource is created, so a setting left out reads as a change to one that can't change. For the same reason, the database server is a required input. A database's `charset` is the exception: one left out keeps the character set the database has, so an app that runs on PostgreSQL as well as MySQL-family servers leaves it out, and its hooks tell the engines apart by the site's `DB_CONNECTION`, `mysql` or `pgsql`.
+- Keep length rules out of password inputs' `pattern`, since an upgrade checks the passwords it keeps against their patterns without knowing them.
+- A site whose app knows its own address sets `www: "off"`, so it is never redirected to the bare or www name.
+- Passwords reach the app through the site's `secrets`, never its `env`, and never go on a command line, which every account on the server can read while a process runs: an installer that takes them as options runs inside a PHP process that reads them from the environment itself.
+- A scheduled job's end stops whatever it started, so when an app's cron leaves processes running, as Magento's does, the recipe runs that work as jobs of their own, or has the job wait for it.
+
+The PHP apps are tested end to end in [`test/catalog/phpapps`](../../test/catalog/phpapps): each is installed with its install test's inputs, checked, upgraded to its version with the last number one up and uninstalled on the simulated server, whose default database server is `dbserver_01kbg000000000000000000mdb`, the MariaDB server their install tests name. Laravel, Symfony, Drupal, Joomla and Nextcloud run on PostgreSQL too, so they go through the same again with their database on the test server's PostgreSQL server, `dbserver_01kbg000000000000000000pgs`. An upgrade snapshots the site's files, not its database, so the recipes' upgrade notes ask for a dump of the database first. The scripts their commands hand to PHP are checked to parse, and each installer that takes passwords is run against a stand-in that checks it gets them and that none shows on its command line; the upstream tools themselves only run on a real server. Magento's install test needs an OpenSearch server answering at `127.0.0.1:9200` on the test server, as any Magento install needs one. See [PHP apps](../../docs/site/src/content/docs/recipes/php-apps.md) for what each one installs.
 
 ```
-apps/wordpress/
+apps/wordpress-site/
   recipe.yaml
   icon.svg
 ```
@@ -20,33 +32,72 @@ apps/wordpress/
 ```yaml
 format: 1
 kind: app
-id: wordpress
+id: wordpress-site
 name: WordPress
-version: "6.8.3"
+version: "7.1.4"
 summary: The blogging platform and content management system.
 license: GPL-2.0-or-later
 licenseClass: open-source
 icon: icon.svg
 categories: [blog, cms]
 maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
-requires: {modules: [web, databases], memoryMB: 256, diskMB: 100}
+requires: {modules: [web, databases], memoryMB: 512, diskMB: 300}
 inputs:
   - {name: domain, type: domain, label: Domain, required: true}
-  - {name: adminPassword, type: password, label: Admin password, required: true}
+  - {name: adminPassword, type: password, label: Admin password, required: true, pattern: '[^"\\\x00-\x1f]+'}
+  - {name: databaseName, type: string, label: Database name, required: true, pattern: "[a-z][a-z0-9_]{0,31}"}
+  - {name: databasePassword, type: password, label: Database password, required: true}
+  - {name: databaseServer, type: resource, kind: databases.server, label: Database server, required: true}
+downloads:
+  - url: https://wordpress.org/wordpress-7.1.4.tar.gz
+    sha256: 881e53a4681ff2cd911651b11cccdede5ae477ddf0765af5d6a1a8b219a1d835
+    size: 35378819
 resources:
-  - name: db
+  - name: database
     kind: databases.database
-    spec: {name: wordpress}
+    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", charset: utf8mb4}
+  - name: databaseUser
+    kind: databases.user
+    spec:
+      server: "${inputs.databaseServer}"
+      username: "${inputs.databaseName}"
+      password: "${inputs.databasePassword}"
+      grants: [{database: "${resources.database.id}", access: all}]
+    dependsOn: [database]
   - name: site
     kind: web.site
-    spec: {domains: ["${inputs.domain}"], database: "${resources.db.id}", admin: {password: "${inputs.adminPassword}"}}
-    dependsOn: [db]
+    spec:
+      name: blog
+      domains: [{name: "${inputs.domain}"}]
+      www: "off"
+      stack: php
+      framework: wordpress
+      database: "${resources.database.id}"
+      source:
+        type: archive
+        archive:
+          url: https://wordpress.org/wordpress-7.1.4.tar.gz
+          sha256: 881e53a4681ff2cd911651b11cccdede5ae477ddf0765af5d6a1a8b219a1d835
+          size: 35378819
+          strip: 1
+      secretNames: [WORDPRESS_ADMIN_PASSWORD]
+      secrets: '{"WORDPRESS_ADMIN_PASSWORD":"${inputs.adminPassword}"}'
+    dependsOn: [database, databaseUser]
 health:
+  - {type: resource, target: site, timeoutSeconds: 600}
   - {type: http, target: "https://${inputs.domain}/wp-login.php", expect: "200"}
+upgrade: {strategy: snapshot-then-replace}
 tests:
-  inputs: {domain: wordpress.example.test, adminPassword: correct-horse-battery}
-  timeoutSeconds: 600
+  inputs:
+    domain: blog.example.test
+    adminPassword: correct-horse-battery-staple
+    databaseName: acme_blog
+    databasePassword: another-long-database-password
+    databaseServer: dbserver_01kbg000000000000000000mdb
+  timeoutSeconds: 900
 ```
+
+The full recipe, in [`wordpress-site`](wordpress-site/recipe.yaml), also writes `wp-config.php` in its build and installs WordPress with the admin account in a hook before the first release goes live.
 
 A container app's image, pinned as the rules say:
 
