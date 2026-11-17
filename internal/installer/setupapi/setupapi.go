@@ -143,7 +143,8 @@ func register(a huma.API, svc *modules.Services) {
 		OperationID: "saveSetupWizard", Method: http.MethodPut, Path: api.Prefix + "/setup", Tags: tags, Security: api.Protected,
 		Summary: "Save the setup wizard's progress",
 		Description: "Marks steps of the setup wizard done, skipped or to do, and finishes the wizard so the panel stops offering it, or offers it again. " +
-			"The steps' own settings are saved by their own operations. With dryRun=true it only checks the request, and answers with the progress it would save.",
+			"The steps' own settings are saved by their own operations. Each save is kept in the audit log, and finishing the wizard, offering it again and skipping a step " +
+			"publish core.setup.finished, core.setup.reopened and core.setup.step_skipped. With dryRun=true it only checks the request, and answers with the progress it would save.",
 	}
 	api.Describe(&op, api.Info{Permission: string(PermManage), Risk: store.RiskLow, Reversible: true})
 	huma.Register(a, op, func(ctx context.Context, in *saveInput) (*wizardOutput, error) {
@@ -167,19 +168,20 @@ func register(a huma.API, svc *modules.Services) {
 			if actor, ok := auth.ActorFrom(ctx); ok && actor.Name != "" {
 				by = actor.Name
 			}
-			var p SetupProgress
-			var err error
 			if in.DryRun {
-				if p, err = e.keeper.load(); err == nil {
-					apply(&p, in.Body, by, e.now().UTC())
+				p, err := e.keeper.load()
+				if err != nil {
+					return nil, err
 				}
-			} else {
-				p, err = e.keeper.update(in.Body, by, e.now().UTC())
+				apply(&p, in.Body, by, e.now().UTC())
+				return &wizardOutput{Body: e.describe(ctx, p)}, nil
 			}
+			before, after, err := e.keeper.update(in.Body, by, e.now().UTC())
 			if err != nil {
 				return nil, err
 			}
-			return &wizardOutput{Body: e.describe(ctx, p)}, nil
+			e.record(ctx, in.Body, before, after)
+			return &wizardOutput{Body: e.describe(ctx, after)}, nil
 		})
 	})
 

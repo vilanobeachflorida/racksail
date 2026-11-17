@@ -11,6 +11,8 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -20,6 +22,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/config"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -39,6 +42,7 @@ type panel struct {
 	h     http.Handler
 	m     *sim.Machine
 	state string
+	log   *events.Log
 }
 
 func newPanel(t *testing.T, actor *auth.Actor) *panel {
@@ -47,12 +51,36 @@ func newPanel(t *testing.T, actor *auth.Actor) *panel {
 	kinds := store.NewKindRegistry()
 	discard := slog.New(slog.DiscardHandler)
 	state := t.TempDir()
+	log := events.NewMemory(0)
 	services := &modules.Services{
 		Config: config.Config{Paths: config.Paths{State: state}}, Store: store.NewMemory(kinds), Kinds: kinds,
 		Authorizer: auth.NewRoleAuthorizer(nil), Agent: agent.NewLocal(m.Backend(), discard), Log: discard,
+		Events: log, Audit: log,
 	}
 	srv := api.New(api.Options{Auth: signedIn{actor}, Services: services, Log: discard})
-	return &panel{h: srv.Handler(), m: m, state: state}
+	return &panel{h: srv.Handler(), m: m, state: state, log: log}
+}
+
+// audited returns the audit records of the wizard, oldest first.
+func (p *panel) audited(t *testing.T) []events.AuditRecord {
+	t.Helper()
+	recs, _, err := p.log.QueryAudit(context.Background(), events.Query{Types: []string{string(PermManage)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Reverse(recs)
+	return recs
+}
+
+// published returns the wizard's events, oldest first.
+func (p *panel) published(t *testing.T) []events.Event {
+	t.Helper()
+	evs, _, err := p.log.QueryEvents(context.Background(), events.Query{Types: []string{"core.setup.*"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Reverse(evs)
+	return evs
 }
 
 func (p *panel) do(t *testing.T, method, path string, body any, out any) int {
@@ -153,6 +181,74 @@ func TestTheWizardKeepsItsProgress(t *testing.T) {
 	p.do(t, http.MethodGet, "/api/v1/setup", nil, &w)
 	if w.Restore == nil || w.Restore.Error != "the destination holds no backup of a whole server" {
 		t.Errorf("failed restore = %+v", w.Restore)
+	}
+}
+
+// Each save is kept in the audit log as the admin who made it, and what
+// became of the wizard is published.
+func TestTheWizardIsAudited(t *testing.T) {
+	p := newPanel(t, admin)
+	var w SetupWizard
+	change := SetupProgressChange{Steps: []SetupStepChange{{ID: StepProfile, State: StateDone}, {ID: StepBackups, State: StateSkipped}}}
+	if code := p.do(t, http.MethodPut, "/api/v1/setup?dryRun=true", change, &w); code != http.StatusOK {
+		t.Fatalf("dry run = %d", code)
+	}
+	if recs, evs := p.audited(t), p.published(t); len(recs) != 0 || len(evs) != 0 {
+		t.Errorf("a dry run recorded %+v and published %+v", recs, evs)
+	}
+	if code := p.do(t, http.MethodPut, "/api/v1/setup", change, &w); code != http.StatusOK {
+		t.Fatalf("save = %d", code)
+	}
+	// Skipping it again is recorded, but it was skipped already.
+	if code := p.do(t, http.MethodPut, "/api/v1/setup", SetupProgressChange{Steps: []SetupStepChange{{ID: StepBackups, State: StateSkipped}}}, &w); code != http.StatusOK {
+		t.Fatalf("save = %d", code)
+	}
+	finished, again := true, false
+	for _, f := range []*bool{&finished, &again} {
+		if code := p.do(t, http.MethodPut, "/api/v1/setup", SetupProgressChange{Finished: f}, &w); code != http.StatusOK {
+			t.Fatalf("finished=%v = %d", *f, code)
+		}
+	}
+
+	recs := p.audited(t)
+	want := []string{
+		"Marked the setup wizard's steps: profile done, backups skipped",
+		"Marked the setup wizard's steps: backups skipped",
+		"Finished the setup wizard",
+		"Offered the setup wizard again",
+	}
+	if len(recs) != len(want) {
+		t.Fatalf("audit records = %+v", recs)
+	}
+	for i, r := range recs {
+		if r.Summary != want[i] || r.Actor.Name != "ada" || r.Outcome != events.OutcomeSuccess || r.Scope != store.ServerScope() {
+			t.Errorf("record %d = %+v, want %q", i, r, want[i])
+		}
+	}
+	if !strings.Contains(string(recs[0].Details), `"state":"skipped"`) {
+		t.Errorf("details = %s", recs[0].Details)
+	}
+
+	evs := p.published(t)
+	types := make([]string, 0, len(evs))
+	for _, e := range evs {
+		types = append(types, e.Type)
+		if e.Actor == nil || e.Actor.Name != "ada" || e.Scope != store.ServerScope() || e.Message == "" {
+			t.Errorf("event = %+v", e)
+		}
+	}
+	if !slices.Equal(types, []string{StepSkipped.Name, WizardFinished.Name, WizardReopened.Name}) {
+		t.Fatalf("events = %v", types)
+	}
+	var skipped, done SetupEvent
+	if err := json.Unmarshal(evs[0].Data, &skipped); err != nil || skipped.Step != StepBackups {
+		t.Errorf("skipped = %+v, %v", skipped, err)
+	}
+	if err := json.Unmarshal(evs[1].Data, &done); err != nil || !slices.Equal(done.Done, []string{StepProfile}) || !slices.Equal(done.Skipped, []string{StepBackups}) || len(done.Todo) != 5 {
+		t.Errorf("finished = %+v, %v", done, err)
+	}
+	if evs[1].Message != "The setup wizard was finished, with 1 of its 7 steps done." {
+		t.Errorf("message = %q", evs[1].Message)
 	}
 }
 

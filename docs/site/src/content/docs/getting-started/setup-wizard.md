@@ -7,6 +7,8 @@ The first time you sign in to the panel after installing, the setup wizard walks
 
 The wizard keeps its progress on the server, so you can leave it with **Continue later** and pick it up on another computer. **Skip this step** moves on without changing anything. Until the wizard is finished, the home screen offers it with how many steps are done. It's for the server's admins: people without the `core.setup.read` permission don't see it.
 
+Each step marked done or skipped, and finishing the wizard, is kept in the audit log with who did it. Skipping a step and finishing the wizard also show on the **Events** screen, as `core.setup.step_skipped` and `core.setup.finished`, so a notification channel or an automation can follow them: a skipped backups step, say.
+
 ## Profile
 
 Choose what the server is for. A profile is a set of modules to turn on; you can turn any module on or off later.

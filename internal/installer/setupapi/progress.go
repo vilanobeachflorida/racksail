@@ -125,41 +125,48 @@ func apply(p *SetupProgress, c SetupProgressChange, by string, now time.Time) {
 	}
 }
 
-// update applies a change and saves the progress.
-func (k *keeper) update(c SetupProgressChange, by string, now time.Time) (SetupProgress, error) {
+// update applies a change and saves the progress, and returns the
+// progress before and after.
+func (k *keeper) update(c SetupProgressChange, by string, now time.Time) (before, after SetupProgress, err error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	p, err := k.load()
-	if err != nil {
-		return SetupProgress{}, err
+	if before, err = k.load(); err != nil {
+		return SetupProgress{}, SetupProgress{}, err
 	}
-	apply(&p, c, by, now)
 	if k.dir == "" {
-		return SetupProgress{}, errors.New("the panel has no state directory to keep the wizard's progress in")
+		return SetupProgress{}, SetupProgress{}, errors.New("the panel has no state directory to keep the wizard's progress in")
 	}
+	after = before
+	after.Steps = slices.Clone(before.Steps)
+	apply(&after, c, by, now)
+	if err := k.save(after); err != nil {
+		return SetupProgress{}, SetupProgress{}, err
+	}
+	return before, after, nil
+}
+
+// save replaces the progress file.
+func (k *keeper) save(p SetupProgress) error {
 	data, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {
-		return SetupProgress{}, err
+		return err
 	}
 	tmp, err := os.CreateTemp(k.dir, ".setup-*.json")
 	if err != nil {
-		return SetupProgress{}, err
+		return err
 	}
 	defer os.Remove(tmp.Name())
 	if _, err := tmp.Write(append(data, '\n')); err != nil {
 		tmp.Close()
-		return SetupProgress{}, err
+		return err
 	}
 	if err := tmp.Close(); err != nil {
-		return SetupProgress{}, err
+		return err
 	}
 	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
-		return SetupProgress{}, err
+		return err
 	}
-	if err := os.Rename(tmp.Name(), k.path()); err != nil {
-		return SetupProgress{}, err
-	}
-	return p, nil
+	return os.Rename(tmp.Name(), k.path())
 }
 
 func validState(s string) bool {
