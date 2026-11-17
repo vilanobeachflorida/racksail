@@ -93,8 +93,8 @@ func newFlowOf(t *testing.T, addr string, fixture fs.FS, queries map[string]stri
 	return newFlowWith(t, addr, fixture, queries)
 }
 
-// newFlowWith is a flow whose dns, files and shares modules stand in as
-// given, such as with an importer of zones or the files of accounts.
+// newFlowWith is a flow whose dns, files, storage and shares modules stand
+// in as given, such as with an importer of zones or the files of accounts.
 func newFlowWith(t *testing.T, addr string, fixture fs.FS, queries map[string]string, standIns ...modules.Module) *flow {
 	t.Helper()
 	standIn := func(id string) modules.Module {
@@ -121,7 +121,7 @@ func newFlowWith(t *testing.T, addr string, fixture fs.FS, queries map[string]st
 		modulestest.StandIn("databases", capabilities.Archive.Provide(dbs)),
 		modulestest.StandIn("mail", capabilities.Archive.Provide(mail)),
 		modulestest.StandIn("hosting", capabilities.Archive.Provide(plans)),
-		standIn("dns"), standIn("files"), modulestest.StandIn("storage"),
+		standIn("dns"), standIn("files"), standIn("storage"),
 		standIn("shares"), modulestest.StandIn("containers"), modulestest.StandIn("vms"), modulestest.StandIn("network"),
 		m,
 	)
@@ -228,6 +228,10 @@ func TestMigrationFromCWP(t *testing.T) {
 	}
 	if rep := mig.Status.Htaccess["site:shop.example.com"]; !rep.Apache {
 		t.Errorf("shop's .htaccess = %+v", rep)
+	}
+	// The copies read the source over SSH, signed in with a password.
+	if !slices.Contains(mig.Status.Software, "rsync") || !slices.Contains(mig.Status.Software, "sshpass") {
+		t.Errorf("the copies need %v", mig.Status.Software)
 	}
 
 	// Old_User stays behind.

@@ -1,0 +1,152 @@
+format: 1
+kind: app
+id: ghost
+name: Ghost
+# renovate: datasource=docker depName=ghost
+version: "6.76.0"
+summary: A publishing platform for blogs, newsletters and paid memberships, with its own editor and theme system.
+description: >-
+  Runs Ghost's official image with MySQL 8.4 beside it as a container stack, the way Ghost's own Docker
+  install does: Ghost's content (images, themes and settings files) and the database each have a volume in the
+  stack's data directory, and the database is reached by Ghost alone, on the stack's own network. The site is
+  served with HTTPS at the domain you choose. Ghost signs staff in with emailed codes and members with emailed
+  links, so it is set up with the SMTP server it sends through. Open https://your-domain/ghost/ right after
+  installing to create the owner's account: until then, anyone who reaches the address could.
+license: MIT AND GPL-2.0-only
+licenseClass: open-source
+homepage: https://ghost.org/
+source: https://github.com/TryGhost/Ghost
+icon: icon.svg
+categories: [blog, newsletters, publishing]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 1536, diskMB: 4096, arch: [amd64, arm64]}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: "The address the blog is served at, such as blog.example.com."
+    required: true
+  - name: name
+    type: string
+    label: Stack name
+    description: Names the stack, its containers and its data directory; another Ghost on the same server needs another name.
+    default: ghost
+    pattern: "[a-z0-9][a-z0-9-]{0,39}"
+  - name: mailHost
+    type: string
+    label: SMTP server
+    description: "The server Ghost sends email through, such as smtp.example.com."
+    required: true
+  - name: mailPort
+    type: string
+    label: SMTP port
+    description: 587 for STARTTLS, which most providers use, or 465 for TLS from the start.
+    default: "587"
+    pattern: "[0-9]{1,5}"
+  - name: mailSecure
+    type: select
+    label: Encryption
+    default: "false"
+    options:
+      - {value: "false", label: "STARTTLS after connecting, usually on port 587"}
+      - {value: "true", label: "TLS from the start, usually on port 465"}
+  - {name: mailUser, type: string, label: SMTP username, required: true}
+  - {name: mailPassword, type: password, label: SMTP password, required: true}
+  - {name: mailFrom, type: email, label: Sender address, description: The address Ghost's email comes from., required: true}
+  - name: databasePassword
+    type: password
+    label: Database password
+    description: "The password Ghost signs in to its database with: at least 16 letters, digits, dots, hyphens, underscores or tildes."
+    required: true
+    pattern: "[A-Za-z0-9._~-]{16,128}"
+resources:
+  - name: stack
+    kind: containers.stack
+    spec:
+      name: "${inputs.name}"
+      description: >-
+        Ghost and its MySQL database at ${inputs.domain}. Until the owner's account is created at /ghost/,
+        whoever opens that address first creates it.
+      source: https://github.com/TryGhost/ghost-docker
+      compose: |
+        services:
+          ghost:
+            # renovate: datasource=docker depName=ghost
+            image: ghost:6.76.0-alpine@sha256:471a5012d9ab392fe1622665f47dee4bdd12c5c0bbae1565b703f78b83c5e0bd
+            restart: unless-stopped
+            depends_on:
+              db:
+                condition: service_healthy
+            environment:
+              url: https://${DOMAIN}
+              NODE_ENV: production
+              database__client: mysql
+              database__connection__host: db
+              database__connection__port: "3306"
+              database__connection__user: ghost
+              database__connection__password: ${DB_PASSWORD:?the database needs a password}
+              database__connection__database: ghost
+              mail__transport: SMTP
+              mail__from: ${MAIL_FROM}
+              mail__options__host: ${MAIL_HOST}
+              mail__options__port: ${MAIL_PORT}
+              mail__options__secure: ${MAIL_SECURE}
+              mail__options__auth__user: ${MAIL_USER}
+              mail__options__auth__pass: ${MAIL_PASSWORD:?Ghost needs the SMTP password}
+            volumes:
+              - content:/var/lib/ghost/content
+          db:
+            # renovate: datasource=docker depName=mysql versioning=regex:^(?<major>8)\.(?<minor>4)\.(?<patch>\d+)$
+            image: mysql:8.4.13@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+            restart: unless-stopped
+            environment:
+              MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+              MYSQL_DATABASE: ghost
+              MYSQL_USER: ghost
+              MYSQL_PASSWORD: ${DB_PASSWORD:?the database needs a password}
+            volumes:
+              - mysql:/var/lib/mysql
+            healthcheck:
+              test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+              interval: 10s
+              timeout: 5s
+              retries: 30
+        volumes:
+          content:
+          mysql:
+      env:
+        DOMAIN: "${inputs.domain}"
+        MAIL_FROM: "${inputs.mailFrom}"
+        MAIL_HOST: "${inputs.mailHost}"
+        MAIL_PORT: "${inputs.mailPort}"
+        MAIL_SECURE: "${inputs.mailSecure}"
+        MAIL_USER: "${inputs.mailUser}"
+      secretEnv: "DB_PASSWORD=${inputs.databasePassword}\nMAIL_PASSWORD=${inputs.mailPassword}"
+      secretEnvNames: [DB_PASSWORD, MAIL_PASSWORD]
+      web:
+        - {service: ghost, port: 2368, publish: true, host: "${inputs.domain}", access: public, healthPath: /ghost/api/admin/site/}
+      updates: {policy: notify}
+health:
+  - {type: http, target: "https://${inputs.domain}/ghost/api/admin/site/", expect: "200", timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Upgrading pulls the new images, pinned by their digests, after a snapshot of the stack's volumes, and Ghost
+    migrates its database when it starts. MySQL stays on 8.4, its long-term release, and moves to its new patch
+    releases with the recipe. Ghost only upgrades within its major version this way; before a new major version,
+    read Ghost's upgrade guide, since themes may need changes.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, the stack itself is kept, still running and serving the blog, with its
+    volumes holding the content and the database. It stays on the Containers page, where removing it deletes them
+    after a snapshot, and while it is there a new install needs another stack name.
+tests:
+  inputs:
+    domain: ghost.example.test
+    mailHost: smtp.example.test
+    mailUser: ghost@example.test
+    mailPassword: correct-horse-battery
+    mailFrom: ghost@example.test
+    databasePassword: staple-battery-horse-42
+  timeoutSeconds: 900

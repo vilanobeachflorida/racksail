@@ -52,18 +52,20 @@ const screenCatalogs = import.meta.glob<Messages>(
     "../app/screens/messages/*.json",
     "../app/screens/inbox/messages/*.json",
     "../app/screens/kinds/messages/*.json",
+    "../app/onboarding/messages/*.json",
   ],
   { import: "default" },
 );
 
-/** The catalogs of the shell's screens: their words, the inbox's, and the core's kinds'. */
-export type ScreenCatalog = "screens" | "inbox" | "kinds";
+/** The catalogs of the shell's screens: their words, the inbox's, the core's kinds' and the setup wizard's. */
+export type ScreenCatalog = "screens" | "inbox" | "kinds" | "onboarding";
 
 // The screens name the core's kinds too, so their catalog brings those words.
 const screenCatalogDirs: Record<ScreenCatalog, string[]> = {
   screens: ["../app/screens/messages", "../app/screens/kinds/messages"],
   inbox: ["../app/screens/inbox/messages"],
   kinds: ["../app/screens/kinds/messages"],
+  onboarding: ["../app/onboarding/messages"],
 };
 
 function localeOf(path: string): string {

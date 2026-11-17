@@ -62,17 +62,46 @@ The installer runs on the screen and on the serial console at the same time, so 
 
 ## Answer five questions
 
-1. **Welcome**: choose the keyboard layout, then **Install**. **Rescue** opens tools to repair an installed server, and **Restore** sets up a server from a backup.
-2. **Network**: DHCP is chosen when it works. You can set a static address, IPv6 and a VLAN instead.
-3. **Disks**: choose one disk, two disks as a mirror, or your own layout. The installer shows what each disk holds now, and can reinstall the system while keeping the data of an earlier Racksail install. Racksail uses Btrfs, with separate subvolumes for the system, logs, its state, your data and databases.
-4. **Account**: the admin's name and password, with a strength meter, and their SSH keys, typed in or imported from a GitHub account. Also the server's hostname.
+1. **Welcome**: **Install Racksail**, or one of the other ways in: **Restore a server from its backup**, **Rescue an installed server** (offered when the installer finds one) and **Install from a browser**. The keyboard layout, restarting and shutting down are here too.
+2. **Network**: the port to use, then DHCP or a static IPv4 address with its gateway and DNS servers, a VLAN, and IPv6, automatic, static or off. DHCP is the default, and the screen shows the addresses it gave each port.
+3. **Disks**: one disk, two disks as a mirror, or a custom layout with the Btrfs profile you choose (`single`, `raid1`, `raid1c3` or `raid10`). The installer shows what each disk holds now, and when it finds an earlier Racksail install it can reinstall the system and keep that install's data. Racksail uses Btrfs, with separate subvolumes for the system, logs, its state, your data and databases.
+4. **Account**: the admin's login and password, with a strength meter, and their SSH keys, typed in or imported from a GitHub login. The password can stay empty when the admin signs in with keys alone. Also the server's name.
 5. **Review**: everything you chose, and the disks that will be erased. Nothing is changed before you confirm.
 
-The installer then installs Debian 13 from the mirrors, sets up Racksail and its services, and reboots. If something fails, it says what happened, lets you retry, and can save its log to a USB stick.
+The installer then installs Debian 13 from the first mirror that answers, sets up Racksail and its services, and installs the bootloader. When it's done, remove the USB stick and restart.
+
+### When something fails
+
+The installer says which step failed and why, and offers three ways on:
+
+| Key | What it does |
+|---|---|
+| <kbd>r</kbd> or <kbd>Enter</kbd> | Tries the install again with the same answers |
+| <kbd>e</kbd> | Saves the install's log as `racksail-install.log` on a USB stick: the one labelled `RACKSAIL` first, otherwise any FAT or exFAT stick |
+| <kbd>Esc</kbd> | Goes back to change the answers |
+
+A retry looks at the disks again and makes its plan afresh, so a disk that was plugged in or replaced meanwhile is taken into account.
+
+## Restore a server from its backup
+
+**Restore a server from its backup** installs a new server, then brings the old one back from its backups. Besides the usual questions, it asks where the backups are (S3-compatible storage, Backblaze B2, an SFTP server, a rest-server or a disk of this server), the credentials to reach them, the **backup key** you saved when you set up backups, and optionally which backup to restore; the newest is the default.
+
+The restore itself starts once the new panel runs and its Backups module is on. The [setup wizard](../../getting-started/setup-wizard/) shows how far it got, or why it didn't start.
+
+## Rescue an installed server
+
+When a Racksail server doesn't boot, or nobody can sign in, boot it from the ISO and choose **Rescue an installed server**. The installer lists the installed systems it finds; choose one and it's mounted, with:
+
+- **Open a shell in it**, inside the installed system; `exit` comes back to the menu
+- **Give an admin a new password**, for any member of its sudo group
+- **Repair its network**, with the same questions as the **Network** step
+- **Unmount it and restart**, or **Unmount it and go back**
 
 ## After the reboot
 
-The server's screen shows the [console](../console/): the panel's address with a QR code to open it on your phone, and the state of Racksail's services. Open the address in a browser to start the [setup wizard](../../getting-started/setup-wizard/).
+The server's screen shows the [console](../console/): the panel's address with a QR code to open it on your phone, and the state of Racksail's services.
+
+Open the address in a browser. The admin from the **Account** step is already the panel's first admin: sign in with their login and password, and the panel opens the [setup wizard](../../getting-started/setup-wizard/). The installer hands the panel the password's hash, never the password itself.
 
 ## Other ways to install
 

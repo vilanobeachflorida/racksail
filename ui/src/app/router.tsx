@@ -259,6 +259,14 @@ export function createAppRouter(
       component: screen(() => import("./screens/resources/index")),
       staticData: { title: messages.resourcesTitle },
     }),
+    // The setup wizard, which the first visit after installing opens.
+    createRoute({
+      getParentRoute: () => root,
+      path: "welcome",
+      loader: waits,
+      component: screen(() => import("./onboarding/wizard")),
+      staticData: { title: messages.welcomeTitle },
+    }),
     // The pages add-ons serve, which their entries open.
     createRoute({
       getParentRoute: () => root,

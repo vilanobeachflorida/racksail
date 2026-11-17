@@ -49,3 +49,14 @@ type Backup struct {
 	// into a resource. It is set whenever Dump is.
 	Restore func(ctx context.Context, r *store.Resource, dir string) ([]agent.Step, error)
 }
+
+// Holds reports whether a resource holds data worth keeping now: data
+// Dump writes, or any of the paths Paths returns, which an app whose
+// volumes are all caches has none of.
+func (b Backup) Holds(ctx context.Context, r *store.Resource) (bool, error) {
+	if b.Dump != nil || b.Paths == nil {
+		return true, nil
+	}
+	paths, err := b.Paths(ctx, r)
+	return len(paths) > 0, err
+}

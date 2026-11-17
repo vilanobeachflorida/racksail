@@ -1,0 +1,49 @@
+format: 1
+kind: automation
+id: monthly-backup-check
+name: Monthly restore test
+version: "1.0.0"
+summary: Checks a backup destination and test-restores its newest backup every month, after you approve it.
+description: >-
+  On the first of each month, asks you to approve a check of the destination, then checks its
+  repository, reads part of its data back and restores a sample of the newest backup into a scratch
+  directory to compare it. The result is kept with the destination's restore tests, and you're emailed
+  when the check can't run or nobody approves it within a day.
+license: MIT
+licenseClass: open-source
+icon: icon.svg
+categories: [backups]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [automations, backups]}
+inputs:
+  - {name: destination, type: resource, label: Backup destination, kind: backups.destination, required: true}
+  - {name: email, type: email, label: Email address, description: Who hears when the check can't run., required: true}
+resources:
+  - name: workflow
+    kind: automations.workflow
+    spec:
+      name: Monthly restore test
+      description: Checks the backup destination and test-restores its newest backup on the first of each month.
+      triggers:
+        - {id: monthly, type: schedule, schedule: "0 4 1 * *"}
+      identity: {permissions: [backups.destination.check]}
+      concurrency: {limit: 1, whenBusy: skip}
+      timeoutMinutes: 2880
+      onFailure: [{email: "${inputs.email}"}]
+      steps:
+        - id: approve
+          type: approval
+          name: Approve the check
+          approval:
+            message: The monthly restore test reads part of the backups back, which takes a while and some bandwidth. Go ahead?
+            timeoutMinutes: 1440
+        - id: check
+          type: action
+          name: Check and test-restore
+          action: {kind: backups.destination, op: action, resource: "${inputs.destination}", name: check}
+          timeoutSeconds: 86400
+health:
+  - {type: resource, target: workflow}
+tests:
+  inputs: {destination: bkdest_01h455vb4pex5vsknk084sn02q, email: ops@example.com}
+  timeoutSeconds: 60

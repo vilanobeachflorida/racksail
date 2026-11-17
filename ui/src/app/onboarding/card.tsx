@@ -1,0 +1,59 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useIntl } from "react-intl";
+import { buttonVariants } from "@/design/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/design/components/ui/card";
+import { Progress } from "@/design/components/ui/display";
+import { useApi } from "@/lib/api/context";
+import { ScreenMessages } from "../screens/catalog";
+import { getWizard, stateOf, stepIds, wizardKey } from "./api";
+import { onboardingMessages as m } from "./messages";
+
+function SetupCardBody() {
+  const intl = useIntl();
+  const api = useApi();
+  const wizard = useQuery({ queryKey: wizardKey, queryFn: () => getWizard(api), retry: false });
+  if (!wizard.data || wizard.data.finished) {
+    return null;
+  }
+  const done = stepIds.filter((id) => stateOf(wizard.data, id) !== "todo").length;
+  return (
+    <Card aria-labelledby="setup-card-title">
+      <CardHeader>
+        <CardTitle id="setup-card-title">{intl.formatMessage(m.cardTitle)}</CardTitle>
+        <CardDescription>
+          {intl.formatMessage(m.cardDescription, { done, total: stepIds.length })}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <Progress
+          value={(done / stepIds.length) * 100}
+          aria-label={intl.formatMessage(m.cardProgress)}
+        />
+        <div>
+          <Link to="/welcome" className={buttonVariants()}>
+            {intl.formatMessage(done === 0 ? m.cardStart : m.cardContinue)}
+          </Link>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * The home screen's card that offers the setup wizard until an admin
+ * finishes it; nothing shows once it's finished.
+ */
+export default function SetupCard() {
+  return (
+    <ScreenMessages catalog="onboarding" fallback={null} optional>
+      <SetupCardBody />
+    </ScreenMessages>
+  );
+}

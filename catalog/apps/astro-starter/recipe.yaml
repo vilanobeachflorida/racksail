@@ -1,0 +1,87 @@
+format: 1
+kind: app
+id: astro-starter
+name: Astro starter
+version: "2026.06.29"
+summary: A new Astro blog from Astro's official tutorial project, built on the server and served as static files.
+description: >-
+  Makes a static site with Racksail's Astro preset from the blog Astro's official tutorial builds, pinned at a
+  commit of withastro/blog-tutorial-demo: pages, posts in Markdown, tags, an RSS feed and a Preact component.
+  The install builds its first release: the site's build commands set the blog's address as the site in
+  astro.config.mjs, in place of the tutorial's example.com, since the RSS feed's links are made from it,
+  install the packages its package-lock.json pins with npm ci and run astro build. The edge serves what the
+  build leaves in dist, with no process of its own to run. The blog is yours from there: write posts in
+  src/pages/posts, or connect a Git repository in the site's Deploys tab and deploy from it, with a webhook for
+  every push and previews of other branches. A site's own build commands win over its preset's, so remove them
+  in the site's settings if a project of yours builds another way.
+license: MIT
+licenseClass: open-source
+homepage: https://astro.build/
+source: https://github.com/withastro/blog-tutorial-demo
+icon: icon.svg
+categories: [websites, javascript, frameworks, static]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [web], memoryMB: 1024, diskMB: 1024}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: "The address the blog is served at, such as blog.example.com."
+    required: true
+  - name: name
+    type: string
+    label: Site name
+    description: The site's short name within its account, which names its directory; it can't be changed later.
+    default: astro
+    pattern: "[a-z]([a-z0-9-]{0,30}[a-z0-9])?"
+  - name: node
+    type: select
+    label: Node.js for builds
+    default: "24"
+    options:
+      - {value: "26", label: Node.js 26}
+      - {value: "24", label: Node.js 24}
+      - {value: "22", label: Node.js 22}
+# The site unpacks this download, so a new commit and the checksums the pins
+# workflow writes for it reach the site's archive too.
+downloads:
+  - &release
+    url: https://codeload.github.com/withastro/blog-tutorial-demo/tar.gz/b3e12cc12d3292eff8c1237fb14f9b93f31ec33e
+    sha256: b26cf19ac28cbf9a2914b6f66de5f275e8092ffc0c243acc7c891e771b191a07
+    size: 50027
+resources:
+  - name: site
+    kind: web.site
+    spec:
+      name: "${inputs.name}"
+      domains: [{name: "${inputs.domain}"}]
+      framework: astro
+      runtime: {version: "${inputs.node}"}
+      source:
+        type: archive
+        archive:
+          <<: *release
+          format: tar.gz
+          strip: 1
+      build:
+        commands:
+          - "sed -i 's|site: \"https://example.com\"|site: \"https://${inputs.domain}\"|' astro.config.mjs"
+          - npm ci
+          - npm run build
+health:
+  - {type: http, target: "https://${inputs.domain}/", timeoutSeconds: 600}
+upgrade:
+  strategy: manual
+  notes: >-
+    The blog is yours once installed, and so is the version of Astro it uses: upgrade Astro in its package.json
+    and deploy. Upgrading the item changes nothing on the site; a newer tutorial project only changes what new
+    Astro sites start from.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, the site itself is kept, still serving the blog, with its releases and
+    shared files. It stays on the Sites page, where removing it deletes them after a snapshot, and while it is
+    there a new install needs another site name.
+tests:
+  inputs: {domain: astro.example.test}
+  timeoutSeconds: 900

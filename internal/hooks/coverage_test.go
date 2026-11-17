@@ -46,6 +46,10 @@ var outsidePipeline = map[string]string{
 	"uploadWebSiteArchive":  "keeps an archive of a site's files; the site changes when its deploy action does, through the pipeline",
 	"receiveWebSiteWebhook": "submits the deploy or the preview a push asks for through the change pipeline, whose changes reach their hook points",
 
+	// A workflow's webhook starts a run, which reaches automations.run.before
+	// first; every change the run makes goes through the change pipeline.
+	"receiveAutomationsWebhook": "starts a run, which reaches automations.run.before, and whose changes go through the change pipeline",
+
 	"openDatabasesDatabaseInAdminer": "gives a one-time link that signs the caller in to Adminer as a database user; the audit log records it",
 
 	// The assistant keeps people's conversations in its own tables. What
@@ -133,6 +137,8 @@ var outsidePipeline = map[string]string{
 	"impersonateUser":           "starts a session viewing the panel as someone, which the audit log records with both people",
 
 	"beginBackupsKeyCeremony": "shows a new backup key once and keeps nothing; typing it back keeps it through the change pipeline",
+
+	"putMigrationUploadChunk": "keeps one piece of the archive a migration reads from in its staging directory; nothing is read from it until the migration's scan action, through the pipeline",
 }
 
 // Every operation of every kind has its hook points, at every stage, and

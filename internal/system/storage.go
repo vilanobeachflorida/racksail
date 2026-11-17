@@ -223,7 +223,8 @@ type PartitionSpec struct {
 	Number int `json:"number"`
 	// SizeBytes of zero uses the rest of the disk.
 	SizeBytes int64 `json:"sizeBytes"`
-	// Type is efi, linux, raid or swap.
+	// Type is efi, linux, raid or swap, or bios for the small partition
+	// GRUB keeps its core image in on a BIOS machine's GPT disk.
 	Type string `json:"type"`
 	Name string `json:"name,omitempty"`
 }

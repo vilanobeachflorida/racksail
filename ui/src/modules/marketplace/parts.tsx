@@ -256,7 +256,9 @@ function fitText(intl: ReturnType<typeof useIntl>, f: ReturnType<typeof useForma
         },
       );
     case "feature": {
+      // A select's cases can't have dashes, as x86-64-v2 does.
       const feature = intl.formatMessage(m("marketplace.fit.feature.name"), {
+        key: (c.name ?? "").replaceAll("-", "_"),
         feature: c.name ?? "",
       });
       return intl.formatMessage(

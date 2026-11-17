@@ -412,7 +412,7 @@ function ChangedSince({
  * account does, gets its new resource's ID chosen here, since it names
  * itself as its owner.
  */
-function ResourceForm({
+export function ResourceForm({
   kind,
   kinds,
   resource: latest,

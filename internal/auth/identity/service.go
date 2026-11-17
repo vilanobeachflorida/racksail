@@ -364,6 +364,12 @@ func (s *Service) withCredentials(ctx context.Context, obj *store.Object[UserSpe
 	return u, nil
 }
 
+// UserByName returns the user with a username, for the server's console,
+// which names the user whose password it resets.
+func (s *Service) UserByName(ctx context.Context, username string) (*User, error) {
+	return s.userByName(ctx, username)
+}
+
 // userByName returns the user with a username.
 func (s *Service) userByName(ctx context.Context, username string) (*User, error) {
 	name := NormalizeUsername(username)

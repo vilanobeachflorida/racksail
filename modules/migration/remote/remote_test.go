@@ -1,9 +1,12 @@
 package remote
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
+	"errors"
 	"flag"
+	"io/fs"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -12,8 +15,10 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
@@ -67,6 +72,13 @@ func TestRendering(t *testing.T) {
 	mail.CertFile, mail.STARTTLS = dir+"/"+certFile, true
 	golden(t, "mbsyncrc.golden", mbsyncConfig(mail))
 	golden(t, "openssl.golden", []byte(strings.Join(certArgs(netip.MustParseAddr("2001:db8::7"), 0, true, "mail.example.com"), "\n")+"\n"))
+
+	fetch := CurlSpec{URL: "https://backups.example.net:8443/acme.tar.gz?token=no", Addr: netip.MustParseAddr("2001:db8::7"), Header: true, Dir: dir,
+		Out: StagingRoot + "/mig_01h455vb4pex5vsknk084sn02q/.download/.source.partial", MaxBytes: 1 << 30, BandwidthKiB: 2048, Resume: true}
+	golden(t, "curl.golden", []byte(strings.Join(curlArgs(fetch), "\n")+"\n"))
+	fetch = CurlSpec{URL: "https://203.0.113.7/backup.zip", Addr: netip.MustParseAddr("203.0.113.7"), Pin: "n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg=", Dir: dir,
+		Out: StagingRoot + "/mig_01h455vb4pex5vsknk084sn02q/.download/backup.partial", MaxBytes: 1 << 20, Conditional: true}
+	golden(t, "curl-pinned.golden", []byte(strings.Join(curlArgs(fetch), "\n")+"\n"))
 }
 
 // isync refuses a Maildir++ store with a Path, and so does the
@@ -389,23 +401,168 @@ func FuzzParseStat(f *testing.F) {
 
 // What is root's all the way is read as root only while nobody else owns
 // or may change a directory below it; one user who does reads it all, and
-// more than one, or everyone, leaves no one to read it as.
+// more than one, or everyone, leaves no one to read it as. A directory of
+// root's that its group may change is shared, whatever the group, as it is
+// on the way.
 func TestTreeOf(t *testing.T) {
 	for out, want := range map[string]Reader{
 		"": {Path: "/p"},
-		"www-data www-data 755 /p/storage\nwww-data www-data 755 /p/storage/logs\n": {Path: "/p", As: "www-data"},
-		"root www-data 775 /p/uploads\n":                                            {Path: "/p", As: "www-data"},
-		"deploy www-data 775 /p/x\n":                                                {Path: "/p", Shared: "/p/x"},
-		"root root 1777 /p/tmp\nbob bob 700 /p/tmp/bob\n":                           {Path: "/p", As: "bob"},
-		"root root 777 /p/open\n":                                                   {Path: "/p", Shared: "/p/open"},
-		"1005 1005 755 /p/gone\n":                                                   {Path: "/p", Shared: "/p/gone"},
-		"www-data www-data 755 /p/a\nbob bob 755 /p/b\n":                            {Path: "/p", Shared: "/p/b"},
-		"root root 9x9 /p/odd\n":                                                    {Path: "/p", Shared: "/p/odd"},
-		"short line\n":                                                              {Path: "/p"},
-		"bob bob 755 /q/b\nbob bob 755 /pp/b\nroot root 777 /p\n":                   {Path: "/p"},
+		"www-data www-data 33 755 /p/storage\nwww-data www-data 33 755 /p/storage/logs\n": {Path: "/p", As: "www-data"},
+		"root www-data 33 775 /p/uploads\n":                                               {Path: "/p", Shared: "/p/uploads"},
+		"www-data www-data 33 775 /p/cache\n":                                             {Path: "/p", As: "www-data"},
+		"deploy www-data 33 775 /p/x\n":                                                   {Path: "/p", Shared: "/p/x"},
+		"root root 0 1777 /p/tmp\nbob bob 1001 700 /p/tmp/bob\n":                          {Path: "/p", As: "bob"},
+		"root root 0 777 /p/open\n":                                                       {Path: "/p", Shared: "/p/open"},
+		"root root 0 775 /p/group\n":                                                      {Path: "/p", Shared: "/p/group"},
+		"root wheel 0 770 /p/wheel\n":                                                     {Path: "/p", Shared: "/p/wheel"},
+		"root root 0 3775 /p/sticky\n":                                                    {Path: "/p"},
+		"bob root 0 775 /p/bob\n":                                                         {Path: "/p", As: "bob"},
+		"1005 1005 1005 755 /p/gone\n":                                                    {Path: "/p", Shared: "/p/gone"},
+		"www-data www-data 33 755 /p/a\nbob bob 1001 755 /p/b\n":                          {Path: "/p", Shared: "/p/b"},
+		"root root 0 9x9 /p/odd\n":                                                        {Path: "/p", Shared: "/p/odd"},
+		"short line\n":                                                                    {Path: "/p"},
+		"bob bob 1001 755 /q/b\nbob bob 1001 755 /pp/b\nroot root 0 777 /p\n":             {Path: "/p"},
 	} {
 		if got := treeOf(Reader{Path: "/p"}, []byte(out)); got != want {
 			t.Errorf("%q = %+v, want %+v", out, got, want)
 		}
+	}
+}
+
+func FuzzTreeOf(f *testing.F) {
+	f.Add("/p", []byte("root www-data 33 775 /p/uploads\nroot root 0 775 /p/group\n"))
+	f.Add("/srv/site/", []byte("bob bob 1001 700 /srv/site/a\n1005 1005 1005 755 /srv/site/b\n"))
+	f.Fuzz(func(t *testing.T, p string, out []byte) {
+		got := treeOf(Reader{Path: p}, out)
+		if got.Path != p {
+			t.Fatalf("the path changed to %q", got.Path)
+		}
+		if got.As != "" && (got.Shared != "" || !userPattern.MatchString(got.As)) {
+			t.Fatalf("%q read as %+v", out, got)
+		}
+		if got.Shared != "" && !strings.HasPrefix(got.Shared, strings.TrimSuffix(p, "/")+"/") {
+			t.Fatalf("%q is shared outside %q", got.Shared, p)
+		}
+	})
+}
+
+func FuzzParseUnreadable(f *testing.F) {
+	f.Add([]byte(`rsync: [sender] opendir "/home/acme/private" failed: Permission denied (13)`+"\n"), "/home/acme/")
+	f.Add([]byte(`rsync: [sender] send_files failed to open "/home/acme/.": Permission denied (13)`), "/home/acme")
+	f.Fuzz(func(t *testing.T, stderr []byte, src string) {
+		n, skipped := ParseUnreadable(stderr, src)
+		if n < int64(len(skipped)) || len(skipped) > maxSkipped || n > int64(strings.Count(string(stderr), "Permission denied (13)")) {
+			t.Fatalf("%q counted %d with %q", stderr, n, skipped)
+		}
+		for _, p := range skipped {
+			if !utf8.ValidString(p) || p == "" {
+				t.Fatalf("%q kept %q", stderr, p)
+			}
+		}
+	})
+}
+
+// One read answers with files up to maxReadTotal in all, leaving the rest
+// for the next, but always with one file, which fits within its own limit;
+// reading many files reads again what an answer left.
+func TestReadBudget(t *testing.T) {
+	b := readBudget{out: &ReadOutput{Files: map[string][]byte{}}}
+	if !b.fits("big", maxReadTotal+1) {
+		t.Fatal("the first file read didn't fit")
+	}
+	b.add("big", []byte("x"))
+	b.used = maxReadTotal - 2
+	if !b.fits("small", 2) {
+		t.Error("a file that fits what is left didn't fit")
+	}
+	b.add("small", []byte("yy"))
+	if b.fits("more", 1) || !slices.Equal(b.out.Left, []string{"more"}) {
+		t.Errorf("a file past the total fitted: %v", b.out.Left)
+	}
+
+	asked := [][]string{}
+	got, err := readAll([]string{"a", "b", "c"}, func(names []string) (ReadOutput, error) {
+		asked = append(asked, slices.Clone(names))
+		out := ReadOutput{Files: map[string][]byte{names[0]: []byte(names[0])}, Left: slices.Clone(names[1:])}
+		if names[0] == "b" {
+			// What isn't there is left out of the answer.
+			out.Files = map[string][]byte{}
+			out.Left = nil
+			if len(names) > 1 {
+				out.Files[names[1]] = []byte(names[1])
+			}
+		}
+		return out, nil
+	})
+	if err != nil || len(got) != 2 || string(got["a"]) != "a" || string(got["c"]) != "c" || len(asked) != 2 {
+		t.Errorf("reading three files: %q %v, asked %q", got, err, asked)
+	}
+	if _, err := readAll([]string{"a"}, func([]string) (ReadOutput, error) {
+		return ReadOutput{Files: map[string][]byte{}, Left: []string{"a"}}, nil
+	}); err == nil {
+		t.Error("an answer with nothing but files left went round again")
+	}
+}
+
+// Reading more than one answer holds, out of an archive or a mounted
+// directory, answers with what fits and names the rest, which ReadFiles
+// reads next; a link is never read through.
+func TestReadsInTurns(t *testing.T) {
+	ctx := context.Background()
+	m := sim.New(sim.Options{})
+	t.Cleanup(func() { _ = m.Close() })
+	client := agent.NewLocal(m.Backend(), nil)
+	if _, err := agent.EnsureUser.Call(ctx, client, agent.EnsureUserInput{Name: User, System: true, Home: "/nonexistent", Locked: true}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	was := maxReadTotal
+	maxReadTotal = 10
+	t.Cleanup(func() { maxReadTotal = was })
+	files := m.Backend().Files
+	owner := store.ID("mig_01h455vb4pex5vsknk084sn02q")
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		_ = tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Typeflag: tar.TypeReg, Size: 6})
+		_, _ = tw.Write([]byte(name[:1] + "-file"))
+	}
+	_ = tw.Close()
+	stage := StagingDir(owner)
+	for _, dir := range []string{StagingRoot, stage, "/mnt", "/mnt/old"} {
+		if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) && !errors.Is(err, fs.ErrExist) {
+			t.Fatal(err)
+		}
+	}
+	if err := files.WriteFile(ctx, stage+"/backup.tar", buf.Bytes(), 0o600, system.Owner{User: User}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		if err := files.WriteFile(ctx, "/mnt/old/"+name, []byte(name[:1]+"-file"), 0o644, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := files.Symlink(ctx, "/etc/shadow", "/mnt/old/link.txt"); err != nil {
+		t.Fatal(err)
+	}
+	opts := agent.CallOptions{Owner: owner}
+	one, err := ReadArchive.Call(ctx, client, ReadArchiveInput{Archive: ArchiveRef{Path: stage + "/backup.tar"}, Names: []string{"a.txt", "b.txt", "c.txt", "gone.txt"}}, opts)
+	if err != nil || len(one.Files) != 1 || string(one.Files["a.txt"]) != "a-file" || !slices.Equal(one.Left, []string{"b.txt", "c.txt"}) {
+		t.Fatalf("one read of the archive: %q left %v, %v", one.Files, one.Left, err)
+	}
+	a, err := OpenArchive(ctx, client, owner, stage+"/backup.tar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := a.ReadFiles(ctx, 0, "a.txt", "b.txt", "c.txt", "gone.txt")
+	if err != nil || len(got) != 3 || string(got["c.txt"]) != "c-file" {
+		t.Errorf("the archive's files: %q %v", got, err)
+	}
+	mnt := &Mounted{client: client, owner: owner, root: "/mnt/old"}
+	got, err = mnt.ReadFiles(ctx, 0, "a.txt", "b.txt", "c.txt", "link.txt")
+	if err != nil || len(got) != 3 || string(got["b.txt"]) != "b-file" {
+		t.Errorf("the mounted directory's files: %q %v", got, err)
+	}
+	if _, ok := got["link.txt"]; ok {
+		t.Error("a link was read through")
 	}
 }

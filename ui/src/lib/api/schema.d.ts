@@ -992,6 +992,318 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/automations/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a workflow from YAML
+         * @description Reads a workflow from a YAML file, as exportAutomationsWorkflow writes it, and makes it where scope says, or updates the workflow of the same name there, as one change set to preview with dryRun first. A workflow updated keeps its webhooks' addresses and the person responsible for its runs; a new one's webhooks have none until makeAutomationsWebhookAddress makes them.
+         */
+        post: operations["importAutomationsWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what waits and what failed
+         * @description Counts the runs of the workflows you may read that wait for approval, newest first with the first 50 of them, and those that failed in the last day, however many runs there are, with the newest run of all.
+         */
+        get: operations["getAutomationsOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List where you may add workflows
+         * @description Says where you may add workflows, for choosing whom a new one belongs to: the whole server, which reaches every reseller and account, or the resellers and accounts your grants name, a reseller's customers' accounts included.
+         */
+        get: operations["listAutomationsPlaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List workflow runs
+         * @description Lists the runs of the workflows you may read, newest first: what started each, where it is, the step it is at and why it failed. With latest, it lists each workflow's newest run, such as for how each workflow last went. getAutomationsRun has a run's steps with their logs.
+         */
+        get: operations["listAutomationsRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/runs/{run}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a workflow run
+         * @description Shows a run with every step: how it went, how often it was tried, the change set it made, what it gave later steps, who decided an approval, and its log line by line, with the workflow as the run follows it. For someone who may see the workflow but not read all its identity may, redacted is set and steps' results, variables, the trigger's data and what the run's expressions gave its log lines are left out, and an approval's message unless they may decide on it.
+         */
+        get: operations["getAutomationsRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/webhooks/{workflow}/{trigger}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a run from a webhook
+         * @description Starts a run of a workflow from one of its webhook triggers, with the body posted, as JSON when it is JSON, and a few headers, which steps read as trigger.data. It needs no sign-in: the signature in the address, which makeAutomationsWebhookAddress shows once, is the credential, and a delivery with another answers as if there were no webhook.
+         */
+        post: operations["receiveAutomationsWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List workflows
+         * @description A workflow that runs on a schedule, when events happen, when something posts to its signed webhook, or by hand. Its steps make changes through the change pipeline, read resources, check conditions, wait, ask people for approval, send notifications and run recipes, with variables, retries, timeouts and a limit on how many runs go on at once. Runs act as the workflow, which may do only what the person who saved it gave it, and every change they make is audited. A dry run goes through the steps without changing anything. Lists the workflows you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listAutomationsWorkflows"];
+        put?: never;
+        /**
+         * Create an automation
+         * @description A workflow that runs on a schedule, when events happen, when something posts to its signed webhook, or by hand. Its steps make changes through the change pipeline, read resources, check conditions, wait, ask people for approval, send notifications and run recipes, with variables, retries, timeouts and a limit on how many runs go on at once. Runs act as the workflow, which may do only what the person who saved it gave it, and every change they make is audited. A dry run goes through the steps without changing anything. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createAutomationsWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/workflows/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an automation
+         * @description Returns one automation: its settings (spec), and what Racksail last saw of it (status). A workflow that runs on a schedule, when events happen, when something posts to its signed webhook, or by hand. Its steps make changes through the change pipeline, read resources, check conditions, wait, ask people for approval, send notifications and run recipes, with variables, retries, timeouts and a limit on how many runs go on at once. Runs act as the workflow, which may do only what the person who saved it gave it, and every change they make is audited. A dry run goes through the steps without changing anything.
+         */
+        get: operations["getAutomationsWorkflow"];
+        /**
+         * Change an automation
+         * @description Replaces the automation's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateAutomationsWorkflow"];
+        post?: never;
+        /**
+         * Delete an automation
+         * @description Deletes the automation and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteAutomationsWorkflow"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/workflows/{id}/actions/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a run waiting for approval
+         * @description Lets a run waiting at an approval step go on. When the step names approvers, only they may decide. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["approveAutomationsWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/workflows/{id}/actions/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a run that is going on
+         * @description Stops a queued, running or waiting run before its next step. What its finished steps changed stays; each change can be undone from its change set. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["cancelAutomationsWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/workflows/{id}/actions/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject a run waiting for approval
+         * @description Stops a run waiting at an approval step; it ends as rejected and changes nothing more. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["rejectAutomationsWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/workflows/{id}/actions/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a run of the workflow now
+         * @description Starts a run with the inputs given, as a person starting it by hand, and answers with the run. A dry run goes through every step without changing anything: changes are previewed, waits and approvals pass at once and nobody is notified. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["runAutomationsWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/workflows/{id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export a workflow as YAML
+         * @description Writes a workflow as a YAML file, which importAutomationsWorkflow takes back here or on another panel. Webhook addresses and the person responsible for runs are left out, as the panel that imports it signs its own and names its own.
+         */
+        get: operations["exportAutomationsWorkflow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/workflows/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an automation's history
+         * @description Returns every recorded version of the automation's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getAutomationsWorkflowHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/workflows/{id}/webhooks/{trigger}/address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a webhook's signed address
+         * @description Gives one of a workflow's webhook triggers a new signed address, as a change to preview and undo, and answers with the address, shown this once: whoever has it can start runs, so the panel never shows it again. The address the trigger had stops working once the change is applied, so whatever posts to it needs the new one; make another when an address is lost or leaked.
+         */
+        post: operations["makeAutomationsWebhookAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/backups/accounts/{account}/backup": {
         parameters: {
             query?: never;
@@ -11880,6 +12192,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/migration/migrations/{id}/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the upload of a migration's archive
+         * @description Shows which pieces of the archive uploaded to a migration are there, so an upload that was cut off carries on with the rest.
+         */
+        get: operations["getMigrationUpload"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/upload/chunks/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Send a piece of a migration's archive
+         * @description Sends one piece of the archive a migration's source is read from: 8 MiB, or what is left for the last. Sending a piece again replaces it, so a piece that was cut off is sent again, and the archive is checked whole again before it is read. Pieces of an archive the settings no longer describe are removed with the first piece of the new one. Once every piece is there, scan the migration.
+         */
+        put: operations["putMigrationUploadChunk"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/migration/sources": {
         parameters: {
             query?: never;
@@ -11889,7 +12241,7 @@ export interface paths {
         };
         /**
          * List the kinds of servers migrations import from
-         * @description Lists the sources the migration module comes with, such as CentOS Web Panel and any server over SSH, and the importers add-ons provide.
+         * @description Lists the sources the migration module comes with, such as CentOS Web Panel and any server over SSH, and the importers add-ons provide, with the ways each is reached and its own settings, from which a migration's settings are made.
          */
         get: operations["listMigrationSources"];
         put?: never;
@@ -14512,6 +14864,430 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/security/clamav/signatures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check for new malware signatures now
+         * @description Has ClamAV's signature updater check for new signatures now, as it does on its own several times a day.
+         */
+        post: operations["updateSecuritySignatures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/engines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what scans look with
+         * @description Lists Racksail's rules for PHP web shells and, once a scan looks for malware, ClamAV's version, the age of its signatures and whether its scanner and signature updater run.
+         */
+        get: operations["getSecurityEngines"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what scans found
+         * @description Lists the findings in the files the caller may see, newest first, a page at a time: each file a rule or ClamAV matched, how sure the match is, and whether someone dealt with it.
+         */
+        get: operations["listSecurityFindings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/findings/{id}/quarantine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Quarantine a finding's file
+         * @description Moves the file a finding is about out of the account's files into the quarantine, where nothing the account runs can reach it. A file that changed since it was found is left alone.
+         */
+        post: operations["quarantineSecurityFinding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/findings/{id}/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ignore or resolve a finding
+         * @description Marks a finding as ignored, for a file that is safe, which later scans and deploy checks leave alone until the file changes; as resolved, once it was dealt with; or as open again.
+         */
+        post: operations["setSecurityFindingState"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/integrity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List integrity
+         * @description System file integrity monitoring: a baseline of the hashes, permissions and owners of the files in system folders such as /etc and /usr/bin, which the files are checked against on a schedule. Files that changed, appeared or went since the baseline show in the attention inbox until someone accepts them into a new baseline. Lists the integrity you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listSecurityIntegrity"];
+        put?: never;
+        /**
+         * Create a file integrity
+         * @description System file integrity monitoring: a baseline of the hashes, permissions and owners of the files in system folders such as /etc and /usr/bin, which the files are checked against on a schedule. Files that changed, appeared or went since the baseline show in the attention inbox until someone accepts them into a new baseline. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createSecurityIntegrity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/integrity/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the system files that changed
+         * @description Shows integrity monitoring's baseline and its last check, with each system file that changed, appeared or went since the baseline.
+         */
+        get: operations["getSecurityIntegrityReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/integrity/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a file integrity
+         * @description Returns one file integrity: its settings (spec), and what Racksail last saw of it (status). System file integrity monitoring: a baseline of the hashes, permissions and owners of the files in system folders such as /etc and /usr/bin, which the files are checked against on a schedule. Files that changed, appeared or went since the baseline show in the attention inbox until someone accepts them into a new baseline.
+         */
+        get: operations["getSecurityIntegrity"];
+        /**
+         * Change a file integrity
+         * @description Replaces the file integrity's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateSecurityIntegrity"];
+        post?: never;
+        /**
+         * Delete a file integrity
+         * @description Deletes the file integrity and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteSecurityIntegrity"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/integrity/{id}/actions/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record a new baseline from the files as they are now
+         * @description Records the watched files as they are now as the new baseline, so the changes found so far stop showing. Only accept changes you expect, such as those of a package upgrade. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["acceptSecurityIntegrity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/integrity/{id}/actions/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the files against the baseline now
+         * @description Compares the watched files with the baseline now, as a job, and reports what changed. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["checkSecurityIntegrity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/integrity/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a file integrity's history
+         * @description Returns every recorded version of the file integrity's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getSecurityIntegrityHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/quarantine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List quarantined files
+         * @description Lists the files the quarantine holds that the caller may see, newest first, a page at a time, with where each was and when it is deleted for good.
+         */
+        get: operations["listSecurityQuarantine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/quarantine/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a quarantined file for good
+         * @description Deletes a quarantined file for good, before its time is up. It can't be undone.
+         */
+        delete: operations["deleteSecurityQuarantined"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/quarantine/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put a quarantined file back
+         * @description Puts a quarantined file back into the account's files, where it was or at another path, owned by the account's user. It never replaces a file that is there now. Its finding is marked as ignored, so scans leave the file alone until it changes.
+         */
+        post: operations["restoreSecurityQuarantined"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List scans' runs
+         * @description Lists the runs of the scans the caller may see, newest first, a page at a time: when each ran, what started it, what it read and what it found.
+         */
+        get: operations["listSecurityRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/scans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List scans
+         * @description A scan of accounts' files for web shells, with Racksail's rules for PHP, and for malware, with ClamAV. It runs on a schedule, on files as they are uploaded and on sites' new releases, and reports what it finds in the attention inbox, or moves it into quarantine at once. A scan of the server reads every account's files, or those of the accounts it names; an account's scan reads its own. Lists the scans you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listSecurityScans"];
+        put?: never;
+        /**
+         * Create a scan
+         * @description A scan of accounts' files for web shells, with Racksail's rules for PHP, and for malware, with ClamAV. It runs on a schedule, on files as they are uploaded and on sites' new releases, and reports what it finds in the attention inbox, or moves it into quarantine at once. A scan of the server reads every account's files, or those of the accounts it names; an account's scan reads its own. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createSecurityScan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/scans/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a scan
+         * @description Returns one scan: its settings (spec), and what Racksail last saw of it (status). A scan of accounts' files for web shells, with Racksail's rules for PHP, and for malware, with ClamAV. It runs on a schedule, on files as they are uploaded and on sites' new releases, and reports what it finds in the attention inbox, or moves it into quarantine at once. A scan of the server reads every account's files, or those of the accounts it names; an account's scan reads its own.
+         */
+        get: operations["getSecurityScan"];
+        /**
+         * Change a scan
+         * @description Replaces the scan's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateSecurityScan"];
+        post?: never;
+        /**
+         * Delete a scan
+         * @description Deletes the scan and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteSecurityScan"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/scans/{id}/actions/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Scan the files now
+         * @description Starts the scan now, beside its schedule, as a job whose log shows each file it finds something in. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["runSecurityScan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/scans/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a scan's history
+         * @description Returns every recorded version of the scan's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getSecurityScanHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count what needs a look
+         * @description Counts the open findings in the files the caller may see, by severity, and the files the quarantine holds when the caller may see those, for the home screen and the module's overview.
+         */
+        get: operations["getSecuritySummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -14606,6 +15382,50 @@ export interface paths {
          * @description Returns the options for navigator.credentials.get() to confirm it's the person with one of their passkeys; send the answer to the step-up operation.
          */
         post: operations["beginStepUpPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See how far the setup wizard got
+         * @description The setup wizard's steps with how far each got, whether it is finished, what the server is (its name, its memory and the local model size that suits it) and a restore the installer handed over that hasn't started.
+         */
+        get: operations["getSetupWizard"];
+        /**
+         * Save the setup wizard's progress
+         * @description Marks steps of the setup wizard done, skipped or to do, and finishes the wizard so the panel stops offering it, or offers it again. The steps' own settings are saved by their own operations. Each save is kept in the audit log, and finishing the wizard, offering it again and skipping a step publish core.setup.finished, core.setup.reopened and core.setup.step_skipped. With dryRun=true it only checks the request, and answers with the progress it would save.
+         */
+        put: operations["saveSetupWizard"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setup/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the server's names, addresses and mail
+         * @description Looks at the server the way the internet does: its addresses and the one the internet sees it at, so NAT shows, with the ports to forward to it; what its name and its name servers' names resolve to; and, when asked, whether mail can leave on port 25 and what its public addresses' reverse DNS gives. Nothing changes.
+         */
+        post: operations["checkSetup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -18688,6 +19508,681 @@ export interface components {
              * @description When it happened
              */
             time: string;
+        };
+        AutomationsActionStep: {
+            /** @description For action: the action's input, in which text may hold {{ expressions }} */
+            input?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The kind of resource, such as web.site
+             * @example web.site
+             */
+            kind: string;
+            /** @description For action: the action's name, such as deploy */
+            name?: string;
+            /**
+             * @description create, update, delete, or action to take one of the resource's actions
+             * @enum {string}
+             */
+            op: "create" | "update" | "delete" | "action";
+            /** @description The resource, by ID or as an expression such as {{ inputs.site }}; not for create */
+            resource?: string;
+            /** @description For create: who the resource belongs to, as account:<id>; where the workflow belongs when empty */
+            scope?: string;
+            /** @description For create and update: the settings, in which text may hold {{ expressions }}; an update changes only the fields given */
+            spec?: {
+                [key: string]: unknown;
+            };
+        };
+        AutomationsApprovalStep: {
+            /** @description Users who may decide, who are told they're asked; anyone with the approve permission on the workflow when empty */
+            approvers?: string[] | null;
+            /** @description What the people asked are asked, which may hold {{ expressions }} */
+            message?: string;
+            /**
+             * Format: int64
+             * @description How long to wait for a decision, in minutes; a day when 0. The run fails when nobody decided
+             */
+            timeoutMinutes?: number;
+        };
+        AutomationsCancelInput: {
+            /** @description The run to cancel */
+            run: string;
+        };
+        AutomationsConcurrency: {
+            /**
+             * Format: int64
+             * @description How many runs may go on at once, waiting ones included; 1 when 0
+             */
+            limit?: number;
+            /**
+             * @description What a run that would go past the limit does: queue waits for its turn, skip doesn't run; queue when empty
+             * @enum {string}
+             */
+            whenBusy?: "queue" | "skip";
+        };
+        AutomationsConditionStep: {
+            /**
+             * @description When it doesn't hold: stop ends the run as done, fail fails it, continue goes on; stop when empty
+             * @enum {string}
+             */
+            else?: "stop" | "fail" | "continue";
+            /**
+             * @description What has to hold, such as steps.check.result.status.phase == 'ready'
+             * @example vars.updates > 0
+             */
+            expression: string;
+            /** @description When it doesn't hold, go on from this later step instead */
+            goto?: string;
+            /** @description What the run's log says when it doesn't hold */
+            message?: string;
+        };
+        AutomationsDecision: {
+            /** @description Whether it was approved */
+            approved: boolean;
+            /**
+             * Format: date-time
+             * @description When
+             */
+            at: string;
+            /** @description Who decided */
+            by: string;
+            /** @description Why */
+            comment?: string;
+        };
+        AutomationsDecisionInput: {
+            /** @description Why, which the run's log keeps */
+            comment?: string;
+            /** @description The run waiting for approval */
+            run: string;
+        };
+        AutomationsDelivery: {
+            /** @description The run the delivery started */
+            run: string;
+        };
+        AutomationsExport: {
+            /** @description A name for the file */
+            filename: string;
+            /** @description The workflow, as YAML that importAutomationsWorkflow takes back */
+            yaml: string;
+        };
+        AutomationsIdentity: {
+            /** @description The person responsible for the runs, whom the audit log names beside the workflow: whoever adds it, unless they name someone; only someone who is them or may manage them, and who may see the workflow, can be named */
+            owner?: string;
+            /** @description What runs may change, as permissions such as web.site.deploy or patterns such as databases.database.*; they read where the workflow belongs and change nothing when empty */
+            permissions?: string[] | null;
+        };
+        AutomationsImportInput: {
+            /** @description Who the workflow belongs to; one of the same name there is updated rather than made */
+            scope: components["schemas"]["Scope"];
+            /** @description The workflow, as exportAutomationsWorkflow writes it */
+            yaml: string;
+        };
+        AutomationsInput: {
+            /** @description The value when a run doesn't give one */
+            default?: unknown;
+            /** @description More about the input */
+            description?: string;
+            /** @description For resource: the kind of resource to choose, such as web.site */
+            kind?: string;
+            /** @description The input's name, which steps use as inputs.<name> */
+            name: string;
+            /** @description Whether a run can't start without it */
+            required?: boolean;
+            /** @description What the input is, as a person starting a run sees it */
+            title?: string;
+            /**
+             * @description string, number, boolean or resource; string when empty
+             * @enum {string}
+             */
+            type?: "string" | "number" | "boolean" | "resource";
+        };
+        AutomationsLogLine: {
+            /**
+             * Format: date-time
+             * @description When
+             */
+            at: string;
+            /** @description What the run's expressions gave the line, such as an approval's message or a notification's title; left out of a redacted run */
+            detail?: string;
+            /**
+             * @description info, warning or error
+             * @enum {string}
+             */
+            level: "info" | "warning" | "error";
+            /** @description What happened */
+            message: string;
+        };
+        AutomationsNextRun: {
+            /**
+             * Format: date-time
+             * @description When it next starts a run
+             */
+            at: string;
+            /** @description The trigger's ID */
+            trigger: string;
+        };
+        AutomationsNotifyStep: {
+            /** @description The message, which may hold {{ expressions }} */
+            body?: string;
+            /**
+             * @description How serious it is; info when empty
+             * @enum {string}
+             */
+            severity?: "info" | "notice" | "warning" | "error" | "critical";
+            /** @description What happened, in a few words, which may hold {{ expressions }} */
+            title: string;
+            /** @description Who is told */
+            to: components["schemas"]["AutomationsRecipient"][] | null;
+        };
+        AutomationsOverview: {
+            /**
+             * Format: int64
+             * @description How many runs wait for approval
+             */
+            approvals: number;
+            /**
+             * Format: int64
+             * @description How many runs failed in the last day
+             */
+            failed: number;
+            /** @description The newest run, when there is one */
+            last?: components["schemas"]["AutomationsRunSummary"];
+            /** @description The runs waiting for approval, newest first, up to 50 */
+            waiting: components["schemas"]["AutomationsRunSummary"][] | null;
+        };
+        AutomationsPlaces: {
+            /** @description The resellers and accounts you may add workflows for, a reseller's customers' accounts included, when server isn't set */
+            scopes: components["schemas"]["Scope"][] | null;
+            /** @description Whether you may add workflows for the whole server, and so for every reseller and account too */
+            server: boolean;
+        };
+        AutomationsReadStep: {
+            /** @description The kind of resource, such as core.service_certificate */
+            kind: string;
+            /** @description Only resources with these labels */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description How many resources a list reads at most; 100 when 0
+             */
+            limit?: number;
+            /** @description One resource, by ID or as an expression; every resource of the kind the workflow may read when empty */
+            resource?: string;
+        };
+        AutomationsRecipeStep: {
+            /** @description The catalog the recipe comes from, such as official */
+            catalog?: string;
+            /** @description Values for the recipe's inputs, in which text may hold {{ expressions }} */
+            inputs?: {
+                [key: string]: unknown;
+            };
+            /** @description The recipe's item id */
+            item: string;
+            /** @description Or the module that ships it */
+            module?: string;
+        };
+        AutomationsRecipient: {
+            /** @description A notification channel */
+            channel?: string;
+            /**
+             * Format: email
+             * @description An email address
+             */
+            email?: string;
+            /** @description A user, by their notification preferences */
+            person?: string;
+        };
+        AutomationsRetry: {
+            /**
+             * Format: int64
+             * @description How many times the step is tried in all
+             */
+            attempts: number;
+            /**
+             * Format: double
+             * @description What each wait is multiplied by for the next try; 2 when 0
+             */
+            backoff?: number;
+            /**
+             * Format: int64
+             * @description How long to wait before the second try, in seconds; 30 when 0
+             */
+            delaySeconds?: number;
+        };
+        AutomationsRun: {
+            /** @description Whether it is a dry run, which changes nothing */
+            dryRun?: boolean;
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
+            ended?: string;
+            /** @description Why it failed, was rejected or skipped */
+            error?: string;
+            /**
+             * Format: int64
+             * @description The generation of the workflow the run follows; it keeps the steps it started with
+             */
+            generation: number;
+            /** @description The run's ID */
+            id: string;
+            /** @description The inputs it was given */
+            inputs?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: date-time
+             * @description When it was started
+             */
+            queued: string;
+            /** @description Whether its steps' results, its variables, its trigger's data and its log lines' details are left out, as they can hold what the workflow may read and the viewer may not */
+            redacted?: boolean;
+            /** @description Who the workflow belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description The workflow as the run started, which it follows */
+            spec: components["schemas"]["AutomationsWorkflowSpec"];
+            /**
+             * Format: date-time
+             * @description When its first step ran
+             */
+            started?: string;
+            /**
+             * @description Where it is: queued, running, waiting, succeeded, failed, canceled, rejected, or skipped by its concurrency limit or a hook
+             * @enum {string}
+             */
+            state: "queued" | "running" | "waiting" | "succeeded" | "failed" | "canceled" | "rejected" | "skipped";
+            /**
+             * Format: int64
+             * @description The index of the step it is at
+             */
+            step: number;
+            /** @description What each step did, in order */
+            steps: components["schemas"]["AutomationsStepRecord"][] | null;
+            /** @description What started it */
+            trigger: components["schemas"]["AutomationsRunTrigger"];
+            /** @description Its variables, as they are now */
+            vars?: {
+                [key: string]: unknown;
+            };
+            /** @description What it waits for, while it waits */
+            waiting?: components["schemas"]["AutomationsWaiting"];
+            /**
+             * Format: date-time
+             * @description When it is looked at again, while it waits
+             */
+            wake?: string;
+            /** @description The workflow it is a run of */
+            workflow: string;
+            /** @description The workflow's name */
+            workflowName: string;
+        };
+        AutomationsRunInput: {
+            /** @description Go through the steps without changing anything: changes are previewed, waits and approvals pass at once, and nobody is notified */
+            dryRun?: boolean;
+            /** @description Values for the workflow's inputs, by name */
+            inputs?: {
+                [key: string]: unknown;
+            };
+        };
+        AutomationsRunOutput: {
+            /** @description The run */
+            run: string;
+        };
+        AutomationsRunPage: {
+            /** @description The next page's cursor, when there is one */
+            next?: string;
+            /** @description Runs of the workflows you may read, newest first */
+            runs: components["schemas"]["AutomationsRunSummary"][] | null;
+        };
+        AutomationsRunSummary: {
+            /** @description Whether it is a dry run */
+            dryRun?: boolean;
+            /** @description When it ended */
+            ended?: string;
+            /** @description Why it failed, was rejected or skipped */
+            error?: string;
+            /** @description The run's ID */
+            id: string;
+            /** @description When it was started */
+            queued: string;
+            /** @description Who the workflow belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Where it is */
+            state: string;
+            /** @description The step it is at, or ended at */
+            step?: string;
+            /**
+             * Format: int64
+             * @description How many steps the workflow had
+             */
+            steps: number;
+            /** @description What started it */
+            trigger: components["schemas"]["AutomationsRunTrigger"];
+            /** @description What it waits for, while it waits */
+            waiting?: components["schemas"]["AutomationsWaiting"];
+            /** @description The workflow it is a run of */
+            workflow: string;
+            /** @description The workflow's name */
+            workflowName: string;
+        };
+        AutomationsRunTrigger: {
+            /** @description Who started it, for a run started by hand */
+            by?: string;
+            /** @description What the trigger handed the run, which steps read as trigger.data */
+            data?: unknown;
+            /** @description The event that started it */
+            event?: string;
+            /** @description The type of that event */
+            eventType?: string;
+            /** @description The trigger's ID */
+            id?: string;
+            /**
+             * @description schedule, event, webhook or manual
+             * @enum {string}
+             */
+            type: "schedule" | "event" | "webhook" | "manual";
+        };
+        AutomationsStep: {
+            /** @description For action: the change to make, through the change pipeline */
+            action?: components["schemas"]["AutomationsActionStep"];
+            /** @description For approval: who is asked, and what */
+            approval?: components["schemas"]["AutomationsApprovalStep"];
+            /** @description For condition: what has to hold for the run to go on */
+            condition?: components["schemas"]["AutomationsConditionStep"];
+            /** @description Go on with the run when the step fails, rather than failing the run */
+            continueOnError?: boolean;
+            /**
+             * @description The step's ID, unique in the workflow, which later steps read its result by, as steps.<id>
+             * @example deploy
+             */
+            id: string;
+            /** @description An expression that has to hold for the step to run, such as vars.changed; it is skipped otherwise */
+            if?: string;
+            /** @description What the step does, in a few words */
+            name?: string;
+            /** @description For notify: who is told, and what */
+            notify?: components["schemas"]["AutomationsNotifyStep"];
+            /** @description For read: the resource or resources to read */
+            read?: components["schemas"]["AutomationsReadStep"];
+            /** @description For recipe: the recipe to run */
+            recipe?: components["schemas"]["AutomationsRecipeStep"];
+            /** @description How often to try the step again when it fails */
+            retry?: components["schemas"]["AutomationsRetry"];
+            /** @description Variables to set once the step succeeded, by name, from expressions that can read its result as result */
+            set?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description How long the step may take, in seconds, waiting included; its type's own default when 0
+             */
+            timeoutSeconds?: number;
+            /**
+             * @description action, read, condition, wait, approval, notify or recipe
+             * @enum {string}
+             */
+            type: "action" | "read" | "condition" | "wait" | "approval" | "notify" | "recipe";
+            /** @description For wait: how long to wait, or what to wait for */
+            wait?: components["schemas"]["AutomationsWaitStep"];
+        };
+        AutomationsStepRecord: {
+            /**
+             * Format: int64
+             * @description How many times it was tried
+             */
+            attempts?: number;
+            /** @description The change set it made, or previewed in a dry run */
+            changeSet?: string;
+            /** @description Who decided, for an approval */
+            decision?: components["schemas"]["AutomationsDecision"];
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
+            ended?: string;
+            /** @description Why it failed */
+            error?: string;
+            /** @description The step's ID */
+            id: string;
+            /** @description The job that carried out its change set */
+            job?: string;
+            /** @description What it did, line by line */
+            logs?: components["schemas"]["AutomationsLogLine"][] | null;
+            /** @description What the step does */
+            name?: string;
+            /** @description What it gave, which later steps read as steps.<id>.result */
+            result?: unknown;
+            /**
+             * Format: date-time
+             * @description When it first ran
+             */
+            started?: string;
+            /**
+             * @description How it went, or pending before it ran
+             * @enum {string}
+             */
+            state: "pending" | "running" | "waiting" | "succeeded" | "failed" | "skipped" | "canceled";
+            /** @description The step's type */
+            type: string;
+        };
+        AutomationsTrigger: {
+            /** @description For event: the event types that start a run, such as web.site.unreachable, with * for any part, as in backups.* */
+            events?: string[] | null;
+            /** @description For event: an expression the event has to meet, such as event.data.code >= 500; every matching event starts a run when empty */
+            filter?: string;
+            /**
+             * @description The trigger's ID, unique in the workflow, which its webhook's address names
+             * @example nightly
+             */
+            id: string;
+            /**
+             * @description For event: only events at least this serious
+             * @enum {string}
+             */
+            minSeverity?: "info" | "notice" | "warning" | "error" | "critical";
+            /** @description For webhook: what makes its signed address unique, which makeAutomationsWebhookAddress replaces, stopping the old address; a webhook without one has no address yet */
+            nonce?: string;
+            /**
+             * @description For schedule: five cron fields, such as 0 3 * * 1, a shortcut such as @daily, or @every 15m
+             * @example 0 3 * * *
+             */
+            schedule?: string;
+            /** @description For schedule: the time zone the cron fields are read in, such as Europe/Lisbon; UTC when empty */
+            timezone?: string;
+            /**
+             * @description schedule, event, webhook or manual
+             * @enum {string}
+             */
+            type: "schedule" | "event" | "webhook" | "manual";
+        };
+        AutomationsWaitStep: {
+            /** @description An expression to wait for, checked again until it holds or the step's timeout ends */
+            condition?: string;
+            /**
+             * @description How long to wait, such as 10m, 2h or 1d
+             * @example 15m
+             */
+            duration?: string;
+            /**
+             * Format: int64
+             * @description How often to check the condition, in seconds; every minute when 0
+             */
+            pollSeconds?: number;
+            /** @description A time to wait until, in RFC 3339, or an expression giving one */
+            until?: string;
+        };
+        AutomationsWaiting: {
+            /** @description Who may decide, for an approval; anyone with the approve permission when empty */
+            approvers?: string[] | null;
+            /** @description The change set whose job it waits for */
+            changeSet?: string;
+            /** @description What the people asked are asked */
+            message?: string;
+            /**
+             * @description turn: for a run before it to end; wait: for a time or a condition; approval: for a decision; retry: to try a step again; change: for a change set's job
+             * @enum {string}
+             */
+            reason: "turn" | "wait" | "approval" | "retry" | "change";
+            /**
+             * Format: date-time
+             * @description When the wait ends, or when it times out
+             */
+            until?: string;
+        };
+        AutomationsWebhookAddress: {
+            /** @description The change that gives the webhook its new address */
+            changeSet: components["schemas"]["ChangeSet"];
+            /** @description The address's path on the panel with its signature, shown this once */
+            path?: string;
+            /** @description The webhook trigger's ID */
+            trigger: string;
+            /** @description Where to post, once the change is applied, shown this once; it starts with the panel's address when its hostname is set */
+            url?: string;
+        };
+        /** @description Automation: A workflow that runs on a schedule, when events happen, when something posts to its signed webhook, or by hand. Its steps make changes through the change pipeline, read resources, check conditions, wait, ask people for approval, send notifications and run recipes, with variables, retries, timeouts and a limit on how many runs go on at once. Runs act as the workflow, which may do only what the person who saved it gave it, and every change they make is audited. A dry run goes through the steps without changing anything. */
+        AutomationsWorkflow: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the automation should be: its settings */
+            spec: components["schemas"]["AutomationsWorkflowSpec"];
+            /** @description What Racksail last saw of the automation, as its reconciler reports */
+            status?: components["schemas"]["AutomationsWorkflowStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new automation. */
+        AutomationsWorkflowCreateRequest: {
+            /** @description An ID chosen up front, starting with auwf_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account, the reseller or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new automation's settings */
+            spec: components["schemas"]["AutomationsWorkflowSpec"];
+        };
+        /** @description One page of workflows. */
+        AutomationsWorkflowList: {
+            /** @description The workflows on this page */
+            items: components["schemas"]["AutomationsWorkflow"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        AutomationsWorkflowSpec: {
+            /** @description How many of its runs go on at once, and what happens to one that would go past that */
+            concurrency?: components["schemas"]["AutomationsConcurrency"];
+            /** @description What the workflow is for, in a sentence */
+            description?: string;
+            /** @description Pause the workflow: its schedules, events and webhooks start nothing and it can't be run until it's resumed; runs going on carry on */
+            disabled?: boolean;
+            /** @description What the workflow's runs may do: they act as the workflow, with read access where it belongs and the permissions named here */
+            identity?: components["schemas"]["AutomationsIdentity"];
+            /** @description Values a run asks for, which steps use as inputs.<name> */
+            inputs?: components["schemas"]["AutomationsInput"][] | null;
+            /**
+             * @description What the workflow is called, unique where it belongs
+             * @example Nightly updates
+             */
+            name: string;
+            /** @description Who is told when a run fails, besides those whose notification preferences take the failure event */
+            onFailure?: components["schemas"]["AutomationsRecipient"][] | null;
+            /** @description What a run does, in order */
+            steps: components["schemas"]["AutomationsStep"][] | null;
+            /**
+             * Format: int64
+             * @description How long a whole run may take, waits and approvals included, in minutes; a day when 0
+             */
+            timeoutMinutes?: number;
+            /** @description What starts a run: schedules, events, webhooks, or a person; without any it is run by hand */
+            triggers?: components["schemas"]["AutomationsTrigger"][] | null;
+            /** @description Variables every run starts with, by name, as text or {{ expressions }}; steps read them as vars.<name> and can set them */
+            variables?: {
+                [key: string]: string;
+            };
+        };
+        AutomationsWorkflowStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /** @description When each schedule next starts a run */
+            next?: components["schemas"]["AutomationsNextRun"][] | null;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a automation. */
+        AutomationsWorkflowUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The automation's new settings, which replace the old ones whole */
+            spec: components["schemas"]["AutomationsWorkflowSpec"];
         };
         AutoresponderItem: {
             /**
@@ -35391,6 +36886,27 @@ export interface components {
             /** @description The second step to start, from the methods the first step listed, without its mfa: prefix */
             method: string;
         };
+        MigrationAPISettings: {
+            /** @description The SHA-256 of the server's certificate in hex, for one no authority signed */
+            certSha256?: string;
+            /**
+             * @description The header that signs requests in; Authorization when left out
+             * @example Authorization
+             */
+            header?: string;
+            /**
+             * @description What the header holds before the token; Bearer and a space when left out
+             * @example whm root:
+             */
+            prefix?: string;
+            /** @description The API token that signs requests in */
+            token?: string;
+            /**
+             * @description Where the API is, over HTTPS
+             * @example https://old.example.com:2087/json-api/
+             */
+            url: string;
+        };
         MigrationAccountChoice: {
             /** @description Whether the account stays behind */
             skip?: boolean;
@@ -35428,6 +36944,12 @@ export interface components {
             slug?: string;
             /** @description The account's name on the source */
             source: string;
+        };
+        MigrationAdoptedPool: {
+            /** @description The pool's name on the source */
+            name: string;
+            /** @description The pool it became here */
+            pool: string;
         };
         MigrationCutoverInput: {
             /** @description Whether everything is copied and put in place again first, so what changed on the old server since comes over */
@@ -35508,6 +37030,58 @@ export interface components {
             databases?: components["schemas"]["MigrationFoundDatabase"][] | null;
             /** @description Directories that look like sites */
             directories?: components["schemas"]["MigrationFoundDirectory"][] | null;
+        };
+        MigrationDownloadSettings: {
+            /** @description The SHA-256 of the server's certificate in hex, for one no authority signed */
+            certSha256?: string;
+            /**
+             * @description The header that signs the request in; Authorization when left out
+             * @example Authorization
+             */
+            header?: string;
+            /** @description What the header holds before the token; Bearer and a space when left out */
+            prefix?: string;
+            /** @description The archive's SHA-256 in hex, checked once it is fetched */
+            sha256?: string;
+            /** @description The token that signs the request in */
+            token?: string;
+            /**
+             * @description Where the archive is, over HTTPS
+             * @example https://old.example.com/backups/full.tar.gz
+             */
+            url: string;
+        };
+        MigrationFetchedState: {
+            /**
+             * Format: date-time
+             * @description When it was fetched whole
+             */
+            at: string;
+            /** @description Its SHA-256 in hex */
+            sha256: string;
+            /**
+             * Format: int64
+             * @description Its size, in bytes
+             */
+            sizeBytes: number;
+        };
+        MigrationField: {
+            /** @description The values it takes, when they are few */
+            choices?: string[] | null;
+            /** @description What it is for */
+            description?: string;
+            /** @description Whether it takes several lines */
+            multiline?: boolean;
+            /** @description The setting's name in the options */
+            name: string;
+            /** @description The reaches it applies to; all of the source's when left out */
+            reaches?: string[] | null;
+            /** @description Whether it has to be given */
+            required?: boolean;
+            /** @description Whether the value is a secret, kept apart and never shown again */
+            secret?: boolean;
+            /** @description What it is called */
+            title: string;
         };
         MigrationFoundDatabase: {
             /** @description Its engine */
@@ -35703,7 +37277,7 @@ export interface components {
             labels?: {
                 [key: string]: string;
             };
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: settings.mail.passwords, settings.ssh.key, settings.ssh.password */
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: settings.api.token, settings.download.token, settings.mail.passwords, settings.options.key, settings.options.passphrase, settings.options.password, settings.options.secret, settings.options.token, settings.ssh.key, settings.ssh.password */
             secrets?: {
                 [key: string]: string;
             };
@@ -35730,7 +37304,7 @@ export interface components {
              * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
              */
             revision?: number;
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: settings.mail.passwords, settings.ssh.key, settings.ssh.password */
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: settings.api.token, settings.download.token, settings.mail.passwords, settings.options.key, settings.options.passphrase, settings.options.password, settings.options.secret, settings.options.token, settings.ssh.key, settings.ssh.password */
             secrets?: {
                 [key: string]: string;
             };
@@ -35750,6 +37324,13 @@ export interface components {
             on: boolean;
             /** @description The types of items it takes */
             types: string[] | null;
+        };
+        MigrationMountedSettings: {
+            /**
+             * @description The directory the source's files are in on this server, under /mnt or /media
+             * @example /mnt/old-server
+             */
+            path: string;
         };
         MigrationPlan: {
             /** @description What becomes of each account */
@@ -35839,10 +37420,27 @@ export interface components {
             skip?: string[] | null;
         };
         MigrationSettings: {
+            /** @description The source's HTTPS API, for a source asked through one */
+            api?: components["schemas"]["MigrationAPISettings"];
+            /** @description The archive the migration fetches over HTTPS, for a source read from one */
+            download?: components["schemas"]["MigrationDownloadSettings"];
             /** @description The IMAP server mail is copied from, for sources whose mail only it serves */
             mail?: components["schemas"]["MigrationMailSettings"];
+            /** @description The directory on this server the source's files are in, for a disk or share mounted here */
+            mounted?: components["schemas"]["MigrationMountedSettings"];
+            /** @description The source's own settings, as its fields describe them */
+            options?: {
+                [key: string]: string;
+            };
+            /**
+             * @description How the source is reached, among the ways it can be; its first when left out
+             * @enum {string}
+             */
+            reach?: "ssh" | "upload" | "download" | "api" | "mounted";
             /** @description How the source is reached over SSH */
             ssh?: components["schemas"]["MigrationSSHSettings"];
+            /** @description The archive uploaded to the migration, for a source read from one */
+            upload?: components["schemas"]["MigrationUploadSettings"];
         };
         MigrationSiteMapping: {
             /** @description Other names it answers on */
@@ -35885,6 +37483,8 @@ export interface components {
         MigrationSourceInfo: {
             /** @description What it brings over */
             description: string;
+            /** @description Its own settings, kept in the settings' options; secret ones go to the migration's secrets */
+            fields?: components["schemas"]["MigrationField"][] | null;
             /** @description Whether people map what comes over by hand */
             mapping?: boolean;
             /**
@@ -35895,10 +37495,12 @@ export interface components {
             /** @description The add-on that provides it, for an add-on's importer */
             owner?: string;
             /**
-             * @description How the source is reached: over SSH, or as its add-on says
+             * @description How the source is reached when the settings don't choose: the first of its reaches
              * @enum {string}
              */
-            reach: "ssh" | "addon";
+            reach: "ssh" | "upload" | "download" | "api" | "mounted" | "addon";
+            /** @description The ways the source can be reached, its default first: over SSH, from an uploaded archive, from an archive fetched over HTTPS, through its HTTPS API, from a directory mounted on this server, or as its add-on says */
+            reaches: string[] | null;
             /** @description What it is called */
             title: string;
         };
@@ -35929,6 +37531,8 @@ export interface components {
             source: string;
         };
         MigrationStatus: {
+            /** @description The source's pools taken in where they are, read-only until the migration finishes */
+            adopted?: components["schemas"]["MigrationAdoptedPool"][] | null;
             /** @description The error code that translates the message, when it has one */
             code?: string;
             /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
@@ -35944,6 +37548,8 @@ export interface components {
             discovery?: components["schemas"]["MigrationDiscovery"];
             /** @description Why the last job failed */
             failed?: string;
+            /** @description The archive fetched over HTTPS for the source */
+            fetched?: components["schemas"]["MigrationFetchedState"];
             /**
              * Format: date-time
              * @description When the migration finished or was rolled back
@@ -35968,6 +37574,10 @@ export interface components {
             mailPasswords?: string[] | null;
             /** @description English summary of the current state */
             message?: string;
+            /** @description Where the places of the source's pools are mounted here, by the names transfers' paths start with */
+            mounts?: {
+                [key: string]: string;
+            };
             /**
              * Format: int64
              * @description The generation the reconciler last acted on
@@ -35989,6 +37599,8 @@ export interface components {
              * @description When the source was last read
              */
             scannedAt?: string;
+            /** @description The software the source's copies need on this server, as the last scan found them */
+            software?: string[] | null;
             /**
              * @description Where the migration is
              * @enum {string}
@@ -36001,6 +37613,10 @@ export interface components {
             syncedAt?: string;
             /** @description The copies of what comes over */
             transfers?: components["schemas"]["MigrationTransferState"][] | null;
+            /** @description The copies the source asks for that can't be made here, which stay behind */
+            unsupported?: components["schemas"]["MigrationUnsupportedTransfer"][] | null;
+            /** @description How the archive uploaded to the migration is coming along */
+            upload?: components["schemas"]["MigrationUploadState"];
             /** @description What the job working on the migration does */
             work?: string;
         };
@@ -36021,6 +37637,8 @@ export interface components {
              * @description How many files it has
              */
             files?: number;
+            /** @description Where the data is read from where it is, on one of the source's pools taken in, rather than copied */
+            inPlace?: string;
             /** @description The key of the item whose data it is */
             item: string;
             /** @description How it is copied */
@@ -36042,6 +37660,69 @@ export interface components {
              * @description How many files that user couldn't read, which stayed behind
              */
             unreadable?: number;
+        };
+        MigrationUnsupportedTransfer: {
+            /** @description The name of the item's data */
+            data: string;
+            /** @description The key of the item whose data it is */
+            item: string;
+            /** @description How the source copies it */
+            method: string;
+            /** @description What the reason names */
+            params?: {
+                [key: string]: string;
+            };
+            /** @description Why it can't be copied here, in English */
+            reason: string;
+            /**
+             * @description Why it can't be copied here, as a code the screens translate
+             * @enum {string}
+             */
+            why?: "download_directory" | "no_download" | "no_archive" | "no_place" | "storage_off" | "mounted_by_hand" | "method";
+        };
+        MigrationUploadSettings: {
+            /**
+             * @description The archive's file name, ending in .tar, .tar.gz, .tgz, .tar.zst or .zip
+             * @example backup-acme.tar.gz
+             */
+            name: string;
+            /** @description Its SHA-256 in hex, checked once it is all uploaded */
+            sha256?: string;
+            /**
+             * Format: int64
+             * @description Its size, in bytes
+             */
+            sizeBytes: number;
+        };
+        MigrationUploadState: {
+            /** @description Which archive the pieces are of: a digest of the name, size and SHA-256 the settings gave it */
+            archive?: string;
+            /**
+             * Format: int64
+             * @description How many of the archive's bytes are there
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description The size of every piece but the last, in bytes
+             */
+            chunkBytes: number;
+            /** @description Whether every piece is there */
+            complete?: boolean;
+            /** @description The pieces there are, by number from 0 */
+            parts?: number[] | null;
+            /** @description The archive's SHA-256, once it was checked whole since the last piece arrived */
+            sha256?: string;
+            /**
+             * Format: int64
+             * @description The archive's size, in bytes
+             */
+            sizeBytes: number;
+            /**
+             * Format: date-time
+             * @description When a piece last arrived
+             */
+            updatedAt?: string;
         };
         MigrationWarning: {
             /** @description The source's account it is about */
@@ -42765,6 +44446,783 @@ export interface components {
             /** @description Whether an authenticator app is set up */
             totp: boolean;
         };
+        SecurityAcceptInput: {
+            /** @description Why the changes are expected, such as the package upgrade that made them */
+            note?: string;
+        };
+        SecurityBaselineSummary: {
+            /** @description Who recorded it; empty for the first one */
+            by?: string;
+            /**
+             * Format: int64
+             * @description How many files it holds
+             */
+            files: number;
+            /**
+             * Format: date-time
+             * @description When it was recorded
+             */
+            taken: string;
+        };
+        SecurityCheck: {
+            /** @description Whether the changes were accepted into a new baseline since */
+            accepted?: boolean;
+            /**
+             * Format: int64
+             * @description Files that weren't there
+             */
+            added: number;
+            /**
+             * Format: date-time
+             * @description When it ran
+             */
+            at: string;
+            /**
+             * Format: int64
+             * @description Files whose contents, permissions or owner changed
+             */
+            changed: number;
+            /** @description The files that differ from the baseline, by path */
+            changes: components["schemas"]["SecurityFileChange"][] | null;
+            /** @description A digest of the changes found, which differs whenever they do */
+            digest?: string;
+            /** @description Whether the check couldn't finish */
+            failed?: boolean;
+            /**
+             * Format: int64
+             * @description How many files it read
+             */
+            files: number;
+            /** @description The check */
+            id: string;
+            /** @description The integrity monitoring it belongs to */
+            integrity: string;
+            /** @description What went wrong, when it failed */
+            message?: string;
+            /** @description Whether the key files are hashed with changed since the baseline, so their contents couldn't be compared until a new baseline is accepted */
+            rekeyed?: boolean;
+            /**
+             * Format: int64
+             * @description Files that went
+             */
+            removed: number;
+        };
+        SecurityCheckSummary: {
+            /** @description Whether the changes were accepted into a new baseline since */
+            accepted?: boolean;
+            /**
+             * Format: int64
+             * @description Files that weren't there
+             */
+            added: number;
+            /**
+             * Format: date-time
+             * @description When it ran
+             */
+            at: string;
+            /**
+             * Format: int64
+             * @description Files whose contents, permissions or owner changed
+             */
+            changed: number;
+            /** @description A digest of the changes found, which differs whenever they do */
+            digest?: string;
+            /** @description Whether the check couldn't finish */
+            failed?: boolean;
+            /**
+             * Format: int64
+             * @description How many files it read
+             */
+            files: number;
+            /** @description What went wrong, when it failed */
+            message?: string;
+            /** @description Whether the key files are hashed with changed since the baseline, so their contents couldn't be compared until a new baseline is accepted */
+            rekeyed?: boolean;
+            /**
+             * Format: int64
+             * @description Files that went
+             */
+            removed: number;
+        };
+        SecurityClamInfo: {
+            /** @description Whether ClamAV is installed */
+            installed: boolean;
+            /** @description Whether the scanner runs: active, inactive or failed */
+            scanner?: string;
+            /**
+             * @description The version of the daily signatures
+             * @example 27460
+             */
+            signatures?: string;
+            /**
+             * Format: date-time
+             * @description When the daily signatures were published
+             */
+            updated?: string;
+            /** @description Whether the signature updater runs: active, inactive or failed */
+            updater?: string;
+            /**
+             * @description ClamAV's version
+             * @example 1.4.3
+             */
+            version?: string;
+        };
+        SecurityEngines: {
+            /** @description ClamAV's version, signatures and services, once a scan looks for malware */
+            clamav?: components["schemas"]["SecurityClamInfo"];
+            /** @description Racksail's rules for PHP web shells */
+            rules: components["schemas"]["SecurityRule"][] | null;
+        };
+        SecurityFileChange: {
+            /** @description The file as it is now */
+            after?: components["schemas"]["SecurityFileHash"];
+            /** @description The file as the baseline has it */
+            before?: components["schemas"]["SecurityFileHash"];
+            /**
+             * @description How it differs: changed, added or removed
+             * @enum {string}
+             */
+            change: "changed" | "added" | "removed";
+            /** @description The file's absolute path */
+            path: string;
+            /** @description What changed of a changed file: contents, mode, owner, type or target */
+            what?: string[] | null;
+        };
+        SecurityFileHash: {
+            /** @description An HMAC-SHA-256 of a file's contents, keyed with a key only the agent reads */
+            digest?: string;
+            /**
+             * Format: int64
+             * @description The group that owns it
+             */
+            gid: number;
+            /**
+             * Format: int32
+             * @description Its permission bits, set-ID bits included
+             */
+            mode: number;
+            /** @description The file's absolute path */
+            path: string;
+            /**
+             * Format: int64
+             * @description Its size in bytes; left out of files not everyone may read
+             */
+            size?: number;
+            /** @description Where a symbolic link leads */
+            target?: string;
+            /**
+             * @description What it is
+             * @enum {string}
+             */
+            type: "file" | "dir" | "link" | "other";
+            /**
+             * Format: int64
+             * @description The user that owns it
+             */
+            uid: number;
+        };
+        SecurityFinding: {
+            /** @description The account whose file it is */
+            account: string;
+            /** @description Who last changed its state */
+            by?: string;
+            /**
+             * Format: date-time
+             * @description When its state last changed
+             */
+            changed?: string;
+            /**
+             * @description What found it: rules for Racksail's web-shell rules, clamav for ClamAV
+             * @enum {string}
+             */
+            engine: "rules" | "clamav";
+            /** @description The file within the archive the path names, for what an upload for a deploy holds */
+            entry?: string;
+            /**
+             * Format: date-time
+             * @description When it was first found
+             */
+            firstSeen: string;
+            /** @description The finding */
+            id: string;
+            /**
+             * Format: date-time
+             * @description When a scan last found it
+             */
+            lastSeen: string;
+            /**
+             * Format: int64
+             * @description The line a rule matched first
+             */
+            line?: number;
+            /**
+             * @description The file, within the account's files
+             * @example sites/example.com/wp-content/uploads/x.php
+             */
+            path: string;
+            /** @description The quarantined file, while the quarantine holds it */
+            quarantine?: string;
+            /**
+             * @description The rule's id or ClamAV's signature
+             * @example php.shell.wso
+             */
+            rule: string;
+            /** @description The scan that found it; empty for what a deploy check found */
+            scan?: string;
+            /** @description Who the file belongs to */
+            scope: components["schemas"]["Scope"];
+            /**
+             * @description How sure it is: critical for a known shell or malware, high for code that runs what a request sends, medium for code hidden the way shells hide
+             * @enum {string}
+             */
+            severity: "critical" | "high" | "medium";
+            /** @description The SHA-256 of the file when it was found */
+            sha256?: string;
+            /**
+             * Format: int64
+             * @description Its size in bytes
+             */
+            size?: number;
+            /**
+             * @description open until someone deals with it; quarantined once the file is out of the account's reach; ignored for a file that is safe; resolved once it is gone or fixed
+             * @enum {string}
+             */
+            state: "open" | "quarantined" | "ignored" | "resolved";
+            /** @description What was found, in plain words */
+            title: string;
+        };
+        SecurityFindingList: {
+            /** @description The findings, newest first */
+            items: components["schemas"]["SecurityFinding"][] | null;
+            /** @description The cursor of the next page; empty on the last */
+            next?: string;
+        };
+        SecurityFindingStateRequest: {
+            /**
+             * @description ignored for a file that is safe, resolved once it is dealt with, open to look at it again
+             * @enum {string}
+             */
+            state: "open" | "ignored" | "resolved";
+        };
+        /** @description File integrity: System file integrity monitoring: a baseline of the hashes, permissions and owners of the files in system folders such as /etc and /usr/bin, which the files are checked against on a schedule. Files that changed, appeared or went since the baseline show in the attention inbox until someone accepts them into a new baseline. */
+        SecurityIntegrity: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the file integrity should be: its settings */
+            spec: components["schemas"]["SecurityIntegritySpec"];
+            /** @description What Racksail last saw of the file integrity, as its reconciler reports */
+            status?: components["schemas"]["SecurityIntegrityStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new file integrity. */
+        SecurityIntegrityCreateRequest: {
+            /** @description An ID chosen up front, starting with secint_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new file integrity's settings */
+            spec: components["schemas"]["SecurityIntegritySpec"];
+        };
+        /** @description One page of integrity. */
+        SecurityIntegrityList: {
+            /** @description The integrity on this page */
+            items: components["schemas"]["SecurityIntegrity"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        SecurityIntegrityReport: {
+            /** @description The baseline the files are checked against */
+            baseline?: components["schemas"]["SecurityBaselineSummary"];
+            /** @description The last check, with the files that differ */
+            check?: components["schemas"]["SecurityCheck"];
+            /** @description Why the last check couldn't finish, when it couldn't */
+            failed?: string;
+            /** @description Integrity monitoring's resource, once it is set up */
+            integrity?: string;
+            /** @description Why the baseline was recorded */
+            note?: string;
+            /** @description The folders the baseline covers */
+            paths?: string[] | null;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        SecurityIntegritySpec: {
+            /** @description Patterns of paths to leave out, matched against each path below a watched folder, such as *.log */
+            exclude?: string[] | null;
+            /**
+             * Format: int64
+             * @description The hour, in UTC, daily and weekly checks start at
+             */
+            hour?: number;
+            /**
+             * @description The system folders whose files are watched
+             * @example [
+             *       "/etc"
+             *     ]
+             */
+            paths: string[] | null;
+            /**
+             * @description How often the files are checked against the baseline
+             * @default daily
+             * @enum {string}
+             */
+            schedule: "off" | "hourly" | "daily" | "weekly";
+        };
+        SecurityIntegrityStatus: {
+            /** @description The baseline the files are checked against */
+            baseline?: components["schemas"]["SecurityBaselineSummary"];
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description How the last check went */
+            last?: components["schemas"]["SecurityCheckSummary"];
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: date-time
+             * @description When the files are checked next on their own
+             */
+            next?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a file integrity. */
+        SecurityIntegrityUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The file integrity's new settings, which replace the old ones whole */
+            spec: components["schemas"]["SecurityIntegritySpec"];
+        };
+        SecurityQuarantineList: {
+            /** @description The quarantined files, newest first */
+            items: components["schemas"]["SecurityQuarantinedFile"][] | null;
+            /** @description The cursor of the next page; empty on the last */
+            next?: string;
+        };
+        SecurityQuarantinedFile: {
+            /** @description The account it was taken from */
+            account: string;
+            /**
+             * Format: date-time
+             * @description When it went into quarantine
+             */
+            at: string;
+            /** @description Who quarantined it; the scan when it did so itself */
+            by?: string;
+            /**
+             * Format: date-time
+             * @description When it is deleted for good
+             */
+            expires: string;
+            /** @description The finding it was quarantined for */
+            finding?: string;
+            /**
+             * @description The quarantined file
+             * @example q0123456789abcdef01234567
+             */
+            id: string;
+            /**
+             * Format: int32
+             * @description The permission bits it had
+             */
+            mode: number;
+            /** @description Where it was, within the account's files */
+            path: string;
+            /** @description What was found in it */
+            reason: string;
+            /** @description Who it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description The SHA-256 of its contents */
+            sha256: string;
+            /**
+             * Format: int64
+             * @description Its size in bytes
+             */
+            size: number;
+        };
+        SecurityRestoreRequest: {
+            /** @description Where the file goes within the account's files; where it was when left out */
+            path?: string;
+        };
+        SecurityRule: {
+            /**
+             * @description The rule's id
+             * @example php.shell.wso
+             */
+            id: string;
+            /**
+             * @description How sure the rule is: critical for a known shell, high for code that runs what a request sends, medium for code hidden the way shells hide
+             * @enum {string}
+             */
+            severity: "critical" | "high" | "medium";
+            /** @description What the rule finds */
+            title: string;
+        };
+        SecurityRun: {
+            /**
+             * Format: int64
+             * @description How many bytes it read
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description How many files it read
+             */
+            files: number;
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
+            finished?: string;
+            /**
+             * Format: int64
+             * @description How many files it found something in
+             */
+            found: number;
+            /** @description The job it ran as */
+            job?: string;
+            /** @description What went wrong, for a run that failed */
+            message?: string;
+            /**
+             * @description ok when it found nothing, found when it found something, failed when it couldn't finish
+             * @enum {string}
+             */
+            outcome: "ok" | "found" | "failed";
+            /**
+             * Format: int64
+             * @description How many of those went into quarantine
+             */
+            quarantined?: number;
+            /** @description The run */
+            run: string;
+            /** @description The scan */
+            scan: string;
+            /** @description Who the scan belongs to */
+            scope: components["schemas"]["Scope"];
+            /**
+             * Format: int64
+             * @description Files too large to scan
+             */
+            skipped?: number;
+            /**
+             * Format: date-time
+             * @description When it started
+             */
+            started: string;
+            /**
+             * @description What started it
+             * @enum {string}
+             */
+            trigger: "schedule" | "manual" | "upload" | "deploy";
+        };
+        SecurityRunList: {
+            /** @description The runs, newest first */
+            items: components["schemas"]["SecurityRun"][] | null;
+            /** @description The cursor of the next page; empty on the last */
+            next?: string;
+        };
+        SecurityRunOutput: {
+            /** @description The job the work runs as, whose log shows its progress */
+            job: string;
+        };
+        SecurityRunSummary: {
+            /**
+             * Format: int64
+             * @description How many bytes it read
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description How many files it read
+             */
+            files: number;
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
+            finished?: string;
+            /**
+             * Format: int64
+             * @description How many files it found something in
+             */
+            found: number;
+            /** @description What went wrong, for a run that failed */
+            message?: string;
+            /**
+             * @description ok when it found nothing, found when it found something, failed when it couldn't finish
+             * @enum {string}
+             */
+            outcome: "ok" | "found" | "failed";
+            /**
+             * Format: int64
+             * @description How many of those went into quarantine
+             */
+            quarantined?: number;
+            /** @description The run */
+            run: string;
+            /**
+             * Format: int64
+             * @description Files too large to scan
+             */
+            skipped?: number;
+            /**
+             * Format: date-time
+             * @description When it started
+             */
+            started: string;
+        };
+        /** @description Scan: A scan of accounts' files for web shells, with Racksail's rules for PHP, and for malware, with ClamAV. It runs on a schedule, on files as they are uploaded and on sites' new releases, and reports what it finds in the attention inbox, or moves it into quarantine at once. A scan of the server reads every account's files, or those of the accounts it names; an account's scan reads its own. */
+        SecurityScan: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the scan should be: its settings */
+            spec: components["schemas"]["SecurityScanSpec"];
+            /** @description What Racksail last saw of the scan, as its reconciler reports */
+            status?: components["schemas"]["SecurityScanStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new scan. */
+        SecurityScanCreateRequest: {
+            /** @description An ID chosen up front, starting with secscan_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the account; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new scan's settings */
+            spec: components["schemas"]["SecurityScanSpec"];
+        };
+        /** @description One page of scans. */
+        SecurityScanList: {
+            /** @description The scans on this page */
+            items: components["schemas"]["SecurityScan"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        SecurityScanSpec: {
+            /** @description For a scan of the server, the accounts whose files it reads; every account when left out */
+            accounts?: string[] | null;
+            /**
+             * Format: int64
+             * @description The hour, in UTC, daily and weekly scans start at
+             */
+            hour?: number;
+            /** @description Look for malware with ClamAV, which is installed the first time a scan asks for it once an admin has allowed it */
+            malware?: boolean;
+            /**
+             * @description The scan's name
+             * @example nightly
+             */
+            name: string;
+            /**
+             * @description Also scan files as they are uploaded through the file manager, and sites' new releases as they are deployed
+             * @default true
+             */
+            onUpload: boolean;
+            /**
+             * @description Folders within each account's files to read; all of its files when left out
+             * @example [
+             *       "sites"
+             *     ]
+             */
+            paths?: string[] | null;
+            /** @description Move what the scan finds into quarantine at once, out of the account's reach; otherwise it is only reported */
+            quarantine?: boolean;
+            /**
+             * @description How often the scan runs on its own
+             * @default daily
+             * @enum {string}
+             */
+            schedule: "off" | "hourly" | "daily" | "weekly";
+            /**
+             * @description Look for web shells with Racksail's rules for PHP
+             * @default true
+             */
+            webShells: boolean;
+        };
+        SecurityScanStatus: {
+            /** @description The ClamAV version that scans for malware, once it is installed */
+            clamav?: string;
+            /** @description Whether ClamAV was set up for the scan's malware scanning */
+            clamavReady?: boolean;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description How the scan last ran */
+            last?: components["schemas"]["SecurityRunSummary"];
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: date-time
+             * @description When it runs next on its own
+             */
+            next?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * Format: int64
+             * @description Findings of the scan nobody has dealt with yet
+             */
+            open: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * @description Why the scan can't run now: files while Files and terminal, which it reads files through, is off
+             * @enum {string}
+             */
+            waiting?: "files";
+        };
+        /** @description New settings for a scan. */
+        SecurityScanUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The scan's new settings, which replace the old ones whole */
+            spec: components["schemas"]["SecurityScanSpec"];
+        };
+        SecuritySignatureUpdate: {
+            /** @description Whether anything changed, or in check mode would change */
+            changed: boolean;
+            /** @description What changed, or would change */
+            effects?: components["schemas"]["Effect"][] | null;
+        };
+        SecuritySummary: {
+            /**
+             * Format: int64
+             * @description Findings nobody has dealt with yet
+             */
+            open: number;
+            /**
+             * Format: int64
+             * @description Files the quarantine holds, for those who may see it
+             */
+            quarantined?: number;
+            /** @description The open findings by severity: critical, high and medium */
+            severity: {
+                [key: string]: number;
+            };
+        };
         SensorReading: {
             /**
              * @description The bus the chip sits on
@@ -43050,6 +45508,56 @@ export interface components {
             /** @description The version running now */
             running: string;
         };
+        SetupAddressCheck: {
+            /** @description Whether the internet sees an address in the range carriers share between customers, so nothing outside can reach the server on it */
+            carrierNat?: boolean;
+            /** @description Why the public IPv4 address isn't known */
+            error?: string;
+            /** @description Behind NAT, the ports to forward to the server on the router: the panel's, those of the modules that are on, and those the edge keeps open, as the server's firewall opens them; SSH's is left out */
+            forward?: components["schemas"]["SetupPort"][] | null;
+            /**
+             * @description The IPv4 address the internet sees the server at
+             * @example 203.0.113.10
+             */
+            ipv4?: string;
+            /**
+             * @description The server's public IPv6 address
+             * @example 2001:db8::10
+             */
+            ipv6?: string;
+            /** @description The addresses on the server's interfaces */
+            local?: components["schemas"]["SetupLocalAddress"][] | null;
+            /** @description Whether the server reaches the internet through NAT: it has only a private IPv4 address, and a router forwards what reaches the public one */
+            nat: boolean;
+        };
+        SetupCheckInput: {
+            /** @description Also check that mail can leave the server on port 25, and the reverse DNS of its public addresses */
+            mail?: boolean;
+            /**
+             * @description The server's fully qualified name to look up, such as server1.example.com
+             * @example server1.example.com
+             */
+            name?: string;
+            /** @description Name server names to look up, such as ns1.example.com, which should point at the server when it answers for its domains */
+            nameservers?: string[] | null;
+        };
+        SetupChecks: {
+            /** @description The server's addresses and the one the internet sees */
+            addresses: components["schemas"]["SetupAddressCheck"];
+            /**
+             * Format: date-time
+             * @description When the checks ran
+             */
+            checkedAt: string;
+            /** @description Whether mail can leave on port 25 */
+            mail?: components["schemas"]["SetupMailCheck"];
+            /** @description What the server's name resolves to */
+            name?: components["schemas"]["SetupNameCheck"];
+            /** @description What each name server's name resolves to */
+            nameservers?: components["schemas"]["SetupNameCheck"][] | null;
+            /** @description The reverse DNS of each public address */
+            reverse?: components["schemas"]["SetupReverseCheck"][] | null;
+        };
         SetupInput: {
             /** @description The setup code from the panel's log or the server's console */
             code: string;
@@ -43065,9 +45573,155 @@ export interface components {
             /** @description The admin's username */
             username: string;
         };
+        SetupLocalAddress: {
+            /**
+             * @description The address, without its prefix length
+             * @example 192.168.1.10
+             */
+            address: string;
+            /**
+             * @description The interface
+             * @example eno1
+             */
+            interface: string;
+            /** @description Whether the internet can reach it directly */
+            public: boolean;
+        };
+        SetupMailCheck: {
+            /** @description Why the connection failed; a timeout is what a blocked port looks like */
+            error?: string;
+            /** @description What it answered */
+            greeting?: string;
+            /** @description Whether it answered, so the server's provider doesn't block port 25 */
+            open: boolean;
+            /** @description The mail server tried */
+            target: string;
+        };
+        SetupNameCheck: {
+            /** @description The addresses it resolves to */
+            addresses?: string[] | null;
+            /** @description Why it couldn't be looked up */
+            error?: string;
+            /** @description The name looked up */
+            name: string;
+            /**
+             * @description here when every address it has is the server's, partly when only some are, elsewhere when none are, missing when it doesn't resolve
+             * @enum {string}
+             */
+            state: "here" | "partly" | "elsewhere" | "missing" | "invalid" | "error";
+        };
+        SetupPort: {
+            /**
+             * @description What serves it: the panel, a module that is on, or the edge, which publishes the web interfaces of modules
+             * @example Web hosting
+             */
+            for: string;
+            /**
+             * Format: int64
+             * @description The port
+             * @example 443
+             */
+            port: number;
+            /**
+             * @description tcp or udp
+             * @enum {string}
+             */
+            protocol: "tcp" | "udp";
+        };
+        SetupProgressChange: {
+            /** @description true finishes the wizard, so the panel stops offering it; false offers it again */
+            finished?: boolean;
+            /** @description Steps to mark */
+            steps?: components["schemas"]["SetupStepChange"][] | null;
+        };
+        SetupRestore: {
+            /** @description Why the restore didn't start; empty while it waits for the backups module to start it */
+            error?: string;
+        };
+        SetupReverseCheck: {
+            /** @description The address */
+            address: string;
+            /** @description Why it couldn't be looked up */
+            error?: string;
+            /** @description The names its PTR records give */
+            names?: string[] | null;
+            /**
+             * @description match when it gives the server's name, other when it gives another, missing when it has none
+             * @enum {string}
+             */
+            state: "match" | "other" | "missing" | "error";
+        };
+        SetupServer: {
+            /** @description Its architecture: amd64 or arm64 */
+            arch?: string;
+            /** @description Why the server couldn't be described */
+            error?: string;
+            /** @description Its fully qualified name */
+            fqdn?: string;
+            /** @description Its host name */
+            hostname?: string;
+            /**
+             * Format: int64
+             * @description Its memory
+             */
+            memoryBytes?: number;
+            /**
+             * @description The size class of local model the server's memory suits: small from about 4 GB, medium from 8 GB and large from 16 GB; empty below, where a provider suits better
+             * @enum {string}
+             */
+            modelSize?: "small" | "medium" | "large";
+        };
         SetupStatusOutputBody: {
             /** @description Whether the panel still waits for its first admin */
             required: boolean;
+        };
+        SetupStep: {
+            /**
+             * Format: date-time
+             * @description When it was last done or skipped
+             */
+            at?: string;
+            /** @description Who did or skipped it */
+            by?: string;
+            /**
+             * @description The step: profile, name (host name and name servers), network (addresses, NAT, port 25 and reverse DNS), assistant, backups, notifications or start (a first site, app or migration)
+             * @enum {string}
+             */
+            id: "profile" | "name" | "network" | "assistant" | "backups" | "notifications" | "start";
+            /**
+             * @description todo until someone does or skips it
+             * @enum {string}
+             */
+            state: "todo" | "done" | "skipped";
+        };
+        SetupStepChange: {
+            /**
+             * @description The step
+             * @enum {string}
+             */
+            id: "profile" | "name" | "network" | "assistant" | "backups" | "notifications" | "start";
+            /**
+             * @description What became of it
+             * @enum {string}
+             */
+            state: "todo" | "done" | "skipped";
+        };
+        SetupWizard: {
+            /** @description Whether an admin finished or closed the wizard, so the panel stops offering it */
+            finished: boolean;
+            /**
+             * Format: date-time
+             * @description When the wizard was finished or closed
+             */
+            finishedAt?: string;
+            /** @description Who finished or closed it */
+            finishedBy?: string;
+            /** @description A restore the installer handed over, while it hasn't started */
+            restore?: components["schemas"]["SetupRestore"];
+            /** @description What the server is */
+            server: components["schemas"]["SetupServer"];
+            /** @description The wizard's steps in order, with how far each got */
+            steps: components["schemas"]["SetupStep"][] | null;
         };
         ShareGroupItem: {
             /** @description Its members, by the key of their share user item */
@@ -51278,6 +53932,781 @@ export interface operations {
                 content?: never;
             };
             /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importAutomationsWorkflow: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationsImportInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAutomationsOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationsOverview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAutomationsPlaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationsPlaces"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAutomationsRuns: {
+        parameters: {
+            query?: {
+                /** @description Only the runs of this workflow */
+                workflow?: string;
+                /** @description Only runs in this state */
+                state?: "queued" | "running" | "waiting" | "succeeded" | "failed" | "canceled" | "rejected" | "skipped";
+                /** @description Only each workflow's newest run, which the state then narrows */
+                latest?: boolean;
+                /** @description How many runs a page holds; 50 when 0 */
+                limit?: number;
+                /** @description The next page's cursor, from the page before */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationsRunPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAutomationsRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's ID */
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationsRun"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    receiveAutomationsWebhook: {
+        parameters: {
+            query?: {
+                /** @description The signature of the address, which is the credential */
+                signature?: string;
+            };
+            header?: {
+                /** @description The body's type */
+                "Content-Type"?: string;
+                /** @description What sent it */
+                "User-Agent"?: string;
+                /** @description The kind of delivery, when the sender names it */
+                "X-Event-Type"?: string;
+            };
+            path: {
+                /** @description The workflow */
+                workflow: string;
+                /** @description The webhook trigger's ID */
+                trigger: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationsDelivery"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAutomationsWorkflows: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of workflows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationsWorkflowList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createAutomationsWorkflow: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationsWorkflowCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAutomationsWorkflow: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The automation's ID, which starts with auwf_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The automation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationsWorkflow"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateAutomationsWorkflow: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The automation's ID, which starts with auwf_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationsWorkflowUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteAutomationsWorkflow: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the automation since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The automation's ID, which starts with auwf_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the automation from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    approveAutomationsWorkflow: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The automation's ID, which starts with auwf_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationsDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cancelAutomationsWorkflow: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The automation's ID, which starts with auwf_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationsCancelInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rejectAutomationsWorkflow: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The automation's ID, which starts with auwf_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationsDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    runAutomationsWorkflow: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The automation's ID, which starts with auwf_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationsRunInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exportAutomationsWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workflow's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationsExport"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAutomationsWorkflowHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The automation's ID, which starts with auwf_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    makeAutomationsWebhookAddress: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it or showing an address */
+                dryRun?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The workflow's ID */
+                id: string;
+                /** @description The webhook trigger's ID */
+                trigger: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it or showing an address, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationsWebhookAddress"];
+                };
+            };
+            /** @description The change set, applied, with the webhook's new address shown once */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationsWebhookAddress"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -82855,6 +86284,82 @@ export interface operations {
             };
         };
     };
+    getMigrationUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The migration's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationUploadState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    putMigrationUploadChunk: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID */
+                id: string;
+                /** @description The piece's number, from 0 */
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationUploadState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listMigrationSources: {
         parameters: {
             query?: never;
@@ -90448,6 +93953,1124 @@ export interface operations {
             };
         };
     };
+    updateSecuritySignatures: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the change would do, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecuritySignatureUpdate"];
+                };
+            };
+            /** @description What it did */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecuritySignatureUpdate"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSecurityEngines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityEngines"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSecurityFindings: {
+        parameters: {
+            query?: {
+                /** @description Only findings in this state */
+                state?: "open" | "quarantined" | "ignored" | "resolved" | "";
+                /** @description Only findings in this account's files */
+                account?: string;
+                /** @description Only what this scan found */
+                scan?: string;
+                /** @description Only findings of files below this folder of the account's files, such as sites/blog; needs account */
+                folder?: string;
+                /** @description How many to list; 100 when left out */
+                limit?: number;
+                /** @description Where to go on from: the previous page's next */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityFindingList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    quarantineSecurityFinding: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The finding */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the change would do, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityQuarantinedFile"];
+                };
+            };
+            /** @description What it did */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityQuarantinedFile"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setSecurityFindingState: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The finding */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityFindingStateRequest"];
+            };
+        };
+        responses: {
+            /** @description What the change would do, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityFinding"];
+                };
+            };
+            /** @description What it did */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityFinding"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSecurityIntegrity: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of integrity */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityIntegrityList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createSecurityIntegrity: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityIntegrityCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSecurityIntegrityReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityIntegrityReport"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSecurityIntegrity: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The file integrity's ID, which starts with secint_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file integrity */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityIntegrity"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateSecurityIntegrity: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The file integrity's ID, which starts with secint_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityIntegrityUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteSecurityIntegrity: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the file integrity since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The file integrity's ID, which starts with secint_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the file integrity from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    acceptSecurityIntegrity: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The file integrity's ID, which starts with secint_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityAcceptInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkSecurityIntegrity: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The file integrity's ID, which starts with secint_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSecurityIntegrityHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The file integrity's ID, which starts with secint_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSecurityQuarantine: {
+        parameters: {
+            query?: {
+                /** @description Only files taken from this account */
+                account?: string;
+                /** @description How many to list; 100 when left out */
+                limit?: number;
+                /** @description Where to go on from: the previous page's next */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityQuarantineList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteSecurityQuarantined: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The quarantined file */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the change would do, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityQuarantinedFile"];
+                };
+            };
+            /** @description What it did */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityQuarantinedFile"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restoreSecurityQuarantined: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The quarantined file */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityRestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description What the change would do, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityQuarantinedFile"];
+                };
+            };
+            /** @description What it did */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityQuarantinedFile"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSecurityRuns: {
+        parameters: {
+            query?: {
+                /** @description Only this scan's runs */
+                scan?: string;
+                /** @description How many to list; 50 when left out */
+                limit?: number;
+                /** @description Where to go on from: the previous page's next */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityRunList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSecurityScans: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value, in any case */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of scans */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityScanList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createSecurityScan: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityScanCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSecurityScan: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The scan's ID, which starts with secscan_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The scan */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityScan"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateSecurityScan: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The scan's ID, which starts with secscan_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityScanUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteSecurityScan: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the scan since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The scan's ID, which starts with secscan_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the scan from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    runSecurityScan: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The scan's ID, which starts with secscan_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSecurityScanHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The scan's ID, which starts with secscan_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSecuritySummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecuritySummary"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getSession: {
         parameters: {
             query?: never;
@@ -90592,6 +95215,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSetupWizard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupWizard"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    saveSetupWizard: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupProgressChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupWizard"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupCheckInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupChecks"];
                 };
             };
             /** @description Error */

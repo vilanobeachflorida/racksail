@@ -290,7 +290,8 @@ function MyPreferences() {
   );
 }
 
-function AddChannel({ onDone }: { onDone: () => void }) {
+/** A new notification channel, previewed before it is added. */
+export function AddChannel({ onDone }: { onDone: () => void }) {
   const intl = useIntl();
   const api = useApi();
   const flow = useChangeFlow({ onApplied: onDone });

@@ -15,7 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/design/components/ui/table";
-import { asMigration, list, migrationPath } from "../api";
+import { asMigration, list, migrationPath, whereFrom } from "../api";
 import { m } from "../m";
 import { MigrationScreen, StageBadge, useWork } from "../shared";
 
@@ -90,7 +90,7 @@ function Migrations({ kind }: { kind: Kind }) {
                       {mig.spec.name}
                     </Link>
                   </TableCell>
-                  <TableCell>{mig.spec.settings.ssh?.host ?? mig.spec.source}</TableCell>
+                  <TableCell>{whereFrom(mig.spec)}</TableCell>
                   <TableCell>
                     <StageBadge stage={mig.status?.stage} />
                   </TableCell>

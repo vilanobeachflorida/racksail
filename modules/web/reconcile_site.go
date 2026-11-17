@@ -228,7 +228,16 @@ func connectionEnv(c capabilities.DatabaseConnection, password string) map[strin
 		url += ":" + strconv.Itoa(c.Port)
 	}
 	url += "/" + c.Database
-	if c.Socket != "" {
+	switch {
+	case c.Socket == "":
+	case c.Family == capabilities.DatabasePostgreSQL:
+		// libpq and the drivers that read its URLs refuse a socket
+		// parameter, and take the socket's directory as the host, which
+		// a server with a TCP address doesn't need.
+		if c.Host == "" {
+			url += "?host=" + c.Socket
+		}
+	default:
 		url += "?socket=" + c.Socket
 	}
 	env["DATABASE_URL"] = url

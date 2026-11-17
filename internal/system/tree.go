@@ -7,6 +7,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Tree is a directory that operations can't leave. Names are slash-separated
@@ -34,6 +35,14 @@ type Tree interface {
 	Symlink(target, name string, owner Owner) error
 	Remove(name string) error
 	Close() error
+}
+
+// TreeTimes is a Tree that sets when a name in it was last modified,
+// never following a link, as copies that keep files' times need: a site's
+// files keep their Last-Modified and ETag, and a copy again can tell what
+// changed by size and time.
+type TreeTimes interface {
+	SetModTime(name string, mtime time.Time) error
 }
 
 // RandomReader reads a file at any offset, as zip archives need.

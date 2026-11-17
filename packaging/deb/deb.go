@@ -9,6 +9,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
+	"github.com/vilanobeachflorida/racksail/packaging/motd"
 )
 
 // Binary is where the package installs racksail.
@@ -30,7 +31,16 @@ type Package struct {
 	Enable, Start []string
 	// Sysusers and Tmpfiles create the users and directories.
 	Sysusers, Tmpfiles []byte
+	// Motd adds Racksail's status to the message SSH logins show, and
+	// ConsoleDropIn runs the status screen on the first console, as the
+	// convert plan installs them.
+	Motd, ConsoleDropIn []byte
 }
+
+// ConsoleDropInDir is where the package keeps the first console's drop-in,
+// in the vendor directory, where an administrator's own drop-ins in /etc
+// override it.
+const ConsoleDropInDir = "/usr/lib/systemd/system/getty@tty1.service.d/"
 
 // Render builds the package's files for a racksail binary at binary.
 func Render(binary string) (*Package, error) {
@@ -73,6 +83,8 @@ func Render(binary string) (*Package, error) {
 					return nil, fmt.Errorf("the convert plan's step %q has an operation the package can't express: %s", s.Title, op.Op)
 				}
 				p.Enable = append(p.Enable, in.Names...)
+			case agent.ConsoleScreenInput:
+				p.Motd, p.ConsoleDropIn = motd.Script, motd.ConsoleDropIn(in.Binary)
 			case agent.UnitInput:
 				if op.Op != agent.StartUnit.Name() {
 					return nil, fmt.Errorf("the convert plan's step %q has an operation the package can't express: %s", s.Title, op.Op)
@@ -122,13 +134,14 @@ func (p *Package) Scripts() (map[string][]byte, error) {
 	stop := slices.Clone(services)
 	slices.Reverse(stop)
 	data := map[string]any{
-		"ScriptBinary": ScriptBinary,
-		"Units":        strings.Join(p.UnitOrder, " "),
-		"Enable":       strings.Join(p.Enable, " "),
-		"Start":        strings.Join(p.Start, " "),
-		"Services":     strings.Join(services, " "),
-		"Stop":         strings.Join(stop, " "),
-		"Restart":      strings.Join(slices.DeleteFunc(slices.Clone(services), func(u string) bool { return strings.HasSuffix(u, ".socket") }), " "),
+		"ScriptBinary":  ScriptBinary,
+		"ScriptConsole": motd.ConsoleDropInPath,
+		"Units":         strings.Join(p.UnitOrder, " "),
+		"Enable":        strings.Join(p.Enable, " "),
+		"Start":         strings.Join(p.Start, " "),
+		"Services":      strings.Join(services, " "),
+		"Stop":          strings.Join(stop, " "),
+		"Restart":       strings.Join(slices.DeleteFunc(slices.Clone(services), func(u string) bool { return strings.HasSuffix(u, ".socket") }), " "),
 	}
 	out := map[string][]byte{}
 	for name, text := range scripts {
@@ -151,9 +164,11 @@ func (p *Package) Scripts() (map[string][]byte, error) {
 // dpkg installs into another root, nothing touches the running system.
 var scripts = map[string]string{
 	// Racksail's install script sets a server up with its own binary, run by
-	// units in /etc/systemd/system that override the package's. apt would
-	// then update a binary the services don't run, so the package refuses
-	// such a server, as the script refuses one with the package.
+	// units in /etc/systemd/system that override the package's and a drop-in
+	// for the first console in /usr/local/lib/systemd/system that overrides
+	// the package's. apt would then update a binary the services don't run,
+	// so the package refuses such a server, as the script refuses one with
+	// the package.
 	"preinst": `#!/bin/sh
 # Written by packaging/deb from the plan of racksail install --convert.
 set -e
@@ -166,6 +181,10 @@ if [ "$1" = install ]; then
 			converted=1
 		fi
 	done
+	# The script's drop-in for the first console would mask the package's.
+	if grep -qsF {{.ScriptBinary}} "${DPKG_ROOT:-}{{.ScriptConsole}}"; then
+		converted=1
+	fi
 	if [ -n "$converted" ]; then
 		cat >&2 <<'END'
 racksail: this server already runs Racksail from {{.ScriptBinary}},
@@ -212,6 +231,8 @@ if [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
 	# Then whatever is enabled and stopped starts, such as after the package
 	# was removed and is installed again; disabled units stay stopped.
 	deb-systemd-invoke start {{.Start}} >/dev/null || true
+	# The first console shows Racksail's status in place of its login prompt.
+	deb-systemd-invoke try-restart getty@tty1.service >/dev/null || true
 fi
 `,
 	"prerm": `#!/bin/sh

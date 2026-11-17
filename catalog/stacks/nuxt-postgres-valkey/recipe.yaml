@@ -1,0 +1,122 @@
+format: 1
+kind: stack
+id: nuxt-postgres-valkey
+name: Nuxt, PostgreSQL and Valkey
+version: "2026.11.09"
+summary: A new Nuxt app with a PostgreSQL database and a Valkey cache of its own, for full-stack apps on Nitro.
+description: >-
+  Installs together, as one change: a PostgreSQL server and a Valkey server dedicated to the app, its database
+  and the user it connects as, and a Node.js site with Racksail's Nuxt preset whose first release is Nuxt's
+  official starter, pinned at a commit of nuxt/starter's v4 branch, installed with npm install and built with
+  nuxt build. The app runs Nitro's server from .output. It finds its database in DATABASE_URL, a postgresql://
+  address of the server's port on 127.0.0.1 with nothing after the database's name, which Drizzle, Prisma,
+  postgres.js and node-postgres all read, and its cache in REDIS_URL, a unix socket only the account can reach,
+  for Nitro's redis storage driver or ioredis. The app is yours from there: download its files, or connect a
+  Git repository in the site's Deploys tab and deploy from it.
+license: MIT AND PostgreSQL AND BSD-3-Clause
+licenseClass: open-source
+homepage: https://nuxt.com/
+source: https://github.com/nuxt/starter/tree/v4
+icon: icon.svg
+categories: [javascript, databases, caching, frameworks]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [web, databases], memoryMB: 1536, diskMB: 2048}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: "The address the app is served at, such as app.example.com."
+    required: true
+  - name: name
+    type: string
+    label: Name
+    description: Names the site and, with -db and -cache after it, its two database servers, which must be unique on the server.
+    default: nuxt
+    pattern: "[a-z][a-z0-9-]{0,12}[a-z0-9]"
+  - name: node
+    type: select
+    label: Node.js
+    default: "24"
+    options:
+      - {value: "26", label: Node.js 26}
+      - {value: "24", label: Node.js 24}
+      - {value: "22", label: Node.js 22}
+  - name: databasePassword
+    type: password
+    label: Database password
+    description: "The password the app's database user signs in with: at least 16 letters, digits, dots, hyphens, underscores or tildes, since every account on the server can reach the database's port."
+    required: true
+    pattern: "[A-Za-z0-9._~-]{16,128}"
+# The site unpacks this download, so a new commit and the checksums the pins
+# workflow writes for it reach the site's archive too.
+downloads:
+  - &release
+    url: https://codeload.github.com/nuxt/starter/tar.gz/13659102e9c35042f8c56e5d9deb3e1bd8c96fac
+    sha256: b2ec37b71289aea897e97172f3d0735ae2108d6a97049028f13feb5e67327947
+    size: 1915
+resources:
+  - name: postgres
+    kind: databases.server
+    spec: {name: "${inputs.name}-db", engine: postgresql, version: "17", description: "PostgreSQL for ${inputs.domain}"}
+  - name: valkey
+    kind: databases.server
+    spec:
+      name: "${inputs.name}-cache"
+      engine: valkey
+      version: "8.1"
+      memoryMB: 128
+      persistence: none
+      eviction: allkeys-lru
+      description: Valkey cache for ${inputs.domain}
+  - name: database
+    kind: databases.database
+    spec: {server: "${resources.postgres.id}", name: app, description: "The database of ${inputs.domain}"}
+    dependsOn: [postgres]
+  - name: user
+    kind: databases.user
+    spec:
+      server: "${resources.postgres.id}"
+      username: app
+      password: "${inputs.databasePassword}"
+      grants: [{database: "${resources.database.id}", access: all}]
+      description: The user ${inputs.domain} connects as
+    dependsOn: [database]
+  - name: site
+    kind: web.site
+    spec:
+      name: "${inputs.name}"
+      domains: [{name: "${inputs.domain}"}]
+      framework: nuxt
+      runtime: {version: "${inputs.node}"}
+      source:
+        type: archive
+        archive:
+          <<: *release
+          format: tar.gz
+          strip: 1
+      env:
+        REDIS_URL: "unix:///run/racksail-db/${inputs.name}-cache/valkey.sock"
+      database: "${resources.database.id}"
+    dependsOn: [user, valkey]
+health:
+  - {type: http, target: "https://${inputs.domain}/", timeoutSeconds: 600}
+  - {type: unit, target: "racksail-db-${inputs.name}-db.service"}
+  - {type: unit, target: "racksail-db-${inputs.name}-cache.service"}
+upgrade:
+  strategy: manual
+  notes: >-
+    The app is yours once installed, and so is the version of Nuxt it uses: upgrade it in its package.json and
+    deploy. The servers move to new patch releases with the server's packages, and a new PostgreSQL major version
+    is a switch made on the database server's own page, which dumps and restores the database.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, everything the stack made is kept: the site, still serving the app, the
+    database with its server and the user the site connects as, so the site goes on reaching it, and the cache
+    server. They stay on the Sites and Databases pages, where removing them deletes their data after a snapshot,
+    and while they are there a new install needs another name.
+tests:
+  inputs:
+    domain: app.example.test
+    databasePassword: correct-horse-battery
+  timeoutSeconds: 1200

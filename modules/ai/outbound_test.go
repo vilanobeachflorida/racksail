@@ -24,8 +24,9 @@ var sendsPattern = regexp.MustCompile(`(?i)^(send|resend|e-?mail|notify|tell|red
 // send only to where a resource of their own kind already says, or only
 // to the server, never to an address the call names.
 var sendsToItsOwn = map[string]string{
-	"syncDnsZone":         "the zone's records go to the DNS service its provider names",
-	"putFilesUploadPiece": "the caller sends a piece of a file to the server; nothing leaves it",
+	"syncDnsZone":             "the zone's records go to the DNS service its provider names",
+	"putFilesUploadPiece":     "the caller sends a piece of a file to the server; nothing leaves it",
+	"putMigrationUploadChunk": "the caller sends a piece of a migration's archive to the server; nothing leaves it",
 }
 
 // generatedOperations reads every operation of the whole API from the
@@ -416,8 +417,9 @@ func TestReplayedChangesAreAccountedFor(t *testing.T) {
 			t.Errorf("%s is offered as a tool", id)
 		}
 	}
-	for _, id := range []string{"restoreBackupsAccount", "importMigrationAccounts", "rollbackBuilderRecipe", "rollbackCoreUpdateSettings", "createDnsRecord", "updateDnsRecord",
-		"importDnsRecords", "createSchemaKindResource", "updateSchemaKindResource", "runSchemaKindAction"} {
+	for _, id := range []string{"restoreBackupsAccount", "importMigrationAccounts", "rollbackBuilderRecipe", "rollbackCoreUpdateSettings", "restoreSecurityQuarantined", "createDnsRecord", "updateDnsRecord",
+		"importDnsRecords", "createSchemaKindResource", "updateSchemaKindResource", "runSchemaKindAction", "importAutomationsWorkflow",
+		"runAutomationsWorkflow", "approveAutomationsWorkflow"} {
 		if tool, ok := offered[id]; !ok || !tool.Approval || !tool.asks(nil) {
 			t.Errorf("%s doesn't always ask", id)
 		}
@@ -454,14 +456,14 @@ func TestChangesThatReachAddressesAsk(t *testing.T) {
 		"createMailServer": "body.spec.postmaster", "updateMailDomain": "body.spec.relay", "createMonitoringCheck": "body.spec.target",
 		"updateMonitoringCheck": "body.spec.target", "createVmsIso": "body.spec.source.url", "openCoreAccount": "body.owner",
 		"createWebSite": "body.spec.source.git.url", "updateMonitoringSettings": "body.spec.export", "createContainersApp": "body.spec.image",
-		"createMigrationMigration": "body.spec.settings",
+		"createMigrationMigration": "body.spec.settings", "createAutomationsWorkflow": "body.spec.steps", "updateAutomationsWorkflow": "body.spec.onFailure",
 	} {
 		tool := get(name)
 		if tool.Approval || !slices.Contains(tool.AsksFor, field) {
 			t.Errorf("%s asks for %v, not for %s alone", name, tool.AsksFor, field)
 		}
 	}
-	for _, name := range []string{"updateWebSite", "updateCoreAccount", "deleteMailMailbox"} {
+	for _, name := range []string{"updateWebSite", "updateCoreAccount", "deleteMailMailbox", "cancelAutomationsWorkflow", "rejectAutomationsWorkflow"} {
 		if tool := get(name); tool.Approval {
 			t.Errorf("%s always asks", name)
 		}

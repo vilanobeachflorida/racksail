@@ -69,6 +69,16 @@ contents:
     dst: /usr/share/racksail/apt/
     file_info:
       mode: 0644
+  # Racksail's status at SSH logins and on the first console.
+  - src: build/deb/motd/50-racksail
+    dst: /etc/update-motd.d/50-racksail
+    type: config
+    file_info:
+      mode: 0755
+  - src: build/deb/console/racksail-console.conf
+    dst: /usr/lib/systemd/system/getty@tty1.service.d/racksail-console.conf
+    file_info:
+      mode: 0644
 
 scripts:
   preinstall: build/deb/scripts/preinst

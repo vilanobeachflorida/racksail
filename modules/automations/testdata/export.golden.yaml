@@ -1,0 +1,86 @@
+# A Racksail workflow. Import it under Automations, or with importAutomationsWorkflow.
+format: 1
+kind: automations.workflow
+workflow:
+  name: Nightly updates
+  description: Updates the staging site, checks it and pushes it to production once approved.
+  triggers:
+    - id: nightly
+      type: schedule
+      schedule: 0 3 * * *
+      timezone: Europe/Lisbon
+    - id: down
+      type: event
+      events:
+        - web.site.unreachable
+      filter: event.data.status >= 500
+      minSeverity: warning
+    - id: deploy
+      type: webhook
+  inputs:
+    - name: site
+      title: Site
+      type: resource
+      kind: web.site
+      required: true
+  variables:
+    label: nightly-{{ run.id }}
+  steps:
+    - id: site
+      type: read
+      read:
+        kind: web.site
+        resource: '{{ inputs.site }}'
+    - id: ready
+      type: condition
+      condition:
+        expression: steps.site.result.status.phase == 'ready'
+        else: fail
+    - id: update
+      name: Update the staging copy
+      type: action
+      action:
+        kind: web.site
+        op: action
+        resource: '{{ inputs.site }}'
+        name: run
+        input:
+          args:
+            - core
+            - update
+          tool: wp
+      retry:
+        attempts: 3
+        delaySeconds: 60
+      timeoutSeconds: 1800
+    - id: settle
+      type: wait
+      wait:
+        duration: 5m
+    - id: ok
+      type: approval
+      approval:
+        message: Push {{ inputs.site }} to production?
+        timeoutMinutes: 720
+    - id: push
+      type: action
+      action:
+        kind: web.site
+        op: action
+        resource: '{{ inputs.site }}'
+        name: push
+    - id: tell
+      type: notify
+      notify:
+        to:
+          - email: ops@example.com
+        title: '{{ workflow.name }} pushed {{ inputs.site }}'
+      continueOnError: true
+  identity:
+    permissions:
+      - web.site.run
+      - web.site.push
+  concurrency:
+    limit: 1
+    whenBusy: skip
+  timeoutMinutes: 1440

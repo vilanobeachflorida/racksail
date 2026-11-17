@@ -1,0 +1,14 @@
+{
+  "error.automations.name_taken": "There is already a workflow called {value} here.",
+  "error.automations.run_not_found": "There's no run {run} of this workflow.",
+  "error.automations.not_waiting": "The run {run} isn't waiting for approval.",
+  "error.automations.not_approver": "The approval step names who may decide, and you aren't one of them.",
+  "error.automations.run_ended": "The run {run} has ended already.",
+  "error.automations.paused": "The workflow {name} is paused. Resume it to run it.",
+  "error.automations.input_missing": "The run needs a value for {input}.",
+  "error.automations.no_webhook": "The workflow has no webhook trigger {trigger}.",
+  "error.automations.bad_yaml": "The file can't be read as a workflow: {reason}.",
+  "error.automations.bad_signature": "There's no webhook at this address.",
+  "error.automations.queue_full": "{name} has as many runs waiting in the queue as the module's settings allow. Wait for them to start.",
+  "error.automations.off": "The automations module is turned off, so workflows don't run."
+}

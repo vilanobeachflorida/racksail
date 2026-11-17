@@ -44,7 +44,7 @@
   "marketplace.fit.disk.short": "It needs {need} of free disk space, and {path} has only {have}. Free some space first.",
   "marketplace.fit.arch.ok": "It runs on {arch} servers, as this one is.",
   "marketplace.fit.arch.wrong": "It runs on {arch} servers, and this one is {have}.",
-  "marketplace.fit.feature.name": "{feature, select, kvm {KVM, to run virtual machines} iommu {an IOMMU, to pass devices through} virtualization {hardware virtualization} gpu {a GPU} other {the CPU feature {feature}}}",
+  "marketplace.fit.feature.name": "{key, select, kvm {KVM, to run virtual machines} iommu {an IOMMU, to pass devices through} tpm {a TPM} virtualization {hardware virtualization} x86_64_v2 {a processor with x86-64-v2} other {the CPU feature {feature}}}",
   "marketplace.fit.feature.ok": "It needs {feature}, which the server has.",
   "marketplace.fit.feature.missing": "It needs {feature}, which the server doesn't have.",
 
