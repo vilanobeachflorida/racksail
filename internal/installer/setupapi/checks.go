@@ -2,7 +2,6 @@ package setupapi
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -22,11 +21,6 @@ import (
 
 // MailProbe is the mail server the check of port 25 tries to reach.
 const MailProbe = "gmail-smtp-in.l.google.com:25"
-
-// publicAddressOp is the agent's operation that asks an address echo
-// service which address the internet sees the server at. The home module
-// defines it, and every agent has it whether or not the module is on.
-const publicAddressOp = "home.LookupAddress"
 
 // addressTTL is how long the addresses found are reused, so checking a
 // name as someone types it doesn't ask the echo service every time.
@@ -226,18 +220,9 @@ func (c *checker) lookUpAddresses(ctx context.Context) SetupAddressCheck {
 	// Only a private IPv4 address: a router in front translates, and the
 	// echo service says which address it has.
 	out.NAT = true
-	raw, err := c.agent.Call(ctx, publicAddressOp, json.RawMessage(`{"family":4}`), agent.CallOptions{})
+	answer, err := agent.LookupPublicAddress.Call(ctx, c.agent, agent.PublicAddressInput{Family: 4}, agent.CallOptions{})
 	if err != nil {
 		out.Error = "the address the internet sees couldn't be asked for: " + err.Error()
-		return out
-	}
-	var answer struct {
-		Address    string `json:"address"`
-		CarrierNAT bool   `json:"carrierNat"`
-		Error      string `json:"error"`
-	}
-	if err := json.Unmarshal(raw, &answer); err != nil {
-		out.Error = err.Error()
 		return out
 	}
 	out.IPv4, out.CarrierNAT, out.Error = answer.Address, answer.CarrierNAT, answer.Error

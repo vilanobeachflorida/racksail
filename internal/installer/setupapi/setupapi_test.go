@@ -24,9 +24,6 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
-
-	// The home module's agent operation asks the address echo service.
-	_ "github.com/vilanobeachflorida/racksail/modules/home"
 )
 
 type signedIn struct{ actor *auth.Actor }

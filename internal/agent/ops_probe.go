@@ -1,9 +1,11 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"slices"
@@ -174,3 +176,144 @@ var DialMail = Register(Def[DialMailInput, system.DialResult]{
 		})
 	},
 })
+
+// echoServices are where LookupPublicAddress asks which address the
+// internet sees the server at, for each family; each answers with the
+// address and nothing else. The second is asked when the first doesn't
+// answer.
+var echoServices = map[int][]string{
+	4: {"https://ipv4.icanhazip.com/", "https://api.ipify.org/"},
+	6: {"https://ipv6.icanhazip.com/", "https://api6.ipify.org/"},
+}
+
+// carrierNATRange is the range carriers share between their customers.
+var carrierNATRange = netip.MustParsePrefix("100.64.0.0/10")
+
+// unreachableRanges are the special-purpose ranges whose addresses the
+// internet can't reach, from IANA's registries, beyond those netip already
+// knows as private, loopback, link-local or multicast.
+var unreachableRanges = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.88.99.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("100::/64"),
+	netip.MustParsePrefix("2001::/23"),
+	netip.MustParsePrefix("2002::/16"),
+}
+
+// documentationRanges are set aside for examples. The simulated server is
+// reached at them, so only its answers may carry them.
+var documentationRanges = []netip.Prefix{
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("2001:db8::/32"),
+}
+
+func inRanges(prefixes []netip.Prefix, a netip.Addr) bool {
+	return slices.ContainsFunc(prefixes, func(p netip.Prefix) bool { return p.Contains(a) })
+}
+
+// PublicAddressInput asks for one family's public address.
+type PublicAddressInput struct {
+	Family int `json:"family" enum:"4,6" doc:"4 for the IPv4 address, 6 for the IPv6 one"`
+}
+
+// Validate implements Input.
+func (in PublicAddressInput) Validate() error {
+	if _, ok := echoServices[in.Family]; !ok {
+		return fmt.Errorf("family %d isn't 4 or 6", in.Family)
+	}
+	return nil
+}
+
+// PublicAddress is the address the internet sees the server at.
+type PublicAddress struct {
+	Address string `json:"address,omitempty" doc:"The address, when one was found"`
+	// CarrierNAT says the address is the carrier's own, shared with its
+	// other customers, so nothing outside reaches the server on it.
+	CarrierNAT bool   `json:"carrierNat,omitempty" doc:"Whether the address is in the range carriers use for their own NAT"`
+	Error      string `json:"error,omitempty" doc:"Why no address was found, such as a connection without IPv6"`
+	Source     string `json:"source,omitempty" doc:"The service that answered"`
+}
+
+// parseEchoAnswer reads an echo service's answer: one address of the family
+// asked for that the internet reaches. Documentation addresses pass only
+// with examples, as the simulated server answers with them.
+func parseEchoAnswer(body []byte, family int, examples bool) (netip.Addr, error) {
+	body = bytes.TrimSpace(body)
+	if len(body) == 0 || len(body) > 64 {
+		return netip.Addr{}, errors.New("the address service gave no usable answer")
+	}
+	addr, err := netip.ParseAddr(string(body))
+	if err != nil {
+		return netip.Addr{}, fmt.Errorf("the address service answered %q: %w", body, err)
+	}
+	addr = addr.Unmap()
+	switch {
+	case addr.Zone() != "":
+		return netip.Addr{}, fmt.Errorf("the address service answered a scoped address %s", addr)
+	case family == 4 && !addr.Is4(), family == 6 && !addr.Is6():
+		return netip.Addr{}, fmt.Errorf("asked for an IPv%d address, got %s", family, addr)
+	case carrierNATRange.Contains(addr):
+		return addr, nil
+	case !addr.IsGlobalUnicast() || addr.IsPrivate() || inRanges(unreachableRanges, addr):
+		return netip.Addr{}, fmt.Errorf("%s is not an address the internet reaches", addr)
+	case !examples && inRanges(documentationRanges, addr):
+		return netip.Addr{}, fmt.Errorf("%s is an address for examples, which the internet doesn't reach", addr)
+	}
+	return addr, nil
+}
+
+// LookupPublicAddress asks an address echo service which address the
+// internet sees the server at, which tells a server behind NAT the address
+// of the router in front of it.
+var LookupPublicAddress = Register(Def[PublicAddressInput, PublicAddress]{
+	Name:    "LookupPublicAddress",
+	Summary: "Find the address the internet sees the server at",
+	Description: "Asks an address echo service over HTTPS, icanhazip.com or else ipify.org, which IPv4 or IPv6 address the internet sees " +
+		"this server at, as the setup wizard does to find the router's address in front of a server behind NAT. Answers the internet " +
+		"couldn't reach are refused, and an address in the range carriers share between customers is flagged. No address isn't an error: " +
+		"the answer says why there is none.",
+	ReadOnly: true,
+	Run: func(ctx context.Context, env *Env, in PublicAddressInput) (PublicAddress, error) {
+		var last error
+		for _, url := range echoServices[in.Family] {
+			body, err := fetchEcho(ctx, env.System, url)
+			if err != nil {
+				last = err
+				continue
+			}
+			addr, err := parseEchoAnswer(body, in.Family, env.System.Name == "sim")
+			if err != nil {
+				last = err
+				continue
+			}
+			return PublicAddress{Address: addr.String(), CarrierNAT: carrierNATRange.Contains(addr), Source: url}, nil
+		}
+		return PublicAddress{Error: last.Error()}, nil
+	},
+})
+
+// fetchEcho downloads an echo service's answer of at most 256 bytes.
+func fetchEcho(ctx context.Context, sys *system.Backend, url string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	r, err := sys.Packages.Fetch(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	body, err := io.ReadAll(io.LimitReader(r, 257))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > 256 {
+		return nil, fmt.Errorf("%s answered with more than an address: %w", url, system.ErrTooLarge)
+	}
+	return body, nil
+}
