@@ -110,9 +110,9 @@ var apps = []app{
 		id: "symfony",
 		// public/index.php stands for what the Flex recipes write.
 		files:  map[string]string{"composer.json": `{"require": {"symfony/flex": "^2"}}`, "public/index.php": "<?php"},
-		routes: map[string]int{"/": 404},
+		routes: map[string]int{"/up": 200},
 		keep:   "var/log/prod.log",
-		log:    []string{"$ php -r", "$ composer require symfony/console", "$ php bin/console cache:clear"},
+		log:    []string{"$ php -r", "$ php -r", "$ composer require symfony/console", "$ php bin/console cache:clear"},
 	},
 	{
 		id: "drupal",

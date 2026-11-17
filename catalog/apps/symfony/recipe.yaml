@@ -9,9 +9,10 @@ description: >-
   Deploys the official Symfony skeleton of the 7.4 long-term support release as a PHP site in production mode, with
   its own MariaDB or MySQL database and user. Composer installs the dependencies and Symfony Flex sets up their
   configuration, the application's secret is made on the first deploy and kept outside the releases, and logs and
-  sessions are kept from one release to the next. The database's connection reaches the application as
-  DATABASE_URL, which Doctrine reads once you add it. It suits a fresh application: once you build your own,
-  deploy it from your repository by switching the site's source to Git, and stop upgrading it through this recipe.
+  sessions are kept from one release to the next. Each deploy adds a health route at /up, which the panel checks.
+  The database's connection reaches the application as DATABASE_URL, which Doctrine reads once you add it. It suits
+  a fresh application: once you build your own, deploy it from your repository by switching the site's source to
+  Git, and stop upgrading it through this recipe.
 license: MIT
 licenseClass: open-source
 homepage: https://symfony.com/
@@ -98,6 +99,16 @@ resources:
             php -r 'umask(077); $env = "../../shared/.env.local";
             if (!is_file($env) && file_put_contents($env, "APP_SECRET=" . bin2hex(random_bytes(16)) . PHP_EOL) === false) exit(1);
             if (!is_link(".env.local") && !symlink($env, ".env.local")) exit(1);'
+          # A new application has no pages, so the health check asks for a
+          # route of its own, which only a working front controller answers.
+          # It is written first, so the cache Flex builds holds its route.
+          - >-
+            php -r 'if (!is_dir("src/Controller") && !mkdir("src/Controller", 0755, true)) exit(1);
+            $php = "<?php\n\n// Each deploy writes this file for the health check of the site.\n\nnamespace App\\Controller;\n\n"
+            . "use Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\HttpKernel\\Attribute\\AsController;\n"
+            . "use Symfony\\Component\\Routing\\Attribute\\Route;\n\n#[AsController]\nfinal class HealthController\n{\n    #[Route(\"/up\", name: \"health\", methods: [\"GET\", \"HEAD\"])]\n"
+            . "    public function __invoke(): Response\n    {\n        return new Response(\"OK\", 200, [\"Cache-Control\" => \"no-store\"]);\n    }\n}\n";
+            if (file_put_contents("src/Controller/HealthController.php", $php) === false) exit(1);'
           # The skeleton holds only composer.json: requiring the packages it
           # lists for Flex installs them on the 7.4 release, and their Flex
           # recipes write the configuration, bin/console and public/index.php.
@@ -107,9 +118,7 @@ resources:
     dependsOn: [database, databaseUser]
 health:
   - {type: resource, target: site, timeoutSeconds: 600}
-  # A new application has no pages yet, so Symfony's front controller
-  # answers its home page with its own not found page in production.
-  - {type: http, target: "https://${inputs.domain}/", expect: "404", timeoutSeconds: 120}
+  - {type: http, target: "https://${inputs.domain}/up", expect: "200", timeoutSeconds: 120}
 upgrade:
   strategy: snapshot-then-replace
   notes: >-
