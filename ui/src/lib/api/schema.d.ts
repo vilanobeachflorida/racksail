@@ -13968,6 +13968,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See how far the setup wizard got
+         * @description The setup wizard's steps with how far each got, whether it is finished, what the server is (its name, its memory and the local model size that suits it) and a restore the installer handed over that hasn't started.
+         */
+        get: operations["getSetupWizard"];
+        /**
+         * Save the setup wizard's progress
+         * @description Marks steps of the setup wizard done, skipped or to do, and finishes the wizard so the panel stops offering it, or offers it again. The steps' own settings are saved by their own operations.
+         */
+        put: operations["saveSetupWizard"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setup/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the server's names, addresses and mail
+         * @description Looks at the server the way the internet does: its addresses and the one the internet sees it at, so NAT shows; what its name and its name servers' names resolve to; and, when asked, whether mail can leave on port 25 and what its public addresses' reverse DNS gives. Nothing changes.
+         */
+        post: operations["checkSetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shares/groups": {
         parameters: {
             query?: never;
@@ -41297,6 +41341,54 @@ export interface components {
             /** @description The version running now */
             running: string;
         };
+        SetupAddressCheck: {
+            /** @description Whether the internet sees an address in the range carriers share between customers, so nothing outside can reach the server on it */
+            carrierNat?: boolean;
+            /** @description Why the public IPv4 address isn't known */
+            error?: string;
+            /**
+             * @description The IPv4 address the internet sees the server at
+             * @example 203.0.113.10
+             */
+            ipv4?: string;
+            /**
+             * @description The server's public IPv6 address
+             * @example 2001:db8::10
+             */
+            ipv6?: string;
+            /** @description The addresses on the server's interfaces */
+            local?: components["schemas"]["SetupLocalAddress"][] | null;
+            /** @description Whether the server reaches the internet through NAT: it has only a private IPv4 address, and a router forwards what reaches the public one */
+            nat: boolean;
+        };
+        SetupCheckInput: {
+            /** @description Also check that mail can leave the server on port 25, and the reverse DNS of its public addresses */
+            mail?: boolean;
+            /**
+             * @description The server's fully qualified name to look up, such as server1.example.com
+             * @example server1.example.com
+             */
+            name?: string;
+            /** @description Name server names to look up, such as ns1.example.com, which should point at the server when it answers for its domains */
+            nameservers?: string[] | null;
+        };
+        SetupChecks: {
+            /** @description The server's addresses and the one the internet sees */
+            addresses: components["schemas"]["SetupAddressCheck"];
+            /**
+             * Format: date-time
+             * @description When the checks ran
+             */
+            checkedAt: string;
+            /** @description Whether mail can leave on port 25 */
+            mail?: components["schemas"]["SetupMailCheck"];
+            /** @description What the server's name resolves to */
+            name?: components["schemas"]["SetupNameCheck"];
+            /** @description What each name server's name resolves to */
+            nameservers?: components["schemas"]["SetupNameCheck"][] | null;
+            /** @description The reverse DNS of each public address */
+            reverse?: components["schemas"]["SetupReverseCheck"][] | null;
+        };
         SetupInput: {
             /** @description The setup code from the panel's log or the server's console */
             code: string;
@@ -41312,9 +41404,137 @@ export interface components {
             /** @description The admin's username */
             username: string;
         };
+        SetupLocalAddress: {
+            /**
+             * @description The address, without its prefix length
+             * @example 192.168.1.10
+             */
+            address: string;
+            /**
+             * @description The interface
+             * @example eno1
+             */
+            interface: string;
+            /** @description Whether the internet can reach it directly */
+            public: boolean;
+        };
+        SetupMailCheck: {
+            /** @description Why the connection failed; a timeout is what a blocked port looks like */
+            error?: string;
+            /** @description What it answered */
+            greeting?: string;
+            /** @description Whether it answered, so the server's provider doesn't block port 25 */
+            open: boolean;
+            /** @description The mail server tried */
+            target: string;
+        };
+        SetupNameCheck: {
+            /** @description The addresses it resolves to */
+            addresses?: string[] | null;
+            /** @description Why it couldn't be looked up */
+            error?: string;
+            /** @description The name looked up */
+            name: string;
+            /**
+             * @description here when every address it has is the server's, partly when only some are, elsewhere when none are, missing when it doesn't resolve
+             * @enum {string}
+             */
+            state: "here" | "partly" | "elsewhere" | "missing" | "invalid" | "error";
+        };
+        SetupProgressChange: {
+            /** @description true finishes the wizard, so the panel stops offering it; false offers it again */
+            finished?: boolean;
+            /** @description Steps to mark */
+            steps?: components["schemas"]["SetupStepChange"][] | null;
+        };
+        SetupRestore: {
+            /** @description Why the restore didn't start; empty while it waits for the backups module to start it */
+            error?: string;
+        };
+        SetupReverseCheck: {
+            /** @description The address */
+            address: string;
+            /** @description Why it couldn't be looked up */
+            error?: string;
+            /** @description The names its PTR records give */
+            names?: string[] | null;
+            /**
+             * @description match when it gives the server's name, other when it gives another, missing when it has none
+             * @enum {string}
+             */
+            state: "match" | "other" | "missing" | "error";
+        };
+        SetupServer: {
+            /** @description Its architecture: amd64 or arm64 */
+            arch?: string;
+            /** @description Why the server couldn't be described */
+            error?: string;
+            /** @description Its fully qualified name */
+            fqdn?: string;
+            /** @description Its host name */
+            hostname?: string;
+            /**
+             * Format: int64
+             * @description Its memory
+             */
+            memoryBytes?: number;
+            /**
+             * @description The size class of local model the server's memory suits: small from about 4 GB, medium from 8 GB and large from 16 GB; empty below, where a provider suits better
+             * @enum {string}
+             */
+            modelSize?: "small" | "medium" | "large";
+        };
         SetupStatusOutputBody: {
             /** @description Whether the panel still waits for its first admin */
             required: boolean;
+        };
+        SetupStep: {
+            /**
+             * Format: date-time
+             * @description When it was last done or skipped
+             */
+            at?: string;
+            /** @description Who did or skipped it */
+            by?: string;
+            /**
+             * @description The step: profile, name (host name and name servers), network (addresses, NAT, port 25 and reverse DNS), assistant, backups, notifications or start (a first site, app or migration)
+             * @enum {string}
+             */
+            id: "profile" | "name" | "network" | "assistant" | "backups" | "notifications" | "start";
+            /**
+             * @description todo until someone does or skips it
+             * @enum {string}
+             */
+            state: "todo" | "done" | "skipped";
+        };
+        SetupStepChange: {
+            /**
+             * @description The step
+             * @enum {string}
+             */
+            id: "profile" | "name" | "network" | "assistant" | "backups" | "notifications" | "start";
+            /**
+             * @description What became of it
+             * @enum {string}
+             */
+            state: "todo" | "done" | "skipped";
+        };
+        SetupWizard: {
+            /** @description Whether an admin finished or closed the wizard, so the panel stops offering it */
+            finished: boolean;
+            /**
+             * Format: date-time
+             * @description When the wizard was finished or closed
+             */
+            finishedAt?: string;
+            /** @description Who finished or closed it */
+            finishedBy?: string;
+            /** @description A restore the installer handed over, while it hasn't started */
+            restore?: components["schemas"]["SetupRestore"];
+            /** @description What the server is */
+            server: components["schemas"]["SetupServer"];
+            /** @description The wizard's steps in order, with how far each got */
+            steps: components["schemas"]["SetupStep"][] | null;
         };
         ShareGroupItem: {
             /** @description Its members, by the key of their share user item */
@@ -86979,6 +87199,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSetupWizard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupWizard"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    saveSetupWizard: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupProgressChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupWizard"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupCheckInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupChecks"];
                 };
             };
             /** @description Error */

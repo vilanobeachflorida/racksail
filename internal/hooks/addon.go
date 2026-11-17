@@ -189,10 +189,10 @@ func (k AddonKind) Namespace() string {
 var ReservedNamespaces = []string{
 	"core",
 	// The panel's own screens: /<namespace>/<plural> is where a kind's are.
-	"settings", "jobs", "changes", "events", "search", "resources", "addons", "users", "accounts", "roles", "audit",
+	"settings", "jobs", "changes", "events", "search", "resources", "addons", "users", "accounts", "roles", "audit", "welcome",
 	// The first parts of the paths of the API's own operations.
 	"health", "version", "operations", "kinds", "changesets", "stream", "metrics", "inbox",
-	"notifications", "catalog", "hooks", "rules", "modules", "auth", "me", "session", "themes",
+	"notifications", "catalog", "hooks", "rules", "modules", "auth", "me", "session", "themes", "setup",
 }
 
 // ParseAddonManifest reads and checks an addon.yaml: against the schema,

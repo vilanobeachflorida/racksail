@@ -318,6 +318,11 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"setNotificationPreferences": {open: true, body: map[string]any{"email": false}},
 		"sendTestNotification":       {open: true},
 
+		// The setup wizard is the server's admins'.
+		"getSetupWizard":  {},
+		"saveSetupWizard": {body: map[string]any{"finished": true}},
+		"checkSetup":      {body: map[string]any{}},
+
 		// The backups module: restore points are for who may browse those
 		// of their scope, the key and the server's restore for its admins,
 		// and an account's backups for who may act on the account.
