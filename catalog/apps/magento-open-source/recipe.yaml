@@ -95,8 +95,8 @@ resources:
     dependsOn: [database]
   - name: site
     kind: web.site
-    # The Magento preset serves pub/, keeps pub/media and var/log and runs
-    # Magento's cron every minute.
+    # The Magento preset serves pub/ and keeps pub/media and var/log. Its
+    # cron job is replaced by the site's own below.
     spec:
       name: "${inputs.name}"
       domains: [{name: "${inputs.domain}"}]
