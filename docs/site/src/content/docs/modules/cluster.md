@@ -129,6 +129,7 @@ The module's own records, its servers, placement settings, moves, standby pairs 
 
 - Moves copy directories that aren't subvolumes of their own, such as the files of an account without a disk quota, in full each time.
 - Standby pairs copy databases as dumps made with each copy, not as replicas that follow every change.
+- Websites and apps published on the web are served through the panel's own server, which reaches only what runs there, so they are served only while their account runs on the panel's server, not once it is placed on another server or a move or a failover takes it there.
 - Sites and apps reach their databases on their own server only. Keep an account's database servers on the server the account runs on: one on a server with the databases role, apart from the account's, can't be reached from it yet, and a move leaves an account's databases where they are.
 - A standby panel is up to a minute behind the panel: what changed after the replica last arrived isn't there once the standby is promoted.
 - A promoted standby sets up again what ran on the lost panel's own server, its accounts and the rest, as the panel's database describes them, but without their files or the contents of their databases: bring those back from backups.
