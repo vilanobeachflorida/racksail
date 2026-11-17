@@ -57,6 +57,11 @@ type Source struct {
 	Connect func(ctx context.Context, env *Env, r Reacher) error
 	// Open connects to the source for a migration.
 	Open func(ctx context.Context, env Env) (hooks.Importer, error)
+	// Software is what reading and copying the source takes on this
+	// server beyond what its reach does, among the copies' software of the
+	// module's manifest, such as rsync and sshpass for a source that copies
+	// over SSH what its API makes; nothing more when nil.
+	Software func(s Settings) []string
 }
 
 // Env is what a source is opened with.

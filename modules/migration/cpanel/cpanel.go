@@ -61,6 +61,7 @@ func init() {
 		},
 		Validate: validate,
 		Connect:  connect,
+		Software: software,
 		Open: func(ctx context.Context, env source.Env) (hooks.Importer, error) {
 			switch env.Reach {
 			case source.ReachAPI:
@@ -75,6 +76,18 @@ func init() {
 			return &Importer{env: env}, nil
 		},
 	})
+}
+
+// software is what a live transfer's copies over SSH take on this server,
+// from the scan on: rsync, with sshpass to sign in with a password.
+func software(s source.Settings) []string {
+	if s.Reach != source.ReachAPI {
+		return nil
+	}
+	if s.Options[fieldKey] == "" && s.Options[fieldPass] != "" {
+		return []string{"rsync", "sshpass"}
+	}
+	return []string{"rsync"}
 }
 
 // validate checks the live transfer's SSH settings.

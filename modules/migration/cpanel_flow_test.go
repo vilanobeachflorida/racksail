@@ -18,6 +18,30 @@ import (
 	fixtures "github.com/vilanobeachflorida/racksail/test/fixtures/migration"
 )
 
+// A live cPanel transfer copies the archives over SSH from its scan on, so
+// rsync, and sshpass for a password, are there from the scan on.
+func TestCPanelSoftware(t *testing.T) {
+	live := func(opts map[string]string) MigrationSpec {
+		return MigrationSpec{Source: cpanel.Name, Settings: source.Settings{Reach: source.ReachAPI,
+			API: &source.APISettings{URL: "https://cpanel.example.net:2087"}, Options: opts}}
+	}
+	withPassword := live(map[string]string{"hostKey": "SHA256:x", "password": "mig/options.password"})
+	if got := scanSoftware(withPassword); !slices.Contains(got, "rsync") || !slices.Contains(got, "sshpass") {
+		t.Errorf("a scan with a password takes %v", got)
+	}
+	if got := syncSoftware(withPassword, MigrationStatus{}); !slices.Contains(got, "sshpass") || !slices.Contains(got, "curl") {
+		t.Errorf("copies with a password take %v", got)
+	}
+	withKey := live(map[string]string{"hostKey": "SHA256:x", "key": "mig/options.key"})
+	if got := scanSoftware(withKey); !slices.Contains(got, "rsync") || slices.Contains(got, "sshpass") {
+		t.Errorf("a scan with a key takes %v", got)
+	}
+	uploaded := MigrationSpec{Source: cpanel.Name, Settings: source.Settings{Upload: &source.UploadSettings{Name: "cpmove-acme.tar.gz"}}}
+	if got := scanSoftware(uploaded); len(got) != 0 {
+		t.Errorf("a scan of an upload takes %v", got)
+	}
+}
+
 // A cPanel account's archive, uploaded, is scanned, copied, imported and
 // finished like any other source's, both as pkgacct packs it, with the
 // home directory in homedir.tar, and as cPanel's own backups lay it out.
