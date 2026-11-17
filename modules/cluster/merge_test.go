@@ -20,7 +20,7 @@ func TestMergeStatus(t *testing.T) {
 		_, merges := rec.(reconcile.StatusMerger)
 		_, acts := rec.(reconcile.ActionPlanner)
 		switch rec.Kind() {
-		case Move.Name(), Standby.Name():
+		case Server.Name(), Move.Name(), Standby.Name():
 			if !merges || !acts {
 				t.Errorf("%s merges %v, has actions %v", rec.Kind(), merges, acts)
 			}
@@ -96,5 +96,27 @@ func TestMergeStatus(t *testing.T) {
 	}
 	if err != nil || again || ss.State != StateStandingBy || ss.NextCopy == nil {
 		t.Errorf("merged new pair = %+v, again %v, %v", ss, again, err)
+	}
+
+	// The server joined while it was reconciled as one waiting to join.
+	srv := &serverReconciler{m: m}
+	raw, again, err = srv.MergeStatus(ctx, resource(Server.Name(), ServerStatus{JoinedAt: &late, Hostname: "web2.example.net"}),
+		modulestest.JSON(t, ServerStatus{Status: store.Status{Phase: store.PhasePending}, TokenExpires: &late, Accounts: 2}))
+	var vs ServerStatus
+	if err == nil {
+		err = json.Unmarshal(raw, &vs)
+	}
+	if err != nil || !again || vs.JoinedAt == nil || vs.Hostname != "web2.example.net" || vs.TokenExpires != nil || vs.Accounts != 2 {
+		t.Errorf("merged server = %+v, again %v, %v", vs, again, err)
+	}
+	// One that joined without a host name gets the one it reports.
+	raw, again, err = srv.MergeStatus(ctx, resource(Server.Name(), ServerStatus{JoinedAt: &early}),
+		modulestest.JSON(t, ServerStatus{Status: ready, JoinedAt: &early, Hostname: "web2", Online: true}))
+	vs = ServerStatus{}
+	if err == nil {
+		err = json.Unmarshal(raw, &vs)
+	}
+	if err != nil || again || vs.Hostname != "web2" || !vs.Online {
+		t.Errorf("merged joined server = %+v, again %v, %v", vs, again, err)
 	}
 }

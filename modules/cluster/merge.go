@@ -9,10 +9,10 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
-// Moves, standby pairs and the standby panel have their status written by
-// jobs and by the module's own loops while a reconcile may run, so the
-// runner merges what a reconcile returns into the status stored by then
-// rather than writing over it.
+// Servers have their join recorded, and moves, standby pairs and the
+// standby panel their status written by jobs and by the module's own
+// loops, while a reconcile may run, so the runner merges what a reconcile
+// returns into the status stored by then rather than writing over it.
 
 // merged is a reconciler as the runner sees it, whose status is merged by
 // m, keeping the actions of the reconciler it wraps.
@@ -148,6 +148,35 @@ func (r *panelStandbyReconciler) MergeStatus(_ context.Context, stored *store.Re
 		return nil, false, err
 	}
 	st.Status, st.Version = got.Status, got.Version
+	out, err := json.Marshal(st)
+	return out, again, err
+}
+
+// MergeStatus implements reconcile.StatusMerger. A server joining records
+// when, the host name it joined with and that its token is spent, while a
+// reconcile may run; the reconcile owns the rest. The join stays, and a
+// reconcile that worked from before it is done again.
+func (r *serverReconciler) MergeStatus(_ context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	var got ServerStatus
+	if err := json.Unmarshal(applied, &got); err != nil {
+		return nil, false, err
+	}
+	cur, err := Server.Decode(stored)
+	if err != nil {
+		return nil, false, err
+	}
+	joined := cur.Status.JoinedAt
+	again := (got.JoinedAt == nil) != (joined == nil) || (joined != nil && !got.JoinedAt.Equal(*joined))
+	st := got
+	st.JoinedAt = joined
+	// A reconcile fills in the host name of a server that joined without
+	// one; a join that was undone takes it away again.
+	if cur.Status.Hostname != "" || joined == nil {
+		st.Hostname = cur.Status.Hostname
+	}
+	if joined != nil {
+		st.TokenExpires = nil
+	}
 	out, err := json.Marshal(st)
 	return out, again, err
 }
