@@ -180,7 +180,7 @@ class AddonTest(unittest.TestCase):
         @addon.modify("backups.policy.create.plan")
         def offsite(call):
             call.add({"op": "create", "kind": "backups.policy", "after": {"destinations": ["bdst_offsite"]}})
-            call.add_effect({"description": "Tell the offsite store", "target": "offsite.example.com"})
+            call.add_effect({"type": "network", "action": "notify", "target": "offsite.example.com"})
 
         with FakePanel(addon) as panel:
             panel.defaults("backups.policy", {"retention": {"days": 7}})
@@ -324,7 +324,7 @@ class AddonTest(unittest.TestCase):
         self.panel.put("backups.policy", {"id": "bpol_01", "spec": {"destinations": [], "name": "nightly"}})
         with self.assertRaises(racksail_addon.APIError) as e:
             panel.delete("backups.policy", "bpol_01")
-        self.assertEqual(e.exception.code, "addons.delete_denied")
+        self.assertEqual(e.exception.code, "core.forbidden")
         with self.assertRaises(racksail_addon.APIError) as e:
             panel.update("backups.policy", "bpol_01", {"destinations": [], "name": "renamed"})
         self.assertEqual(e.exception.code, "addons.field_denied")
@@ -368,11 +368,11 @@ class AddonTest(unittest.TestCase):
     def test_panel_shapes_change_sets(self):
         @self.panel.on_change
         def effects(cs):
-            cs["effects"].append({"description": "Copy the backups offsite"})
+            cs["effects"].append({"type": "network", "action": "open", "target": "tcp/873"})
             cs["risk"] = "high"
 
         cs = self.addon.panel.create("backups.policy", {"destinations": ["bdst_local"]}, dry_run=True)
-        self.assertEqual((cs["state"], cs["risk"], cs["effects"][0]["description"]), ("planned", "high", "Copy the backups offsite"))
+        self.assertEqual((cs["state"], cs["risk"], cs["effects"][0]["target"]), ("planned", "high", "tcp/873"))
 
     def test_panel_client_reads(self):
         for i in range(3):

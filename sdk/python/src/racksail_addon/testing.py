@@ -79,7 +79,7 @@ def _same(a, b):
 
 def _join(path, key):
     if not _IDENT.fullmatch(key):
-        return f"{path}[{json.dumps(key)}]"
+        return f"{path}[{json.dumps(key, ensure_ascii=False)}]"
     return key if not path else f"{path}.{key}"
 
 
@@ -226,6 +226,20 @@ class _Grants:
 
     def writes(self, kind):
         return self.access("write", kind)
+
+    def permits(self, op, kind, action=""):
+        """Report whether the add-on's token carries the permission for an
+        operation on a kind, which the panel checks before anything else:
+        create and update take fields to write, or labels for an update;
+        delete and actions take scopes that name them."""
+        a = self.writes(kind)
+        if op == "create":
+            return a["whole"] or bool(a["fields"])
+        if op == "update":
+            return a["whole"] or bool(a["fields"]) or a["labels"]
+        if op == "delete":
+            return a["whole"] or a["delete"]
+        return a["whole"] or action in a["actions"]
 
     def can_read(self, kind):
         read, write = self.access("read", kind), self.access("write", kind)
@@ -774,21 +788,16 @@ class FakePanel:
         allow, as the panel does: a scope covering the whole kind allows
         anything; one with limits allows its fields, beyond what the kind
         fills in by itself for a new resource, and deleting, actions and
-        labels only as far as it names them."""
-        kind, name = change["kind"], self.manifest["name"]
+        labels only as far as it names them. Without the permission for the
+        operation at all, the panel refuses it as forbidden."""
+        kind, name, op = change["kind"], self.manifest["name"], change["op"]
+        if not self.grants.permits(op, kind, change.get("action", "")):
+            what = {"create": "create", "update": "change", "delete": "delete"}.get(op, f"run the {change.get('action')} action of")
+            raise _Refused(403, "core.forbidden", f"{name} may not {what} a {kind}.")
         a = self.grants.writes(kind)
-        if not a["granted"]:
-            raise _Refused(403, "core.forbidden", f"{name} may not change a {kind}.")
-        if a["whole"]:
-            return
-        op = change["op"]
-        if op == "delete":
-            if not a["delete"]:
-                raise _Refused(403, "addons.delete_denied", f"{name} may not delete a {kind}.")
-            return
-        if op == "action":
-            if change.get("action") not in a["actions"]:
-                raise _Refused(403, "addons.action_denied", f"{name} may not run the {change.get('action')} action of a {kind}.")
+        # Deleting and running an action carry no change of a field to
+        # check: what an action does is its kind's to say.
+        if a["whole"] or op in ("delete", "action"):
             return
         if _relabels(change) and not a["labels"]:
             raise _Refused(403, "addons.labels_denied", f"{name} may not change the labels of a {kind}.")
@@ -918,18 +927,22 @@ class FakePanel:
                     return self._send(*panel._answer({"op": "delete", "kind": kind, "id": rid, "scope": r["scope"],
                                                       "before": r.get("spec"), "revision": r["revision"]}, dry_run, key))
                 if len(parts) == 8 and parts[6] == "actions" and self.command == "POST":
-                    r = self._find(kind, rid, "change")
+                    r = self._find(kind, rid, "action", parts[7])
                     change = {"op": "action", "kind": kind, "id": rid, "action": parts[7], "scope": r["scope"],
                               "input": body, "before": r.get("spec"), "after": r.get("spec"), "revision": r["revision"],
                               "labels": r.get("labels") or {}, "labelsBefore": r.get("labels") or {}}
                     return self._send(*panel._answer(change, dry_run, key))
                 return self._problem(405, "core.method_not_allowed", f"{url.path} doesn't accept {self.command}.")
 
-            def _find(self, kind, rid, what):
-                if what == "read" and not panel.grants.can_read(kind)[1]:
-                    raise _Refused(403, "core.forbidden", f"{panel.manifest['name']} may not read a {kind}.")
-                if what != "read" and not panel.grants.writes(kind)["granted"]:
-                    raise _Refused(403, "core.forbidden", f"{panel.manifest['name']} may not {what} a {kind}.")
+            def _find(self, kind, rid, op, action=""):
+                # The permission for the operation comes before the resource,
+                # as the panel checks it.
+                name = panel.manifest["name"]
+                if op == "read" and not panel.grants.can_read(kind)[1]:
+                    raise _Refused(403, "core.forbidden", f"{name} may not read a {kind}.")
+                if op != "read" and not panel.grants.permits(op, kind, action):
+                    what = {"update": "change", "delete": "delete"}.get(op, f"run the {action} action of")
+                    raise _Refused(403, "core.forbidden", f"{name} may not {what} a {kind}.")
                 r = panel.objects.get(rid)
                 if r is None or r["kind"] != kind or r.get("deleted"):
                     raise _Refused(404, "core.not_found", f"The {kind} {rid} doesn't exist or was deleted.")
@@ -975,10 +988,10 @@ class FakePanel:
                 return self._send(200, {"items": [panel.grants.readable(r) for r in page], "next": nxt})
 
             def _create(self, kind, body, dry_run, key):
-                if not panel.grants.writes(kind)["granted"]:
-                    return self._problem(403, "core.forbidden", f"{panel.manifest['name']} may not create a {kind}.")
                 if not isinstance(body, dict) or not isinstance(body.get("spec"), dict):
                     return self._problem(422, "core.invalid", "A new resource needs its settings as spec.")
+                if not panel.grants.permits("create", kind):
+                    return self._problem(403, "core.forbidden", f"{panel.manifest['name']} may not create a {kind}.")
                 rid = body.get("id") or ""
                 if rid and rid in panel.objects and not panel.objects[rid].get("deleted"):
                     return self._problem(409, "core.already_exists", f"{rid} already exists.")
@@ -994,9 +1007,9 @@ class FakePanel:
                 return self._send(status, cs)
 
             def _update(self, kind, rid, body, dry_run, key):
-                r = self._find(kind, rid, "change")
                 if not isinstance(body, dict) or not isinstance(body.get("spec"), dict):
                     return self._problem(422, "core.invalid", "New settings need the whole spec.")
+                r = self._find(kind, rid, "update")
                 if body.get("revision") and body["revision"] != r["revision"]:
                     return self._problem(409, "core.conflict", f"The {kind} {rid} was changed by someone else. Reload it and try again.")
                 labels = body.get("labels")
