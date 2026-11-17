@@ -133,6 +133,10 @@ const sourceWords = {
     title: m("migration.source.cwp.title"),
     description: m("migration.source.cwp.description"),
   },
+  directadmin: {
+    title: m("migration.source.directadmin.title"),
+    description: m("migration.source.directadmin.description"),
+  },
   ssh: {
     title: m("migration.source.ssh.title"),
     description: m("migration.source.ssh.description"),
