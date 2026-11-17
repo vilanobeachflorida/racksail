@@ -477,3 +477,19 @@ func TestVerifyDownloads(t *testing.T) {
 		t.Error("another identity is refused")
 	}
 }
+
+// A change set's title names an item with its version, once: an item for
+// one line of a runtime has the line in its name already.
+func TestTitlesNameTheVersionOnce(t *testing.T) {
+	for _, c := range []struct{ name, version, want string }{
+		{"WordPress", "6.8.3", "WordPress 6.8.3"},
+		{"PHP 8.4", "8.4", "PHP 8.4"},
+		{"PHP 5.4", "5.4.45", "PHP 5.4 5.4.45"},
+		{"MariaDB 11.8", "11.8", "MariaDB 11.8"},
+		{"Fastmail", "", "Fastmail"},
+	} {
+		if got := named(c.name, c.version); got != c.want {
+			t.Errorf("%s at %s is %q, not %q", c.name, c.version, got, c.want)
+		}
+	}
+}
