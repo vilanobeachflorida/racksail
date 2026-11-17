@@ -1,0 +1,97 @@
+format: 1
+kind: app
+id: home-assistant
+name: Home Assistant
+version: "2026.11.1"
+summary: Home automation that runs at home, with thousands of integrations for lights, sensors and appliances.
+description: >-
+  Home Assistant brings the lights, sensors, thermostats, cameras and appliances of a home together in one
+  place, with automations, dashboards and its companion apps, and keeps working without the internet. It runs
+  as the official container on a network of its own, so the integrations that find devices by their own
+  announcements on the local network, such as mDNS and UPnP, don't see them: add those by their address.
+  Its settings, history and automations are in its data, at /config, which already trusts the edge as its
+  reverse proxy. A Zigbee or Z-Wave stick can be added afterwards under the app's devices, as
+  /dev/serial/by-id/... The first visit to its address starts the onboarding, which creates the owner's account.
+license: Apache-2.0
+licenseClass: open-source
+homepage: https://www.home-assistant.io/
+source: https://github.com/home-assistant/core
+icon: icon.svg
+categories: [home-automation, iot]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 1024, diskMB: 2048}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Home Assistant is served with HTTPS, such as home.example.com. Leave it empty for a temporary name under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      The companion apps sign in to Home Assistant itself and can't get past the panel's sign-in, so keep it
+      open to everyone unless you only use the browser.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Home Assistant's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone of the home, such as Europe/Madrid, which logs and automations use until onboarding sets it.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: home-assistant
+      description: Home Assistant
+      image: ghcr.io/home-assistant/home-assistant:2026.11.1
+      env:
+        TZ: "${inputs.timezone}"
+      # Home Assistant refuses requests forwarded by a proxy it doesn't
+      # trust, so before it starts the configuration gets an http section
+      # that trusts the private networks the edge reaches the container
+      # from, unless it has one already.
+      entrypoint: [/bin/sh, -c]
+      command:
+        - |
+          set -e
+          config=/config/configuration.yaml
+          if [ ! -f "$config" ]; then
+            python3 -m homeassistant --script ensure_config --config /config
+          fi
+          if ! grep -q '^http:' "$config"; then
+            printf '%s\n' '' 'http:' '  use_x_forwarded_for: true' '  trusted_proxies:' \
+              '    - 127.0.0.1' '    - ::1' '    - 10.0.0.0/8' '    - 172.16.0.0/12' '    - 192.168.0.0/16' \
+              '    - fd00::/8' >> "$config"
+          fi
+          exec /init
+      volumes:
+        - {name: config, path: /config}
+      healthCheck:
+        shell: python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8123/manifest.json', timeout=8)"
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 10
+      web:
+        port: 8123
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /manifest.json
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Every monthly release lists its backward-incompatible changes, which can rename entities or retire
+    integrations; read them before upgrading. Home Assistant migrates its database and its stored settings when
+    the new version starts, so its data is snapshotted first, and restoring that snapshot is the way back.
+uninstall:
+  keepData: true
+  notes: Home Assistant's configuration, history and automations are kept unless you choose otherwise.
+tests:
+  inputs: {domain: home.example.test}
+  timeoutSeconds: 600
