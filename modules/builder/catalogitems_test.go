@@ -14,13 +14,14 @@ import (
 	"github.com/vilanobeachflorida/racksail/modules/web"
 )
 
-// The official catalog has an item for each PHP line, catalog/runtimes/
-// php-<line>. The lines packages.sury.org carries are the web module's
-// items, which install its packages; the builder's are the older lines
-// only it can make, whose recipe is the line's popular build: the
-// extensions most sites need, which Racksail's registry has prebuilt. The
-// items are written from the builder's tables, so a new patch release in
-// the tables is a new version of its item: go test -update rewrites them.
+// The official catalog has an item for each line of each runtime,
+// catalog/runtimes/<runtime>-<line>. The lines the web module installs
+// itself, such as PHP from packages.sury.org, are its items; the builder's
+// are the lines only it can make, such as PHP 5.4 or Ruby 3.4, whose recipe
+// is the line's popular build, which Racksail's registry has prebuilt: for
+// PHP, with the extensions most sites need. The items are written from the
+// builder's tables, so a new patch release in the tables is a new version
+// of its item: go test -update rewrites them.
 
 const catalogRuntimes = "../../catalog/runtimes"
 
@@ -129,27 +130,164 @@ func renderPHPItem(t *testing.T, rel Release) string {
 	return b.String()
 }
 
-// suryLine reports whether sites get a PHP line from packages.sury.org,
-// whose item the web module writes.
-func suryLine(line string) bool {
+// buildFacts are what the items of a runtime besides PHP say about it.
+type buildFacts struct {
+	License, Homepage, Source, Categories, From, Icon string
+}
+
+var builtRuntimes = map[string]buildFacts{
+	Node: {
+		License: "MIT", Homepage: "https://nodejs.org/", Source: "https://github.com/nodejs/node", Categories: "[nodejs, javascript]",
+		From: "the project's own binaries, checked against the checksum list the Node.js release keys sign",
+		Icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path d="M12 1.5 21.1 6.75v10.5L12 22.5l-9.1-5.25V6.75z" fill="#5FA04E"/>
+  <path d="M12 5.2 17.9 8.6v6.8L12 18.8l-5.9-3.4V8.6z" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M12 9.4v5.2" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/>
+</svg>
+`,
+	},
+	Python: {
+		License: "Python-2.0", Homepage: "https://www.python.org/", Source: "https://github.com/python/cpython", Categories: "[python]",
+		From: "python.org's sources",
+		Icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <rect x="2" y="2" width="12" height="12" rx="4" fill="#3776AB"/>
+  <rect x="10" y="10" width="12" height="12" rx="4" fill="#FFD43B"/>
+  <circle cx="6.5" cy="6.5" r="1.4" fill="#FFFFFF"/>
+  <circle cx="17.5" cy="17.5" r="1.4" fill="#3776AB"/>
+</svg>
+`,
+	},
+	Ruby: {
+		License: "BSD-2-Clause", Homepage: "https://www.ruby-lang.org/", Source: "https://github.com/ruby/ruby", Categories: "[ruby]",
+		From: "the sources on cache.ruby-lang.org, under the BSD-2-Clause license Ruby is offered under besides its own",
+		Icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path d="M7 3h10l5 6-10 12L2 9z" fill="#CC342D"/>
+  <path d="M2 9h20M7 3l5 18M17 3l-5 18M7 3l-1 6M17 3l1 6" fill="none" stroke="#F4B6B2" stroke-width=".9" stroke-linejoin="round"/>
+</svg>
+`,
+	},
+}
+
+// popularBuild returns the popular build of a release of a runtime
+// besides PHP.
+func popularBuild(t *testing.T, rel Release) RecipeContent {
+	t.Helper()
+	for _, c := range PopularRecipes() {
+		if c.Runtime == rel.Runtime && c.Version == rel.Version {
+			return c
+		}
+	}
+	t.Fatalf("%s %s has no popular build", rel.Runtime, rel.Version)
+	return RecipeContent{}
+}
+
+func renderBuildItem(t *testing.T, rel Release) string {
+	t.Helper()
+	f, ok := builtRuntimes[rel.Runtime]
+	if !ok {
+		t.Fatalf("the catalog doesn't know how to describe %s; add it to builtRuntimes", rel.Runtime)
+	}
+	c := popularBuild(t, rel)
+	p, err := planBuild(c, AMD64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deb, _ := Debian(rel.Debian)
+	title := runtimeTitles[rel.Runtime] + " " + itemLine(rel)
+	with := ""
+	if slices.Contains(c.Flags, "yjit") {
+		with = " with the YJIT just-in-time compiler"
+	}
+	summary := title + ", a line sites get from the builder, prebuilt and signed for amd64 and arm64."
+	description := fmt.Sprintf("%s %s%s, from %s. The builder downloads it prebuilt and signed by Racksail's builds workflow, "+
+		"or builds it on the server in a Debian %s build root, into an immutable versioned directory under /opt/racksail/runtimes/.",
+		runtimeTitles[rel.Runtime], rel.Version, with, f.From, deb.Version)
+	if rel.EndOfLife {
+		summary = title + ", at its end of life, for the sites and apps that still need it."
+		description += " " + title + " is at its end of life: upstream no longer fixes it, even for security. It stays " +
+			"available for the sites that can't leave it yet, which run in the strictest sandbox with a warning in the panel."
+	} else {
+		description += " Upgrading the item moves its recipe to the line's newest patch release; a site keeps the build " +
+			"its settings name until they name the new one."
+	}
+	var b strings.Builder
+	b.WriteString("# Written from the builder's tables by go test ./modules/builder -update; edit those instead.\n")
+	b.WriteString("format: 1\nkind: runtime\n")
+	fmt.Fprintf(&b, "id: %s\nname: %s\nversion: %q\n", itemID(rel), title, rel.Version)
+	fmt.Fprintf(&b, "summary: %s\n", summary)
+	b.WriteString("description: >-\n" + wrap(description, "  ", 110))
+	fmt.Fprintf(&b, "license: %s\nlicenseClass: open-source\nhomepage: %s\nsource: %s\n", f.License, f.Homepage, f.Source)
+	fmt.Fprintf(&b, "icon: icon.svg\ncategories: %s\nmaintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]\n", f.Categories)
+	b.WriteString("requires:\n  modules: [builder]\n")
+	fmt.Fprintf(&b, "resources:\n  - name: %s\n    kind: builder.recipe\n    spec:\n      runtime: %s\n      version: %q\n", rel.Runtime, rel.Runtime, c.Version)
+	if len(c.Flags) > 0 {
+		fmt.Fprintf(&b, "      flags: [%s]\n", strings.Join(c.Flags, ", "))
+	}
+	b.WriteString("downloads:\n")
+	for _, s := range p.Sources {
+		fmt.Fprintf(&b, "  - {url: %q, sha256: %s, size: %d}\n", s.URL, s.SHA256, s.Size)
+	}
+	fmt.Fprintf(&b, "health:\n  - {type: resource, target: %s}\ntests:\n  timeoutSeconds: 3600\n", rel.Runtime)
+	return b.String()
+}
+
+// webLine reports whether the web module installs a line of a runtime
+// itself, such as PHP from packages.sury.org, and writes its item.
+func webLine(runtime, line string) bool {
 	for _, info := range web.Runtimes {
-		if info.Name == web.RuntimePHP {
+		if info.Name == runtime {
 			return slices.ContainsFunc(info.Lines, func(l web.Line) bool { return l.Version == line })
 		}
 	}
 	return false
 }
 
-func TestTheCatalogHasThePopularBuildOfEveryPHPLine(t *testing.T) {
-	built := 0
-	for _, rel := range LatestReleases(PHP) {
-		if suryLine(rel.Line()) {
-			continue
+// builderLines are the newest releases of the lines whose items the
+// builder writes.
+func builderLines() []Release {
+	var out []Release
+	for _, rt := range runtimeNames {
+		for _, rel := range LatestReleases(rt) {
+			if !webLine(rt, itemLine(rel)) {
+				out = append(out, rel)
+			}
 		}
-		built++
-		id := "php-" + strings.ReplaceAll(rel.Line(), ".", "-")
+	}
+	return out
+}
+
+func itemID(rel Release) string {
+	return rel.Runtime + "-" + strings.ReplaceAll(itemLine(rel), ".", "-")
+}
+
+// itemLine is the line a release's item is for, as sites name it: the
+// major version for Node.js, whose even majors are its lines, and the
+// minor version for the others.
+func itemLine(rel Release) string {
+	if rel.Runtime == Node {
+		major, _, _ := strings.Cut(rel.Version, ".")
+		return major
+	}
+	return rel.Line()
+}
+
+func renderItem(t *testing.T, rel Release) (recipe, icon string) {
+	t.Helper()
+	if rel.Runtime == PHP {
+		return renderPHPItem(t, rel), phpIcon
+	}
+	return renderBuildItem(t, rel), builtRuntimes[rel.Runtime].Icon
+}
+
+func TestTheCatalogHasThePopularBuildOfEveryLineOnlyTheBuilderMakes(t *testing.T) {
+	lines := builderLines()
+	if !slices.ContainsFunc(lines, func(rel Release) bool { return rel.Runtime == PHP }) {
+		t.Error("the web module installs every PHP line the builder makes, so the builder has no PHP item to write")
+	}
+	for _, rel := range lines {
+		id := itemID(rel)
 		dir := filepath.Join(catalogRuntimes, id)
-		want := renderPHPItem(t, rel)
+		want, icon := renderItem(t, rel)
 		r, err := recipes.Parse([]byte(want))
 		if err != nil {
 			t.Fatalf("%s: %v", id, err)
@@ -164,7 +302,7 @@ func TestTheCatalogHasThePopularBuildOfEveryPHPLine(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "recipe.yaml"), []byte(want), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(dir, "icon.svg"), []byte(phpIcon), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "icon.svg"), []byte(icon), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			continue
@@ -177,24 +315,18 @@ func TestTheCatalogHasThePopularBuildOfEveryPHPLine(t *testing.T) {
 		if string(got) != want {
 			t.Errorf("%s/recipe.yaml isn't what the builder's tables say now (run go test -update):\n%s", id, want)
 		}
-		if icon, err := os.ReadFile(filepath.Join(dir, "icon.svg")); err != nil || string(icon) != phpIcon {
-			t.Errorf("%s/icon.svg isn't the PHP items' icon (run go test -update): %v", id, err)
+		if got, err := os.ReadFile(filepath.Join(dir, "icon.svg")); err != nil || string(got) != icon {
+			t.Errorf("%s/icon.svg isn't the %s items' icon (run go test -update): %v", id, runtimeTitles[rel.Runtime], err)
 		}
-	}
-	if built == 0 {
-		t.Error("packages.sury.org carries every PHP line the builder makes, so the builder has no PHP item to write")
 	}
 }
 
-// Every PHP item the builder writes installs on a simulated server: the
+// Every item the builder writes installs on a simulated server: the
 // builder makes the line's popular build, and the build is in place when
 // the item's resource check looks.
-func TestCatalogPHPBuildsInstall(t *testing.T) {
-	for _, rel := range LatestReleases(PHP) {
-		if suryLine(rel.Line()) {
-			continue
-		}
-		id := "php-" + strings.ReplaceAll(rel.Line(), ".", "-")
+func TestCatalogBuildsInstall(t *testing.T) {
+	for _, rel := range builderLines() {
+		id := itemID(rel)
 		t.Run(id, func(t *testing.T) {
 			t.Parallel()
 			data, err := os.ReadFile(filepath.Join(catalogRuntimes, id, "recipe.yaml"))
@@ -223,8 +355,8 @@ func TestCatalogPHPBuildsInstall(t *testing.T) {
 			if _, err := e.Machine.Backend().Files.Stat(context.Background(), built.Status.Active.Path); err != nil {
 				t.Errorf("the build isn't in place: %v", err)
 			}
-			if built.Spec.Version != rel.Version || built.Labels["racksail.com/recipe"] != id {
-				t.Errorf("built PHP %s, labelled %v", built.Spec.Version, built.Labels)
+			if built.Spec.Runtime != rel.Runtime || built.Spec.Version != rel.Version || built.Labels["racksail.com/recipe"] != id {
+				t.Errorf("built %s %s, labelled %v", built.Spec.Runtime, built.Spec.Version, built.Labels)
 			}
 			for _, hc := range r.Health {
 				if hc.Type != recipes.HealthResource || hc.Target != r.Resources[0].Name {

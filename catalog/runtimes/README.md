@@ -10,7 +10,7 @@ A runtime comes the way the web module installs it for sites wherever it has a w
 - Ruby from Debian's packages.
 - Bun and Deno from their release archives, pinned by checksum.
 
-Those items create a `web.runtime`. Lines no repository carries any more, such as PHP 5.4 and 5.5, are the builder's: their recipe creates the build recipe the builder module turns into an immutable, versioned directory under `/opt/racksail/runtimes/`, which sites then mount read-only. Popular builds are published prebuilt and signed, so most servers download them instead of compiling.
+Those items create a `web.runtime`. The lines only the builder makes, those no repository carries any more, such as PHP 5.4 and 5.5, and those the web module doesn't install itself, such as Python 3.15 and Ruby 3.4, are the builder's: their recipe creates the build recipe the builder module turns into an immutable, versioned directory under `/opt/racksail/runtimes/`, which sites then mount read-only. Popular builds are published prebuilt and signed, so most servers download them instead of compiling.
 
 Rules for runtimes, besides the catalog's:
 
@@ -18,7 +18,7 @@ Rules for runtimes, besides the catalog's:
 - Downloads are the upstream source or binary archives, pinned by checksum and size and verified against the upstream signature where there is one. Items that create a `web.runtime` list none, since the web module verifies what it installs against the vendor's signature or a pinned checksum itself.
 - A `resource` check of the runtime or build, and an install test, which installs, builds or downloads the runtime.
 - End-of-life lines stay available for the sites that need them, with `description` saying so; sites using them get the strictest sandbox and a warning in the panel.
-- Uninstalling an item waits until no site runs on its runtime.
+- Uninstalling a `web.runtime` item waits until no site runs on its runtime. A build the builder made stays on the server while a site's unit runs it, whether or not the item that asked for it is still installed.
 
 ```
 runtimes/php-8-4/
@@ -26,4 +26,4 @@ runtimes/php-8-4/
   icon.svg
 ```
 
-The items are written from the modules' tables, and their tests install each one on a simulated server: the `web.runtime` items from the web module's runtimes with `go test ./modules/web -update`, and the builder's PHP items, each line's popular build, from the builder's tables with `go test ./modules/builder -update`. The tests fail until the items match the tables, so change the tables or the writers, not the recipes.
+The items are written from the modules' tables, and their tests install each one on a simulated server: the `web.runtime` items from the web module's runtimes with `go test ./modules/web -update`, and the builder's items, each line's popular build, from the builder's tables with `go test ./modules/builder -update`. The tests fail until the items match the tables, so change the tables or the writers, not the recipes.
