@@ -149,6 +149,10 @@ type MigrationStatus struct {
 	// Unsupported are the copies the source asks for that can't be made
 	// here, as the last scan found them, which stay behind.
 	Unsupported []UnsupportedTransfer `json:"unsupported,omitempty" doc:"The copies the source asks for that can't be made here, which stay behind"`
+	// Software is what the source's copies need on this server, by the
+	// packages the module's manifest names, as the last scan found from
+	// the transfers the source answered with.
+	Software []string `json:"software,omitempty" doc:"The software the source's copies need on this server, as the last scan found them"`
 	// Upload is how the archive uploaded to the migration is coming along,
 	// for a source read from one.
 	Upload *UploadState `json:"upload,omitempty" doc:"How the archive uploaded to the migration is coming along"`
@@ -431,15 +435,18 @@ var Migration = store.Define[MigrationSpec, MigrationStatus](store.KindInfo{
 
 // sensitiveHints mark the settings that hold secrets, whatever the
 // source: the value goes to the migration's secrets and the settings keep
-// a reference, which the API never turns back into the value.
+// a reference, which the API never turns back into the value. The kind is
+// defined once the sources the module imports registered, so their secret
+// fields are marked whatever they are called.
 func sensitiveHints() map[string]store.FieldHint {
 	out := map[string]store.FieldHint{}
 	for _, p := range source.SensitiveSettings() {
 		hint := store.FieldHint{Sensitive: true, Widget: "password"}
-		switch p {
-		case string(source.SettingSSHKey), string(source.OptionSecret("key")):
+		name, option := strings.CutPrefix(p, "options.")
+		switch {
+		case p == string(source.SettingSSHKey), option && source.MultilineSecret(name):
 			hint.Widget = "textarea"
-		case string(source.SettingMailPasswords):
+		case p == string(source.SettingMailPasswords):
 			hint.Widget = ""
 		}
 		out["settings."+p] = hint

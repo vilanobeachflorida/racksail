@@ -34395,6 +34395,8 @@ export interface components {
              * @description When the source was last read
              */
             scannedAt?: string;
+            /** @description The software the source's copies need on this server, as the last scan found them */
+            software?: string[] | null;
             /**
              * @description Where the migration is
              * @enum {string}

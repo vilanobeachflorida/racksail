@@ -115,6 +115,9 @@ var namePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 var (
 	mu      sync.RWMutex
 	sources = map[string]Source{}
+	// sealed is set once the migration kind took the names of the
+	// settings it keeps secret.
+	sealed bool
 )
 
 // Register adds a source. Sources register from init functions, so a
@@ -129,6 +132,7 @@ func Register(s Source) {
 	if _, dup := sources[s.Name]; dup {
 		panic("migration source " + s.Name + " registered twice")
 	}
+	checkSecretNames(s)
 	sources[s.Name] = s
 }
 

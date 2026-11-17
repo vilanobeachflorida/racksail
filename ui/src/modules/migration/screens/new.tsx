@@ -95,7 +95,11 @@ const noHTTPS: HTTPS = { url: "", token: "", header: "", prefix: "", certSha256:
 /** Whether a source's field applies to the reach chosen. */
 const appliesTo = (f: SourceField, reach: Reach) => !f.reaches?.length || f.reaches.includes(reach);
 
-/** The names of settings kept as secrets, whatever source has them. */
+/**
+ * The names of the options kept as secrets whatever the source, and the
+ * only secret options an add-on's importer has, since the panel doesn't
+ * know its fields; a built-in source marks its own secret fields.
+ */
 const secretOptions = ["password", "passphrase", "key", "token", "secret"];
 
 /** What a setting of an add-on's importer may be called. */

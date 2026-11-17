@@ -444,10 +444,12 @@ func (s *Session) treeReaders(ctx context.Context, rds []Reader, idx []int) erro
 // others than root own or may change, as '%u %g %G %m %p' lines, of which
 // those below other paths are left out: one user who owns or may change
 // them all reads the path, and anyone else among them, or everyone,
-// leaves no one to read it as. A group that may change one counts as the
-// user of its name, whose own group it usually is, except root's: a
-// directory of root's that group 0 may change is shared, as readerOf has
-// one on the way, since no user's name says who else is in it.
+// leaves no one to read it as. A directory of root's that its group may
+// change is shared, whatever the group, as readerOf has one on the way:
+// reading as the user named like the group would let the group's other
+// members swap what is in it for what that user alone may read. A group
+// that may change another user's directory counts as the user of its
+// name, whose own group it usually is.
 func treeOf(rd Reader, out []byte) Reader {
 	below := strings.TrimSuffix(rd.Path, "/") + "/"
 	for line := range strings.SplitSeq(string(out), "\n") {
@@ -463,7 +465,7 @@ func treeOf(rd Reader, out []byte) Reader {
 		sticky := mode&0o1000 != 0
 		groupWrites := mode&0o020 != 0 && !sticky
 		rootGroup := f[2] == "0"
-		if mode&0o002 != 0 && !sticky || groupWrites && rootGroup && f[0] == "root" {
+		if mode&0o002 != 0 && !sticky || groupWrites && f[0] == "root" {
 			rd.As, rd.Shared = "", f[4]
 			return rd
 		}

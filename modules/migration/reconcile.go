@@ -243,7 +243,7 @@ func (r *reconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest
 		case st.Plan != nil && st.Plan.Blocked:
 			return reconcile.ActionPlan{}, ErrBlocked.New("reason", firstBlocking(st.Plan))
 		}
-		for _, sw := range syncSoftware(obj.Spec) {
+		for _, sw := range syncSoftware(obj.Spec, st) {
 			more, err := r.install(ctx, req.Read, sw)
 			if err != nil {
 				return reconcile.ActionPlan{}, err
@@ -258,7 +258,7 @@ func (r *reconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest
 			return refuse("it was rolled back")
 		}
 		if req.Action != ActionPrepareCutover {
-			for _, sw := range syncSoftware(obj.Spec) {
+			for _, sw := range syncSoftware(obj.Spec, st) {
 				more, err := r.install(ctx, req.Read, sw)
 				if err != nil {
 					return reconcile.ActionPlan{}, err
@@ -279,10 +279,17 @@ func (r *reconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest
 
 // syncSoftware is what copies from a source need: rsync always, sshpass
 // to sign in with a password, mbsync for mail from an IMAP server, with
-// openssl to read the certificate the server shows, and curl for what a
-// source's HTTPS server serves.
-func syncSoftware(spec MigrationSpec) []string {
+// openssl to read the certificate the server shows, curl for what a
+// source's HTTPS server serves, and whatever else the transfers the last
+// scan found need (MigrationStatus.Software), since a source may answer
+// with a download or an IMAP copy however it is reached.
+func syncSoftware(spec MigrationSpec, st MigrationStatus) []string {
 	out := []string{"rsync"}
+	for _, sw := range st.Software {
+		if slices.Contains(copySoftware, sw) {
+			out = append(out, sw)
+		}
+	}
 	if ssh := spec.Settings.SSH; ssh != nil && ssh.Password != "" && ssh.Key == "" {
 		out = append(out, "sshpass")
 	}
@@ -313,6 +320,9 @@ func syncSoftware(spec MigrationSpec) []string {
 	slices.Sort(out)
 	return slices.Compact(out)
 }
+
+// copySoftware is the software of the module's manifest that copies use.
+var copySoftware = []string{"rsync", "sshpass", "isync", "openssl", "curl"}
 
 func hasImports(st MigrationStatus) bool {
 	for _, rec := range st.Imports {

@@ -402,12 +402,14 @@ func FuzzParseStat(f *testing.F) {
 // What is root's all the way is read as root only while nobody else owns
 // or may change a directory below it; one user who does reads it all, and
 // more than one, or everyone, leaves no one to read it as. A directory of
-// root's that group 0 may change is shared, as it is on the way.
+// root's that its group may change is shared, whatever the group, as it is
+// on the way.
 func TestTreeOf(t *testing.T) {
 	for out, want := range map[string]Reader{
 		"": {Path: "/p"},
 		"www-data www-data 33 755 /p/storage\nwww-data www-data 33 755 /p/storage/logs\n": {Path: "/p", As: "www-data"},
-		"root www-data 33 775 /p/uploads\n":                                               {Path: "/p", As: "www-data"},
+		"root www-data 33 775 /p/uploads\n":                                               {Path: "/p", Shared: "/p/uploads"},
+		"www-data www-data 33 775 /p/cache\n":                                             {Path: "/p", As: "www-data"},
 		"deploy www-data 33 775 /p/x\n":                                                   {Path: "/p", Shared: "/p/x"},
 		"root root 0 1777 /p/tmp\nbob bob 1001 700 /p/tmp/bob\n":                          {Path: "/p", As: "bob"},
 		"root root 0 777 /p/open\n":                                                       {Path: "/p", Shared: "/p/open"},

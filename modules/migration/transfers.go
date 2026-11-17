@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -23,12 +24,13 @@ import (
 
 // The migration copies every transfer method itself: rsync, dump and IMAP
 // over the network, downloads over HTTPS, archive transfers out of the
-// archive uploaded or fetched, mounted transfers from directories mounted
-// here, and adopt transfers, whose data stays where it is. A source's own
-// copier takes the transfers it says it copies. What neither can copy, such
-// as an archive transfer of a source that has no archive, is known when
-// the source is scanned, and the plan says so of each item, rather than
-// each copy failing when it comes to it.
+// archive uploaded or fetched, out of those downloads fetched and out of
+// those other archive transfers took out, mounted transfers from
+// directories mounted here, and adopt transfers, whose data stays where it
+// is. A source's own copier takes the transfers it says it copies. What
+// neither can copy, such as an archive transfer of a source that has no
+// archive, is known when the source is scanned, and the plan says so of
+// each item, rather than each copy failing when it comes to it.
 
 // UnsupportedTransfer is a transfer neither the migration nor its source
 // can copy, which the plan warns of.
@@ -81,6 +83,52 @@ func cannot(why, text string, params ...string) error {
 // has, as safeName never starts one with a dot.
 func downloadDir(o *opened) string { return remote.StagingDir(o.mig.ID) + "/.download" }
 
+// nestedDir holds the archives archive transfers with an ID take out of
+// others, until the copies that read them are done.
+func nestedDir(o *opened) string { return remote.StagingDir(o.mig.ID) + "/.nested" }
+
+// keptPath is where the archive a download or archive transfer with an ID
+// keeps is staged.
+func keptPath(o *opened, t hooks.ImportTransfer) string {
+	if t.Method == hooks.TransferDownload {
+		return downloadDir(o) + "/" + safeName(t.ID)
+	}
+	return nestedDir(o) + "/" + safeName(t.ID)
+}
+
+// textData reports whether data of a format is text, which compressed
+// bytes never are, so a file of it kept compressed is decompressed as it is
+// taken out of an archive.
+func textData(f capabilities.ContentFormat) bool {
+	return f == capabilities.FormatSQL || f == capabilities.FormatZone || f == capabilities.FormatPEM
+}
+
+// archiveSet is what archive transfers take data out of: the archive the
+// source was reached by, under "", and those downloads and archive
+// transfers with an ID keep, under their IDs, or why one couldn't be had.
+type archiveSet struct {
+	open map[string]*remote.Archive
+	errs map[string]error
+}
+
+// has reports whether the archive of an ID was had, or failed.
+func (a archiveSet) has(id string) bool {
+	return a.open[id] != nil || a.errs[id] != nil || id == ""
+}
+
+func (a archiveSet) get(id string) (*remote.Archive, error) {
+	if err := a.errs[id]; err != nil {
+		return nil, fmt.Errorf("the archive %s couldn't be had: %w", id, err)
+	}
+	if ar := a.open[id]; ar != nil {
+		return ar, nil
+	}
+	if id == "" {
+		return nil, errors.New("the source is reached without an archive uploaded or fetched to take data out of")
+	}
+	return nil, fmt.Errorf("no download or archive transfer keeps the archive %s", id)
+}
+
 // mounts are where the places mounted and adopt transfers' paths start
 // with are on this server: the storage module's mounts of the source's
 // pools, and the directory of a mounted source.
@@ -102,7 +150,7 @@ func (o *opened) mounts() map[string]string {
 // adopt transfer takes data over where it is, so its place has to be on a
 // pool the storage module takes in to stay, never a directory a person
 // mounted, which stays theirs.
-func (o *opened) supported(t hooks.ImportTransfer, items map[string]capabilities.ArchiveItem, downloads map[string]bool) error {
+func (o *opened) supported(t hooks.ImportTransfer, items map[string]capabilities.ArchiveItem, kept map[string]hooks.ImportTransfer) error {
 	if c, ok := o.inner.(source.Copier); ok && c.Copies(t) {
 		return nil
 	}
@@ -110,7 +158,7 @@ func (o *opened) supported(t hooks.ImportTransfer, items map[string]capabilities
 	case hooks.TransferRsync, hooks.TransferDump, hooks.TransferIMAP:
 		return nil
 	case hooks.TransferDownload:
-		if t.ID != "" {
+		if t.KeepsArchive() {
 			return nil
 		}
 		if it, ok := items[t.Item]; ok {
@@ -121,16 +169,7 @@ func (o *opened) supported(t hooks.ImportTransfer, items map[string]capabilities
 		}
 		return nil
 	case hooks.TransferArchive:
-		if t.Archive != "" {
-			if !downloads[t.Archive] {
-				return cannot(whyNoDownload, fmt.Sprintf("no download is called %s", t.Archive), "download", t.Archive)
-			}
-			return nil
-		}
-		if o.env.Archive == nil {
-			return cannot(whyNoArchive, "the source is reached without an archive uploaded or fetched to take it out of")
-		}
-		return nil
+		return o.archiveOf(t.Archive, kept)
 	case hooks.TransferMounted:
 		place := placeOf(t)
 		if _, ok := o.mounts()[place]; ok {
@@ -157,6 +196,31 @@ func (o *opened) supported(t hooks.ImportTransfer, items map[string]capabilities
 		return nil
 	}
 	return cannot(whyMethod, fmt.Sprintf("%s isn't a method this server copies by: it copies by %s", t.Method, methodNames()), "methods", methodNames())
+}
+
+// archiveOf says why the archive of an ID can't be had, or nil when it
+// can: the source's for "", when it was reached by one, a download's, one
+// the source copies itself, or one an archive transfer takes out of
+// another that can be had.
+func (o *opened) archiveOf(id string, kept map[string]hooks.ImportTransfer) error {
+	seen := map[string]bool{}
+	for {
+		if id == "" {
+			if o.env.Archive == nil {
+				return cannot(whyNoArchive, "the source is reached without an archive uploaded or fetched to take it out of")
+			}
+			return nil
+		}
+		t, ok := kept[id]
+		if !ok || seen[id] {
+			return cannot(whyNoDownload, fmt.Sprintf("no download or archive transfer keeps the archive %s", id), "download", id)
+		}
+		if c, own := o.inner.(source.Copier); t.Method == hooks.TransferDownload || own && c.Copies(t) {
+			return nil
+		}
+		seen[id] = true
+		id = t.Archive
+	}
 }
 
 // methodNames lists the methods the migration copies by.
@@ -461,17 +525,45 @@ func inventoryItems(inv *hooks.ImportInventory) []capabilities.ArchiveItem {
 }
 
 // unsupportedOf asks the source how every item with data would come over
-// and lists what can't, for the plan.
-func (o *opened) unsupportedOf(ctx context.Context, inv *hooks.ImportInventory) ([]UnsupportedTransfer, error) {
+// and lists what can't, for the plan, and the software the copies need.
+func (o *opened) unsupportedOf(ctx context.Context, inv *hooks.ImportInventory) ([]UnsupportedTransfer, []string, error) {
 	data := withData(inventoryItems(inv))
 	if len(data) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	transfers, err := o.importer.Transfers(ctx, data)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return o.unsupported(transfers, data), nil
+	return o.unsupported(transfers, data), transferSoftware(transfers), nil
+}
+
+// transferSoftware is what copying transfers takes on this server, by the
+// packages the module's manifest names: rsync, with sshpass for a source
+// signed in to with a password; mbsync and openssl for mail from an IMAP
+// server; and curl for downloads, with openssl to read a pinned
+// certificate's key. Any source's importer may answer with any method, so
+// this goes by what it answered rather than by how it is reached.
+func transferSoftware(transfers []hooks.ImportTransfer) []string {
+	var out []string
+	for _, t := range transfers {
+		if t.SSH != nil && t.SSH.Password != "" && t.SSH.Key == "" {
+			out = append(out, "sshpass")
+		}
+		switch t.Method {
+		case hooks.TransferRsync:
+			out = append(out, "rsync")
+		case hooks.TransferIMAP:
+			out = append(out, "isync", "openssl")
+		case hooks.TransferDownload:
+			out = append(out, "curl")
+			if t.HTTP != nil && t.HTTP.CertSHA256 != "" {
+				out = append(out, "openssl")
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // unsupported lists the transfers that can't be copied, of the items
@@ -481,18 +573,19 @@ func (o *opened) unsupported(transfers []hooks.ImportTransfer, data []capabiliti
 	for _, it := range data {
 		items[it.Key] = it
 	}
-	downloads := map[string]bool{}
+	kept := map[string]hooks.ImportTransfer{}
 	for _, t := range transfers {
-		if t.Method == hooks.TransferDownload && t.ID != "" {
-			downloads[t.ID] = true
+		if t.KeepsArchive() {
+			kept[t.ID] = t
 		}
 	}
+	// An archive kept that can't be had shows in what is taken out of it.
 	var out []UnsupportedTransfer
 	for _, t := range transfers {
-		if t.Method == hooks.TransferDownload && t.ID != "" {
+		if t.KeepsArchive() {
 			continue
 		}
-		if err := o.supported(t, items, downloads); err != nil {
+		if err := o.supported(t, items, kept); err != nil {
 			u := UnsupportedTransfer{Item: t.Item, Data: t.Data, Method: string(t.Method), Reason: err.Error()}
 			var why *unsupportedError
 			if errors.As(err, &why) {
@@ -528,31 +621,125 @@ func placePath(t hooks.ImportTransfer, mounts map[string]string) (root, rel stri
 	return path.Clean(root), rel, nil
 }
 
+// copyArchives takes the data of the archive transfers the source doesn't
+// copy itself out of their archives, archive by archive and those of one
+// archive in one pass over it, an archive kept out of another before what
+// is taken out of it. It fills their states, keeps the archives taken out
+// in set, and reports which transfers it took.
+func (m *Module) copyArchives(ctx context.Context, o *opened, transfers []hooks.ImportTransfer, dests []copyDest, states []TransferState, set archiveSet, ownCopy func(hooks.ImportTransfer) bool, rep jobs.Reporter) map[int]bool {
+	done := map[int]bool{}
+	var pending []int
+	for i, t := range transfers {
+		if t.Method == hooks.TransferArchive && !ownCopy(t) {
+			pending = append(pending, i)
+		}
+	}
+	fail := func(i int, err error) {
+		if t := transfers[i]; t.KeepsArchive() {
+			set.errs[t.ID] = err
+		} else {
+			states[i].Error = err.Error()
+		}
+		done[i] = true
+	}
+	for len(pending) > 0 && jobs.Stopped(ctx) == nil {
+		// The next archive is the first one named whose own is there, or
+		// failed.
+		k := slices.IndexFunc(pending, func(i int) bool { return set.has(transfers[i].Archive) })
+		if k < 0 {
+			for _, i := range pending {
+				fail(i, fmt.Errorf("the archive %s isn't kept by any transfer", transfers[i].Archive))
+			}
+			break
+		}
+		from := transfers[pending[k]].Archive
+		var idx, rest []int
+		for _, i := range pending {
+			if transfers[i].Archive == from {
+				idx = append(idx, i)
+			} else {
+				rest = append(rest, i)
+			}
+		}
+		pending = rest
+		archive, err := set.get(from)
+		if err != nil {
+			for _, i := range idx {
+				fail(i, err)
+			}
+			continue
+		}
+		name := from
+		if name == "" {
+			name = "the source's archive"
+		}
+		rep.Progress(0, int64(len(transfers)), "Taking data out of "+name)
+		m.copyArchive(ctx, o, archive, idx, transfers, dests, states, set)
+		for _, i := range idx {
+			done[i] = true
+		}
+	}
+	return done
+}
+
 // copyArchive takes the data of the archive transfers at idx, all of one
-// archive, out of it in one pass, filling their states.
-func (m *Module) copyArchive(ctx context.Context, o *opened, archive *remote.Archive, idx []int, transfers []hooks.ImportTransfer, dests []copyDest, states []TransferState) {
+// archive, out of it in one pass, filling their states and keeping the
+// archives those with an ID take out in set.
+func (m *Module) copyArchive(ctx context.Context, o *opened, archive *remote.Archive, idx []int, transfers []hooks.ImportTransfer, dests []copyDest, states []TransferState, set archiveSet) {
 	members := make([]remote.ExtractMember, len(idx))
 	for k, i := range idx {
 		t := transfers[i]
-		members[k] = remote.ExtractMember{Path: t.Path, Dest: dests[i].path, Directory: dests[i].dir, Exclude: t.Exclude}
+		members[k] = remote.ExtractMember{Path: t.Path, Dest: dests[i].path, Directory: dests[i].dir, Exclude: t.Exclude, Decompress: dests[i].decompress}
 	}
 	stats, err := archive.Extract(ctx, members, o.room(ctx))
 	for k, i := range idx {
+		t := transfers[i]
+		if err == nil && !stats[k].Found {
+			err := fmt.Errorf("the archive has no %s", t.Path)
+			if t.KeepsArchive() {
+				set.errs[t.ID] = err
+			} else {
+				states[i].Error = err.Error()
+			}
+			continue
+		}
 		switch {
+		case t.KeepsArchive() && err != nil:
+			set.errs[t.ID] = err
+		case t.KeepsArchive():
+			ar, oerr := remote.OpenArchive(ctx, m.services().Agent, o.mig.ID, dests[i].path)
+			if oerr != nil {
+				set.errs[t.ID] = oerr
+			} else {
+				set.open[t.ID] = ar
+			}
 		case err != nil:
 			states[i].Error = err.Error()
-		case !stats[k].Found:
-			states[i].Error = fmt.Sprintf("the archive has no %s", transfers[i].Path)
 		default:
 			states[i].SizeBytes, states[i].Files, states[i].Copied = stats[k].Bytes, stats[k].Files, stats[k].Files
 		}
 	}
 }
 
-// copyDest is where a transfer's data goes in the staging directory.
+// dropNested removes the archives archive transfers took out of others
+// once the copies that read them are done: they take room only while
+// they are read, and copying again takes them out anew.
+func (m *Module) dropNested(ctx context.Context, o *opened, transfers []hooks.ImportTransfer) {
+	if !slices.ContainsFunc(transfers, func(t hooks.ImportTransfer) bool { return t.KeepsArchive() && t.Method == hooks.TransferArchive }) {
+		return
+	}
+	if _, err := agent.RemovePath.Call(context.WithoutCancel(ctx), m.services().Agent, agent.RemovePathInput{Path: nestedDir(o), Recursive: true}, agent.CallOptions{Owner: o.mig.ID}); err != nil {
+		m.log().Warn("removing the archives taken out of others", "migration", o.mig.ID, "err", err)
+	}
+}
+
+// copyDest is where a transfer's data goes in the staging directory, and
+// whether a file compressed in an archive is decompressed as it is taken
+// out.
 type copyDest struct {
-	path string
-	dir  bool
+	path       string
+	dir        bool
+	decompress bool
 }
 
 // room is the most a copy may write: what the staging directory's disk

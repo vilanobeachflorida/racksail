@@ -3,6 +3,7 @@ package remote
 import (
 	"archive/tar"
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -239,6 +240,10 @@ type ExtractMember struct {
 	// was there.
 	Directory bool     `json:"directory,omitempty" doc:"Whether it is a directory whose contents go into dest"`
 	Exclude   []string `json:"exclude,omitempty" doc:"Patterns of what is left out"`
+	// Decompress takes a file compressed with gzip or zstd out as what it
+	// holds, as panels keep their dumps (shop.sql.zst); a file that isn't
+	// is taken out as it is.
+	Decompress bool `json:"decompress,omitempty" doc:"Whether a file compressed with gzip or zstd is taken out as what it holds"`
 }
 
 // ExtractInput takes directories and files out of an archive, in one
@@ -276,6 +281,9 @@ func (in ExtractInput) Validate() error {
 		if err := checkExcludes(m.Exclude); err != nil {
 			return err
 		}
+		if m.Decompress && m.Directory {
+			return fmt.Errorf("%s is a directory, and only a file is decompressed", m.Path)
+		}
 	}
 	return nil
 }
@@ -306,7 +314,8 @@ var Extract = agent.Register(agent.Def[ExtractInput, ExtractOutput]{
 	Description: "Takes directories and files out of a tar, compressed tar or zip archive in a migration's staging directory into the same " +
 		"directory, owned by the migration's own user, in one pass over the archive. An entry named to leave where it goes stops the " +
 		"extraction, as does an archive that expands past the bytes allowed; links that lead out of their member, devices and pipes are left " +
-		"out, and set-ID bits dropped.",
+		"out, and set-ID bits dropped. A file taken out alone can be decompressed as it is, when it is gzip or zstd, such as a database's " +
+		"dump in a panel's backup, and zstd is decoded with a bounded window.",
 	Effects: func(in ExtractInput) []system.Effect {
 		out := make([]system.Effect, len(in.Members))
 		for i, m := range in.Members {
@@ -452,7 +461,18 @@ func (x *extraction) take(ctx context.Context, e archiveItem, m ExtractMember, r
 		if err := x.dirs(path.Dir(dest)); err != nil {
 			return err
 		}
-		n, err := x.tree.Create(dest, &capped{r: e.open(), left: &x.left}, fs.FileMode(e.entry.Mode).Perm()|0o600, x.owner)
+		src := e.open()
+		if m.Decompress && rel == "" {
+			r, done, err := decompressed(src)
+			if err != nil {
+				return fmt.Errorf("taking %s out: %w", e.entry.Name, err)
+			}
+			defer done()
+			src = r
+		}
+		// What is written counts, so a file that decompresses past the
+		// room stops as an archive that expands past it does.
+		n, err := x.tree.Create(dest, &capped{r: src, left: &x.left}, fs.FileMode(e.entry.Mode).Perm()|0o600, x.owner)
 		if errors.Is(err, errExpands) {
 			return err
 		}
@@ -645,18 +665,59 @@ func walkSource(ctx context.Context, src system.RandomReader, fn func(archiveIte
 	return walk
 }
 
+// The first bytes of what gzip and zstd write.
+var (
+	gzipMagic = []byte{0x1f, 0x8b}
+	zstdMagic = []byte{0x28, 0xb5, 0x2f, 0xfd}
+)
+
+// maxZstdWindow bounds the window a zstd stream may have the decoder keep,
+// as the zstd tool's own decoder does unless told otherwise, so a crafted
+// archive can't have the agent allocate more than that.
+const maxZstdWindow = 128 << 20
+
+// newZstd reads a zstd stream with one decoder and the window bounded,
+// rather than the decoders' defaults of several goroutines and a window
+// of up to 512 MiB.
+func newZstd(r io.Reader) (*zstd.Decoder, error) {
+	return zstd.NewReader(r, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxWindow(maxZstdWindow))
+}
+
+// decompressed reads a file compressed with gzip or zstd as what it holds,
+// told by its first bytes, and any other file as it is; done lets go of
+// the decoder.
+func decompressed(r io.Reader) (out io.Reader, done func(), err error) {
+	br := bufio.NewReader(r)
+	head, _ := br.Peek(len(zstdMagic))
+	switch {
+	case bytes.HasPrefix(head, gzipMagic):
+		gz, err := gzip.NewReader(br)
+		if err != nil {
+			return nil, nil, err
+		}
+		return gz, func() { gz.Close() }, nil
+	case bytes.HasPrefix(head, zstdMagic):
+		zr, err := newZstd(br)
+		if err != nil {
+			return nil, nil, err
+		}
+		return zr, zr.Close, nil
+	}
+	return br, func() {}, nil
+}
+
 func walkTar(ctx context.Context, head []byte, src system.RandomReader, fn func(archiveItem) error) error {
 	var r io.Reader = io.NewSectionReader(src, 0, src.Size())
 	switch {
-	case bytes.HasPrefix(head, []byte{0x1f, 0x8b}):
+	case bytes.HasPrefix(head, gzipMagic):
 		gz, err := gzip.NewReader(r)
 		if err != nil {
 			return fmt.Errorf("reading the archive: %w", err)
 		}
 		defer gz.Close()
 		r = gz
-	case bytes.HasPrefix(head, []byte{0x28, 0xb5, 0x2f, 0xfd}):
-		zr, err := zstd.NewReader(r)
+	case bytes.HasPrefix(head, zstdMagic):
+		zr, err := newZstd(r)
 		if err != nil {
 			return fmt.Errorf("reading the archive: %w", err)
 		}

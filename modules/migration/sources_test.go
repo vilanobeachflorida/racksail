@@ -881,6 +881,99 @@ func (s *fakeStorage) Adopt(_ context.Context, _ store.Reader, req capabilities.
 	return plan, nil
 }
 
+// seedPool writes the old server's flash drive, which lays out a pool of
+// an array and a data disk, and a site on each.
+func seedPool(t *testing.T, f *flow) {
+	t.Helper()
+	ctx := context.Background()
+	layout, _ := json.Marshal(poolsLayout{
+		Pool: capabilities.PoolItem{Name: "array", Type: "parity", Disks: []capabilities.PoolDisk{
+			{Slot: "parity", Role: "parity", Serial: "WD-PARITY1", SizeBytes: 4 << 40},
+			{Slot: "disk1", Role: "data", Serial: "WD-DATA1", SizeBytes: 4 << 40, FileSystem: "xfs"},
+		}},
+		Sites: map[string]string{"media.example": "array", "app.example": "disk1"},
+	})
+	files := f.Machine.Backend().Files
+	for p, body := range map[string]string{
+		"/mnt/flash/config/pools.json":                     string(layout),
+		"/mnt/racksail/array/www/media.example/index.html": "<h1>Media</h1>",
+		"/mnt/racksail/disk1/www/app.example/index.html":   "<h1>App</h1>",
+	} {
+		for _, dir := range ancestorsOf(path.Dir(p)) {
+			if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !isExist(err) {
+				t.Fatal(err)
+			}
+		}
+		if err := files.WriteFile(ctx, p, []byte(body), 0o644, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// createPoolMigration creates a migration from the flash drive seedPool
+// wrote.
+func createPoolMigration(t *testing.T, f *flow) store.ID {
+	t.Helper()
+	id := store.NewID("mig")
+	spec := MigrationSpec{Name: "Tower", Source: poolsSource, Settings: source.Settings{Mounted: &source.MountedSettings{Path: "/mnt/flash"}}}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec)}}})
+	return id
+}
+
+// Deleting a migration that never finished lets go of what it holds: the
+// source's disks the storage module mounted for it alone, and the copies
+// in its staging directory, with an upload whole or half sent.
+func TestDeleteUnfinishedMigration(t *testing.T) {
+	storage := &fakeStorage{mounts: map[string]string{"array": "/mnt/racksail/array", "disk1": "/mnt/racksail/disk1"}}
+	f := newFlowWith(t, "192.0.2.146", fixtures.CWP(), nil, modulestest.StandIn("storage", capabilities.Storage.Provide(storage)))
+	f.TurnOn(t, "storage")
+	seedPool(t, f)
+	id := createPoolMigration(t, f)
+	f.act(t, id, ActionScan, nil)
+	f.act(t, id, ActionSync, nil)
+	if len(storage.adopted) != 1 || len(storage.released) != 0 || !f.exists(t, remote.StagingDir(id)) {
+		t.Fatalf("the pool was taken in as %+v and let go for %v", storage.adopted, storage.released)
+	}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: KindMigration, ID: id}}})
+	if !slices.Equal(storage.released, []store.ID{id}) {
+		t.Errorf("deleting the migration let go of the disks of %v", storage.released)
+	}
+	if f.exists(t, remote.StagingDir(id)) {
+		t.Error("deleting the migration left its copies")
+	}
+	if !f.exists(t, "/mnt/racksail/array/www/media.example/index.html") {
+		t.Error("deleting the migration touched the adopted pool")
+	}
+
+	srv := f.server(t, f.Admin)
+	base := srv.URL + "/api/v1/migration"
+	archive := make([]byte, remote.UploadChunkBytes+(1<<10))
+	if _, err := rand.Read(archive); err != nil {
+		t.Fatal(err)
+	}
+	for name, pieces := range map[string][]int{"half sent": {1}, "whole": {0, 1}} {
+		up := store.NewID("mig")
+		spec := MigrationSpec{Name: "Acme's backup", Source: archiveSource, Settings: source.Settings{
+			Upload:  &source.UploadSettings{Name: "acme.tar.gz", SizeBytes: int64(len(archive))},
+			Options: map[string]string{"account": "acme"},
+		}}
+		f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: KindMigration, ID: up, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec)}}})
+		if st := upload(t, base, up, archive, pieces...); len(st.Parts) != len(pieces) {
+			t.Fatalf("%s: the upload is %+v", name, st)
+		}
+		if !f.exists(t, remote.StagingDir(up)) {
+			t.Fatalf("%s: the upload isn't in the staging directory", name)
+		}
+		f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: KindMigration, ID: up}}})
+		if f.exists(t, remote.StagingDir(up)) {
+			t.Errorf("%s: deleting the migration left the upload", name)
+		}
+	}
+	if f.exists(t, remote.StagingRoot) {
+		t.Error("deleting the last migration left the staging root")
+	}
+}
+
 // A migration from an old server whose disks are moved in: the storage
 // module takes its pool in once, read-only, before anything is read from
 // it; the site on the array stays where it is and is imported there,
@@ -890,38 +983,8 @@ func (s *fakeStorage) Adopt(_ context.Context, _ store.Reader, req capabilities.
 // files can come over.
 func TestMigrationFromAdoptedPool(t *testing.T) {
 	ctx := context.Background()
-	layout, _ := json.Marshal(poolsLayout{
-		Pool: capabilities.PoolItem{Name: "array", Type: "parity", Disks: []capabilities.PoolDisk{
-			{Slot: "parity", Role: "parity", Serial: "WD-PARITY1", SizeBytes: 4 << 40},
-			{Slot: "disk1", Role: "data", Serial: "WD-DATA1", SizeBytes: 4 << 40, FileSystem: "xfs"},
-		}},
-		Sites: map[string]string{"media.example": "array", "app.example": "disk1"},
-	})
-	seed := func(f *flow) {
-		t.Helper()
-		files := f.Machine.Backend().Files
-		for p, body := range map[string]string{
-			"/mnt/flash/config/pools.json":                     string(layout),
-			"/mnt/racksail/array/www/media.example/index.html": "<h1>Media</h1>",
-			"/mnt/racksail/disk1/www/app.example/index.html":   "<h1>App</h1>",
-		} {
-			for _, dir := range ancestorsOf(path.Dir(p)) {
-				if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !isExist(err) {
-					t.Fatal(err)
-				}
-			}
-			if err := files.WriteFile(ctx, p, []byte(body), 0o644, system.Owner{}); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	create := func(f *flow) store.ID {
-		t.Helper()
-		id := store.NewID("mig")
-		spec := MigrationSpec{Name: "Tower", Source: poolsSource, Settings: source.Settings{Mounted: &source.MountedSettings{Path: "/mnt/flash"}}}
-		f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec)}}})
-		return id
-	}
+	seed := func(f *flow) { seedPool(t, f) }
+	create := func(f *flow) store.ID { return createPoolMigration(t, f) }
 
 	// Without the storage module nothing reads the pool.
 	off := newFlow(t, "192.0.2.144")

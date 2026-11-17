@@ -290,6 +290,68 @@ func TestExtractRefuses(t *testing.T) {
 	}
 }
 
+// A file kept compressed with gzip or zstd, as panels keep their dumps,
+// comes out as what it holds when asked, and any other file as it is; what
+// it decompresses to counts against the room, and a zstd stream that asks
+// for a window past what the zstd tool decodes is refused rather than
+// allocated.
+func TestExtractDecompresses(t *testing.T) {
+	ctx := context.Background()
+	env := remotetest.New(t)
+	files := env.Machine.Backend().Files
+	sql := "CREATE TABLE orders (id int);\n"
+	// A frame of one raw block whose header asks for a window of 512 MiB:
+	// the descriptor's exponent is 19, for 2^(10+19) bytes.
+	wide := bytes.NewBuffer([]byte{0x28, 0xb5, 0x2f, 0xfd, 0x00, 19 << 3})
+	head := 1 | len(sql)<<3
+	wide.Write([]byte{byte(head), byte(head >> 8), byte(head >> 16)})
+	wide.WriteString(sql)
+	archive := stage(t, env, ".download/backup.tar", tarOf(t,
+		entry{name: "db/a/a.mysql.sql.gz", body: string(gzipped(t, []byte(sql)))},
+		entry{name: "db/b/b.mysql.sql.zst", body: string(zstded(t, []byte(sql)))},
+		entry{name: "db/c/c.mysql.sql", body: sql},
+		entry{name: "db/d/d.mysql.sql.zst", body: string(zstded(t, make([]byte, 256<<10)))},
+		entry{name: "db/e/e.mysql.sql.zst", body: wide.String()},
+		entry{name: "web/a/domain_data.tar.gz", body: string(gzipped(t, tarOf(t, entry{name: "public_html/index.html", body: "<h1>A</h1>"})))},
+	))
+	a, err := remote.OpenArchive(ctx, env.Agent, migID, archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := remote.StagingDir(migID) + "/acme"
+	stats, err := a.Extract(ctx, []remote.ExtractMember{
+		{Path: "db/a/a.mysql.sql.gz", Dest: dir + "/a.sql", Decompress: true},
+		{Path: "db/b/b.mysql.sql.zst", Dest: dir + "/b.sql", Decompress: true},
+		{Path: "db/c/c.mysql.sql", Dest: dir + "/c.sql", Decompress: true},
+		// An archive kept for others to take data out of stays as it is.
+		{Path: "web/a/domain_data.tar.gz", Dest: remote.StagingDir(migID) + "/.nested/web-a"},
+	}, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range []string{"a", "b", "c"} {
+		if got, err := files.ReadFile(ctx, dir+"/"+name+".sql", 1<<20); err != nil || string(got) != sql || stats[i].Bytes != int64(len(sql)) {
+			t.Errorf("%s = %q %v %+v", name, got, err, stats[i])
+		}
+	}
+	nested, err := remote.OpenArchive(ctx, env.Agent, migID, remote.StagingDir(migID)+"/.nested/web-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := nested.ReadFiles(ctx, 0, "public_html/index.html"); err != nil || string(got["public_html/index.html"]) != "<h1>A</h1>" {
+		t.Errorf("the archive kept out of the backup holds %q, %v", got, err)
+	}
+	if _, err := a.Extract(ctx, []remote.ExtractMember{{Path: "db/d/d.mysql.sql.zst", Dest: dir + "/d.sql", Decompress: true}}, 64<<10); err == nil || !strings.Contains(err.Error(), "room") {
+		t.Errorf("a dump that decompresses past the room: %v", err)
+	}
+	if _, err := a.Extract(ctx, []remote.ExtractMember{{Path: "db/e/e.mysql.sql.zst", Dest: dir + "/e.sql", Decompress: true}}, 1<<20); err == nil || !strings.Contains(err.Error(), "window") {
+		t.Errorf("a zstd stream with a window of 512 MiB: %v", err)
+	}
+	if _, err := a.Extract(ctx, []remote.ExtractMember{{Path: "db", Dest: dir + "/db", Directory: true, Decompress: true}}, 1<<20); err == nil {
+		t.Error("a directory was decompressed")
+	}
+}
+
 // Zip archives and tar archives compressed with zstd are read as gzip's
 // are, a zip's links leading out left out the same way.
 func TestArchiveFormats(t *testing.T) {
@@ -539,7 +601,7 @@ func TestFetch(t *testing.T) {
 	}
 
 	// A server that can't carry on has the fetch start again.
-	norange := &remote.SimDownload{Data: data, NoRanges: true, CutAt: len(data) / 2}
+	norange := &remote.SimDownload{Data: data, NoRanges: true, CutAt: len(data) / 2, ETag: `"n1"`}
 	t.Cleanup(remote.SimulateDownload(url+"?again", norange))
 	again := remote.FetchInput{URL: url + "?again", Addr: in.Addr, Dest: dest + "-again", MaxBytes: 1 << 20}
 	_, _ = remote.Fetch.Call(ctx, env.Agent, again, opts)
@@ -610,12 +672,63 @@ func TestFetch(t *testing.T) {
 	if bare.Fetches() != 2 || bare.Unchanged() != 0 {
 		t.Errorf("a file without validators was fetched %d times, %d unchanged", bare.Fetches(), bare.Unchanged())
 	}
-	// A fetch cut off once the file was all there finds it whole.
-	whole := &remote.SimDownload{Data: data}
+	// A fetch cut off once the file was all there finds it whole, the
+	// server refusing a range from its end, and keeps the validators it
+	// began with.
+	whole := &remote.SimDownload{Data: data, ETag: `"w1"`, CutAt: len(data)}
 	t.Cleanup(remote.SimulateDownload(url+"?whole", whole))
-	stage(t, env, ".download/acme-whole.partial", data)
-	if out, err := remote.Fetch.Call(ctx, env.Agent, remote.FetchInput{URL: url + "?whole", Addr: in.Addr, Dest: dest + "-whole", MaxBytes: 1 << 20}, opts); err != nil || !out.Fetched || out.SHA256 != hex.EncodeToString(sum[:]) || whole.Fetches() != 0 {
+	w := remote.FetchInput{URL: url + "?whole", Addr: in.Addr, Dest: dest + "-whole", MaxBytes: 1 << 20}
+	if _, err := remote.Fetch.Call(ctx, env.Agent, w, opts); err == nil || !strings.Contains(err.Error(), "curl 18") {
+		t.Fatalf("a fetch cut off at the end: %v", err)
+	}
+	if out, err := remote.Fetch.Call(ctx, env.Agent, w, opts); err != nil || !out.Fetched || out.SHA256 != hex.EncodeToString(sum[:]) || whole.Fetches() != 1 {
 		t.Errorf("a file whole before its fetch ended: %+v %v after %d fetches", out, err, whole.Fetches())
+	}
+	if out, err := remote.Fetch.Call(ctx, env.Agent, w, opts); err != nil || out.Fetched || whole.Unchanged() != 1 {
+		t.Errorf("a file found whole, asked for again: %+v %v", out, err)
+	}
+
+	// A file the URL serves changed between a fetch cut off and the next,
+	// whose SHA-256 the source didn't give, is fetched again whole rather
+	// than spliced onto the start of the one before: the server sends it
+	// whole for an If-Range that names the file before; one that carries
+	// on whatever If-Range says gives it away by its validators, or by
+	// the length it names refusing a range; and a file cut off with no
+	// validator to ask with, such as a weak ETag alone, isn't carried on.
+	other := make([]byte, len(data))
+	if _, err := rand.Read(other); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		d     *remote.SimDownload
+		next  []byte
+		etag  string
+		sends int
+	}{
+		"if-range":         {&remote.SimDownload{Data: data, ETag: `"c1"`}, other, `"c2"`, 3},
+		"ignored if-range": {&remote.SimDownload{Data: data, ETag: `"c1"`, IgnoresIfRange: true}, other, `"c2"`, 3},
+		"another length":   {&remote.SimDownload{Data: data, LastModified: "Mon, 02 Nov 2026 10:00:00 GMT", IgnoresIfRange: true}, other[:len(data)/4], "", 2},
+		"no validator":     {&remote.SimDownload{Data: data, ETag: `W/"c1"`}, other, `W/"c2"`, 2},
+	} {
+		at := url + "?" + strings.ReplaceAll(name, " ", "-")
+		t.Cleanup(remote.SimulateDownload(at, c.d))
+		c.d.CutAt = len(data) / 2
+		changed := remote.FetchInput{URL: at, Addr: in.Addr, Dest: dest + "-" + strings.ReplaceAll(name, " ", "-"), MaxBytes: 1 << 20}
+		if _, err := remote.Fetch.Call(ctx, env.Agent, changed, opts); err == nil || !strings.Contains(err.Error(), "curl 18") {
+			t.Fatalf("%s: the fetch cut off: %v", name, err)
+		}
+		c.d.Replace(c.next, c.etag, "")
+		c.d.CutAt = 0
+		want := sha256.Sum256(c.next)
+		if out, err := remote.Fetch.Call(ctx, env.Agent, changed, opts); err != nil || !out.Fetched || out.SHA256 != hex.EncodeToString(want[:]) || c.d.Fetches() != c.sends {
+			t.Errorf("%s: the file changed: %+v %v after %d fetches", name, out, err, c.d.Fetches())
+		}
+		if got, err := files.ReadFile(ctx, changed.Dest, 1<<20); err != nil || !bytes.Equal(got, c.next) {
+			t.Errorf("%s: the file fetched has %d bytes, %v", name, len(got), err)
+		}
+		if _, err := files.Stat(ctx, changed.Dest+".resume"); err == nil {
+			t.Errorf("%s: the mark of the fetch cut off stayed", name)
+		}
 	}
 
 	// A self-signed certificate is taken only pinned, at the address

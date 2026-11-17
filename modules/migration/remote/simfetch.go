@@ -1,7 +1,6 @@
 package remote
 
 import (
-	"bytes"
 	"context"
 	"encoding/pem"
 	"net"
@@ -26,9 +25,15 @@ type SimDownload struct {
 	// NoRanges has the server send the whole file to a fetch that carries
 	// on, which curl refuses.
 	NoRanges bool
-	// CutAt cuts the first fetch off after this many bytes, as a dropped
-	// connection does: the first since the server was simulated, or since
-	// the file was replaced.
+	// IgnoresIfRange has the server carry on from where a fetch asks
+	// whatever its If-Range says, as some do, rather than send the whole
+	// file when it changed.
+	IgnoresIfRange bool
+	// CutAt cuts the first fetch off once the file fetched is this many
+	// bytes long, as a dropped connection does: the first since the
+	// server was simulated, or since the file was replaced. Cut at the
+	// file's whole length, all of it arrived but not the end of the
+	// answer, as when the last chunk of one sent in chunks is lost.
 	CutAt int
 	// SelfSigned is a certificate no authority signed, which only a fetch
 	// that pins the certificate of the SimSource at its address takes.
@@ -91,10 +96,11 @@ func init() {
 
 // simCurl fetches a simulated download as curl does with the arguments
 // curlArgs gives: through the address --resolve names, with the headers
-// read from their files, carrying on with what --output holds, answering
-// a request on the validators the server sent "not modified", dumping
-// the headers received and writing the status out, and with the exit
-// statuses a fetch answers.
+// read from their files, carrying on from the length of what --output
+// holds as the server answers a range and If-Range, answering a request
+// on the validators the server sent "not modified", dumping the headers
+// received and writing the status out, and with the exit statuses a
+// fetch answers.
 func simCurl(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
 	args := cmd.Args
 	value := func(flag string) string {
@@ -166,7 +172,7 @@ func simCurl(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Ou
 	// The headers received go to their dump as they arrive, before the
 	// body; the status is written out last, whatever happened.
 	dump := value("--dump-header")
-	answer := func(status int, text string) error {
+	answer := func(status int, text string, more ...string) error {
 		var b strings.Builder
 		b.WriteString("HTTP/1.1 " + strconv.Itoa(status) + " " + text + "\r\n")
 		if etag != "" {
@@ -174,6 +180,9 @@ func simCurl(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Ou
 		}
 		if modified != "" {
 			b.WriteString("Last-Modified: " + modified + "\r\n")
+		}
+		for _, h := range more {
+			b.WriteString(h + "\r\n")
 		}
 		b.WriteString("\r\n")
 		return files.WriteFile(ctx, dump, []byte(b.String()), 0o600, system.Owner{User: cmd.User})
@@ -191,9 +200,11 @@ func simCurl(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Ou
 		d.mu.Unlock()
 		return written(system.Output{}, http.StatusNotModified), nil
 	}
-	if limit, err := strconv.ParseInt(value("--max-filesize"), 10, 64); err == nil && int64(len(body)) > limit {
-		return fail(63, "curl: (63) Maximum file size exceeded"), nil
-	}
+	// Carrying on, curl asks for the file from the length of what
+	// --output holds. The server sends the rest of it only while If-Range,
+	// when it is asked, names the file it serves, and the whole file
+	// otherwise; a range from past the end of the file it refuses, naming
+	// the file's length.
 	out := value("--output")
 	var have []byte
 	if value("--continue-at") == "-" {
@@ -201,35 +212,47 @@ func simCurl(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Ou
 			have = b
 		}
 	}
-	// A range past the end of the file is refused, which curl takes as the
-	// file being whole.
-	if len(have) > 0 && len(have) == len(body) && bytes.Equal(have, body) && !d.NoRanges {
-		if err := answer(http.StatusRequestedRangeNotSatisfiable, "Range Not Satisfiable"); err != nil {
+	from := len(have)
+	ranged := from > 0 && !d.NoRanges
+	if ir := sent["if-range"]; ranged && ir != "" && !d.IgnoresIfRange && ir != etag && ir != modified {
+		ranged = false
+	}
+	if ranged && from >= len(body) {
+		// curl takes the refusal as the file being whole, and keeps none
+		// of what came with it.
+		if err := answer(http.StatusRequestedRangeNotSatisfiable, "Range Not Satisfiable", "Content-Range: bytes */"+strconv.Itoa(len(body))); err != nil {
 			return fail(23, "curl: (23) Failure writing output to destination"), nil
 		}
 		return written(system.Output{}, http.StatusRequestedRangeNotSatisfiable), nil
+	}
+	if limit, err := strconv.ParseInt(value("--max-filesize"), 10, 64); err == nil && int64(len(body)) > limit {
+		return fail(63, "curl: (63) Maximum file size exceeded"), nil
 	}
 	d.mu.Lock()
 	d.fetches++
 	first := !d.cut
 	d.cut = true
 	d.mu.Unlock()
-	if len(have) > 0 && d.NoRanges {
-		_ = answer(http.StatusOK, "OK")
+	if from > 0 && !ranged {
+		_ = answer(http.StatusOK, "OK", "Content-Length: "+strconv.Itoa(len(body)))
+		// curl refuses the whole file where it asked for the rest of one,
+		// unless it is just as long as what it holds, which curl then
+		// takes as already whole.
+		if from == len(body) {
+			return written(system.Output{}, http.StatusOK), nil
+		}
 		return written(fail(33, "curl: (33) HTTP server doesn't seem to support byte ranges. Cannot resume."), http.StatusOK), nil
 	}
-	if len(have) > len(body) || !bytes.HasPrefix(body, have) {
-		have = nil
-	}
-	status, text := http.StatusOK, "OK"
-	if len(have) > 0 {
+	status, text, more := http.StatusOK, "OK", "Content-Length: "+strconv.Itoa(len(body))
+	if from > 0 {
 		status, text = http.StatusPartialContent, "Partial Content"
+		more = "Content-Range: bytes " + strconv.Itoa(from) + "-" + strconv.Itoa(len(body)-1) + "/" + strconv.Itoa(len(body))
 	}
-	if err := answer(status, text); err != nil {
+	if err := answer(status, text, more); err != nil {
 		return fail(23, "curl: (23) Failure writing output to destination"), nil
 	}
-	data := append(slices.Clone(have), body[len(have):]...)
-	cut := first && d.CutAt > 0 && d.CutAt < len(data)
+	data := append(slices.Clone(have), body[from:]...)
+	cut := first && d.CutAt > 0 && d.CutAt <= len(data)
 	if cut {
 		data = data[:d.CutAt]
 	}

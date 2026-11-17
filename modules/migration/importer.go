@@ -325,7 +325,7 @@ func (m *Module) filledSettings(ctx context.Context, mig *store.Object[Migration
 	if len(s.Options) > 0 {
 		opts := maps.Clone(s.Options)
 		s.Options = opts
-		for _, name := range source.SecretOptions {
+		for _, name := range source.SecretFieldNames() {
 			if v, ok := opts[name]; ok && v != "" {
 				if err := fill(source.OptionSecret(name), &v); err != nil {
 					return nil, err

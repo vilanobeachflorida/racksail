@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -30,13 +31,15 @@ func TestCheckSource(t *testing.T) {
 	}}
 	checkSource(ok)
 	for name, change := range map[string]func(*Source){
-		"no reach":             func(s *Source) { s.Reaches = nil },
-		"unknown reach":        func(s *Source) { s.Reaches = []Reach{"ftp"} },
-		"reach twice":          func(s *Source) { s.Reaches = []Reach{ReachAPI, ReachAPI} },
-		"field without title":  func(s *Source) { s.Fields = []Field{{Name: "reseller"}} },
-		"field named twice":    func(s *Source) { s.Fields = []Field{{Name: "a", Title: "A"}, {Name: "a", Title: "A"}} },
-		"field of a bad name":  func(s *Source) { s.Fields = []Field{{Name: "Re Seller", Title: "R"}} },
-		"secret of other name": func(s *Source) { s.Fields = []Field{{Name: "apikey", Title: "Key", Secret: true}} },
+		"no reach":            func(s *Source) { s.Reaches = nil },
+		"unknown reach":       func(s *Source) { s.Reaches = []Reach{"ftp"} },
+		"reach twice":         func(s *Source) { s.Reaches = []Reach{ReachAPI, ReachAPI} },
+		"field without title": func(s *Source) { s.Fields = []Field{{Name: "reseller"}} },
+		"field named twice":   func(s *Source) { s.Fields = []Field{{Name: "a", Title: "A"}, {Name: "a", Title: "A"}} },
+		"field of a bad name": func(s *Source) { s.Fields = []Field{{Name: "Re Seller", Title: "R"}} },
+		"secret of a long name": func(s *Source) {
+			s.Fields = []Field{{Name: "a" + strings.Repeat("b", maxSecretField), Title: "Key", Secret: true}}
+		},
 		"secret name unmarked": func(s *Source) { s.Fields = []Field{{Name: "password", Title: "Password"}} },
 		"secret with choices":  func(s *Source) { s.Fields = []Field{{Name: "key", Title: "Key", Secret: true, Choices: []string{"a"}}} },
 		"field of other reach": func(s *Source) { s.Fields = []Field{{Name: "path", Title: "Path", Reaches: []Reach{ReachMounted}}} },
@@ -52,6 +55,62 @@ func TestCheckSource(t *testing.T) {
 			}()
 			checkSource(s)
 		}()
+	}
+}
+
+// A source's secret fields can be called anything, as many as it needs,
+// so long as every source keeps a name secret or none does; once the kind
+// marked the names it keeps secret, a source registered later can't bring
+// a new one, which the kind would keep in the clear.
+func TestSecretFieldNames(t *testing.T) {
+	mu.Lock()
+	before, wasSealed := maps.Clone(sources), sealed
+	sealed = false
+	mu.Unlock()
+	t.Cleanup(func() {
+		mu.Lock()
+		sources, sealed = before, wasSealed
+		mu.Unlock()
+	})
+	open := func(context.Context, Env) (hooks.Importer, error) { return nil, errors.New("not opened") }
+	panics := func(name string, s Source) {
+		t.Helper()
+		defer func() {
+			if recover() == nil {
+				t.Errorf("%s: the source was taken", name)
+			}
+		}()
+		Register(s)
+	}
+	Register(Source{Name: "two-secrets", Title: "Two secrets", Reaches: []Reach{ReachAPI}, Open: open, Fields: []Field{
+		{Name: "account", Title: "Account"},
+		{Name: "whmToken", Title: "WHM token", Secret: true},
+		{Name: "rootKey", Title: "Root key", Secret: true, Multiline: true},
+	}})
+	panics("a secret kept in the clear elsewhere", Source{Name: "clear-elsewhere", Title: "C", Reaches: []Reach{ReachAPI}, Open: open,
+		Fields: []Field{{Name: "account", Title: "Account", Secret: true}}})
+	panics("a secret's name in the clear", Source{Name: "in-the-clear", Title: "C", Reaches: []Reach{ReachAPI}, Open: open,
+		Fields: []Field{{Name: "whmToken", Title: "Token"}}})
+
+	got := SensitiveSettings()
+	for _, want := range []string{"options.whmToken", "options.rootKey", "options.passphrase", "api.token"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("%s isn't sensitive: %v", want, got)
+		}
+	}
+	if slices.Contains(got, "options.account") || !MultilineSecret("rootKey") || MultilineSecret("whmToken") {
+		t.Errorf("the sensitive settings are %v", got)
+	}
+	if errs := CheckAddonOptions(map[string]string{"whmToken": "secret://migration/x"}); len(errs) != 0 {
+		t.Errorf("an add-on's option of a secret's name: %v", paths(errs))
+	}
+
+	Register(Source{Name: "same-secret", Title: "S", Reaches: []Reach{ReachAPI}, Open: open,
+		Fields: []Field{{Name: "whmToken", Title: "Token", Secret: true}, {Name: "notes", Title: "Notes"}}})
+	panics("a new secret once sealed", Source{Name: "late-secret", Title: "L", Reaches: []Reach{ReachAPI}, Open: open,
+		Fields: []Field{{Name: "mysqlPassword", Title: "MySQL password", Secret: true}}})
+	if slices.Contains(SecretFieldNames(), "mysqlPassword") {
+		t.Error("a source refused left its secret's name")
 	}
 }
 

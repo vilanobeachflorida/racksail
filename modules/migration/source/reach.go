@@ -98,22 +98,104 @@ const (
 	SettingAPIToken      hooks.SecretSetting = "api.token"
 )
 
-// SecretOptions are the names a source's secret fields may have: the
-// kind marks settings.options.<name> sensitive for these alone, since
-// what is sensitive is known before any source is.
+// SecretOptions are the names of the secret options any source may have
+// besides its own secret fields, and the only ones an add-on's importer
+// has: the kind marks its sensitive settings when it is defined, before
+// any add-on is known.
 var SecretOptions = []string{"password", "passphrase", "key", "token", "secret"}
 
 // OptionSecret is the secret setting of a source's secret field.
 func OptionSecret(name string) hooks.SecretSetting { return hooks.SecretSetting("options." + name) }
 
+// maxSecretField bounds a secret field's name, which becomes part of the
+// name of the secret that holds its value.
+const maxSecretField = 31
+
 // SensitiveSettings are the paths below a migration's settings that hold
-// secrets, for the kind's hints.
+// secrets, for the kind's hints: the reaches' secrets, and the options
+// named in SecretOptions or as a registered source's secret field. Taking
+// them seals those names, since the kind marks no others: a source that
+// registers later can only have secret fields of names already marked.
 func SensitiveSettings() []string {
+	mu.Lock()
+	defer mu.Unlock()
+	sealed = true
 	out := []string{string(SettingSSHPassword), string(SettingSSHKey), string(SettingMailPasswords), string(SettingDownloadToken), string(SettingAPIToken)}
-	for _, n := range SecretOptions {
+	for _, n := range secretNamesLocked() {
 		out = append(out, string(OptionSecret(n)))
 	}
 	return out
+}
+
+// SecretFieldNames are the names of the options that hold secrets,
+// whatever the source: those of SecretOptions and of the registered
+// sources' secret fields, sorted.
+func SecretFieldNames() []string {
+	mu.RLock()
+	defer mu.RUnlock()
+	return secretNamesLocked()
+}
+
+func secretNamesLocked() []string {
+	set := map[string]bool{}
+	for _, n := range SecretOptions {
+		set[n] = true
+	}
+	for _, s := range sources {
+		for _, f := range s.Fields {
+			if f.Secret {
+				set[f.Name] = true
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(set))
+}
+
+// MultilineSecret reports whether the secret option name takes several
+// lines, such as a key, in a source that has it.
+func MultilineSecret(name string) bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	if name == "key" {
+		return true
+	}
+	for _, s := range sources {
+		for _, f := range s.Fields {
+			if f.Name == name && f.Secret && f.Multiline {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// checkSecretNames panics on a source whose fields the kind can't keep as
+// it says, among the sources registered: a field of a name another source
+// keeps secret, or SecretOptions name, that isn't secret here, a secret
+// field of a name another source has in the clear, and, once the kind
+// took its sensitive settings, a secret field of a name it doesn't mark.
+// mu is held.
+func checkSecretNames(s Source) {
+	secret := secretNamesLocked()
+	for _, f := range s.Fields {
+		switch {
+		case !f.Secret && slices.Contains(secret, f.Name):
+			panic(fmt.Sprintf("migration source %s has the field %q, a name only secret fields have, without marking it secret", s.Name, f.Name))
+		case f.Secret && sealed && !slices.Contains(secret, f.Name):
+			panic(fmt.Sprintf("migration source %s registered after the migration kind marked its secret settings, with the secret field %q it doesn't mark: "+
+				"register it from a package the migration module imports", s.Name, f.Name))
+		}
+		if !f.Secret {
+			continue
+		}
+		for _, other := range sources {
+			for _, g := range other.Fields {
+				if g.Name == f.Name && !g.Secret {
+					panic(fmt.Sprintf("migration source %s has the secret field %q, which the source %s has in the clear", s.Name, f.Name, other.Name))
+				}
+			}
+		}
+	}
 }
 
 // Field is one of a source's own settings, kept in Settings.Options by
@@ -122,8 +204,8 @@ type Field struct {
 	Name        string `json:"name" doc:"The setting's name in the options"`
 	Title       string `json:"title" doc:"What it is called"`
 	Description string `json:"description,omitempty" doc:"What it is for"`
-	// Secret keeps the value in the migration's secrets; its name is one
-	// of SecretOptions.
+	// Secret keeps the value in the migration's secrets, under a name of
+	// up to 31 characters that every source keeps secret.
 	Secret   bool `json:"secret,omitempty" doc:"Whether the value is a secret, kept apart and never shown again"`
 	Required bool `json:"required,omitempty" doc:"Whether it has to be given"`
 	// Choices are the values it takes; one line of text when empty.
@@ -198,8 +280,8 @@ func checkSource(s Source) {
 		switch {
 		case !fieldName.MatchString(f.Name) || seen[f.Name] || f.Title == "":
 			panic(fmt.Sprintf("migration source %s has a field %q without a name of its own or a title", s.Name, f.Name))
-		case f.Secret && !slices.Contains(SecretOptions, f.Name):
-			panic(fmt.Sprintf("migration source %s has the secret field %q: secret fields are called %s", s.Name, f.Name, strings.Join(SecretOptions, ", ")))
+		case f.Secret && len(f.Name) > maxSecretField:
+			panic(fmt.Sprintf("migration source %s has the secret field %q, whose name is longer than %d characters", s.Name, f.Name, maxSecretField))
 		case !f.Secret && slices.Contains(SecretOptions, f.Name):
 			// The kind keeps a setting of that name as a secret whatever
 			// the source says, so the source has to say so too.
@@ -394,12 +476,13 @@ func CheckOptions(fields []Field, options map[string]string) []i18n.FieldError {
 // references the change pipeline puts there, which it checks itself.
 func CheckAddonOptions(options map[string]string) []i18n.FieldError {
 	var out []i18n.FieldError
+	secret := SecretFieldNames()
 	for _, name := range slices.Sorted(maps.Keys(options)) {
 		v := options[name]
 		switch {
 		case !fieldName.MatchString(name):
 			out = append(out, fieldError("options", fmt.Sprintf("%q isn't a setting's name: use a small letter, then letters and digits, 32 at most", name)))
-		case slices.Contains(SecretOptions, name):
+		case slices.Contains(secret, name):
 		case len(v) > maxMultilineOption || !utf8.ValidString(v):
 			out = append(out, fieldError("options."+name, "use text of up to 64 KiB"))
 		}
@@ -514,12 +597,36 @@ func ConnectReach(ctx context.Context, env *Env, r Reacher) error {
 }
 
 // Copier is implemented by importers that copy some transfers themselves,
-// such as a source whose archives hold others: Copies says which, before
-// anything is copied, and Copy fills dest, in the migration's staging
-// directory, with the transfer's data. The framework copies the rest.
+// such as a source whose data is in a format of its own: Copies says
+// which, before anything is copied, and Copy fills to.Dest, in the
+// migration's staging directory, with the transfer's data, or with the
+// archive a download or archive transfer with an ID keeps. The framework
+// copies the rest. The archives the source copies itself are had before
+// the migration's archive transfers run, so they read the archive the
+// source was reached by, or one a download keeps.
 type Copier interface {
 	Copies(t hooks.ImportTransfer) bool
-	Copy(ctx context.Context, t hooks.ImportTransfer, dest string) (CopyStats, error)
+	Copy(ctx context.Context, t hooks.ImportTransfer, to CopyTarget) (CopyStats, error)
+}
+
+// CopyTarget is where a source's own copy goes, with what the migration
+// lends it to read from.
+type CopyTarget struct {
+	// Dest is the directory to fill, for files and mailboxes, or the file
+	// to write.
+	Dest      string
+	Directory bool
+	// MaxBytes is the most the copy may write: the room the staging
+	// directory's disk has.
+	MaxBytes int64
+	// Archive opens what archive transfers take data out of: the archive
+	// the source was reached by for "", and the one a download or archive
+	// transfer with that ID keeps, once it is had.
+	Archive func(id string) (*remote.Archive, error)
+	// Open opens a file in the migration's staging directory as an
+	// archive, such as one the copy staged; remote.Archive.Extract takes
+	// data out of it, decompressing a file kept compressed when asked.
+	Open func(ctx context.Context, path string) (*remote.Archive, error)
 }
 
 // CopyStats is what a copy brought.

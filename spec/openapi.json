@@ -38230,6 +38230,16 @@
             "format": "date-time",
             "type": "string"
           },
+          "software": {
+            "description": "The software the source's copies need on this server, as the last scan found them",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "stage": {
             "description": "Where the migration is",
             "enum": [

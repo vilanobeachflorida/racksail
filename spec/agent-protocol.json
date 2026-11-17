@@ -12992,6 +12992,10 @@
       "MigrationExtractMember": {
         "additionalProperties": false,
         "properties": {
+          "decompress": {
+            "description": "Whether a file compressed with gzip or zstd is taken out as what it holds",
+            "type": "boolean"
+          },
           "dest": {
             "description": "Where it goes, in the archive's staging directory",
             "type": "string"
@@ -57826,7 +57830,7 @@
     },
     "/v1/ops/migration.Extract": {
       "post": {
-        "description": "Takes directories and files out of a tar, compressed tar or zip archive in a migration's staging directory into the same directory, owned by the migration's own user, in one pass over the archive. An entry named to leave where it goes stops the extraction, as does an archive that expands past the bytes allowed; links that lead out of their member, devices and pipes are left out, and set-ID bits dropped.",
+        "description": "Takes directories and files out of a tar, compressed tar or zip archive in a migration's staging directory into the same directory, owned by the migration's own user, in one pass over the archive. An entry named to leave where it goes stops the extraction, as does an archive that expands past the bytes allowed; links that lead out of their member, devices and pipes are left out, and set-ID bits dropped. A file taken out alone can be decompressed as it is, when it is gzip or zstd, such as a database's dump in a panel's backup, and zstd is decoded with a bounded window.",
         "operationId": "migration.Extract",
         "parameters": [
           {
@@ -57939,7 +57943,7 @@
     },
     "/v1/ops/migration.Fetch": {
       "post": {
-        "description": "Fetches a file over HTTPS into a migration's staging directory with curl, as the migration's own user, from the address the panel checked and following no redirect, such as a panel's backup of an account. A fetch cut off carries on where it was, a file fetched whole before is fetched again only when the server says it changed (never, when its SHA-256 is given), a pinned certificate is compared before anything is sent, and the file's SHA-256 is checked when it is given.",
+        "description": "Fetches a file over HTTPS into a migration's staging directory with curl, as the migration's own user, from the address the panel checked and following no redirect, such as a panel's backup of an account. A fetch cut off carries on where it was only while the server says the file is the one it began with (If-Range), or its SHA-256 is given, and starts again otherwise; a file fetched whole before is fetched again only when the server says it changed (never, when its SHA-256 is given), a pinned certificate is compared before anything is sent, and the file's SHA-256 is checked when it is given.",
         "operationId": "migration.Fetch",
         "parameters": [
           {

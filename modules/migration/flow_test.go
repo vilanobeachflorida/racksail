@@ -229,6 +229,10 @@ func TestMigrationFromCWP(t *testing.T) {
 	if rep := mig.Status.Htaccess["site:shop.example.com"]; !rep.Apache {
 		t.Errorf("shop's .htaccess = %+v", rep)
 	}
+	// The copies read the source over SSH, signed in with a password.
+	if !slices.Contains(mig.Status.Software, "rsync") || !slices.Contains(mig.Status.Software, "sshpass") {
+		t.Errorf("the copies need %v", mig.Status.Software)
+	}
 
 	// Old_User stays behind.
 	mig.Spec.Selection.Accounts = []AccountChoice{{Source: "Old_User", Skip: true}}
