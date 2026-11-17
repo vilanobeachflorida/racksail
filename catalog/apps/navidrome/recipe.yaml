@@ -9,8 +9,8 @@ description: >-
   Navidrome streams the music collection on one of your file shares to its web player and to the many apps
   that speak the Subsonic API, with playlists, favourites, ratings and transcoding for slow connections, in
   very little memory. It reads the music share you choose, at /music, without ever writing to it, picks up
-  changes as they happen, and keeps its database, users and cache in its own data. The first visit to its
-  address creates the administrator.
+  changes as they happen, and keeps its database, users and cache in its own data. Whoever first opens its
+  address creates the administrator, so open it yourself right after installing.
 license: GPL-3.0-only
 licenseClass: open-source
 homepage: https://www.navidrome.org/
@@ -34,8 +34,9 @@ inputs:
     type: select
     label: Who can open it
     description: >-
-      Subsonic apps sign in to Navidrome itself and can't get past the panel's sign-in, so keep it open to
-      everyone unless you only listen in the browser.
+      Until its first visit creates the administrator, anyone who reaches Navidrome can do that, so open it
+      yourself right after installing. Subsonic apps sign in to Navidrome itself and can't get past the panel's
+      sign-in, so keep it open to everyone unless you only listen in the browser.
     default: public
     options:
       - {value: public, label: "Everyone, through Navidrome's own sign-in"}

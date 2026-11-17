@@ -94,8 +94,9 @@ resources:
       image: docker.io/valkey/valkey:9-alpine
       digest: sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
       network: {mode: network, network: "${resources.network.id}"}
+      # The queue holds the work in hand and nothing worth keeping.
       volumes:
-        - {name: data, path: /data}
+        - {name: data, path: /data, excludeFromBackups: true}
       healthCheck:
         shell: valkey-cli ping || exit 1
     dependsOn: [network]
@@ -117,20 +118,22 @@ resources:
         # The edge serves Paperless with HTTPS and says so in this header,
         # which Django's checks of where a form was sent from need.
         PAPERLESS_PROXY_SSL_HEADER: '["HTTP_X_FORWARDED_PROTO", "https"]'
-        # The inbox share's files belong to root and the shares' group, so
-        # Paperless runs as root in its container to take them in.
-        USERMAP_UID: "0"
-        USERMAP_GID: "0"
-      # Paperless installs the Tesseract languages it doesn't come with from
-      # PAPERLESS_OCR_LANGUAGES, named as Debian's packages are (chi-sim for
-      # chi_sim), and refuses to start without every language OCR uses, so
-      # that list is made from those before the image's /init starts.
+      # Two settings are worked out before the image's /init starts. The
+      # inbox share's files belong to the shares' group, whose number is the
+      # server's own, so it is read from the share as USERMAP_GID, the group
+      # the image runs Paperless's own user in. And Paperless installs the
+      # Tesseract languages it doesn't come with from PAPERLESS_OCR_LANGUAGES,
+      # named as Debian's packages are (chi-sim for chi_sim), and refuses to
+      # start without every language OCR uses, so that list is made from
+      # those.
       entrypoint:
         - /bin/sh
         - -c
         - |-
+          set -e
+          USERMAP_GID=$(stat -c %g /usr/src/paperless/consume)
           PAPERLESS_OCR_LANGUAGES=$(printf '%s' "$PAPERLESS_OCR_LANGUAGE" | tr '+_' ' -')
-          export PAPERLESS_OCR_LANGUAGES
+          export USERMAP_GID PAPERLESS_OCR_LANGUAGES
           exec "$@"
         - paperless-ngx
       command: [/init]
@@ -143,11 +146,15 @@ resources:
         - {name: media, path: /usr/src/paperless/media}
         - {name: export, path: /usr/src/paperless/export, excludeFromBackups: true}
         - {type: share, share: "${inputs.consume}", path: /usr/src/paperless/consume}
+      # The first start installs the OCR languages beyond the five, and a
+      # new version migrates the database and may rebuild the index, before
+      # Paperless answers, so failures count only after a while.
       healthCheck:
         command: [curl, -fsS, -L, --max-time, "2", -o, /dev/null, http://localhost:8000]
         intervalSeconds: 30
         timeoutSeconds: 10
         retries: 10
+        startPeriodSeconds: 900
       web:
         port: 8000
         publish: true
@@ -168,8 +175,8 @@ uninstall:
   keepData: true
   notes: >-
     The documents, their archived copies, the database and the search index are kept unless you choose
-    otherwise, with the broker and the network the two join. The inbox share belongs to the Shares module and
-    is kept either way.
+    otherwise, with the network Paperless joins, while the broker, whose queue holds nothing worth keeping,
+    goes. The inbox share belongs to the Shares module and is kept either way.
 tests:
   inputs:
     consume: share_052d6xep82czfg5thpw6qzp4n0

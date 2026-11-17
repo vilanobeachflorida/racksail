@@ -8,10 +8,12 @@ summary: Your own audiobook and podcast server, with progress synced across its 
 description: >-
   Audiobookshelf streams the audiobooks and ebooks on one of your file shares, and the podcasts it downloads,
   to its apps and the browser, and keeps everyone's progress, bookmarks and listening stats in step. It finds
-  the books in the share you choose, at /audiobooks, and can save covers and metadata next to them when you
-  turn that on; podcasts it downloads go to /podcasts in its data, with its settings, users and metadata, while
-  its image cache and streams stay out of backups. The first visit to its address creates the root user; then
-  add a library for /audiobooks, and one for /podcasts if you follow podcasts.
+  the books in the share you choose, at /audiobooks. What it writes there, such as books uploaded through it or
+  the covers and metadata it saves next to them when you turn that on, can be read over the network, but only
+  Audiobookshelf changes it. Podcasts it downloads go to /podcasts in its data, with its settings, users and
+  metadata, while its image cache and streams stay out of backups. Whoever first opens its address creates the
+  root user, so open it yourself right after installing; then add a library for /audiobooks, and one for
+  /podcasts if you follow podcasts.
 license: GPL-3.0-only
 licenseClass: open-source
 homepage: https://www.audiobookshelf.org/
@@ -35,8 +37,9 @@ inputs:
     type: select
     label: Who can open it
     description: >-
-      Audiobookshelf's phone apps sign in to Audiobookshelf itself and can't get past the panel's sign-in, so
-      keep it open to everyone unless you only listen in the browser.
+      Until its first visit creates the root user, anyone who reaches Audiobookshelf can do that, so open it
+      yourself right after installing. Its phone apps sign in to Audiobookshelf itself and can't get past the
+      panel's sign-in, so keep it open to everyone unless you only listen in the browser.
     default: public
     options:
       - {value: public, label: "Everyone, through Audiobookshelf's own sign-in"}

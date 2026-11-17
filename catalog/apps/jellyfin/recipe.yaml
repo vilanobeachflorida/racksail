@@ -11,7 +11,7 @@ description: >-
   choose without ever writing to it, and keeps its settings, users and metadata in its own data, where its
   image and transcoding cache stay out of backups. With the server's Intel or AMD graphics passed through,
   turn on hardware acceleration (VA-API, or QuickSync on Intel) under Dashboard, Playback, Transcoding.
-  The first visit to its address creates the administrator, so open it right after installing.
+  Whoever first opens its address creates the administrator, so open it yourself right after installing.
 license: GPL-2.0-only
 licenseClass: open-source
 homepage: https://jellyfin.org/
@@ -35,8 +35,9 @@ inputs:
     type: select
     label: Who can open it
     description: >-
-      Jellyfin's apps for phones and TVs sign in to Jellyfin itself and can't get past the panel's sign-in, so
-      keep it open to everyone unless you only watch in a browser.
+      Until its first visit creates the administrator, anyone who reaches Jellyfin can do that, so open it
+      yourself right after installing. Its apps for phones and TVs sign in to Jellyfin itself and can't get past
+      the panel's sign-in, so keep it open to everyone unless you only watch in a browser.
     default: public
     options:
       - {value: public, label: "Everyone, through Jellyfin's own sign-in"}

@@ -8,11 +8,12 @@ summary: Home automation that runs at home, with thousands of integrations for l
 description: >-
   Home Assistant brings the lights, sensors, thermostats, cameras and appliances of a home together in one
   place, with automations, dashboards and its companion apps, and keeps working without the internet. It runs
-  as the official container on a network of its own, so the integrations that find devices by their own
-  announcements on the local network, such as mDNS and UPnP, don't see them: add those by their address.
-  Its settings, history and automations are in its data, at /config, which already trusts the edge as its
-  reverse proxy. A Zigbee or Z-Wave stick can be added afterwards under the app's devices, as
-  /dev/serial/by-id/... The first visit to its address starts the onboarding, which creates the owner's account.
+  as the official container on the network the server's apps share rather than on the server's own, so the
+  integrations that find devices by their own announcements on the local network, such as mDNS and UPnP, don't
+  see them: add those by their address. Its settings, history and automations are in its data, at /config,
+  which already trusts the edge as its reverse proxy. A Zigbee or Z-Wave stick can be added afterwards under
+  the app's devices, as /dev/serial/by-id/... Whoever first opens its address goes through the onboarding,
+  which creates the owner's account, so open it yourself right after installing.
 license: Apache-2.0
 licenseClass: open-source
 homepage: https://www.home-assistant.io/
@@ -30,8 +31,9 @@ inputs:
     type: select
     label: Who can open it
     description: >-
-      The companion apps sign in to Home Assistant itself and can't get past the panel's sign-in, so keep it
-      open to everyone unless you only use the browser.
+      Until the onboarding creates the owner's account, anyone who reaches Home Assistant can go through it, so
+      open it yourself right after installing. The companion apps sign in to Home Assistant itself and can't get
+      past the panel's sign-in, so keep it open to everyone unless you only use the browser.
     default: public
     options:
       - {value: public, label: "Everyone, through Home Assistant's own sign-in"}

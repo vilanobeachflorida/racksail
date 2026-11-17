@@ -47,12 +47,15 @@ inputs:
     description: Where Plex's web app is served with HTTPS, such as plex.example.com. Leave it empty for a temporary name under the server's.
   - name: access
     type: select
-    label: Who can open the web app
-    description: The Plex apps sign in through Plex's own account system and can't get past the panel's sign-in.
+    label: Who can open the web app at the domain
+    description: >-
+      The Plex apps sign in through Plex's own account system and can't get past the panel's sign-in. The
+      panel's sign-in only guards the domain: Plex's own port, 32400, stays open to everyone for the apps, so
+      its web app can still be reached there, through Plex's own sign-in, whichever you choose.
     default: public
     options:
       - {value: public, label: "Everyone, through Plex's own sign-in"}
-      - {value: panel, label: Only people signed in to the panel}
+      - {value: panel, label: "Only people signed in to the panel, at the domain alone"}
   - name: gpu
     type: boolean
     label: Transcode with the server's graphics
@@ -77,10 +80,19 @@ resources:
       env:
         TZ: "${inputs.timezone}"
         ADVERTISE_IP: "${inputs.advertise}"
-        # The share's files belong to root and the shares' group, so Plex
-        # runs as root in its container to read them.
-        PLEX_UID: "0"
-        PLEX_GID: "0"
+      # The share's files belong to the shares' group, whose number is the
+      # server's own, so it is read from the share and given to the image's
+      # /init as PLEX_GID, the group it runs Plex's own user in.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          PLEX_GID=$(stat -c %g /data)
+          export PLEX_GID
+          exec "$@"
+        - plex
+      command: [/init]
       secretEnv: "PLEX_CLAIM=${inputs.claimToken}"
       secretEnvNames: [PLEX_CLAIM]
       ports:

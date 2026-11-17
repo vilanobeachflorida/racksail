@@ -8,11 +8,12 @@ summary: Keeps folders in sync between your computers, phones and the server, di
 description: >-
   Syncthing syncs folders between devices continuously, over encrypted connections straight from one device
   to another, with no cloud in between. The server keeps the folders it syncs in the share you choose, at
-  /var/syncthing/Sync, so they are on the network and in the share's backups too; create new folders under
-  that path rather than elsewhere. Its keys, settings and index are in its data. It listens for other devices
-  on port 22000; as it runs on the engine's network, devices on your own network find it through Syncthing's
-  global discovery, or faster with the server's address, tcp://<address>:22000, added to the server's device
-  on them. Set a user and password under Actions, Settings, GUI before opening it to everyone.
+  /var/syncthing/Sync, so they are on the network, where the share's users can change them too, and in the
+  share's backups; create new folders under that path rather than elsewhere. Its keys, settings and index are
+  in its data. It listens for other devices on port 22000; as it runs on a network of its own rather than the
+  server's, devices on your own network find it through Syncthing's global discovery, or faster with the
+  server's address, tcp://<address>:22000, added to the server's device on them. Set a user and password under
+  Actions, Settings, GUI before opening it to everyone.
 license: MPL-2.0
 licenseClass: open-source
 homepage: https://syncthing.net/
@@ -47,6 +48,14 @@ inputs:
       - {value: panel, label: Only people signed in to the panel}
       - {value: public, label: "Everyone, once Syncthing has a password of its own"}
 resources:
+  # Syncthing's web interface has no password until one is set, so it is
+  # on a network of its own rather than the one every app shares, where
+  # any other app could reach it. The edge reaches it on the server.
+  - name: network
+    kind: containers.network
+    spec:
+      name: syncthing
+      description: Syncthing alone
   - name: app
     kind: containers.app
     spec:
@@ -56,11 +65,24 @@ resources:
       image: syncthing/syncthing:2.1.7
       digest: sha256:2b71da7c0d0a91a6ae5285ad079226fecc0a365d08b27720e1f7037b018f7546
       hostname: "${inputs.deviceName}"
+      network: {mode: network, network: "${resources.network.id}"}
       env:
-        # The share's files belong to root and the shares' group, so
-        # Syncthing runs as root in its container to read and write them.
-        PUID: "0"
-        PGID: "0"
+        # What Syncthing writes in the share, the share's users may change.
+        UMASK: "002"
+      # The share's files belong to the shares' group, whose number is the
+      # server's own, so it is read from the share and given to the image's
+      # entrypoint as PGID, which runs Syncthing as its own user in that
+      # group.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          PGID=$(stat -c %g /var/syncthing/Sync)
+          export PGID
+          exec "$@"
+        - syncthing
+      command: [/bin/entrypoint.sh, /bin/syncthing]
       ports:
         - {name: sync, container: 22000, host: 22000, protocol: tcp, open: true}
         - {name: sync-quic, container: 22000, host: 22000, protocol: udp, open: true}
@@ -78,6 +100,7 @@ resources:
         host: "${inputs.domain}"
         access: "${inputs.access}"
         healthPath: /rest/noauth/health
+    dependsOn: [network]
 health:
   - {type: resource, target: app, timeoutSeconds: 300}
 upgrade:
@@ -89,9 +112,9 @@ upgrade:
 uninstall:
   keepData: true
   notes: >-
-    Syncthing's keys, settings and index are kept unless you choose otherwise; with the keys the server keeps
-    its device ID if you install it again. The synced folders are on the share, which belongs to the Shares
-    module and is kept either way.
+    Syncthing's keys, settings and index are kept unless you choose otherwise, with the network it joins; with
+    the keys the server keeps its device ID if you install it again. The synced folders are on the share, which
+    belongs to the Shares module and is kept either way.
 tests:
   inputs: {folders: share_05ak319j3wr63rrnef9taepzsj, domain: sync.example.test}
   timeoutSeconds: 600

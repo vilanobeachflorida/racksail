@@ -164,7 +164,14 @@ func newHomeEnv(t *testing.T) *homeEnv {
 		}
 		return data.Backup(kind)
 	}
+	// The simulated engine calls an app with a start period healthy only
+	// once the whole period is over, so the server's clock runs an hour for
+	// each second, and installs get past the long start periods of the apps
+	// that take a while to start while they wait for them.
+	start := time.Now()
+	clock := func() time.Time { return start.Add(time.Since(start) * 3600) }
 	h.Env = modulestest.New(t, modulestest.Options{
+		Machine:      sim.New(sim.Options{Clock: clock}),
 		Kinds:        []store.Kind{recipes.CatalogKind, recipes.InstallationKind, recipes.ServerInstallationKind},
 		Capabilities: map[string][]capabilities.Provision{"core": {capabilities.Edge.Provide(h.edge)}},
 		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
@@ -603,7 +610,7 @@ var homeData = map[string][]string{
 	"pihole":                  {"pihole"},
 	"vaultwarden":             {"data"},
 	"syncthing":               {"home"},
-	"paperless-broker":        {"data"},
+	"paperless-broker":        nil,
 	"paperless-ngx":           {"data", "media"},
 	"audiobookshelf":          {"config", "metadata", "podcasts"},
 	"navidrome":               {"data"},
@@ -653,6 +660,11 @@ var homeChecks = map[string]homeCheck{
 		if !server.Spec.GPU || dbc.ShmSizeBytes != 128<<20 {
 			t.Errorf("Immich's server GPU %v, its database's /dev/shm %d", server.Spec.GPU, dbc.ShmSizeBytes)
 		}
+		// An upgrade migrates the database before the server answers, which
+		// its health check waits for.
+		if c.Health == nil || c.Health.StartPeriod != 900*time.Second {
+			t.Errorf("Immich's server counts failed health checks from the start: %+v", c.Health)
+		}
 	},
 	"home-assistant": func(t *testing.T, h *homeEnv, apps map[string]*homeApp) {
 		c, _ := h.container(t, apps["app"])
@@ -688,20 +700,35 @@ var homeChecks = map[string]homeCheck{
 	"syncthing": func(t *testing.T, h *homeEnv, apps map[string]*homeApp) {
 		app := apps["app"]
 		c, _ := h.container(t, app)
-		if c.Hostname != "home-server" || homeVars(c)["PUID"] != "0" || app.Spec.Web.Access != containers.AccessPanel {
-			t.Errorf("Syncthing is %q, runs as %q, opens to %s", c.Hostname, homeVars(c)["PUID"], app.Spec.Web.Access)
+		vars := homeVars(c)
+		if c.Hostname != "home-server" || app.Spec.Web.Access != containers.AccessPanel {
+			t.Errorf("Syncthing is %q and opens to %s", c.Hostname, app.Spec.Web.Access)
 		}
 		if m, ok := homeMount(c, "/var/syncthing/Sync"); !ok || m.ReadOnly {
 			t.Errorf("Syncthing syncs into %+v", m)
 		}
+		// Its web interface has no password at first, so no other app
+		// reaches it.
+		h.ownNetwork(t, apps, "syncthing")
+		// It runs as the image's own user in the shares' group, which the
+		// image's entrypoint is given, and what it writes in the share the
+		// share's users may change.
+		if _, set := vars["PUID"]; set || vars["UMASK"] != "002" || !slices.Equal(c.Command, []string{"/bin/entrypoint.sh", "/bin/syncthing"}) {
+			t.Errorf("Syncthing runs as %q with the umask %q, started by %q", vars["PUID"], vars["UMASK"], c.Command)
+		}
+		homeGroup(t, c, homeSharePath(t, app), "PGID")
 	},
 	"paperless-ngx": func(t *testing.T, h *homeEnv, apps map[string]*homeApp) {
 		app := apps["app"]
 		c, _ := h.container(t, app)
 		vars := homeVars(c)
 		if vars["PAPERLESS_SECRET_KEY"] != "9f3c1e7a5b2d8e4f6a0c3b5d7e9f1a2c4e6b8d0f" || vars["PAPERLESS_ADMIN_PASSWORD"] != "correct-horse-battery" ||
-			vars["PAPERLESS_ADMIN_USER"] != "admin" || vars["USERMAP_UID"] != "0" {
+			vars["PAPERLESS_ADMIN_USER"] != "admin" {
 			t.Errorf("Paperless's variables %v", vars)
+		}
+		// It runs as the image's own user, in the shares' group.
+		if _, set := vars["USERMAP_UID"]; set {
+			t.Errorf("Paperless runs as %q", vars["USERMAP_UID"])
 		}
 		broker := strings.TrimSuffix(strings.TrimPrefix(vars["PAPERLESS_REDIS"], "redis://"), ":6379")
 		if apps["broker"] == nil || apps["broker"].Spec.Name != broker {
@@ -713,34 +740,36 @@ var homeChecks = map[string]homeCheck{
 		// The broker takes tasks from anyone who reaches it, so only
 		// Paperless does.
 		h.ownNetwork(t, apps, "paperless-ngx")
+		// The first start installs OCR languages, and an upgrade migrates
+		// the database, before Paperless answers, which its health check
+		// waits for.
+		if c.Health == nil || c.Health.StartPeriod != 900*time.Second {
+			t.Errorf("Paperless counts failed health checks from the start: %+v", c.Health)
+		}
 		// OCR reads the languages given, and Paperless starts from the
-		// image's own /init with the Tesseract languages it installs named
-		// from them, as Debian's packages are.
+		// image's own /init in the shares' group, with the Tesseract
+		// languages it installs named from them, as Debian's packages are.
 		if vars["PAPERLESS_OCR_LANGUAGE"] != "deu+por+chi_sim" {
 			t.Errorf("Paperless reads %q", vars["PAPERLESS_OCR_LANGUAGE"])
 		}
-		if !slices.Equal(c.Command, []string{"/init"}) || len(c.Entrypoint) != 4 || c.Entrypoint[0] != "/bin/sh" || c.Entrypoint[1] != "-c" {
+		if !slices.Equal(c.Command, []string{"/init"}) {
 			t.Fatalf("Paperless starts with %q %q", c.Entrypoint, c.Command)
 		}
-		if _, err := exec.LookPath(c.Entrypoint[0]); err != nil {
-			t.Logf("the languages Paperless installs aren't checked without %s", c.Entrypoint[0])
-			return
-		}
+		consume := homeSharePath(t, app)
+		homeGroup(t, c, consume, "USERMAP_GID", "PAPERLESS_OCR_LANGUAGE=eng")
 		for ocr, want := range map[string]string{
 			vars["PAPERLESS_OCR_LANGUAGE"]: "deu por chi-sim",
 			"eng":                          "eng",
 			"chi_tra_vert+deu_latf+eng":    "chi-tra-vert deu-latf eng",
 		} {
-			// The image's entrypoint runs what it is given, here env in
-			// place of /init, with the variable it sets.
-			cmd := exec.Command(c.Entrypoint[0], append(slices.Clone(c.Entrypoint[1:]), "env")...)
-			cmd.Env = []string{"PATH=/usr/bin:/bin", "PAPERLESS_OCR_LANGUAGE=" + ocr}
-			out, err := cmd.Output()
+			env, ok, err := homeStart(t, c, consume, "PAPERLESS_OCR_LANGUAGE="+ocr)
+			if !ok {
+				return
+			}
 			if err != nil {
 				t.Fatalf("Paperless's entrypoint: %v", err)
 			}
-			got, _ := homeVarsOf(string(out))["PAPERLESS_OCR_LANGUAGES"]
-			if got != want {
+			if got := env["PAPERLESS_OCR_LANGUAGES"]; got != want {
 				t.Errorf("for OCR in %q Paperless installs %q, not %q", ocr, got, want)
 			}
 		}
@@ -761,13 +790,82 @@ var homeChecks = map[string]homeCheck{
 		app := apps["app"]
 		c, _ := h.container(t, app)
 		vars := homeVars(c)
-		if vars["PLEX_UID"] != "0" || vars["PLEX_CLAIM"] != "" || vars["ADVERTISE_IP"] != "" || !app.Spec.GPU {
+		if vars["PLEX_CLAIM"] != "" || vars["ADVERTISE_IP"] != "" || !app.Spec.GPU {
 			t.Errorf("Plex's variables %v, GPU %v", vars, app.Spec.GPU)
 		}
 		if m, ok := homeMount(c, "/data"); !ok || !m.ReadOnly {
 			t.Errorf("Plex reads the media share as %+v", m)
 		}
+		// It runs as the image's own user, in the shares' group, which the
+		// image's /init is given.
+		if _, set := vars["PLEX_UID"]; set || !slices.Equal(c.Command, []string{"/init"}) {
+			t.Errorf("Plex runs as %q, started by %q", vars["PLEX_UID"], c.Command)
+		}
+		homeGroup(t, c, homeSharePath(t, app), "PLEX_GID")
 	},
+}
+
+// homeShareGID is the number of the shares' group on the server the apps'
+// containers are started for here.
+const homeShareGID = "1990"
+
+// homeSharePath is where an app mounts its share.
+func homeSharePath(t *testing.T, app *homeApp) string {
+	t.Helper()
+	i := slices.IndexFunc(app.Spec.Volumes, func(v containers.AppVolume) bool { return v.Type == containers.VolumeShare })
+	if i < 0 {
+		t.Fatalf("%s mounts no share", app.Spec.Name)
+	}
+	return app.Spec.Volumes[i].Path
+}
+
+// homeStart runs the shell an app's container starts with on this
+// machine, as the container does, with env in place of what the shell
+// ends by running and a stat that gives the shares' group of the share
+// mounted at share alone, and returns the environment env ran with; ok is
+// false on a machine without the shell.
+func homeStart(t *testing.T, c system.ContainerSpec, share string, vars ...string) (env map[string]string, ok bool, err error) {
+	t.Helper()
+	if len(c.Entrypoint) != 4 || c.Entrypoint[0] != "/bin/sh" || c.Entrypoint[1] != "-c" {
+		t.Fatalf("%s starts with %q", c.Name, c.Entrypoint)
+	}
+	if _, err := exec.LookPath(c.Entrypoint[0]); err != nil {
+		t.Logf("how %s starts isn't checked without %s", c.Name, c.Entrypoint[0])
+		return nil, false, nil
+	}
+	bin := t.TempDir()
+	stat := fmt.Sprintf("#!/bin/sh\n[ \"$*\" = \"-c %%g %s\" ] || exit 1\necho %s\n", share, homeShareGID)
+	if err := os.WriteFile(filepath.Join(bin, "stat"), []byte(stat), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(c.Entrypoint[0], append(slices.Clone(c.Entrypoint[1:]), "env")...)
+	cmd.Env = append([]string{"PATH=" + bin + ":/usr/bin:/bin"}, vars...)
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, true, err
+	}
+	return homeVarsOf(string(out)), true, nil
+}
+
+// homeGroup checks that an app's container gives its image the variable
+// named, with the group of the share mounted at share, read as the
+// container starts rather than set beforehand, and doesn't start the
+// image when the group can't be read.
+func homeGroup(t *testing.T, c system.ContainerSpec, share, variable string, vars ...string) {
+	t.Helper()
+	if v, set := homeVars(c)[variable]; set {
+		t.Errorf("%s's container is given %s=%q", c.Name, variable, v)
+	}
+	env, ok, err := homeStart(t, c, share, vars...)
+	if !ok {
+		return
+	}
+	if err != nil || env[variable] != homeShareGID {
+		t.Errorf("%s starts with %s=%q, not the group %s of the share at %s: %v", c.Name, variable, env[variable], homeShareGID, share, err)
+	}
+	if _, _, err := homeStart(t, c, "/elsewhere", vars...); err == nil {
+		t.Errorf("%s starts without the group of the share at %s", c.Name, share)
+	}
 }
 
 // homeMore are the inputs given besides each install test's, or instead of
@@ -1079,14 +1177,14 @@ func homeBump(t *testing.T, root, id, from, to string) {
 	}
 }
 
-// Each image the apps for home servers run is pinned to a digest, which
+// Each image the catalog's container apps run is pinned to a digest, which
 // Renovate's manager for the catalog finds with the image's tag, as it
 // finds the version an app is marked with, so a new release comes as a
 // pull request that moves them together. Immich's PostgreSQL and Valkey
 // move with the compose file of an Immich release, and its version, whose
 // tags have a v the version hasn't, with them, by hand: the install test
 // holds the version to the server's tag.
-func TestHomeServerAppImagesArePinned(t *testing.T) {
+func TestContainerAppImagesArePinned(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "renovate.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -1116,11 +1214,13 @@ func TestHomeServerAppImagesArePinned(t *testing.T) {
 		t.Fatal(err)
 	}
 	byHand := map[string]bool{"immich database": true, "immich redis": true}
-	for _, id := range homeAppIDs {
-		it, ok := cat.Item(id)
-		if !ok {
-			t.Fatalf("the catalog has no %s", id)
+	var checked []string
+	for _, it := range cat.Items {
+		if !slices.ContainsFunc(it.Recipe.Resources, func(res recipes.Resource) bool { return res.Kind == containers.AppKind.Name() }) {
+			continue
 		}
+		id := it.Recipe.ID
+		checked = append(checked, id)
 		text, err := os.ReadFile(filepath.Join("..", it.Dir, "recipe.yaml"))
 		if err != nil {
 			t.Fatal(err)
@@ -1162,6 +1262,11 @@ func TestHomeServerAppImagesArePinned(t *testing.T) {
 			if _, web := res.Spec["web"]; web && id != "immich" && !found[name+" "+it.Recipe.Version+" "] {
 				t.Errorf("Renovate doesn't find %s's version %s as %s's", id, it.Recipe.Version, name)
 			}
+		}
+	}
+	for _, id := range homeAppIDs {
+		if !slices.Contains(checked, id) {
+			t.Errorf("the catalog has no container app %s", id)
 		}
 	}
 }
