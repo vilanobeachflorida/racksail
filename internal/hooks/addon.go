@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -158,9 +159,15 @@ type AddonKind struct {
 	Plural      string `yaml:"plural" json:"plural" doc:"Its plural, in lowercase words joined by hyphens, such as rules"`
 	Description string `yaml:"description" json:"description" doc:"What its resources are, for the API reference, CLI help and forms"`
 	// Schema and Status are JSON Schema documents.
-	Schema  map[string]any `yaml:"schema" json:"schema" doc:"The JSON Schema of its resources' settings"`
-	Status  map[string]any `yaml:"status,omitempty" json:"status,omitempty" doc:"The JSON Schema of the status fields the add-on reports for its resources"`
-	Actions []AddonAction  `yaml:"actions,omitempty" json:"actions,omitempty" doc:"Its actions beyond creating, changing and deleting"`
+	Schema map[string]any `yaml:"schema" json:"schema" doc:"The JSON Schema of its resources' settings"`
+	Status map[string]any `yaml:"status,omitempty" json:"status,omitempty" doc:"The JSON Schema of the status fields the add-on reports for its resources"`
+	// Secrets are the settings that hold secrets, such as a token or a
+	// webhook's address. The panel keeps their values as the resource's
+	// secrets, as it does its own kinds' sensitive fields: the settings hold
+	// a reference, and previews, history and API answers never show the
+	// value, which the add-on reads with GET /secrets/<ref>.
+	Secrets []string      `yaml:"secrets,omitempty" json:"secrets,omitempty" doc:"The settings that hold secrets, as dotted paths of string properties of the schema such as url: the panel keeps their values as the resource's secrets, the settings hold a reference to each, and the add-on reads them with GET /secrets/<ref>, which takes the secrets permission"`
+	Actions []AddonAction `yaml:"actions,omitempty" json:"actions,omitempty" doc:"Its actions beyond creating, changing and deleting"`
 }
 
 // AddonAction is an action of a kind an add-on adds.
@@ -300,6 +307,9 @@ func (m *AddonManifest) checkKinds() error {
 			return fmt.Errorf("add-on %s adds %s without a title or a description", m.ID, k.Name)
 		}
 		names[k.Name], prefixes[k.Prefix], plurals[k.Plural] = true, true, true
+		if err := m.checkSecretFields(k); err != nil {
+			return err
+		}
 		for _, a := range k.Actions {
 			switch a.Risk {
 			case "low", "medium", "high", "critical":
@@ -309,6 +319,61 @@ func (m *AddonManifest) checkKinds() error {
 		}
 	}
 	return nil
+}
+
+// secretFieldPath is the shape of a secret field's path, which becomes part
+// of the names of the secrets holding its values, as for the panel's own
+// kinds' sensitive fields.
+var secretFieldPath = regexp.MustCompile(`^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*$`)
+
+// maxSecretFieldPath is the longest a secret field's path may be.
+const maxSecretFieldPath = 48
+
+// checkSecretFields checks a kind's secret fields: each is a string
+// property of its schema, reached through the properties of objects, named
+// once. The add-on reads their values with the secrets permission, so a
+// kind with secret fields takes it.
+func (m *AddonManifest) checkSecretFields(k AddonKind) error {
+	if len(k.Secrets) == 0 {
+		return nil
+	}
+	if !m.Permissions.Secrets {
+		return fmt.Errorf("add-on %s keeps secrets in %s, which it reads with the secrets permission; add secrets: true to its permissions", m.ID, k.Name)
+	}
+	seen := map[string]bool{}
+	for _, path := range k.Secrets {
+		switch {
+		case len(path) > maxSecretFieldPath || !secretFieldPath.MatchString(path):
+			return fmt.Errorf("add-on %s: the secret field %q of %s must be a path of camelCase names joined by dots, at most %d characters", m.ID, path, k.Name, maxSecretFieldPath)
+		case seen[path]:
+			return fmt.Errorf("add-on %s names the secret field %s of %s twice", m.ID, path, k.Name)
+		}
+		seen[path] = true
+		prop, ok := SchemaProperty(k.Schema, path)
+		if !ok {
+			return fmt.Errorf("add-on %s: the secret field %s isn't a property of the schema of %s", m.ID, path, k.Name)
+		}
+		if t, _ := prop["type"].(string); t != "string" {
+			return fmt.Errorf("add-on %s: the secret field %s of %s must have type string, as its value is kept as text", m.ID, path, k.Name)
+		}
+	}
+	return nil
+}
+
+// SchemaProperty returns the schema of the property at a dotted path of a
+// JSON Schema, stepping through the properties of objects.
+func SchemaProperty(schema map[string]any, path string) (map[string]any, bool) {
+	at := schema
+	for _, name := range strings.Split(path, ".") {
+		props, ok := at["properties"].(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		if at, ok = props[name].(map[string]any); !ok {
+			return nil, false
+		}
+	}
+	return at, true
 }
 
 // AccountInstalled reports whether the manifest can be installed by an

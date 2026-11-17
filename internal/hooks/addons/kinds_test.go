@@ -6,6 +6,9 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +18,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -776,5 +780,100 @@ func TestAddonKindsAreCheckedAsTheyWouldRegister(t *testing.T) {
 	// The same checks pass the add-on as it is.
 	if cs, err := e.submit(e.admin, changeset.Change{Op: changeset.OpCreate, Kind: "core.addon", Scope: store.ServerScope(), Spec: spec(t, withKinds(t, kindsManifest))}); err != nil || cs.State != changeset.StateApplied {
 		t.Fatalf("installing: %v %+v", err, cs)
+	}
+}
+
+// secretsManifest is the site guard with rules that hold a token for an
+// outside service, which the panel keeps as one of the rule's secrets.
+var secretsManifest = strings.NewReplacer(
+	"  read: [{kind: web.site, fields: [domains]}]", "  read: [{kind: web.site, fields: [domains]}, {kind: guard.rule}]\n  secrets: true",
+	"        pattern: {type: string, minLength: 2, description: What to watch for}",
+	"        pattern: {type: string, minLength: 2, description: What to watch for}\n"+
+		"        token: {type: string, pattern: \"^tok-[a-z0-9]+$\", description: The outside service's token}\n"+
+		"    secrets: [token]",
+).Replace(kindsManifest)
+
+// A kind's secret fields work as the panel's own kinds' sensitive fields
+// do: values arrive in a change's secrets and are kept as the resource's
+// secrets, the settings hold a reference, previews never show the value,
+// and the panel checks it against the schema without repeating it. The
+// add-on reads it through the gateway.
+func TestAddonKindSecretFields(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	if _, err := e.submit(e.admin, changeset.Change{Op: changeset.OpCreate, Kind: "core.addon", Scope: store.ServerScope(), Spec: spec(t, withKinds(t, secretsManifest))}); err != nil {
+		t.Fatal(err)
+	}
+	k, ok := e.kinds.Get("guard.rule")
+	if !ok {
+		t.Fatal("the kind isn't registered")
+	}
+	if got := store.SensitiveFields(k.Info()); len(got) != 1 || got[0] != "token" {
+		t.Errorf("the sensitive fields = %v", got)
+	}
+	var doc struct {
+		Properties map[string]map[string]any `json:"properties"`
+	}
+	json.Unmarshal(k.(store.SchemaKind).SpecSchema(), &doc)
+	if tok := doc.Properties["token"]; tok["type"] != "string" || tok["pattern"] != nil || !strings.Contains(tok["description"].(string), "send its value in the change's secrets") {
+		t.Errorf("the settings' schema says of the token %v", tok)
+	}
+
+	cs, err := e.submit(e.admin, changeset.Change{Op: changeset.OpCreate, Kind: "guard.rule", Scope: store.ServerScope(),
+		Spec: json.RawMessage(`{"pattern":"wp-admin"}`), Secrets: map[string]string{"token": "tok-abc123"}})
+	if err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("a rule with a token: %v %+v", err, cs)
+	}
+	if strings.Contains(string(mustJSON(cs)), "tok-abc123") {
+		t.Errorf("the change set shows the token: %s", mustJSON(cs))
+	}
+	rule, _ := e.store.Get(ctx, cs.Changes[0].ID)
+	var settings struct {
+		Token string `json:"token"`
+	}
+	json.Unmarshal(rule.Spec, &settings)
+	owner, _, err := secrets.Ref(settings.Token).Parse()
+	if err != nil || owner != rule.ID {
+		t.Fatalf("the settings hold %q", settings.Token)
+	}
+	if v, err := e.secrets.Get(ctx, secrets.Ref(settings.Token)); err != nil || string(v) != "tok-abc123" {
+		t.Errorf("the secret = %q, %v", v, err)
+	}
+	e.fake.mu.Lock()
+	for _, c := range e.fake.kindCalls {
+		if strings.Contains(string(c.call.Resource.Spec), "tok-abc123") {
+			t.Error("the add-on was sent the token rather than its reference")
+		}
+	}
+	e.fake.mu.Unlock()
+
+	// A value in the settings themselves is refused, and so is one the
+	// schema doesn't allow, without saying it again.
+	if _, err := e.submit(e.admin, changeset.Change{Op: changeset.OpCreate, Kind: "guard.rule", Scope: store.ServerScope(),
+		Spec: json.RawMessage(`{"pattern":"wp-login","token":"tok-plain"}`)}); !errors.Is(err, i18n.ErrInvalid) || !strings.Contains(string(mustJSON(i18n.From(err))), "spec.token") {
+		t.Errorf("a token in the settings: %v", err)
+	}
+	_, err = e.submit(e.admin, changeset.Change{Op: changeset.OpCreate, Kind: "guard.rule", Scope: store.ServerScope(),
+		Spec: json.RawMessage(`{"pattern":"wp-login"}`), Secrets: map[string]string{"token": "Not-A-Token"}})
+	if said := string(mustJSON(i18n.From(err))); !errors.Is(err, i18n.ErrInvalid) || !strings.Contains(said, "secrets.token") || strings.Contains(said, "Not-A-Token") {
+		t.Errorf("a token the schema refuses: %v %s", err, said)
+	}
+
+	// The add-on reads the token of a rule it may see through the gateway;
+	// one that may only see some fields of rules reads only what they hold.
+	token, _ := os.ReadFile(filepath.Join(e.dir, "tokens", "site-guard.token"))
+	g := &Gateway{Runtime: e.runtime, API: http.NotFoundHandler(), Store: e.store, Secrets: e.secrets}
+	req, _ := http.NewRequest("GET", "/secrets/"+settings.Token, nil)
+	req.Header.Set("Authorization", "Bearer "+string(token))
+	rec := newRecorder()
+	g.ServeHTTP(rec, req)
+	if rec.status != http.StatusOK || !strings.Contains(rec.body.String(), `"value":"tok-abc123"`) {
+		t.Errorf("the add-on reading the token = %d %s", rec.status, rec.body.String())
+	}
+	for fields, holds := range map[string]bool{"pattern": false, "token": true} {
+		grants := NewGrants(hooks.Permissions{Read: []hooks.DataScope{{Kind: "guard.rule", Fields: []string{fields}}}, Secrets: true}, store.ServerScope()).WithKinds(e.kinds)
+		if got := grants.holdsSecret(rule, secrets.Ref(settings.Token), []string{fields}); got != holds {
+			t.Errorf("an add-on that may see %s reads the token: %v", fields, got)
+		}
 	}
 }

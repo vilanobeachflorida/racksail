@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/api/httpapi"
@@ -158,7 +159,14 @@ func (g *Gateway) secret(w http.ResponseWriter, r *http.Request, name string, gr
 		writeError(w, i18n.ErrNotFound.New("what", ref))
 		return
 	}
-	if _, ok := grants.CanRead(res.Kind); !ok || !grants.InScope(res.Scope) {
+	fields, ok := grants.CanRead(res.Kind)
+	if !ok || !grants.InScope(res.Scope) {
+		writeError(w, i18n.ErrNotFound.New("what", ref))
+		return
+	}
+	// An add-on that may see some fields of a kind reads only the secrets
+	// those fields hold, as it sees nothing of the rest.
+	if fields != nil && !grants.holdsSecret(res, secrets.Ref(ref), fields) {
 		writeError(w, i18n.ErrNotFound.New("what", ref))
 		return
 	}
@@ -170,6 +178,52 @@ func (g *Gateway) secret(w http.ResponseWriter, r *http.Request, name string, gr
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	json.NewEncoder(w).Encode(map[string]string{"ref": ref, "value": string(value)})
+}
+
+// holdsSecret reports whether one of the fields of a resource an add-on may
+// see holds a reference to a secret.
+func (g Grants) holdsSecret(res *store.Resource, ref secrets.Ref, fields []string) bool {
+	k, ok := g.kind(res.Kind)
+	if !ok {
+		return false
+	}
+	var doc any
+	if err := json.Unmarshal(res.Spec, &doc); err != nil {
+		return false
+	}
+	for _, path := range store.SensitiveFields(k.Info()) {
+		if !pathAllowed(path, fields) {
+			continue
+		}
+		nodes := []any{doc}
+		for _, name := range strings.Split(path, ".") {
+			var next []any
+			for _, n := range flattenNodes(nodes) {
+				if m, ok := n.(map[string]any); ok && m[name] != nil {
+					next = append(next, m[name])
+				}
+			}
+			nodes = next
+		}
+		if slices.Contains(flattenNodes(nodes), any(string(ref))) {
+			return true
+		}
+	}
+	return false
+}
+
+// flattenNodes steps into arrays, where a field's path goes on in each
+// item.
+func flattenNodes(nodes []any) []any {
+	var out []any
+	for _, n := range nodes {
+		if arr, ok := n.([]any); ok {
+			out = append(out, flattenNodes(arr)...)
+			continue
+		}
+		out = append(out, n)
+	}
+	return out
 }
 
 func writeError(w http.ResponseWriter, err error) {

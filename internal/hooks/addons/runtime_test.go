@@ -36,6 +36,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/notify"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
@@ -295,6 +296,8 @@ type env struct {
 	dir    string
 	admin  *auth.Actor
 	fake   *fakeAddon
+	// secrets keeps the values of secret fields changes bring.
+	secrets *secrets.Memory
 }
 
 // addonRecipe is the recipe of an add-on item: what every catalog item
@@ -415,8 +418,17 @@ func newEnv(t *testing.T) *env {
 	}
 	queue := jobs.NewMemory(ctx, jobs.MemoryOptions{Log: log})
 	t.Cleanup(func() { queue.Stop(context.Background()) })
+	key, err := secrets.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, err := secrets.NewBox(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.secrets = secrets.NewMemory(box)
 	engine, err := changeset.NewEngine(changeset.Options{
-		Store: st, Kinds: kinds, Runner: runner, Jobs: queue, Events: bus, Audit: bus,
+		Store: st, Kinds: kinds, Runner: runner, Jobs: queue, Events: bus, Audit: bus, Secrets: e.secrets,
 		Hooks: &hooks.Runner{Registry: reg, Events: bus, Audit: bus, Log: log}, Authorizer: auth.NewRoleAuthorizer(nil), Log: log,
 	})
 	if err != nil {
