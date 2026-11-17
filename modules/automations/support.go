@@ -74,8 +74,10 @@ func (m *Module) Hints() []modules.Hint {
 			Examples: []string{"Reject the pending production push"}},
 		{Kind: Workflow.Name(), Action: "cancel", Description: "Stops a queued, running or waiting run before its next step.",
 			Examples: []string{"Cancel the run that is waiting"}},
-		{Kind: Workflow.Name(), Action: "rotate_webhook", Description: "Gives a webhook trigger a new signed address; the old one stops working.",
-			Examples: []string{"The webhook address leaked, give it a new one"}},
+		{Kind: Workflow.Name(), Description: "A webhook trigger has no address until makeAutomationsWebhookAddress makes one, as a change to preview: " +
+			"the signed address is a credential, shown once to the person who made it and never kept where others read it. Making a new one stops " +
+			"the old address, as when it leaked.",
+			Examples: []string{"The webhook address leaked, give it a new one", "Make an address for the deploy webhook"}},
 		{Description: "Workflows are moved between panels as YAML: exportAutomationsWorkflow writes one, importAutomationsWorkflow brings one in " +
 			"as a change set to preview. The marketplace's automation templates install ready-made workflows.",
 			Examples: []string{"Export the nightly updates workflow as YAML", "Which automation templates are there?"}},

@@ -359,7 +359,7 @@ export interface paths {
         put?: never;
         /**
          * Import a workflow from YAML
-         * @description Reads a workflow from a YAML file, as exportAutomationsWorkflow writes it, and makes it where scope says, or updates the workflow of the same name there, as one change set to preview with dryRun first. Webhooks get new signed addresses.
+         * @description Reads a workflow from a YAML file, as exportAutomationsWorkflow writes it, and makes it where scope says, or updates the workflow of the same name there, as one change set to preview with dryRun first. A workflow updated keeps its webhooks' addresses; a new one's webhooks have none until makeAutomationsWebhookAddress makes them.
          */
         post: operations["importAutomationsWorkflow"];
         delete?: never;
@@ -419,7 +419,7 @@ export interface paths {
         put?: never;
         /**
          * Start a run from a webhook
-         * @description Starts a run of a workflow from one of its webhook triggers, with the body posted, as JSON when it is JSON, and a few headers, which steps read as trigger.data. It needs no sign-in: the signature in the address, which the workflow's status shows, is the credential, and a delivery with another answers as if there were no webhook.
+         * @description Starts a run of a workflow from one of its webhook triggers, with the body posted, as JSON when it is JSON, and a few headers, which steps read as trigger.data. It needs no sign-in: the signature in the address, which makeAutomationsWebhookAddress shows once, is the credential, and a delivery with another answers as if there were no webhook.
          */
         post: operations["receiveAutomationsWebhook"];
         delete?: never;
@@ -540,26 +540,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/automations/workflows/{id}/actions/rotate_webhook": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Give a webhook trigger a new signed address
-         * @description Replaces the signed address of a webhook trigger. The old address stops working at once, so whatever posts to it needs the new one. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
-         */
-        post: operations["rotateWebhookAutomationsWorkflow"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/automations/workflows/{id}/actions/run": {
         parameters: {
             query?: never;
@@ -614,6 +594,26 @@ export interface paths {
         get: operations["getAutomationsWorkflowHistory"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/workflows/{id}/webhooks/{trigger}/address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a webhook's signed address
+         * @description Gives one of a workflow's webhook triggers a new signed address, as a change to preview and undo, and answers with the address, shown this once: whoever has it can start runs, so the panel never shows it again. The address the trigger had stops working once the change is applied, so whatever posts to it needs the new one; make another when an address is lost or leaked.
+         */
+        post: operations["makeAutomationsWebhookAddress"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17447,10 +17447,6 @@ export interface components {
              */
             delaySeconds?: number;
         };
-        AutomationsRotateInput: {
-            /** @description The webhook trigger whose address to replace */
-            trigger: string;
-        };
         AutomationsRun: {
             /** @description Whether it is a dry run, which changes nothing */
             dryRun?: boolean;
@@ -17680,7 +17676,7 @@ export interface components {
              * @enum {string}
              */
             minSeverity?: "info" | "notice" | "warning" | "error" | "critical";
-            /** @description For webhook: what makes the signed address unique; rotateWebhook replaces it, which stops the old address working */
+            /** @description For webhook: what makes its signed address unique, which makeAutomationsWebhookAddress replaces, stopping the old address; a webhook without one has no address yet */
             nonce?: string;
             /**
              * @description For schedule: five cron fields, such as 0 3 * * 1, a shortcut such as @daily, or @every 15m
@@ -17730,12 +17726,14 @@ export interface components {
             until?: string;
         };
         AutomationsWebhookAddress: {
-            /** @description The address's path on the panel, with its signature */
-            path: string;
-            /** @description The trigger's ID */
+            /** @description The change that gives the webhook its new address */
+            changeSet: components["schemas"]["ChangeSet"];
+            /** @description The address's path on the panel with its signature, shown this once */
+            path?: string;
+            /** @description The webhook trigger's ID */
             trigger: string;
-            /** @description Where to post; the signature in it is what lets a request start a run. It starts with the panel's address when its hostname is set */
-            url: string;
+            /** @description Where to post, once the change is applied, shown this once; it starts with the panel's address when its hostname is set */
+            url?: string;
         };
         /** @description Automation: A workflow that runs on a schedule, when events happen, when something posts to its signed webhook, or by hand. Its steps make changes through the change pipeline, read resources, check conditions, wait, ask people for approval, send notifications and run recipes, with variables, retries, timeouts and a limit on how many runs go on at once. Runs act as the workflow, which may do only what the person who saved it gave it, and every change they make is audited. A dry run goes through the steps without changing anything. */
         AutomationsWorkflow: {
@@ -17859,8 +17857,6 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
-            /** @description The signed address of each webhook trigger, which starts a run when something posts to it */
-            webhooks?: components["schemas"]["AutomationsWebhookAddress"][] | null;
         };
         /** @description New settings for a automation. */
         AutomationsWorkflowUpdateRequest: {
@@ -49154,57 +49150,6 @@ export interface operations {
             };
         };
     };
-    rotateWebhookAutomationsWorkflow: {
-        parameters: {
-            query?: {
-                /** @description Plan the change and return its change set without applying it */
-                dryRun?: boolean;
-            };
-            header?: {
-                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
-                "Idempotency-Key"?: string;
-            };
-            path: {
-                /** @description The automation's ID, which starts with auwf_ */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AutomationsRotateInput"];
-            };
-        };
-        responses: {
-            /** @description The change set: of a dry run, or once the action is done, with its output */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description The change set; its job carries out the action */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     runAutomationsWorkflow: {
         parameters: {
             query?: {
@@ -49307,6 +49252,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    makeAutomationsWebhookAddress: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it or showing an address */
+                dryRun?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The workflow's ID */
+                id: string;
+                /** @description The webhook trigger's ID */
+                trigger: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it or showing an address, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationsWebhookAddress"];
+                };
+            };
+            /** @description The change set, applied, with the webhook's new address shown once */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationsWebhookAddress"];
                 };
             };
             /** @description A problem; its code says what went wrong */

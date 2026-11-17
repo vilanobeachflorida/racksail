@@ -39,7 +39,6 @@ const workflowKind = {
     { name: "approve", title: "Approve", risk: "medium" },
     { name: "reject", title: "Reject", risk: "low" },
     { name: "cancel", title: "Cancel run", risk: "low" },
-    { name: "rotate_webhook", title: "New webhook address", risk: "medium" },
   ],
   indexes: [],
   events: [],
@@ -64,7 +63,7 @@ const deploy = {
     description: "Staging first, then production once someone agrees.",
     triggers: [
       { id: "nightly", type: "schedule", schedule: "0 2 * * *" },
-      { id: "push", type: "webhook" },
+      { id: "push", type: "webhook", nonce: "abc" },
     ],
     steps: [
       {
@@ -78,9 +77,6 @@ const deploy = {
   },
   status: {
     phase: "ready",
-    webhooks: [
-      { trigger: "push", url: "", path: "/api/v1/automations/webhooks/auwf_1/push?signature=abc" },
-    ],
     next: [{ trigger: "nightly", at: "2026-11-10T07:00:00Z" }],
   },
 } as unknown as Resource;
@@ -258,7 +254,51 @@ describe("the automations screens", () => {
     );
   });
 
-  it("show a workflow's signed webhook address and start a dry run through a preview", async () => {
+  it("make a webhook's new address through a preview and show it once", async () => {
+    const calls: string[] = [];
+    const user = userEvent.setup();
+    const preview = changeSet({ id: "chg_hook", title: "Make a new address" });
+    const applied = { ...preview, state: "applied", dryRun: false } as typeof preview;
+    renderShell({
+      modules: [automations],
+      messages,
+      path: "/automations/auwf_1",
+      api: api({
+        "POST /api/v1/automations/workflows/auwf_1/webhooks/push/address": (request) => {
+          const dry = new URL(request.url).searchParams.get("dryRun") === "true";
+          calls.push(dry ? "preview" : "apply");
+          return dry
+            ? json({ changeSet: preview, trigger: "push" })
+            : json(
+                {
+                  changeSet: applied,
+                  trigger: "push",
+                  url: "/api/v1/automations/webhooks/auwf_1/push?signature=new",
+                  path: "/api/v1/automations/webhooks/auwf_1/push?signature=new",
+                },
+                202,
+              );
+        },
+      }),
+    });
+    expect(await screen.findByText(/It has a signed address/)).toBeInTheDocument();
+    expect(screen.queryByDisplayValue(/signature=/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Make a new address" }));
+    await user.click(await screen.findByRole("button", { name: "Apply" }));
+    expect(
+      await screen.findByDisplayValue(
+        `${window.location.origin}/api/v1/automations/webhooks/auwf_1/push?signature=new`,
+      ),
+    ).toBeInTheDocument();
+    // Applying sends the change again, as only the applied answer has the address.
+    expect(calls).toEqual(["preview", "apply"]);
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() =>
+      expect(screen.queryByDisplayValue(/signature=new/)).not.toBeInTheDocument(),
+    );
+  });
+
+  it("start a dry run through a preview and link to the run it started", async () => {
     let url = "";
     let body: unknown;
     const user = userEvent.setup();
@@ -292,12 +332,7 @@ describe("the automations screens", () => {
           }),
       }),
     });
-    expect(
-      await screen.findByText(
-        `${window.location.origin}/api/v1/automations/webhooks/auwf_1/push?signature=abc`,
-      ),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Run now" }));
+    await user.click(await screen.findByRole("button", { name: "Run now" }));
     await user.click(await screen.findByRole("switch", { name: "Dry run" }));
     await user.click(screen.getByRole("button", { name: "Start the dry run" }));
     await waitFor(() => expect(body).toEqual({ inputs: {}, dryRun: true }));

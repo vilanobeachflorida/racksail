@@ -14,8 +14,8 @@ import (
 
 // A workflow file is YAML: a comment saying what it is, the format, and
 // the workflow's settings in the order the API documents them. Webhooks'
-// nonces are left out, so an imported workflow's webhooks get addresses
-// of their own.
+// nonces are left out, so a workflow imported anew has no webhook
+// addresses until someone makes them on that panel.
 
 // fileFormat is the version of the file's layout.
 const fileFormat = 1

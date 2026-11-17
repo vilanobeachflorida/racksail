@@ -93,8 +93,10 @@ type Trigger struct {
 	Filter      string `json:"filter,omitempty" maxLength:"2048" doc:"For event: an expression the event has to meet, such as event.data.code >= 500; every matching event starts a run when empty"`
 	MinSeverity string `json:"minSeverity,omitempty" enum:"info,notice,warning,error,critical" doc:"For event: only events at least this serious"`
 	// Nonce goes into the webhook's signed address; a new one gives a new
-	// address and stops the old one working.
-	Nonce string `json:"nonce,omitempty" maxLength:"64" doc:"For webhook: what makes the signed address unique; rotateWebhook replaces it, which stops the old address working"`
+	// address and stops the old one working. It is no secret, since only
+	// the panel's key signs it, so it stays in the spec, where changing it
+	// is previewed, audited and undone like any change.
+	Nonce string `json:"nonce,omitempty" maxLength:"64" doc:"For webhook: what makes its signed address unique, which makeAutomationsWebhookAddress replaces, stopping the old address; a webhook without one has no address yet"`
 }
 
 // Input is a value a run asks for.
@@ -237,20 +239,13 @@ type Concurrency struct {
 	WhenBusy string `json:"whenBusy,omitempty" enum:"queue,skip" doc:"What a run that would go past the limit does: queue waits for its turn, skip doesn't run; queue when empty"`
 }
 
-// WorkflowStatus is where a workflow stands.
+// WorkflowStatus is where a workflow stands. Webhooks' signed addresses
+// are credentials, so the status never holds them: they are shown once,
+// to whoever makes them.
 type WorkflowStatus struct {
 	store.Status
-	// Webhooks are the signed addresses of the webhook triggers.
-	Webhooks []WebhookAddress `json:"webhooks,omitempty" doc:"The signed address of each webhook trigger, which starts a run when something posts to it"`
 	// Next is when each schedule next starts a run.
 	Next []NextRun `json:"next,omitempty" doc:"When each schedule next starts a run"`
-}
-
-// WebhookAddress is a webhook trigger's signed address.
-type WebhookAddress struct {
-	Trigger string `json:"trigger" doc:"The trigger's ID"`
-	URL     string `json:"url" doc:"Where to post; the signature in it is what lets a request start a run. It starts with the panel's address when its hostname is set"`
-	Path    string `json:"path" doc:"The address's path on the panel, with its signature"`
 }
 
 // NextRun is when a schedule next fires.
@@ -281,11 +276,6 @@ type DecisionInput struct {
 // CancelInput cancels a run.
 type CancelInput struct {
 	Run store.ID `json:"run" doc:"The run to cancel"`
-}
-
-// RotateInput replaces a webhook's address.
-type RotateInput struct {
-	Trigger string `json:"trigger" minLength:"1" maxLength:"40" doc:"The webhook trigger whose address to replace"`
 }
 
 // Workflow is the automations.workflow kind.
@@ -320,11 +310,6 @@ var Workflow = store.Define[WorkflowSpec, WorkflowStatus](store.KindInfo{
 			Description: "Stops a queued, running or waiting run before its next step. What its finished steps changed stays; each change can be undone from its change set.",
 			Risk:        store.RiskLow, Input: CancelInput{}, Output: RunOutput{}, Past: "canceled",
 		},
-		{
-			Name: "rotate_webhook", Title: "New webhook address", Summary: "Give a webhook trigger a new signed address",
-			Description: "Replaces the signed address of a webhook trigger. The old address stops working at once, so whatever posts to it needs the new one.",
-			Risk:        store.RiskMedium, Input: RotateInput{}, Past: "rotated_webhook",
-		},
 	},
 	UI: store.UIHints{
 		Icon: "workflow", TitleField: "name", SubtitleField: "description",
@@ -340,14 +325,6 @@ var Workflow = store.Define[WorkflowSpec, WorkflowStatus](store.KindInfo{
 			"identity.owner": {Widget: "resource", Kind: "core.user"},
 		},
 	},
-}).WithDefaults(func(ctx context.Context, obj *store.Object[WorkflowSpec, WorkflowStatus]) error {
-	for i := range obj.Spec.Triggers {
-		t := &obj.Spec.Triggers[i]
-		if t.Type == TriggerWebhook && t.Nonce == "" {
-			t.Nonce = newNonce()
-		}
-	}
-	return nil
 }).WithValidator(func(ctx context.Context, obj, old *store.Object[WorkflowSpec, WorkflowStatus]) error {
 	return validateSpec(obj.Scope, obj.Spec)
 })

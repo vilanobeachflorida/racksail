@@ -66,7 +66,8 @@ var keyless = map[string]string{
 	"previewDnsImport":      noChange,
 	"receiveWebSiteWebhook": delivery,
 
-	"receiveAutomationsWebhook": signedHook,
+	"receiveAutomationsWebhook":     signedHook,
+	"makeAutomationsWebhookAddress": secretOnce,
 }
 
 // Every call that changes something takes dryRun, which checks it without

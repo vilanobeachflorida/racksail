@@ -42,8 +42,8 @@ func (r *workflowReconciler) Plan(ctx context.Context, obj *store.Object[Workflo
 	return reconcile.Plan{}, nil
 }
 
-// Apply keeps the workflow's status: its webhooks' signed addresses and
-// when its schedules next fire. A deleted workflow's runs go with it.
+// Apply keeps the workflow's status, when its schedules next fire. A
+// deleted workflow's runs go with it.
 func (r *workflowReconciler) Apply(ctx context.Context, obj *store.Object[WorkflowSpec, WorkflowStatus], plan reconcile.Plan, ex reconcile.Executor) (WorkflowStatus, error) {
 	st := obj.Status
 	now := r.m.clock()
@@ -57,15 +57,6 @@ func (r *workflowReconciler) Apply(ctx context.Context, obj *store.Object[Workfl
 		}
 		return st, rec.DeleteMarks(ctx, markSchedule+string(obj.ID)+"/")
 	}
-	svc := r.m.services()
-	if svc == nil {
-		return st, nil
-	}
-	hooks, err := r.m.webhooks(ctx, svc, obj)
-	if err != nil {
-		return st, err
-	}
-	st.Webhooks = hooks
 	st.Next = r.m.nextRuns(ctx, obj)
 	r.m.kick()
 	return st, nil
@@ -120,28 +111,6 @@ func (r *workflowReconciler) PlanAction(ctx context.Context, req reconcile.Actio
 			return reconcile.ActionPlan{}, ErrRunEnded.New("run", string(in.Run))
 		}
 		return reconcile.ActionPlan{}, nil
-	case "rotate_webhook":
-		var in RotateInput
-		if err := decodeInput(req.Input, &in); err != nil {
-			return reconcile.ActionPlan{}, err
-		}
-		spec := wf.Spec
-		spec.Triggers = append([]Trigger(nil), wf.Spec.Triggers...)
-		found := false
-		for i := range spec.Triggers {
-			if spec.Triggers[i].ID == in.Trigger && spec.Triggers[i].Type == TriggerWebhook {
-				spec.Triggers[i].Nonce = newNonce()
-				found = true
-			}
-		}
-		if !found {
-			return reconcile.ActionPlan{}, ErrNoTrigger.New("trigger", in.Trigger)
-		}
-		raw, err := json.Marshal(spec)
-		if err != nil {
-			return reconcile.ActionPlan{}, err
-		}
-		return reconcile.ActionPlan{Spec: raw}, nil
 	}
 	return reconcile.ActionPlan{}, nil
 }

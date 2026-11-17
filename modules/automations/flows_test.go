@@ -112,6 +112,25 @@ func (e *harness) settle(t *testing.T, id store.ID) *Run {
 	return nil
 }
 
+// address makes a webhook's address as actor and returns its signature.
+func (e *harness) address(t *testing.T, actor *auth.Actor, wf store.ID, trigger string) (string, error) {
+	t.Helper()
+	out, err := e.m.makeAddress(auth.WithActor(ctx, actor), e.Services, &addressInput{ID: wf, Trigger: trigger})
+	if err != nil {
+		return "", err
+	}
+	e.Settle(t)
+	if out.Body.ChangeSet == nil || out.Body.ChangeSet.DryRun || out.Body.ChangeSet.State == changeset.StateFailed || out.Body.URL != out.Body.Path {
+		t.Fatalf("making an address = %+v", out.Body)
+	}
+	want := "/automations/webhooks/" + string(wf) + "/" + trigger + "?signature="
+	at := strings.Index(out.Body.Path, want)
+	if at < 0 {
+		t.Fatalf("the address = %s", out.Body.Path)
+	}
+	return out.Body.Path[at+len(want):], nil
+}
+
 func steps(run *Run) string {
 	var parts []string
 	for _, s := range run.Steps {
@@ -349,12 +368,6 @@ func TestTriggers(t *testing.T) {
 		},
 		Steps: []Step{{ID: "look", Type: StepCondition, Condition: &ConditionStep{Expression: "trigger.type != ''"}}},
 	})
-	if len(wf.Status.Webhooks) != 1 || !strings.Contains(wf.Status.Webhooks[0].Path, "/automations/webhooks/"+string(wf.ID)+"/hook?signature=") {
-		t.Fatalf("webhooks = %+v", wf.Status.Webhooks)
-	}
-	if len(wf.Spec.Triggers[2].Nonce) == 0 {
-		t.Fatal("the webhook has no nonce")
-	}
 	count := func(typ string) int {
 		runs, _, _ := e.m.records().Runs(ctx, runQuery{Workflows: []store.ID{wf.ID}})
 		n := 0
@@ -387,8 +400,35 @@ func TestTriggers(t *testing.T) {
 		t.Errorf("runs for events = %d", count(TriggerEvent))
 	}
 
-	path := wf.Status.Webhooks[0].Path
-	sig := path[strings.Index(path, "signature=")+len("signature="):]
+	// A webhook has no address until someone who may change the workflow
+	// makes one, which the workflow's readers never see.
+	key, err := e.m.webhookKey(ctx, e.Services)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.m.receive(ctx, e.Services, wf.ID, "hook", signature(key, wf.ID, "hook", ""), []byte(`{}`), nil); !ErrBadSignal.Is(err) {
+		t.Errorf("a webhook without an address = %v", err)
+	}
+	reader := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "reader", Source: auth.SourceUI,
+		Grants: []auth.Grant{{Role: auth.RoleReadOnly, Scope: server}}}
+	if _, err := e.address(t, reader, wf.ID, "hook"); !i18n.ErrForbidden.Is(err) {
+		t.Errorf("a reader making an address = %v", err)
+	}
+	if _, err := e.address(t, e.Admin, wf.ID, "look"); !ErrNoTrigger.Is(err) {
+		t.Errorf("an address for a step = %v", err)
+	}
+	dry, err := e.m.makeAddress(auth.WithActor(ctx, e.Admin), e.Services, &addressInput{ID: wf.ID, Trigger: "hook", DryRun: true})
+	if err != nil || dry.Body.URL != "" || dry.Body.ChangeSet == nil || !dry.Body.ChangeSet.DryRun {
+		t.Fatalf("a dry run of making an address = %+v, %v", dry, err)
+	}
+	sig, err := e.address(t, e.Admin, wf.ID, "hook")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := Workflow.Get(ctx, e.Store, wf.ID)
+	if raw := string(mustJSON(got.Status)); strings.Contains(raw, sig) {
+		t.Errorf("the workflow's status holds the address: %s", raw)
+	}
 	if _, err := e.m.receive(ctx, e.Services, wf.ID, "hook", "0000", []byte(`{}`), nil); !ErrBadSignal.Is(err) {
 		t.Errorf("a wrong signature = %v", err)
 	}
@@ -405,16 +445,18 @@ func TestTriggers(t *testing.T) {
 	}
 
 	// A new address stops the old one working.
-	if _, err := e.action(t, e.Admin, wf.ID, "rotate_webhook", RotateInput{Trigger: "hook"}); err != nil {
+	again, err := e.address(t, e.Admin, wf.ID, "hook")
+	if err != nil {
 		t.Fatal(err)
 	}
-	e.Settle(t)
+	if again == sig {
+		t.Error("the new address is the old one")
+	}
 	if _, err := e.m.receive(ctx, e.Services, wf.ID, "hook", sig, nil, nil); !ErrBadSignal.Is(err) {
 		t.Errorf("the old address = %v", err)
 	}
-	rotated, _ := Workflow.Get(ctx, e.Store, wf.ID)
-	if len(rotated.Status.Webhooks) != 1 || rotated.Status.Webhooks[0].Path == path {
-		t.Errorf("the new address = %+v", rotated.Status.Webhooks)
+	if _, err := e.m.receive(ctx, e.Services, wf.ID, "hook", again, nil, nil); err != nil {
+		t.Errorf("the new address = %v", err)
 	}
 }
 
@@ -537,11 +579,10 @@ func TestWebhookLimits(t *testing.T) {
 		Triggers: []Trigger{{ID: "hook", Type: TriggerWebhook}},
 		Steps:    []Step{{ID: "look", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}},
 	})
-	key, err := e.m.webhookKey(ctx, e.Services)
+	sig, err := e.address(t, e.Admin, wf.ID, "hook")
 	if err != nil {
 		t.Fatal(err)
 	}
-	sig := signature(key, wf.ID, "hook", wf.Spec.Triggers[0].Nonce)
 	limit := defaultSettings().WebhooksPerMinute
 	for i := range limit {
 		if _, err := e.m.receive(ctx, e.Services, wf.ID, "hook", sig, []byte(`{}`), nil); err != nil {

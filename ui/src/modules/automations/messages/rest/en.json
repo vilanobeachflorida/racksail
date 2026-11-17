@@ -28,7 +28,5 @@
   "automations.kinds.workflow.actions.reject.title": "Reject",
   "automations.kinds.workflow.actions.reject.description": "Stops a run waiting at an approval step; it ends as rejected and changes nothing more.",
   "automations.kinds.workflow.actions.cancel.title": "Cancel run",
-  "automations.kinds.workflow.actions.cancel.description": "Stops a queued, running or waiting run before its next step. What its finished steps changed stays; each change can be undone from its change set.",
-  "automations.kinds.workflow.actions.rotate_webhook.title": "New webhook address",
-  "automations.kinds.workflow.actions.rotate_webhook.description": "Replaces the signed address of a webhook trigger. The old address stops working at once, so whatever posts to it needs the new one."
+  "automations.kinds.workflow.actions.cancel.description": "Stops a queued, running or waiting run before its next step. What its finished steps changed stays; each change can be undone from its change set."
 }

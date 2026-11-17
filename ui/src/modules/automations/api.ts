@@ -172,6 +172,23 @@ export function exportWorkflow(api: ApiClient, id: string): Promise<Schemas["Aut
   return unwrap(api.GET("/api/v1/automations/workflows/{id}/export", { params: { path: { id } } }));
 }
 
+/**
+ * Gives a webhook trigger a new signed address: previewed as a dry run, or
+ * applied, when the answer holds the address, shown this once.
+ */
+export function makeWebhookAddress(
+  api: ApiClient,
+  workflow: string,
+  trigger: string,
+  dryRun: boolean,
+): Promise<Schemas["AutomationsWebhookAddress"]> {
+  return unwrap(
+    api.POST("/api/v1/automations/workflows/{id}/webhooks/{trigger}/address", {
+      params: { path: { id: workflow, trigger }, ...(dryRun ? { query: { dryRun: true } } : {}) },
+    }),
+  );
+}
+
 /** Brings a workflow in from YAML: previewed as a dry run, or applied. */
 export async function importWorkflow(
   api: ApiClient,

@@ -30,7 +30,7 @@ func lifecycleUse(m *Module, keep bool) modulestest.Use {
 				t.Fatalf("workflows = %v, %v", list, err)
 			}
 			wf := list[0]
-			if wf.Status.Phase != store.PhaseReady || len(wf.Status.Webhooks) != 1 || len(wf.Status.Next) != 1 {
+			if wf.Status.Phase != store.PhaseReady || len(wf.Status.Next) != 1 {
 				t.Fatalf("the workflow's status = %+v", wf.Status)
 			}
 			run, err := m.start(ctx, e.Services, wf, startRequest{Trigger: RunTrigger{Type: TriggerManual, By: "test"}})

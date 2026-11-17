@@ -3,6 +3,7 @@ package automations
 import (
 	"context"
 	"net/http"
+	"reflect"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -84,6 +85,27 @@ type ImportInput struct {
 type importInput struct {
 	api.ChangeParams
 	Body ImportInput
+}
+
+type addressInput struct {
+	DryRun  bool     `query:"dryRun" doc:"Plan the change and return its change set without applying it or showing an address"`
+	ID      store.ID `path:"id" doc:"The workflow's ID"`
+	Trigger string   `path:"trigger" maxLength:"40" doc:"The webhook trigger's ID"`
+}
+
+// WebhookAddress answers making a webhook's address: the change that gives
+// the trigger a new nonce and, once it is applied, the signed address,
+// which is shown this once since it is what lets a request start a run.
+type WebhookAddress struct {
+	ChangeSet *changeset.ChangeSet `json:"changeSet" doc:"The change that gives the webhook its new address"`
+	Trigger   string               `json:"trigger" doc:"The webhook trigger's ID"`
+	URL       string               `json:"url,omitempty" doc:"Where to post, once the change is applied, shown this once; it starts with the panel's address when its hostname is set"`
+	Path      string               `json:"path,omitempty" doc:"The address's path on the panel with its signature, shown this once"`
+}
+
+type addressOutput struct {
+	Status int
+	Body   WebhookAddress
 }
 
 type webhookInput struct {
@@ -226,7 +248,8 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		OperationID: "importAutomationsWorkflow", Method: http.MethodPost, Path: base + "/import", Tags: tags, Security: api.Protected,
 		Summary: "Import a workflow from YAML",
 		Description: "Reads a workflow from a YAML file, as exportAutomationsWorkflow writes it, and makes it where scope says, or updates the workflow " +
-			"of the same name there, as one change set to preview with dryRun first. Webhooks get new signed addresses.",
+			"of the same name there, as one change set to preview with dryRun first. A workflow updated keeps its webhooks' addresses; a new one's " +
+			"webhooks have none until makeAutomationsWebhookAddress makes them.",
 	}
 	op.Responses = api.ChangeSetResponses(a, "The change set, applied")
 	api.Describe(&op, api.Info{Kind: Workflow.Name(), Operation: "import", Permission: string(auth.KindPermission(Workflow.Name(), "create")), Risk: store.RiskMedium, DryRun: true, Reversible: true})
@@ -248,12 +271,31 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		})
 	})
 
+	update := auth.KindPermission(Workflow.Name(), "update")
+	op = huma.Operation{
+		OperationID: "makeAutomationsWebhookAddress", Method: http.MethodPost, Path: base + "/workflows/{id}/webhooks/{trigger}/address", Tags: tags, Security: api.Protected,
+		Summary: "Make a webhook's signed address",
+		Description: "Gives one of a workflow's webhook triggers a new signed address, as a change to preview and undo, and answers with the address, " +
+			"shown this once: whoever has it can start runs, so the panel never shows it again. The address the trigger had stops working once the " +
+			"change is applied, so whatever posts to it needs the new one; make another when an address is lost or leaked.",
+		Responses: api.ChangeResponses(a, reflect.TypeFor[WebhookAddress](), "The change set without applying it or showing an address, for a dry run",
+			"The change set, applied, with the webhook's new address shown once"),
+	}
+	api.Describe(&op, api.Info{Kind: Workflow.Name(), Operation: "webhook-address", Permission: string(update), Risk: store.RiskMedium, DryRun: true, Reversible: true})
+	huma.Register(a, op, func(ctx context.Context, in *addressInput) (*addressOutput, error) {
+		svc, err := m.ready()
+		if err != nil {
+			return nil, err
+		}
+		return m.makeAddress(ctx, svc, in)
+	})
+
 	op = huma.Operation{
 		OperationID: "receiveAutomationsWebhook", Method: http.MethodPost, Path: base + "/webhooks/{workflow}/{trigger}", Tags: tags,
 		Summary: "Start a run from a webhook",
 		Description: "Starts a run of a workflow from one of its webhook triggers, with the body posted, as JSON when it is JSON, and a few headers, " +
-			"which steps read as trigger.data. It needs no sign-in: the signature in the address, which the workflow's status shows, is the credential, " +
-			"and a delivery with another answers as if there were no webhook.",
+			"which steps read as trigger.data. It needs no sign-in: the signature in the address, which makeAutomationsWebhookAddress shows once, " +
+			"is the credential, and a delivery with another answers as if there were no webhook.",
 		MaxBodyBytes: 4 << 20,
 	}
 	api.Describe(&op, api.Info{Kind: Workflow.Name(), Operation: "webhook", Risk: store.RiskMedium})
@@ -288,6 +330,60 @@ func (m *Module) ready() (*modules.Services, error) {
 		return nil, i18n.ErrUnavailable.New("what", "Automations")
 	}
 	return svc, nil
+}
+
+// makeAddress gives a webhook trigger a new nonce through the change
+// pipeline, and answers with its signed address once the change is applied.
+func (m *Module) makeAddress(ctx context.Context, svc *modules.Services, in *addressInput) (*addressOutput, error) {
+	if _, err := api.Actor(ctx); err != nil {
+		return nil, err
+	}
+	update := auth.KindPermission(Workflow.Name(), "update")
+	wf, err := Workflow.Get(ctx, svc.Store, in.ID)
+	if err != nil || wf.Deleted() {
+		// Nobody learns of workflows they may not change.
+		if err := api.Authorize(ctx, svc.Authorizer, update, auth.Target{Scope: store.ServerScope()}); err != nil {
+			return nil, err
+		}
+		return nil, store.ErrNotFound.New("what", string(in.ID))
+	}
+	if err := api.Authorize(ctx, svc.Authorizer, update, auth.Target{Scope: wf.Scope, Object: wf.ID}); err != nil {
+		return nil, err
+	}
+	spec := wf.Spec
+	spec.Triggers = append([]Trigger(nil), wf.Spec.Triggers...)
+	nonce, found := newNonce(), false
+	for i := range spec.Triggers {
+		if spec.Triggers[i].ID == in.Trigger && spec.Triggers[i].Type == TriggerWebhook {
+			spec.Triggers[i].Nonce, found = nonce, true
+		}
+	}
+	if !found {
+		return nil, ErrNoTrigger.New("trigger", in.Trigger)
+	}
+	raw, err := jsonOf(spec)
+	if err != nil {
+		return nil, err
+	}
+	cs, err := api.Submit(ctx, svc.Pipeline, api.ChangeParams{DryRun: in.DryRun}, changeset.Request{
+		Title: "Make a new address for the webhook " + in.Trigger + " of " + wf.Spec.Name,
+		Changes: []changeset.Change{{
+			Op: changeset.OpUpdate, Kind: Workflow.Name(), ID: wf.ID, Revision: wf.Revision, Spec: raw,
+		}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := &addressOutput{Status: cs.Status, Body: WebhookAddress{ChangeSet: cs.Body, Trigger: in.Trigger}}
+	if cs.Body.DryRun || cs.Body.State == changeset.StateFailed {
+		return out, nil
+	}
+	key, err := m.webhookKey(ctx, svc)
+	if err != nil {
+		return nil, err
+	}
+	out.Body.URL, out.Body.Path = webhookURL(svc, key, wf.ID, in.Trigger, nonce)
+	return out, nil
 }
 
 // summarize leaves out a run's steps.

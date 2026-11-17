@@ -1,5 +1,5 @@
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { Download, Pause, Pencil, Play, RefreshCw, Trash2 } from "lucide-react";
+import { Download, KeyRound, Pause, Pencil, Play, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useIntl } from "react-intl";
 import { useShowOnScreen } from "@/app/contributions";
@@ -14,7 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/design/components/ui/dialog";
-import { Badge } from "@/design/components/ui/display";
+import { Alert, Badge } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
 import { Input } from "@/design/components/ui/input";
 import { EmptyState } from "@/design/components/ui/states";
@@ -28,10 +28,12 @@ import {
 } from "@/design/components/ui/table";
 import { toast } from "@/design/components/ui/toaster";
 import { useApi } from "@/lib/api/context";
+import type { ChangeSet } from "@/lib/changes";
 import { useFormat } from "@/lib/format";
 import {
   exportWorkflow,
   kindNames,
+  makeWebhookAddress,
   paths,
   startedRun,
   type Trigger,
@@ -171,21 +173,24 @@ function RunDialog({
   );
 }
 
-/** A trigger, with a webhook's signed address and a way to replace it. */
+/**
+ * A trigger, and for a webhook whether it has an address, with a way to
+ * make one. The address itself is a credential, shown once to whoever
+ * makes it.
+ */
 function TriggerItem({
   workflow,
   trigger,
-  onRotate,
+  onAddress,
 }: {
   workflow: Workflow;
   trigger: Trigger;
-  onRotate?: () => void;
+  onAddress?: () => void;
 }) {
   const intl = useIntl();
   const format = useFormat();
-  const hook = workflow.status?.webhooks?.find((h) => h.trigger === trigger.id);
-  const address = hook ? hook.url || `${window.location.origin}${hook.path}` : "";
   const next = workflow.status?.next?.find((n) => n.trigger === trigger.id);
+  const made = Boolean(trigger.nonce);
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -209,28 +214,75 @@ function TriggerItem({
           })}
         </p>
       ) : null}
-      {address ? (
+      {trigger.type === "webhook" ? (
         <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-1">
-            <code className="min-w-0 flex-1 truncate rounded-md bg-muted px-2 py-1 text-xs">
-              {address}
-            </code>
-            <CopyButton text={address} label={intl.formatMessage(m("automations.trigger.copy"))} />
-          </div>
-          <p className="text-muted-foreground text-xs">
-            {intl.formatMessage(m("automations.trigger.webhookHelp"))}
+          <p className="text-muted-foreground text-sm">
+            {intl.formatMessage(
+              m(made ? "automations.trigger.addressMade" : "automations.trigger.noAddress"),
+            )}
           </p>
-          {onRotate ? (
+          {onAddress ? (
             <div>
-              <Button variant="outline" size="sm" onClick={onRotate}>
-                <RefreshCw aria-hidden="true" />
-                {intl.formatMessage(m("automations.trigger.rotate"))}
+              <Button variant="outline" size="sm" onClick={onAddress}>
+                <KeyRound aria-hidden="true" />
+                {intl.formatMessage(
+                  m(made ? "automations.trigger.newAddress" : "automations.trigger.makeAddress"),
+                )}
               </Button>
             </div>
           ) : null}
         </div>
       ) : null}
     </li>
+  );
+}
+
+/** A webhook's new address, shown this once, to copy before it's gone. */
+function AddressDialog({
+  shown,
+  onDone,
+}: {
+  shown: { trigger: string; address: string } | null;
+  onDone: () => void;
+}) {
+  const intl = useIntl();
+  return (
+    <Dialog
+      open={shown !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          onDone();
+        }
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            {intl.formatMessage(m("automations.address.title"), { trigger: shown?.trigger ?? "" })}
+          </DialogTitle>
+          <DialogDescription>
+            {intl.formatMessage(m("automations.trigger.webhookHelp"))}
+          </DialogDescription>
+        </DialogHeader>
+        <Alert tone="warning">{intl.formatMessage(m("automations.address.warning"))}</Alert>
+        <div className="flex items-center gap-1">
+          <Input
+            readOnly
+            value={shown?.address ?? ""}
+            className="font-mono text-xs"
+            onFocus={(e) => e.target.select()}
+            aria-label={intl.formatMessage(m("automations.address.label"))}
+          />
+          <CopyButton
+            text={shown?.address ?? ""}
+            label={intl.formatMessage(m("automations.trigger.copy"))}
+          />
+        </div>
+        <DialogFooter>
+          <Button onClick={onDone}>{intl.formatMessage(m("automations.address.done"))}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -246,6 +298,7 @@ function WorkflowScreen() {
   useShowOnScreen(kind && data ? { kind: kind.name, resource: data } : null);
   const runs = useRuns({ workflow: workflowId, limit: 50 });
   const [running, setRunning] = useState(false);
+  const [shown, setShown] = useState<{ trigger: string; address: string } | null>(null);
   const change = useChange();
   // A run's ID is known only once the action has finished, so its dialog
   // stays open to link to it.
@@ -302,13 +355,42 @@ function WorkflowScreen() {
             ),
         },
       );
-    const rotate = (trigger: string) =>
+    // The address is in the answer of the applied change alone, so the
+    // change is sent again to apply it rather than applied from its preview.
+    const address = (trigger: Trigger) =>
       change.start(
-        intl.formatMessage(m("automations.workflow.rotateTitle"), { trigger }),
-        intl.formatMessage(m("automations.workflow.rotateDescription")),
+        intl.formatMessage(
+          m(
+            trigger.nonce
+              ? "automations.workflow.newAddressTitle"
+              : "automations.workflow.addressTitle",
+          ),
+          { trigger: trigger.id },
+        ),
+        intl.formatMessage(
+          m(
+            trigger.nonce
+              ? "automations.workflow.newAddressDescription"
+              : "automations.workflow.addressDescription",
+          ),
+        ),
         {
-          send: (options) =>
-            runAction(api, kind, workflow.id, "rotate_webhook", { trigger }, options),
+          send: async (options) => {
+            const out = await makeWebhookAddress(
+              api,
+              workflow.id,
+              trigger.id,
+              options.dryRun === true,
+            );
+            if (!options.dryRun && out.url) {
+              setShown({
+                trigger: trigger.id,
+                address: out.url.startsWith("/") ? `${window.location.origin}${out.url}` : out.url,
+              });
+            }
+            return out.changeSet as unknown as ChangeSet;
+          },
+          carriesSecrets: true,
         },
       );
     const remove = () =>
@@ -398,9 +480,7 @@ function WorkflowScreen() {
                 key={t.id}
                 workflow={workflow}
                 trigger={t}
-                {...(t.type === "webhook" && can("rotate_webhook")
-                  ? { onRotate: () => rotate(t.id) }
-                  : {})}
+                {...(t.type === "webhook" && can("update") ? { onAddress: () => address(t) } : {})}
               />
             ))}
           </ul>
@@ -493,6 +573,7 @@ function WorkflowScreen() {
       {change.dialog}
       {starting.dialog}
       {removal.dialog}
+      <AddressDialog shown={shown} onDone={() => setShown(null)} />
     </Gate>
   );
 }

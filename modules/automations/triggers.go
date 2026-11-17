@@ -316,26 +316,14 @@ func webhookPath(wf store.ID, trigger, sig string) string {
 	return api.Prefix + "/" + ID + "/webhooks/" + string(wf) + "/" + trigger + "?signature=" + sig
 }
 
-// webhooks are a workflow's signed webhook addresses.
-func (m *Module) webhooks(ctx context.Context, svc *modules.Services, wf *store.Object[WorkflowSpec, WorkflowStatus]) ([]WebhookAddress, error) {
-	var out []WebhookAddress
-	for _, t := range wf.Spec.Triggers {
-		if t.Type != TriggerWebhook {
-			continue
-		}
-		key, err := m.webhookKey(ctx, svc)
-		if err != nil {
-			return nil, err
-		}
-		path := webhookPath(wf.ID, t.ID, signature(key, wf.ID, t.ID, t.Nonce))
-		host := strings.TrimSpace(svc.Config.Panel.Hostname)
-		url := path
-		if host != "" {
-			url = "https://" + host + path
-		}
-		out = append(out, WebhookAddress{Trigger: t.ID, URL: url, Path: path})
+// webhookURL is where a webhook trigger listens with a nonce, signature
+// included: on the panel's hostname when it is set, as a path otherwise.
+func webhookURL(svc *modules.Services, key []byte, wf store.ID, trigger, nonce string) (url, path string) {
+	path = webhookPath(wf, trigger, signature(key, wf, trigger, nonce))
+	if host := strings.TrimSpace(svc.Config.Panel.Hostname); host != "" {
+		return "https://" + host + path, path
 	}
-	return out, nil
+	return path, path
 }
 
 // receive starts a run for a delivery to a webhook, when its signature is
@@ -354,7 +342,8 @@ func (m *Module) receive(ctx context.Context, svc *modules.Services, id store.ID
 			t = &wf.Spec.Triggers[i]
 		}
 	}
-	if t == nil {
+	// A webhook nobody made an address for has none.
+	if t == nil || t.Nonce == "" {
 		return nil, ErrBadSignal.New()
 	}
 	key, err := m.webhookKey(ctx, svc)
