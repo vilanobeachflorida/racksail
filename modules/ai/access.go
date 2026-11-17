@@ -234,6 +234,9 @@ type resolvedModel struct {
 	Type     string
 	BaseURL  string
 	APIKey   string
+	// Addon and Settings are an add-on provider's name and settings.
+	Addon    string
+	Settings map[string]string
 	Local    bool
 	// Context is how many tokens of context the model keeps, when Racksail
 	// decides it: the local model's.
@@ -301,7 +304,7 @@ func (m *Module) resolveModel(ctx context.Context, svc *modules.Services, p part
 				return resolvedModel{}, ErrProviderNotAllowed.New("provider", provider)
 			}
 			return resolvedModel{Ref: provider + "/" + model, Provider: provider, Model: model, Type: pr.Spec.Type,
-				BaseURL: pr.Spec.endpoint(), APIKey: pr.Spec.APIKey}, nil
+				BaseURL: pr.Spec.endpoint(), APIKey: pr.Spec.APIKey, Addon: pr.Spec.Addon, Settings: pr.Spec.Settings}, nil
 		}
 		return resolvedModel{}, ErrModelRef.New("model", ref)
 	}
@@ -360,6 +363,8 @@ func (m *Module) chatterFor(ctx context.Context, r resolvedModel) (Chatter, erro
 	}
 	client := providerHTTP()
 	switch r.Type {
+	case TypeAddon:
+		return m.openAddon(ctx, r, key)
 	case TypeAnthropic:
 		return &anthropic{name: r.Provider, baseURL: r.BaseURL, apiKey: key, client: client}, nil
 	case TypeGemini:

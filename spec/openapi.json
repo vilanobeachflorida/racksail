@@ -1828,7 +1828,7 @@
       },
       "AiProvider": {
         "additionalProperties": false,
-        "description": "Model provider: An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic or Google Gemini, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access.",
+        "description": "Model provider: An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, Google Gemini, or a provider an add-on adds, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -1960,12 +1960,17 @@
         "additionalProperties": false,
         "description": "The settings: what should exist, which Racksail puts in place",
         "properties": {
+          "addon": {
+            "description": "For an add-on's provider, the add-on's name for it, as listAiProviderTypes gives it",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
           "apiKey": {
-            "description": "A reference to the API key, set through the change's secrets; local servers such as Ollama need none",
+            "description": "A reference to the API key, set through the change's secrets; local servers such as Ollama need none. An add-on's provider gets it as its apiKey setting",
             "type": "string"
           },
           "baseUrl": {
-            "description": "Where the API answers, such as https://openrouter.ai/api/v1 or http://127.0.0.1:11434/v1 for Ollama; the provider's own address when left out",
+            "description": "Where the API answers, such as https://openrouter.ai/api/v1 or http://127.0.0.1:11434/v1 for Ollama; the provider's own address when left out. An add-on's provider takes none",
             "maxLength": 500,
             "type": "string"
           },
@@ -1995,12 +2000,21 @@
             "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
             "type": "string"
           },
+          "settings": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "For an add-on's provider, what the add-on is sent with each question besides the API key, such as a region",
+            "maxProperties": 20,
+            "type": "object"
+          },
           "type": {
-            "description": "The API it speaks: OpenAI-compatible (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, or Google Gemini",
+            "description": "The API it speaks: OpenAI-compatible (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, Google Gemini, or an add-on's, which listAiProviderTypes lists",
             "enum": [
               "openai",
               "anthropic",
-              "gemini"
+              "gemini",
+              "addon"
             ],
             "type": "string"
           }
@@ -2055,6 +2069,42 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "AiProviderType": {
+        "additionalProperties": false,
+        "properties": {
+          "addon": {
+            "description": "For an add-on's provider, its name, which a provider's settings give as addon",
+            "type": "string"
+          },
+          "description": {
+            "description": "What it is",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The add-on that adds it",
+            "type": "string"
+          },
+          "title": {
+            "description": "What it is called",
+            "type": "string"
+          },
+          "type": {
+            "description": "The provider's type, as a provider's settings give it",
+            "enum": [
+              "openai",
+              "anthropic",
+              "gemini",
+              "addon"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title"
+        ],
         "type": "object"
       },
       "AiProviderUpdateRequest": {
@@ -2354,8 +2404,18 @@
         "additionalProperties": false,
         "properties": {
           "approval": {
-            "description": "Whether every call needs your approval, in auto mode too, because it routes mail to addresses its arguments name",
+            "description": "Whether every call needs your approval, in auto mode too, because what it changes routes mail or reaches addresses its arguments name",
             "type": "boolean"
+          },
+          "asksFor": {
+            "description": "The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "description": {
             "description": "What it does, in full",
@@ -52703,6 +52763,25 @@
         },
         "type": "object"
       },
+      "ProviderTypesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "types": {
+            "description": "The APIs the assistant speaks, then the providers add-ons add",
+            "items": {
+              "$ref": "#/components/schemas/AiProviderType"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "types"
+        ],
+        "type": "object"
+      },
       "ProvidersOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -70445,9 +70524,53 @@
         "x-racksail-stream": true
       }
     },
+    "/api/v1/ai/provider-types": {
+      "get": {
+        "description": "Lists the APIs the assistant speaks itself, OpenAI-compatible, Anthropic and Google Gemini, then the model providers installed add-ons add, which a provider of the addon type names by their name.",
+        "operationId": "listAiProviderTypes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderTypesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the kinds of model providers",
+        "tags": [
+          "Assistant"
+        ],
+        "x-racksail-kind": "ai.provider",
+        "x-racksail-operation": "types",
+        "x-racksail-permission": "ai.provider.read",
+        "x-racksail-risk": "read"
+      }
+    },
     "/api/v1/ai/providers": {
       "get": {
-        "description": "An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic or Google Gemini, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access. Lists the providers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, Google Gemini, or a provider an add-on adds, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access. Lists the providers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listAiProviders",
         "parameters": [
           {
@@ -70597,7 +70720,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic or Google Gemini, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, Google Gemini, or a provider an add-on adds, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createAiProvider",
         "parameters": [
           {
@@ -70773,7 +70896,7 @@
         "x-racksail-risk": "medium"
       },
       "get": {
-        "description": "Returns one model provider: its settings (spec), and what Racksail last saw of it (status). An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic or Google Gemini, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access.",
+        "description": "Returns one model provider: its settings (spec), and what Racksail last saw of it (status). An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, Google Gemini, or a provider an add-on adds, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access.",
         "operationId": "getAiProvider",
         "parameters": [
           {

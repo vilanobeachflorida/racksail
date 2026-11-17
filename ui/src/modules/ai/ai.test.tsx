@@ -16,7 +16,7 @@ import { blocks, Markdown, safeHref } from "./markdown";
 import catalog from "./messages/en.json";
 import { recommendedItem } from "./models";
 import { applyEvent } from "./panel";
-import { providerSpec } from "./providers";
+import { parseSettings, providerSpec } from "./providers";
 import screenCatalog from "./screens/messages/en.json";
 import { parseBlock, readEvents } from "./stream";
 
@@ -228,6 +228,26 @@ describe("the assistant's parts", () => {
       baseUrl: "http://10.0.0.5:11434/v1",
       models: ["llama3.2", "qwen3", "gemma"],
     });
+    expect(
+      providerSpec({
+        type: "addon",
+        addon: "acme",
+        name: "acme",
+        baseUrl: "https://left.over",
+        apiKey: "",
+        models: "large-2",
+        settings: "region = eu\n\nproject=a=b\n",
+        description: "",
+        disabled: false,
+      }),
+    ).toEqual({
+      type: "addon",
+      addon: "acme",
+      name: "acme",
+      models: ["large-2"],
+      settings: { region: "eu", project: "a=b" },
+    });
+    expect(parseSettings("flag\n=x\n")).toEqual({ flag: "" });
     expect(
       accessSpec({
         account: "acct_1",

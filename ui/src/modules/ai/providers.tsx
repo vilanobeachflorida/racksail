@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
@@ -6,7 +7,7 @@ import { Button } from "@/design/components/ui/button";
 import { Switch } from "@/design/components/ui/choice";
 import { Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
-import { Input } from "@/design/components/ui/input";
+import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -15,21 +16,27 @@ import {
   SelectValue,
 } from "@/design/components/ui/select";
 import { StatusDot } from "@/design/components/ui/states";
+import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { kindNames, type Provider, type ProviderSpec, type ProviderStatus, useTyped } from "./api";
 import { m } from "./ids";
 import { AiScreen, Gate, phaseStatus, ScreenHeader, Section, useAiChange } from "./parts";
 
 type ProviderType = ProviderSpec["type"];
+type ProviderKind = Schemas["AiProviderType"];
 
-const types: readonly ProviderType[] = ["openai", "anthropic", "gemini"];
+const builtins: readonly ProviderType[] = ["openai", "anthropic", "gemini"];
 
 interface Draft {
   type: ProviderType;
+  /** The add-on's name for its provider, for an add-on's provider. */
+  addon?: string;
   name: string;
   baseUrl: string;
   apiKey: string;
   models: string;
+  /** An add-on provider's settings, one name=value a line. */
+  settings?: string;
   description: string;
   disabled: boolean;
 }
@@ -44,8 +51,31 @@ const blank: Draft = {
   disabled: false,
 };
 
+/** An add-on provider's settings from their lines of name=value. */
+export function parseSettings(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split("\n")) {
+    const at = line.indexOf("=");
+    const name = (at < 0 ? line : line.slice(0, at)).trim();
+    if (name) {
+      out[name] = at < 0 ? "" : line.slice(at + 1).trim();
+    }
+  }
+  return out;
+}
+
 /** A provider's settings from its form; its API key is kept apart, as a secret. */
 export function providerSpec(draft: Draft): ProviderSpec {
+  const settings = parseSettings(draft.settings ?? "");
+  const own =
+    draft.type === "addon"
+      ? {
+          addon: draft.addon ?? "",
+          ...(Object.keys(settings).length > 0 ? { settings } : {}),
+        }
+      : draft.baseUrl.trim()
+        ? { baseUrl: draft.baseUrl.trim() }
+        : {};
   return {
     type: draft.type,
     name: draft.name.trim(),
@@ -53,11 +83,26 @@ export function providerSpec(draft: Draft): ProviderSpec {
       .split(/[\s,]+/)
       .map((s) => s.trim())
       .filter(Boolean),
-    ...(draft.baseUrl.trim() ? { baseUrl: draft.baseUrl.trim() } : {}),
+    ...own,
     ...(draft.description.trim() ? { description: draft.description.trim() } : {}),
     ...(draft.disabled ? { disabled: true } : {}),
   };
 }
+
+/** The add-ons' model providers, which a provider of the addon type names. */
+function useAddonProviders() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["ai", "provider-types"],
+    queryFn: async () =>
+      ((await unwrap(api.GET("/api/v1/ai/provider-types"))).types ?? []).filter(
+        (t): t is ProviderKind & { addon: string } => t.type === "addon" && Boolean(t.addon),
+      ),
+    staleTime: 60_000,
+  });
+}
+
+const addonValue = (name: string) => `addon:${name}`;
 
 function ProviderForm({
   initial,
@@ -71,8 +116,20 @@ function ProviderForm({
   onCancel: () => void;
 }) {
   const intl = useIntl();
+  const addons = useAddonProviders().data ?? [];
   const [draft, setDraft] = useState(initial);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => ({ ...d, [k]: v }));
+  const choose = (v: string) =>
+    setDraft((d) =>
+      v.startsWith("addon:")
+        ? { ...d, type: "addon", addon: v.slice("addon:".length), baseUrl: "" }
+        : { ...d, type: v as ProviderType, addon: undefined, settings: undefined },
+    );
+  const chosen = draft.type === "addon" ? addonValue(draft.addon ?? "") : draft.type;
+  const missing =
+    draft.type === "addon" && draft.addon && !addons.some((a) => a.addon === draft.addon)
+      ? [draft.addon]
+      : [];
   const submit = (e: FormEvent) => {
     e.preventDefault();
     onSubmit(draft);
@@ -83,18 +140,24 @@ function ProviderForm({
       onSubmit={submit}
     >
       <Field label={intl.formatMessage(m("ai.providers.type"))}>
-        <Select
-          value={draft.type}
-          onValueChange={(v) => set("type", v as ProviderType)}
-          disabled={editing}
-        >
+        <Select value={chosen} onValueChange={choose} disabled={editing}>
           <SelectTrigger>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {types.map((t) => (
+            {builtins.map((t) => (
               <SelectItem key={t} value={t}>
                 {intl.formatMessage(m("ai.providers.typeName"), { type: t })}
+              </SelectItem>
+            ))}
+            {addons.map((a) => (
+              <SelectItem key={a.addon} value={addonValue(a.addon)}>
+                {intl.formatMessage(m("ai.providers.addonName"), { title: a.title })}
+              </SelectItem>
+            ))}
+            {missing.map((name) => (
+              <SelectItem key={name} value={addonValue(name)}>
+                {intl.formatMessage(m("ai.providers.addonName"), { title: name })}
               </SelectItem>
             ))}
           </SelectContent>
@@ -111,13 +174,32 @@ function ProviderForm({
           onChange={(e) => set("name", e.target.value)}
         />
       </Field>
-      <Field
-        label={intl.formatMessage(m("ai.providers.baseUrl"))}
-        description={intl.formatMessage(m("ai.providers.baseUrlHelp"))}
-        className="sm:col-span-2"
-      >
-        <Input type="url" value={draft.baseUrl} onChange={(e) => set("baseUrl", e.target.value)} />
-      </Field>
+      {draft.type === "addon" ? (
+        <Field
+          label={intl.formatMessage(m("ai.providers.settings"))}
+          description={intl.formatMessage(m("ai.providers.settingsHelp"))}
+          className="sm:col-span-2"
+        >
+          <Textarea
+            rows={3}
+            className="font-mono"
+            value={draft.settings ?? ""}
+            onChange={(e) => set("settings", e.target.value)}
+          />
+        </Field>
+      ) : (
+        <Field
+          label={intl.formatMessage(m("ai.providers.baseUrl"))}
+          description={intl.formatMessage(m("ai.providers.baseUrlHelp"))}
+          className="sm:col-span-2"
+        >
+          <Input
+            type="url"
+            value={draft.baseUrl}
+            onChange={(e) => set("baseUrl", e.target.value)}
+          />
+        </Field>
+      )}
       <Field
         label={intl.formatMessage(m("ai.providers.apiKey"))}
         description={intl.formatMessage(
@@ -166,6 +248,14 @@ function ProviderForm({
 function draftOf(p: Provider): Draft {
   return {
     type: p.spec.type,
+    ...(p.spec.addon ? { addon: p.spec.addon } : {}),
+    ...(p.spec.settings
+      ? {
+          settings: Object.entries(p.spec.settings)
+            .map(([k, v]) => `${k}=${v}`)
+            .join("\n"),
+        }
+      : {}),
     name: p.spec.name,
     baseUrl: p.spec.baseUrl ?? "",
     apiKey: "",
@@ -258,6 +348,11 @@ function Providers() {
                     <Badge variant="outline">
                       {intl.formatMessage(m("ai.providers.typeName"), { type: p.spec.type })}
                     </Badge>
+                    {p.spec.addon ? (
+                      <span className="font-mono text-muted-foreground text-xs">
+                        {p.spec.addon}
+                      </span>
+                    ) : null}
                     {p.spec.disabled ? (
                       <Badge variant="warning">{intl.formatMessage(m("ai.providers.off"))}</Badge>
                     ) : null}

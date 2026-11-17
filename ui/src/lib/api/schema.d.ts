@@ -536,6 +536,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/provider-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the kinds of model providers
+         * @description Lists the APIs the assistant speaks itself, OpenAI-compatible, Anthropic and Google Gemini, then the model providers installed add-ons add, which a provider of the addon type names by their name.
+         */
+        get: operations["listAiProviderTypes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/providers": {
         parameters: {
             query?: never;
@@ -545,13 +565,13 @@ export interface paths {
         };
         /**
          * List providers
-         * @description An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic or Google Gemini, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access. Lists the providers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, Google Gemini, or a provider an add-on adds, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access. Lists the providers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listAiProviders"];
         put?: never;
         /**
          * Create a model provider
-         * @description An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic or Google Gemini, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, Google Gemini, or a provider an add-on adds, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createAiProvider"];
         delete?: never;
@@ -569,7 +589,7 @@ export interface paths {
         };
         /**
          * Get a model provider
-         * @description Returns one model provider: its settings (spec), and what Racksail last saw of it (status). An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic or Google Gemini, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access.
+         * @description Returns one model provider: its settings (spec), and what Racksail last saw of it (status). An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, Google Gemini, or a provider an add-on adds, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access.
          */
         get: operations["getAiProvider"];
         /**
@@ -17891,7 +17911,7 @@ export interface components {
              */
             size: number;
         };
-        /** @description Model provider: An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic or Google Gemini, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access. */
+        /** @description Model provider: An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, Google Gemini, or a provider an add-on adds, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access. */
         AiProvider: {
             /**
              * Format: date-time
@@ -17961,9 +17981,11 @@ export interface components {
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         AiProviderSpec: {
-            /** @description A reference to the API key, set through the change's secrets; local servers such as Ollama need none */
+            /** @description For an add-on's provider, the add-on's name for it, as listAiProviderTypes gives it */
+            addon?: string;
+            /** @description A reference to the API key, set through the change's secrets; local servers such as Ollama need none. An add-on's provider gets it as its apiKey setting */
             apiKey?: string;
-            /** @description Where the API answers, such as https://openrouter.ai/api/v1 or http://127.0.0.1:11434/v1 for Ollama; the provider's own address when left out */
+            /** @description Where the API answers, such as https://openrouter.ai/api/v1 or http://127.0.0.1:11434/v1 for Ollama; the provider's own address when left out. An add-on's provider takes none */
             baseUrl?: string;
             /** @description What it is for */
             description?: string;
@@ -17973,11 +17995,15 @@ export interface components {
             models: string[] | null;
             /** @description A short name models are chosen by, such as openai in openai/gpt-4o-mini */
             name: string;
+            /** @description For an add-on's provider, what the add-on is sent with each question besides the API key, such as a region */
+            settings?: {
+                [key: string]: string;
+            };
             /**
-             * @description The API it speaks: OpenAI-compatible (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, or Google Gemini
+             * @description The API it speaks: OpenAI-compatible (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, Google Gemini, or an add-on's, which listAiProviderTypes lists
              * @enum {string}
              */
-            type: "openai" | "anthropic" | "gemini";
+            type: "openai" | "anthropic" | "gemini" | "addon";
         };
         AiProviderStatus: {
             /** @description The error code that translates the message, when it has one */
@@ -17998,6 +18024,21 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        AiProviderType: {
+            /** @description For an add-on's provider, its name, which a provider's settings give as addon */
+            addon?: string;
+            /** @description What it is */
+            description?: string;
+            /** @description The add-on that adds it */
+            owner?: string;
+            /** @description What it is called */
+            title: string;
+            /**
+             * @description The provider's type, as a provider's settings give it
+             * @enum {string}
+             */
+            type: "openai" | "anthropic" | "gemini" | "addon";
         };
         /** @description New settings for a model provider. */
         AiProviderUpdateRequest: {
@@ -18143,8 +18184,10 @@ export interface components {
             type: "delta" | "message" | "state";
         };
         AiTool: {
-            /** @description Whether every call needs your approval, in auto mode too, because it routes mail to addresses its arguments name */
+            /** @description Whether every call needs your approval, in auto mode too, because what it changes routes mail or reaches addresses its arguments name */
             approval?: boolean;
+            /** @description The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names */
+            asksFor?: string[] | null;
             /** @description What it does, in full */
             description?: string;
             /** @description Whether it removes data */
@@ -41982,6 +42025,10 @@ export interface components {
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
         };
+        ProviderTypesOutputBody: {
+            /** @description The APIs the assistant speaks, then the providers add-ons add */
+            types: components["schemas"]["AiProviderType"][] | null;
+        };
         ProvidersOutputBody: {
             /** @description The providers of destinations, in the order the panel offers them */
             providers: components["schemas"]["BackupsProvider"][] | null;
@@ -50208,6 +50255,35 @@ export interface operations {
                         /** @description Send it back as Last-Event-ID to resume after this event */
                         id?: string;
                     }[];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAiProviderTypes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderTypesOutputBody"];
                 };
             };
             /** @description Error */

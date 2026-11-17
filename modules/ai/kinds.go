@@ -3,9 +3,13 @@ package ai
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -13,11 +17,13 @@ import (
 
 // Provider types. An OpenAI-compatible provider is any API that speaks
 // OpenAI's chat completions: OpenAI itself, OpenRouter, Mistral, Groq,
-// Ollama, LM Studio and vLLM among them.
+// Ollama, LM Studio and vLLM among them. An add-on's provider is one an
+// add-on provides at provide.ai, which the assistant asks through it.
 const (
 	TypeOpenAI    = "openai"
 	TypeAnthropic = "anthropic"
 	TypeGemini    = "gemini"
+	TypeAddon     = "addon"
 )
 
 // The addresses providers answer on when a provider leaves its own out.
@@ -29,13 +35,15 @@ var defaultBaseURLs = map[string]string{
 
 // ProviderSpec is a model provider the assistant may use.
 type ProviderSpec struct {
-	Name        string   `json:"name" doc:"A short name models are chosen by, such as openai in openai/gpt-4o-mini" pattern:"^[a-z0-9][a-z0-9-]{0,39}$"`
-	Type        string   `json:"type" enum:"openai,anthropic,gemini" doc:"The API it speaks: OpenAI-compatible (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, or Google Gemini"`
-	BaseURL     string   `json:"baseUrl,omitempty" maxLength:"500" doc:"Where the API answers, such as https://openrouter.ai/api/v1 or http://127.0.0.1:11434/v1 for Ollama; the provider's own address when left out"`
-	APIKey      string   `json:"apiKey,omitempty" doc:"A reference to the API key, set through the change's secrets; local servers such as Ollama need none"`
-	Models      []string `json:"models" minItems:"1" maxItems:"50" doc:"The models it offers, by the names the provider gives them, such as gpt-4o-mini"`
-	Description string   `json:"description,omitempty" maxLength:"500" doc:"What it is for"`
-	Disabled    bool     `json:"disabled,omitempty" doc:"Whether the assistant leaves it alone for now"`
+	Name        string            `json:"name" doc:"A short name models are chosen by, such as openai in openai/gpt-4o-mini" pattern:"^[a-z0-9][a-z0-9-]{0,39}$"`
+	Type        string            `json:"type" enum:"openai,anthropic,gemini,addon" doc:"The API it speaks: OpenAI-compatible (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, Google Gemini, or an add-on's, which listAiProviderTypes lists"`
+	BaseURL     string            `json:"baseUrl,omitempty" maxLength:"500" doc:"Where the API answers, such as https://openrouter.ai/api/v1 or http://127.0.0.1:11434/v1 for Ollama; the provider's own address when left out. An add-on's provider takes none"`
+	APIKey      string            `json:"apiKey,omitempty" doc:"A reference to the API key, set through the change's secrets; local servers such as Ollama need none. An add-on's provider gets it as its apiKey setting"`
+	Addon       string            `json:"addon,omitempty" pattern:"^[a-z0-9][a-z0-9-]{0,62}$" doc:"For an add-on's provider, the add-on's name for it, as listAiProviderTypes gives it"`
+	Settings    map[string]string `json:"settings,omitempty" maxProperties:"20" doc:"For an add-on's provider, what the add-on is sent with each question besides the API key, such as a region"`
+	Models      []string          `json:"models" minItems:"1" maxItems:"50" doc:"The models it offers, by the names the provider gives them, such as gpt-4o-mini"`
+	Description string            `json:"description,omitempty" maxLength:"500" doc:"What it is for"`
+	Disabled    bool              `json:"disabled,omitempty" doc:"Whether the assistant leaves it alone for now"`
 }
 
 // ProviderStatus is how a provider was last found.
@@ -123,7 +131,7 @@ var Provider = store.Define[ProviderSpec, ProviderStatus](store.KindInfo{
 	Name: "ai.provider", Prefix: "aiprov", Scope: store.ScopeServer,
 	Title: "Model provider", Plural: "providers",
 	Description: "An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), " +
-		"Anthropic or Google Gemini, with the models it offers. Its API key is kept encrypted and never reaches the browser. " +
+		"Anthropic, Google Gemini, or a provider an add-on adds, with the models it offers. Its API key is kept encrypted and never reaches the browser. " +
 		"Which providers each account may use is set by the account's assistant access.",
 	Indexes: []store.Index{
 		{Name: "name", Path: "name", Unique: true, Conflict: ErrProviderTaken},
@@ -234,8 +242,14 @@ var Access = store.Define[AccessSpec, AccessStatus](store.KindInfo{
 var kinds = []store.Kind{Provider, Model, Local, Access}
 
 func validateProvider(s ProviderSpec) error {
-	if _, ok := defaultBaseURLs[s.Type]; !ok {
+	if s.Type == TypeAddon {
+		if err := validateAddonProvider(s); err != nil {
+			return err
+		}
+	} else if _, ok := defaultBaseURLs[s.Type]; !ok {
 		return ErrProviderType.New("type", s.Type)
+	} else if s.Addon != "" || len(s.Settings) > 0 {
+		return ErrAddonOnly.New()
 	}
 	if s.BaseURL != "" {
 		u, err := url.Parse(s.BaseURL)
@@ -256,6 +270,36 @@ func validateProvider(s ProviderSpec) error {
 	return nil
 }
 
+// settingNamePattern is what an add-on provider's settings may be called.
+var settingNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]{0,63}$`)
+
+// maxSetting bounds an add-on provider's setting.
+const maxSetting = 1000
+
+// validateAddonProvider checks the provider of an add-on: it names the
+// add-on's provider, has no address of its own, as the add-on reaches its
+// API, and settings with names the add-on can read.
+func validateAddonProvider(s ProviderSpec) error {
+	var fields []i18n.FieldError
+	if s.Addon == "" {
+		fields = append(fields, i18n.Field("spec.addon", ErrAddonMissing))
+	}
+	if s.BaseURL != "" {
+		fields = append(fields, i18n.Field("spec.baseUrl", ErrAddonBaseURL))
+	}
+	names := slices.Sorted(maps.Keys(s.Settings))
+	for _, k := range names {
+		v := s.Settings[k]
+		if !settingNamePattern.MatchString(k) || k == addonKeySetting || len(v) > maxSetting || strings.IndexFunc(v, unicode.IsControl) >= 0 {
+			fields = append(fields, i18n.Field("spec.settings."+k, ErrAddonSetting, "name", k))
+		}
+	}
+	if len(fields) > 0 {
+		return i18n.Invalid(fields...)
+	}
+	return nil
+}
+
 func validateModel(s ModelSpec) error {
 	var fields []i18n.FieldError
 	u, err := url.Parse(s.URL)
@@ -271,8 +315,12 @@ func validateModel(s ModelSpec) error {
 	return nil
 }
 
-// endpoint is the address a provider's requests go to.
+// endpoint is the address a provider's requests go to: none for an
+// add-on's, which reaches its API itself.
 func (s ProviderSpec) endpoint() string {
+	if s.Type == TypeAddon {
+		return ""
+	}
 	if s.BaseURL != "" {
 		return s.BaseURL
 	}

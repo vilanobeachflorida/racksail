@@ -20,8 +20,11 @@ Open **Assistant** in the rail, then **Providers**, and choose **Add a provider*
 | OpenAI-compatible | OpenAI, OpenRouter, Mistral, Groq, and servers that speak the same API, such as Ollama, LM Studio and vLLM | `https://api.openai.com/v1` |
 | Anthropic | Anthropic's API | `https://api.anthropic.com` |
 | Google Gemini | Google's Gemini API | `https://generativelanguage.googleapis.com` |
+| An add-on's | A provider an installed add-on adds at `provide.ai`, listed by its name, such as one with an API of its own | None: the add-on reaches its API |
 
 Give the provider a short **name**, which models are chosen by: a provider called `openai` offering `gpt-4o-mini` makes the model `openai/gpt-4o-mini`. List the models it offers by the names the provider gives them. The **API key** is kept encrypted with the panel's other secrets and never reaches the browser; servers on your own network, such as Ollama at `http://127.0.0.1:11434/v1`, need none. **Turned off** keeps a provider without using it.
+
+An add-on's provider takes no address. Its **settings**, one `name=value` a line, such as `region=eu`, go to the add-on with every question, with the API key as `apiKey`. The add-on answers each round of the conversation whole, so its answers appear at once rather than word by word. When the add-on is removed, its providers stay, marked degraded, until it's back or you delete them. `racksail ai list-ai-provider-types` lists the APIs the assistant speaks and the add-ons' providers; [SDKs](../../addons/sdks/#capabilities) describes what an add-on's provider is sent and answers.
 
 From the command line, with the key read from a file so it stays out of your shell's history:
 

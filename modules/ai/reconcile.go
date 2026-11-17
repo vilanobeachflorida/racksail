@@ -25,9 +25,17 @@ func (r *providerReconciler) Apply(ctx context.Context, obj *store.Object[Provid
 		return st, err
 	}
 	st.Endpoint = obj.Spec.endpoint()
-	if obj.Spec.Disabled {
+	switch {
+	case obj.Spec.Disabled:
 		st.Message = "Turned off; the assistant leaves it alone."
-	} else {
+	case obj.Spec.Type == TypeAddon && !r.m.addonProvides(obj.Spec.Addon):
+		// The add-on may come back, so the provider stays, unusable.
+		e := ErrAddonProvider.New("addon", obj.Spec.Addon)
+		st.Phase, st.Message, st.Code = store.PhaseDegraded, e.Message, e.Code
+		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "Degraded", Message: e.Message, Code: e.Code, ObservedGeneration: obj.Generation}, r.m.clock())
+	case obj.Spec.Type == TypeAddon:
+		st.Message = fmt.Sprintf("Offers %d models through the add-on's provider %s.", len(obj.Spec.Models), obj.Spec.Addon)
+	default:
 		st.Message = fmt.Sprintf("Offers %d models.", len(obj.Spec.Models))
 	}
 	return st, nil

@@ -156,7 +156,7 @@
   "ai.custom.license": "License",
   "ai.custom.add": "Preview the download",
   "ai.providers.title": "Model providers",
-  "ai.providers.description": "The APIs the assistant asks. Keys are kept apart from the settings and never shown again.",
+  "ai.providers.description": "The APIs the assistant asks, and the providers add-ons add. Keys are kept apart from the settings and never shown again.",
   "ai.providers.failed": "The providers couldn't load",
   "ai.providers.list": "Providers",
   "ai.providers.empty": "No provider set up yet.",
@@ -165,7 +165,7 @@
   "ai.providers.changeTitle": "Change the provider {name}",
   "ai.providers.deleteTitle": "Delete the provider {name}",
   "ai.providers.type": "API",
-  "ai.providers.typeName": "{type, select, openai {OpenAI-compatible} anthropic {Anthropic} other {Google Gemini}}",
+  "ai.providers.typeName": "{type, select, openai {OpenAI-compatible} anthropic {Anthropic} gemini {Google Gemini} other {Add-on}}",
   "ai.providers.name": "Name",
   "ai.providers.nameHelp": "Lowercase letters, digits and hyphens, such as openai. Models are chosen as name/model.",
   "ai.providers.baseUrl": "Address",
@@ -250,5 +250,8 @@
   "ai.card.tokens": "{used} tokens this month",
   "ai.card.budget": "{used} of {budget} tokens this month",
   "ai.card.open": "Open the assistant",
-  "ai.card.error": "The assistant's state couldn't load"
+  "ai.card.error": "The assistant's state couldn't load",
+  "ai.providers.addonName": "{title} (add-on)",
+  "ai.providers.settings": "Settings",
+  "ai.providers.settingsHelp": "What the add-on needs besides the API key, one name=value a line, such as region=eu."
 }

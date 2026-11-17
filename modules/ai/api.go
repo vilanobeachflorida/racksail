@@ -38,6 +38,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	m.registerHelpers(a, svc, base)
 	m.registerShell(a, svc, base)
 	m.registerMCP(a, svc, base)
+	m.registerProviderTypes(a, svc, base)
 }
 
 func answerStatus(dryRun bool) int {
