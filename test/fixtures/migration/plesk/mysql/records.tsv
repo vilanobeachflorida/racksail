@@ -1,0 +1,16 @@
+1	NS	example.com.	ns1.example.com.	NULL
+1	A	example.com.	192.0.2.10	NULL
+1	AAAA	example.com.	2001:db8::10	NULL
+1	CNAME	www.example.com.	example.com.	NULL
+1	A	blog.example.com.	192.0.2.10	NULL
+1	A	mail.example.com.	192.0.2.10	NULL
+1	MX	example.com.	mail.example.com.	10
+1	TXT	example.com.	v=spf1 +a +mx +ip4:192.0.2.10 -all	NULL
+1	SRV	_imaps._tcp.example.com.	mail.example.com.	0 5 993
+1	CAA	example.com.	letsencrypt.org	0 issue
+1	PTR	10.2.0.192.in-addr.arpa.	example.com.	NULL
+3	A	example.net.	192.0.2.20	NULL
+3	TXT	example.net.	v=spf1 +a -all	NULL
+2	A	example.org.	192.0.2.10	NULL
+2	MX	example.org.	mail.example.com.	10
+4	A	example.test.	192.0.2.10	NULL

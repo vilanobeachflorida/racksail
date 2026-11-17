@@ -1,0 +1,4 @@
+1	example.com	1	86400	master	0
+3	example.net	86400	1	master	0
+2	example.org	1	86400	master	0
+4	example.test	1	86400	slave	0

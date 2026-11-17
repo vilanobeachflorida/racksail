@@ -1,0 +1,4 @@
+3	analytics	postgresql	1	localhost
+2	blog_example	mysql	3	localhost
+4	remote_db	mysql	4	db.example.net
+1	wp_example	mysql	1	localhost

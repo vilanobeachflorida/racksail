@@ -1,0 +1,2 @@
+deploy	/var/www/vhosts/example.com/httpdocs	1
+stray	/srv/elsewhere	1
