@@ -388,7 +388,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			if in.Body.Path != "" {
 				clean, ok := cleanScanPath(in.Body.Path)
 				if !ok || clean == "" {
-					return nil, i18n.Invalid(i18n.Field("body.path", ErrBadPath, "path", in.Body.Path))
+					return nil, i18n.Invalid(i18n.Field("body.path", ErrBadFilePath, "path", in.Body.Path))
 				}
 				dest = clean
 			}

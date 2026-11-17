@@ -19,6 +19,7 @@ var (
 	ErrScanNameTaken = i18n.Define("security.scan_name_taken", http.StatusConflict, "There is already a scan named {name}.")
 	ErrNoEngine      = i18n.Define("security.no_engine", http.StatusUnprocessableEntity, "A scan looks for web shells, malware or both. Choose at least one.")
 	ErrBadPath       = i18n.Define("security.bad_path", http.StatusUnprocessableEntity, "{path} isn't a folder within an account's files.")
+	ErrBadFilePath   = i18n.Define("security.bad_file_path", http.StatusUnprocessableEntity, "{path} isn't a file's path within the account's files.")
 	ErrBadSystemPath = i18n.Define("security.bad_system_path", http.StatusUnprocessableEntity, "{path} isn't one of the system folders integrity monitoring can watch.")
 	ErrAccountsOnly  = i18n.Define("security.accounts_only", http.StatusUnprocessableEntity, "An account's scan covers its own files. Leave the accounts out.")
 	ErrWebShell      = i18n.Define("security.web_shell", http.StatusUnprocessableEntity, "The deploy holds a known web shell: {file} matches \"{rule}\". Remove it and deploy again, or mark its finding as safe if you know it is.")

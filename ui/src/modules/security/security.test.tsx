@@ -147,17 +147,76 @@ describe("security scanning", () => {
     expect(second?.key).toBe(first?.key);
   });
 
-  it("says why a preview didn't work", async () => {
+  it("says why a preview didn't work and sends nothing until one does", async () => {
+    const sent: boolean[] = [];
     const api = fakeApi({
       "GET /api/v1/security/findings": reply({ items: [finding] }),
-      "POST /api/v1/security/findings/f0123456789abcdef01234567/state": () =>
-        problem(409, "security.file_moved", { path: finding.path }),
+      "POST /api/v1/security/findings/f0123456789abcdef01234567/state": (request) => {
+        sent.push(new URL(request.url).searchParams.get("dryRun") === "true");
+        return problem(409, "security.file_moved", { path: finding.path });
+      },
     });
     show(api, "/security/findings");
     expect(await screen.findByText(finding.path)).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "It's safe" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(await within(dialog).findByText(/The preview didn't work/)).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Preview again" }));
+    await waitFor(() => expect(sent).toEqual([true, true]));
+    expect(await within(dialog).findByText(/The preview didn't work/)).toBeTruthy();
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+  });
+
+  it("puts a quarantined file back under another name, previewing each name", async () => {
+    const sent: { dryRun: boolean; key: string | null; path: string }[] = [];
+    const api = fakeApi({
+      "GET /api/v1/security/quarantine": reply({ items: [quarantined] }),
+      "POST /api/v1/security/quarantine/q0123456789abcdef01234567/restore": async (request) => {
+        const { path } = (await request.json()) as { path: string };
+        sent.push({
+          dryRun: new URL(request.url).searchParams.get("dryRun") === "true",
+          key: request.headers.get("Idempotency-Key"),
+          path,
+        });
+        if (path === quarantined.path) {
+          return problem(409, "security.restore_taken", { path });
+        }
+        return reply({ ...quarantined, path })();
+      },
+    });
+    show(api, "/security/quarantine");
+    expect(await screen.findByText(quarantined.path)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Put back" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(await within(dialog).findByText(/There is a file at/)).toBeTruthy();
+
+    const field = within(dialog).getByLabelText("Put it back at");
+    await userEvent.clear(field);
+    await userEvent.type(field, "sites/blog/thumb.php.found");
+    expect(await within(dialog).findByText(/thumb.php.found is free/)).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Put back" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    const last = sent.at(-1);
+    expect(last).toMatchObject({ dryRun: false, path: "sites/blog/thumb.php.found" });
+    expect(last?.key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(sent.filter((r) => !r.dryRun)).toHaveLength(1);
+  });
+
+  it("shows open findings first and the others on their own tabs", async () => {
+    const states: string[] = [];
+    const api = fakeApi({
+      "GET /api/v1/security/findings": (request) => {
+        states.push(new URL(request.url).searchParams.get("state") ?? "all");
+        return reply({ items: [] })();
+      },
+    });
+    show(api, "/security/findings");
+    expect(await screen.findByText("Nothing needs a look")).toBeTruthy();
+    await userEvent.click(screen.getByRole("tab", { name: "Safe" }));
+    expect(await screen.findByText("Nothing is marked as safe")).toBeTruthy();
+    await userEvent.click(screen.getByRole("tab", { name: "All" }));
+    expect(await screen.findByText("Nothing found")).toBeTruthy();
+    expect(states).toEqual(["open", "ignored", "all"]);
   });
 
   it("shows a file inside an upload by its name in the upload, which can't be quarantined", async () => {
@@ -208,7 +267,7 @@ function problem(status: number, code: string, params: Record<string, string> = 
 function show(api: ReturnType<typeof fakeApi>, path: string) {
   renderShell({
     modules: [security],
-    messages: { ...shellMessages, ...entry },
+    messages: { ...shellMessages, ...entry, ...errors },
     path,
     api,
     states: { security: "on" },

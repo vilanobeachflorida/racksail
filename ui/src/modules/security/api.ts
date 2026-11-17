@@ -49,7 +49,7 @@ export function useFindingCount(state: FindingState) {
     queryKey: [...key, "findings", "count", state],
     queryFn: () =>
       unwrap(
-        api.GET("/api/v1/security/findings", { params: { query: { state, limit: 500 } } }),
+        api.GET("/api/v1/security/findings", { params: { query: { state, limit: pageSize } } }),
       ).then((page) => ({ count: page.items?.length ?? 0, more: Boolean(page.next) })),
   });
 }
@@ -91,9 +91,9 @@ export function useQuarantineCount() {
   return useQuery({
     queryKey: [...key, "quarantine", "count"],
     queryFn: () =>
-      unwrap(api.GET("/api/v1/security/quarantine", { params: { query: { limit: 500 } } })).then(
-        (page) => ({ count: page.items?.length ?? 0, more: Boolean(page.next) }),
-      ),
+      unwrap(
+        api.GET("/api/v1/security/quarantine", { params: { query: { limit: pageSize } } }),
+      ).then((page) => ({ count: page.items?.length ?? 0, more: Boolean(page.next) })),
   });
 }
 

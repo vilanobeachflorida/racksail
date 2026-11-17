@@ -1,6 +1,6 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { ShieldAlert, ShieldCheck } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
 import { usePageTitle } from "@/app/page-title";
@@ -10,6 +10,7 @@ import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { ConfirmDialog } from "@/design/components/ui/confirm-dialog";
 import { Badge } from "@/design/components/ui/display";
+import { Input } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState, StatTile } from "@/design/components/ui/states";
 import {
@@ -20,6 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/design/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
 import { toast } from "@/design/components/ui/toaster";
 import { errorMessage } from "@/lib/errors";
 import { useFormat } from "@/lib/format";
@@ -135,10 +137,16 @@ type PreviewState =
   | { step: "ready"; detail: ReactNode }
   | { step: "failed"; message: string };
 
+/** How long typing in a dialog's field waits before previewing again. */
+const previewDelay = 400;
+
 /**
  * An action that asks first: opening it previews the change with a dry
  * run, which changes nothing, and confirming sends it with the key made
- * when the dialog opened, so a retry is answered as the first try was.
+ * for that preview, so a retry is answered as the first try was. Nothing
+ * is sent without a preview that worked: when it didn't, the dialog's
+ * button previews again. A field, such as where a file goes, previews
+ * again as it is edited, with a new key, since it is another request.
  */
 function PreviewedAction({
   trigger,
@@ -146,6 +154,7 @@ function PreviewedAction({
   description,
   confirmLabel,
   destructive = false,
+  field,
   preview,
   run,
   done,
@@ -155,44 +164,66 @@ function PreviewedAction({
   description: string;
   confirmLabel: string;
   destructive?: boolean;
-  /** Runs the dry run and says what the change would do. */
-  preview: () => Promise<ReactNode>;
-  run: (key: string) => Promise<unknown>;
+  field?: { label: string; initial: string };
+  /** Runs the dry run with the field's value and says what the change would do. */
+  preview: (value: string) => Promise<ReactNode>;
+  run: (key: string, value: string) => Promise<unknown>;
   done: string;
 }) {
   const intl = useIntl();
+  const fieldId = useId();
   const [key, setKey] = useState("");
+  const [value, setValue] = useState(field?.initial ?? "");
   const [state, setState] = useState<PreviewState>({ step: "loading" });
   const [busy, setBusy] = useState(false);
-  // Each opening's preview; one that answers after the dialog was opened
-  // again is dropped.
-  const opened = useRef(0);
-  const onOpenChange = (open: boolean) => {
-    opened.current++;
-    if (!open) {
-      return;
-    }
-    const at = opened.current;
+  // Each preview's turn; one that answers after a later one started, or
+  // after the dialog closed, is dropped.
+  const turn = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const start = (input: string) => {
+    const at = ++turn.current;
     setKey(newIdempotencyKey());
     setState({ step: "loading" });
-    preview().then(
-      (detail) => at === opened.current && setState({ step: "ready", detail }),
-      (e) => at === opened.current && setState({ step: "failed", message: errorMessage(intl, e) }),
+    preview(input).then(
+      (detail) => at === turn.current && setState({ step: "ready", detail }),
+      (e) => at === turn.current && setState({ step: "failed", message: errorMessage(intl, e) }),
     );
   };
+  const onOpenChange = (open: boolean) => {
+    clearTimeout(timer.current);
+    turn.current++;
+    if (open) {
+      const input = field?.initial ?? "";
+      setValue(input);
+      start(input);
+    }
+  };
+  const onEdit = (input: string) => {
+    setValue(input);
+    turn.current++;
+    setState({ step: "loading" });
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => start(input), previewDelay);
+  };
+  const failed = state.step === "failed";
   return (
     <ConfirmDialog
       trigger={trigger}
       onOpenChange={onOpenChange}
       title={title}
       description={description}
-      confirmLabel={confirmLabel}
+      confirmLabel={failed ? intl.formatMessage(m("security.preview.again")) : confirmLabel}
       destructive={destructive}
       busy={busy || state.step === "loading"}
       onConfirm={async () => {
+        if (state.step !== "ready") {
+          // Rejecting keeps the dialog open, now previewing again.
+          start(value);
+          throw new Error("previewing again");
+        }
         setBusy(true);
         try {
-          await run(key);
+          await run(key, value);
           toast.success(done);
         } catch (e) {
           // The dialog stays open, saying what went wrong.
@@ -203,6 +234,21 @@ function PreviewedAction({
         }
       }}
     >
+      {field ? (
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={fieldId} className="font-medium text-sm">
+            {field.label}
+          </label>
+          <Input
+            id={fieldId}
+            className="border-critical-border bg-critical-surface font-mono text-critical-text"
+            value={value}
+            onChange={(e) => onEdit(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </div>
+      ) : null}
       <div
         className="rounded-md border border-critical-border px-3 py-2 text-sm"
         aria-live="polite"
@@ -512,80 +558,110 @@ function FindingActions({
   );
 }
 
-function Findings() {
+/** The findings' tabs: one per state, open first, and all of them. */
+const findingTabs = ["open", "quarantined", "ignored", "resolved", "all"] as const;
+
+/** The findings in one state, or in all, a page at a time. */
+function FindingsTable({ state }: { state?: Finding["state"] }) {
   const intl = useIntl();
   const f = useFormat();
   const can = usePermission();
-  const findings = useFindings();
+  const findings = useFindings(state);
   const actions = useSecurityActions();
   const manage = can("security.finding.manage");
   const items = findings.data?.pages.flatMap((p) => p.items ?? []) ?? [];
+  if (findings.isPending) {
+    return <Loading />;
+  }
+  if (findings.isError) {
+    return (
+      <ErrorState
+        title={intl.formatMessage(m("security.loadFailed"))}
+        error={errorMessage(intl, findings.error)}
+        onRetry={() => findings.refetch()}
+      />
+    );
+  }
+  if (items.length === 0) {
+    return (
+      <EmptyState
+        icon={ShieldCheck}
+        title={intl.formatMessage(m("security.findings.empty"), { state: state ?? "all" })}
+      />
+    );
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{intl.formatMessage(m("security.findings.file"))}</TableHead>
+            <TableHead>{intl.formatMessage(m("security.findings.what"))}</TableHead>
+            <TableHead>{intl.formatMessage(m("security.findings.seen"))}</TableHead>
+            <TableHead>{intl.formatMessage(m("security.findings.state"))}</TableHead>
+            {manage ? (
+              <TableHead className="sr-only">{intl.formatMessage(m("security.actions"))}</TableHead>
+            ) : null}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {items.map((x) => (
+            <TableRow key={x.id}>
+              <TableCell className="max-w-80 break-all font-mono text-xs">
+                <FindingFile finding={x} />
+              </TableCell>
+              <TableCell>
+                <div className="flex flex-wrap items-center gap-2">
+                  <SeverityBadge severity={x.severity} />
+                  <span>{x.title}</span>
+                </div>
+              </TableCell>
+              <TableCell>{f.dateTime(new Date(x.lastSeen))}</TableCell>
+              <TableCell>
+                {intl.formatMessage(m("security.findings.stateName"), { state: x.state })}
+              </TableCell>
+              {manage ? (
+                <TableCell>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <FindingActions finding={x} actions={actions} />
+                  </div>
+                </TableCell>
+              ) : null}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      <MorePages
+        next={findings.hasNextPage}
+        loading={findings.isFetchingNextPage}
+        onMore={() => void findings.fetchNextPage()}
+      />
+    </div>
+  );
+}
+
+function Findings() {
+  const intl = useIntl();
   return (
     <>
       <Header
         title={intl.formatMessage(m("security.section.findings"))}
         description={intl.formatMessage(m("security.findings.description"))}
       />
-      {findings.isPending ? (
-        <Loading />
-      ) : findings.isError ? (
-        <ErrorState
-          title={intl.formatMessage(m("security.loadFailed"))}
-          error={errorMessage(intl, findings.error)}
-          onRetry={() => findings.refetch()}
-        />
-      ) : items.length === 0 ? (
-        <EmptyState icon={ShieldCheck} title={intl.formatMessage(m("security.findings.empty"))} />
-      ) : (
-        <div className="flex flex-col gap-4">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{intl.formatMessage(m("security.findings.file"))}</TableHead>
-                <TableHead>{intl.formatMessage(m("security.findings.what"))}</TableHead>
-                <TableHead>{intl.formatMessage(m("security.findings.seen"))}</TableHead>
-                <TableHead>{intl.formatMessage(m("security.findings.state"))}</TableHead>
-                {manage ? (
-                  <TableHead className="sr-only">
-                    {intl.formatMessage(m("security.actions"))}
-                  </TableHead>
-                ) : null}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((x) => (
-                <TableRow key={x.id}>
-                  <TableCell className="max-w-80 break-all font-mono text-xs">
-                    <FindingFile finding={x} />
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <SeverityBadge severity={x.severity} />
-                      <span>{x.title}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell>{f.dateTime(new Date(x.lastSeen))}</TableCell>
-                  <TableCell>
-                    {intl.formatMessage(m("security.findings.stateName"), { state: x.state })}
-                  </TableCell>
-                  {manage ? (
-                    <TableCell>
-                      <div className="flex flex-wrap justify-end gap-2">
-                        <FindingActions finding={x} actions={actions} />
-                      </div>
-                    </TableCell>
-                  ) : null}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          <MorePages
-            next={findings.hasNextPage}
-            loading={findings.isFetchingNextPage}
-            onMore={() => void findings.fetchNextPage()}
-          />
-        </div>
-      )}
+      <Tabs defaultValue="open" className="flex flex-col">
+        <TabsList aria-label={intl.formatMessage(m("security.findings.tabs"))}>
+          {findingTabs.map((tab) => (
+            <TabsTrigger key={tab} value={tab}>
+              {intl.formatMessage(m("security.findings.tab"), { state: tab })}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {findingTabs.map((tab) => (
+          <TabsContent key={tab} value={tab}>
+            <FindingsTable state={tab === "all" ? undefined : tab} />
+          </TabsContent>
+        ))}
+      </Tabs>
     </>
   );
 }
@@ -611,12 +687,15 @@ function QuarantineActions({
         title={intl.formatMessage(m("security.quarantine.restoreTitle"), { path: q.path })}
         description={intl.formatMessage(m("security.quarantine.restoreDescription"))}
         confirmLabel={intl.formatMessage(m("security.quarantine.restore"))}
-        preview={() =>
-          restoreQuarantined(actions.api, q.id, undefined, { dryRun: true }).then((back) =>
-            intl.formatMessage(m("security.preview.restore"), { file: back.path }),
+        field={{ label: intl.formatMessage(m("security.quarantine.restorePath")), initial: q.path }}
+        preview={(dest) =>
+          restoreQuarantined(actions.api, q.id, dest.trim() || q.path, { dryRun: true }).then(() =>
+            intl.formatMessage(m("security.preview.restore"), { file: dest.trim() || q.path }),
           )
         }
-        run={(key) => actions.restore.mutateAsync({ id: q.id, key })}
+        run={(key, dest) =>
+          actions.restore.mutateAsync({ id: q.id, path: dest.trim() || q.path, key })
+        }
         done={intl.formatMessage(m("security.quarantine.restored"))}
       />
       <PreviewedAction

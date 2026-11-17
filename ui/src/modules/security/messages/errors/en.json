@@ -1,5 +1,6 @@
 {
   "error.security.accounts_only": "An account's scan covers its own files. Leave the accounts out.",
+  "error.security.bad_file_path": "{path} isn't a file's path within the account's files.",
   "error.security.bad_path": "{path} isn't a folder within an account's files.",
   "error.security.bad_system_path": "{path} isn't one of the system folders integrity monitoring can watch.",
   "error.security.check_failed": "The last check of the system files failed: {reason}",
