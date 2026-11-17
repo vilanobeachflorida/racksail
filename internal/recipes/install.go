@@ -429,6 +429,9 @@ func (e *Engine) InstallRequest(ctx context.Context, in InstallInput) (changeset
 	if err != nil {
 		return changeset.Request{}, err
 	}
+	if err := e.adopt(ctx, req.Changes); err != nil {
+		return changeset.Request{}, err
+	}
 	instID := store.NewID(kind.Info().Prefix)
 	spec := p.spec
 	spec.Item, spec.ItemKind, spec.Name, spec.Version, spec.Revision = r.ID, r.Kind, r.Name, r.Version, r.Revision
@@ -452,8 +455,18 @@ func (e *Engine) InstallRequest(ctx context.Context, in InstallInput) (changeset
 		return changeset.Request{}, err
 	}
 	req.Changes = append(append(append(on, installation), req.Changes...), confirm(kind, instID))
-	req.Title = "Install " + r.Name + " " + r.Version
+	req.Title = "Install " + named(r.Name, r.Version)
 	return req, nil
+}
+
+// named names an item at a version for a change set's title: by its name
+// and the version, or by its name alone when that ends with the version,
+// as the name of an item for one line of a runtime, such as PHP 8.4, does.
+func named(name, version string) string {
+	if version == "" || strings.HasSuffix(name, " "+version) {
+		return name
+	}
+	return name + " " + version
 }
 
 // Installation returns an installation of either kind, for callers that
@@ -654,7 +667,12 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 	if err != nil {
 		return changeset.Request{}, err
 	}
-	req := changeset.Request{Title: "Upgrade " + r.Name + " to " + r.Version, Changes: on}
+	title := "Upgrade " + r.Name + " to " + r.Version
+	if named(r.Name, r.Version) == r.Name {
+		// A new revision of an item for one line stays on the line.
+		title = "Upgrade " + r.Name
+	}
+	req := changeset.Request{Title: title, Changes: on}
 	req.Changes = append(req.Changes, changeset.Change{Op: changeset.OpUpdate, Kind: kind.Info().Name, ID: inst.ID, Spec: raw})
 	req.Changes = append(req.Changes, changes...)
 	req.Changes = append(req.Changes, dropped...)
@@ -723,6 +741,109 @@ func (e *Engine) keepFilled(ctx context.Context, changes []changeset.Change, ord
 		changes[i].Spec = next.Spec
 	}
 	return nil
+}
+
+// adopt turns the creates of a recipe's resources into updates of the
+// resources that stand for them already, where their kind's unique index
+// says so (store.Index.Adopt): a runtime item takes over the runtime of
+// its line a site installed first rather than fail on it. What the
+// resource has that the recipe doesn't set stays, as through an upgrade,
+// and references to the resource the recipe would have made point at the
+// one it takes over. A resource another installation holds isn't taken,
+// so the install fails on it as before.
+func (e *Engine) adopt(ctx context.Context, changes []changeset.Change) error {
+	ctx = store.WithReader(ctx, e.opts.Store)
+	ids := map[store.ID]store.ID{}
+	for i, ch := range changes {
+		if ch.Op != changeset.OpCreate {
+			continue
+		}
+		k, ok := e.opts.Kinds.Get(ch.Kind)
+		if !ok {
+			continue
+		}
+		found, err := e.adoptable(ctx, k, ch)
+		if err != nil {
+			return err
+		}
+		if found == nil {
+			continue
+		}
+		var doc, cur map[string]any
+		if err := json.Unmarshal(ch.Spec, &doc); err != nil || doc == nil {
+			continue
+		}
+		json.Unmarshal(found.Spec, &cur)
+		carry(doc, cur, nil)
+		next := found.Clone()
+		if next.Spec, err = json.Marshal(doc); err != nil {
+			return err
+		}
+		if err := k.Default(ctx, next); err != nil {
+			return err
+		}
+		ids[ch.ID] = found.ID
+		changes[i].ID, changes[i].Op, changes[i].Scope, changes[i].Spec = found.ID, changeset.OpUpdate, store.Scope{}, next.Spec
+	}
+	for i := range changes {
+		changes[i].Spec = replaceIDs(changes[i].Spec, ids)
+	}
+	return nil
+}
+
+// adoptable returns the resource a create would take over: one of its
+// kind holding a value of an adopting unique index the created resource
+// would hold, which no installation that is still there holds.
+func (e *Engine) adoptable(ctx context.Context, k store.Kind, ch changeset.Change) (*store.Resource, error) {
+	info := k.Info()
+	var planned *store.Resource
+	for _, ix := range info.Indexes {
+		if !ix.Unique || !ix.Adopt {
+			continue
+		}
+		if planned == nil {
+			planned = &store.Resource{Meta: store.Meta{ID: ch.ID, Kind: info.Name, Scope: ch.Scope}, Spec: bytes.Clone(ch.Spec)}
+			if err := k.Default(ctx, planned); err != nil {
+				return nil, err
+			}
+		}
+		values, err := store.UniqueValues(info, ix.Name, planned)
+		if err != nil {
+			return nil, err
+		}
+		for _, v := range values {
+			page, err := e.opts.Store.List(ctx, store.Query{Kind: info.Name, Index: map[string]string{ix.Name: v}, Limit: 1})
+			if err != nil {
+				return nil, err
+			}
+			if len(page.Items) == 0 || page.Items[0].Deleted() {
+				continue
+			}
+			held, err := e.held(ctx, page.Items[0])
+			if err != nil || held {
+				return nil, err
+			}
+			return page.Items[0], nil
+		}
+	}
+	return nil, nil
+}
+
+// held reports whether an installation that is still there holds a
+// resource, by the label it put on it.
+func (e *Engine) held(ctx context.Context, r *store.Resource) (bool, error) {
+	id := r.Labels["racksail.com/installation"]
+	if id == "" {
+		return false, nil
+	}
+	inst, err := e.opts.Store.Get(ctx, store.ID(id))
+	if store.ErrNotFound.Is(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return !inst.Deleted(), nil
 }
 
 // carry copies into doc the fields cur has that neither doc nor set, the

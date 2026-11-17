@@ -3,7 +3,7 @@ title: "Web hosting"
 description: "Sites, domains on sites, runtimes, deploys, releases, staging, previews, per-site rules and temporary URLs."
 ---
 
-The web hosting module runs websites and web applications. Each site belongs to an account, runs as that account's user in a sandbox of its own, and is served by the edge, which gets its certificates. Software a site needs, such as a PHP or Node.js version, is installed the first time a site needs it and removed when the last site that used it goes.
+The web hosting module runs websites and web applications. Each site belongs to an account, runs as that account's user in a sandbox of its own, and is served by the edge, which gets its certificates. Software a site needs, such as a PHP or Node.js version, is installed the first time a site needs it and removed when the last site that used it goes, unless a runtime item from the catalog installed it (see [Runtimes from the catalog](#runtimes-from-the-catalog)).
 
 ## Adding a site
 
@@ -43,6 +43,17 @@ Where the software comes from, and how it is checked:
 - A site can also run on any recipe's build by naming its hash under **Custom build**; the bundle is used once the builder has made it, and the site keeps it until its settings name another.
 
 Patch releases follow automatically: a site names a line, such as PHP 8.4 or Node 24, and moves to each new patch release, restarting on it. PHP's come from its repository with the server's updates. Node.js lines also look at nodejs.org's list of releases once a day and move to a new patch release once it has been out three days, or at once when it fixes security problems; the timeline says `web.runtime.updated` when they do.
+
+### Runtimes from the catalog
+
+With the marketplace module on, the catalog's runtimes section has an item for every line sites can run on, such as **PHP 8.4** or **Node.js 24**, which installs the line ahead of the sites, the same way a site would. Sites on the line then run on it as on one a site installed. Unlike a runtime a site installed, it stays while the item is installed, even when no site uses it.
+
+- Uninstalling the item is refused while sites run on its runtime, with the line it runs: move them to another version first. Once none does, uninstalling removes the runtime.
+- Upgrading the item brings a new revision of its recipe. The line stays as it is, its patch releases keep following as above, and the PHP extensions sites asked for stay.
+- Installing the item when a site already installed the line takes over that runtime rather than install another. From then on it stays with the item.
+- Removing the web hosting module with its data removes these runtimes with the sites, whatever items installed them.
+
+Lines past their end of life say so in the catalog, and the sites on them run in the strictest sandbox with a warning in the panel. Lines no package carries any more, such as PHP 5.4 and 5.5, are the [builder's](../builder/#sites-and-the-catalog) items.
 
 ### Versions past their end of life
 

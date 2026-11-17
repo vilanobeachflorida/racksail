@@ -62,6 +62,16 @@ func uniqueKeys(info *KindInfo, r *Resource) ([]uniqueKey, error) {
 	return keys, nil
 }
 
+// UniqueValues returns the values a resource holds in one of its kind's
+// unique indexes, as the store compares them.
+func UniqueValues(info *KindInfo, index string, r *Resource) ([]string, error) {
+	ix := findIndex(info, index)
+	if ix == nil || !ix.Unique {
+		return nil, nil
+	}
+	return indexValues(r.Spec, ix)
+}
+
 // uniqueConflict is the error for a unique value another resource holds.
 func uniqueConflict(info *KindInfo, k uniqueKey) error {
 	if ix := findIndex(info, k.index); ix != nil && ix.Conflict != nil {

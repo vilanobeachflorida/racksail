@@ -115,6 +115,10 @@ type Index struct {
 	// Conflict is the error returned when a unique value is taken. Its message
 	// can use {value}. When nil, core.already_exists is used.
 	Conflict *i18n.Def
+	// Adopt lets a catalog item's install take over the resource that holds
+	// a unique value its recipe's resource would hold, rather than fail on
+	// it, as a runtime item does with the runtime a site installed first.
+	Adopt bool
 }
 
 // UIHints tell the generic screens how to present a kind until the module

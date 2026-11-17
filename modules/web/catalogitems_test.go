@@ -419,6 +419,9 @@ func installRuntimeItem(t *testing.T, te *testEnv, engine *recipes.Engine, id st
 	if err != nil {
 		t.Fatal(err)
 	}
+	if want := "Install " + readRuntimeItem(t, id).Name; req.Title != want {
+		t.Errorf("the install is called %q, not %q", req.Title, want)
+	}
 	te.MustApply(t, req)
 	inst = req.Changes[0].ID
 	obj, err := engine.Installation(context.Background(), inst)
@@ -475,6 +478,9 @@ func TestRuntimeItemsStayWhileInstalled(t *testing.T) {
 	req, err := engine.UpgradeRequest(ctx, inst, recipes.UpgradeInput{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if req.Title != "Upgrade PHP 8.4" {
+		t.Errorf("the upgrade is called %q", req.Title)
 	}
 	te.MustApply(t, req)
 	rt := runtimeObject(t, te, rtID)
@@ -552,4 +558,42 @@ func TestRemovingTheModuleTakesItemRuntimes(t *testing.T) {
 		t.Fatal(err)
 	}
 	te.MustApply(t, req)
+}
+
+// Installing an item for a line a site installed already takes over the
+// site's runtime, with the extensions it has, rather than fail on it: the
+// installation holds it from then on, and it stays when the site goes.
+func TestRuntimeItemsTakeOverTheirLine(t *testing.T) {
+	ctx := context.Background()
+	te, engine, _ := runtimeItemEnv(t, "php-8-3")
+	shop := te.create(t, SiteSpec{Name: "shop", Domains: []SiteDomain{{Name: "shop.example.com"}}, Stack: StackPHP, Runtime: RuntimeRef{Version: "8.3"},
+		PHP: PHPSettings{Extensions: []string{"redis"}}}, nil)
+	before := runtimesOf(t, te, RuntimePHP)
+	if len(before) != 1 {
+		t.Fatalf("the site installed %d PHP runtimes", len(before))
+	}
+	inst, rtID := installRuntimeItem(t, te, engine, "php-8-3")
+	if rtID != before[0].ID {
+		t.Fatalf("the item made %s rather than take over the site's %s", rtID, before[0].ID)
+	}
+	rt := runtimeObject(t, te, rtID)
+	if rt.Labels[installationLabel] != string(inst) || rt.Spec.Ref != "php/8.3" || !slices.Contains(rt.Spec.Extensions, "redis") || rt.Status.Phase != store.PhaseReady {
+		t.Fatalf("the runtime taken over is %s with %+v, labelled %v", rt.Status.Phase, rt.Spec, rt.Labels)
+	}
+	if php := runtimesOf(t, te, RuntimePHP); len(php) != 1 {
+		t.Fatalf("%d PHP runtimes after the item took over the line", len(php))
+	}
+	te.MustApply(t, changeset.Request{Title: "Delete the shop", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Site.Name(), ID: shop.ID}}})
+	if rt := runtimeObject(t, te, rtID); rt.Deleted() {
+		t.Fatal("the site going removed the runtime the item took over")
+	}
+
+	// A second item can't take a runtime another installation holds.
+	req, err := engine.InstallRequest(ctx, recipes.InstallInput{Source: recipes.Source{Module: "web", Item: "php-8-3"}, Scope: store.ServerScope()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Changes[1].Op != changeset.OpCreate {
+		t.Fatalf("a second install of the item takes over %s, which the first holds", req.Changes[1].ID)
+	}
 }

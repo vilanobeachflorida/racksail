@@ -25,6 +25,9 @@ import (
 
 const catalogRuntimes = "../../catalog/runtimes"
 
+// builderHeader starts every item the builder's tables write.
+const builderHeader = "# Written from the builder's tables by go test ./modules/builder -update; edit those instead.\n"
+
 // phpIcon is the icon of the PHP items: an elephant-free badge in PHP's
 // purple with a pair of angle brackets.
 const phpIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
@@ -105,7 +108,7 @@ func renderPHPItem(t *testing.T, rel Release) string {
 			"its settings name until they name the new one."
 	}
 	var b strings.Builder
-	b.WriteString("# Written from the builder's tables by go test ./modules/builder -update; edit those instead.\n")
+	b.WriteString(builderHeader)
 	b.WriteString("format: 1\nkind: runtime\n")
 	fmt.Fprintf(&b, "id: php-%s\nname: PHP %s\nversion: %q\n", strings.ReplaceAll(line, ".", "-"), line, rel.Version)
 	fmt.Fprintf(&b, "summary: %s\n", summary)
@@ -194,7 +197,7 @@ func renderBuildItem(t *testing.T, rel Release) string {
 			"its settings name until they name the new one."
 	}
 	var b strings.Builder
-	b.WriteString("# Written from the builder's tables by go test ./modules/builder -update; edit those instead.\n")
+	b.WriteString(builderHeader)
 	b.WriteString("format: 1\nkind: runtime\n")
 	fmt.Fprintf(&b, "id: %s\nname: %s\nversion: %q\n", itemID(rel), title, rel.Version)
 	fmt.Fprintf(&b, "summary: %s\n", summary)
@@ -320,6 +323,32 @@ func TestTheCatalogHasThePopularBuildOfEveryLineOnlyTheBuilderMakes(t *testing.T
 		if got, err := os.ReadFile(filepath.Join(dir, "icon.svg")); err != nil || string(got) != icon {
 			t.Errorf("%s/icon.svg isn't the %s items' icon (run go test -update): %v", id, runtimeTitles[rel.Runtime], err)
 		}
+	}
+	// An item the builder wrote for a line it doesn't make any more, or
+	// one the web module installs now, goes with the line.
+	ours := map[string]bool{}
+	for _, rel := range lines {
+		ours[itemID(rel)] = true
+	}
+	entries, err := os.ReadDir(catalogRuntimes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if !e.IsDir() || ours[e.Name()] {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(catalogRuntimes, e.Name(), "recipe.yaml"))
+		if err != nil || !strings.HasPrefix(string(data), builderHeader) {
+			continue
+		}
+		if *update {
+			if err := os.RemoveAll(filepath.Join(catalogRuntimes, e.Name())); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		t.Errorf("%s is the builder's item of a line it doesn't make any more (run go test -update to remove it)", e.Name())
 	}
 }
 

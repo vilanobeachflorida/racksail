@@ -14,11 +14,11 @@ Those items create a `web.runtime`. The lines only the builder makes, those no r
 
 Rules for runtimes, besides the catalog's:
 
-- Each major or minor line is its own item, such as `php-8-4`, so sites stay on the line they chose. The version is the exact upstream release the item installs, such as `8.4.13` or `24.22.0`; for a line whose patch releases come from a package repository or uv, which the server updates on its own, it is the line, such as `8.4`.
+- Each major or minor line is its own item, such as `php-8-4`, so sites stay on the line they chose. An item that creates a `web.runtime` has the line as its version, such as `8.4` or `24`: the runtime's patch releases come from the package repository, uv or the releases Racksail pins and follows, and the server takes them on its own, so an upgrade of the item is a new revision of its recipe and leaves the line as it is. A builder's item has the exact release its recipe builds as its version, such as `5.4.45`, and an upgrade moves the recipe to the line's newest release.
 - Downloads are the upstream source or binary archives, pinned by checksum and size and verified against the upstream signature where there is one. Items that create a `web.runtime` list none, since the web module verifies what it installs against the vendor's signature or a pinned checksum itself.
 - A `resource` check of the runtime or build, and an install test, which installs, builds or downloads the runtime.
-- End-of-life lines stay available for the sites that need them, with `description` saying so; sites using them get the strictest sandbox and a warning in the panel.
-- Uninstalling a `web.runtime` item waits until no site runs on its runtime. A build the builder made stays on the server while a site's unit runs it, whether or not the item that asked for it is still installed.
+- End-of-life lines stay available for the sites that need them, with the summary and `description` saying the line is at its end of life; sites using them get the strictest sandbox and a warning in the panel. A line that reaches its end of life changes its item, so the tests fail until it is written again.
+- Uninstalling a `web.runtime` item is refused while sites run on its runtime, with the line they run on; once they have moved to another, it removes the runtime. Installing one for a line a site installed already takes over that runtime, with the extensions it has, rather than install a second. A build the builder made stays on the server while a site's unit runs it, whether or not the item that asked for it is still installed.
 
 ```
 runtimes/php-8-4/

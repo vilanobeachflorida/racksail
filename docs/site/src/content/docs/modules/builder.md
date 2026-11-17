@@ -5,7 +5,7 @@ description: "Runtime build recipes, era-matched build roots, the build cache an
 
 The builder makes runtimes that no package offers: PHP with exactly the extensions a site needs, an old PHP that a site can't leave yet, or a Node.js, Python or Ruby version with the options you choose. You describe what you want as a recipe, and the builder either downloads a prebuilt bundle that Racksail's build service signed, or compiles it on your server at low priority. A site whose runtime settings say **Build with the builder** gets a recipe of its own, built with its extensions; a site can also run on any recipe's build by naming it.
 
-The builder is in no profile. It needs the web hosting module, and while web hosting is on, it turns itself on when a catalog item needs a custom build, such as a PHP line's runtime, in the same change as the install, which its preview shows; otherwise turn it on in **Settings → Modules**.
+The builder is in no profile. It needs the web hosting module, and while web hosting is on, it turns itself on when a catalog item needs a custom build, such as the runtime of a PHP line no package carries any more, in the same change as the install, which its preview shows; otherwise turn it on in **Settings → Modules**.
 
 ## Recipes
 
@@ -78,7 +78,7 @@ On a recipe of an account, which services restart and the checks are set by the 
 
 ## Sites and the catalog
 
-The catalog has an item for each PHP line, from PHP 5.4 to 8.5, whose recipe is the line's prebuilt build with the extensions most sites need; installing one makes that recipe, and upgrading it moves the recipe to the line's newest release.
+The catalog has an item for each PHP line from 5.4 to 8.5, and for the Node.js, Python and Ruby lines sites run on. Those the web hosting module installs itself, PHP 5.6 to 8.5 from packages.sury.org among them, are [its items](../web/#runtimes-from-the-catalog). The builder's are the lines only it makes, such as PHP 5.4 and 5.5, Python 3.15 and the Ruby versions Debian doesn't ship: each item's recipe is the line's prebuilt build, for PHP with the extensions most sites need. Installing one makes that recipe, and upgrading it moves the recipe to the line's newest release, while a site keeps the build its settings name until they name the new one.
 
 **Build with the builder**, in a site's runtime settings, has the builder make the site's runtime. The site gets a recipe of its own, of its runtime and version, which can be a line no package offers any more, such as PHP 5.6, or an exact release, such as `8.4.26`. For PHP, the recipe has the extensions every PHP site gets, `bcmath`, `curl`, `gd`, `intl`, `mbstring`, `mysqli`, `opcache`, `pdo_mysql`, `pdo_pgsql`, `pgsql` and `zip`, as far as the version has them, and those in the site's PHP settings, which may be any extension the builder builds for the version. The site's services run the runtime from the recipe's link, so:
 

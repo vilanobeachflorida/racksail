@@ -241,7 +241,7 @@ var Runtime = store.Define[RuntimeSpec, RuntimeStatusFull](store.KindInfo{
 		"checksum, and removed when no site uses it any more. One a runtime item from the catalog installed stays until the " +
 		"item is uninstalled, and the item can't be uninstalled while sites run on it. Patch releases roll forward " +
 		"automatically; the line stays as chosen.",
-	Indexes: []store.Index{{Name: "ref", Path: "ref", Unique: true, Conflict: ErrRuntimeTaken}, {Name: "runtime", Path: "name"}},
+	Indexes: []store.Index{{Name: "ref", Path: "ref", Unique: true, Conflict: ErrRuntimeTaken, Adopt: true}, {Name: "runtime", Path: "name"}},
 	Risks:   store.Risks{Create: store.RiskLow, Update: store.RiskMedium, Delete: store.RiskMedium},
 	UI: store.UIHints{
 		Icon: "package", TitleField: "ref",
