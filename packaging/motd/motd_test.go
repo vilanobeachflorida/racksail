@@ -41,3 +41,25 @@ func TestConsoleDropIn(t *testing.T) {
 		t.Errorf("drop-in = %s", got)
 	}
 }
+
+// The binary a drop-in runs is read back from it, and nothing else passes
+// for one.
+func TestConsoleBinary(t *testing.T) {
+	if bin, ok := ConsoleBinary(ConsoleDropIn("/usr/local/bin/racksail")); !ok || bin != "/usr/local/bin/racksail" {
+		t.Errorf("ConsoleBinary = %q, %v", bin, ok)
+	}
+	for _, dropIn := range []string{
+		"",
+		"[Service]\nExecStart=\nExecStart=-/sbin/agetty -o '-p -- \\u' --noclear - $TERM\n",
+		"[Service]\nExecStart=-racksail console\n",
+		"[Service]\nExecStart=-/usr/local/bin/racksail console --sim\n",
+		"[Service]\nExecStart=-/usr/local/bin/../bin/racksail console\n",
+	} {
+		if bin, ok := ConsoleBinary([]byte(dropIn)); ok {
+			t.Errorf("ConsoleBinary(%q) = %q", dropIn, bin)
+		}
+	}
+	if !strings.HasPrefix(ConsoleDropInPath, "/usr/local/lib/systemd/system/getty@tty1.service.d/") {
+		t.Errorf("the drop-in is at %s", ConsoleDropInPath)
+	}
+}

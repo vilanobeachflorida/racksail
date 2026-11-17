@@ -134,13 +134,14 @@ func (p *Package) Scripts() (map[string][]byte, error) {
 	stop := slices.Clone(services)
 	slices.Reverse(stop)
 	data := map[string]any{
-		"ScriptBinary": ScriptBinary,
-		"Units":        strings.Join(p.UnitOrder, " "),
-		"Enable":       strings.Join(p.Enable, " "),
-		"Start":        strings.Join(p.Start, " "),
-		"Services":     strings.Join(services, " "),
-		"Stop":         strings.Join(stop, " "),
-		"Restart":      strings.Join(slices.DeleteFunc(slices.Clone(services), func(u string) bool { return strings.HasSuffix(u, ".socket") }), " "),
+		"ScriptBinary":  ScriptBinary,
+		"ScriptConsole": motd.ConsoleDropInPath,
+		"Units":         strings.Join(p.UnitOrder, " "),
+		"Enable":        strings.Join(p.Enable, " "),
+		"Start":         strings.Join(p.Start, " "),
+		"Services":      strings.Join(services, " "),
+		"Stop":          strings.Join(stop, " "),
+		"Restart":       strings.Join(slices.DeleteFunc(slices.Clone(services), func(u string) bool { return strings.HasSuffix(u, ".socket") }), " "),
 	}
 	out := map[string][]byte{}
 	for name, text := range scripts {
@@ -163,9 +164,11 @@ func (p *Package) Scripts() (map[string][]byte, error) {
 // dpkg installs into another root, nothing touches the running system.
 var scripts = map[string]string{
 	// Racksail's install script sets a server up with its own binary, run by
-	// units in /etc/systemd/system that override the package's. apt would
-	// then update a binary the services don't run, so the package refuses
-	// such a server, as the script refuses one with the package.
+	// units in /etc/systemd/system that override the package's and a drop-in
+	// for the first console in /usr/local/lib/systemd/system that overrides
+	// the package's. apt would then update a binary the services don't run,
+	// so the package refuses such a server, as the script refuses one with
+	// the package.
 	"preinst": `#!/bin/sh
 # Written by packaging/deb from the plan of racksail install --convert.
 set -e
@@ -178,6 +181,10 @@ if [ "$1" = install ]; then
 			converted=1
 		fi
 	done
+	# The script's drop-in for the first console would mask the package's.
+	if grep -qsF {{.ScriptBinary}} "${DPKG_ROOT:-}{{.ScriptConsole}}"; then
+		converted=1
+	fi
 	if [ -n "$converted" ]; then
 		cat >&2 <<'END'
 racksail: this server already runs Racksail from {{.ScriptBinary}},

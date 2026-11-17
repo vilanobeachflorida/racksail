@@ -175,11 +175,60 @@ func (in ConsoleScreenInput) Validate() error { return cleanAbs(in.Binary) }
 // consoleUnit is the console whose login prompt the status screen replaces.
 const consoleUnit = "getty@tty1.service"
 
+// The effects of writing the login message's script and the console's
+// drop-in.
+var (
+	motdEffect    = system.Effect{Type: system.EffectFile, Action: "write", Target: motd.Path}
+	consoleEffect = system.Effect{Type: system.EffectService, Action: "drop-in", Target: consoleUnit, Detail: motd.ConsoleDropInPath}
+)
+
 func consoleScreenEffects(ConsoleScreenInput) []system.Effect {
-	return []system.Effect{
-		{Type: system.EffectFile, Action: "write", Target: motd.Path},
-		{Type: system.EffectService, Action: "drop-in", Target: consoleUnit, Detail: path.Base(motd.ConsoleDropInPath)},
+	return []system.Effect{motdEffect, consoleEffect}
+}
+
+// consoleScreenFiles reads which of the login message's script and the
+// console's drop-in differ from what this version writes. A file missing
+// differs; one that can't be read is an error.
+func consoleScreenFiles(ctx context.Context, f system.Files, dropIn []byte) (motdStale, dropInStale bool, err error) {
+	for _, file := range []struct {
+		path  string
+		want  []byte
+		stale *bool
+	}{{motd.Path, motd.Script, &motdStale}, {motd.ConsoleDropInPath, dropIn, &dropInStale}} {
+		cur, err := f.ReadFile(ctx, file.path, 1<<20)
+		switch {
+		case errors.Is(err, system.ErrNotFound):
+			*file.stale = true
+		case err != nil:
+			return false, false, err
+		default:
+			*file.stale = !bytes.Equal(cur, file.want)
+		}
 	}
+	return motdStale, dropInStale, nil
+}
+
+// writeConsoleScreen writes what is stale of the login message's script
+// and the console's drop-in, and has systemd read a new drop-in.
+func writeConsoleScreen(ctx context.Context, sys *system.Backend, motdStale bool, dropIn []byte) error {
+	if motdStale {
+		if err := mkdirAll(ctx, sys.Files, path.Dir(motd.Path)); err != nil {
+			return err
+		}
+		if err := sys.Files.WriteFile(ctx, motd.Path, motd.Script, 0o755, system.Owner{}); err != nil {
+			return err
+		}
+	}
+	if dropIn == nil {
+		return nil
+	}
+	if err := mkdirAll(ctx, sys.Files, path.Dir(motd.ConsoleDropInPath)); err != nil {
+		return err
+	}
+	if err := sys.Files.WriteFile(ctx, motd.ConsoleDropInPath, dropIn, 0o644, system.Owner{}); err != nil {
+		return err
+	}
+	return sys.Units.DaemonReload(ctx)
 }
 
 // InstallConsoleScreen puts Racksail's status on the server's own screen and
@@ -189,20 +238,26 @@ var InstallConsoleScreen = Register(Def[ConsoleScreenInput, Result]{
 	Name:    "InstallConsoleScreen",
 	Summary: "Show Racksail's status on the console and at SSH logins",
 	Description: "Writes /etc/update-motd.d/50-racksail, which adds Racksail's status to the message SSH logins show, and the drop-in " +
-		"that runs the status screen and its menu on the first console in place of a login prompt, then restarts that console " +
-		"when it runs. The other consoles keep their login prompts.",
+		"in /usr/local/lib/systemd/system that runs the status screen and its menu on the first console in place of a login prompt, " +
+		"then restarts that console when it runs and its drop-in changed. Drop-ins of the administrator's in /etc override it. " +
+		"The other consoles keep their login prompts.",
 	Local:   true,
 	Effects: consoleScreenEffects,
 	Run: func(ctx context.Context, env *Env, in ConsoleScreenInput) (Result, error) {
 		sys := env.System
 		dropIn := motd.ConsoleDropIn(in.Binary)
-		name := strings.TrimSuffix(path.Base(motd.ConsoleDropInPath), ".conf")
-		var effects []system.Effect
-		if cur, err := sys.Files.ReadFile(ctx, motd.Path, 1<<20); err != nil || !bytes.Equal(cur, motd.Script) {
-			effects = append(effects, consoleScreenEffects(in)[0])
+		motdStale, dropInStale, err := consoleScreenFiles(ctx, sys.Files, dropIn)
+		if err != nil {
+			return Result{}, err
 		}
-		if cur, err := sys.Files.ReadFile(ctx, motd.ConsoleDropInPath, 1<<20); err != nil || !bytes.Equal(cur, dropIn) {
-			effects = append(effects, consoleScreenEffects(in)[1])
+		var effects []system.Effect
+		if motdStale {
+			effects = append(effects, motdEffect)
+		}
+		if dropInStale {
+			effects = append(effects, consoleEffect)
+		} else {
+			dropIn = nil
 		}
 		if len(effects) == 0 {
 			return Unchanged(), nil
@@ -210,24 +265,75 @@ var InstallConsoleScreen = Register(Def[ConsoleScreenInput, Result]{
 		if env.Check {
 			return Changed(effects...), nil
 		}
-		if err := mkdirAll(ctx, sys.Files, path.Dir(motd.Path)); err != nil {
-			return Result{}, err
-		}
-		if err := sys.Files.WriteFile(ctx, motd.Path, motd.Script, 0o755, system.Owner{}); err != nil {
-			return Result{}, err
-		}
-		if err := sys.Units.WriteDropIn(ctx, consoleUnit, name, dropIn); err != nil {
-			return Result{}, err
-		}
-		if err := sys.Units.DaemonReload(ctx); err != nil {
+		if err := writeConsoleScreen(ctx, sys, motdStale, dropIn); err != nil {
 			return Result{}, err
 		}
 		// A console that isn't running, as on a machine without a screen,
 		// starts with the drop-in when it next does.
-		if st, err := sys.Units.Status(ctx, consoleUnit); err == nil && st.Active() {
-			if err := sys.Units.Restart(ctx, consoleUnit); err != nil {
-				return Result{}, err
+		if dropIn != nil {
+			if st, err := sys.Units.Status(ctx, consoleUnit); err == nil && st.Active() {
+				if err := sys.Units.Restart(ctx, consoleUnit); err != nil {
+					return Result{}, err
+				}
 			}
+		}
+		return Changed(effects...), nil
+	},
+})
+
+// RefreshConsoleScreen brings the console's drop-in and the login message's
+// script that an install put in place up to date with this version, as the
+// console does each time it starts, so what an update changes in them
+// reaches servers that update themselves.
+var RefreshConsoleScreen = Register(Def[Empty, Result]{
+	Name:    "RefreshConsoleScreen",
+	Summary: "Bring the console's status screen up to date",
+	Description: "Writes the first console's drop-in in /usr/local/lib/systemd/system and /etc/update-motd.d/50-racksail again where they are " +
+		"and this version of Racksail writes them differently, the drop-in for the racksail binary it already runs, and has systemd " +
+		"read the drop-in again; the console runs it when it next starts. Nothing is written where neither is, as on servers the " +
+		"Debian package set up, whose drop-in the package updates, nor over a drop-in that doesn't run racksail console.",
+	Local:   true,
+	Effects: func(Empty) []system.Effect { return consoleScreenEffects(ConsoleScreenInput{}) },
+	Run: func(ctx context.Context, env *Env, _ Empty) (Result, error) {
+		sys := env.System
+		cur, err := sys.Files.ReadFile(ctx, motd.ConsoleDropInPath, 1<<20)
+		if errors.Is(err, system.ErrNotFound) {
+			return Unchanged(), nil
+		}
+		if err != nil {
+			return Result{}, err
+		}
+		binary, ok := motd.ConsoleBinary(cur)
+		if !ok {
+			return Unchanged(), nil
+		}
+		dropIn := motd.ConsoleDropIn(binary)
+		motdStale, dropInStale, err := consoleScreenFiles(ctx, sys.Files, dropIn)
+		if err != nil {
+			return Result{}, err
+		}
+		// An administrator who removed the login message's script keeps it
+		// removed.
+		if _, err := sys.Files.Stat(ctx, motd.Path); errors.Is(err, system.ErrNotFound) {
+			motdStale = false
+		}
+		var effects []system.Effect
+		if motdStale {
+			effects = append(effects, motdEffect)
+		}
+		if dropInStale {
+			effects = append(effects, consoleEffect)
+		} else {
+			dropIn = nil
+		}
+		if len(effects) == 0 {
+			return Unchanged(), nil
+		}
+		if env.Check {
+			return Changed(effects...), nil
+		}
+		if err := writeConsoleScreen(ctx, sys, motdStale, dropIn); err != nil {
+			return Result{}, err
 		}
 		return Changed(effects...), nil
 	},

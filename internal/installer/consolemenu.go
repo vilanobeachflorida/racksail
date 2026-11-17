@@ -158,13 +158,21 @@ func member(groupFile []byte, group, login string) bool {
 	return false
 }
 
-// Start picks up a network change an earlier console left waiting, which
-// goes back as it was unless an admin keeps it in time, and until ctx ends
-// records in the panel's audit log each change the agent put back because
-// nobody kept it.
+// Start brings the console's drop-in and the login message's script up to
+// date with this version, as a self-update leaves them as they were, so
+// the console runs the new drop-in when it next starts. It then picks up a
+// network change an earlier console left waiting, which goes back as it was
+// unless an admin keeps it in time, and until ctx ends records in the
+// panel's audit log each change the agent put back because nobody kept it.
 func (c *Console) Start(ctx context.Context) error {
+	var errs []error
+	if c.Client != nil {
+		if _, err := agent.RefreshConsoleScreen.Call(ctx, c.Client, agent.Empty{}, agent.CallOptions{}); err != nil {
+			errs = append(errs, fmt.Errorf("bringing the console's drop-in up to date: %w", err))
+		}
+	}
 	if c.Runtime == nil {
-		return nil
+		return errors.Join(errs...)
 	}
 	events, stop := c.Runtime.Subscribe()
 	go func() {
@@ -183,7 +191,10 @@ func (c *Console) Start(ctx context.Context) error {
 			}
 		}
 	}()
-	return c.Runtime.RecoverUplink(ctx)
+	if err := c.Runtime.RecoverUplink(ctx); err != nil {
+		errs = append(errs, fmt.Errorf("putting back a network change nobody kept: %w", err))
+	}
+	return errors.Join(errs...)
 }
 
 // ApplyUplink gives the server's uplink the network n on probation: unless

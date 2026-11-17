@@ -30344,7 +30344,7 @@
     },
     "/v1/ops/InstallConsoleScreen": {
       "post": {
-        "description": "Writes /etc/update-motd.d/50-racksail, which adds Racksail's status to the message SSH logins show, and the drop-in that runs the status screen and its menu on the first console in place of a login prompt, then restarts that console when it runs. The other consoles keep their login prompts. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "description": "Writes /etc/update-motd.d/50-racksail, which adds Racksail's status to the message SSH logins show, and the drop-in in /usr/local/lib/systemd/system that runs the status screen and its menu on the first console in place of a login prompt, then restarts that console when it runs and its drop-in changed. Drop-ins of the administrator's in /etc override it. The other consoles keep their login prompts. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
         "operationId": "InstallConsoleScreen",
         "parameters": [
           {
@@ -34276,6 +34276,119 @@
           }
         },
         "summary": "Report whether the server needs a reboot",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/RefreshConsoleScreen": {
+      "post": {
+        "description": "Writes the first console's drop-in in /usr/local/lib/systemd/system and /etc/update-motd.d/50-racksail again where they are and this version of Racksail writes them differently, the drop-in for the racksail binary it already runs, and has systemd read the drop-in again; the console runs it when it next starts. Nothing is written where neither is, as on servers the Debian package set up, whose drop-in the package updates, nor over a drop-in that doesn't run racksail console. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "RefreshConsoleScreen",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Bring the console's status screen up to date",
         "tags": [
           "core"
         ]

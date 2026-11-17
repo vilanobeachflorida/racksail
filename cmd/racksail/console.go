@@ -120,10 +120,11 @@ func newConsoleCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				// A network change an earlier console left waiting still
-				// goes back at its deadline unless an admin keeps it.
+				// The console's drop-in follows updates, and a network
+				// change an earlier console left waiting still goes back at
+				// its deadline unless an admin keeps it.
 				if err := con.Start(cmd.Context()); err != nil {
-					fmt.Fprintf(cmd.ErrOrStderr(), "racksail console: putting back a network change nobody kept: %v\n", err)
+					fmt.Fprintf(cmd.ErrOrStderr(), "racksail console: %v\n", err)
 				}
 				opts := tui.ConsoleOptions{Version: updates.Build().Version, Palette: theme.Default().Console, Depth: theme.DetectColorDepth(os.Getenv), Every: every}
 				return tui.RunConsole(cmd.Context(), con, opts, tea.WithInput(cmd.InOrStdin()), tea.WithOutput(out))

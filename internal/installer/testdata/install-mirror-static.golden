@@ -304,7 +304,7 @@
    | # login, so it stays quiet when racksail isn't there.
    | command -v racksail >/dev/null 2>&1 || exit 0
    | exec racksail motd 2>/dev/null
-   --- /etc/systemd/system/getty@tty1.service.d/racksail-console.conf (0644)
+   --- /usr/local/lib/systemd/system/getty@tty1.service.d/racksail-console.conf (0644)
    | # The server's own screen shows Racksail's status and its menu instead of
    | # a login prompt; Alt+F2 switches to one.
    | [Service]

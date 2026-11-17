@@ -5,6 +5,8 @@ description: "The status screen and the menu on the server's own screen, and the
 
 A Racksail server's own screen shows a status screen instead of a login prompt. It's what you see on a monitor plugged into the server, in a virtual machine's console, or through IPMI. The other consoles, serial ones included, keep their login prompts: <kbd>Alt</kbd>+<kbd>F2</kbd> switches to one.
 
+The first console runs it through a systemd drop-in, `getty@tty1.service.d/racksail-console.conf`: in `/usr/local/lib/systemd/system` on a server the installer image or the install script set up, and in `/usr/lib/systemd/system` from the Debian package. Racksail keeps it up to date: the package with each upgrade, and otherwise the status screen itself each time it starts after an update. To change it, or to have a login prompt back, add a drop-in of your own in `/etc/systemd/system/getty@tty1.service.d/`, which takes precedence.
+
 ## The status screen
 
 - **The panel's address**, such as `https://203.0.113.10:8443`, with a QR code that opens it on your phone, and the server's other addresses beneath it
