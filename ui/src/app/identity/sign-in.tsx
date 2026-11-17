@@ -740,7 +740,15 @@ function Screens({ onSignedIn }: { onSignedIn: () => void }) {
     );
   }
   if (options.data.setupRequired) {
-    return <Setup onSignedIn={done} />;
+    // The first admin goes on to the setup wizard.
+    return (
+      <Setup
+        onSignedIn={() => {
+          window.history.replaceState(null, "", "/welcome");
+          onSignedIn();
+        }}
+      />
+    );
   }
   return <SignIn options={options.data} arrival={arrival} onSignedIn={done} />;
 }

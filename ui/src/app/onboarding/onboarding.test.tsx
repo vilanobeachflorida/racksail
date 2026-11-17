@@ -1,0 +1,226 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { shellMessages } from "@/lib/i18n";
+import { fakeApi, json, renderShell } from "@/test/render";
+import { type StepId, splitName, stepIds, suggestModel } from "./api";
+
+function wizard(states: Partial<Record<StepId, string>> = {}, finished = false) {
+  return {
+    finished,
+    steps: stepIds.map((id) => ({ id, state: states[id] ?? "todo" })),
+    server: {
+      hostname: "web1",
+      fqdn: "web1.example.com",
+      memoryBytes: 8 * 2 ** 30,
+      arch: "amd64",
+      modelSize: "medium",
+    },
+  };
+}
+
+const settings = {
+  items: [
+    {
+      id: "netset_1",
+      kind: "network.settings",
+      revision: 3,
+      generation: 3,
+      createdAt: "2026-11-16T00:00:00Z",
+      updatedAt: "2026-11-16T00:00:00Z",
+      scope: { level: "server" },
+      spec: { hostname: "web1", domain: "example.com" },
+    },
+  ],
+};
+
+const publicAddresses = {
+  local: [{ interface: "eno1", address: "203.0.113.10", public: true }],
+  ipv4: "203.0.113.10",
+  nat: false,
+};
+
+describe("the setup wizard", () => {
+  it("opens the first step to do and checks the server's name as it is typed", async () => {
+    const user = userEvent.setup();
+    const saved: unknown[] = [];
+    const checked: { name?: string }[] = [];
+    let state = wizard({ profile: "done" });
+    const api = fakeApi({
+      "GET /api/v1/setup": () => json(state),
+      "PUT /api/v1/setup": async (request) => {
+        const body = (await request.json()) as { steps: { id: StepId; state: string }[] };
+        saved.push(body);
+        state = wizard({ profile: "done", [body.steps[0]?.id ?? "name"]: body.steps[0]?.state });
+        return json(state);
+      },
+      "GET /api/v1/network/settings": () => json(settings),
+      "POST /api/v1/setup/checks": async (request) => {
+        const body = (await request.json()) as { name?: string; mail?: boolean };
+        checked.push(body);
+        const name =
+          body.name === "web1.example.com"
+            ? { name: body.name, state: "here", addresses: ["203.0.113.10"] }
+            : { name: body.name, state: "missing" };
+        return json({
+          addresses: publicAddresses,
+          ...(body.name ? { name } : {}),
+          checkedAt: "2026-11-16T00:00:00Z",
+        });
+      },
+    });
+    renderShell({ modules: [], messages: shellMessages, api, path: "/welcome", states: {} });
+    await screen.findByRole("heading", { level: 1, name: "Set up your server" });
+    expect(await screen.findByRole("heading", { name: "Names" })).toBeInTheDocument();
+    const steps = screen.getByRole("navigation", { name: "Setup steps" });
+    expect(within(steps).getByRole("button", { name: /^Names/ })).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
+    expect(await screen.findByText("web1.example.com points at this server")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Keep this name" })).toBeInTheDocument();
+
+    const field = screen.getByRole("textbox", { name: "Fully qualified name" });
+    await user.clear(field);
+    await user.type(field, "shop.example.org");
+    expect(await screen.findByText("shop.example.org doesn't resolve yet")).toBeInTheDocument();
+    expect(
+      screen.getByText(/give shop\.example\.org an A record with 203\.0\.113\.10/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Preview and save" })).toBeEnabled();
+    // The name is looked up once it has settled, not at every key.
+    expect(checked.filter((c) => c.name?.startsWith("shop.")).map((c) => c.name)).toEqual([
+      "shop.example.org",
+    ]);
+
+    await user.click(screen.getByRole("button", { name: "Skip this step" }));
+    expect(await screen.findByRole("heading", { name: "Network" })).toBeInTheDocument();
+    expect(saved).toEqual([{ steps: [{ id: "name", state: "skipped" }] }]);
+  });
+
+  it("says what NAT, a blocked port 25 and missing reverse DNS need", async () => {
+    const user = userEvent.setup();
+    const saved: unknown[] = [];
+    const api = fakeApi({
+      "GET /api/v1/setup": () => json(wizard({ profile: "done", name: "done" })),
+      "PUT /api/v1/setup": async (request) => {
+        saved.push(await request.json());
+        return json(wizard({ profile: "done", name: "done", network: "done" }));
+      },
+      "POST /api/v1/setup/checks": () =>
+        json({
+          addresses: {
+            local: [{ interface: "eth0", address: "192.168.1.10", public: false }],
+            ipv4: "198.51.100.7",
+            nat: true,
+          },
+          name: { name: "web1.example.com", state: "here", addresses: ["198.51.100.7"] },
+          mail: { target: "gmail-smtp-in.l.google.com:25", open: false, error: "i/o timeout" },
+          reverse: [{ address: "198.51.100.7", state: "missing" }],
+          checkedAt: "2026-11-16T00:00:00Z",
+        }),
+    });
+    renderShell({ modules: [], messages: shellMessages, api, path: "/welcome", states: {} });
+    expect(
+      await screen.findByText("The internet sees this server at 198.51.100.7, through NAT"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/forward the ports it serves \(80, 443, 25, 465, 587, 993\) to it/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Mail can't leave the server on port 25")).toBeInTheDocument();
+    expect(screen.getByText(/What happened: i\/o timeout/)).toBeInTheDocument();
+    expect(screen.getByText("198.51.100.7 has no reverse DNS")).toBeInTheDocument();
+    expect(screen.getByText(/set its reverse DNS to web1\.example\.com/)).toBeInTheDocument();
+    expect(screen.getByText("web1.example.com points at this server")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(saved).toEqual([{ steps: [{ id: "network", state: "done" }] }]));
+    expect(await screen.findByRole("heading", { name: "Assistant" })).toBeInTheDocument();
+  });
+
+  it("finishes from its last step and goes home", async () => {
+    const user = userEvent.setup();
+    const saved: unknown[] = [];
+    const done = Object.fromEntries(stepIds.slice(0, -1).map((id) => [id, "done"]));
+    const api = fakeApi({
+      "GET /api/v1/setup": () => json(wizard(done)),
+      "PUT /api/v1/setup": async (request) => {
+        saved.push(await request.json());
+        return json(wizard(done, true));
+      },
+    });
+    renderShell({
+      modules: [],
+      messages: shellMessages,
+      api,
+      path: "/welcome",
+      states: { web: "on", migration: "off" },
+    });
+    expect(await screen.findByRole("heading", { name: "Get started" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Create a site/ })).toHaveAttribute(
+      "href",
+      "/web/sites/new",
+    );
+    expect(screen.queryByRole("link", { name: /Start a migration/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Skip this step" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Finish setup" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
+    expect(saved).toEqual([{ finished: true }]);
+  });
+
+  it("is offered on the home screen until it's finished", async () => {
+    let finished = false;
+    const api = fakeApi({
+      "GET /api/v1/setup": () => json(wizard({ profile: "done", name: "skipped" }, finished)),
+    });
+    const first = renderShell({ modules: [], messages: shellMessages, api, path: "/" });
+    expect(await screen.findByRole("heading", { name: "Finish setting up" })).toBeInTheDocument();
+    expect(screen.getByText("2 of 7 steps done.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Continue setup" })).toHaveAttribute(
+      "href",
+      "/welcome",
+    );
+    first.unmount();
+
+    finished = true;
+    renderShell({ modules: [], messages: shellMessages, api, path: "/" });
+    await screen.findByRole("heading", { level: 1, name: "Home" });
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: "Finish setting up" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("isn't offered to people who can't run it", async () => {
+    let asked = false;
+    const api = fakeApi({
+      "GET /api/v1/setup": () => {
+        asked = true;
+        return json(wizard());
+      },
+    });
+    renderShell({ modules: [], messages: shellMessages, api, path: "/", can: () => false });
+    await screen.findByRole("heading", { level: 1, name: "Home" });
+    expect(screen.queryByRole("heading", { name: "Finish setting up" })).not.toBeInTheDocument();
+    expect(asked).toBe(false);
+  });
+});
+
+describe("the wizard's helpers", () => {
+  it("split a fully qualified name into the host name and its domain", () => {
+    expect(splitName(" Web1.Example.com. ")).toEqual({ hostname: "web1", domain: "example.com" });
+    expect(splitName("web1")).toEqual({ hostname: "web1", domain: "" });
+  });
+
+  it("suggest the largest model that needs at most half the server's memory", () => {
+    const models = [
+      { id: "tiny", requires: { memoryMB: 1024 } },
+      { id: "small", requires: { memoryMB: 4096 } },
+      { id: "large", requires: { memoryMB: 6000 } },
+    ];
+    expect(suggestModel(models, 8 * 2 ** 30)?.id).toBe("small");
+    expect(suggestModel(models, 2 * 2 ** 30)?.id).toBe("tiny");
+    // None needs half of it, so the smallest that fits at all.
+    expect(suggestModel(models, 1.5 * 2 ** 30)?.id).toBe("tiny");
+    expect(suggestModel(models, 512 * 2 ** 20)).toBeUndefined();
+    expect(suggestModel(models, undefined)).toBeUndefined();
+  });
+});

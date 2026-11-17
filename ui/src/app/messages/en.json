@@ -71,6 +71,7 @@
   "app.jobs.openRunning": "Jobs, {count, plural, one {# job running} other {# jobs running}}",
   "app.jobs.all": "All jobs",
   "app.jobs.title": "Jobs",
+  "app.welcome.title": "Set up",
   "app.events.title": "Events",
   "app.changes.title": "Changes",
   "app.search.title": "Search",
