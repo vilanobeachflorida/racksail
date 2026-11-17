@@ -2,7 +2,9 @@ package cluster
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,10 +40,31 @@ func storeServer(t *testing.T, e *modulestest.Env, spec ServerSpec, joined bool)
 	return id
 }
 
-// elements are the addresses an allow set of Racksail's firewall holds.
+// elements are the addresses a cluster set of Racksail's firewall holds.
 func elements(t *testing.T, c agent.Client, v6 bool) []string {
 	t.Helper()
-	list, err := agent.ListFirewallElements.Call(t.Context(), c, agent.SetRefInput{Set: system.FirewallSet("allow", v6)}, agent.CallOptions{})
+	return setElements(t, c, clusterSet, v6)
+}
+
+// allowed are the addresses an allow set holds, which may reach every port.
+func allowed(t *testing.T, c agent.Client) []string {
+	t.Helper()
+	return append(setElements(t, c, "allow", false), setElements(t, c, "allow", true)...)
+}
+
+// racksailRuleset is Racksail's ruleset as the network module applies it.
+func racksailRuleset(t *testing.T) string {
+	t.Helper()
+	raw, err := system.FirewallPolicy{}.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func setElements(t *testing.T, c agent.Client, name string, v6 bool) []string {
+	t.Helper()
+	list, err := agent.ListFirewallElements.Call(t.Context(), c, agent.SetRefInput{Set: system.FirewallSet(name, v6)}, agent.CallOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,10 +76,11 @@ func elements(t *testing.T, c agent.Client, v6 bool) []string {
 	return out
 }
 
-// Joined servers let each other through Racksail's firewall: a server's
-// allow sets get the panel's addresses and those of the other joined
-// servers, and lose those of a server that leaves, never what was put
-// there by hand.
+// Joined servers let each other reach the cluster's ports and nothing
+// else: a server's cluster sets, whose rule accepts only those ports, get
+// the panel's addresses and those of the other joined servers, and lose
+// those of a server that leaves, while its allow sets, which let in every
+// port, stay as they were.
 func TestPeering(t *testing.T) {
 	ctx := t.Context()
 	e, m := apiEnv(t)
@@ -69,13 +93,23 @@ func TestPeering(t *testing.T) {
 		t.Fatalf("peering a server without Racksail's firewall = %v, %v", st.Peers, err)
 	}
 
-	ruleset := "table inet racksail {\n  set allow_v4 { type ipv4_addr; }\n  set allow_v6 { type ipv6_addr; }\n" +
-		"  chain input { type filter hook input priority 0; policy drop; }\n}\n"
+	ruleset := racksailRuleset(t)
+	ports := fmt.Sprintf("ip saddr @cluster_v4 tcp dport %d accept", system.MigrationPort)
+	if !strings.Contains(ruleset, ports) || strings.Count(ruleset, "@cluster_v4") != 1 {
+		t.Fatalf("the cluster sets let in more than Incus's port:\n%s", ruleset)
+	}
 	if _, err := agent.ApplyFirewall.Call(ctx, client, agent.ApplyFirewallInput{Ruleset: ruleset}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := agent.AddFirewallElements.Call(ctx, client, agent.SetElementsInput{
 		Set: system.FirewallSet("allow", false), Elements: []system.SetElement{{Value: "198.51.100.7"}},
+	}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// An address nothing in the cluster has any more goes from the
+	// cluster's sets, which are the cluster's alone.
+	if _, err := agent.AddFirewallElements.Call(ctx, client, agent.SetElementsInput{
+		Set: system.FirewallSet(clusterSet, false), Elements: []system.SetElement{{Value: "10.0.0.99"}},
 	}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -86,18 +120,21 @@ func TestPeering(t *testing.T) {
 		t.Fatal(err)
 	}
 	v4, v6 := elements(t, client, false), elements(t, client, true)
-	if !slices.Contains(v4, "10.0.0.13") || !slices.Contains(v6, "2001:db8::13") || !slices.Contains(v4, "198.51.100.7") {
-		t.Errorf("allow sets = %v %v, want web3's addresses beside the one put there by hand", v4, v6)
+	if !slices.Contains(v4, "10.0.0.13") || !slices.Contains(v6, "2001:db8::13") || slices.Contains(v4, "10.0.0.99") {
+		t.Errorf("cluster sets = %v %v, want web3's addresses and no others", v4, v6)
 	}
 	if slices.Contains(v4, "10.0.0.12") || slices.Contains(v4, "10.0.0.14") {
-		t.Errorf("allow sets = %v, want neither the server's own address nor one of a server that hasn't joined", v4)
+		t.Errorf("cluster sets = %v, want neither the server's own address nor one of a server that hasn't joined", v4)
+	}
+	if got := allowed(t, client); !slices.Equal(got, []string{"198.51.100.7"}) {
+		t.Errorf("allow sets = %v, want only the address put there by hand", got)
 	}
 	for _, a := range m.serverAddrs(ctx, "") {
 		if set := elements(t, client, a.Is6()); !slices.Contains(set, a.String()) {
 			t.Errorf("the panel's address %s isn't let in: %v", a, set)
 		}
 	}
-	if !slices.Contains(st.Peers, "10.0.0.13") || slices.Contains(st.Peers, "198.51.100.7") {
+	if !slices.Contains(st.Peers, "10.0.0.13") || slices.Contains(st.Peers, "198.51.100.7") || slices.Contains(st.Peers, "10.0.0.99") {
 		t.Errorf("peers = %v, want what the cluster added and only that", st.Peers)
 	}
 
@@ -114,10 +151,10 @@ func TestPeering(t *testing.T) {
 	}
 	v4, v6 = elements(t, client, false), elements(t, client, true)
 	if slices.Contains(v4, "10.0.0.13") || slices.Contains(v6, "2001:db8::13") {
-		t.Errorf("allow sets = %v %v after web3 left", v4, v6)
+		t.Errorf("cluster sets = %v %v after web3 left", v4, v6)
 	}
-	if !slices.Contains(v4, "198.51.100.7") {
-		t.Errorf("allow sets = %v, the address put there by hand went too", v4)
+	if got := allowed(t, client); !slices.Equal(got, []string{"198.51.100.7"}) {
+		t.Errorf("allow sets = %v after web3 left, want the address put there by hand", got)
 	}
 }
 
@@ -127,9 +164,7 @@ func firewalled(t *testing.T, e *modulestest.Env, web2 store.ID, machine *sim.Ma
 	t.Helper()
 	ctx := t.Context()
 	client := agent.NewLocal(machine.Backend(), nil)
-	ruleset := "table inet racksail {\n  set allow_v4 { type ipv4_addr; }\n  set allow_v6 { type ipv6_addr; }\n" +
-		"  chain input { type filter hook input priority 0; policy drop; }\n}\n"
-	if _, err := agent.ApplyFirewall.Call(ctx, client, agent.ApplyFirewallInput{Ruleset: ruleset}, agent.CallOptions{}); err != nil {
+	if _, err := agent.ApplyFirewall.Call(ctx, client, agent.ApplyFirewallInput{Ruleset: racksailRuleset(t)}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := agent.AddFirewallElements.Call(ctx, client, agent.SetElementsInput{
@@ -148,9 +183,8 @@ func firewalled(t *testing.T, e *modulestest.Env, web2 store.ID, machine *sim.Ma
 }
 
 // The module can't be turned off while the cluster has servers; removing
-// it with its data removes them, each taking the addresses the cluster
-// added out of its firewall while its agent still answers, never what was
-// put there by hand.
+// it with its data removes them, each emptying its cluster sets while its
+// agent still answers, and leaving what was put in its allow sets by hand.
 func TestRemovingTheModuleUnpeers(t *testing.T) {
 	e, _, web2, machine := clusterOfTwo(t)
 	client := firewalled(t, e, web2, machine)
@@ -158,22 +192,20 @@ func TestRemovingTheModuleUnpeers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	allowed := append(elements(t, client, false), elements(t, client, true)...)
+	peers := append(elements(t, client, false), elements(t, client, true)...)
 	for _, p := range s.Status.Peers {
-		if !slices.Contains(allowed, p) {
-			t.Fatalf("%s isn't let in while web2 is in the cluster: %v", p, allowed)
+		if !slices.Contains(peers, p) {
+			t.Fatalf("%s isn't let in while web2 is in the cluster: %v", p, peers)
 		}
 	}
 
 	e.Remove(t, "cluster", false)
-	allowed = append(elements(t, client, false), elements(t, client, true)...)
-	for _, p := range s.Status.Peers {
-		if slices.Contains(allowed, p) {
-			t.Errorf("%s is still let in after removing the module: %v", p, allowed)
-		}
+	peers = append(elements(t, client, false), elements(t, client, true)...)
+	if len(peers) != 0 {
+		t.Errorf("the cluster sets still hold %v after removing the module", peers)
 	}
-	if !slices.Contains(allowed, "198.51.100.7") {
-		t.Errorf("allow sets = %v, the address put there by hand went too", allowed)
+	if got := allowed(t, client); !slices.Equal(got, []string{"198.51.100.7"}) {
+		t.Errorf("allow sets = %v, want the address put there by hand", got)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/netip"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -289,8 +290,8 @@ func (r *serverReconciler) Apply(ctx context.Context, obj *store.Object[ServerSp
 	return st, nil
 }
 
-// peerAddrs are the addresses a server's firewall lets in for the cluster:
-// those of every other joined server and of the panel's own.
+// peerAddrs are the addresses a server's firewall lets reach the cluster's
+// ports: those of every other joined server and of the panel's own.
 func (m *Module) peerAddrs(ctx context.Context, self store.ID) []netip.Addr {
 	svc := m.services()
 	out := m.serverAddrs(ctx, "")
@@ -308,11 +309,12 @@ func (m *Module) peerAddrs(ctx context.Context, self store.ID) []netip.Addr {
 	return slices.Compact(out)
 }
 
-// peer lets the cluster's other servers through a joined server's
-// firewall: their addresses go into the allow sets of Racksail's ruleset
-// there, and those of servers that left come out again. Only addresses the
-// cluster added come out, never what the server's own allow list holds. A
-// server without Racksail's firewall has nothing to open.
+// peer lets the cluster's other servers reach a joined server's cluster
+// ports (system.ClusterPorts), and nothing else of it: their addresses go
+// into the cluster sets of Racksail's ruleset there, which only the
+// cluster fills and whose rule accepts those ports alone, and those of
+// servers that left come out again. A server without Racksail's firewall
+// has nothing to open.
 func (m *Module) peer(ctx context.Context, client agent.Client, self store.ID, st *ServerStatus) error {
 	want := m.peerAddrs(ctx, self)
 	wanted := make([]string, 0, len(want))
@@ -320,7 +322,7 @@ func (m *Module) peer(ctx context.Context, client agent.Client, self store.ID, s
 		wanted = append(wanted, a.String())
 	}
 	for _, v6 := range []bool{false, true} {
-		set := system.FirewallSet("allow", v6)
+		set := system.FirewallSet(clusterSet, v6)
 		list, err := agent.ListFirewallElements.Call(ctx, client, agent.SetRefInput{Set: set}, agent.CallOptions{})
 		if errors.Is(err, system.ErrNotFound) || agent.ErrNotFound.Is(err) {
 			st.Peers = nil
@@ -339,9 +341,8 @@ func (m *Module) peer(ctx context.Context, client agent.Client, self store.ID, s
 				add = append(add, system.SetElement{Value: a.String()})
 			}
 		}
-		for _, v := range st.Peers {
-			a, err := netip.ParseAddr(v)
-			if err == nil && a.Is6() == v6 && have[v] && !slices.Contains(wanted, v) {
+		for v := range have {
+			if !slices.Contains(wanted, v) {
 				drop = append(drop, system.SetElement{Value: v})
 			}
 		}
@@ -351,6 +352,7 @@ func (m *Module) peer(ctx context.Context, client agent.Client, self store.ID, s
 			}
 		}
 		if len(drop) > 0 {
+			slices.SortFunc(drop, func(a, b system.SetElement) int { return strings.Compare(a.Value, b.Value) })
 			if _, err := agent.DeleteFirewallElements.Call(ctx, client, agent.SetElementsInput{Set: set, Elements: drop}, agent.CallOptions{}); err != nil {
 				return err
 			}
@@ -360,8 +362,12 @@ func (m *Module) peer(ctx context.Context, client agent.Client, self store.ID, s
 	return nil
 }
 
-// unpeer takes the addresses the cluster added out of a leaving server's
-// firewall, as far as its agent still lets it.
+// clusterSet names the sets of Racksail's ruleset the cluster keeps its
+// servers' addresses in.
+const clusterSet = "cluster"
+
+// unpeer empties a leaving server's cluster sets, as far as its agent
+// still lets it.
 func unpeer(ctx context.Context, client agent.Client, peers []string) {
 	for _, v6 := range []bool{false, true} {
 		var drop []system.SetElement
@@ -371,7 +377,7 @@ func unpeer(ctx context.Context, client agent.Client, peers []string) {
 			}
 		}
 		if len(drop) > 0 {
-			_, _ = agent.DeleteFirewallElements.Call(ctx, client, agent.SetElementsInput{Set: system.FirewallSet("allow", v6), Elements: drop}, agent.CallOptions{})
+			_, _ = agent.DeleteFirewallElements.Call(ctx, client, agent.SetElementsInput{Set: system.FirewallSet(clusterSet, v6), Elements: drop}, agent.CallOptions{})
 		}
 	}
 }
