@@ -20,7 +20,7 @@ import (
 // panel: Litestream streams the panel's database into a replica directory
 // as it changes, the module ships the replica to the standby every minute,
 // and the key the panel's secrets are sealed with goes there once, sealed
-// for that server. On the standby, racksail cluster promote restores the
+// for that server. On the standby, sudo racksail agent promote restores the
 // database from the replica and starts the panel.
 
 // LitestreamVersion is the release of Litestream the module installs.
@@ -121,7 +121,7 @@ var PanelStandby = store.Define[PanelStandbySpec, PanelStandbyStatus](store.Kind
 	Title: "Standby panel", Plural: "standby-panel",
 	Description: "Keeps a server of the cluster ready to become the panel: Litestream streams the panel's database into a replica as it changes, " +
 		"which goes to that server every minute with the key the panel's secrets are sealed with. If the panel's server is lost, " +
-		"run racksail cluster promote on the standby: it restores the database from the replica and starts the panel there.",
+		"run sudo racksail agent promote on the standby: it restores the database from the replica and starts the panel there.",
 	Risks: store.Risks{Create: store.RiskMedium, Update: store.RiskLow, Delete: store.RiskMedium},
 	UI: store.UIHints{
 		Icon: "database", TitleField: "server",

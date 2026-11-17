@@ -727,7 +727,7 @@ func (m *Module) Hints() []modules.Hint {
 			"failover runs the primary's accounts on the standby from the last copy and moves their traffic by DNS or a failover address; failback returns them.",
 			Examples: []string{"Keep web-2 as a standby of web-1", "Fail web-1 over to its standby", "When did web-1's standby last get a copy?"}},
 		{Kind: PanelStandby.Name(), Description: "Keeps a server ready to become the panel: Litestream streams the panel's database to it. " +
-			"If the panel's server is lost, run racksail cluster promote on the standby.",
+			"If the panel's server is lost, run sudo racksail agent promote on the standby.",
 			Examples: []string{"Keep a standby panel on web-2"}},
 		{Kind: Placement.Name(), Description: "How new accounts are spread over the cluster: balanced puts each on the server with the most room, " +
 			"packed fills servers one at a time; servers short of free memory or disk, drained, offline or too far behind the panel's release are passed over.",

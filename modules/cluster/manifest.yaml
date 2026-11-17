@@ -3,30 +3,64 @@ id: cluster
 name: Multi-server
 description: >-
   Joins other servers to the panel with a one-time token, over connections their agents open to the
-  panel with mutual TLS; gives them roles and labels, places new accounts by the room each has, shows
-  their health and capacity, and checks their Racksail release against the panel's.
+  panel with mutual TLS; gives them roles and labels, places new accounts and what needs a role by the
+  room each server has, keeps DNS secondaries on its DNS servers, moves accounts between servers while
+  they run, keeps warm standbys for failover and failback, keeps a standby panel with Litestream, and
+  checks each server's Racksail release against the panel's for rolling upgrades.
 version: 0.1.0
 license: AGPL-3.0-or-later
 category: operations
 dependencies:
-  uses: [network]
+  uses: [network, dns]
   note: >-
     With the network module, the firewall lets each server reach the panel's hub on port 8444, and
     the panel's Incus on port 8446 while virtual machines move, from that server's address only; while
-    a server's address is left out, the hub's port is open to every address, where joining still needs
-    the token and connecting a certificate. The hub's port is therefore opened per server rather than
-    listed under ports, which the firewall would open to everyone.
+    a server's address is on a private network the panel isn't on, the hub's port is open to every
+    address, where joining still needs the token and connecting a certificate. The hub's port is
+    therefore opened per server rather than listed under ports, which the firewall would open to
+    everyone. Each joined server's own Racksail firewall lets the cluster's other servers in. With the
+    DNS module, every zone gets a secondary on each server with the dns role, and moves and failovers
+    lower an account's TTLs and point its records at the server it runs on; failover by a floating
+    address uses the network module's failover addresses. New backup policies also go to the standby
+    pairs' backup destinations when the backups module is on.
 profiles: []
 hardware:
   arch: [amd64, arm64]
+  notes: >-
+    Warm standby pairs need the accounts' data on Btrfs on both servers, which Racksail's storage
+    layout gives by default; moves work on any filesystem.
 cost:
   idleMemoryMB: 5
-  activeMemoryMB: 30
+  activeMemoryMB: 60
   diskMB: 1
   notes: >-
-    Nothing is installed: the hub runs inside the panel while the cluster has servers. Each joined
-    server runs Racksail's agent, which keeps a few connections open to the hub.
-upstream: []
+    The hub runs inside the panel while the cluster has servers, and each joined server runs
+    Racksail's agent, which keeps a few connections open to it. Moves and standby copies stream
+    archives and Btrfs snapshots through the panel at the lowest priority, about 60 MB while one runs,
+    and take the space of an account's data again on the server they go to until a move finishes or a
+    pair keeps its last few copies. A standby panel runs Litestream, about 20 MB of memory, on the
+    panel and on the standby, with the replica taking about the size of the panel's database.
+services:
+  - unit: racksail-litestream.service
+    description: >-
+      Streams the panel's database into a replica Litestream keeps, which the panel ships to the
+      standby panel's server, while a standby panel is set up.
+upstream:
+  - id: litestream
+    name: Litestream
+    license: Apache-2.0
+    homepage: https://litestream.io/
+    source:
+      type: vendor-archive
+      url: https://github.com/benbjohnson/litestream/releases
+      verification: >-
+        The SHA-256 and size of each Linux build, pinned in Racksail from the checksums published
+        with the release.
+    install: >-
+      When a standby panel is set up, on the panel's server and on the standby, into a directory of
+      its release under /opt/racksail/runtimes/litestream.
+    downloadMB: 14
+    diskMB: 40
 ports: []
 capabilities:
   provides: [cluster.servers, monitoring.targets]

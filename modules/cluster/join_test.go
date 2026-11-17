@@ -66,7 +66,7 @@ func TestJoinConnectAndPlace(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	m := testModule()
-	e := modulestest.New(t, modulestest.Options{}, modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall())), m)
+	e := modulestest.New(t, modulestest.Options{}, modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall())), modulestest.StandIn("dns"), m)
 	e.TurnOn(t, "network")
 	e.TurnOn(t, "cluster")
 

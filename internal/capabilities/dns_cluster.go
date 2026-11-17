@@ -11,7 +11,7 @@ import (
 // DNSSecondaries is what dns.records also does for the cluster module:
 // keep a server of the cluster a secondary of every zone this server
 // serves, which learns them from the catalog zone and copies them with
-// signed transfers.
+// zone transfers that only the server's addresses may make.
 type DNSSecondaries interface {
 	// Secondary returns the changes that make a server of the cluster a
 	// secondary for an owner, or keep the one made for it up to date; none

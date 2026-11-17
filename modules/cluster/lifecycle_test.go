@@ -55,7 +55,7 @@ func TestLifecycle(t *testing.T) {
 				}
 			}
 		},
-	}, modulestest.StandIn("network", capabilities.Firewall.Provide(fw)))
+	}, modulestest.StandIn("network", capabilities.Firewall.Provide(fw)), modulestest.StandIn("dns"))
 	if h, _ := m.running(); h != nil {
 		t.Error("the hub still runs after the module was removed")
 	}
