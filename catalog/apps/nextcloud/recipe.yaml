@@ -6,9 +6,9 @@ name: Nextcloud
 version: "35.0.2"
 summary: Files, calendars and contacts on your own server, installed with its database and an admin account.
 description: >-
-  Installs Nextcloud server from download.nextcloud.com as a PHP site with its own MariaDB or MySQL database and
-  user, running Nextcloud's own installer with the admin account, so it is ready to sign in to when the install
-  finishes. Everyone's files live in a data directory outside the document root, and the configuration and the apps
+  Installs Nextcloud server from download.nextcloud.com, checked against Nextcloud's signature, as a PHP site with
+  its own MariaDB or MySQL database and user, running Nextcloud's own installer with the admin account, so it is
+  ready to sign in to when the install finishes. Everyone's files live in a data directory outside the document root, and the configuration and the apps
   installed from Nextcloud's app store are kept from one release to the next, so a new version of this recipe
   replaces Nextcloud's own code only and runs its upgrade before the release goes live. Background jobs run from
   the site's schedule every five minutes.
@@ -59,6 +59,12 @@ downloads:
   - url: https://download.nextcloud.com/server/releases/nextcloud-35.0.2.zip
     sha256: 2f1dcec6a7cdab70346e80a823ccaaa2001a6085013d9f2ae0a2606fa38c2835
     size: 295932821
+    # Signed with Nextcloud Security's release key, which the panel carries.
+    signature:
+      type: gpg
+      # renovate: datasource=github-releases depName=nextcloud/server
+      url: https://download.nextcloud.com/server/releases/nextcloud-35.0.2.zip.asc
+      key: nextcloud
 resources:
   - name: database
     kind: databases.database

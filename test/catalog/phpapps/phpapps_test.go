@@ -229,6 +229,13 @@ func testApp(t *testing.T, a app) {
 	if len(inst.Status.Downloads) != len(r.Downloads) {
 		t.Errorf("checked downloads %+v, want %d", inst.Status.Downloads, len(r.Downloads))
 	}
+	for _, d := range r.Downloads {
+		if d.Signature != nil && !slices.ContainsFunc(inst.Status.Downloads, func(v recipes.VerifiedDownload) bool {
+			return v.URL == d.URL && v.Signature == d.Signature.Type
+		}) {
+			t.Errorf("%s wasn't checked against its %s signature: %+v", d.URL, d.Signature.Type, inst.Status.Downloads)
+		}
+	}
 	site := te.site(t, inst)
 	if site.Status.Phase != store.PhaseReady || site.Status.Release != "r1" {
 		t.Fatalf("the site is %s at %q: %s", site.Status.Phase, site.Status.Release, site.Status.Message)
@@ -536,9 +543,10 @@ func TestNewVersionsDeploy(t *testing.T) {
 
 // TestPinnedDownloads holds each recipe to the downloads it pins: a site
 // deploys a release the installation checked first, at the same address,
-// checksum and size, and every upstream file its commands fetch, or its
-// environment names for them, is one of them, checked against its
-// checksum before use, so a new version moves them all together.
+// checksum and size, and every other upstream file its commands fetch is
+// named in its environment, beside its checksum, both as the downloads
+// pin it. Dependency updates and the pin tool keep those in step with
+// the downloads, which they can't do inside a command.
 func TestPinnedDownloads(t *testing.T) {
 	for _, a := range apps {
 		data, err := os.ReadFile(filepath.Join(appsDir, a.id, "recipe.yaml"))
@@ -571,10 +579,21 @@ func TestPinnedDownloads(t *testing.T) {
 					Before []string `json:"before"`
 					After  []string `json:"after"`
 				} `json:"hooks"`
+				Schedules []struct {
+					Command string `json:"command"`
+				} `json:"schedules"`
 				Env map[string]string `json:"env"`
 			}
 			json.Unmarshal(raw, &spec)
-			// A file the environment names has its checksum beside it.
+			cmds := slices.Concat(spec.Build.Commands, spec.Hooks.Before, spec.Hooks.After)
+			for _, j := range spec.Schedules {
+				cmds = append(cmds, j.Command)
+			}
+			for _, cmd := range cmds {
+				for _, url := range upstreamURL.FindAllString(cmd, -1) {
+					t.Errorf("%s: a command names %s itself, rather than reading it from the site's environment", a.id, url)
+				}
+			}
 			for name, v := range spec.Env {
 				for _, url := range upstreamURL.FindAllString(v, -1) {
 					i := slices.IndexFunc(r.Downloads, func(d recipes.Download) bool { return d.URL == url })
@@ -586,21 +605,10 @@ func TestPinnedDownloads(t *testing.T) {
 					}
 				}
 			}
-			for _, cmd := range slices.Concat(spec.Build.Commands, spec.Hooks.Before, spec.Hooks.After) {
-				for _, url := range upstreamURL.FindAllString(cmd, -1) {
-					i := slices.IndexFunc(r.Downloads, func(d recipes.Download) bool { return d.URL == url })
-					switch {
-					case i < 0:
-						t.Errorf("%s: a command fetches %s, which the recipe's downloads don't pin", a.id, url)
-					case !strings.Contains(cmd, r.Downloads[i].SHA256):
-						t.Errorf("%s: a command fetches %s without checking its pinned checksum", a.id, url)
-					}
-				}
-			}
 		}
 	}
 }
 
-// upstreamURL finds the files a command fetches, which have extensions,
-// apart from the site's own address.
+// upstreamURL finds upstream files, which have extensions, apart from the
+// site's own address.
 var upstreamURL = regexp.MustCompile(`https://[^\s"']+\.(zip|tar\.gz|tgz|tar\.zst|phar)\b`)
