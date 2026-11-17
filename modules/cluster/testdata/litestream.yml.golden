@@ -1,0 +1,7 @@
+# Written by Racksail's cluster module for the standby panel.
+dbs:
+  - path: "/var/lib/racksail/state.db"
+    replica:
+      type: file
+      path: "/srv/racksail/cluster/panel/replica"
+      sync-interval: 1s

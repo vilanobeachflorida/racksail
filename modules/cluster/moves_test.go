@@ -1,0 +1,93 @@
+package cluster
+
+import (
+	"context"
+	"path"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+)
+
+// simServer is a simulated server with an account's user, and its agent.
+func simServer(t *testing.T, name string) (*sim.Machine, *agent.Local) {
+	t.Helper()
+	ctx := context.Background()
+	m := sim.New(sim.Options{Hostname: name})
+	uid := system.AccountUIDMin + 1
+	if err := m.Backend().Users.CreateGroup(ctx, system.Group{Name: "acme", GID: uid}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Backend().Users.CreateUser(ctx, system.User{Name: "acme", UID: uid, GID: uid, Home: "/srv/racksail/accounts/acme", Shell: "/usr/sbin/nologin"}); err != nil {
+		t.Fatal(err)
+	}
+	return m, agent.NewLocal(m.Backend(), nil)
+}
+
+// A move copies an account's directories to the new server as archives,
+// as often as asked, and the cutover unpacks the last copy where the
+// account's files go, owned by the account, over what the earlier copy
+// put there.
+func TestCopyAndPlacePaths(t *testing.T) {
+	ctx := context.Background()
+	fromMachine, from := simServer(t, "web1")
+	toMachine, to := simServer(t, "web2")
+	files := fromMachine.Backend().Files
+	acme := system.Owner{User: "acme", Group: "acme"}
+	site := "/srv/racksail/accounts/acme"
+	mkdirs(t, files, site, acme)
+	if err := files.Mkdir(ctx, site+"/public", 0o755, acme); err != nil {
+		t.Fatal(err)
+	}
+	write(t, files, site+"/public/index.php", "<?php echo 'v1';\n", 0o640, acme)
+	paths := []string{site, "/srv/racksail/accounts/missing"}
+	move := store.ID("move_01k70000000000000000000001")
+	staging := path.Join(DataDir, "moves", string(move))
+
+	sent, err := copyPaths(ctx, from, to, paths, staging, move)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent == 0 {
+		t.Error("the first copy sent nothing")
+	}
+	dest := toMachine.Backend().Files
+	if _, err := dest.Stat(ctx, path.Join(staging, archiveName(0))); err != nil {
+		t.Fatalf("the archive isn't on the new server: %v", err)
+	}
+	if _, err := dest.Stat(ctx, path.Join(staging, archiveName(1))); err == nil {
+		t.Error("a path that isn't there was copied")
+	}
+	// The archive made on the old server for the copy doesn't stay there.
+	left, err := files.ReadDir(ctx, "/srv/racksail/accounts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range left {
+		if path.Base(f.Path) != "acme" {
+			t.Errorf("%s was left on the old server", f.Path)
+		}
+	}
+
+	// The account keeps changing until the cutover, which copies again.
+	write(t, files, site+"/public/index.php", "<?php echo 'v2';\n", 0o640, acme)
+	write(t, files, site+"/public/new.txt", "added\n", 0o644, acme)
+	if _, err := copyPaths(ctx, from, to, paths, staging, move); err != nil {
+		t.Fatal(err)
+	}
+	if err := placePaths(ctx, from, to, paths, staging, move); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, dest, site+"/public/index.php"); got != "<?php echo 'v2';\n" {
+		t.Errorf("index.php on the new server = %q", got)
+	}
+	if got := read(t, dest, site+"/public/new.txt"); got != "added\n" {
+		t.Errorf("new.txt on the new server = %q", got)
+	}
+	info, err := dest.Stat(ctx, site+"/public/index.php")
+	if err != nil || info.Owner != "acme" {
+		t.Errorf("index.php on the new server = %+v, %v; want acme's", info, err)
+	}
+}

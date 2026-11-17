@@ -616,13 +616,11 @@ func placePaths(ctx context.Context, from, to agent.Client, paths []string, dir 
 		if _, err := agent.EnsureDir.Call(ctx, to, agent.EnsureDirInput{Path: parent, Mode: 0o755, Parents: true}, agent.CallOptions{Owner: owner}); err != nil {
 			return err
 		}
+		// The archive holds what is inside the path, so it unpacks into the
+		// path itself, which dataPaths keeps under the data filesystem.
 		rel := func(s string) string { return strings.TrimPrefix(strings.TrimPrefix(s, dataMount), "/") }
-		dest := rel(parent)
-		if dest == "" {
-			dest = "."
-		}
 		if _, err := agent.ExtractArchive.Call(ctx, to, agent.ExtractArchiveInput{
-			Root: dataMount, Archive: rel(archive), Dest: dest, Format: system.FormatTarZst, Owner: who, Merge: true,
+			Root: dataMount, Archive: rel(archive), Dest: rel(p), Format: system.FormatTarZst, Owner: who, Merge: true,
 		}, agent.CallOptions{Owner: owner}); err != nil {
 			return err
 		}
