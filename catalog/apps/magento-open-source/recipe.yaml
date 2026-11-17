@@ -144,8 +144,8 @@ resources:
             if (in_array($magento, $args, true) && in_array("queue:consumers:start", $args, true)) return true; } return false; };
             while (true) {
             $p = proc_open([PHP_BINARY, "bin/magento", "cron:run", "--group=consumers", "--bootstrap=standaloneProcessStarted=1"], [STDIN, STDOUT, STDERR], $pipes);
-            if ($p === false || proc_close($p) !== 0) exit(1);
-            if (!$working()) break;
+            $ok = $p !== false && proc_close($p) === 0;
+            if (!$working()) exit($ok ? 0 : 1);
             sleep(60 - time() % 60); }'
           timeoutMinutes: 1440
       rules:
