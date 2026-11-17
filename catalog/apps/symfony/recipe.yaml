@@ -109,11 +109,13 @@ resources:
             . "use Symfony\\Component\\Routing\\Attribute\\Route;\n\n#[AsController]\nfinal class HealthController\n{\n    #[Route(\"/up\", name: \"health\", methods: [\"GET\", \"HEAD\"])]\n"
             . "    public function __invoke(): Response\n    {\n        return new Response(\"OK\", 200, [\"Cache-Control\" => \"no-store\"]);\n    }\n}\n";
             if (file_put_contents("src/Controller/HealthController.php", $php) === false) exit(1);'
-          # The skeleton holds only composer.json: requiring the packages it
-          # lists for Flex installs them on the 7.4 release, and their Flex
-          # recipes write the configuration, bin/console and public/index.php.
+          # The skeleton holds only composer.json: the packages it lists for
+          # Flex are required on the skeleton's release line, which Composer
+          # would otherwise leave for the newest one the PHP version allows,
+          # since Flex isn't loaded yet to hold them to it. Their Flex recipes
+          # write the configuration, bin/console and public/index.php.
           - >-
-            composer require symfony/console symfony/dotenv symfony/framework-bundle symfony/runtime symfony/yaml
+            composer require symfony/console:7.4.* symfony/dotenv:7.4.* symfony/framework-bundle:7.4.* symfony/runtime:7.4.* symfony/yaml:7.4.*
             --update-no-dev --optimize-autoloader --no-interaction --no-progress
     dependsOn: [database, databaseUser]
 health:
