@@ -1,6 +1,7 @@
 package recipes
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -206,6 +207,10 @@ type EngineOptions struct {
 	// uninstalling may keep; DataPaths says where, for snapshots.
 	DataKinds func(kind string) bool
 	DataPaths func(ctx context.Context, r *store.Resource) ([]string, error)
+	// HoldsData says whether a resource of a kind that holds data holds
+	// any worth keeping now, which an app whose volumes are all caches
+	// doesn't; without it, every one does.
+	HoldsData func(ctx context.Context, r *store.Resource) (bool, error)
 	Facts     func(ctx context.Context) (system.MachineFacts, error)
 	Logger    *slog.Logger
 	Now       func() time.Time
@@ -808,13 +813,31 @@ func (e *Engine) UninstallRequest(ctx context.Context, id store.ID, in Uninstall
 	if in.KeepData != nil {
 		keepData = *in.KeepData
 	}
+	gone := map[store.ID]bool{}
+	specs := map[store.ID][]byte{}
+	kept := map[store.ID]bool{}
+	for _, res := range inst.Spec.Resources {
+		r, err := e.opts.Store.Get(ctx, res.ID)
+		if store.ErrNotFound.Is(err) {
+			gone[res.ID] = true
+			continue
+		}
+		if err != nil {
+			return changeset.Request{}, err
+		}
+		specs[res.ID] = r.Spec
+		if kept[res.ID], err = e.keeps(ctx, r, keepData); err != nil {
+			return changeset.Request{}, err
+		}
+	}
+	keepReferenced(inst.Spec.Resources, specs, kept)
 	req := changeset.Request{Title: "Uninstall " + inst.Spec.Name}
 	for i := len(inst.Spec.Resources) - 1; i >= 0; i-- {
 		res := inst.Spec.Resources[i]
-		if _, err := e.opts.Store.Get(ctx, res.ID); store.ErrNotFound.Is(err) {
+		if gone[res.ID] {
 			continue
 		}
-		if keepData && e.opts.DataKinds != nil && e.opts.DataKinds(res.Kind) {
+		if kept[res.ID] {
 			req.Changes = append(req.Changes, changeset.Change{Op: changeset.OpUpdate, Kind: res.Kind, ID: res.ID, Labels: map[string]string{"racksail.com/kept-from": inst.Spec.Item}})
 			continue
 		}
@@ -822,6 +845,38 @@ func (e *Engine) UninstallRequest(ctx context.Context, id store.ID, in Uninstall
 	}
 	req.Changes = append(req.Changes, changeset.Change{Op: changeset.OpDelete, Kind: kind.Info().Name, ID: inst.ID})
 	return req, nil
+}
+
+// keeps reports whether uninstalling keeps a resource when it keeps the
+// data: one of a kind that holds data, unless it holds none worth keeping.
+func (e *Engine) keeps(ctx context.Context, r *store.Resource, keepData bool) (bool, error) {
+	if !keepData || e.opts.DataKinds == nil || !e.opts.DataKinds(r.Kind) {
+		return false, nil
+	}
+	if e.opts.HoldsData == nil {
+		return true, nil
+	}
+	return e.opts.HoldsData(ctx, r)
+}
+
+// keepReferenced keeps, with what is kept, the installation's resources a
+// kept one refers to, such as the network a kept app joins: removing them
+// would break what stays, or be refused while it is used.
+func keepReferenced(resources []InstalledResource, specs map[store.ID][]byte, kept map[store.ID]bool) {
+	for more := true; more; {
+		more = false
+		for _, res := range resources {
+			if kept[res.ID] {
+				continue
+			}
+			for id, k := range kept {
+				if k && bytes.Contains(specs[id], []byte(res.ID)) {
+					kept[res.ID], more = true, true
+					break
+				}
+			}
+		}
+	}
 }
 
 // checks are an installation's health checks with its inputs filled in.

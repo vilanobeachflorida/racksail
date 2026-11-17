@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -44,6 +45,38 @@ func TestCarryKeepsWhatTheRecipesDontSet(t *testing.T) {
 	}
 	if !reflect.DeepEqual(doc, want) {
 		t.Errorf("carried = %v\nwant %v", doc, want)
+	}
+}
+
+// Uninstalling keeps what a kept resource refers to, however far down,
+// and nothing else.
+func TestKeepReferenced(t *testing.T) {
+	ids := map[string]store.ID{}
+	var resources []InstalledResource
+	for _, name := range []string{"network", "database", "server", "cache", "models"} {
+		ids[name] = store.NewID("res")
+		resources = append(resources, InstalledResource{Name: name, Kind: "test." + name, ID: ids[name]})
+	}
+	specs := map[store.ID][]byte{
+		ids["network"]:  []byte(`{"name":"photos"}`),
+		ids["database"]: []byte(`{"network":"` + string(ids["network"]) + `"}`),
+		ids["server"]:   []byte(`{"database":"` + string(ids["database"]) + `","cache":"` + string(ids["cache"]) + `"}`),
+		ids["cache"]:    []byte(`{"models":"` + string(ids["models"]) + `"}`),
+		ids["models"]:   []byte(`{}`),
+	}
+	kept := map[store.ID]bool{ids["cache"]: true}
+	keepReferenced(resources, specs, kept)
+	for name, want := range map[string]bool{"network": false, "database": false, "server": false, "cache": true, "models": true} {
+		if kept[ids[name]] != want {
+			t.Errorf("keeping the cache keeps the %s: %v", name, kept[ids[name]])
+		}
+	}
+	kept = map[store.ID]bool{ids["server"]: true}
+	keepReferenced(resources, specs, kept)
+	for name := range ids {
+		if !kept[ids[name]] {
+			t.Errorf("keeping the server, which refers to the rest, doesn't keep the %s", name)
+		}
 	}
 }
 
@@ -108,5 +141,67 @@ func TestUpgradeKeepsPasswordsWithAPattern(t *testing.T) {
 	}
 	if cs := p.submit(t, up); cs.State != changeset.StateApplied {
 		t.Fatalf("upgrade: %s %s", cs.State, cs.Error)
+	}
+}
+
+// Uninstalling with the data keeps what holds data worth keeping, and
+// what that refers to, and removes the rest, such as a resource of a kind
+// that holds data that holds none now.
+func TestUninstallKeepsWhatHoldsData(t *testing.T) {
+	ctx := context.Background()
+	c := newCatalogServer(t)
+	c.add(wordpress+"health:\n  - {type: resource, target: site}\n", nil)
+	for _, tc := range []struct {
+		name               string
+		holds              map[string]bool
+		keepSite, keepData bool
+	}{
+		// The site refers to its database, which stays with it.
+		{"the site holds data", map[string]bool{"web.site": true, "databases.database": false}, true, true},
+		{"the database holds data", map[string]bool{"web.site": false, "databases.database": true}, false, true},
+		{"neither holds any", map[string]bool{"web.site": false, "databases.database": false}, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newPanel(t, func(o *EngineOptions) {
+				o.DataKinds = func(kind string) bool { return kind == "web.site" || kind == "databases.database" }
+				o.HoldsData = func(ctx context.Context, r *store.Resource) (bool, error) { return tc.holds[r.Kind], nil }
+			})
+			cat := p.addCatalog(t, c, c.srv.URL)
+			if _, err := p.catalogs.Sync(ctx, cat); err != nil {
+				t.Fatal(err)
+			}
+			req, err := p.recipes.InstallRequest(ctx, InstallInput{
+				Source: Source{Catalog: cat, Item: "wordpress"}, Scope: p.newAccount(t),
+				Inputs: map[string]any{"domain": "blog.example.com", "dbPassword": "correct horse"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cs := p.submit(t, req); cs.State != changeset.StateApplied {
+				t.Fatalf("install: %s %s", cs.State, cs.Error)
+			}
+			inst, err := InstallationKind.Get(ctx, p.store, req.Changes[0].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			un, err := p.recipes.UninstallRequest(ctx, inst.ID, UninstallInput{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cs := p.submit(t, un); cs.State != changeset.StateApplied {
+				t.Fatalf("uninstall: %s %s", cs.State, cs.Error)
+			}
+			for _, res := range inst.Spec.Resources {
+				want := tc.keepSite
+				if res.Kind == "databases.database" {
+					want = tc.keepData
+				}
+				r, err := p.store.Get(ctx, res.ID)
+				kept := err == nil && !r.Deleted() && r.Labels["racksail.com/kept-from"] == "wordpress"
+				if kept != want {
+					t.Errorf("the %s is kept: %v, want %v", res.Name, kept, want)
+				}
+			}
+		})
 	}
 }
