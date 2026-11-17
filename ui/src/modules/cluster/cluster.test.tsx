@@ -690,6 +690,18 @@ describe("standby and failover", () => {
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 
+  it("offers no Ship now once the standby panel names the server that is the panel", async () => {
+    const promoted = {
+      ...panelStandby,
+      status: { ...panelStandby.status, phase: "degraded", promotedServer: web2.id },
+    };
+    show("/cluster/standby", {
+      "GET /api/v1/cluster/standby-panel": () => json({ items: [promoted] }),
+    });
+    expect(await screen.findByText("sudo racksail agent promote --yes")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ship now" })).toBeNull();
+  });
+
   it("previews setting up a standby panel on a joined server", async () => {
     const user = userEvent.setup();
     const { sent } = show("/cluster/standby", {
