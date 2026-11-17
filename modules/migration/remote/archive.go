@@ -942,6 +942,12 @@ func OpenArchive(ctx context.Context, client agent.Client, owner store.ID, p str
 // Path is the archive's file, or the directory of its pieces.
 func (a *Archive) Path() string { return a.ref.Path }
 
+// Open returns the archive at p in the same migration's staging
+// directory, such as one taken out of this one.
+func (a *Archive) Open(p string) (*Archive, error) {
+	return OpenArchive(context.Background(), a.client, a.owner, p)
+}
+
 func (a *Archive) opts() agent.CallOptions { return agent.CallOptions{Owner: a.owner} }
 
 // List returns the archive's entries, and whether it holds more.

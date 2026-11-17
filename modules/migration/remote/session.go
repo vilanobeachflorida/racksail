@@ -158,6 +158,12 @@ func fingerprints(keys []HostKey) string {
 // Addr is the address the session reaches the source at.
 func (s *Session) Addr() netip.Addr { return s.conn.Addr }
 
+// Archive returns the file at p in the migration's staging directory,
+// such as a backup pulled from the source, as an archive to read.
+func (s *Session) Archive(p string) (*Archive, error) {
+	return OpenArchive(context.Background(), s.client, s.owner, p)
+}
+
 func (s *Session) opts() agent.CallOptions { return agent.CallOptions{Owner: s.owner} }
 
 // Run runs a command that only reads on the source and returns what it
