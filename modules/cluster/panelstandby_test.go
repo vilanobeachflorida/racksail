@@ -294,3 +294,34 @@ func TestPanelStandbyNeedsJoinedServer(t *testing.T) {
 		}
 	}
 }
+
+// racksail dev keeps the panel's state in its data directory, where the
+// agent writes nothing, so the standby panel's replica and Litestream's
+// configuration go in the platform's state directory all the same, and
+// setting one up there works.
+func TestPanelStandbyInDev(t *testing.T) {
+	ctx := t.Context()
+	e, _, web2, _ := clusterOfTwo(t)
+	e.Services.Config.Paths.State = "/home/dev/racksail/devdata/state"
+	id := store.NewID(PanelStandby.Info().Prefix)
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{
+			Meta: store.Meta{ID: id, Kind: PanelStandby.Name(), Scope: store.ServerScope()}, Spec: modulestest.JSON(t, PanelStandbySpec{Server: web2}),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Runner.Reconcile(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	ps, err := PanelStandby.Get(ctx, e.Store, id)
+	if err != nil || ps.Status.Phase == store.PhaseFailed || ps.Status.Version != LitestreamVersion {
+		t.Fatalf("the standby panel in racksail dev: %+v, %v", ps.Status, err)
+	}
+	panel := e.Machine.Backend().Files
+	got := read(t, panel, litestreamConfigPath(system.StateDir))
+	if !strings.Contains(got, `"`+panelReplica(system.StateDir)+`"`) || !strings.Contains(got, `"/home/dev/racksail/devdata/state/state.db"`) {
+		t.Errorf("Litestream's configuration in racksail dev:\n%s", got)
+	}
+}

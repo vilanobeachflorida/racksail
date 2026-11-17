@@ -78,7 +78,10 @@ const panelUser = "racksail"
 
 // panelReplica is where Litestream writes the replica on the panel's
 // server: in the panel's state directory, the only one the panel's sandbox
-// lets it write, and litestreamConfigPath is its configuration.
+// lets it write, and litestreamConfigPath is its configuration. Both are in
+// the platform's state directory, where the agent writes, rather than
+// wherever the panel's configuration keeps its state, which racksail dev
+// points at its data directory.
 func panelReplica(state string) string         { return path.Join(state, "replica") }
 func litestreamConfigPath(state string) string { return path.Join(state, "litestream.yml") }
 
@@ -168,7 +171,7 @@ func (s PanelStandbySpec) sync() time.Duration {
 type panelStandbyReconciler struct{ m *Module }
 
 func (r *panelStandbyReconciler) Plan(ctx context.Context, obj *store.Object[PanelStandbySpec, PanelStandbyStatus], req reconcile.Request) (reconcile.Plan, error) {
-	state := stateDir(r.m.services())
+	state := system.StateDir
 	if obj.Deleted() {
 		return reconcile.Plan{Steps: []agent.Step{
 			agent.RemovePath.Titled("Delete Litestream's configuration", agent.RemovePathInput{Path: litestreamConfigPath(state)}),
@@ -225,7 +228,7 @@ func (r *panelStandbyReconciler) Apply(ctx context.Context, obj *store.Object[Pa
 		r.m.dropPanelCopies(ctx, obj.ID, obj.Spec.Server, st.KeyServer)
 		return st, nil
 	}
-	state := stateDir(r.m.services())
+	state := system.StateDir
 	r.m.startLitestream(litestreamConfigPath(state), string(litestreamConfigFile(panelDatabase(r.m.services()), panelReplica(state), obj.Spec.sync())))
 	st.Version = LitestreamVersion
 	st.Status.Phase, st.Status.Message = panelStandbyPhase(obj.Spec, st)
@@ -291,7 +294,7 @@ func (m *Module) promotedPanel(ctx context.Context) {
 	if svc == nil || svc.Agent == nil {
 		return
 	}
-	marker := path.Join(stateDir(svc), PromotedFile)
+	marker := path.Join(system.StateDir, PromotedFile)
 	f, err := agent.ReadFile.Call(ctx, svc.Agent, agent.ReadFileInput{Path: marker, MaxBytes: 256}, agent.CallOptions{})
 	if err != nil {
 		return
@@ -326,14 +329,6 @@ func (m *Module) promotedPanel(ctx context.Context) {
 		}
 	}
 	_, _ = agent.RemovePath.Call(ctx, svc.Agent, agent.RemovePathInput{Path: marker}, agent.CallOptions{})
-}
-
-// stateDir is the panel's state directory.
-func stateDir(svc *modules.Services) string {
-	if svc != nil && svc.Config.Paths.State != "" {
-		return svc.Config.Paths.State
-	}
-	return system.StateDir
 }
 
 // checkPanelStandby refuses a standby panel on a server that isn't a
@@ -434,7 +429,7 @@ func (m *Module) ship(ctx context.Context, ps *store.Object[PanelStandbySpec, Pa
 			return 0, false, err
 		}
 	}
-	state := stateDir(svc)
+	state := system.StateDir
 	sent, err = shipReplica(ctx, svc.Agent, standby, panelReplica(state), ReplicaDir, ps.ID)
 	if err != nil {
 		return sent, false, err
