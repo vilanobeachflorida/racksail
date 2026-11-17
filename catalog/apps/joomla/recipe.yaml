@@ -160,9 +160,10 @@ health:
 upgrade:
   strategy: snapshot-then-replace
   notes: >-
-    The site's files and database are snapshotted, then the new Joomla package is deployed beside the live one, with
-    the extensions, templates and languages installed into the live release brought along, and the database's
-    structure is brought up to date before it goes live. configuration.php and the images are kept. Read the release
+    The site's files are snapshotted, then the new Joomla package is deployed beside the live one, with the
+    extensions, templates and languages installed into the live release brought along, and the database's structure
+    is brought up to date before it goes live. The database isn't part of the snapshot, so dump it first, with the
+    database's Dump action, to have a point to restore it to. configuration.php and the images are kept. Read the release
     notes of a new major version first: its own upgrade steps, such as extensions it no longer runs, still apply.
     Update Joomla with this recipe rather than Joomla Update in its administrator, which changes the live release
     alone.

@@ -222,10 +222,12 @@ health:
 upgrade:
   strategy: snapshot-then-replace
   notes: >-
-    The site's files and database are snapshotted, then the new Magento release is built beside the live one, its
-    database upgrade runs, its code is compiled and its static files are deployed before it goes live, and the cache
-    is flushed after. The store keeps answering, and its cron keeps running, from the release before while that
-    happens, against the database being upgraded, so upgrade at a quiet time. env.php, the module list, media, imports, exports and logs are kept.
+    The site's files are snapshotted, then the new Magento release is built beside the live one, its database
+    upgrade runs, its code is compiled and its static files are deployed before it goes live, and the cache is
+    flushed after. The database isn't part of the snapshot, so dump it first, with the database's Dump action, to
+    have a point to restore the store's orders and tables to. The store keeps answering, and its cron keeps running,
+    from the release before while that happens, against the database being upgraded, so upgrade at a quiet time.
+    env.php, the module list, media, imports, exports and logs are kept.
     Read Magento's release notes before a new minor version, and move OpenSearch to the version it asks for first.
 uninstall:
   keepData: true

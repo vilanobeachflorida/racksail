@@ -113,10 +113,11 @@ health:
 upgrade:
   strategy: snapshot-then-replace
   notes: >-
-    The site's files and database are snapshotted, then the new skeleton release is deployed beside the live one with
-    its dependencies installed, and the cache is cleared once it is live. It replaces the application's code, so
-    upgrade this way only while the application is the skeleton; once it holds your code, deploy from your own
-    repository. The application's secret, logs and sessions are kept.
+    The site's files are snapshotted, then the new skeleton release is deployed beside the live one with its
+    dependencies installed, and the cache is cleared once it is live. The database isn't part of the snapshot, so
+    dump it first, with the database's Dump action, for a point to restore it to. It replaces the application's
+    code, so upgrade this way only while the application is the skeleton; once it holds your code, deploy from your
+    own repository. The application's secret, logs and sessions are kept.
 uninstall:
   keepData: true
   notes: The database, its user and the site's files, the application's secret included, are kept unless you choose to remove them.

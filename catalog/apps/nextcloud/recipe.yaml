@@ -162,9 +162,11 @@ health:
 upgrade:
   strategy: snapshot-then-replace
   notes: >-
-    The site's files and database are snapshotted, then the new Nextcloud release is deployed beside the live one and
-    Nextcloud's upgrade runs before it goes live, which disables apps the new version can't run. The configuration,
-    the apps from the app store and everyone's files are kept. Nextcloud moves one major version at a time, so take
+    The site's files, everyone's files in the data directory among them, are snapshotted, then the new Nextcloud
+    release is deployed beside the live one and Nextcloud's upgrade runs before it goes live, which disables apps the
+    new version can't run. The database isn't part of the snapshot, so dump it first, with the database's Dump
+    action, to have a point to restore it to. The configuration, the apps from the app store and everyone's files
+    are kept. Nextcloud moves one major version at a time, so take
     each major version of this recipe in turn, rather than Nextcloud's own updater.
 uninstall:
   keepData: true

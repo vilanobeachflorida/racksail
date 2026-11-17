@@ -154,11 +154,12 @@ health:
 upgrade:
   strategy: snapshot-then-replace
   notes: >-
-    The site's files and database are snapshotted, then the new Drupal release is built beside the live one, its
-    database updates run before it goes live and the caches are rebuilt after. Rolling the site back puts the old
-    code back; restore the snapshot too if the updates changed the database. Public and private files, the hash
-    salt and the configuration sync directory are kept. Modules added to the release by hand are not: add them to
-    your own repository instead.
+    The site's files are snapshotted, then the new Drupal release is built beside the live one, its database
+    updates run before it goes live and the caches are rebuilt after. The database isn't part of the snapshot, so
+    dump it first, with the database's Dump action: rolling the site back puts the old code back, and restoring that
+    dump puts back the database as it was before the updates. Public and private files, the hash salt and the
+    configuration sync directory are kept. Modules added to the release by hand are not: add them to your own
+    repository instead.
 uninstall:
   keepData: true
   notes: The database, its user and the site's files are kept unless you choose to remove them.
