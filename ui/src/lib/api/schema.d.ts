@@ -44,6 +44,650 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/access-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List access rules
+         * @description What one account's people may do with the assistant: which providers they may use, whether only local models, and how many tokens a month, beside what the account's hosting plan allows. Accounts without one may use every provider the server has. Lists the access rules you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listAiAccessRules"];
+        put?: never;
+        /**
+         * Create an assistant access
+         * @description What one account's people may do with the assistant: which providers they may use, whether only local models, and how many tokens a month, beside what the account's hosting plan allows. Accounts without one may use every provider the server has. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createAiAccess"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/access-rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an assistant access
+         * @description Returns one assistant access: its settings (spec), and what Racksail last saw of it (status). What one account's people may do with the assistant: which providers they may use, whether only local models, and how many tokens a month, beside what the account's hosting plan allows. Accounts without one may use every provider the server has.
+         */
+        get: operations["getAiAccess"];
+        /**
+         * Change an assistant access
+         * @description Replaces the assistant access's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateAiAccess"];
+        post?: never;
+        /**
+         * Delete an assistant access
+         * @description Deletes the assistant access and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteAiAccess"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/access-rules/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an assistant access's history
+         * @description Returns every recorded version of the assistant access's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getAiAccessHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List your conversations
+         * @description Lists your conversations with the assistant, the latest first. Conversations are kept for as long as the assistant's settings say after their last message.
+         */
+        get: operations["listAiConversations"];
+        put?: never;
+        /**
+         * Start a conversation
+         * @description Starts a conversation with the assistant, in the permission mode it asks for or the server's default: ask before every change, apply changes that can be undone, or only look. A dry run checks you may use the assistant and starts nothing.
+         */
+        post: operations["createAiConversation"];
+        /**
+         * Delete all your conversations
+         * @description Deletes every conversation you had with the assistant, with their messages. They can't be brought back.
+         */
+        delete: operations["deleteAiConversations"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/conversations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a conversation
+         * @description Answers with one of your conversations and its messages: what you wrote, what the assistant answered, the tools it ran and the cards it showed.
+         */
+        get: operations["getAiConversation"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a conversation
+         * @description Deletes one of your conversations with all its messages, stopping the answer being written in it. It can't be brought back.
+         */
+        delete: operations["deleteAiConversation"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a conversation or change its mode
+         * @description Renames one of your conversations, or changes what the assistant may do on its own in it from its next answer on.
+         */
+        patch: operations["updateAiConversation"];
+        trace?: never;
+    };
+    "/api/v1/ai/conversations/{id}/approvals/{call}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve or refuse what the assistant wants to run
+         * @description Runs, or refuses, a tool call the assistant made that waits for your approval, such as a change that can't be previewed or a shell command, and has the assistant carry on with what it did. It runs with your permissions, as you.
+         */
+        post: operations["decideAiApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/conversations/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the assistant something
+         * @description Adds your message to a conversation and has the assistant answer it in the background, with the model the job or the message asks for, within what your account may use. Follow the answer on the conversation's stream. Calls waiting for your approval are refused by a new message. A dry run checks the model and the budget and writes nothing.
+         */
+        post: operations["sendAiMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/conversations/{id}/shell/{call}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run a shell command the assistant proposed
+         * @description Runs, as root, one shell command the assistant proposed in one of your conversations, then has the assistant carry on with what it printed. Only the server's admins may, when the assistant's settings turn the shell tool on and root on the server allowed it. Refuse a command with decideAiApproval. A dry run checks the command may run and runs nothing.
+         */
+        post: operations["runAiShellCommand"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/conversations/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop the answer being written
+         * @description Stops the assistant writing its answer in one of your conversations. What it wrote and did so far stays.
+         */
+        post: operations["stopAiConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/conversations/{id}/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow a conversation
+         * @description Sends what the assistant writes in one of your conversations as it writes it, as Server-Sent Events: its text as it comes, the messages it keeps, and where the answer is. The stream ends once no answer is being written; reconnect with Last-Event-ID to carry on.
+         */
+        get: operations["streamAiConversation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/diagnostics/{check}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Diagnose a problem
+         * @description Runs one of the assistant's diagnoses, a series of checks through the API with your permissions, and answers with a structured report: why a site is down or slow, why mail doesn't arrive, DNS, certificates, disks, or a migration. It changes nothing and needs no model.
+         */
+        get: operations["runAiDiagnosis"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/docs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search the documentation
+         * @description Searches Racksail's documentation, which the panel carries, with SQLite's full-text search, and answers with the sections that match and their addresses.
+         */
+        get: operations["searchAiDocs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/local-services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List local services
+         * @description llama.cpp answering with one of the downloaded models, installed from its official release the first time. It starts when the assistant asks something and stops when idle, within a memory and CPU cap and at the lowest CPU and disk priority, so sites and mail always come first. Switching models restarts it with the new one. Lists the local services you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listAiLocalServices"];
+        put?: never;
+        /**
+         * Create a local model service
+         * @description llama.cpp answering with one of the downloaded models, installed from its official release the first time. It starts when the assistant asks something and stops when idle, within a memory and CPU cap and at the lowest CPU and disk priority, so sites and mail always come first. Switching models restarts it with the new one. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createAiLocal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/local-services/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a local model service
+         * @description Returns one local model service: its settings (spec), and what Racksail last saw of it (status). llama.cpp answering with one of the downloaded models, installed from its official release the first time. It starts when the assistant asks something and stops when idle, within a memory and CPU cap and at the lowest CPU and disk priority, so sites and mail always come first. Switching models restarts it with the new one.
+         */
+        get: operations["getAiLocal"];
+        /**
+         * Change a local model service
+         * @description Replaces the local model service's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateAiLocal"];
+        post?: never;
+        /**
+         * Delete a local model service
+         * @description Deletes the local model service and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteAiLocal"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/local-services/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a local model service's history
+         * @description Returns every recorded version of the local model service's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getAiLocalHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Talk to the MCP server
+         * @description The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools that change something take dryRun, to preview the change as a change set first; those that route mail or reach an address they name, or bring back what the call doesn't show, are only previewed. Tools that send email or requests of someone's choosing, run commands, or submit, apply or undo change sets are never offered.
+         */
+        post: operations["callAiMcp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List models
+         * @description A model file the local model service can answer with, downloaded in the background from where the catalog says, picking up where it stopped, and checked against its checksum before it can be used. Deleting it removes the file. Lists the models you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listAiModels"];
+        put?: never;
+        /**
+         * Create a local model
+         * @description A model file the local model service can answer with, downloaded in the background from where the catalog says, picking up where it stopped, and checked against its checksum before it can be used. Deleting it removes the file. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createAiModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/models/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a local model
+         * @description Returns one local model: its settings (spec), and what Racksail last saw of it (status). A model file the local model service can answer with, downloaded in the background from where the catalog says, picking up where it stopped, and checked against its checksum before it can be used. Deleting it removes the file.
+         */
+        get: operations["getAiModel"];
+        /**
+         * Change a local model
+         * @description Replaces the local model's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateAiModel"];
+        post?: never;
+        /**
+         * Delete a local model
+         * @description Deletes the local model and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteAiModel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/models/{id}/actions/speed_test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Measure how fast the model answers on this server
+         * @description Has llama.cpp's benchmark read a prompt and write an answer with the model on this server, as the local service's user and with its threads, and keeps how many tokens a second it read and wrote. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["speedTestAiModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/models/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a local model's history
+         * @description Returns every recorded version of the local model's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getAiModelHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/models/{id}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See how far a model's download got
+         * @description Answers with how much of a local model's file is on the server, while it downloads in the background, and whether it was verified.
+         */
+        get: operations["getAiModelProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/models/{id}/progress/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow a model's download
+         * @description Sends how much of a local model's file is on the server as Server-Sent Events, every two seconds while it downloads and once more when it is verified, then ends.
+         */
+        get: operations["streamAiModelProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/provider-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the kinds of model providers
+         * @description Lists the APIs the assistant speaks itself, OpenAI-compatible, Anthropic and Google Gemini, then the model providers installed add-ons add, which a provider of the addon type names by their name.
+         */
+        get: operations["listAiProviderTypes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List providers
+         * @description An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, Google Gemini, or a provider an add-on adds, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access. Lists the providers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listAiProviders"];
+        put?: never;
+        /**
+         * Create a model provider
+         * @description An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, Google Gemini, or a provider an add-on adds, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createAiProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/providers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a model provider
+         * @description Returns one model provider: its settings (spec), and what Racksail last saw of it (status). An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, Google Gemini, or a provider an add-on adds, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access.
+         */
+        get: operations["getAiProvider"];
+        /**
+         * Change a model provider
+         * @description Replaces the model provider's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateAiProvider"];
+        post?: never;
+        /**
+         * Delete a model provider
+         * @description Deletes the model provider and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteAiProvider"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/providers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a model provider's history
+         * @description Returns every recorded version of the model provider's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getAiProviderHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Say what the assistant offers you
+         * @description Answers with whether the server has a model for the assistant yet, the models you may use, the permission mode new conversations start in, your account's tokens this month and its budget, and the size of local model this server's memory fits. Accounts whose hosting plan leaves the assistant out are refused.
+         */
+        get: operations["getAiStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the assistant's tools
+         * @description Lists the API operations the assistant may call for you, each with its group and risk: those of the page you name first. Operations that send email or requests of your choosing, run commands, stream, or need you in the panel are never tools.
+         */
+        get: operations["listAiTools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See the assistant's usage
+         * @description Answers with the tokens the assistant read and wrote, by person, account, provider and model, this month or since months before. Account owners see their account's; the server's admins see everyone's, or one account's.
+         */
+        get: operations["getAiUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit": {
         parameters: {
             query?: never;
@@ -16632,6 +17276,1092 @@ export interface components {
             /** @description The database user to sign in as; one with all access to the database when left out */
             user?: string;
         };
+        /** @description Assistant access: What one account's people may do with the assistant: which providers they may use, whether only local models, and how many tokens a month, beside what the account's hosting plan allows. Accounts without one may use every provider the server has. */
+        AiAccess: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the assistant access should be: its settings */
+            spec: components["schemas"]["AiAccessSpec"];
+            /** @description What Racksail last saw of the assistant access, as its reconciler reports */
+            status?: components["schemas"]["AiAccessStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new assistant access. */
+        AiAccessCreateRequest: {
+            /** @description An ID chosen up front, starting with aiacc_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new assistant access's settings */
+            spec: components["schemas"]["AiAccessSpec"];
+        };
+        /** @description One page of access rules. */
+        AiAccessList: {
+            /** @description The access rules on this page */
+            items: components["schemas"]["AiAccess"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        AiAccessSpec: {
+            /** @description The account it is for */
+            account: string;
+            /** @description Whether its people can't use the assistant at all */
+            disabled?: boolean;
+            /** @description Whether its people may only use local models */
+            localOnly?: boolean;
+            /**
+             * Format: int64
+             * @description How many tokens its people may use each month; only the plan's budget, if any, when 0
+             */
+            monthlyTokens?: number;
+            /** @description The names of the providers its people may use; every provider when empty */
+            providers?: string[] | null;
+        };
+        AiAccessStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description The tokens its people used this month, when last counted
+             */
+            usedTokens?: number;
+        };
+        /** @description New settings for a assistant access. */
+        AiAccessUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The assistant access's new settings, which replace the old ones whole */
+            spec: components["schemas"]["AiAccessSpec"];
+        };
+        AiCard: {
+            /** @description What it shows, as JSON: a chart's points, a log's lines or a report */
+            data?: unknown;
+            /** @description The change set, the tool call waiting for approval, or the report it is about */
+            id?: string;
+            /** @description Where in the panel the evidence is */
+            link?: string;
+            /** @description Its heading */
+            title?: string;
+            /**
+             * @description What it shows
+             * @enum {string}
+             */
+            type: "changeset" | "approval" | "chart" | "log" | "report" | "evidence";
+        };
+        AiConversation: {
+            /** @description The account whose budget it counts against, for an account's people */
+            account?: string;
+            /**
+             * Format: date-time
+             * @description When it started
+             */
+            created: string;
+            /** @description The conversation's ID */
+            id: string;
+            /**
+             * @description What the assistant may do on its own: ask before every change, apply changes that can be undone, or only look
+             * @enum {string}
+             */
+            mode: "ask" | "auto" | "read-only";
+            /** @description The model that last answered, as provider/model or local/model */
+            model?: string;
+            /** @description What it is about, from its first message */
+            title: string;
+            /**
+             * Format: date-time
+             * @description When its last message was written
+             */
+            updated: string;
+            /** @description The person it belongs to */
+            user: string;
+        };
+        AiConversationDetail: {
+            /** @description The account whose budget it counts against, for an account's people */
+            account?: string;
+            /**
+             * Format: date-time
+             * @description When it started
+             */
+            created: string;
+            /** @description The conversation's ID */
+            id: string;
+            /**
+             * Format: int64
+             * @description The ID of the stream's latest event, to follow it from with Last-Event-ID
+             */
+            lastEvent: number;
+            /** @description Its messages, in order */
+            messages: components["schemas"]["AiMessage"][] | null;
+            /**
+             * @description What the assistant may do on its own: ask before every change, apply changes that can be undone, or only look
+             * @enum {string}
+             */
+            mode: "ask" | "auto" | "read-only";
+            /** @description The model that last answered, as provider/model or local/model */
+            model?: string;
+            /** @description Whether the assistant is writing an answer now, which the conversation's stream sends */
+            running: boolean;
+            /** @description What it is about, from its first message */
+            title: string;
+            /**
+             * Format: date-time
+             * @description When its last message was written
+             */
+            updated: string;
+            /** @description The person it belongs to */
+            user: string;
+            /** @description The tool calls waiting for your approval */
+            waiting?: string[] | null;
+        };
+        AiConversationUpdate: {
+            /**
+             * @description What the assistant may do on its own from now on
+             * @enum {string}
+             */
+            mode?: "ask" | "auto" | "read-only";
+            /** @description What it is about */
+            title?: string;
+        };
+        AiDocHit: {
+            /** @description The section's address on the documentation site */
+            link: string;
+            /** @description The words around what matched */
+            snippet: string;
+            /** @description The page's title and the section's heading */
+            title: string;
+        };
+        AiFact: {
+            /** @description The sentence, as a code, such as full or record_missing */
+            code: string;
+            /** @description The values it names, such as percent, record or date, a date as RFC 3339 */
+            params?: {
+                [key: string]: string;
+            };
+        };
+        AiFinding: {
+            /** @description What was found, in English */
+            detail?: string;
+            /** @description The API operation the finding comes from */
+            evidence?: string;
+            /** @description What was found, a sentence each, as codes with the values they name */
+            facts?: components["schemas"]["AiFact"][] | null;
+            /** @description The panel page that shows it */
+            link?: string;
+            /** @description What was checked, in English */
+            name: string;
+            /** @description The values the name names, such as name, record or type */
+            params?: {
+                [key: string]: string;
+            };
+            /**
+             * @description How it went
+             * @enum {string}
+             */
+            status: "ok" | "warning" | "problem" | "skipped";
+            /** @description What was checked, as a code, such as site_setup, dns_record or pool */
+            what: string;
+        };
+        /** @description Local model service: llama.cpp answering with one of the downloaded models, installed from its official release the first time. It starts when the assistant asks something and stops when idle, within a memory and CPU cap and at the lowest CPU and disk priority, so sites and mail always come first. Switching models restarts it with the new one. */
+        AiLocal: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the local model service should be: its settings */
+            spec: components["schemas"]["AiLocalSpec"];
+            /** @description What Racksail last saw of the local model service, as its reconciler reports */
+            status?: components["schemas"]["AiLocalStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new local model service. */
+        AiLocalCreateRequest: {
+            /** @description An ID chosen up front, starting with ailocal_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new local model service's settings */
+            spec: components["schemas"]["AiLocalSpec"];
+        };
+        /** @description One page of local services. */
+        AiLocalList: {
+            /** @description The local services on this page */
+            items: components["schemas"]["AiLocal"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        AiLocalSpec: {
+            /**
+             * Format: int64
+             * @description How many tokens of context it keeps; 8192 or the model's own when shorter, when left out
+             */
+            contextLength?: number;
+            /**
+             * Format: int64
+             * @description The CPU it may take, as a share of one core: 200 is two cores; half the server's cores when left out
+             */
+            cpuPercent?: number;
+            /**
+             * Format: int64
+             * @description How long it stays up after its last answer before it stops, in minutes; 10 when left out
+             */
+            idleMinutes?: number;
+            /**
+             * Format: int64
+             * @description The most memory it may take, in MB; when left out, the model's size, 512 MB and 160 KB for each token of context
+             */
+            memoryMaxMB?: number;
+            /** @description The downloaded model it answers with; the service is stopped and removed without one */
+            model?: string;
+            /**
+             * Format: int64
+             * @description How many threads it computes with; as many as its CPU share allows when left out
+             */
+            threads?: number;
+        };
+        AiLocalStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /** @description The name of the model it answers with */
+            model?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The socket the panel reaches it on */
+            socket?: string;
+            /** @description The llama.cpp release installed */
+            version?: string;
+        };
+        /** @description New settings for a local model service. */
+        AiLocalUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The local model service's new settings, which replace the old ones whole */
+            spec: components["schemas"]["AiLocalSpec"];
+        };
+        AiMessage: {
+            /** @description What the panel shows with it: change sets to review, approvals, charts, log excerpts, reports and evidence */
+            cards?: components["schemas"]["AiCard"][] | null;
+            /**
+             * @description What the panel said, when it wrote the message rather than a model: tool_rounds when an answer took too many rounds of tools
+             * @enum {string}
+             */
+            code?: "tool_rounds";
+            /** @description What the person was looking at when they wrote it */
+            context?: components["schemas"]["AiPageContext"];
+            /**
+             * Format: date-time
+             * @description When it was written
+             */
+            created: string;
+            /**
+             * @description What the person's message is for, which picked its model
+             * @enum {string}
+             */
+            job?: "command" | "chat" | "diagnosis" | "automations";
+            /** @description The language the person's message asked to be answered in */
+            language?: string;
+            /** @description The model that wrote it, for the assistant's messages */
+            model?: string;
+            /** @description The values the code names, such as rounds */
+            params?: {
+                [key: string]: string;
+            };
+            /**
+             * @description Who wrote it: the person, the assistant, or a tool the assistant ran
+             * @enum {string}
+             */
+            role: "user" | "assistant" | "tool";
+            /**
+             * Format: int64
+             * @description Its place in the conversation, from 1
+             */
+            seq: number;
+            /** @description What it says */
+            text?: string;
+            /** @description What the tool did, for a tool's message */
+            tool?: components["schemas"]["AiToolResult"];
+            /** @description The tools the assistant asked to run */
+            toolCalls?: components["schemas"]["AiToolCall"][] | null;
+            /** @description The tokens it took, for the assistant's messages */
+            usage?: components["schemas"]["AiUsage"];
+        };
+        /** @description Local model: A model file the local model service can answer with, downloaded in the background from where the catalog says, picking up where it stopped, and checked against its checksum before it can be used. Deleting it removes the file. */
+        AiModel: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the local model should be: its settings */
+            spec: components["schemas"]["AiModelSpec"];
+            /** @description What Racksail last saw of the local model, as its reconciler reports */
+            status?: components["schemas"]["AiModelStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        AiModelChoice: {
+            /** @description Whether jobs without a model of their own use it */
+            default?: boolean;
+            /** @description Whether it runs on this server */
+            local?: boolean;
+            /** @description The model's name */
+            model: string;
+            /** @description The provider, or local */
+            provider: string;
+            /** @description How it is chosen: provider/model, or local/name */
+            ref: string;
+        };
+        /** @description A new local model. */
+        AiModelCreateRequest: {
+            /** @description An ID chosen up front, starting with aimodel_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new local model's settings */
+            spec: components["schemas"]["AiModelSpec"];
+        };
+        /** @description One page of models. */
+        AiModelList: {
+            /** @description The models on this page */
+            items: components["schemas"]["AiModel"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        AiModelSpec: {
+            /**
+             * Format: int64
+             * @description The longest context it was trained for, in tokens
+             */
+            contextLength?: number;
+            /** @description The license the model is published under, as an SPDX identifier where it has one */
+            license?: string;
+            /** @description The model's name in the catalog, such as qwen3-4b */
+            name: string;
+            /** @description How many parameters it has, such as 4B */
+            parameters?: string;
+            /** @description How its weights are stored, such as Q4_K_M */
+            quantization?: string;
+            /** @description The SHA-256 of the file, which the download is checked against */
+            sha256: string;
+            /**
+             * @description Its size class, which the memory a server needs goes by
+             * @enum {string}
+             */
+            size: "small" | "medium" | "large";
+            /**
+             * Format: int64
+             * @description The file's size, in bytes
+             */
+            sizeBytes: number;
+            /** @description What people call it, such as Qwen3 4B */
+            title?: string;
+            /** @description Where its GGUF file downloads from, over HTTPS */
+            url: string;
+        };
+        AiModelStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description How much of the file is on the server
+             */
+            downloadedBytes?: number;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description Where the file is on the server */
+            path?: string;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: double
+             * @description How many tokens a second it read in the last speed test
+             */
+            promptPerSecond?: number;
+            /**
+             * Format: date-time
+             * @description When it was last speed tested
+             */
+            testedAt?: string;
+            /**
+             * Format: double
+             * @description How many tokens a second it wrote in the last speed test
+             */
+            tokensPerSecond?: number;
+            /** @description Whether the file matched its checksum */
+            verified?: boolean;
+        };
+        /** @description New settings for a local model. */
+        AiModelUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The local model's new settings, which replace the old ones whole */
+            spec: components["schemas"]["AiModelSpec"];
+        };
+        AiNewConversation: {
+            /** @description The account it is about, whose plan and budget it uses, when you are one of the people of several or resell it; the first of yours when left out */
+            account?: string;
+            /**
+             * @description What the assistant may do on its own; the server's default when left out
+             * @enum {string}
+             */
+            mode?: "ask" | "auto" | "read-only";
+            /** @description What it is about; its first message names it when left out */
+            title?: string;
+        };
+        AiNewMessage: {
+            /** @description What they are looking at, which the assistant's tools follow */
+            context?: components["schemas"]["AiPageContext"];
+            /**
+             * @description What it is for, which picks the model: a question from the command bar, the chat, explaining a problem, or writing an automation; chat when left out
+             * @enum {string}
+             */
+            job?: "command" | "chat" | "diagnosis" | "automations";
+            /** @description The language to answer in, such as de or pt-BR; English when left out */
+            language?: string;
+            /** @description The model to answer with, as provider/model or local/name; the job's when left out */
+            model?: string;
+            /** @description What they write */
+            text: string;
+        };
+        AiPageContext: {
+            /** @description The kind on screen, such as web.site */
+            kind?: string;
+            /** @description The resources the message @-mentions */
+            mentions?: string[] | null;
+            /** @description The panel's address, such as /web/sites/site_01... */
+            path?: string;
+            /** @description The resource on screen */
+            resource?: string;
+        };
+        AiProgress: {
+            /**
+             * Format: int64
+             * @description How much of the file is on the server, in bytes
+             */
+            bytes: number;
+            /** @description Whether the whole file is there and verified */
+            done: boolean;
+            /**
+             * Format: double
+             * @description How much of it is there, from 0 to 100
+             */
+            percent: number;
+            /**
+             * Format: int64
+             * @description The file's size, in bytes
+             */
+            size: number;
+        };
+        /** @description Model provider: An API the assistant sends questions to: any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, Google Gemini, or a provider an add-on adds, with the models it offers. Its API key is kept encrypted and never reaches the browser. Which providers each account may use is set by the account's assistant access. */
+        AiProvider: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the model provider should be: its settings */
+            spec: components["schemas"]["AiProviderSpec"];
+            /** @description What Racksail last saw of the model provider, as its reconciler reports */
+            status?: components["schemas"]["AiProviderStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new model provider. */
+        AiProviderCreateRequest: {
+            /** @description An ID chosen up front, starting with aiprov_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: apiKey */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new model provider's settings */
+            spec: components["schemas"]["AiProviderSpec"];
+        };
+        /** @description One page of providers. */
+        AiProviderList: {
+            /** @description The providers on this page */
+            items: components["schemas"]["AiProvider"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        AiProviderSpec: {
+            /** @description For an add-on's provider, the add-on's name for it, as listAiProviderTypes gives it */
+            addon?: string;
+            /** @description A reference to the API key, set through the change's secrets; local servers such as Ollama need none. An add-on's provider gets it as its apiKey setting */
+            apiKey?: string;
+            /** @description Where the API answers, such as https://openrouter.ai/api/v1 or http://127.0.0.1:11434/v1 for Ollama; the provider's own address when left out. An add-on's provider takes none */
+            baseUrl?: string;
+            /** @description What it is for */
+            description?: string;
+            /** @description Whether the assistant leaves it alone for now */
+            disabled?: boolean;
+            /** @description The models it offers, by the names the provider gives them, such as gpt-4o-mini */
+            models: string[] | null;
+            /** @description A short name models are chosen by, such as openai in openai/gpt-4o-mini */
+            name: string;
+            /** @description For an add-on's provider, what the add-on is sent with each question besides the API key, such as a region */
+            settings?: {
+                [key: string]: string;
+            };
+            /**
+             * @description The API it speaks: OpenAI-compatible (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, Google Gemini, or an add-on's, which listAiProviderTypes lists
+             * @enum {string}
+             */
+            type: "openai" | "anthropic" | "gemini" | "addon";
+        };
+        AiProviderStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The address requests go to */
+            endpoint?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        AiProviderType: {
+            /** @description For an add-on's provider, its name, which a provider's settings give as addon */
+            addon?: string;
+            /** @description What it is */
+            description?: string;
+            /** @description The add-on that adds it */
+            owner?: string;
+            /** @description What it is called */
+            title: string;
+            /**
+             * @description The provider's type, as a provider's settings give it
+             * @enum {string}
+             */
+            type: "openai" | "anthropic" | "gemini" | "addon";
+        };
+        /** @description New settings for a model provider. */
+        AiProviderUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: apiKey */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The model provider's new settings, which replace the old ones whole */
+            spec: components["schemas"]["AiProviderSpec"];
+        };
+        AiReport: {
+            /**
+             * @description What was diagnosed
+             * @enum {string}
+             */
+            check: "site-down" | "site-slow" | "mail-delivery" | "dns" | "certificates" | "disk" | "migration";
+            /**
+             * @description What the report is about, as a code: site, mail, dns, certificates_of and migration name what they are about, sites, mail_domains, zones, certificates, disk and migrations don't
+             * @enum {string}
+             */
+            code: "site" | "sites" | "mail" | "mail_domains" | "dns" | "zones" | "certificates" | "certificates_of" | "disk" | "migration" | "migrations";
+            /** @description What each check found */
+            findings: components["schemas"]["AiFinding"][] | null;
+            /** @description The report's ID */
+            id: string;
+            /** @description The values the title names: name */
+            params?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description How many of its findings are problems
+             */
+            problems: number;
+            /**
+             * Format: date-time
+             * @description When it ran
+             */
+            ran: string;
+            /**
+             * @description The worst of what it found
+             * @enum {string}
+             */
+            status: "ok" | "warning" | "problem" | "unknown";
+            /** @description What it found, in a sentence, in English */
+            summary: string;
+            /** @description The site, domain or mail domain diagnosed */
+            target?: string;
+            /** @description What the report is about, in English */
+            title: string;
+            /**
+             * Format: int64
+             * @description How many of its findings are warnings
+             */
+            warnings: number;
+        };
+        AiSent: {
+            /**
+             * Format: int64
+             * @description The ID of the stream's event before the answer, to follow it from with Last-Event-ID
+             */
+            after: number;
+            /** @description The message, as the conversation keeps it */
+            message: components["schemas"]["AiMessage"];
+            /** @description The model answering, as provider/model or local/name */
+            model: string;
+        };
+        AiSpeedResult: {
+            /**
+             * Format: double
+             * @description How many tokens a second it read
+             */
+            promptPerSecond: number;
+            /**
+             * Format: int64
+             * @description How many threads it ran with
+             */
+            threads: number;
+            /**
+             * Format: double
+             * @description How many tokens a second the model wrote
+             */
+            tokensPerSecond: number;
+        };
+        AiStatus: {
+            /**
+             * Format: int64
+             * @description The tokens their account may use this month; no limit when left out
+             */
+            budget?: number;
+            /** @description Whether the server has a model for the assistant: a provider that is on, or a local model. Without one nobody gets an answer, and the assistant's screens say how to add one */
+            configured: boolean;
+            /** @description Whether only local models may be used */
+            localOnly?: boolean;
+            /**
+             * Format: int64
+             * @description The server's memory, in MB
+             */
+            memoryMB?: number;
+            /**
+             * @description The permission mode new conversations start in
+             * @enum {string}
+             */
+            mode: "ask" | "auto" | "read-only";
+            /** @description The models they may use, the default first */
+            models: components["schemas"]["AiModelChoice"][] | null;
+            /**
+             * @description The size of local model the server's memory fits best; none when it fits none
+             * @enum {string}
+             */
+            recommended?: "small" | "medium" | "large";
+            /**
+             * Format: int64
+             * @description How many days conversations are kept after their last message
+             */
+            retentionDays: number;
+            /** @description Whether the shell tool is offered to them */
+            shell?: boolean;
+            /**
+             * Format: int64
+             * @description The tokens their account used this month; theirs for the server's people
+             */
+            usedTokens: number;
+        };
+        AiStreamError: {
+            /** @description The error's code */
+            code: string;
+            /** @description What went wrong, in English */
+            message: string;
+            /** @description The values the message names */
+            params?: {
+                [key: string]: unknown;
+            };
+        };
+        AiStreamEvent: {
+            /** @description Why the answer failed */
+            error?: components["schemas"]["AiStreamError"];
+            /** @description The message, for a message */
+            message?: components["schemas"]["AiMessage"];
+            /** @description The model answering */
+            model?: string;
+            /**
+             * @description Where the answer is: thinking, running a tool, waiting for approval, done, failed or stopped
+             * @enum {string}
+             */
+            state?: "thinking" | "tool" | "waiting" | "done" | "failed" | "stopped";
+            /** @description The text the model wrote, for a delta */
+            text?: string;
+            /** @description The tool running, for the tool state */
+            tool?: string;
+            /**
+             * @description What the event is: text as the model writes it, a message kept in the conversation, or where the answer is
+             * @enum {string}
+             */
+            type: "delta" | "message" | "state";
+        };
+        AiTool: {
+            /** @description Whether every call needs your approval, in auto mode too: what it changes routes mail or reaches addresses its arguments name, or isn't all in its arguments, as with a restore or an add-on's kind */
+            approval?: boolean;
+            /** @description The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names */
+            asksFor?: string[] | null;
+            /** @description What it does, in full */
+            description?: string;
+            /** @description Whether it removes data */
+            destructive?: boolean;
+            /** @description Whether it can be previewed as a change set first */
+            dryRun?: boolean;
+            /** @description The group it is in: the module whose operation it is, or core */
+            group: string;
+            /** @description The kind it is about */
+            kind?: string;
+            /** @description The HTTP method */
+            method: string;
+            /** @description Whether it changes anything */
+            mutating: boolean;
+            /** @description The tool's name, which is the operation's ID */
+            name: string;
+            /** @description The operation's path */
+            path: string;
+            /** @description The permission it needs */
+            permission?: string;
+            /** @description Whether what it does can be undone */
+            reversible?: boolean;
+            /**
+             * @description How much harm it can do
+             * @enum {string}
+             */
+            risk: "read" | "low" | "medium" | "high" | "critical";
+            /** @description What it takes, as a JSON schema: the operation's parameters, and its body under body */
+            schema: unknown;
+            /** @description What it does, in a few words */
+            summary: string;
+        };
+        AiToolCall: {
+            /** @description What the tool was given, as JSON */
+            arguments: unknown;
+            /** @description The call's ID, which its result answers */
+            id: string;
+            /** @description The tool */
+            name: string;
+            /** @description What the provider asks to be sent back with the call in later requests */
+            signature?: string;
+        };
+        AiToolResult: {
+            /** @description The call it answers */
+            callId: string;
+            /** @description Why it failed */
+            error?: string;
+            /** @description The tool */
+            name: string;
+            /**
+             * @description How much harm the tool can do
+             * @enum {string}
+             */
+            risk: "read" | "low" | "medium" | "high" | "critical";
+            /**
+             * @description Where the call is: done, previewed as a change set to review, waiting for approval, denied, or failed
+             * @enum {string}
+             */
+            state: "done" | "previewed" | "waiting" | "denied" | "failed";
+            /**
+             * Format: int64
+             * @description The HTTP status the API answered the call with
+             */
+            status?: number;
+        };
+        AiUsage: {
+            /**
+             * Format: int64
+             * @description Tokens the model read
+             */
+            input: number;
+            /**
+             * Format: int64
+             * @description Tokens the model wrote
+             */
+            output: number;
+        };
+        AiUsageReport: {
+            /**
+             * Format: int64
+             * @description The account's budget for the month, when one account was asked for and it has one
+             */
+            budget?: number;
+            /** @description The tokens used, by person, account and model, the most first */
+            rows: components["schemas"]["AiUsageRow"][] | null;
+            /**
+             * Format: date-time
+             * @description When the month began
+             */
+            since: string;
+            /**
+             * Format: int64
+             * @description Every token counted
+             */
+            total: number;
+        };
+        AiUsageRow: {
+            /** @description Their account, for an account's people */
+            account?: string;
+            /**
+             * Format: int64
+             * @description How many answers it took
+             */
+            answers: number;
+            /**
+             * Format: int64
+             * @description Tokens the model read
+             */
+            input: number;
+            /** @description The model */
+            model: string;
+            /**
+             * Format: int64
+             * @description Tokens the model wrote
+             */
+            output: number;
+            /** @description The provider, or local */
+            provider: string;
+            /** @description The person */
+            user: string;
+        };
         AlertChannelInput: {
             /** @description The channel's settings, as its form asks for them. They're kept encrypted and never shown again */
             settings?: unknown;
@@ -16784,6 +18514,10 @@ export interface components {
             readOnly?: boolean;
             /** @description The key of the share item mounted */
             share?: string;
+        };
+        ApprovalInputBody: {
+            /** @description Whether to run it; false refuses it */
+            approve: boolean;
         };
         ArchiveItem: {
             /** @description A rule that fires an alert */
@@ -21116,6 +22850,10 @@ export interface components {
             /** @description What they contributed, in English */
             summary: string;
         };
+        ConversationsOutputBody: {
+            /** @description Your conversations, the latest first */
+            items: components["schemas"]["AiConversation"][] | null;
+        };
         /** @description Account: A customer or tenant: the sites, mail, databases and files that belong together, and the people who manage them. On the server an account is a Linux user with a home under /srv/racksail/accounts and a systemd slice, so the kernel enforces its limits and its services can't see other accounts. */
         CoreAccount: {
             /**
@@ -24030,6 +25768,13 @@ export interface components {
             /** @description The database user's new settings, which replace the old ones whole */
             spec: components["schemas"]["DatabasesUserSpec"];
         };
+        DeletedOutputBody: {
+            /**
+             * Format: int64
+             * @description How many conversations were deleted, or would be on a dry run
+             */
+            deleted: number;
+        };
         DeliveriesOutputBody: {
             /** @description The deliveries on this page, newest first */
             deliveries: components["schemas"]["Delivery"][] | null;
@@ -25498,6 +27243,10 @@ export interface components {
             };
             /** @description The zone's new settings, which replace the old ones whole */
             spec: components["schemas"]["DnsZoneSpec"];
+        };
+        DocsOutputBody: {
+            /** @description The sections that match, best first */
+            items: components["schemas"]["AiDocHit"][] | null;
         };
         DoneOutputBody: {
             /** @description Whether it was done; false for a dry run */
@@ -40329,6 +42078,10 @@ export interface components {
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
         };
+        ProviderTypesOutputBody: {
+            /** @description The APIs the assistant speaks, then the providers add-ons add */
+            types: components["schemas"]["AiProviderType"][] | null;
+        };
         ProvidersOutputBody: {
             /** @description The providers of destinations, in the order the panel offers them */
             providers: components["schemas"]["BackupsProvider"][] | null;
@@ -42314,6 +44067,10 @@ export interface components {
              */
             steppedUpUntil: string;
         };
+        StoppedOutputBody: {
+            /** @description Whether an answer was being written, and was stopped */
+            stopped: boolean;
+        };
         StorageAddDiskInput: {
             /** @description The disk's serial number, typed to confirm that everything on it is destroyed */
             confirm: string;
@@ -43603,6 +45360,10 @@ export interface components {
         TokensOutputBody: {
             /** @description The API tokens, without their secrets */
             tokens: components["schemas"]["TokenView"][] | null;
+        };
+        ToolsOutputBody: {
+            /** @description The tools, those of the page first */
+            items: components["schemas"]["AiTool"][] | null;
         };
         TotpOutputBody: {
             /** @description The QR code, as a data: URL of a PNG image */
@@ -47098,6 +48859,1858 @@ export interface operations {
                 };
             };
             /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAiAccessRules: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, account, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose account is this value */
+                account?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of access rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiAccessList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createAiAccess: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiAccessCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAiAccess: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The assistant access's ID, which starts with aiacc_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The assistant access */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiAccess"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateAiAccess: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The assistant access's ID, which starts with aiacc_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiAccessUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteAiAccess: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the assistant access since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The assistant access's ID, which starts with aiacc_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the assistant access from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAiAccessHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The assistant access's ID, which starts with aiacc_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAiConversations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createAiConversation: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiNewConversation"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiConversationDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteAiConversations: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAiConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The conversation's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiConversationDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteAiConversation: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The conversation's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateAiConversation: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The conversation's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiConversationUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiConversationDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    decideAiApproval: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The conversation's ID */
+                id: string;
+                /** @description The tool call waiting for approval */
+                call: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiConversationDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sendAiMessage: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The conversation's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiNewMessage"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiSent"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    runAiShellCommand: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The conversation's ID */
+                id: string;
+                /** @description The shell command waiting for approval */
+                call: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiConversationDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    stopAiConversation: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The conversation's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoppedOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    streamAiConversation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The last event you got, to carry on after it */
+                "Last-Event-ID"?: string;
+            };
+            path: {
+                /** @description The conversation's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A stream of Server-Sent Events, one update of the conversation per event */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": {
+                        /** @description The update */
+                        data: components["schemas"]["AiStreamEvent"];
+                        /**
+                         * @description The event's name
+                         * @constant
+                         */
+                        event: "update";
+                        /** @description Send it back as Last-Event-ID to resume after this event */
+                        id?: string;
+                    }[];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    runAiDiagnosis: {
+        parameters: {
+            query?: {
+                /** @description The site, domain or mail domain, by ID or name, where the check needs one */
+                target?: string;
+            };
+            header?: never;
+            path: {
+                /** @description What to diagnose */
+                check: "site-down" | "site-slow" | "mail-delivery" | "dns" | "certificates" | "disk" | "migration";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiReport"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    searchAiDocs: {
+        parameters: {
+            query?: {
+                /** @description What to look for */
+                q?: string;
+                /** @description How many sections to answer with at most */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAiLocalServices: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of local services */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiLocalList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createAiLocal: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiLocalCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAiLocal: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The local model service's ID, which starts with ailocal_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The local model service */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiLocal"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateAiLocal: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The local model service's ID, which starts with ailocal_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiLocalUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteAiLocal: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the local model service since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The local model service's ID, which starts with ailocal_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the local model service from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAiLocalHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The local model service's ID, which starts with ailocal_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    callAiMcp: {
+        parameters: {
+            query?: {
+                /** @description The account whose plan the tools' use counts against, when the token's person is one of the people of several or resells it; the first of theirs when left out */
+                account?: string;
+            };
+            header?: {
+                /** @description The protocol version agreed when the client initialized */
+                "MCP-Protocol-Version"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A JSON-RPC message, or a batch of them */
+        requestBody: {
+            content: {
+                "application/json": string;
+            };
+        };
+        responses: {
+            /** @description The JSON-RPC answer */
+            200: {
+                headers: {
+                    "Content-Type"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description The message was a notification, which gets no answer */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listAiModels: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of models */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiModelList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createAiModel: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiModelCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAiModel: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The local model's ID, which starts with aimodel_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The local model */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiModel"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateAiModel: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The local model's ID, which starts with aimodel_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiModelUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteAiModel: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the local model since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The local model's ID, which starts with aimodel_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the local model from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    speedTestAiModel: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The local model's ID, which starts with aimodel_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAiModelHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The local model's ID, which starts with aimodel_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAiModelProgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The model's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiProgress"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    streamAiModelProgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The model's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A stream of Server-Sent Events, one for each step of the download */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": {
+                        /** @description How far the download got */
+                        data: components["schemas"]["AiProgress"];
+                        /**
+                         * @description The event's name
+                         * @constant
+                         */
+                        event: "progress";
+                        /** @description Send it back as Last-Event-ID to resume after this event */
+                        id?: string;
+                    }[];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAiProviderTypes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderTypesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAiProviders: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, type, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Only those whose type is this value */
+                type?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of providers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiProviderList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createAiProvider: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiProviderCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAiProvider: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The model provider's ID, which starts with aiprov_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The model provider */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiProvider"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateAiProvider: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The model provider's ID, which starts with aiprov_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiProviderUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteAiProvider: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the model provider since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The model provider's ID, which starts with aiprov_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the model provider from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAiProviderHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The model provider's ID, which starts with aiprov_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAiStatus: {
+        parameters: {
+            query?: {
+                /** @description The account to answer for, when you are one of the people of several or resell it; the first of yours when left out */
+                account?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAiTools: {
+        parameters: {
+            query?: {
+                /** @description The panel page whose tools to list first, such as /web/sites/site_01... */
+                page?: string;
+                /** @description The kind on screen, whose module's tools come first */
+                kind?: string;
+                /** @description Words the tools must match */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAiUsage: {
+        parameters: {
+            query?: {
+                /** @description Only this account's people; the server's admins see everyone's when left out */
+                account?: string;
+                /** @description How many months before this one to count from; this month alone when 0 */
+                months?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiUsageReport"];
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;

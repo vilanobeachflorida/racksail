@@ -216,7 +216,10 @@ export default function CommandBar() {
                   forceMount
                 >
                   {slash ? (
-                    (assistant.slashCommands ?? [])
+                    [
+                      ...(assistant.slashCommands ?? []),
+                      ...modules.flatMap((m) => m.slashCommands ?? []),
+                    ]
                       .filter((c) => `/${c.name}`.startsWith(query.split(" ")[0] ?? ""))
                       .map((c) => (
                         <CommandItem

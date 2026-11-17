@@ -299,6 +299,11 @@ export interface ModuleRest {
   readonly assistantHints?: readonly AssistantHint[];
   /** What it shows in front of every screen while it is on. */
   readonly overlays?: readonly ShellOverlay[];
+  /**
+   * Only the assistant module has these: the slash commands the command bar
+   * offers while the assistant is on, beside any its entry names.
+   */
+  readonly slashCommands?: readonly SlashCommand[];
 }
 
 /**

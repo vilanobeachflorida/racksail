@@ -326,10 +326,15 @@ type ServiceSpec struct {
 	// UMask is the file mode creation mask, such as 0007 for a service
 	// whose files its group must be able to change; systemd's 0022 when
 	// empty.
-	UMask    string
-	Limits   ResourceLimits
-	Sandbox  *Sandbox
-	WantedBy []string
+	UMask string
+	// Background runs the service only when the CPU and the disks have
+	// nothing else to do: the highest nice value, which is the lowest
+	// priority, and the idle CPU and I/O scheduling classes, for work that
+	// must never slow anything down.
+	Background bool
+	Limits     ResourceLimits
+	Sandbox    *Sandbox
+	WantedBy   []string
 }
 
 var (
@@ -460,6 +465,11 @@ func (s ServiceSpec) Unit() (UnitFile, error) {
 			return u, fmt.Errorf("umask %q: %w", s.UMask, ErrInvalid)
 		}
 		svc.Add("UMask", s.UMask)
+	}
+	if s.Background {
+		svc.Add("Nice", "19")
+		svc.Add("CPUSchedulingPolicy", "idle")
+		svc.Add("IOSchedulingClass", "idle")
 	}
 	limits, err := s.Limits.Entries()
 	if err != nil {

@@ -1,0 +1,48 @@
+format: 1
+kind: model
+id: granite-3-3-2b
+name: Granite 3.3 2B Instruct
+version: "3.3"
+summary: A small model that follows instructions closely and calls tools reliably, for servers with a few GB of memory to spare.
+description: >-
+  The 2-billion-parameter instruction model of IBM's Granite 3.3 family, quantized to 4 bits by its publisher.
+  It was trained for tool calling and for answering from documents, which suits checking a server's state
+  and reading its logs, and it runs on a few cores with about 3 GB of memory.
+license: Apache-2.0
+licenseClass: open-source
+homepage: https://huggingface.co/ibm-granite/granite-3.3-2b-instruct-GGUF
+source: https://huggingface.co/ibm-granite/granite-3.3-2b-instruct
+icon: icon.svg
+categories: [ai]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [ai], memoryMB: 3072, diskMB: 1500}
+model:
+  family: granite
+  parameters: 2B
+  quantization: Q4_K_M
+  format: gguf
+  contextLength: 131072
+  size: small
+  capabilities: [chat, tools]
+downloads:
+  - url: https://huggingface.co/ibm-granite/granite-3.3-2b-instruct-GGUF/resolve/7cdf86ccd1f1bb3491c9b7017b033f2e51367397/granite-3.3-2b-instruct-Q4_K_M.gguf
+    sha256: ac71e9e32c0bea919b409c5918f69ca74339854b0319c5065e4e9fb6d95c4852
+    size: 1545303328
+resources:
+  - name: model
+    kind: ai.model
+    spec:
+      name: granite-3-3-2b
+      title: Granite 3.3 2B Instruct
+      url: https://huggingface.co/ibm-granite/granite-3.3-2b-instruct-GGUF/resolve/7cdf86ccd1f1bb3491c9b7017b033f2e51367397/granite-3.3-2b-instruct-Q4_K_M.gguf
+      sha256: ac71e9e32c0bea919b409c5918f69ca74339854b0319c5065e4e9fb6d95c4852
+      sizeBytes: 1545303328
+      size: small
+      license: Apache-2.0
+      parameters: 2B
+      quantization: Q4_K_M
+      contextLength: 131072
+health:
+  - {type: resource, target: model}
+tests:
+  timeoutSeconds: 3600

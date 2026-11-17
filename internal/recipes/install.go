@@ -1028,6 +1028,13 @@ func signatureDetail(d Download) string {
 // unverified lists the recipe's downloads that weren't checked yet, as
 // they are pinned now.
 func unverified(r *Recipe, st InstallationStatus) []Download {
+	// A model's files are gigabytes that its ai.model resource downloads
+	// in the background, picking up after interruptions, and checks
+	// against these same pins before the model is used; fetching them
+	// here first would download each twice, the first time in one go.
+	if r.Kind == KindModel {
+		return nil
+	}
 	var out []Download
 	for _, d := range r.Downloads {
 		if !slices.ContainsFunc(st.Downloads, func(v VerifiedDownload) bool { return v.URL == d.URL && v.SHA256 == d.SHA256 && v.Size == d.Size }) {

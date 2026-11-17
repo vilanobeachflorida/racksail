@@ -49,6 +49,8 @@ It runs gofmt, go vet and staticcheck for macOS and Linux, builds for darwin, li
 | `make e2e-pseudo` | Every screen in the pseudo-locales en-XA and ar-XB: text that skipped the message catalogs, layouts that can't take longer text, and right-to-left layouts that don't mirror |
 | `make ci-lint` | The workflows, with actionlint, and the shell scripts, with shellcheck |
 
+Every release also runs `make ai-eval`, the assistant's scripted scenarios for each size of model, and goes out only when they pass. `make ai-eval-live` asks a real model the same kind of questions; `make help` says what it needs.
+
 Pull requests also need every commit signed off, which CI checks; see [Contributing](../../community/contributing/).
 
 ## Generated files

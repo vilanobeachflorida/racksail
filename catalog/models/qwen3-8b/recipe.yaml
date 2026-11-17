@@ -1,0 +1,49 @@
+format: 1
+kind: model
+id: qwen3-8b
+name: Qwen3 8B
+version: "3"
+summary: A large model for longer investigations and careful changes, on servers with memory and cores to spare.
+description: >-
+  The 8-billion-parameter model of Alibaba Cloud's Qwen3 family, quantized to 4 bits by its publisher. It
+  follows longer investigations across many tool calls, reasons through a problem before answering, writes
+  code and configuration, and answers in over a hundred languages. It needs about 6.5 GB of memory and
+  answers best with eight cores or more.
+license: Apache-2.0
+licenseClass: open-source
+homepage: https://huggingface.co/Qwen/Qwen3-8B-GGUF
+source: https://huggingface.co/Qwen/Qwen3-8B
+icon: icon.svg
+categories: [ai]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [ai], memoryMB: 6400, diskMB: 4800}
+model:
+  family: qwen3
+  parameters: 8B
+  quantization: Q4_K_M
+  format: gguf
+  contextLength: 32768
+  size: large
+  capabilities: [chat, tools, code]
+downloads:
+  - url: https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/7c41481f57cb95916b40956ab2f0b139b296d974/Qwen3-8B-Q4_K_M.gguf
+    sha256: d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785
+    size: 5027783488
+resources:
+  - name: model
+    kind: ai.model
+    spec:
+      name: qwen3-8b
+      title: Qwen3 8B
+      url: https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/7c41481f57cb95916b40956ab2f0b139b296d974/Qwen3-8B-Q4_K_M.gguf
+      sha256: d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785
+      sizeBytes: 5027783488
+      size: large
+      license: Apache-2.0
+      parameters: 8B
+      quantization: Q4_K_M
+      contextLength: 32768
+health:
+  - {type: resource, target: model}
+tests:
+  timeoutSeconds: 7200
