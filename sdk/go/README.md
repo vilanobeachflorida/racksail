@@ -39,7 +39,7 @@ go run . --socket /tmp/guard.sock
 |---|---|
 | Hooks of every kind, with `addon.Deny` for a validate hook's refusal | `Validate`, `Modify`, `Observe`, `System` |
 | Capabilities | `ProvideDNS`, `ProvideSignIn`, `ProvideSecondStep`, `ProvideNotifier`, and `Provide` for any method |
-| Kinds an add-on adds, with the steps their plans may use | `Kind`, `addon.WriteFile`, `addon.EnsureDir`, `addon.RemovePath`, `addon.ReadFile`, `addon.StatPath`, `addon.ListDir` |
+| Kinds an add-on adds, with the steps their plans may use | `Kind`, `addon.WriteFile`, `addon.EnsureDir`, `addon.RemovePath`, `addon.ReadFile`, `addon.StatPath`, `addon.ListDir`. A kind's `Secrets` are its secret fields, which hold references whose values `Panel.Secret` reads |
 | Routes and screens, and who asks for them | `Route`, `Screens`, `addon.RequestActor`, `addon.FrameOf` |
 | The panel's API, as the add-on and within its permissions | `addon.Panel`, from `addon.Connect`, with `List`, `All`, `Get`, `Create`, `Update`, `Delete`, `Action` and `Secret` |
 | Manifests | `addon.Manifest`, its `Validate`, and `ManifestYAML` |
@@ -69,7 +69,7 @@ func TestFrozenSitesWait(t *testing.T) {
 | Capabilities | `Provide`, and `DNS` with the panel's checks of what DNS providers answer |
 | Kinds | `Plan`, and `Apply`, which carries out the plan's steps in `KindDir` first |
 | Routes and screens | `Request`, which passes a body on in chunks as the panel's proxy does, and `Screen` |
-| The API the add-on calls | `Put`, `PutSecret`, `Resource`, `Submitted`, with `Defaults`, `KindTitle` and `OnChange` for what the panel plans of a change |
+| The API the add-on calls | `Put`, `PutSecret`, `PutSecrets`, which sets secret fields as a change bringing their values would, `Resource`, `Submitted`, with `Defaults`, `KindTitle` and `OnChange` for what the panel plans of a change |
 
 A change set is filled in as the panel fills it in: each change's scope, source and diff, a title such as "Create backup policy", and the risk of its riskiest change. The harness answers the add-on's API calls in the panel's order, refusing what its token may not do before looking for the resource, and an update replaces a resource's settings whole. A modify hook that changes a field it may not write or adds a change it may not make, a plan whose steps leave the add-on's directory and a DNS provider that answers with records outside the zone all fail, as the panel would refuse them.
 

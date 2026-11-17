@@ -104,6 +104,27 @@ kinds:
 - The kinds go with the add-on, so what went with it can't be put back: undoing a change set that removed the add-on together with resources of its kinds, as the removal of one that doesn't run does, is refused with `changeset.undo_kind_gone`, and so is undoing any other change that would put back resources of a kind that is gone. Installing the add-on again brings its kinds back, empty; after that, an undo of resources removed on their own, before the add-on, works again.
 - Only a server admin installs add-ons that add kinds, since the `system` level is for them alone.
 
+### Secret fields
+
+Settings can hold secrets, such as an API token or a webhook's address. List those fields under the kind's `secrets`, as dotted paths of string properties of its schema, such as `url` or `auth.token`, and the panel keeps their values as it keeps the secrets of its own kinds:
+
+```yaml
+kinds:
+  - name: chat.room
+    # …
+    schema:
+      type: object
+      required: [url, events]
+      properties:
+        url: {type: string, pattern: "^https://hooks\\.slack\\.com/services/"}
+        events: {type: array, items: {enum: [deploys, backups]}}
+    secrets: [url]
+```
+
+- A change sends a secret field's value apart from the settings, in its `secrets` by the field's path: `{"spec": {"events": ["deploys"]}, "secrets": {"url": "https://hooks.slack.com/services/…"}}`. The panel checks the value against the field's schema, with problems that never repeat it, stores it encrypted as one of the resource's secrets, and puts a reference to it in the field, such as `room_01j9…/url.chg_01j9…`. Settings that hold anything but a reference to the resource's own secret there are refused, so the value never reaches the settings, their history, previews, hooks or the audit log.
+- An empty value clears the field, and a change that sends none keeps the reference the field holds. The panel's forms show the field as a secret, never shown again once saved.
+- The add-on gets the reference in the settings it plans and applies, and reads the value with `GET /secrets/<reference>` on the panel's socket when it needs it, which takes the `secrets` permission; a kind with secret fields can't be added without it. A new value is stored once its change is applied, so a plan for the preview can't read it yet, and leaves checking it to the panel.
+
 ## What an add-on may read and change
 
 An add-on's `permissions` name the kinds it may read and change, each as a data scope:

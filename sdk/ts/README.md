@@ -27,7 +27,7 @@ await addon.run();
 |---|---|
 | Hooks of every kind | `validate`, `modify`, `observe` and `system`. A validate hook throws `deny(reason)` to refuse a change; a modify hook changes `call.changes` in place, or adds changes and effects with `call.add` and `call.addEffect`; a system hook patches `call.config`. Observe hooks answer at once and run in the background, so a slow one never trips the circuit breaker |
 | Capabilities | `provide(capability, method, fn)` for any method, and a typed helper for each capability the panel knows: `provideDNS`, which takes what opens a provider with `zones`, `records` and `setRecords`; `provideSignIn`, for a provider that checks passwords or one that signs people in on its own page, answering with `signIn` or `refuse`; `provideSecondStep`, whose `verify` answers `mfaPassed`, `mfaPending` or `mfaFailed`; and `provideNotifier`. `decodeSettings` refuses settings a provider doesn't know |
-| Kinds an add-on adds | `kind(decl, plan, apply)`, with the steps a plan may use: `writeFile`, `ensureDir`, `removePath`, `readFile`, `statPath` and `listDir`. A plan whose steps leave the add-on's directory fails before the panel sees it, as `checkSteps` finds |
+| Kinds an add-on adds | `kind(decl, plan, apply)`, with the steps a plan may use: `writeFile`, `ensureDir`, `removePath`, `readFile`, `statPath` and `listDir`. A plan whose steps leave the add-on's directory fails before the panel sees it, as `checkSteps` finds. A kind's `secrets` are its secret fields, which hold references whose values `panel.secret` reads |
 | Routes and screens | `route(method, path, summary, fn)`, where `{name}` stands for one part of the path, and `screens(fn)`; both get an `AddonRequest` with who asks, the path's parts and the body, and answer a `Reply`, such as `Reply.json(201, created)` or `Reply.html(page)`, or any other value as JSON |
 | The panel's API | `addon.panel`, a `Panel` that `run` connects from the environment, with `list`, `all`, `get`, `create`, `update`, `delete`, `action` and `secret` |
 | Errors the panel shows | `failed` and `invalid`, which take a stable code, and `AddonError` for any other status |
@@ -55,7 +55,7 @@ await panel.close();
 | Capabilities | `provide` |
 | Kinds | `plan`, and `apply`, which carries out the plan's steps in `kindDir` first |
 | Routes and screens | `request`, which sends a body in chunks as the panel's proxy does, and `screen`; both answer the status, headers and body |
-| The API the add-on calls | `put`, `putSecret` and `resource`, with `defaults`, `kindTitle` and `onChange` for what the panel plans of a change; `submitted` says what the add-on asked for |
+| The API the add-on calls | `put`, `putSecret`, `putSecrets`, which sets secret fields as a change bringing their values would, and `resource`, with `defaults`, `kindTitle` and `onChange` for what the panel plans of a change; `submitted` says what the add-on asked for |
 
 A change set is filled in as the panel fills it in: each change's scope, source and `diff`, a title such as "Create backup policy", and the risk of its riskiest change. The fake panel answers the add-on's API calls in the panel's order, refusing what its token may not do before looking for the resource, and an update replaces a resource's settings whole. A modify hook that changes a field it may not write, or adds a change it may not make, and a plan whose steps leave the add-on's directory fail the test, as the panel would refuse them; an error the add-on answers is a `Failure` with its status, its code and the problem details.
 

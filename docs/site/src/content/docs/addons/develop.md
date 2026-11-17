@@ -108,6 +108,16 @@ rooms, err := a.Panel.All(ctx, "chat.room", addon.ListOptions{})
 
 `Get` and `List` read, `Create`, `Update`, `Delete` and `Action` change resources through the change pipeline as anyone's changes go, with a preview when `addon.Change{DryRun: true}` asks for one, and `Secret` reads a secret of a resource the add-on may read, when it was allowed to read secrets. An update's settings replace the resource's whole, so read the resource, change what the add-on means to, and send it back with the revision it was read at, which turns a change someone made in between into a conflict rather than losing it.
 
+A webhook's address is all it takes to post to a room, so the chat notifier's kind lists it among its secret fields, `Secrets: []string{"url"}`, which asks for the `secrets` permission too. The panel then keeps each room's webhook as a secret of the room, and the room's `url` holds only a reference, which the add-on reads when it posts; [Secret fields](../hooks/#secret-fields) says how:
+
+```go
+var r Room // a room's settings: its url and events
+if err := res.DecodeSpec(&r); err != nil {
+	return err
+}
+hook, err := a.Panel.Secret(ctx, r.URL)
+```
+
 ## Provide a capability
 
 A capability is an interface the panel already knows, so the add-on only implements it. The Cloudflare add-on implements `addon.DNSProvider`, three methods that list zones, list a zone's records and replace the records of one name and type, and hands the SDK a function that opens it with the settings an admin saved:

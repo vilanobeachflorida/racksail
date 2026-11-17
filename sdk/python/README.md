@@ -29,7 +29,7 @@ if __name__ == "__main__":
 |---|---|
 | Hooks of every kind | The decorators `validate`, `modify`, `observe` and `system`. A validate hook raises `racksail_addon.Deny` to refuse a change; a modify hook changes `call.changes` in place, or adds changes and effects with `call.add` and `call.add_effect`; a system hook patches `call.config`. Observe hooks answer at once and run in a thread, so a slow one never trips the circuit breaker |
 | Capabilities | `provide(capability, method)` for any method, and a typed helper for each capability the panel knows: `provide_dns`, which takes what opens a provider with `zones`, `records` and `set_records`; `provide_sign_in`, for a provider that checks passwords or one that signs people in on its own page, answering with `racksail_addon.sign_in` or `racksail_addon.refuse`; `provide_second_step`, whose `verify` answers `racksail_addon.MFA_PASSED`, `racksail_addon.MFA_PENDING` or `racksail_addon.MFA_FAILED`; and `provide_notifier`. `racksail_addon.decode_settings` refuses settings a provider doesn't know |
-| Kinds an add-on adds | `kind(decl, plan, apply)`, with the steps a plan may use: `racksail_addon.write_file`, `racksail_addon.ensure_dir`, `racksail_addon.remove_path`, `racksail_addon.read_file`, `racksail_addon.stat_path` and `racksail_addon.list_dir` |
+| Kinds an add-on adds | `kind(decl, plan, apply)`, with the steps a plan may use: `racksail_addon.write_file`, `racksail_addon.ensure_dir`, `racksail_addon.remove_path`, `racksail_addon.read_file`, `racksail_addon.stat_path` and `racksail_addon.list_dir`. A kind's `secrets` are its secret fields, which hold references whose values `panel.secret` reads |
 | Routes and screens | The decorators `route(method, path, summary)`, where `{name}` stands for one part of the path, and `screens`; both get a `racksail_addon.Request` with who asks, the path's parts and the body, whichever way it comes |
 | The panel's API | `addon.panel`, a `racksail_addon.Panel` that `run` connects from the environment, with `list`, `all`, `get`, `create`, `update`, `delete`, `action` and `secret` |
 | Errors the panel shows | `racksail_addon.Failed` and `racksail_addon.Invalid` |
@@ -58,7 +58,7 @@ def test_frozen_sites_wait():
 | Capabilities | `provide` |
 | Kinds | `plan`, and `apply`, which carries out the plan's steps in `kind_dir` first |
 | Routes and screens | `request`, which sends a body in chunks as the panel's proxy does, and `screen` |
-| The API the add-on calls | `put`, `put_secret` and `resource`, with `defaults`, `kind_title` and `on_change` for what the panel plans of a change; `submitted` says what the add-on asked for |
+| The API the add-on calls | `put`, `put_secret`, `put_secrets`, which sets secret fields as a change bringing their values would, and `resource`, with `defaults`, `kind_title` and `on_change` for what the panel plans of a change; `submitted` says what the add-on asked for |
 
 A change set is filled in as the panel fills it in: each change's scope, source and `diff`, a title such as "Create backup policy", and the risk of its riskiest change. The fake panel answers the add-on's API calls in the panel's order, refusing what its token may not do before looking for the resource, and an update replaces a resource's settings whole. A modify hook that changes a field it may not write, or adds a change it may not make, and a plan whose steps leave the add-on's directory fail the test, as the panel would refuse them.
 

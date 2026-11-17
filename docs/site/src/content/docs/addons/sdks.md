@@ -57,7 +57,7 @@ To plan and apply a resource of a kind the add-on adds, the panel posts to `/kin
 
 | Field | What it holds |
 |---|---|
-| `resource` | The resource: its `id`, `kind`, `scope`, `labels`, `generation`, its settings in `spec`, its `status`, and `deleted` while it is deleted |
+| `resource` | The resource: its `id`, `kind`, `scope`, `labels`, `generation`, its settings in `spec`, its `status`, and `deleted` while it is deleted. A [secret field](../hooks/#secret-fields) holds a reference, whose value the add-on reads with `GET /secrets/<reference>` |
 | `action` | When an action of the resource is planned or applied rather than its settings, the action's `name` and its `input` |
 | `dir` | The only directory the plan's steps may touch, the add-on's own, which it can read |
 | `results` | For apply, what each step of the plan returned |
