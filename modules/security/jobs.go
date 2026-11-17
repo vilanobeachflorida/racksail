@@ -33,6 +33,7 @@ import (
 const (
 	jobScan      = "security.scan"
 	jobIntegrity = "security.integrity"
+	jobRelease   = "security.release"
 )
 
 // scanArgs is what a scan's job is given.
@@ -57,6 +58,7 @@ func (m *Module) handleJobs(svc *modules.Services) error {
 	for _, t := range []jobs.Type{
 		{Name: jobScan, Timeout: 12 * time.Hour, Resume: true, Run: m.runScan},
 		{Name: jobIntegrity, Timeout: 2 * time.Hour, Resume: true, Run: m.runIntegrity},
+		{Name: jobRelease, Timeout: 30 * time.Minute, Resume: true, Run: m.runReleaseCheck},
 	} {
 		if err := svc.Jobs.Handle(t); err != nil {
 			return err
@@ -410,7 +412,7 @@ func (sr *scanRun) hashOf(ctx context.Context, acct store.ID, rel string) string
 // so.
 func (sr *scanRun) found(ctx context.Context, f Finding) error {
 	now := sr.m.clock()
-	f.ID = findingID(f.Account, f.Path)
+	f.ID = f.key()
 	f.FirstSeen, f.LastSeen, f.State = now, now, StateOpen
 	rec := sr.m.records()
 	if row, err := rec.get(ctx, recFinding, f.ID); err == nil {
@@ -435,6 +437,10 @@ func (sr *scanRun) found(ctx context.Context, f Finding) error {
 		return nil
 	}
 	sr.seen[f.ID] = true
+	if f.State == StateOpen && sr.m.markedSafe(ctx, f.Account, f.SHA256) {
+		// The same contents were marked as safe elsewhere in the account.
+		f.State, f.By = StateIgnored, "marked as safe"
+	}
 	if f.State == StateIgnored {
 		return sr.m.putFinding(ctx, f)
 	}

@@ -656,8 +656,8 @@ var ClearState = agent.Register(agent.Def[agent.Empty, agent.Result]{
 type ScanReleaseInput struct {
 	Account string `json:"account" doc:"The account's slug"`
 	Path    string `json:"path" doc:"The archive or folder within the account's files"`
-	// Format is zip or tar.gz for an archive, dir for a folder.
-	Format string `json:"format" enum:"zip,tar.gz,dir" doc:"zip or tar.gz for an archive, dir for a folder"`
+	// Format is zip, tar or tar.gz for an archive, dir for a folder.
+	Format string `json:"format" enum:"zip,tar,tar.gz,dir" doc:"zip, tar or tar.gz for an archive, dir for a folder"`
 }
 
 // Validate implements agent.Input.
@@ -665,7 +665,7 @@ func (in ScanReleaseInput) Validate() error {
 	switch {
 	case !slugPattern.MatchString(in.Account):
 		return fmt.Errorf("%q isn't an account", in.Account)
-	case in.Format != "zip" && in.Format != "tar.gz" && in.Format != "dir":
+	case in.Format != "zip" && in.Format != "tar" && in.Format != "tar.gz" && in.Format != "dir":
 		return fmt.Errorf("format %q", in.Format)
 	}
 	return checkRelative("path", in.Path)
@@ -675,27 +675,44 @@ func (in ScanReleaseInput) Validate() error {
 type FileMatch struct {
 	Path string `json:"path" doc:"The file, within the archive or the folder"`
 	Match
+	SHA256 string `json:"sha256" doc:"The SHA-256 of the file's contents"`
+	Size   int64  `json:"size" doc:"Its size in bytes"`
 }
 
 // ScanReleaseOutput is what the rules matched.
 type ScanReleaseOutput struct {
+	// Dir is the folder read, once a link in its place was followed, as a
+	// release reached through a site's current link is.
+	Dir     string      `json:"dir,omitempty" doc:"The folder read, within the account's files, once a link in the path's place was followed"`
 	Matches []FileMatch `json:"matches" doc:"The files a rule matched, with the surest rule of each"`
 	Files   int         `json:"files" doc:"How many files the rules read"`
+	// Truncated says the check stopped at its bounds, so files past them
+	// went unread.
+	Truncated bool `json:"truncated,omitempty" doc:"Whether the check stopped at its bounds before reading everything"`
 }
 
-// Bounds of what one deploy check reads, so a large release can't hold a
-// deploy up for long.
+// Bounds of what one check reads, so a large release or an archive that
+// unpacks to far more than it weighs can't hold a deploy up or run the
+// agent out of memory.
 const (
 	maxReleaseFiles = 200_000
 	maxReleaseBytes = 1 << 30
+	// maxArchiveBytes bounds what an archive may unpack to while it is
+	// read, files the rules skip included.
+	maxArchiveBytes = 8 << 30
 )
+
+// errBounds stops a check at its bounds.
+var errBounds = errors.New("the check reached its bounds")
 
 // ScanRelease runs the web-shell rules over what a deploy puts live.
 var ScanRelease = agent.Register(agent.Def[ScanReleaseInput, ScanReleaseOutput]{
 	Name:    "security.ScanRelease",
 	Summary: "Look for web shells in what a deploy puts live",
 	Description: "Runs Racksail's web-shell rules over the PHP files in an archive uploaded for a deploy, or in a folder of an " +
-		"account's files, reading them in place without following symbolic links.",
+		"account's files, reading them in place without following symbolic links. A link in the folder's own place is followed " +
+		"when it leads to another folder of the same account, as a site's current release is reached. What it reads is bounded, " +
+		"and an archive is read only as far as it unpacks to a bounded size.",
 	ReadOnly: true,
 	Run: func(ctx context.Context, env *agent.Env, in ScanReleaseInput) (ScanReleaseOutput, error) {
 		root, files, err := accountRoot(env, in.Account, true)
@@ -704,10 +721,16 @@ var ScanRelease = agent.Register(agent.Def[ScanReleaseInput, ScanReleaseOutput]{
 		}
 		target := path.Join(root, in.Path)
 		out := ScanReleaseOutput{Matches: []FileMatch{}}
+		if in.Format == "dir" {
+			if target, err = followDirLink(ctx, files, root, target); err != nil {
+				return ScanReleaseOutput{}, fmt.Errorf("reading %s: %w", in.Path, err)
+			}
+			out.Dir = strings.TrimPrefix(strings.TrimPrefix(target, root), "/")
+		}
 		var read int64
 		check := func(name string, size int64, open func() (io.ReadCloser, error)) error {
 			if out.Files >= maxReleaseFiles || read > maxReleaseBytes {
-				return io.EOF
+				return errBounds
 			}
 			if !Scannable(name, size) {
 				return nil
@@ -724,7 +747,8 @@ var ScanRelease = agent.Register(agent.Def[ScanReleaseInput, ScanReleaseOutput]{
 			out.Files++
 			read += int64(len(data))
 			if m := ScanContent(name, data); len(m) > 0 {
-				out.Matches = append(out.Matches, FileMatch{Path: name, Match: worst(m)})
+				sum := sha256.Sum256(data)
+				out.Matches = append(out.Matches, FileMatch{Path: name, Match: worst(m), SHA256: hex.EncodeToString(sum[:]), Size: int64(len(data))})
 			}
 			return nil
 		}
@@ -734,14 +758,36 @@ var ScanRelease = agent.Register(agent.Def[ScanReleaseInput, ScanReleaseOutput]{
 		case "zip":
 			err = scanZip(ctx, files, target, check)
 		default:
-			err = scanTarGz(ctx, files, target, check)
+			err = scanTar(ctx, files, target, in.Format == "tar.gz", check)
 		}
-		if err != nil && !errors.Is(err, io.EOF) {
+		if errors.Is(err, errBounds) {
+			out.Truncated, err = true, nil
+		}
+		if err != nil {
 			return ScanReleaseOutput{}, fmt.Errorf("reading %s: %w", in.Path, err)
 		}
 		return out, nil
 	},
 })
+
+// followDirLink follows a link in a folder's place, once, as web hosting's
+// copy of a site's current release does, as long as it leads to a folder
+// within the same account.
+func followDirLink(ctx context.Context, files system.Files, root, p string) (string, error) {
+	info, err := files.Stat(ctx, p)
+	if err != nil || !info.IsSymlink() {
+		return p, err
+	}
+	target := info.Target
+	if !path.IsAbs(target) {
+		target = path.Join(path.Dir(p), target)
+	}
+	target = path.Clean(target)
+	if !strings.HasPrefix(target, root+"/") {
+		return "", fmt.Errorf("%s leads outside the account's files: %w", p, system.ErrInvalid)
+	}
+	return target, nil
+}
 
 type entryCheck func(name string, size int64, open func() (io.ReadCloser, error)) error
 
@@ -772,6 +818,30 @@ func walkFiles(ctx context.Context, files system.Files, dir, rel string, check e
 	return nil
 }
 
+// boundedReader stops reading once the context ends or more than max bytes
+// went through it, so neither a slow archive nor one that unpacks to far
+// more than it weighs outlasts the check.
+type boundedReader struct {
+	ctx  context.Context
+	r    io.Reader
+	left int64
+}
+
+func (b *boundedReader) Read(p []byte) (int, error) {
+	if err := b.ctx.Err(); err != nil {
+		return 0, err
+	}
+	if b.left <= 0 {
+		return 0, errBounds
+	}
+	if int64(len(p)) > b.left {
+		p = p[:b.left]
+	}
+	n, err := b.r.Read(p)
+	b.left -= int64(n)
+	return n, err
+}
+
 func scanZip(ctx context.Context, files system.Files, p string, check entryCheck) error {
 	r, err := files.OpenRandom(ctx, p)
 	if err != nil {
@@ -782,6 +852,7 @@ func scanZip(ctx context.Context, files system.Files, p string, check entryCheck
 	if err != nil {
 		return err
 	}
+	unpacked := &boundedReader{ctx: ctx, left: maxArchiveBytes}
 	for _, f := range zr.File {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -790,25 +861,42 @@ func scanZip(ctx context.Context, files system.Files, p string, check entryCheck
 			continue
 		}
 		f := f
-		if err := check(f.Name, int64(f.UncompressedSize64), func() (io.ReadCloser, error) { return f.Open() }); err != nil {
+		open := func() (io.ReadCloser, error) {
+			rc, err := f.Open()
+			if err != nil {
+				return nil, err
+			}
+			unpacked.r = rc
+			return struct {
+				io.Reader
+				io.Closer
+			}{unpacked, rc}, nil
+		}
+		if err := check(f.Name, int64(f.UncompressedSize64), open); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func scanTarGz(ctx context.Context, files system.Files, p string, check entryCheck) error {
+// scanTar reads a tar archive, compressed with gzip or not. Every byte it
+// unpacks goes through one bounded reader, the entries it skips included.
+func scanTar(ctx context.Context, files system.Files, p string, gzipped bool, check entryCheck) error {
 	r, err := files.Open(ctx, p)
 	if err != nil {
 		return err
 	}
 	defer r.Close()
-	gz, err := gzip.NewReader(r)
-	if err != nil {
-		return err
+	var stream io.Reader = &boundedReader{ctx: ctx, r: r, left: maxArchiveBytes}
+	if gzipped {
+		gz, err := gzip.NewReader(stream)
+		if err != nil {
+			return err
+		}
+		defer gz.Close()
+		stream = &boundedReader{ctx: ctx, r: gz, left: maxArchiveBytes}
 	}
-	defer gz.Close()
-	tr := tar.NewReader(gz)
+	tr := tar.NewReader(stream)
 	for {
 		if err := ctx.Err(); err != nil {
 			return err

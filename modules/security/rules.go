@@ -50,14 +50,34 @@ type Rule struct {
 	ID       string   `json:"id" doc:"The rule's id" example:"php.shell.wso"`
 	Title    string   `json:"title" doc:"What the rule finds"`
 	Severity Severity `json:"severity" enum:"critical,high,medium" doc:"How sure the rule is: critical for a known shell, high for code that runs what a request sends, medium for code hidden the way shells hide"`
-	pattern  *regexp.Regexp
+	// find returns where the rule matches content first, or nil.
+	find func(content []byte) []int
 }
 
 // request is what a request sends PHP, by every name shells reach it.
 const request = `\$_(?:GET|POST|REQUEST|COOKIE|SERVER\s*\[\s*['"]HTTP_|FILES)|getallheaders\s*\(|php://input`
 
 func rule(id, title string, sev Severity, pattern string) Rule {
-	return Rule{ID: id, Title: title, Severity: sev, pattern: regexp.MustCompile(pattern)}
+	return Rule{ID: id, Title: title, Severity: sev, find: regexp.MustCompile(pattern).FindIndex}
+}
+
+// imageMagic are how GIF, PNG and JPEG files start. They are raw bytes,
+// which a regular expression can't match, since it reads text as UTF-8.
+var imageMagic = [][]byte{[]byte("GIF87a"), []byte("GIF89a"), []byte("\x89PNG\r\n\x1a\n"), []byte("\xff\xd8\xff")}
+
+// phpInImage finds a PHP opening tag within the first bytes after an
+// image's magic, where a shell hidden in an image puts it.
+func phpInImage(content []byte) []int {
+	for _, magic := range imageMagic {
+		if !bytes.HasPrefix(content, magic) {
+			continue
+		}
+		window := content[len(magic):min(len(content), len(magic)+512+len("<?php"))]
+		if i := bytes.Index(bytes.ToLower(window), []byte("<?php")); i >= 0 {
+			return []int{len(magic) + i, len(magic) + i + len("<?php")}
+		}
+	}
+	return nil
 }
 
 // rules are the web-shell rules, the surest first.
@@ -82,7 +102,7 @@ var rules = []Rule{
 	rule("php.obfuscated.eval", "Runs code it unpacks from an encoded string", SeverityMedium, `(?i)\beval\s*\(\s*(?:@?\s*(?:base64_decode|gzinflate|gzuncompress|gzdecode|str_rot13|strrev|hex2bin|convert_uudecode)\s*\(\s*){2,}`),
 	rule("php.obfuscated.blob", "Runs code hidden in a long encoded string", SeverityMedium, `(?i)\b(?:eval|assert)\s*\(\s*(?:base64_decode|gzinflate|gzuncompress)\s*\(\s*['"][A-Za-z0-9+/=]{1000,}['"]`),
 	rule("php.obfuscated.chr", "Builds the names of what it runs from character codes", SeverityMedium, `(?i)(?:chr\(\s*\d{2,3}\s*\)\s*\.\s*){8,}`),
-	rule("php.hidden.image", "PHP code inside an image", SeverityMedium, `^(?:GIF8[79]a|\x89PNG|\xff\xd8\xff)[\s\S]{0,512}<\?php`),
+	{ID: "php.hidden.image", Title: "PHP code inside an image", Severity: SeverityMedium, find: phpInImage},
 }
 
 // Rules lists the web-shell rules.
@@ -124,7 +144,26 @@ func LooksLikePHP(name string, content []byte) bool {
 	if phpExtensions[strings.ToLower(path.Ext(name))] {
 		return true
 	}
-	return bytes.Contains(content, []byte("<?php")) || bytes.Contains(content, []byte("<?="))
+	return hasOpenTag(content)
+}
+
+// hasOpenTag reports whether content holds a PHP opening tag, <?php in any
+// case, as PHP reads it, or <?=.
+func hasOpenTag(content []byte) bool {
+	for i := 0; ; {
+		j := bytes.Index(content[i:], []byte("<?"))
+		if j < 0 {
+			return false
+		}
+		k := i + j + 2
+		if k < len(content) && content[k] == '=' {
+			return true
+		}
+		if k+3 <= len(content) && bytes.EqualFold(content[k:k+3], []byte("php")) {
+			return true
+		}
+		i = k
+	}
 }
 
 // ScanContent runs the rules over a file's contents and returns what
@@ -138,7 +177,7 @@ func ScanContent(name string, content []byte) []Match {
 	}
 	var out []Match
 	for _, r := range rules {
-		loc := r.pattern.FindIndex(content)
+		loc := r.find(content)
 		if loc == nil {
 			continue
 		}

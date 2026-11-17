@@ -51,6 +51,9 @@ type Finding struct {
 	Account store.ID    `json:"account" doc:"The account whose file it is"`
 	Scope   store.Scope `json:"scope" doc:"Who the file belongs to"`
 	Path    string      `json:"path" doc:"The file, within the account's files" example:"sites/example.com/wp-content/uploads/x.php"`
+	// Entry is the file within the archive Path names, for what an upload
+	// for a deploy holds; such a file can't be quarantined on its own.
+	Entry string `json:"entry,omitempty" doc:"The file within the archive the path names, for what an upload for a deploy holds"`
 	// Engine is rules for the web-shell rules, clamav for ClamAV.
 	Engine   string   `json:"engine" enum:"rules,clamav" doc:"What found it: rules for Racksail's web-shell rules, clamav for ClamAV"`
 	Rule     string   `json:"rule" doc:"The rule's id or ClamAV's signature" example:"php.shell.wso"`
@@ -66,6 +69,15 @@ type Finding struct {
 	LastSeen   time.Time `json:"lastSeen" doc:"When a scan last found it"`
 	// By is who dealt with it.
 	By string `json:"by,omitempty" doc:"Who last changed its state"`
+}
+
+// key names a finding by its file, so finding it again updates the same
+// record.
+func (f Finding) key() string {
+	if f.Entry != "" {
+		return findingID(f.Account, f.Path+"\x00"+f.Entry)
+	}
+	return findingID(f.Account, f.Path)
 }
 
 // QuarantinedFile is a file the quarantine holds.

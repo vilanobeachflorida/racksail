@@ -24,6 +24,9 @@ func TestRules(t *testing.T) {
 		{"upload anywhere", "u.php", `<?php move_uploaded_file($_FILES['f']['tmp_name'], $_POST['to']);`, "php.upload.anywhere"},
 		{"nested decode", "n.php", `<?php eval(gzinflate(base64_decode('80jNyclXCM8vyklRBAA=')));`, "php.obfuscated.eval"},
 		{"image", "logo.gif", "GIF89a\x01\x00<?php system($_GET['c']); ?>", "php.exec.request"},
+		{"png", "logo.png", "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR<?php echo 1; ?>", "php.hidden.image"},
+		{"jpeg", "photo.jpg", "\xff\xd8\xff\xe0\x00\x10JFIF\x00<?PHP echo 1; ?>", "php.hidden.image"},
+		{"gif87a", "old.gif", "GIF87a\x01\x00\x01\x00<?php echo 1; ?>", "php.hidden.image"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

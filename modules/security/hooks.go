@@ -14,38 +14,76 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // deployCheckDeadline bounds the check of a deploy, within what validate
 // hooks may take.
 const deployCheckDeadline = 9 * time.Second
 
+// The web.site actions that put files live, which the module checks.
+const (
+	actionDeploy  = "deploy"
+	actionPush    = "push"
+	actionRefresh = "refresh"
+)
+
+// The steps of web hosting's plans that bring files into a release, by the
+// operation they run.
+const (
+	opCopyTree       = "web.CopyTree"
+	opExtractArchive = "ExtractArchive"
+)
+
 // siteSpec is the part of a web.site's settings the module reads.
 type siteSpec struct {
-	Name   string `json:"name"`
-	Source struct {
+	Name    string `json:"name"`
+	Release string `json:"release"`
+	Source  struct {
 		Type string `json:"type"`
 	} `json:"source"`
+	Staging *struct {
+		Of store.ID `json:"of"`
+	} `json:"staging"`
 }
+
+// direct reports whether the site's files are edited in place, without
+// releases.
+func (s siteSpec) direct() bool { return s.Source.Type == "" || s.Source.Type == "direct" }
 
 // siteStatus is the part of a web.site's status the module reads.
 type siteStatus struct {
-	Release string `json:"release"`
+	Release  string `json:"release"`
+	Releases []struct {
+		ID    string `json:"id"`
+		Ready bool   `json:"ready"`
+	} `json:"releases"`
 }
 
 // deployInput is the part of web.site's deploy input the module reads.
 type deployInput struct {
-	Upload  string   `json:"upload"`
-	From    store.ID `json:"from"`
-	Rebuild bool     `json:"rebuild"`
+	Rebuild bool `json:"rebuild"`
 }
 
-// Hooks implements modules.HookProvider. A validate hook refuses deploys
-// of sites whose files hold a known web shell: an uploaded archive or the
-// files of the site they are copied from are read before anything goes
-// live. A release fetched from Git can only be read once it is checked
-// out, so an observe hook scans it as soon as it is live and reports what
-// it finds.
+// copyTreeStep and extractStep are the parts of those steps' inputs the
+// module reads.
+type copyTreeStep struct {
+	Account string `json:"account"`
+	From    string `json:"from"`
+}
+
+type extractStep struct {
+	Root    string `json:"root"`
+	Archive string `json:"archive"`
+	Format  string `json:"format"`
+}
+
+// Hooks implements modules.HookProvider. Validate hooks refuse deploys,
+// pushes and refreshes of sites that would put a known web shell live:
+// they read what the plan's steps copy or unpack before anything runs. A
+// release fetched from Git or from an archive's address can only be read
+// once it is fetched, and a build can add files, so observe hooks check
+// each new live release too and roll it back when it holds a shell.
 func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	m.use(svc)
 	// Web hosting is used, not needed: without its sites there is nothing
@@ -56,107 +94,198 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	if _, ok := svc.Kinds.Get("web.site"); !ok {
 		return nil
 	}
-	return []hooks.Registration{
-		{
-			Point: hooks.KindPoint("web.site", "deploy", changeset.StageValidate), Kind: hooks.Validate, Owner: "module:security",
-			Label: "Web-shell check of deploys", Security: true, Failure: hooks.Block, Deadline: deployCheckDeadline + time.Second,
-			OnValidate: m.checkDeploy,
-		},
-		{
-			Point: hooks.KindPoint("web.site", "deploy", changeset.StageApplied), Kind: hooks.Observe, Owner: "module:security",
-			Label: "Scan of new releases", OnObserve: m.deployed,
-		},
+	var regs []hooks.Registration
+	for _, action := range []string{actionDeploy, actionPush, actionRefresh} {
+		regs = append(regs,
+			hooks.Registration{
+				Point: hooks.KindPoint("web.site", action, changeset.StageValidate), Kind: hooks.Validate, Owner: "module:security",
+				Label: "Web-shell check of a site's " + action, Security: true, Failure: hooks.Block, Deadline: deployCheckDeadline + time.Second,
+				OnValidate: m.checkDeploy,
+			},
+			hooks.Registration{
+				Point: hooks.KindPoint("web.site", action, changeset.StageApplied), Kind: hooks.Observe, Owner: "module:security",
+				Label: "Web-shell check of a site's new live files", OnObserve: m.deployed,
+			},
+		)
 	}
+	return regs
 }
 
-// checkDeploy is the validate hook on web.site's deploy. It refuses only
-// what it is sure of: a critical or high rule matching. When it can't
-// read the files, as when the agent is away, the deploy goes ahead, since
-// the next scan reads them anyway.
+// releaseTarget is what one step of a plan brings into a release.
+type releaseTarget struct {
+	input ScanReleaseInput
+	// archive is set for an upload, whose files are entries of it.
+	archive bool
+}
+
+// releaseTargets reads what a plan's steps copy or unpack into a site's
+// files: the folder a copy reads, or the archive an upload unpacks. Steps
+// of another account, or that read from outside its files, are left out;
+// web hosting's own checks refuse them.
+func releaseTargets(slug string, steps []agent.Step) []releaseTarget {
+	root := system.AccountDir(slug) + "/"
+	var out []releaseTarget
+	for _, s := range steps {
+		raw, err := json.Marshal(s.Input)
+		if err != nil {
+			continue
+		}
+		var t releaseTarget
+		switch s.Op {
+		case opCopyTree:
+			var in copyTreeStep
+			if json.Unmarshal(raw, &in) != nil || in.Account != slug {
+				continue
+			}
+			rel, ok := strings.CutPrefix(in.From, root)
+			if !ok {
+				continue
+			}
+			t.input = ScanReleaseInput{Account: slug, Path: rel, Format: "dir"}
+		case opExtractArchive:
+			var in extractStep
+			if json.Unmarshal(raw, &in) != nil {
+				continue
+			}
+			rel, ok := strings.CutPrefix(path.Join(in.Root, in.Archive), root)
+			if !ok {
+				continue
+			}
+			t.input, t.archive = ScanReleaseInput{Account: slug, Path: rel, Format: in.Format}, true
+		default:
+			continue
+		}
+		if t.input.Validate() == nil {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// checkDeploy is the validate hook on what puts a site's files live. It
+// refuses only what it is sure of: a critical or high rule matching a file
+// nobody marked as safe. Each refusal becomes a finding, which can be
+// marked as safe when the rule is wrong about it. When it can't read
+// everything in time, as when the agent is away or the release is huge, the
+// change goes ahead, and the check of the new live release reads it.
 func (m *Module) checkDeploy(ctx context.Context, c *hooks.Context) error {
 	svc := m.services()
 	if svc == nil || svc.Agent == nil || svc.Store == nil || c.Change == nil {
 		return nil
 	}
-	if !m.settingsOf(ctx).BlockDeploys {
+	if !m.settingsOf(ctx).BlockDeploys || c.Change.Scope.Level != store.ScopeAccount {
 		return nil
 	}
-	var in deployInput
-	if len(c.Change.Input) > 0 {
-		if err := json.Unmarshal(c.Change.Input, &in); err != nil {
+	if c.Change.Action == actionDeploy {
+		var in deployInput
+		if len(c.Change.Input) > 0 && json.Unmarshal(c.Change.Input, &in) == nil && in.Rebuild {
+			// A rebuild copies the live release, which was checked when it
+			// went live.
 			return nil
 		}
 	}
-	if in.Rebuild || c.Change.Scope.Level != store.ScopeAccount {
-		return nil
-	}
-	site, ok := m.siteOf(ctx, c.Change.ID, c.Change.After)
-	if !ok {
-		return nil
-	}
-	slug, err := slugOf(ctx, svc.Store, c.Change.Scope.ID)
+	acct := c.Change.Scope.ID
+	slug, err := slugOf(ctx, svc.Store, acct)
 	if err != nil {
 		return nil
 	}
-	var target ScanReleaseInput
-	switch {
-	case in.Upload != "":
-		format := ""
-		switch {
-		case strings.HasSuffix(in.Upload, ".zip"):
-			format = "zip"
-		case strings.HasSuffix(in.Upload, ".tar.gz"):
-			format = "tar.gz"
-		default:
-			return nil
-		}
-		target = ScanReleaseInput{Account: slug, Path: path.Join("sites", site.Name, ".racksail", "uploads", in.Upload), Format: format}
-	case in.From != "":
-		from, ok := m.siteOf(ctx, in.From, nil)
-		if !ok {
-			return nil
-		}
-		dir := "current"
-		if from.Source.Type == "direct" || from.Source.Type == "" {
-			dir = "files"
-		}
-		target = ScanReleaseInput{Account: slug, Path: path.Join("sites", from.Name, dir), Format: "dir"}
-	default:
+	targets := releaseTargets(slug, c.Change.Steps)
+	if len(targets) == 0 {
 		return nil
 	}
-	if target.Validate() != nil {
-		return nil
-	}
+	site, _ := m.siteOf(ctx, c.Change.ID, c.Change.After)
 	cctx, cancel := context.WithTimeout(ctx, deployCheckDeadline)
 	defer cancel()
-	out, err := ScanRelease.Call(cctx, svc.Agent, target, agent.CallOptions{Owner: c.Change.ID})
-	if err != nil {
-		m.log().Warn("checking a deploy for web shells", "site", c.Change.ID, "error", err)
-		return nil
-	}
-	for _, f := range out.Matches {
-		if !f.Severity.blocks() || m.cleared(ctx, c.Change.Scope.ID, path.Join(target.Path, f.Path)) {
+	dryRun := c.ChangeSet != nil && c.ChangeSet.DryRun
+	for _, t := range targets {
+		out, err := ScanRelease.Call(cctx, svc.Agent, t.input, agent.CallOptions{Owner: c.Change.ID})
+		if err != nil {
+			m.log().Warn("checking a site's new files for web shells", "site", c.Change.ID, "path", t.input.Path, "error", err)
 			continue
 		}
-		m.counts.add("deploys_refused", 1)
-		m.publish(ctx, events.Event{
-			Type: EventDeployRefused, Severity: events.SeverityWarning, Subject: c.Change.ID, Kind: "web.site", Scope: c.Change.Scope,
-			Message: fmt.Sprintf("Refused the deploy of %s: %s matches %s", site.Name, f.Path, f.Title),
-		}, DeployRefusal{Site: c.Change.ID, File: f.Path, Rule: f.Rule, Title: f.Title})
-		return ErrWebShell.New("file", f.Path, "rule", f.Title)
+		dir := t.input.Path
+		if out.Dir != "" {
+			dir = out.Dir
+		}
+		for _, match := range out.Matches {
+			if !match.Severity.blocks() || m.markedSafe(ctx, acct, match.SHA256) {
+				continue
+			}
+			f := Finding{
+				Account: acct, Scope: store.AccountScope(acct), Path: path.Join(dir, match.Path), Engine: "rules", Rule: match.Rule,
+				Title: match.Title, Severity: match.Severity, Line: match.Line, SHA256: match.SHA256, Size: match.Size, By: "deploy check",
+			}
+			shown := f.Path
+			if t.archive {
+				f.Path, f.Entry = t.input.Path, match.Path
+				shown = match.Path
+			}
+			if !dryRun {
+				m.refused(ctx, f, c.Change.ID, site.Name, c.Change.Action, false)
+			}
+			return ErrWebShell.New("file", shown, "rule", f.Title)
+		}
 	}
 	return nil
 }
 
-// cleared reports whether someone marked a file as safe: its finding is
-// ignored, or resolved since it was found.
-func (m *Module) cleared(ctx context.Context, acct store.ID, p string) bool {
-	row, err := m.records().get(ctx, recFinding, findingID(acct, p))
+// refused records what stopped a site's new files from going live, or took
+// them down again: a finding of the file, unless one is open already, and
+// an event that says so.
+func (m *Module) refused(ctx context.Context, f Finding, site store.ID, name, action string, rolledBack bool) {
+	now := m.clock()
+	f.ID = f.key()
+	f.State, f.FirstSeen, f.LastSeen = StateOpen, now, now
+	created := true
+	if row, err := m.records().get(ctx, recFinding, f.ID); err == nil {
+		var old Finding
+		if json.Unmarshal(row.Doc, &old) == nil {
+			f.FirstSeen, f.Scan = old.FirstSeen, old.Scan
+			created = old.State != StateOpen
+		}
+	}
+	if err := m.putFinding(ctx, f); err != nil {
+		m.log().Warn("keeping what a deploy check found", "site", site, "error", err)
+	}
+	shown := f.Path
+	if f.Entry != "" {
+		shown = f.Entry
+	}
+	if created {
+		m.publish(ctx, events.Event{
+			Type: EventFindingCreated, Severity: severityOf(f.Severity), Subject: site, Kind: "web.site", Scope: f.Scope,
+			Message: fmt.Sprintf("Found %s in %s", f.Title, shown),
+		}, f)
+		m.counts.add("found", 1)
+	}
+	m.counts.add("deploys_refused", 1)
+	msg := fmt.Sprintf("Refused the %s of %s: %s matches %s", action, name, shown, f.Title)
+	if rolledBack {
+		msg = fmt.Sprintf("Rolled back the %s of %s: %s matches %s", action, name, shown, f.Title)
+	}
+	m.publish(ctx, events.Event{
+		Type: EventDeployRefused, Severity: events.SeverityWarning, Subject: site, Kind: "web.site", Scope: f.Scope, Message: msg,
+	}, DeployRefusal{Site: site, File: shown, Rule: f.Rule, Title: f.Title, Finding: f.ID, RolledBack: rolledBack})
+}
+
+// markedSafe reports whether someone marked a file with these contents as
+// safe in the account: they ignored a finding of the same SHA-256. Only
+// contents count, so a file changed since, or another file at a path
+// marked safe, is checked again.
+func (m *Module) markedSafe(ctx context.Context, acct store.ID, sum string) bool {
+	if sum == "" {
+		return false
+	}
+	rows, err := m.records().list(ctx, recordQuery{Kind: recFinding, Accounts: []string{string(acct)}, States: []string{StateIgnored}})
 	if err != nil {
 		return false
 	}
-	var f Finding
-	return json.Unmarshal(row.Doc, &f) == nil && (f.State == StateIgnored || f.State == StateResolved)
+	for _, f := range decodeRows[Finding](rows) {
+		if f.SHA256 == sum {
+			return true
+		}
+	}
+	return false
 }
 
 // siteOf reads a site's settings from a change's spec, or from the store.
@@ -164,6 +293,9 @@ func (m *Module) siteOf(ctx context.Context, id store.ID, spec json.RawMessage) 
 	var s siteSpec
 	if len(spec) == 0 {
 		svc := m.services()
+		if svc == nil || svc.Store == nil {
+			return siteSpec{}, false
+		}
 		r, err := svc.Store.Get(ctx, id)
 		if err != nil || r.Kind != "web.site" {
 			return siteSpec{}, false
@@ -176,9 +308,10 @@ func (m *Module) siteOf(ctx context.Context, id store.ID, spec json.RawMessage) 
 	return s, true
 }
 
-// deployed is the observe hook after web.site's deploy: the new live
-// release is scanned with every scan that reads the account's files and
-// scans uploads.
+// deployed is the observe hook once a site's new files are live. Each
+// site that received files gets its live files checked by a job, which
+// rolls a release holding a web shell back; and every scan that scans
+// uploads and reads the account's files scans the new release.
 func (m *Module) deployed(ctx context.Context, c *hooks.Context) {
 	svc := m.services()
 	if svc == nil || svc.Store == nil || c.ChangeSet == nil {
@@ -192,15 +325,56 @@ func (m *Module) deployed(ctx context.Context, c *hooks.Context) {
 		if ch.Scope.Level != store.ScopeAccount {
 			continue
 		}
-		r, err := svc.Store.Get(ctx, ch.ID)
-		if err != nil {
+		target, previous := ch.ID, ""
+		switch ch.Action {
+		case actionDeploy:
+			if before, ok := m.siteOf(ctx, ch.ID, ch.Before); ok {
+				previous = before.Release
+			}
+		case actionPush:
+			// A push puts the staging site's files live on its production
+			// site.
+			staging, ok := m.siteOf(ctx, ch.ID, nil)
+			if !ok || staging.Staging == nil {
+				continue
+			}
+			target = staging.Staging.Of
+		}
+		site, st, ok := m.siteState(ctx, target)
+		if !ok {
 			continue
 		}
-		var spec siteSpec
-		var st siteStatus
-		if json.Unmarshal(r.Spec, &spec) != nil || json.Unmarshal(r.Status, &st) != nil || spec.Name == "" || st.Release == "" {
-			continue
+		dir := path.Join("sites", site.Name, "files")
+		if !site.direct() {
+			if st.Release == "" {
+				continue
+			}
+			dir = path.Join("sites", site.Name, "releases", st.Release)
 		}
-		m.scanNew(ctx, ch.Scope.ID, []string{path.Join("sites", spec.Name, "releases", st.Release)}, "deploy")
+		if m.settingsOf(ctx).BlockDeploys {
+			m.enqueueReleaseCheck(ctx, releaseArgs{Site: target, Account: ch.Scope.ID, Release: st.Release, Previous: previous, Action: ch.Action})
+		}
+		m.scanNew(ctx, ch.Scope.ID, []string{dir}, "deploy")
 	}
+}
+
+// siteState reads a site's settings and status from the store.
+func (m *Module) siteState(ctx context.Context, id store.ID) (siteSpec, siteStatus, bool) {
+	svc := m.services()
+	if svc == nil || svc.Store == nil {
+		return siteSpec{}, siteStatus{}, false
+	}
+	r, err := svc.Store.Get(ctx, id)
+	if err != nil || r.Kind != "web.site" {
+		return siteSpec{}, siteStatus{}, false
+	}
+	var spec siteSpec
+	var st siteStatus
+	if json.Unmarshal(r.Spec, &spec) != nil || spec.Name == "" {
+		return siteSpec{}, siteStatus{}, false
+	}
+	if len(r.Status) > 0 && json.Unmarshal(r.Status, &st) != nil {
+		return siteSpec{}, siteStatus{}, false
+	}
+	return spec, st, true
 }

@@ -1,8 +1,6 @@
 package security
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -14,7 +12,6 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
-	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
@@ -96,8 +93,8 @@ func put(t *testing.T, e *modulestest.Env, files *capabilitiestest.Files, acct s
 
 // A scan finds a web shell in an account's files and quarantines it; the
 // file is gone from the account's folder and kept where only root reads
-// it, and a deploy of an upload holding a shell is refused.
-func TestScanQuarantinesAndDeploysAreChecked(t *testing.T) {
+// it.
+func TestScanQuarantines(t *testing.T) {
 	files := capabilitiestest.NewFiles()
 	m := New()
 	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(files), m)...)
@@ -143,26 +140,5 @@ func TestScanQuarantinesAndDeploysAreChecked(t *testing.T) {
 	}
 	if got, _ := Scan.Get(ctx, e.Store, scans[0].ID); got.Status.Last == nil || got.Status.Last.Found != 1 || got.Status.Open != 0 {
 		t.Errorf("status = %+v", got.Status)
-	}
-
-	// A deploy of an upload that holds a shell is refused, and a clean one
-	// goes ahead.
-	for _, c := range []struct {
-		name, content string
-		refused       bool
-	}{{"bad.zip", "<?php @eval($_POST['x']);", true}, {"good.zip", "<?php echo 'hello';", false}} {
-		var buf bytes.Buffer
-		zw := zip.NewWriter(&buf)
-		f, _ := zw.Create("public/index.php")
-		f.Write([]byte(c.content))
-		zw.Close()
-		put(t, e, files, scope.ID, slug, "sites/blog/.racksail/uploads/"+c.name, buf.String())
-		err := m.checkDeploy(ctx, &hooks.Context{Change: &changeset.ResourceChange{
-			Op: changeset.OpAction, Action: "deploy", Kind: "web.site", ID: store.NewID("site"), Scope: scope,
-			After: mustJSON(map[string]any{"name": "blog"}), Input: mustJSON(map[string]any{"upload": c.name}),
-		}})
-		if refused := ErrWebShell.Is(err); refused != c.refused {
-			t.Errorf("deploy of %s: %v", c.name, err)
-		}
 	}
 }

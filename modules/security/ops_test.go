@@ -2,7 +2,10 @@ package security
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
+	"io"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -63,5 +66,21 @@ func TestOpInputsRefuseEscapes(t *testing.T) {
 		if err := in.Validate(); err != nil {
 			t.Errorf("%T %+v: %v", in, in, err)
 		}
+	}
+}
+
+// An archive is read only as far as it unpacks to a bounded size, and only
+// while the check has time, so neither a bomb nor a slow read outlasts it.
+func TestArchiveReadsAreBounded(t *testing.T) {
+	b := &boundedReader{ctx: ctx, r: bytes.NewReader(make([]byte, 100)), left: 10}
+	n, err := io.Copy(io.Discard, b)
+	if n != 10 || !errors.Is(err, errBounds) {
+		t.Fatalf("read %d bytes, %v", n, err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	b = &boundedReader{ctx: canceled, r: bytes.NewReader(make([]byte, 100)), left: 1000}
+	if _, err := b.Read(make([]byte, 10)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("read after the deadline: %v", err)
 	}
 }
