@@ -37,14 +37,14 @@ The signatures are checked for several times a day (**signature checks a day**, 
 
 ## Findings
 
-Each file a scan found something in is a finding, on **Security scanning → Findings** and in the [attention inbox](../home/) of those who may see the account's files. A finding is about one file: found again, it stays one finding with the time it was last seen. The list shows a page at a time, newest first; **Show more** loads the next.
+Each file a scan found something in is a finding, on **Security scanning → Findings** and in the [attention inbox](../home/) of those who may see the account's files. A finding is about one file: found again, it stays one finding with the time it was last seen. The list opens on the open findings, with a tab for each other state and one for all, and shows a page at a time, newest first; **Show more** loads the next.
 
 - **Quarantine** moves the file out of the account's files. A file that changed since it was found is left alone.
 - **It's safe** marks the finding as ignored: scans and deploy checks leave files with exactly these contents in the account alone, until the contents change.
 - **Resolved** marks it as dealt with. A whole run that no longer finds a file resolves its finding by itself, and a scan that finds the file again opens it again.
 - **Open again** undoes **It's safe** or **Resolved**.
 
-Each of these asks first, with a preview of what it changes that the server works out without changing anything: a quarantine's preview checks the file is still there to move and says when the quarantined copy would be deleted for good. Confirming sends the change once, even when you have to try again after a dropped connection.
+Each of these asks first, with a preview of what it changes that the server works out without changing anything: a quarantine's preview checks the file is still there to move and says when the quarantined copy would be deleted for good. Nothing is sent until a preview has worked; when one doesn't, the dialog says why and offers **Preview again**. Confirming sends the change once, even when you have to try again after a dropped connection.
 
 A file found inside an archive uploaded for a deploy shows as the file within the archive, such as `theme/shell.php in sites/blog/uploads/theme.zip`. It can't be quarantined on its own; delete the archive instead.
 
@@ -52,7 +52,7 @@ A file found inside an archive uploaded for a deploy shows as the file within th
 
 Quarantined files live in the agent's own state, `/var/lib/racksail-agent/security/quarantine`, which only root reads, so nothing the account runs, nothing the panel serves and not even the panel's own user can reach them. **Security scanning → Quarantine** lists them with where each was and why.
 
-- **Put back** writes the file where it was, owned by the account's user. It never replaces a file that is there now, and marks the finding as safe. Its preview says when a file is in the way; through the API, `path` puts it back under another name.
+- **Put back** writes the file where it was, or at another path within the account's files that you give, owned by the account's user. It never replaces a file that is there now, and marks the finding as safe. Its preview says when a file is in the way, and previews again as you change the path.
 - **Delete for good** deletes it at once.
 
 Quarantined files are deleted for good after **quarantine days** (90 by default). They stay out of backups on purpose, so a restore never brings malware back. Removing the module without its data deletes them; removing it with its data keeps them.
