@@ -6,12 +6,12 @@ name: Joomla
 version: "6.2.0"
 summary: The content management system, installed with its database and an admin account.
 description: >-
-  Installs Joomla from its full package as a PHP site with its own MariaDB or MySQL database and user, running
-  Joomla's own command-line installer with the admin account, so the site is ready to sign in to when the install
-  finishes. configuration.php, the temporary and log directories and the images are kept outside the releases, and
-  each new release brings along the extensions, templates and languages installed from Joomla's administrator, so a
-  new version of this recipe replaces Joomla's own files only. The database's structure is brought up to date
-  before a release goes live.
+  Installs Joomla from its full package as a PHP site with its own MariaDB, MySQL or PostgreSQL database and user,
+  running Joomla's own command-line installer with the admin account, so the site is ready to sign in to when the
+  install finishes. configuration.php, the temporary and log directories and the images are kept outside the
+  releases, and each new release brings along the extensions, templates and languages installed from Joomla's
+  administrator, so a new version of this recipe replaces Joomla's own files only. The database's structure is
+  brought up to date before a release goes live.
 license: GPL-2.0-or-later
 licenseClass: open-source
 homepage: https://www.joomla.org/
@@ -51,7 +51,7 @@ inputs:
     kind: databases.server
     label: Database server
     required: true
-    description: The MariaDB, MySQL or Percona server the database goes on.
+    description: The MariaDB, MySQL, Percona or PostgreSQL server the database goes on.
   - name: phpVersion
     type: select
     label: PHP version
@@ -65,9 +65,9 @@ downloads:
 resources:
   - name: database
     kind: databases.database
-    # Upgrades replace the specs, so what a new database would be given by
-    # default is spelled out.
-    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", charset: utf8mb4, description: "Joomla at ${inputs.domain}"}
+    # The character set is left out, so the database has the engine's own:
+    # utf8mb4 on MariaDB, MySQL and Percona, and UTF-8 on PostgreSQL.
+    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", description: "Joomla at ${inputs.domain}"}
   - name: databaseUser
     kind: databases.user
     spec:
@@ -127,20 +127,23 @@ resources:
         before:
           # Joomla is installed into an empty database only, then its
           # configuration.php moves out of the release, pointed at temporary
-          # and log directories that outlive releases too.
+          # and log directories that outlive releases too. PostgreSQL is
+          # reached on the loopback address, as Laravel and Doctrine reach it.
           - >-
             php -r '$shared = dirname(getcwd(), 2) . "/shared"; $config = "$shared/configuration.php";
             $run = function (array $cmd) { $p = proc_open($cmd, [STDIN, STDOUT, STDERR], $pipes); if ($p === false || proc_close($p) !== 0) exit(1); };
-            if (!is_file($config)) {
-            $dsn = (getenv("DB_SOCKET") ? "mysql:unix_socket=" . getenv("DB_SOCKET") : "mysql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT"))
+            if (!is_file($config)) { $pgsql = getenv("DB_CONNECTION") === "pgsql"; $socket = $pgsql ? "" : getenv("DB_SOCKET");
+            $dsn = ($pgsql ? "pgsql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT")
+            : ($socket ? "mysql:unix_socket=" . $socket : "mysql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT")))
             . ";dbname=" . getenv("DB_DATABASE");
-            if (count((new PDO($dsn, getenv("DB_USERNAME"), getenv("DB_PASSWORD")))->query("SHOW TABLES")->fetchAll()) > 0) {
-            fwrite(STDERR, "The database already holds tables, but the site has no configuration.php to use them with.\n"); exit(1); }
-            $host = getenv("DB_SOCKET") ? "localhost:" . getenv("DB_SOCKET") : getenv("DB_HOST") . (getenv("DB_PORT") ? ":" . getenv("DB_PORT") : "");
+            $tables = (new PDO($dsn, getenv("DB_USERNAME"), getenv("DB_PASSWORD")))
+            ->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = " . ($pgsql ? "current_schema()" : "DATABASE()"))->fetchColumn();
+            if ($tables > 0) { fwrite(STDERR, "The database already holds tables, but the site has no configuration.php to use them with.\n"); exit(1); }
+            $host = $socket ? "localhost:" . $socket : getenv("DB_HOST") . (getenv("DB_PORT") ? ":" . getenv("DB_PORT") : "");
             $run([PHP_BINARY, "installation/joomla.php", "install", "--no-interaction", "--site-name=" . getenv("JOOMLA_SITE_NAME"),
             "--admin-user=" . getenv("JOOMLA_ADMIN_USER"), "--admin-username=" . getenv("JOOMLA_ADMIN_USER"),
             "--admin-password=" . getenv("JOOMLA_ADMIN_PASSWORD"), "--admin-email=" . getenv("JOOMLA_ADMIN_EMAIL"),
-            "--db-type=mysqli", "--db-host=" . $host, "--db-user=" . getenv("DB_USERNAME"), "--db-pass=" . getenv("DB_PASSWORD"),
+            "--db-type=" . ($pgsql ? "pgsql" : "mysqli"), "--db-host=" . $host, "--db-user=" . getenv("DB_USERNAME"), "--db-pass=" . getenv("DB_PASSWORD"),
             "--db-name=" . getenv("DB_DATABASE"), "--db-prefix=jos_", "--db-encryption=0"]);
             foreach (["tmp", "logs"] as $dir) { if (!is_dir("$shared/$dir") && !mkdir("$shared/$dir", 0750)) exit(1); }
             $run([PHP_BINARY, "cli/joomla.php", "config:set", "tmp_path=$shared/tmp", "log_path=$shared/logs"]);

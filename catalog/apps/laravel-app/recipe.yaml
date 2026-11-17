@@ -6,13 +6,13 @@ name: Laravel
 version: "13.11.0"
 summary: A new Laravel application with its database, queue worker and scheduler, ready for your code.
 description: >-
-  Deploys the official Laravel application skeleton as a PHP site with its own MariaDB or MySQL database and user.
-  Composer installs its dependencies, the migrations run before each release goes live, and the site runs a queue
-  worker and Laravel's scheduler every minute. The application key is made on the first deploy and kept with the
-  storage directory, outside the releases. Laravel reads the database's connection from the site's environment.
-  It suits a fresh application: once you build your own, deploy it from your repository by switching the site's
-  source to Git, and stop upgrading it through this recipe. Install the Laravel tuning preset for the site
-  afterwards for PHP and OPcache settings measured for Laravel.
+  Deploys the official Laravel application skeleton as a PHP site with its own MariaDB, MySQL or PostgreSQL
+  database and user. Composer installs its dependencies, the migrations run before each release goes live, and the
+  site runs a queue worker and Laravel's scheduler every minute. The application key is made on the first deploy
+  and kept with the storage directory, outside the releases. Laravel reads the database's connection, and which
+  engine it is, from the site's environment. It suits a fresh application: once you build your own, deploy it from
+  your repository by switching the site's source to Git, and stop upgrading it through this recipe. Install the
+  Laravel tuning preset for the site afterwards for PHP and OPcache settings measured for Laravel.
 license: MIT
 licenseClass: open-source
 homepage: https://laravel.com/
@@ -42,7 +42,7 @@ inputs:
     kind: databases.server
     label: Database server
     required: true
-    description: The MariaDB, MySQL or Percona server the database goes on.
+    description: The MariaDB, MySQL, Percona or PostgreSQL server the database goes on.
   - name: phpVersion
     type: select
     label: PHP version
@@ -56,9 +56,9 @@ downloads:
 resources:
   - name: database
     kind: databases.database
-    # Upgrades replace the specs, so what a new database would be given by
-    # default is spelled out.
-    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", charset: utf8mb4, description: "Laravel at ${inputs.domain}"}
+    # The character set is left out, so the database has the engine's own:
+    # utf8mb4 on MariaDB, MySQL and Percona, and UTF-8 on PostgreSQL.
+    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", description: "Laravel at ${inputs.domain}"}
   - name: databaseUser
     kind: databases.user
     spec:

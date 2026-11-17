@@ -7,11 +7,11 @@ version: "35.0.2"
 summary: Files, calendars and contacts on your own server, installed with its database and an admin account.
 description: >-
   Installs Nextcloud server from download.nextcloud.com, checked against Nextcloud's signature, as a PHP site with
-  its own MariaDB or MySQL database and user, running Nextcloud's own installer with the admin account, so it is
-  ready to sign in to when the install finishes. Everyone's files live in a data directory outside the document root, and the configuration and the apps
-  installed from Nextcloud's app store are kept from one release to the next, so a new version of this recipe
-  replaces Nextcloud's own code only and runs its upgrade before the release goes live. Background jobs run from
-  the site's schedule every five minutes.
+  its own MariaDB, MySQL or PostgreSQL database and user, running Nextcloud's own installer with the admin account,
+  so it is ready to sign in to when the install finishes. Everyone's files live in a data directory outside the
+  document root, and the configuration and the apps installed from Nextcloud's app store are kept from one release
+  to the next, so a new version of this recipe replaces Nextcloud's own code only and runs its upgrade before the
+  release goes live. Background jobs run from the site's schedule every five minutes.
 license: AGPL-3.0-or-later
 licenseClass: open-source
 homepage: https://nextcloud.com/
@@ -50,7 +50,7 @@ inputs:
     kind: databases.server
     label: Database server
     required: true
-    description: The MariaDB, MySQL or Percona server the database goes on.
+    description: The MariaDB, MySQL, Percona or PostgreSQL server the database goes on.
   - name: phpVersion
     type: select
     label: PHP version
@@ -70,9 +70,9 @@ downloads:
 resources:
   - name: database
     kind: databases.database
-    # Upgrades replace the specs, so what a new database would be given by
-    # default is spelled out.
-    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", charset: utf8mb4, description: "Nextcloud at ${inputs.domain}"}
+    # The character set is left out, so the database has the engine's own:
+    # utf8mb4 on MariaDB, MySQL and Percona, and UTF-8 on PostgreSQL.
+    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", description: "Nextcloud at ${inputs.domain}"}
   - name: databaseUser
     kind: databases.user
     spec:
@@ -146,15 +146,20 @@ resources:
           # Nextcloud is installed into an empty database only, with its data
           # directory beside the releases rather than in one. Its web updater,
           # which would change the live release alone, is turned off.
+          # PostgreSQL is reached on the loopback address, as Laravel and
+          # Doctrine reach it.
           - >-
             php -r '$CONFIG = []; if (is_file("config/config.php")) include "config/config.php"; if (!empty($CONFIG["installed"])) exit(0);
-            $dsn = (getenv("DB_SOCKET") ? "mysql:unix_socket=" . getenv("DB_SOCKET") : "mysql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT"))
+            $pgsql = getenv("DB_CONNECTION") === "pgsql"; $socket = $pgsql ? "" : getenv("DB_SOCKET");
+            $dsn = ($pgsql ? "pgsql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT")
+            : ($socket ? "mysql:unix_socket=" . $socket : "mysql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT")))
             . ";dbname=" . getenv("DB_DATABASE");
-            if (count((new PDO($dsn, getenv("DB_USERNAME"), getenv("DB_PASSWORD")))->query("SHOW TABLES")->fetchAll()) > 0) {
-            fwrite(STDERR, "The database already holds tables, but Nextcloud has no configuration to use them with.\n"); exit(1); }
+            $tables = (new PDO($dsn, getenv("DB_USERNAME"), getenv("DB_PASSWORD")))
+            ->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = " . ($pgsql ? "current_schema()" : "DATABASE()"))->fetchColumn();
+            if ($tables > 0) { fwrite(STDERR, "The database already holds tables, but Nextcloud has no configuration to use them with.\n"); exit(1); }
             $run = function (array $cmd) { $p = proc_open($cmd, [STDIN, STDOUT, STDERR], $pipes); if ($p === false || proc_close($p) !== 0) exit(1); };
-            $host = getenv("DB_SOCKET") ? "localhost:" . getenv("DB_SOCKET") : getenv("DB_HOST") . (getenv("DB_PORT") ? ":" . getenv("DB_PORT") : "");
-            $run([PHP_BINARY, "occ", "maintenance:install", "--no-interaction", "--database=mysql", "--database-name=" . getenv("DB_DATABASE"),
+            $host = $socket ? "localhost:" . $socket : getenv("DB_HOST") . (getenv("DB_PORT") ? ":" . getenv("DB_PORT") : "");
+            $run([PHP_BINARY, "occ", "maintenance:install", "--no-interaction", "--database=" . ($pgsql ? "pgsql" : "mysql"), "--database-name=" . getenv("DB_DATABASE"),
             "--database-user=" . getenv("DB_USERNAME"), "--database-pass=" . getenv("DB_PASSWORD"), "--database-host=" . $host,
             "--admin-user=" . getenv("NEXTCLOUD_ADMIN_USER"), "--admin-pass=" . getenv("NEXTCLOUD_ADMIN_PASSWORD"),
             "--admin-email=" . getenv("NEXTCLOUD_ADMIN_EMAIL"), "--data-dir=" . dirname(getcwd(), 2) . "/shared/data"]);
@@ -174,8 +179,8 @@ upgrade:
     release is deployed beside the live one and Nextcloud's upgrade runs before it goes live, which disables apps the
     new version can't run. The database isn't part of the snapshot, so dump it first, with the database's Dump
     action, to have a point to restore it to. The configuration, the apps from the app store and everyone's files
-    are kept. Nextcloud moves one major version at a time, so take
-    each major version of this recipe in turn, rather than Nextcloud's own updater.
+    are kept. Nextcloud moves one major version at a time, so take each major version of this recipe in turn, rather
+    than Nextcloud's own updater.
 uninstall:
   keepData: true
   notes: The database, its user and the site's files, everyone's files in the data directory included, are kept unless you choose to remove them.

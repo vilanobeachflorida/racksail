@@ -3,7 +3,7 @@ title: "PHP apps"
 description: "What the official catalog's WordPress, WooCommerce, Laravel, Symfony, Drupal, Joomla, Nextcloud and Magento Open Source recipes install, how they upgrade, and the rules a PHP app's recipe follows."
 ---
 
-The official catalog installs eight PHP apps as sites of the [web module](../../modules/web/), each with a database of its own on one of the server's MariaDB, MySQL or Percona servers. They are recipes like any other, so this page is also a guide to writing one of your own.
+The official catalog installs eight PHP apps as sites of the [web module](../../modules/web/), each with a database of its own on one of the server's database servers: MariaDB, MySQL or Percona for every app, and PostgreSQL too for Laravel, Symfony, Drupal, Joomla and Nextcloud. WordPress, WooCommerce and Magento run on MySQL-family servers only, as their upstreams do. They are recipes like any other, so this page is also a guide to writing one of your own.
 
 ## The apps
 
@@ -34,7 +34,7 @@ Every PHP app asks for:
 - the database server, and a name and password for the database, which also name its user. On a server accounts share, the name starts with the account's name and an underscore, such as `acme_blog`;
 - the PHP version, from those the app supports.
 
-The database gets the utf8mb4 character set, and its user every right on it and none elsewhere. The connection reaches the app through the site's environment, as `DB_HOST`, `DB_PORT` or `DB_SOCKET`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD`. WordPress and Drupal read it from there on every request, so a new database password needs no new release. Laravel reads it when each deploy caches its configuration, and Joomla, Nextcloud and Magento copy it into their own configuration when they are installed.
+The database gets the engine's own character set, utf8mb4 on MariaDB, MySQL and Percona and UTF-8 on PostgreSQL, and its user every right on it and none elsewhere. The connection reaches the app through the site's environment, as `DB_CONNECTION`, which is `mysql` or `pgsql`, `DB_HOST`, `DB_PORT` or `DB_SOCKET`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD`, and as `DATABASE_URL`, whose scheme names the engine. WordPress and Drupal read it from there on every request, so a new database password needs no new release. Laravel reads it when each deploy caches its configuration, Symfony's Doctrine reads `DATABASE_URL` once you add it, and Joomla, Nextcloud and Magento copy it into their own configuration when they are installed. The configuration and installers the recipes run reach a MySQL-family server through its socket, and PostgreSQL through the loopback address, which it always listens on, as Laravel's and Doctrine's own configuration do.
 
 An app's installer only ever runs against an empty database. A database that holds tables, but has no configuration of the app's to use them with, stops the deploy rather than being installed over.
 
@@ -70,7 +70,7 @@ When a new release comes out, a dependency update moves the version and every ad
 A PHP app's recipe of your own follows the same rules as the official ones:
 
 - Make every new version change the release the site's archive names, whose address carries the version: a site deploys again only when that release changes, so a version that moved only something else would deploy nothing.
-- Spell out what a new database, user or site would be given by default: the database's `server` and `charset`, the user's `server` and the site's `stack`. An upgrade replaces each resource's settings with the new recipe's, and defaults are only filled in when a resource is created, so a setting left out reads as a change to one that can't change. For the same reason, the database server is a required input.
+- Spell out what a new database, user or site would be given by default: the database's and the user's `server` and the site's `stack`. An upgrade replaces each resource's settings with the new recipe's, and defaults are only filled in when a resource is created, so a setting left out reads as a change to one that can't change. For the same reason, the database server is a required input. The database's `charset` is the exception: one left out keeps the character set the database has, so leave it out for an app that runs on PostgreSQL too, which takes none, and read `DB_CONNECTION` to tell the engines apart.
 - Keep length rules out of password inputs' `pattern`: an upgrade checks the passwords it keeps against their patterns without knowing what they are.
 - Set the site's `www` to `"off"` for an app that knows its own address.
 - Pass passwords to the app through the site's `secrets`, never its `env`.
@@ -78,4 +78,4 @@ A PHP app's recipe of your own follows the same rules as the official ones:
 - Write the app's configuration in the build, keep what the app makes once, such as its salts and keys, in the site's shared folder, and run the installer in a hook before the release goes live.
 - A scheduled job's end stops whatever it started, so when an app's cron leaves processes running, as Magento's does, run that work as jobs of their own, or have the job wait for it.
 
-Each official PHP app is installed, checked, upgraded to a newer release and uninstalled on the simulated server in CI, in `test/catalog/phpapps`, with the commands each deploy runs checked in order, its scheduled jobs set for when they should run and its workers running. Upstream files the new release doesn't move stay byte for byte the same, as upstream's do, so an upgrade only passes when it deploys something new. The commands themselves only run on a real server, so [try a recipe on one](../testing/#try-it-on-a-real-server) before you publish it.
+Each official PHP app is installed, checked, upgraded to a newer release and uninstalled on the simulated server in CI, in `test/catalog/phpapps`, with the commands each deploy runs checked in order, its scheduled jobs set for when they should run and its workers running. The apps that run on PostgreSQL go through it twice, once with their database on MariaDB and once on PostgreSQL. Upstream files the new release doesn't move stay byte for byte the same, as upstream's do, so an upgrade only passes when it deploys something new. The commands themselves only run on a real server, so [try a recipe on one](../testing/#try-it-on-a-real-server) before you publish it.

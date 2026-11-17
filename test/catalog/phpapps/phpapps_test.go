@@ -49,6 +49,9 @@ type app struct {
 	jobs map[string]job
 	// workers are the site's background processes, by name.
 	workers []string
+	// postgres says the app runs on PostgreSQL as well as MariaDB, so it
+	// is installed on both.
+	postgres bool
 }
 
 // job is when a scheduled job runs, as its timer's calendar event, and
@@ -100,19 +103,21 @@ var apps = []app{
 			"artisan": "#!/usr/bin/env php\n<?php", "composer.json": `{"require": {"laravel/framework": "^13.0"}}`,
 			"bootstrap/app.php": "<?php", "public/index.php": "<?php", "storage/app/public/.gitignore": "*", "storage/logs/.gitignore": "*",
 		},
-		routes:  map[string]int{"/up": 200},
-		keep:    "storage/app/public/avatar.png",
-		log:     []string{"$ php -r", "$ composer install", "$ php artisan storage:link", "$ php artisan migrate --force", "$ php artisan optimize"},
-		jobs:    map[string]job{"scheduler": {everyMinute, "3600s"}},
-		workers: []string{"queue"},
+		routes:   map[string]int{"/up": 200},
+		keep:     "storage/app/public/avatar.png",
+		log:      []string{"$ php -r", "$ composer install", "$ php artisan storage:link", "$ php artisan migrate --force", "$ php artisan optimize"},
+		jobs:     map[string]job{"scheduler": {everyMinute, "3600s"}},
+		workers:  []string{"queue"},
+		postgres: true,
 	},
 	{
 		id: "symfony",
 		// public/index.php stands for what the Flex recipes write.
-		files:  map[string]string{"composer.json": `{"require": {"symfony/flex": "^2"}}`, "public/index.php": "<?php"},
-		routes: map[string]int{"/up": 200},
-		keep:   "var/log/prod.log",
-		log:    []string{"$ php -r", "$ php -r", "$ composer require symfony/console", "$ php bin/console cache:clear"},
+		files:    map[string]string{"composer.json": `{"require": {"symfony/flex": "^2"}}`, "public/index.php": "<?php"},
+		routes:   map[string]int{"/up": 200},
+		keep:     "var/log/prod.log",
+		log:      []string{"$ php -r", "$ php -r", "$ composer require symfony/console", "$ php bin/console cache:clear"},
+		postgres: true,
 	},
 	{
 		id: "drupal",
@@ -125,7 +130,8 @@ var apps = []app{
 		log: []string{
 			"$ composer require drush/drush", "$ php -r", "$ php -r", "$ php vendor/bin/drush updatedb --yes", "$ php vendor/bin/drush cache:rebuild",
 		},
-		jobs: map[string]job{"cron": {hourly, "3600s"}},
+		jobs:     map[string]job{"cron": {hourly, "3600s"}},
+		postgres: true,
 	},
 	{
 		id: "joomla",
@@ -138,6 +144,7 @@ var apps = []app{
 			"$ php -r", "$ php -r", "$ rm -rf installation", "$ php cli/joomla.php update:joomla:remove-old-files",
 			"$ php cli/joomla.php maintenance:database --fix", "$ php cli/joomla.php cache:clean",
 		},
+		postgres: true,
 	},
 	{
 		id: "nextcloud",
@@ -145,9 +152,10 @@ var apps = []app{
 			"index.php": "<?php", "status.php": "<?php", "occ": "<?php", "cron.php": "<?php", "version.php": "<?php",
 			"config/config.sample.php": "<?php", "config/CAN_INSTALL": "", "apps/files/appinfo/info.xml": "<info/>",
 		},
-		keep: "custom_apps/calendar/appinfo/info.xml",
-		log:  []string{"$ php -r", "$ php -r", "$ php occ upgrade --no-interaction"},
-		jobs: map[string]job{"cron": {every5Minutes, "3600s"}},
+		keep:     "custom_apps/calendar/appinfo/info.xml",
+		log:      []string{"$ php -r", "$ php -r", "$ php occ upgrade --no-interaction"},
+		jobs:     map[string]job{"cron": {every5Minutes, "3600s"}},
+		postgres: true,
 	},
 	{
 		id: "magento-open-source",
@@ -169,19 +177,28 @@ var apps = []app{
 
 // TestApps installs each PHP app of the official catalog with its install
 // test's inputs, checks it, upgrades it to a newer release and uninstalls
-// it, keeping its data. The newer release is the recipe's version with its
+// it, keeping its data; apps that run on PostgreSQL as well go through it
+// again with their database on PostgreSQL. The newer release is the recipe's version with its
 // last number one up, wherever the recipe names it, so the test follows
 // the recipe through dependency updates.
 func TestApps(t *testing.T) {
 	for _, a := range apps {
 		t.Run(a.id, func(t *testing.T) {
 			t.Parallel()
-			testApp(t, a)
+			testApp(t, a, serverID)
 		})
+		if a.postgres {
+			t.Run(a.id+"-on-postgresql", func(t *testing.T) {
+				t.Parallel()
+				testApp(t, a, postgresID)
+			})
+		}
 	}
 }
 
-func testApp(t *testing.T, a app) {
+// testApp installs, upgrades and uninstalls an app with its database on
+// server.
+func testApp(t *testing.T, a app, server store.ID) {
 	ctx := context.Background()
 	dir := filepath.Join(appsDir, a.id)
 	original, err := os.ReadFile(filepath.Join(dir, "recipe.yaml"))
@@ -200,12 +217,14 @@ func testApp(t *testing.T, a app) {
 	if got := r.Tests.Inputs["databaseServer"]; got != string(serverID) {
 		t.Fatalf("the install test names database server %v, not the tests' %s", got, serverID)
 	}
+	inputs := maps.Clone(r.Tests.Inputs)
+	inputs["databaseServer"] = string(server)
 	te := newEnv(t, a)
 
 	// Install.
 	te.offer(t, te.standIn(t, string(original)), icon)
 	req, err := te.Services.Recipes.InstallRequest(ctx, recipes.InstallInput{
-		Source: recipes.Source{Catalog: te.cat, Item: a.id}, Scope: te.scope, Inputs: r.Tests.Inputs,
+		Source: recipes.Source{Catalog: te.cat, Item: a.id}, Scope: te.scope, Inputs: inputs,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -248,6 +267,12 @@ func testApp(t *testing.T, a app) {
 	db, user := te.database(t, inst)
 	if name := r.Tests.Inputs["databaseName"]; db.Spec.Name != name || user.Spec.Username != name {
 		t.Errorf("the database is %s with user %s, want %v", db.Spec.Name, user.Spec.Username, name)
+	}
+	if db.Spec.Server != server || user.Spec.Server != server || (server == postgresID && db.Spec.Charset != "") {
+		t.Errorf("the database is on %s with character set %q, and its user on %s, want %s", db.Spec.Server, db.Spec.Charset, user.Spec.Server, server)
+	}
+	if db.Status.Phase != store.PhaseReady || user.Status.Phase != store.PhaseReady {
+		t.Errorf("the database is %s and its user %s", db.Status.Phase, user.Status.Phase)
 	}
 	if site.Spec.Database != db.ID || !slices.ContainsFunc(user.Spec.Grants, func(g databases.Grant) bool { return g.Database == db.ID && g.Access == "all" }) {
 		t.Errorf("the site uses %s and the user may use %+v", site.Spec.Database, user.Spec.Grants)

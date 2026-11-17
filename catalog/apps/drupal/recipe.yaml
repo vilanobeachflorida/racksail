@@ -7,12 +7,13 @@ version: "11.4.12"
 summary: The content management system, installed from Drupal's recommended project with its database and an admin account.
 description: >-
   Builds Drupal from its recommended project, with the exact dependencies its lock file pins and Drush, as a PHP
-  site with its own MariaDB or MySQL database and user, and installs it with the standard profile and the admin
-  account, so the site is ready to sign in to when the install finishes. Each release writes settings.php, which
-  reads the database's connection from the site's environment; the hash salt, the configuration sync directory and
-  the private files are kept outside the document root, and public files from one release to the next. Database
-  updates run before a release goes live and caches are rebuilt after. Modules you add with Composer belong in your
-  own repository: deploy it by switching the site's source to Git.
+  site with its own MariaDB, MySQL or PostgreSQL database and user, and installs it with the standard profile and
+  the admin account, so the site is ready to sign in to when the install finishes. Each release writes
+  settings.php, which reads the database's connection, and which engine it is, from the site's environment; the
+  hash salt, the configuration sync directory and the private files are kept outside the document root, and public
+  files from one release to the next. Database updates run before a release goes live and caches are rebuilt
+  after. Modules you add with Composer belong in your own repository: deploy it by switching the site's source to
+  Git.
 license: GPL-2.0-or-later
 licenseClass: open-source
 homepage: https://www.drupal.org/
@@ -52,7 +53,7 @@ inputs:
     kind: databases.server
     label: Database server
     required: true
-    description: The MariaDB, MySQL or Percona server the database goes on.
+    description: The MariaDB, MySQL, Percona or PostgreSQL server the database goes on.
   - name: phpVersion
     type: select
     label: PHP version
@@ -66,9 +67,9 @@ downloads:
 resources:
   - name: database
     kind: databases.database
-    # Upgrades replace the specs, so what a new database would be given by
-    # default is spelled out.
-    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", charset: utf8mb4, description: "Drupal at ${inputs.domain}"}
+    # The character set is left out, so the database has the engine's own:
+    # utf8mb4 on MariaDB, MySQL and Percona, and UTF-8 on PostgreSQL.
+    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", description: "Drupal at ${inputs.domain}"}
   - name: databaseUser
     kind: databases.user
     spec:
@@ -123,12 +124,13 @@ resources:
             php -r 'umask(077); $shared = dirname(getcwd(), 2) . "/shared";
             foreach (["config/sync", "private"] as $dir) { if (!is_dir("$shared/$dir") && !mkdir("$shared/$dir", 0700, true)) exit(1); }
             if (!is_file("$shared/salt") && file_put_contents("$shared/salt", bin2hex(random_bytes(32))) === false) exit(1);
-            $db = ["driver" => "mysql", "namespace" => "Drupal\\mysql\\Driver\\Database\\mysql", "autoload" => "core/modules/mysql/src/Driver/Database/mysql/",
+            $mysql = ["driver" => "mysql", "namespace" => "Drupal\\mysql\\Driver\\Database\\mysql", "autoload" => "core/modules/mysql/src/Driver/Database/mysql/",
             "prefix" => "", "collation" => "utf8mb4_general_ci", "init_commands" => ["isolation_level" => "SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED"]];
+            $pgsql = ["driver" => "pgsql", "namespace" => "Drupal\\pgsql\\Driver\\Database\\pgsql", "autoload" => "core/modules/pgsql/src/Driver/Database/pgsql/", "prefix" => ""];
             $php = "<?php\n// Each deploy writes this file; the connection comes from the environment of the site.\n"
-            . "\$databases[\"default\"][\"default\"] = " . var_export($db, true)
-            . " + [\"database\" => getenv(\"DB_DATABASE\"), \"username\" => getenv(\"DB_USERNAME\"), \"password\" => getenv(\"DB_PASSWORD\")]"
-            . " + (getenv(\"DB_SOCKET\") ? [\"unix_socket\" => getenv(\"DB_SOCKET\")] : [\"host\" => getenv(\"DB_HOST\"), \"port\" => getenv(\"DB_PORT\")]);\n"
+            . "\$databases[\"default\"][\"default\"] = (getenv(\"DB_CONNECTION\") === \"pgsql\"\n? " . var_export($pgsql, true) . " + [\"host\" => getenv(\"DB_HOST\"), \"port\" => getenv(\"DB_PORT\")]\n"
+            . ": " . var_export($mysql, true) . " + (getenv(\"DB_SOCKET\") ? [\"unix_socket\" => getenv(\"DB_SOCKET\")] : [\"host\" => getenv(\"DB_HOST\"), \"port\" => getenv(\"DB_PORT\")]))\n"
+            . "+ [\"database\" => getenv(\"DB_DATABASE\"), \"username\" => getenv(\"DB_USERNAME\"), \"password\" => getenv(\"DB_PASSWORD\")];\n"
             . "\$settings[\"hash_salt\"] = trim(file_get_contents(" . var_export("$shared/salt", true) . "));\n"
             . "\$settings[\"config_sync_directory\"] = " . var_export("$shared/config/sync", true) . ";\n"
             . "\$settings[\"file_private_path\"] = " . var_export("$shared/private", true) . ";\n"
@@ -138,10 +140,16 @@ resources:
         before:
           # Drupal is installed into an empty database only, so a database
           # that can't be reached or holds a site is never installed over.
+          # PostgreSQL is reached on the loopback address, as Laravel and
+          # Doctrine reach it.
           - >-
-            php -r '$dsn = (getenv("DB_SOCKET") ? "mysql:unix_socket=" . getenv("DB_SOCKET") : "mysql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT"))
+            php -r '$pgsql = getenv("DB_CONNECTION") === "pgsql";
+            $dsn = ($pgsql ? "pgsql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT")
+            : (getenv("DB_SOCKET") ? "mysql:unix_socket=" . getenv("DB_SOCKET") : "mysql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT")))
             . ";dbname=" . getenv("DB_DATABASE");
-            if (count((new PDO($dsn, getenv("DB_USERNAME"), getenv("DB_PASSWORD")))->query("SHOW TABLES")->fetchAll()) > 0) exit(0);
+            $tables = (new PDO($dsn, getenv("DB_USERNAME"), getenv("DB_PASSWORD")))
+            ->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = " . ($pgsql ? "current_schema()" : "DATABASE()"))->fetchColumn();
+            if ($tables > 0) exit(0);
             $install = proc_open([PHP_BINARY, "vendor/bin/drush", "site:install", "standard", "--yes", "--site-name=" . getenv("DRUPAL_SITE_NAME"),
             "--site-mail=" . getenv("DRUPAL_ADMIN_EMAIL"), "--account-name=" . getenv("DRUPAL_ADMIN_USER"),
             "--account-mail=" . getenv("DRUPAL_ADMIN_EMAIL"), "--account-pass=" . getenv("DRUPAL_ADMIN_PASSWORD")], [STDIN, STDOUT, STDERR], $pipes);

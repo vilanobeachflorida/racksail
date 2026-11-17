@@ -57,6 +57,9 @@ const (
 	// serverID is the database server the recipes' install tests name,
 	// which the tests' server has.
 	serverID store.ID = "dbserver_01kbg000000000000000000mdb"
+	// postgresID is the tests' PostgreSQL server, which apps that run on
+	// PostgreSQL as well are installed on too.
+	postgresID store.ID = "dbserver_01kbg000000000000000000pgs"
 )
 
 // signer signs stand-in releases for recipes whose upstream signs its own.
@@ -82,7 +85,7 @@ var signer = sync.OnceValue(func() *openpgp.Entity {
 
 // env is a panel with the web and databases modules on, the recipe engine
 // and the test catalog, and an account on a simulated server with a
-// default MariaDB server.
+// default MariaDB server and a PostgreSQL server.
 type env struct {
 	*modulestest.Env
 	t        *testing.T
@@ -154,9 +157,12 @@ func newEnv(t *testing.T, a app) *env {
 	dns.AddZone("example.test", te.scope)
 	te.TurnOn(t, "databases")
 	te.TurnOn(t, "web")
-	te.MustApply(t, changeset.Request{Title: "Create the default database server", Changes: []changeset.Change{{
+	te.MustApply(t, changeset.Request{Title: "Create the database servers", Changes: []changeset.Change{{
 		Op: changeset.OpCreate, Kind: databases.Server.Name(), ID: serverID, Scope: store.ServerScope(),
 		Spec: modulestest.JSON(t, databases.ServerSpec{Name: "main", Engine: capabilities.EngineMariaDB, Default: true}),
+	}, {
+		Op: changeset.OpCreate, Kind: databases.Server.Name(), ID: postgresID, Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, databases.ServerSpec{Name: "pg", Engine: capabilities.EnginePostgreSQL}),
 	}}})
 	te.cat = te.addCatalog(t)
 	// A change set that outlasts its wait fails the test from inside the

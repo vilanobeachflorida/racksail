@@ -7,12 +7,12 @@ version: "7.4.99"
 summary: A new Symfony application on the long-term support release, with its database, ready for your code.
 description: >-
   Deploys the official Symfony skeleton of the 7.4 long-term support release as a PHP site in production mode, with
-  its own MariaDB or MySQL database and user. Composer installs the dependencies and Symfony Flex sets up their
-  configuration, the application's secret is made on the first deploy and kept outside the releases, and logs and
-  sessions are kept from one release to the next. Each deploy adds a health route at /up, which the panel checks.
-  The database's connection reaches the application as DATABASE_URL, which Doctrine reads once you add it. It suits
-  a fresh application: once you build your own, deploy it from your repository by switching the site's source to
-  Git, and stop upgrading it through this recipe.
+  its own MariaDB, MySQL or PostgreSQL database and user. Composer installs the dependencies and Symfony Flex sets
+  up their configuration, the application's secret is made on the first deploy and kept outside the releases, and
+  logs and sessions are kept from one release to the next. Each deploy adds a health route at /up, which the panel
+  checks. The database's connection reaches the application as DATABASE_URL, whose scheme names the engine, which
+  Doctrine reads once you add it. It suits a fresh application: once you build your own, deploy it from your
+  repository by switching the site's source to Git, and stop upgrading it through this recipe.
 license: MIT
 licenseClass: open-source
 homepage: https://symfony.com/
@@ -41,7 +41,7 @@ inputs:
     kind: databases.server
     label: Database server
     required: true
-    description: The MariaDB, MySQL or Percona server the database goes on.
+    description: The MariaDB, MySQL, Percona or PostgreSQL server the database goes on.
   - name: phpVersion
     type: select
     label: PHP version
@@ -55,9 +55,9 @@ downloads:
 resources:
   - name: database
     kind: databases.database
-    # Upgrades replace the specs, so what a new database would be given by
-    # default is spelled out.
-    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", charset: utf8mb4, description: "Symfony at ${inputs.domain}"}
+    # The character set is left out, so the database has the engine's own:
+    # utf8mb4 on MariaDB, MySQL and Percona, and UTF-8 on PostgreSQL.
+    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", description: "Symfony at ${inputs.domain}"}
   - name: databaseUser
     kind: databases.user
     spec:
