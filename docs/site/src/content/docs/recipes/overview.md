@@ -54,11 +54,11 @@ While the marketplace is on, the panel looks in each installation's catalog for 
 | `snapshot-then-replace` | The data is snapshotted first, then the resources are updated |
 | `manual` | The panel doesn't upgrade it; the recipe's notes say how |
 
-Resources both versions have are updated, ones the new version adds are created, and ones it dropped are removed unless they hold data. Passwords given at install are kept; you only give values for inputs the new version adds.
+Resources both versions have are updated, ones the new version adds are created, and ones it dropped are removed unless they hold data. An updated resource keeps what the panel filled in when it was made and neither version of the recipe sets, such as where an app keeps its data. Passwords given at install are kept; you only give values for inputs the new version adds.
 
 ## Uninstalling
 
-Uninstalling removes what the installation created, in reverse order. What holds data, such as databases and site files, is kept unless you choose otherwise, or the recipe says its data isn't worth keeping. A kept resource stays where it is, with its data and the `racksail.com/kept-from` label, and can be used again or removed later. Removing one takes a snapshot of its data first, as every change that deletes data does.
+Uninstalling removes what the installation created, in reverse order. What holds data, such as databases and site files, is kept unless you choose otherwise, or the recipe says its data isn't worth keeping; an app whose volumes are all caches holds none and is removed. A kept resource stays where it is, with its data and the `racksail.com/kept-from` label, and with what it uses, such as the network a kept app joins, and can be used again or removed later. Removing one takes a snapshot of its data first, as every change that deletes data does.
 
 Like every change set, an install, an upgrade and an uninstall can be undone. Only someone who may change the installation's account can upgrade or uninstall it; to anyone else, it doesn't exist.
 
