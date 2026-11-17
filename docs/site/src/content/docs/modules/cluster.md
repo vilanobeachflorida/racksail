@@ -127,5 +127,6 @@ The module's own records, its servers, placement settings, moves, standby pairs 
 - A database server on one server is reached from another over the network, which its own settings must allow.
 - Joined servers let each other in on every port, not only those Racksail uses.
 - Turning the module off leaves the joined servers' firewalls as they are; remove the servers first to take the cluster's addresses out of them.
+- A standby panel is up to a minute behind the panel: what changed after the replica last arrived isn't there once the standby is promoted.
 
 Virtual machines move between servers with the [Virtual machines](../vms/) module.
