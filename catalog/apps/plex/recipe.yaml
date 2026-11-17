@@ -1,0 +1,115 @@
+format: 1
+kind: app
+id: plex
+name: Plex Media Server
+version: "1.43.5.11079"
+summary: Plex's media server, which streams your films, shows and music to the Plex apps. Proprietary.
+description: >-
+  Plex Media Server organises the films, shows and music on one of your file shares and streams them to the
+  Plex apps on phones, TVs and consoles, at home and away. Plex is proprietary software under Plex's terms of
+  service and needs a Plex account; hardware transcoding and some other features need a Plex Pass. Racksail
+  never installs it on its own and asks you to accept its license first; Jellyfin is an open-source
+  alternative. It reads the media share you choose, at /data, without writing to it, and keeps its library
+  and metadata in its own data, with transcoding scratch space out of backups. To claim the server, give a
+  claim token from https://plex.tv/claim, which lasts four minutes, or open its web app on port 32400 from
+  your own network, http://<address>:32400/web, while signed in to Plex.
+license: LicenseRef-Plex-Terms-of-Service
+licenseClass: proprietary
+homepage: https://www.plex.tv/
+source: https://github.com/plexinc/pms-docker
+icon: icon.svg
+categories: [media, streaming]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 1024, diskMB: 2048}
+inputs:
+  - name: media
+    type: resource
+    kind: shares.share
+    label: Media share
+    description: The file share with your films, shows and music, at /data. Plex only reads it.
+    required: true
+  - name: claimToken
+    type: secret
+    label: Claim token
+    description: A token from https://plex.tv/claim that links the server to your Plex account on its first start. It lasts four minutes; leave it empty to claim the server from your own network instead.
+    default: ""
+  - name: advertise
+    type: string
+    label: Addresses to advertise
+    description: >-
+      Where Plex apps can reach the server, comma-separated, such as http://192.168.1.10:32400. Plex runs on the
+      engine's network and can't see the server's own addresses, so apps at home find it faster with them.
+    pattern: "https?://[^\\s,]+(,https?://[^\\s,]+){0,7}"
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Plex's web app is served with HTTPS, such as plex.example.com. Leave it empty for a temporary name under the server's.
+  - name: access
+    type: select
+    label: Who can open the web app
+    description: The Plex apps sign in through Plex's own account system and can't get past the panel's sign-in.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Plex's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: gpu
+    type: boolean
+    label: Transcode with the server's graphics
+    description: Gives Plex the server's Intel or AMD graphics (/dev/dri) for hardware transcoding, which needs a Plex Pass. Leave it off on a server without them.
+    default: false
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Plex schedules its maintenance in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: plex
+      description: Plex Media Server
+      image: plexinc/pms-docker:1.43.5.11079-b3b13e506
+      gpu: "${inputs.gpu}"
+      env:
+        TZ: "${inputs.timezone}"
+        ADVERTISE_IP: "${inputs.advertise}"
+        # The share's files belong to root and the shares' group, so Plex
+        # runs as root in its container to read them.
+        PLEX_UID: "0"
+        PLEX_GID: "0"
+      secretEnv: "PLEX_CLAIM=${inputs.claimToken}"
+      secretEnvNames: [PLEX_CLAIM]
+      ports:
+        - {name: plex, container: 32400, host: 32400, protocol: tcp, open: true}
+      volumes:
+        - {name: config, path: /config}
+        - {name: transcode, path: /transcode, excludeFromBackups: true}
+        - {type: share, share: "${inputs.media}", path: /data, readOnly: true}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:32400/identity || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+      web:
+        port: 32400
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /identity
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Plex migrates its library database when a new version starts, so its data is snapshotted first. The
+    version comes from this recipe; Plex's own update setting doesn't apply in a container.
+uninstall:
+  keepData: true
+  notes: >-
+    Plex's library, metadata and settings are kept unless you choose otherwise. The media share belongs to the
+    Shares module and is kept either way. Remove the server from your Plex account afterwards if you don't
+    install it again.
+tests:
+  inputs: {media: share_02dsnm0c0qfvpg2evsx7xdbe00, domain: plex.example.test}
+  timeoutSeconds: 600
