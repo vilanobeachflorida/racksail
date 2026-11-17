@@ -1,35 +1,51 @@
 ---
 title: "The console"
-description: "The status screen and the recovery menu on the server's own screen."
+description: "The status screen and the menu on the server's own screen, and the SSH login message."
 ---
 
-A Racksail server's own screen, and its serial console, show a status screen instead of a login prompt. It's what you see on a monitor plugged into the server, in a virtual machine's console, or through IPMI.
+A Racksail server's own screen shows a status screen instead of a login prompt. It's what you see on a monitor plugged into the server, in a virtual machine's console, or through IPMI. The other consoles, serial ones included, keep their login prompts: <kbd>Alt</kbd>+<kbd>F2</kbd> switches to one.
 
 ## The status screen
 
-- **The panel's address**, such as `https://203.0.113.10:8443`, with a QR code that opens it on your phone
-- **Racksail's services**: the agent, the panel and the edge, and whether each is running
-- **The server**: its hostname, addresses and Racksail's version
+- **The panel's address**, such as `https://203.0.113.10:8443`, with a QR code that opens it on your phone, and the server's other addresses beneath it
+- **The setup code**, while the panel has no admin yet: the panel asks for it when you make its first admin
+- **Racksail's services**: the agent, the panel and the edge, each running, ready (started on the first connection) or not running, with the reason
 
-It updates on its own, so it's the first place to look when the panel doesn't answer.
+It updates every few seconds on its own, so it's the first place to look when the panel doesn't answer. When the server has no network address, it says so instead of showing one.
 
 ## The menu
 
-The menu offers:
+Press <kbd>Enter</kbd> on the status screen to open the menu. It asks for the Linux login and password of one of the server's admins, a member of its `sudo` group, such as the admin the installer made. Three wrong passwords are free; after that each one doubles the wait before the next try, up to five minutes. The screen doesn't say whether the login or the password was wrong.
 
 | Item | What it does |
 |---|---|
-| Network | Changes the network setup, with an automatic rollback if the panel can't be reached afterwards |
-| Reset password | Sets a new password for a panel admin |
-| Shell | Opens a root shell |
-| Safe mode | Restarts the panel with every add-on turned off |
-| Reboot | Restarts the server |
-| Shut down | Turns the server off |
+| Network | Changes the server's uplink: the port, DHCP or a static address, IPv6 and a VLAN. The change is kept only if you press <kbd>Enter</kbd> within a minute, once you've checked the server can still be reached; otherwise the old network comes back on its own |
+| Reset a panel password | Makes a sign-in link with which a panel user chooses a new password. It lifts a lockout, can remove the user's second sign-in steps too, and works once, for a limited time |
+| Shell | A shell as the admin who signed in, not as root: `sudo` gives root |
+| Safe mode | Stops every add-on within seconds, after asking, for an add-on that keeps the panel from working. The menu shows when it's on |
+| Restart | Restarts the server, after asking |
+| Shut down | Turns the server off, after asking |
+| Sign out | Closes the menu and shows the status screen |
 
-Anything beyond showing the status needs a server admin's password, because whoever stands at the console shouldn't be able to take the server over. Resetting a password and safe mode are recorded in the audit log.
+The menu closes by itself after five minutes without a key pressed. What an admin does in it is recorded in the panel's audit log under their Linux login, because whoever stands at the console shouldn't be able to change the server unseen.
 
-Safe mode is also a boot option, for an add-on that keeps the panel from starting, and Racksail turns it on by itself when an add-on crash-loops at startup.
+Safe mode also comes on from the `racksail.safe_mode` boot option, for an add-on that keeps the panel from starting, and by itself when an add-on keeps crashing as it starts. Turn it off again in the panel, or with `sudo racksail safe-mode off`.
 
 ## Over SSH
 
-When you sign in over SSH, the login message shows the same status: the panel's address, the services and anything that needs attention.
+When you sign in over SSH, the login message shows the same status as text: the server's name and Racksail's version, the panel's addresses, the services, and anything that needs attention, such as a service that isn't running with the command that says why.
+
+```text
+web1 runs Racksail 1.2.3.
+
+The panel:
+  https://203.0.113.10:8443
+  https://[2001:db8::10]:8443
+
+Services:
+  Agent  running
+  Panel  ready, starts on the first connection
+  Edge   ready, starts on the first connection
+```
+
+`racksail motd` shows the same message at any time.

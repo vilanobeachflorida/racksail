@@ -29,5 +29,11 @@
 //
 // GatherStatus reads what the server's console and its SSH login message
 // show: the panel's addresses, with QRCode for the console, and whether
-// Racksail's services run.
+// Racksail's services run. Console carries out what the console's menu does
+// for an admin of the server, and Requests carries what it asks of the
+// panel, such as a sign-in link, through files in the panel's state.
+//
+// The terminal installer and the console's screens are in package tui, the
+// browser mode in package browser, and the setup wizard's operations, which
+// the panel serves after the first boot, in package setupapi.
 package installer
