@@ -261,3 +261,42 @@ func TestPanelClientReads(t *testing.T) {
 		t.Errorf("reading a secret answered %v", err)
 	}
 }
+
+// The fake panel keeps the values of an add-on's kind's secret fields as
+// the panel does: as the resource's secrets, with references in its
+// settings, never as values in them.
+func TestPanelKeepsSecretFields(t *testing.T) {
+	a := addon.New(addon.Manifest{
+		ID: "chat", Name: "Chat", Version: "1.0.0", License: "MIT", Source: "https://example.com/chat",
+		Author: "Example", Description: "Posts to rooms.",
+		Permissions: addon.Permissions{Read: []addon.DataScope{{Kind: "chat.room"}}, Write: []addon.DataScope{{Kind: "chat.room"}}, Secrets: true},
+	})
+	a.Kind(addon.KindDecl{Name: "chat.room", Prefix: "room", Scope: addon.ScopeServer, Title: "Room", Plural: "rooms", Description: "A room.",
+		Schema:  map[string]any{"type": "object", "properties": map[string]any{"url": map[string]any{"type": "string"}, "name": map[string]any{"type": "string"}}},
+		Secrets: []string{"url"},
+	}, nil)
+	p := addontest.New(t, a)
+	ctx := context.Background()
+	cs, err := a.Panel.Create(ctx, "chat.room", addon.NewResource{Spec: map[string]any{"name": "ops"}, Secrets: map[string]string{"url": "https://hooks.example.com/1"}}, addon.Change{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := cs.Changes[0].ID
+	room, _ := p.Resource(id)
+	var settings struct {
+		URL string `json:"url"`
+	}
+	json.Unmarshal(room.Spec, &settings)
+	if !strings.HasPrefix(settings.URL, id+"/url.chg_api") {
+		t.Fatalf("the room holds %s", room.Spec)
+	}
+	if v, err := a.Panel.Secret(ctx, settings.URL); err != nil || v != "https://hooks.example.com/1" {
+		t.Errorf("the secret = %q, %v", v, err)
+	}
+	if _, err := a.Panel.Create(ctx, "chat.room", addon.NewResource{Spec: map[string]any{"url": "https://hooks.example.com/2"}}, addon.Change{}); !addon.IsCode(err, "core.invalid") {
+		t.Errorf("a value in a secret field answered %v", err)
+	}
+	if _, err := a.Panel.Create(ctx, "chat.room", addon.NewResource{Spec: map[string]any{}, Secrets: map[string]string{"name": "ops"}}, addon.Change{}); !addon.IsCode(err, "core.invalid") {
+		t.Errorf("a value for a field that isn't a secret's answered %v", err)
+	}
+}

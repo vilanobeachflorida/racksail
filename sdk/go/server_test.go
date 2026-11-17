@@ -423,7 +423,7 @@ func TestPanelClientHeldToPermissions(t *testing.T) {
 		ID: "webhook-tidy", Name: "Webhook tidy", Version: "1.0.0", License: "MIT", Source: "https://example.com/tidy",
 		Author: "Example", Description: "Tidies webhooks.",
 		Permissions: addon.Permissions{
-			Read:    []addon.DataScope{{Kind: "web.site", Fields: []string{"domains"}}, {Kind: "core.webhook"}},
+			Read:    []addon.DataScope{{Kind: "web.site", Fields: []string{"domains"}}, {Kind: "core.webhook"}, {Kind: "core.notification_channel"}},
 			Write:   []addon.DataScope{{Kind: "core.webhook", Fields: []string{"url"}, Delete: true}},
 			Secrets: true,
 		},
@@ -433,13 +433,23 @@ func TestPanelClientHeldToPermissions(t *testing.T) {
 	siteID := p.Put("web.site", addon.Resource{Spec: json.RawMessage(`{"domains":["a.example.com"],"root":"/srv/a"}`), Labels: map[string]string{"env": "prod"}})
 	hook := p.Put("core.webhook", addon.Resource{Spec: json.RawMessage(`{"url":"http://hooks.example.com","events":["*"]}`)})
 	p.PutSecret(siteID+"/password", "s3cret")
+	channel := p.Put("core.notification_channel", addon.Resource{Spec: json.RawMessage(`{"type":"slack"}`)})
+	refs := p.PutSecrets(channel, map[string]string{"settings.webhookUrl": "https://hooks.slack.com/services/T0/B0/k3y"})
 
 	sites, err := a.Panel.All(ctx, "web.site", addon.ListOptions{})
 	if err != nil || len(sites) != 1 || string(sites[0].Spec) != `{"domains":["a.example.com"]}` || sites[0].Labels != nil {
 		t.Fatalf("sites = %+v, %v", sites, err)
 	}
-	if v, err := a.Panel.Secret(ctx, siteID+"/password"); err != nil || v != "s3cret" {
+	if c, _ := p.Resource(channel); !strings.Contains(string(c.Spec), `"webhookUrl":"`+channel+`/settings.webhook-url.chg_test`) {
+		t.Errorf("the channel holds %s", c.Spec)
+	}
+	if v, err := a.Panel.Secret(ctx, refs["settings.webhookUrl"]); err != nil || v != "https://hooks.slack.com/services/T0/B0/k3y" {
 		t.Errorf("secret = %q, %v", v, err)
+	}
+	// It sees only the domains of sites, so none of the secrets the rest
+	// of a site holds.
+	if _, err := a.Panel.Secret(ctx, siteID+"/password"); !addon.IsCode(err, "core.not_found") {
+		t.Errorf("a secret of a field it may not see answered %v", err)
 	}
 	if _, err := a.Panel.List(ctx, "mail.mailbox", addon.ListOptions{}); !addon.IsCode(err, "core.forbidden") {
 		t.Errorf("reading mailboxes answered %v", err)
@@ -507,6 +517,45 @@ func TestMatchPoint(t *testing.T) {
 	} {
 		if got := addon.MatchPoint(c.declared, c.point); got != c.want {
 			t.Errorf("MatchPoint(%q, %q) = %v", c.declared, c.point, got)
+		}
+	}
+}
+
+// A kind's secret fields are string properties of its schema, which the
+// add-on reads with the secrets permission, as the panel checks them.
+func TestManifestSecretFields(t *testing.T) {
+	m := addon.Manifest{
+		Format: 1, ID: "chat", Name: "Chat", Version: "1.0.0", License: "MIT", Source: "https://example.com/chat", Author: "A", Description: "D",
+		APIVersions: []string{"v1"},
+		Permissions: addon.Permissions{Hooks: []string{"system"}, Read: []addon.DataScope{{Kind: "chat.room"}}, Secrets: true},
+		Kinds: []addon.KindDecl{{Name: "chat.room", Prefix: "room", Scope: "server", Title: "Room", Plural: "rooms", Description: "D",
+			Schema: map[string]any{"type": "object", "properties": map[string]any{
+				"url":    map[string]any{"type": "string"},
+				"events": map[string]any{"type": "array"},
+				"bot":    map[string]any{"type": "object", "properties": map[string]any{"token": map[string]any{"type": "string"}}},
+			}},
+			Secrets: []string{"url", "bot.token"}}},
+	}
+	if err := m.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		secrets []string
+		perm    bool
+		says    string
+	}{
+		"without the permission": {[]string{"url"}, false, "reads with secrets under permissions"},
+		"not in the schema":      {[]string{"password"}, true, "isn't a property of the schema"},
+		"of an array":            {[]string{"events"}, true, "must have type string"},
+		"named twice":            {[]string{"url", "url"}, true, "twice"},
+		"in capitals":            {[]string{"URL"}, true, "camelCase"},
+	} {
+		bad := m
+		bad.Permissions.Secrets = tc.perm
+		bad.Kinds = []addon.KindDecl{m.Kinds[0]}
+		bad.Kinds[0].Secrets = tc.secrets
+		if err := bad.Validate(); err == nil || !strings.Contains(err.Error(), tc.says) {
+			t.Errorf("secret fields %s: %v", name, err)
 		}
 	}
 }

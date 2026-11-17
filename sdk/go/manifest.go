@@ -133,7 +133,13 @@ type KindDecl struct {
 	Description string         `json:"description"`
 	Schema      map[string]any `json:"schema"`
 	Status      map[string]any `json:"status,omitempty"`
-	Actions     []ActionDecl   `json:"actions,omitempty"`
+	// Secrets are the settings that hold secrets, such as a token or a
+	// webhook's address, as dotted paths of string properties of Schema.
+	// The panel keeps their values as the resource's secrets, so the
+	// settings the add-on gets hold a reference to each, which it reads
+	// with Panel.Secret. That takes Permissions.Secrets.
+	Secrets []string     `json:"secrets,omitempty"`
+	Actions []ActionDecl `json:"actions,omitempty"`
 }
 
 // ActionDecl is an action of a kind the add-on adds.
@@ -164,6 +170,7 @@ var (
 	pluralPattern     = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	actionPattern     = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	cpuPattern        = regexp.MustCompile(`^[0-9]{1,3}%$`)
+	secretPathPattern = regexp.MustCompile(`^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*$`)
 )
 
 // reservedNamespaces are the names the panel keeps for itself, which no
@@ -361,6 +368,24 @@ func (m Manifest) kindProblems() []string {
 			}
 			seen[key] = true
 		}
+		if len(k.Secrets) > 0 && !m.Permissions.Secrets {
+			bad("the kind %s keeps secrets, which the add-on reads with secrets under permissions", k.Name)
+		}
+		secret := map[string]bool{}
+		for _, path := range k.Secrets {
+			prop, ok := SchemaProperty(k.Schema, path)
+			switch {
+			case len(path) > 48 || !secretPathPattern.MatchString(path):
+				bad("the secret field %q of %s must be camelCase names joined by dots, at most 48 characters", path, k.Name)
+			case secret[path]:
+				bad("the kind %s names the secret field %s twice", k.Name, path)
+			case !ok:
+				bad("the secret field %s isn't a property of the schema of %s", path, k.Name)
+			case prop["type"] != "string":
+				bad("the secret field %s of %s must have type string, as its value is kept as text", path, k.Name)
+			}
+			secret[path] = true
+		}
 		for _, a := range k.Actions {
 			if !actionPattern.MatchString(a.Name) || strings.TrimSpace(a.Summary) == "" {
 				bad("the action %q of %s needs a lowercase name and a summary", a.Name, k.Name)
@@ -371,6 +396,23 @@ func (m Manifest) kindProblems() []string {
 		}
 	}
 	return problems
+}
+
+// SchemaProperty returns the schema of the property at a dotted path of a
+// JSON Schema, stepping through the properties of objects, as the panel
+// finds a kind's secret fields.
+func SchemaProperty(schema map[string]any, path string) (map[string]any, bool) {
+	at := schema
+	for _, name := range strings.Split(path, ".") {
+		props, ok := at["properties"].(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		if at, ok = props[name].(map[string]any); !ok {
+			return nil, false
+		}
+	}
+	return at, true
 }
 
 // MatchPoint reports whether a hook point, as a call names it, is one a

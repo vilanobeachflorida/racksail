@@ -70,6 +70,154 @@ func (p *Panel) PutSecret(ref, value string) {
 	p.secrets[ref] = value
 }
 
+// PutSecrets sets secret fields of a resource the fake panel holds as a
+// change that brought their values would: each value is kept as one of the
+// resource's secrets and the field holds its reference, which it returns
+// by field. The fields are dotted paths, such as a kind's secret fields.
+func (p *Panel) PutSecrets(id string, values map[string]string) map[string]string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	obj, ok := p.objects[id]
+	if !ok {
+		return nil
+	}
+	var doc map[string]any
+	if json.Unmarshal(obj.Spec, &doc) != nil || doc == nil {
+		doc = map[string]any{}
+	}
+	p.serial++
+	cs := fmt.Sprintf("chg_test%04d", p.serial)
+	refs := map[string]string{}
+	for path, v := range values {
+		ref := secretRef(id, path, cs)
+		p.secrets[ref] = v
+		setPath(doc, path, ref)
+		refs[path] = ref
+	}
+	obj.Spec, _ = json.Marshal(doc)
+	return refs
+}
+
+// secretRef names the secret holding a field's value as a change set set
+// it, as the panel names them: <resource ID>/<field>.<change set ID>, with
+// the field's capitals as a hyphen and the letter.
+func secretRef(id, path, cs string) string {
+	var b strings.Builder
+	for _, r := range path {
+		if r >= 'A' && r <= 'Z' {
+			b.WriteByte('-')
+			r += 'a' - 'A'
+		}
+		b.WriteRune(r)
+	}
+	return id + "/" + b.String() + "." + cs
+}
+
+// pathValue returns the value at a dotted path of a decoded JSON object.
+func pathValue(doc map[string]any, path string) any {
+	var at any = doc
+	for _, name := range strings.Split(path, ".") {
+		m, ok := at.(map[string]any)
+		if !ok {
+			return nil
+		}
+		at = m[name]
+	}
+	return at
+}
+
+// setPath sets the value at a dotted path of a decoded JSON object,
+// making the objects on the way.
+func setPath(doc map[string]any, path string, v any) {
+	names := strings.Split(path, ".")
+	for _, name := range names[:len(names)-1] {
+		next, ok := doc[name].(map[string]any)
+		if !ok {
+			next = map[string]any{}
+			doc[name] = next
+		}
+		doc = next
+	}
+	doc[names[len(names)-1]] = v
+}
+
+// holdsRef reports whether a document holds a secret's reference as one of
+// its values.
+func holdsRef(doc json.RawMessage, ref string) bool {
+	var v any
+	if json.Unmarshal(doc, &v) != nil {
+		return false
+	}
+	var walk func(any) bool
+	walk = func(v any) bool {
+		switch t := v.(type) {
+		case string:
+			return t == ref
+		case []any:
+			return slices.ContainsFunc(t, walk)
+		case map[string]any:
+			for _, child := range t {
+				if walk(child) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return walk(v)
+}
+
+// secretFields returns the secret fields of a kind the add-on adds, and
+// whether it adds the kind.
+func (p *Panel) secretFields(kind string) ([]string, bool) {
+	for _, k := range p.man.Kinds {
+		if k.Name == kind {
+			return k.Secrets, true
+		}
+	}
+	return nil, false
+}
+
+// keepSecrets does with the values a change brings what the panel does.
+// For a kind the add-on adds, each is the value of one of its secret
+// fields, kept as a secret named for the field and the change set, whose
+// reference the field then holds; a secret field never holds a value
+// itself. Other kinds' values are kept by the name they came with. It
+// returns the values by reference.
+func (p *Panel) keepSecrets(c *addon.ResourceChange, cs string, values map[string]string) (map[string]string, *refusal) {
+	kept := map[string]string{}
+	fields, own := p.secretFields(c.Kind)
+	if !own || c.Op == addon.OpDelete || c.Op == addon.OpAction {
+		for name, v := range values {
+			kept[c.ID+"/"+name] = v
+		}
+		return kept, nil
+	}
+	var doc map[string]any
+	if json.Unmarshal(c.After, &doc) != nil || doc == nil {
+		return nil, refuse(http.StatusUnprocessableEntity, "core.invalid", "The settings of a %s must be an object.", c.Kind)
+	}
+	for _, path := range fields {
+		if v, _ := pathValue(doc, path).(string); v != "" && !strings.HasPrefix(v, c.ID+"/") {
+			return nil, refuse(http.StatusUnprocessableEntity, "core.invalid",
+				"%s of a %s holds a reference to one of the resource's own secrets, and its value is sent separately, in secrets.", path, c.Kind)
+		}
+	}
+	for path, v := range values {
+		if !slices.Contains(fields, path) {
+			return nil, refuse(http.StatusUnprocessableEntity, "core.invalid", "%s isn't a secret field of %s.", path, c.Kind)
+		}
+		field := ""
+		if v != "" {
+			field = secretRef(c.ID, path, cs)
+			kept[field] = v
+		}
+		setPath(doc, path, field)
+	}
+	c.After, _ = json.Marshal(doc)
+	return kept, nil
+}
+
 // Resource returns a resource the fake panel holds, as the add-on's
 // changes left it.
 func (p *Panel) Resource(id string) (addon.Resource, bool) {
@@ -155,7 +303,10 @@ func (p *Panel) api() http.Handler {
 		value, has := p.secrets[ref]
 		p.mu.Unlock()
 		if ok {
-			_, ok = p.grants.canRead(obj.Kind)
+			// One that may see some fields of a kind reads only the
+			// secrets those fields hold.
+			fields, readable := p.grants.canRead(obj.Kind)
+			ok = readable && (fields == nil || holdsRef(project(obj.Spec, fields), ref))
 		}
 		if !ok || !has || obj.DeletedAt != nil {
 			apiProblem(w, http.StatusNotFound, "core.not_found", ref+" doesn't exist or was deleted.")
@@ -338,6 +489,12 @@ func (p *Panel) submit(w http.ResponseWriter, r *http.Request, c addon.ResourceC
 		return
 	}
 	key, dryRun := r.Header.Get("Idempotency-Key"), r.URL.Query().Get("dryRun") == "true"
+	id := p.next("chg_api")
+	kept, err := p.keepSecrets(&c, id, secrets)
+	if err != nil {
+		apiRefuse(w, err)
+		return
+	}
 	p.mu.Lock()
 	p.changes = append(p.changes, Submitted{Op: c.Op, Kind: c.Kind, ID: c.ID, Action: c.Action, Spec: c.After, Input: c.Input, Labels: c.Labels, DryRun: dryRun})
 	planners := slices.Clone(p.planners)
@@ -347,7 +504,7 @@ func (p *Panel) submit(w http.ResponseWriter, r *http.Request, c addon.ResourceC
 		state = "planned"
 	}
 	cs := p.changeSet(state, &addon.Actor{Type: "addon", ID: "addon_test", Name: p.man.ID, Source: "addon"}, []addon.ResourceChange{c})
-	cs.ID = p.next("chg_api")
+	cs.ID = id
 	cs.DryRun = dryRun
 	for _, fn := range planners {
 		fn(cs)
@@ -355,7 +512,7 @@ func (p *Panel) submit(w http.ResponseWriter, r *http.Request, c addon.ResourceC
 	status := http.StatusOK
 	if !dryRun {
 		status = http.StatusAccepted
-		p.apply(cs, secrets)
+		p.apply(cs, kept)
 	}
 	raw, _ := json.Marshal(p.grants.filterSet(cs))
 	a := answer{status: status, body: raw}
@@ -367,7 +524,8 @@ func (p *Panel) submit(w http.ResponseWriter, r *http.Request, c addon.ResourceC
 	writeAnswer(w, a)
 }
 
-// apply carries out a change set's changes in what the fake panel holds.
+// apply carries out a change set's changes in what the fake panel holds,
+// with the secrets they keep, by reference.
 func (p *Panel) apply(cs *addon.ChangeSet, secrets map[string]string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -393,11 +551,8 @@ func (p *Panel) apply(cs *addon.ChangeSet, secrets map[string]string) {
 			}
 		}
 	}
-	first := cs.Changes[0].ID
-	p.changes[len(p.changes)-1].ID = first
-	for name, v := range secrets {
-		p.secrets[first+"/"+name] = v
-	}
+	p.changes[len(p.changes)-1].ID = cs.Changes[0].ID
+	maps.Copy(p.secrets, secrets)
 }
 
 func readBody(r *http.Request, v any) error {
