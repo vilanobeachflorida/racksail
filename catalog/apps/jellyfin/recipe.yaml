@@ -1,0 +1,86 @@
+format: 1
+kind: app
+id: jellyfin
+name: Jellyfin
+version: "12.4"
+summary: The free media server that streams your films, shows and music to every screen.
+description: >-
+  Jellyfin organises the films, shows, music and photos on one of your file shares and streams them to its
+  apps on phones, TVs, consoles and browsers, with no account anywhere else. It reads the media share you
+  choose without ever writing to it, and keeps its settings, users and metadata in its own data, where its
+  image and transcoding cache stay out of backups. With the server's Intel or AMD graphics passed through,
+  turn on hardware acceleration (VA-API, or QuickSync on Intel) under Dashboard, Playback, Transcoding.
+  The first visit to its address creates the administrator, so open it right after installing.
+license: GPL-2.0-only
+licenseClass: open-source
+homepage: https://jellyfin.org/
+source: https://github.com/jellyfin/jellyfin
+icon: icon.svg
+categories: [media, streaming]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 1024, diskMB: 2048}
+inputs:
+  - name: media
+    type: resource
+    kind: shares.share
+    label: Media share
+    description: The file share that holds your films, shows and music. Jellyfin sees it at /media and only reads it.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Jellyfin is served with HTTPS, such as media.example.com. Leave it empty for a temporary name under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Jellyfin's apps for phones and TVs sign in to Jellyfin itself and can't get past the panel's sign-in, so
+      keep it open to everyone unless you only watch in a browser.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Jellyfin's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: gpu
+    type: boolean
+    label: Transcode with the server's graphics
+    description: Gives Jellyfin the server's Intel or AMD graphics (/dev/dri) for hardware transcoding. Leave it off on a server without them.
+    default: false
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: jellyfin
+      description: Jellyfin media server
+      image: jellyfin/jellyfin:12.4
+      gpu: "${inputs.gpu}"
+      volumes:
+        - {name: config, path: /config}
+        - {name: cache, path: /cache, excludeFromBackups: true}
+        - {type: share, share: "${inputs.media}", path: /media, readOnly: true}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:8096/health || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+      web:
+        port: 8096
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /health
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Jellyfin migrates its database the first time a new version starts, and an older version can't open it
+    afterwards, so the app's data is snapshotted before the upgrade and restoring that snapshot is the way
+    back. Plugins from Jellyfin's catalog may need an update of their own after a major version.
+uninstall:
+  keepData: true
+  notes: >-
+    Jellyfin's settings, users and metadata are kept unless you choose otherwise. The media share belongs to
+    the Shares module, which keeps it either way.
+tests:
+  inputs: {media: share_02dsnm0c0qfvpg2evsx7xdbe00, domain: media.example.test}
+  timeoutSeconds: 600
