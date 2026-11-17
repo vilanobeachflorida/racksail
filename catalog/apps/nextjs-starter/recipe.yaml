@@ -1,0 +1,87 @@
+format: 1
+kind: app
+id: nextjs-starter
+name: Next.js starter
+# renovate: datasource=npm depName=create-next-app
+version: "16.4.6"
+summary: A new Next.js app, made by create-next-app on the server, built and served with HTTPS.
+description: >-
+  Makes a Node.js site whose first release is the app create-next-app makes, the same project npx
+  create-next-app starts: the install downloads create-next-app from npm, pinned by its checksum, runs it with
+  its defaults (TypeScript, the App Router, Tailwind CSS and ESLint) into the release's starter folder,
+  installs the packages it chose with npm install and builds the app with next build. The site runs next
+  start, which serves the pages and their static files, and sleeps when nobody visits. The app is yours from
+  there: download the starter folder and put it in a Git repository, then connect the repository in the site's
+  Deploys tab and choose the Next.js preset, with a webhook for every push and previews of other branches.
+license: MIT
+licenseClass: open-source
+homepage: https://nextjs.org/
+source: https://github.com/vercel/next.js/tree/canary/packages/create-next-app
+icon: icon.svg
+categories: [websites, javascript, frameworks]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [web], memoryMB: 1536, diskMB: 1536}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: "The address the app is served at, such as app.example.com."
+    required: true
+  - name: name
+    type: string
+    label: Site name
+    description: The site's short name within its account, which names its directory; it can't be changed later.
+    default: next
+    pattern: "[a-z]([a-z0-9-]{0,30}[a-z0-9])?"
+  - name: node
+    type: select
+    label: Node.js
+    default: "24"
+    options:
+      - {value: "26", label: Node.js 26}
+      - {value: "24", label: Node.js 24}
+      - {value: "22", label: Node.js 22}
+resources:
+  - name: site
+    kind: web.site
+    spec:
+      name: "${inputs.name}"
+      domains: [{name: "${inputs.domain}"}]
+      stack: node
+      runtime: {version: "${inputs.node}"}
+      source:
+        type: archive
+        archive:
+          url: https://registry.npmjs.org/create-next-app/-/create-next-app-16.4.6.tgz
+          sha256: a92618fad6f390baf4cc20a69a887ab4db0f616ef9cc53e562b839124456d4b8
+          size: 189031
+          format: tar.gz
+          strip: 1
+      build:
+        commands:
+          - node dist/index.js starter --yes --ts --app --tailwind --eslint --no-src-dir --import-alias "@/*" --use-npm --skip-install --disable-git --no-react-compiler
+          - npm install --prefix starter
+          - npm run build --prefix starter
+      processes:
+        - {name: web, type: web, command: "node starter/node_modules/next/dist/bin/next start starter --hostname 127.0.0.1 --port {port}"}
+      env:
+        NEXT_TELEMETRY_DISABLED: "1"
+downloads:
+  # renovate: datasource=npm depName=create-next-app
+  - url: https://registry.npmjs.org/create-next-app/-/create-next-app-16.4.6.tgz
+    sha256: a92618fad6f390baf4cc20a69a887ab4db0f616ef9cc53e562b839124456d4b8
+    size: 189031
+health:
+  - {type: http, target: "https://${inputs.domain}/", timeoutSeconds: 600}
+upgrade:
+  strategy: manual
+  notes: >-
+    The app is yours once installed, and so is the version of Next.js it uses: upgrade Next.js in the starter's
+    package.json and deploy. Upgrading the item changes nothing on the site; a newer create-next-app only changes
+    what new Next.js sites start from, and the Node.js line can be changed in the site's settings.
+uninstall:
+  keepData: true
+  notes: The site's releases and shared files are kept unless you choose to remove them.
+tests:
+  inputs: {domain: next.example.test}
+  timeoutSeconds: 900

@@ -1,0 +1,74 @@
+format: 1
+kind: app
+id: nuxt-starter
+name: Nuxt starter
+version: "2026.11.09"
+summary: A new Nuxt app from Nuxt's official starter, built on the server and served with HTTPS.
+description: >-
+  Makes a Node.js site with Racksail's Nuxt preset from Nuxt's official starter, the project npm create nuxt
+  makes, pinned at a commit of nuxt/starter's v4 branch: the install builds its first release, installing the
+  newest Nuxt 4 with npm install and running nuxt build, and the site runs Nitro's server from .output, which
+  sleeps when nobody visits. The app is yours from there: download its files, or connect a Git repository in
+  the site's Deploys tab and deploy from it, with a webhook for every push and previews of other branches.
+license: MIT
+licenseClass: open-source
+homepage: https://nuxt.com/
+source: https://github.com/nuxt/starter/tree/v4
+icon: icon.svg
+categories: [websites, javascript, frameworks]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [web], memoryMB: 1024, diskMB: 1024}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: "The address the app is served at, such as app.example.com."
+    required: true
+  - name: name
+    type: string
+    label: Site name
+    description: The site's short name within its account, which names its directory; it can't be changed later.
+    default: nuxt
+    pattern: "[a-z]([a-z0-9-]{0,30}[a-z0-9])?"
+  - name: node
+    type: select
+    label: Node.js
+    default: "24"
+    options:
+      - {value: "26", label: Node.js 26}
+      - {value: "24", label: Node.js 24}
+      - {value: "22", label: Node.js 22}
+resources:
+  - name: site
+    kind: web.site
+    spec:
+      name: "${inputs.name}"
+      domains: [{name: "${inputs.domain}"}]
+      framework: nuxt
+      runtime: {version: "${inputs.node}"}
+      source:
+        type: archive
+        archive:
+          url: https://codeload.github.com/nuxt/starter/tar.gz/13659102e9c35042f8c56e5d9deb3e1bd8c96fac
+          sha256: b2ec37b71289aea897e97172f3d0735ae2108d6a97049028f13feb5e67327947
+          size: 1915
+          format: tar.gz
+          strip: 1
+downloads:
+  - url: https://codeload.github.com/nuxt/starter/tar.gz/13659102e9c35042f8c56e5d9deb3e1bd8c96fac
+    sha256: b2ec37b71289aea897e97172f3d0735ae2108d6a97049028f13feb5e67327947
+    size: 1915
+health:
+  - {type: http, target: "https://${inputs.domain}/", timeoutSeconds: 600}
+upgrade:
+  strategy: manual
+  notes: >-
+    The app is yours once installed, and so is the version of Nuxt it uses: upgrade Nuxt in its package.json and
+    deploy. Upgrading the item changes nothing on the site; a newer starter only changes what new Nuxt sites
+    start from, and the Node.js line can be changed in the site's settings.
+uninstall:
+  keepData: true
+  notes: The site's releases and shared files are kept unless you choose to remove them.
+tests:
+  inputs: {domain: nuxt.example.test}
+  timeoutSeconds: 900
