@@ -664,19 +664,24 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 	h := newHomeEnv(t)
 	ctx := context.Background()
 
-	// Software that isn't open source is never installed without its
-	// license accepted first, and the index says what it is.
-	plex := h.recipe(t, "plex")
-	if plex.LicenseClass != recipes.Proprietary {
-		t.Errorf("Plex is labelled %s", plex.LicenseClass)
+	// The catalog lists Plex as proprietary, so the panel shows its license
+	// notice and never installs it without the license accepted first; the
+	// rest are open source.
+	for _, id := range homeAppIDs {
+		it, err := h.Services.Catalogs.Item(ctx, h.cat, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := recipes.OpenSource
+		if id == "plex" {
+			want = recipes.Proprietary
+		}
+		if it.Kind != recipes.KindApp || it.LicenseClass != want || h.recipe(t, id).LicenseClass != want {
+			t.Errorf("%s is listed as a %s, %s", id, it.Kind, it.LicenseClass)
+		}
 	}
 	if _, err := h.installRequest(t, "plex", nil, false); !recipes.ErrLicenseNotice.Is(err) {
 		t.Errorf("Plex was offered without its license notice: %v", err)
-	}
-	for _, id := range homeAppIDs {
-		if r := h.recipe(t, id); id != "plex" && r.LicenseClass != recipes.OpenSource {
-			t.Errorf("%s is labelled %s", id, r.LicenseClass)
-		}
 	}
 
 	installed := map[string]*homeInstallation{}
