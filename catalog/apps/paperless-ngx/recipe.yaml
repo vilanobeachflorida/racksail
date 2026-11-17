@@ -10,9 +10,10 @@ description: >-
   type and tags it learns from you, so any letter, receipt or contract is a search away. Everything dropped in
   the inbox share you choose, as a scanner that saves to a network folder does, is taken in and then removed
   from it. The documents and their archived copies are in the app's data, with its database and search index,
-  next to the Valkey broker it hands its work to. OCR reads English, German, French, Italian and Spanish
-  out of the box; name other Tesseract languages, such as por or nld, and Paperless downloads them when it
-  starts. Sign in with the administrator below.
+  next to the Valkey broker it hands its work to, on a network only the two of them join. OCR reads English,
+  German, French, Italian and Spanish out of the box; any other Tesseract language you name, such as por or
+  chi_sim, is installed from Debian's packages each time Paperless starts, which needs the internet. Sign in
+  with the administrator below.
 license: GPL-3.0-only
 licenseClass: open-source
 homepage: https://docs.paperless-ngx.com/
@@ -52,9 +53,12 @@ inputs:
   - name: ocrLanguage
     type: string
     label: OCR languages
-    description: The Tesseract languages of your documents, joined with +, such as eng or deu+eng.
+    description: >-
+      The languages of your documents as Tesseract names them, joined with +, such as eng, deu+eng or por+eng.
+      English (eng), German (deu), French (fra), Italian (ita) and Spanish (spa) come with Paperless; any other
+      is installed each time it starts.
     default: eng
-    pattern: "[a-z_]{3,}(\\+[a-z_]{3,}){0,7}"
+    pattern: "[a-z]{3}(_[a-z]{3,4}){0,2}(\\+[a-z]{3}(_[a-z]{3,4}){0,2}){0,7}"
   - name: timezone
     type: string
     label: Time zone
@@ -74,6 +78,13 @@ inputs:
       - {value: public, label: "Everyone, through Paperless's own sign-in"}
       - {value: panel, label: Only people signed in to the panel}
 resources:
+  # The broker takes Paperless's tasks without a password, so it is on a
+  # network of Paperless's own rather than the one every app shares.
+  - name: network
+    kind: containers.network
+    spec:
+      name: paperless-ngx
+      description: Paperless-ngx and its broker
   - name: broker
     kind: containers.app
     spec:
@@ -82,10 +93,12 @@ resources:
       # renovate: datasource=docker depName=docker.io/valkey/valkey
       image: docker.io/valkey/valkey:9-alpine
       digest: sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+      network: {mode: network, network: "${resources.network.id}"}
       volumes:
         - {name: data, path: /data}
       healthCheck:
         shell: valkey-cli ping || exit 1
+    dependsOn: [network]
   - name: app
     kind: containers.app
     spec:
@@ -94,6 +107,7 @@ resources:
       # renovate: datasource=docker depName=ghcr.io/paperless-ngx/paperless-ngx
       image: ghcr.io/paperless-ngx/paperless-ngx:3.4.2
       digest: sha256:d704e84f88300eb6ab001ab15720a2330ff99169cf9f94d6b8fcc44b63a84c84
+      network: {mode: network, network: "${resources.network.id}"}
       env:
         PAPERLESS_REDIS: redis://paperless-broker:6379
         PAPERLESS_DBENGINE: sqlite
@@ -107,6 +121,19 @@ resources:
         # Paperless runs as root in its container to take them in.
         USERMAP_UID: "0"
         USERMAP_GID: "0"
+      # Paperless installs the Tesseract languages it doesn't come with from
+      # PAPERLESS_OCR_LANGUAGES, named as Debian's packages are (chi-sim for
+      # chi_sim), and refuses to start without every language OCR uses, so
+      # that list is made from those before the image's /init starts.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          PAPERLESS_OCR_LANGUAGES=$(printf '%s' "$PAPERLESS_OCR_LANGUAGE" | tr '+_' ' -')
+          export PAPERLESS_OCR_LANGUAGES
+          exec "$@"
+        - paperless-ngx
+      command: [/init]
       secretEnv: |-
         PAPERLESS_SECRET_KEY=${inputs.secretKey}
         PAPERLESS_ADMIN_PASSWORD=${inputs.adminPassword}
@@ -127,7 +154,7 @@ resources:
         host: "${inputs.domain}"
         access: "${inputs.access}"
         healthPath: /accounts/login/
-    dependsOn: [broker]
+    dependsOn: [network, broker]
 health:
   - {type: resource, target: app, timeoutSeconds: 600}
 upgrade:
@@ -135,12 +162,14 @@ upgrade:
   notes: >-
     Paperless migrates its database when a new version starts, and some versions rebuild the search index or
     the archived copies, which takes a while with many documents; the database, index and documents are
-    snapshotted first. Read the release notes of a new major version before upgrading.
+    snapshotted first. Read the release notes of a new major version before upgrading. OCR languages beyond
+    the five that come with Paperless are installed again when the new version starts.
 uninstall:
   keepData: true
   notes: >-
     The documents, their archived copies, the database and the search index are kept unless you choose
-    otherwise. The inbox share belongs to the Shares module and is kept either way.
+    otherwise, with the broker and the network the two join. The inbox share belongs to the Shares module and
+    is kept either way.
 tests:
   inputs:
     consume: share_052d6xep82czfg5thpw6qzp4n0
