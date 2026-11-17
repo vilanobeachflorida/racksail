@@ -67,7 +67,7 @@ The chat notifier needs two permissions only a server admin can approve, so only
 - the `system` hook level, which adding a kind of resources takes. It attaches no system hook and patches no configuration;
 - `secrets`, to read the rooms' webhooks. It reads no more of sites than their domains, so it reads none of their secrets.
 
-It may connect to `hooks.slack.com` and `discord.com` and nothing else. While it runs, it can't be removed while rooms exist: delete them first, in the same change set if you like.
+It may connect to `hooks.slack.com` and `discord.com` and nothing else. Removing it while it runs is refused as long as rooms exist: delete them first, in the same change set if you like.
 
 ## Cloudflare DNS
 
