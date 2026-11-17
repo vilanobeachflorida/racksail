@@ -315,8 +315,8 @@ func (e *engine) run(ctx context.Context, t *turn, st *convStream) {
 	var called []string
 	for round := 0; ; round++ {
 		if round >= set.MaxToolRounds {
-			msg, _ := rec.AppendMessage(ctx, t.conv.ID, Message{Role: RoleAssistant, Model: t.model.Ref, Created: e.m.clock(),
-				Text: "I stopped after " + itoa(set.MaxToolRounds) + " rounds of tools without an answer. Ask again with more detail, or in smaller steps."})
+			msg, _ := rec.AppendMessage(ctx, t.conv.ID, panelMessage(MessageToolRounds, Message{Model: t.model.Ref, Created: e.m.clock()},
+				"rounds", set.MaxToolRounds))
 			st.publish(StreamEvent{Type: "message", Message: &msg})
 			break
 		}
@@ -754,8 +754,11 @@ func (e *engine) call(ctx context.Context, t *turn, set settings, all, offered [
 		if err != nil {
 			return failed(i18n.From(err).Message)
 		}
+		// The model reads the report's English; the card keeps the codes
+		// the panel words it with in the person's language.
+		plain, _ := json.Marshal(rep.plain())
 		raw, _ := json.Marshal(rep)
-		return result(ToolResult{Risk: store.RiskRead, State: CallDone}, wrapData("diagnosis "+check, string(red.JSON(raw))),
+		return result(ToolResult{Risk: store.RiskRead, State: CallDone}, wrapData("diagnosis "+check, string(red.JSON(plain))),
 			Card{Type: "report", Title: rep.Title, ID: rep.ID, Data: raw})
 	case toolShell:
 		if !e.shellAllowed(t, set) {

@@ -27,7 +27,7 @@ import {
   useStatus,
 } from "./api";
 import { m } from "./ids";
-import { AiScreen, formatTokens, Gate, ScreenHeader, Section } from "./parts";
+import { AiScreen, formatTokens, Gate, NoModel, ScreenHeader, Section } from "./parts";
 
 const links = [
   {
@@ -178,6 +178,7 @@ function Overview() {
             </Button>
           }
         />
+        {data && !data.configured ? <NoModel /> : null}
         {data ? (
           <div className="grid gap-4 md:grid-cols-3">
             <Card>

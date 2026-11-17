@@ -431,11 +431,18 @@ func TestEvalPlansProvidersAndBudgets(t *testing.T) {
 	if c, body := te.do("owner", http.MethodGet, "/api/v1/ai/status", nil); c != http.StatusUnprocessableEntity || code(t, body) != "capabilities.not_in_plan" {
 		t.Errorf("its status = %d %s", c, body)
 	}
+	mcpInit := map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{"protocolVersion": mcpVersions[0]}}
+	if c, body := te.do("owner", http.MethodPost, "/api/v1/ai/mcp", mcpInit); c != http.StatusUnprocessableEntity || code(t, body) != "capabilities.not_in_plan" {
+		t.Errorf("its MCP server = %d %s", c, body)
+	}
 
 	te.plans.Put(te.account, capabilities.AccountPlan{ID: "plan_pro", Name: "Pro", Features: []string{capabilities.FeatureAssistant},
 		Limits: map[string]int64{meterTokens: 150}})
 	if c, body := send(); c != http.StatusAccepted {
 		t.Fatalf("a plan with the assistant = %d %s", c, body)
+	}
+	if c, body := te.do("owner", http.MethodPost, "/api/v1/ai/mcp", mcpInit); c != http.StatusOK {
+		t.Errorf("its MCP server with the assistant = %d %s", c, body)
 	}
 	c, body := te.do("owner", http.MethodGet, "/api/v1/ai/status", nil)
 	var st Status

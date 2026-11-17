@@ -2,7 +2,6 @@ package ai
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -70,21 +69,12 @@ func (u *usageReporter) Usage(ctx context.Context, rd store.Reader, account stor
 	return []capabilities.UsageMeasurement{{Meter: meterTokens, Value: n, At: now}}, nil
 }
 
-// HealthChecks implements modules.HealthProvider: the assistant has a
-// model to answer with, and the local model service listens while it has
-// a model.
+// HealthChecks implements modules.HealthProvider: the local model service
+// listens while it has a model. Providers run elsewhere, and an assistant
+// without a model yet is a state its settings, status and screens show,
+// not a failure, so neither fails the panel's health.
 func (m *Module) HealthChecks() []modules.HealthCheck {
 	return []modules.HealthCheck{
-		{Name: "models", Check: func(ctx context.Context, svc *modules.Services) error {
-			has, err := m.hasModel(ctx, svc.Store)
-			if err != nil {
-				return err
-			}
-			if !has {
-				return errors.New("no provider or local model is set up, so the assistant can't answer")
-			}
-			return nil
-		}},
 		{Name: "local", Check: func(ctx context.Context, svc *modules.Services) error {
 			local, err := singleLocal(ctx, svc.Store)
 			if err != nil || local == nil || local.Spec.Model == "" || svc.Agent == nil {
@@ -102,7 +92,8 @@ func (m *Module) HealthChecks() []modules.HealthCheck {
 	}
 }
 
-// hasModel reports whether a provider is on or a local model is set up.
+// hasModel reports whether a provider is on or a local model is set up,
+// which the assistant's status says.
 func (m *Module) hasModel(ctx context.Context, rd store.Reader) (bool, error) {
 	provs, _, err := Provider.List(ctx, rd, store.Query{Kind: Provider.Name(), Limit: 100})
 	if err != nil {

@@ -2,8 +2,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useCallback, useState } from "react";
-import type { IntlShape } from "react-intl";
-import { isOn, useModuleStates } from "@/app/modules";
+import { type IntlShape, useIntl } from "react-intl";
+import { isOn, useModuleStates, usePermission } from "@/app/modules";
 import { usePageTitle } from "@/app/page-title";
 import { ScreenMessages, ScreenSkeleton } from "@/app/screens/catalog";
 import { ChangeDialog } from "@/app/screens/changes/dialog";
@@ -12,11 +12,13 @@ import type { ChangeOptions } from "@/app/screens/resources/api";
 import { useKindLabels } from "@/app/screens/resources/labels";
 import { ModuleOff } from "@/app/screens/resources/layout";
 import { resourcesKey } from "@/app/screens/resources/queries";
+import { Alert } from "@/design/components/ui/display";
 import { ErrorState, type Status } from "@/design/components/ui/states";
 import type { ChangeSet } from "@/lib/changes";
 import { cn } from "@/lib/utils";
 import { kindNames, statusKey } from "./api";
 import { AiMessages } from "./catalog";
+import { m } from "./ids";
 
 /** A screen of the module, with the panel's screens' words and the module's own. */
 export function AiScreen({ children }: { children: ReactNode }) {
@@ -123,6 +125,38 @@ export function Section({
       </div>
       {children}
     </section>
+  );
+}
+
+/**
+ * Says the assistant has no model yet, as its status does while no
+ * provider is on and no local model is set up: a state, not a failure.
+ * The note says what waits for one; the links offer what the person may
+ * set up.
+ */
+export function NoModel({ note }: { note?: ReactNode }) {
+  const intl = useIntl();
+  const allowed = usePermission();
+  return (
+    <Alert tone="warning" title={intl.formatMessage(m("ai.noModel.title"))}>
+      {note ?? intl.formatMessage(m("ai.noModel"))}
+      {allowed("ai.provider.create") ? (
+        <>
+          {" "}
+          <Link to="/ai/providers" className="underline">
+            {intl.formatMessage(m("ai.noModel.providers"))}
+          </Link>
+        </>
+      ) : null}
+      {allowed("ai.model.create") ? (
+        <>
+          {" "}
+          <Link to="/ai/models" className="underline">
+            {intl.formatMessage(m("ai.noModel.models"))}
+          </Link>
+        </>
+      ) : null}
+    </Alert>
   );
 }
 

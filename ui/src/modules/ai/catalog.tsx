@@ -6,9 +6,9 @@ import { defaultLocale, useShownLocale } from "@/lib/i18n";
 import type { Messages } from "@/lib/messages";
 import { isPseudoLocale } from "@/lib/pseudo-locales";
 
-// The shell loads only the module's name, its rail, its routes' titles,
-// its home card's title and the command bar's slash commands before it
-// renders, from messages/en.json, and the words of its rest, such as its
+// The shell loads only the module's name and its rail's words, which its
+// routes and home card are titled with, before it renders, from
+// messages/en.json, and the words of its rest, such as its commands, slash
 // commands, inbox actions and hints, from messages/rest after that. The
 // dock's, the home card's and the screens' words are in a catalog of their
 // own that loads with the first of them, and the messages of the module's

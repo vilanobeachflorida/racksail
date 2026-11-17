@@ -2,10 +2,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { ChevronDown, History, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useIntl } from "react-intl";
+import { type IntlShape, useIntl } from "react-intl";
 import { useOnScreen } from "@/app/contributions";
 import { useStepUp } from "@/app/identity/step-up";
 import { formatRelative } from "@/app/identity/util";
+import { useModuleLoading } from "@/app/modules";
 import { kindTitle, resourceTitle, useKinds } from "@/app/screens/resources/kinds";
 import { Button } from "@/design/components/ui/button";
 import { ConfirmDialog } from "@/design/components/ui/confirm-dialog";
@@ -156,6 +157,22 @@ function PanelSkeleton() {
   );
 }
 
+/**
+ * What a message says: a model's own words, or what the panel wrote in
+ * the reader's language, as ai.message.<code>.
+ */
+function messageText(intl: IntlShape, message: Message): string {
+  const id = `ai.message.${message.code ?? ""}`;
+  if (!message.code || !Object.hasOwn(intl.messages, id)) {
+    return message.text ?? "";
+  }
+  // Counts come as text; plurals need them as numbers.
+  const values = Object.fromEntries(
+    Object.entries(message.params ?? {}).map(([k, v]) => [k, /^\d+$/.test(v) ? Number(v) : v]),
+  );
+  return intl.formatMessage({ id }, values);
+}
+
 /** One message of a conversation, with its cards. */
 function MessageView({
   message,
@@ -221,9 +238,10 @@ function MessageView({
       </div>
     );
   }
+  const text = messageText(intl, message);
   return (
     <div className="flex flex-col gap-2">
-      {message.text ? <Markdown text={message.text} /> : null}
+      {text ? <Markdown text={text} /> : null}
       {(message.toolCalls ?? []).length > 0 ? (
         <p className="text-muted-foreground text-xs">
           {intl.formatMessage(m("ai.usingTools"), {
@@ -930,11 +948,35 @@ function Panel({ question, questionId, onClose, hints }: AssistantPanelProps) {
   );
 }
 
+/**
+ * Whether the module's rest, which words the composer's slash commands as
+ * the command bar's, has loaded, or couldn't: the panel then shows without
+ * those words rather than not at all.
+ */
+function useRestSettled(): boolean {
+  const loading = useModuleLoading();
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    let current = true;
+    const settle = () => {
+      if (current) {
+        setSettled(true);
+      }
+    };
+    loading.ready("ai").then(settle, settle);
+    return () => {
+      current = false;
+    };
+  }, [loading]);
+  return settled;
+}
+
 /** The assistant dock's panel: the conversation, its cards and what it is about. */
 export default function AssistantPanel(props: AssistantPanelProps) {
+  const settled = useRestSettled();
   return (
     <AiMessages fallback={<PanelSkeleton />} optional>
-      <Panel {...props} />
+      {settled ? <Panel {...props} /> : <PanelSkeleton />}
     </AiMessages>
   );
 }

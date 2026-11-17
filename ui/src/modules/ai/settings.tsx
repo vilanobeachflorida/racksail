@@ -10,10 +10,10 @@ import { ErrorState } from "@/design/components/ui/states";
 import { unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import type { JSONSchema } from "@/lib/schema";
-import { useKind } from "./api";
+import { useKind, useStatus } from "./api";
 import { AiMessages } from "./catalog";
 import { m } from "./ids";
-import { useAiChange } from "./parts";
+import { NoModel, useAiChange } from "./parts";
 
 /** The settings' fields, in the person's language. */
 const labels: Record<string, Parameters<typeof m>[0]> = {
@@ -35,7 +35,7 @@ const labels: Record<string, Parameters<typeof m>[0]> = {
  * start in, how long conversations are kept, the default model and the
  * model of each job, local only, the rounds of tools an answer may take
  * and the admin shell tool. They are the module's core.module resource's,
- * changed like any other.
+ * changed like any other. Without a model yet, it says so above them.
  */
 function Settings() {
   const intl = useIntl();
@@ -48,6 +48,7 @@ function Settings() {
   });
   const moduleKind = useKind("core.module").kind;
   const resource = useResource(moduleKind, info.data?.resource);
+  const status = useStatus();
   if (info.isError || resource.isError) {
     return (
       <ErrorState
@@ -67,38 +68,41 @@ function Settings() {
   const current = resource.data;
   const spec = (current.spec ?? {}) as { settings?: Record<string, unknown> };
   return (
-    <Card>
-      <CardContent>
-        <SchemaForm
-          schema={schema}
-          initialValue={spec.settings ?? {}}
-          mode="update"
-          submitLabel={intl.formatMessage(m("ai.settings.preview"))}
-          label={(field) => {
-            const id = labels[field.path];
-            return id ? intl.formatMessage(m(id)) : undefined;
-          }}
-          onSubmit={(result) => {
-            if (!allowed("core.module.update")) {
-              return;
-            }
-            const settings = (result.spec ?? {}) as Record<string, unknown>;
-            change.launch({
-              title: intl.formatMessage(m("ai.settings.change")),
-              send: (options) =>
-                updateResource(
-                  api,
-                  moduleKind,
-                  current.id,
-                  { spec: { ...spec, settings }, revision: current.revision },
-                  options,
-                ),
-            });
-          }}
-        />
-        {change.dialog}
-      </CardContent>
-    </Card>
+    <div className="flex flex-col gap-4">
+      {status.data && !status.data.configured ? <NoModel /> : null}
+      <Card>
+        <CardContent>
+          <SchemaForm
+            schema={schema}
+            initialValue={spec.settings ?? {}}
+            mode="update"
+            submitLabel={intl.formatMessage(m("ai.settings.preview"))}
+            label={(field) => {
+              const id = labels[field.path];
+              return id ? intl.formatMessage(m(id)) : undefined;
+            }}
+            onSubmit={(result) => {
+              if (!allowed("core.module.update")) {
+                return;
+              }
+              const settings = (result.spec ?? {}) as Record<string, unknown>;
+              change.launch({
+                title: intl.formatMessage(m("ai.settings.change")),
+                send: (options) =>
+                  updateResource(
+                    api,
+                    moduleKind,
+                    current.id,
+                    { spec: { ...spec, settings }, revision: current.revision },
+                    options,
+                  ),
+              });
+            }}
+          />
+          {change.dialog}
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 

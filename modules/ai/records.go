@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -52,6 +53,10 @@ type Message struct {
 	Seq  int    `json:"seq" doc:"Its place in the conversation, from 1"`
 	Role string `json:"role" enum:"user,assistant,tool" doc:"Who wrote it: the person, the assistant, or a tool the assistant ran"`
 	Text string `json:"text,omitempty" doc:"What it says"`
+	// Code and Params say what Text says when the panel wrote it rather
+	// than a model, for clients that word it in their reader's language.
+	Code   string            `json:"code,omitempty" enum:"tool_rounds" doc:"What the panel said, when it wrote the message rather than a model: tool_rounds when an answer took too many rounds of tools"`
+	Params map[string]string `json:"params,omitempty" doc:"The values the code names, such as rounds"`
 	// ToolCalls are the tools an assistant message ran.
 	ToolCalls []ToolCall `json:"toolCalls,omitempty" doc:"The tools the assistant asked to run"`
 	// Tool is what a tool message's tool did.
@@ -63,6 +68,26 @@ type Message struct {
 	Usage   *Usage       `json:"usage,omitempty" doc:"The tokens it took, for the assistant's messages"`
 	Context *PageContext `json:"context,omitempty" doc:"What the person was looking at when they wrote it"`
 	Created time.Time    `json:"created" doc:"When it was written"`
+}
+
+// What the panel writes in a conversation itself.
+const MessageToolRounds = "tool_rounds"
+
+// messageWords are what the panel writes, in English with the
+// placeholders of the UI's messages, which word each as ai.message.<code>;
+// a test holds the two to each other.
+var messageWords = map[string]string{
+	MessageToolRounds: "I stopped after {rounds, plural, one {# round} other {# rounds}} of tools without an answer. Ask again with more detail, or in smaller steps.",
+}
+
+// panelMessage is a message of the assistant's the panel writes itself:
+// msg with the code's words and the values they name, given as name and
+// value pairs.
+func panelMessage(code string, msg Message, params ...any) Message {
+	values := valuesOf(params)
+	msg.Role, msg.Code, msg.Params = RoleAssistant, code, textsOf(values)
+	msg.Text = i18n.Format(messageWords[code], values)
+	return msg
 }
 
 // ToolResult is what one tool call did.

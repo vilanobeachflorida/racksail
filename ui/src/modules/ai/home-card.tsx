@@ -10,7 +10,7 @@ import { AiMessages } from "./catalog";
 import { m } from "./ids";
 import type entry from "./messages/en.json";
 
-const title = messageIds<typeof entry>()("ai.card.title");
+const title = messageIds<typeof entry>()("ai.name");
 
 /**
  * The home screen's card: the model the assistant answers with, and the

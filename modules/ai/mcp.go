@@ -295,9 +295,12 @@ func (m *Module) mcpCall(ctx context.Context, svc *modules.Services, actor *auth
 		if err != nil {
 			return text(i18n.From(err).Message, true), nil
 		}
+		// Apps read the report's English, and its codes in the structured
+		// content; both pass the redactor, as every tool's answer does.
+		plain, _ := json.Marshal(rep.plain())
 		raw, _ := json.Marshal(rep)
-		out := text(string(red.JSON(raw)), false)
-		out["structuredContent"] = rep
+		out := text(string(red.JSON(plain)), false)
+		out["structuredContent"] = json.RawMessage(red.JSON(raw))
 		return out, nil
 	}
 	tools := permittedTools(ctx, svc.Authorizer, actor, m.chat.cat.Tools(m.chat.apiDoc()))

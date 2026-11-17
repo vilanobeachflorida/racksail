@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { FileSearch, ScrollText, ShieldAlert, Sparkles, Undo2 } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { useIntl } from "react-intl";
+import { useModules } from "@/app/modules";
 import { Button } from "@/design/components/ui/button";
 import { Badge } from "@/design/components/ui/display";
 import { Skeleton } from "@/design/components/ui/skeleton";
@@ -53,35 +54,101 @@ function PanelLink({ to, children }: { to: string; children: string }) {
   );
 }
 
+type Params = Record<string, string> | undefined;
+
+/** What a report's summary says, as the code of its words: from its status and counts. */
+function summaryCode(report: Report): string {
+  switch (report.status) {
+    case "problem":
+      return report.warnings > 0 ? "problems_and_warnings" : "problems";
+    case "warning":
+      return "warnings";
+    default:
+      return report.status;
+  }
+}
+
+/**
+ * Words a report in the reader's language from its codes, as
+ * ai.report.title.<code>, ai.report.summary.<code>, ai.report.what.<what>
+ * and ai.report.fact.<code>, keeping the English the API sent for any code
+ * this catalog doesn't know, such as a report from an older panel.
+ */
+export function useReportWords() {
+  const intl = useIntl();
+  const modules = useModules();
+  const values = (params: Params) =>
+    Object.fromEntries(
+      Object.entries(params ?? {}).map(([k, v]): [string, string | number | Date] => {
+        if (k === "date") {
+          return [k, new Date(v)];
+        }
+        if (k === "module") {
+          const module = modules.find((x) => x.id === v);
+          return [k, module ? intl.formatMessage(module.name) : v];
+        }
+        // Counts come as text; plurals need them as numbers.
+        return [k, /^\d+$/.test(v) ? Number(v) : v];
+      }),
+    );
+  const say = (id: string, params: Params): string | null =>
+    Object.hasOwn(intl.messages, id) ? intl.formatMessage({ id }, values(params)) : null;
+  return {
+    title: (r: Report) => say(`ai.report.title.${r.code}`, r.params) ?? r.title,
+    // A report without a code is an older panel's, which may not count.
+    summary: (r: Report) =>
+      (r.code &&
+        say(`ai.report.summary.${summaryCode(r)}`, {
+          problems: String(r.problems),
+          warnings: String(r.warnings),
+        })) ||
+      r.summary,
+    name: (f: Finding) => say(`ai.report.what.${f.what}`, f.params) ?? f.name,
+    detail: (f: Finding) => {
+      const facts = (f.facts ?? []).map((x) => say(`ai.report.fact.${x.code}`, x.params));
+      return facts.length > 0 && facts.every((x) => x !== null)
+        ? facts.join(" ")
+        : (f.detail ?? "");
+    },
+  };
+}
+
 function ReportCard({ report }: { report: Report }) {
   const intl = useIntl();
+  const words = useReportWords();
   return (
     <div className={frame}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-medium">{report.title}</span>
+        <span className="font-medium">{words.title(report)}</span>
         <Badge variant={reportTone[report.status]}>
           {intl.formatMessage(m("ai.report.status"), { status: report.status })}
         </Badge>
       </div>
-      <p className="text-muted-foreground">{report.summary}</p>
+      <p className="text-muted-foreground">{words.summary(report)}</p>
       <ul className="flex flex-col gap-2">
-        {(report.findings ?? []).map((f) => (
-          <li
-            key={`${f.name}:${f.evidence ?? ""}:${f.detail ?? ""}`}
-            className="flex flex-col gap-0.5"
-          >
-            <StatusDot
-              status={findingStatus[f.status]}
-              label={intl.formatMessage(m("ai.finding"), { name: f.name, status: f.status })}
-            />
-            {f.detail ? <p className="ps-4 text-muted-foreground">{f.detail}</p> : null}
-            {f.link ? (
-              <span className="ps-4">
-                <PanelLink to={f.link}>{intl.formatMessage(m("ai.card.evidence"))}</PanelLink>
-              </span>
-            ) : null}
-          </li>
-        ))}
+        {(report.findings ?? []).map((f) => {
+          const detail = words.detail(f);
+          return (
+            <li
+              key={`${f.name}:${f.evidence ?? ""}:${f.detail ?? ""}`}
+              className="flex flex-col gap-0.5"
+            >
+              <StatusDot
+                status={findingStatus[f.status]}
+                label={intl.formatMessage(m("ai.finding"), {
+                  name: words.name(f),
+                  status: f.status,
+                })}
+              />
+              {detail ? <p className="ps-4 text-muted-foreground">{detail}</p> : null}
+              {f.link ? (
+                <span className="ps-4">
+                  <PanelLink to={f.link}>{intl.formatMessage(m("ai.card.evidence"))}</PanelLink>
+                </span>
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -99,7 +166,9 @@ function ApprovalCard({ card, actions }: { card: Card; actions: CardActions }) {
     <div className={frame}>
       <div className="flex flex-wrap items-center gap-2">
         <ShieldAlert className="size-4 text-warning" aria-hidden="true" />
-        <span className="font-medium">{card.title}</span>
+        <span className="font-medium">
+          {shell ? intl.formatMessage(m("ai.card.shell")) : card.title}
+        </span>
         {data.risk ? (
           <Badge variant={data.risk === "high" || data.risk === "critical" ? "danger" : "warning"}>
             {intl.formatMessage(m("ai.risk"), { risk: data.risk })}

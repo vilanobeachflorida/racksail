@@ -7,6 +7,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -30,6 +33,11 @@ type fakeModule struct {
 
 func (f fakeModule) RegisterAPI(a huma.API, _ *modules.Services) { f.register(a) }
 
+// fakeNames are what the panel calls the modules the fakes take the place
+// of, which a diagnosis names when one is off.
+var fakeNames = map[string]string{"web": "Web hosting", "mail": "Mail", "dns": "DNS", "migration": "Migration", "storage": "Storage",
+	"monitoring": "Monitoring and analytics"}
+
 func newFakeModule(id string, register func(a huma.API)) fakeModule {
 	manifest := fmt.Sprintf(`id: %s
 name: %s
@@ -42,7 +50,7 @@ profiles: [all-in-one]
 hardware: {arch: [amd64, arm64]}
 cost: {idleMemoryMB: 0, activeMemoryMB: 0, diskMB: 0}
 upstream: []
-`, id, id, id)
+`, id, fakeNames[id], id)
 	return fakeModule{Base: modules.NewBase([]byte(manifest)), register: register}
 }
 
@@ -101,6 +109,7 @@ type fixtures struct {
 	migrations  []map[string]any
 	pools       []map[string]any
 	disks       []map[string]any
+	filesystems []map[string]any
 }
 
 func (f *fixtures) note(s string) {
@@ -167,7 +176,17 @@ func object(id string, spec, status map[string]any) map[string]any {
 	return out
 }
 
+// newDiagEnv is a panel whose modules a diagnosis reads are on, with
+// fakes in their place.
 func newDiagEnv(t *testing.T) (*testEnv, *fixtures) {
+	t.Helper()
+	return newDiagEnvWith(t, true)
+}
+
+// newDiagEnvWith is newDiagEnv with those modules on or off: off, their
+// operations are still in the API and answer as they do, as a real
+// module's do while it is off.
+func newDiagEnvWith(t *testing.T, on bool) (*testEnv, *fixtures) {
 	t.Helper()
 	now := time.Now().UTC()
 	fx := &fixtures{
@@ -253,15 +272,31 @@ func newDiagEnv(t *testing.T) (*testEnv, *fixtures) {
 			return map[string]any{"items": fx.disks}, nil
 		})
 	})
+	monitoring := newFakeModule("monitoring", func(a huma.API) {
+		read(a, "getMonitoringOverview", "/monitoring/overview", "", func(in *struct{}) (any, error) {
+			return map[string]any{"running": true, "system": map[string]any{"cpus": 4, "filesystems": fx.filesystems}}, nil
+		})
+	})
+	fx.filesystems = []map[string]any{
+		{"mount": "/", "percent": 41.6, "size": 1000, "used": 416},
+		{"mount": "/var/lib/racksail", "percent": 88.2, "size": 1000, "used": 882},
+		{"mount": "/srv/tank", "percent": 96, "size": 1000, "used": 960},
+	}
 	fx.pools = []map[string]any{
-		object("pool_tank", map[string]any{"name": "tank"}, map[string]any{"phase": "ready", "health": "healthy", "usedBytes": 960, "sizeBytes": 1000}),
+		object("pool_tank", map[string]any{"name": "tank"}, map[string]any{"phase": "ready", "health": "healthy", "usedBytes": 960, "sizeBytes": 1000, "mount": "/srv/tank"}),
 		object("pool_fast", map[string]any{"name": "fast"}, map[string]any{"phase": "ready", "health": "degraded", "usedBytes": 500, "sizeBytes": 1000, "problems": []string{"One of its mirrors is missing a disk."}}),
 		object("pool_cold", map[string]any{"name": "cold"}, map[string]any{"phase": "ready", "health": "healthy", "usedBytes": 100, "sizeBytes": 1000}),
 	}
 	fx.disks = []map[string]any{
 		object("disk_sda", map[string]any{"device": "/dev/sda"}, map[string]any{"phase": "ready", "health": "failing", "sizeBytes": 1000, "problems": []string{"reallocated_sectors"}}),
 	}
-	return newTestEnvWith(t, modulestest.Options{}, web, mail, dns, migration, storage), fx
+	te := newTestEnvWith(t, modulestest.Options{}, web, mail, dns, migration, storage, monitoring)
+	if on {
+		for _, id := range []string{"web", "mail", "dns", "migration", "storage", "monitoring"} {
+			te.e.TurnOn(t, id)
+		}
+	}
+	return te, fx
 }
 
 func runDiagnosis(t *testing.T, te *testEnv, check, target string) Report {
@@ -470,10 +505,60 @@ func TestDiagnoseWithoutModules(t *testing.T) {
 	}
 }
 
+// A module that is off still has its operations in the API, which answer
+// with nothing; its diagnoses say it is off rather than that nothing was
+// found, and those that read several modules check what is on.
+func TestDiagnoseModulesOff(t *testing.T) {
+	te, _ := newDiagEnvWith(t, false)
+	for check, module := range map[string]string{CheckSiteDown: "web", CheckSiteSlow: "web", CheckMailDelivery: "mail", CheckDNS: "dns", CheckMigration: "migration"} {
+		rep := runDiagnosis(t, te, check, "example.com")
+		if rep.Status != "unknown" || len(rep.Findings) != 1 {
+			t.Errorf("%s with %s off = %+v", check, module, rep)
+			continue
+		}
+		f := rep.Findings[0]
+		if f.Status != FindingSkipped || len(f.Facts) != 1 || f.Facts[0].Code != "module_off" || f.Facts[0].Params["module"] != module ||
+			!strings.HasSuffix(f.Detail, " isn't on, so what it keeps isn't checked.") || strings.Contains(f.Detail, " "+module+" ") {
+			t.Errorf("%s with %s off = %+v", check, module, f)
+		}
+	}
+	if rep := runDiagnosis(t, te, CheckSiteDown, ""); rep.Code != "sites" || rep.Findings[0].Detail != "Web hosting isn't on, so what it keeps isn't checked." {
+		t.Errorf("a site without web hosting = %+v", rep)
+	}
+	// Certificates still checks the server's own, and says the sites'
+	// weren't checked.
+	rep := runDiagnosis(t, te, CheckCertificates, "")
+	if f, ok := finding(rep, "Sites' certificates"); !ok || f.Status != FindingSkipped || f.Facts[0].Code != "module_off" {
+		t.Errorf("sites' certificates with web hosting off = %+v", rep.Findings)
+	}
+	if _, ok := finding(rep, "shop.example.com"); ok {
+		t.Errorf("a site's domain was checked with web hosting off: %+v", rep.Findings)
+	}
+	if f, ok := finding(rep, "mail (mail.example.com)"); !ok || f.Status != FindingWarning {
+		t.Errorf("the server's own certificates with web hosting off = %+v", rep.Findings)
+	}
+	// One that names a site with web hosting off is about nothing more.
+	if rep := runDiagnosis(t, te, CheckCertificates, "shop.example.com"); rep.Status != "unknown" || len(rep.Findings) != 1 {
+		t.Errorf("a site's certificates with web hosting off = %+v", rep)
+	}
+	// Disk space says storage and monitoring are off and still reads the
+	// panel's health checks.
+	rep = runDiagnosis(t, te, CheckDisk, "")
+	for _, name := range []string{"Pools and disks", "Filesystems"} {
+		if f, ok := finding(rep, name); !ok || f.Status != FindingSkipped || f.Facts[0].Code != "module_off" {
+			t.Errorf("%s with its module off = %+v", name, rep.Findings)
+		}
+	}
+	if _, ok := finding(rep, "tank"); ok {
+		t.Errorf("a pool was checked with storage off: %+v", rep.Findings)
+	}
+}
+
 // Disks and pools are checked for how full they are and their health,
-// with the panel's own health checks.
+// the filesystems that aren't pools for how full they are, with the
+// panel's own health checks.
 func TestDiagnoseDisk(t *testing.T) {
-	te, _ := newDiagEnv(t)
+	te, fx := newDiagEnv(t)
 	// The panel's health checks, one of them failing, which makes the
 	// health endpoint answer 503.
 	te.h = api.New(api.Options{Auth: testAuth{te.actors}, Modules: te.e.Registry, Services: te.e.Services, Log: slog.New(slog.DiscardHandler),
@@ -484,7 +569,7 @@ func TestDiagnoseDisk(t *testing.T) {
 			}},
 		}}).Handler()
 	rep := runDiagnosis(t, te, CheckDisk, "")
-	if rep.Title != "Disks and pools" || rep.Status != "problem" {
+	if rep.Title != "Disk space" || rep.Code != "disk" || rep.Status != "problem" {
 		t.Fatalf("report = %+v", rep)
 	}
 	if f, _ := finding(rep, "tank"); f.Status != FindingProblem || f.Detail != "It is 96% full." || f.Link != "/storage/pools/pool_tank" {
@@ -499,11 +584,140 @@ func TestDiagnoseDisk(t *testing.T) {
 	if f, _ := finding(rep, "/dev/sda"); f.Status != FindingProblem || !strings.Contains(f.Detail, "Its health is failing. reallocated_sectors") || f.Link != "/storage/disks/disk_sda" {
 		t.Errorf("a failing disk = %+v", f)
 	}
+	if f, _ := finding(rep, "/"); f.Status != FindingOK || f.Detail != "It is 42% full." || f.Evidence != "getMonitoringOverview" {
+		t.Errorf("a filesystem with room = %+v", f)
+	}
+	if f, _ := finding(rep, "/var/lib/racksail"); f.Status != FindingWarning || f.Facts[0].Params["percent"] != "88" {
+		t.Errorf("a filesystem filling up = %+v", f)
+	}
+	if _, ok := finding(rep, "/srv/tank"); ok {
+		t.Error("a pool's filesystem was checked again")
+	}
 	if f, _ := finding(rep, "agent"); f.Status != FindingOK || f.Evidence != "getHealth" {
 		t.Errorf("a health check that passes = %+v", f)
 	}
 	if f, _ := finding(rep, "backups"); f.Status != FindingProblem || f.Detail != "The backup service doesn't answer." {
 		t.Errorf("a health check that fails = %+v", f)
+	}
+	// Without storage's pools and disks, the filesystems are what says how
+	// full the server is.
+	fx.pools, fx.disks = nil, nil
+	rep = runDiagnosis(t, te, CheckDisk, "")
+	if f, ok := finding(rep, "Pools and disks"); !ok || f.Status != FindingSkipped || f.Facts[0].Code != "storage_none" {
+		t.Errorf("no pools or disks = %+v", rep.Findings)
+	}
+	if f, ok := finding(rep, "/srv/tank"); !ok || f.Status != FindingProblem {
+		t.Errorf("a full filesystem that is no pool = %+v", rep.Findings)
+	}
+}
+
+// A condition that doesn't hold is a problem, one not known yet a warning.
+func TestDiagnoseConditions(t *testing.T) {
+	te, fx := newDiagEnv(t)
+	fx.sites[0]["status"].(map[string]any)["conditions"] = []any{
+		map[string]any{"type": "Ready", "status": "true"},
+		map[string]any{"type": "CertificateIssued", "status": "false", "message": "The CA refused the order."},
+		map[string]any{"type": "DNSPropagated", "status": "unknown"},
+	}
+	rep := runDiagnosis(t, te, CheckSiteDown, "alpha")
+	want := map[string]string{"Ready": FindingOK, "CertificateIssued": FindingProblem, "DNSPropagated": FindingWarning}
+	for name, status := range want {
+		if f, ok := finding(rep, name); !ok || f.Status != status || f.What != "condition" || f.Params["condition"] != name {
+			t.Errorf("%s = %+v", name, f)
+		}
+	}
+	if f, _ := finding(rep, "CertificateIssued"); f.Detail != "The CA refused the order." || f.Facts[0].Code != "message" {
+		t.Errorf("a condition's message = %+v", f)
+	}
+}
+
+// Every report says what it is about, its findings and their sentences
+// in codes the panel's pages word, with the values they name.
+func TestReportsAreCoded(t *testing.T) {
+	te, _ := newDiagEnv(t)
+	off, _ := newDiagEnvWith(t, false)
+	runs := []struct {
+		te            *testEnv
+		check, target string
+	}{
+		{te, CheckSiteDown, "zulu"}, {te, CheckSiteSlow, "alpha"}, {te, CheckSiteDown, ""}, {te, CheckSiteDown, "a"}, {te, CheckSiteDown, "site_gone"},
+		{te, CheckMailDelivery, "example.com"}, {te, CheckMailDelivery, "example.net"}, {te, CheckDNS, "www.example.com"},
+		{te, CheckCertificates, ""}, {te, CheckCertificates, "shop.example.com"}, {te, CheckCertificates, "nothing.example"},
+		{te, CheckDisk, ""}, {te, CheckMigration, ""}, {te, CheckMigration, "shop"}, {te, CheckMigration, "nope"},
+		{off, CheckSiteDown, "zulu"}, {off, CheckCertificates, ""}, {off, CheckDisk, ""}, {off, CheckMigration, ""},
+	}
+	for _, r := range runs {
+		rep := runDiagnosis(t, r.te, r.check, r.target)
+		title, ok := reportTitles[rep.Code]
+		if !ok || rep.Title != i18n.Format(title, anyOf(rep.Params)) {
+			t.Errorf("%s %q is titled %q as %q %v", r.check, r.target, rep.Title, rep.Code, rep.Params)
+		}
+		if strings.Contains(title, "{name}") != (rep.Params["name"] != "") {
+			t.Errorf("%s %q names %v for %q", r.check, r.target, rep.Params, title)
+		}
+		for _, f := range rep.Findings {
+			name, ok := findingNames[f.What]
+			if !ok || f.Name != i18n.Format(name, anyOf(f.Params)) {
+				t.Errorf("%s %q: the finding %q is %q %v", r.check, r.target, f.Name, f.What, f.Params)
+			}
+			var english []string
+			for _, fact := range f.Facts {
+				words, ok := factWords[fact.Code]
+				if !ok {
+					t.Errorf("%s %q: %q says %q, which has no words", r.check, r.target, f.Name, fact.Code)
+				}
+				if fact.Code != "module_off" {
+					english = append(english, i18n.Format(words, anyOf(fact.Params)))
+				}
+			}
+			if len(f.Facts) == 0 || (english != nil && strings.Join(english, " ") != f.Detail && !strings.Contains(f.Detail, "{")) {
+				if !slices.ContainsFunc(f.Facts, func(x Fact) bool { return strings.HasPrefix(x.Code, "certificate_") || x.Code == "module_off" }) {
+					t.Errorf("%s %q: %q says %q, its facts %+v", r.check, r.target, f.Name, f.Detail, f.Facts)
+				}
+			}
+		}
+	}
+}
+
+// anyOf is params as i18n.Format takes them.
+func anyOf(params map[string]string) map[string]any {
+	out := map[string]any{}
+	for k, v := range params {
+		out[k] = v
+	}
+	return out
+}
+
+// The UI's catalog words every title, summary, finding and fact as the
+// API does, and the panel's own messages in conversations, and nothing
+// the API doesn't say.
+func TestDiagnosisWordsHaveUIWords(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "ui", "src", "modules", "ai", "screens", "messages", "en.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog map[string]string
+	if err := json.Unmarshal(raw, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	for prefix, words := range map[string]map[string]string{
+		"ai.report.title.": reportTitles, "ai.report.summary.": reportSummaries, "ai.report.what.": findingNames, "ai.report.fact.": factWords,
+		"ai.message.": messageWords,
+	} {
+		for code, english := range words {
+			if got, ok := catalog[prefix+code]; !ok {
+				t.Errorf("the UI's catalog doesn't word %s%s", prefix, code)
+			} else if got != english {
+				t.Errorf("the UI words %s%s as %q, the API as %q", prefix, code, got, english)
+			}
+		}
+		for id := range catalog {
+			if code, ok := strings.CutPrefix(id, prefix); ok {
+				if _, known := words[code]; !known {
+					t.Errorf("the UI's catalog words %s, which the API never says", id)
+				}
+			}
+		}
 	}
 }
 
@@ -517,18 +731,22 @@ func TestReportSummary(t *testing.T) {
 		return out
 	}
 	for _, c := range []struct {
-		findings        []Finding
-		status, summary string
+		findings           []Finding
+		status, summary    string
+		problems, warnings int
 	}{
-		{f(FindingProblem, FindingWarning, FindingWarning, FindingOK), "problem", "1 problem and 2 warnings found."},
-		{f(FindingProblem, FindingProblem, FindingOK), "problem", "2 problems found."},
-		{f(FindingWarning, FindingOK, FindingSkipped), "warning", "1 warning found, nothing broken."},
-		{f(FindingOK, FindingSkipped), "ok", "Everything checked works."},
-		{f(FindingSkipped), "unknown", "Nothing could be checked."},
-		{nil, "unknown", "Nothing could be checked."},
+		{f(FindingProblem, FindingWarning, FindingWarning, FindingOK), "problem", "1 problem and 2 warnings found.", 1, 2},
+		{f(FindingProblem, FindingProblem, FindingOK), "problem", "2 problems found.", 2, 0},
+		{f(FindingWarning, FindingOK, FindingSkipped), "warning", "1 warning found, nothing broken.", 0, 1},
+		{f(FindingWarning, FindingWarning), "warning", "2 warnings found, nothing broken.", 0, 2},
+		{f(FindingOK, FindingSkipped), "ok", "Everything checked works.", 0, 0},
+		{f(FindingSkipped), "unknown", "Nothing could be checked.", 0, 0},
+		{nil, "unknown", "Nothing could be checked.", 0, 0},
 	} {
-		if status, summary := summarize(c.findings); status != c.status || summary != c.summary {
-			t.Errorf("%+v = %s, %q", c.findings, status, summary)
+		rep := Report{Findings: c.findings}
+		rep.summarize()
+		if rep.Status != c.status || rep.Summary != c.summary || rep.Problems != c.problems || rep.Warnings != c.warnings {
+			t.Errorf("%+v = %s, %q, %d, %d", c.findings, rep.Status, rep.Summary, rep.Problems, rep.Warnings)
 		}
 	}
 }

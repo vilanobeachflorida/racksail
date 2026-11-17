@@ -13,5 +13,12 @@
   "ai.hint.module": "The assistant's models, providers, usage and diagnostics.",
   "ai.hint.module.example": "Which model answers fastest on this server?",
   "ai.hint.speed": "Measure how fast a local model answers on this server.",
-  "ai.hint.speed.example": "Test the speed of the local model."
+  "ai.hint.speed.example": "Test the speed of the local model.",
+  "ai.slash.explain": "Explain what's on the screen, or what you paste after it",
+  "ai.slash.fix": "Find out why something failed and propose a fix",
+  "ai.slash.logs": "Explain the errors in a site's or app's logs",
+  "ai.slash.index": "Suggest indexes for a database's slow queries",
+  "ai.slash.diagnose": "Check a site that is down or slow, mail, DNS, certificates or the disk",
+  "ai.slash.docs": "Search the documentation",
+  "ai.slash.new": "Start a new conversation"
 }

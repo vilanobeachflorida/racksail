@@ -1,13 +1,5 @@
 {
   "ai.name": "Assistant",
   "ai.nav.models": "Models",
-  "ai.nav.usage": "Usage",
-  "ai.slash.explain": "Explain what's on the screen, or what you paste after it",
-  "ai.slash.fix": "Find out why something failed and propose a fix",
-  "ai.slash.logs": "Explain the errors in a site's or app's logs",
-  "ai.slash.index": "Suggest indexes for a database's slow queries",
-  "ai.slash.diagnose": "Check a site that is down or slow, mail, DNS, certificates or the disk",
-  "ai.slash.docs": "Search the documentation",
-  "ai.slash.new": "Start a new conversation",
-  "ai.card.title": "Assistant"
+  "ai.nav.usage": "Usage"
 }

@@ -142,6 +142,11 @@ func TestEvalSmallModels(t *testing.T) {
 		if !strings.HasPrefix(lastText(d), "I stopped after 3 rounds of tools") || d.Running {
 			t.Errorf("the answer = %q, running %v", lastText(d), d.Running)
 		}
+		// The panel wrote it, so it says so in a code clients word in their
+		// reader's language.
+		if last := d.Messages[len(d.Messages)-1]; last.Code != MessageToolRounds || last.Params["rounds"] != "3" {
+			t.Errorf("the panel's message = %q %v", last.Code, last.Params)
+		}
 		if n := len(te.chat.seen); n != 3 {
 			t.Errorf("the model was asked %d times, not 3", n)
 		}

@@ -14,6 +14,7 @@ import ai from "./index";
 import { LogSelection } from "./log-selection";
 import { blocks, Markdown, safeHref } from "./markdown";
 import catalog from "./messages/en.json";
+import restCatalog from "./messages/rest/en.json";
 import { recommendedItem } from "./models";
 import { applyEvent } from "./panel";
 import { parseSettings, providerSpec } from "./providers";
@@ -69,6 +70,7 @@ const status: Status = {
     { ref: "local", provider: "local", model: "qwen3-4b", local: true },
   ],
   mode: "ask",
+  configured: true,
   usedTokens: 1200,
   budget: 100000,
   memoryMB: 16384,
@@ -304,6 +306,24 @@ describe("the assistant's parts", () => {
     }
   });
 
+  it("keep the command bar's slash commands and their words out of the first screen", async () => {
+    expect(ai.assistant).toEqual({ panel: expect.any(Function) });
+    expect(Object.keys(catalog).sort()).toEqual(["ai.name", "ai.nav.models", "ai.nav.usage"]);
+    const { default: rest } = await ai.rest();
+    expect(rest.slashCommands?.map((c) => c.name)).toEqual([
+      "explain",
+      "fix",
+      "logs",
+      "index",
+      "diagnose",
+      "docs",
+      "new",
+    ]);
+    for (const c of rest.slashCommands ?? []) {
+      expect(restCatalog).toHaveProperty([c.description.id as string]);
+    }
+  });
+
   it("explain the lines picked in any of the panel's logs", async () => {
     const user = userEvent.setup();
     const box = Range.prototype.getBoundingClientRect;
@@ -439,6 +459,114 @@ describe("the assistant dock", () => {
       "/changes/chg_1",
     );
     expect(sent).toMatchObject({ text: "Why is shop slow?", job: "chat", language: "en" });
+  });
+
+  it("words reports and what the panel wrote from their codes", async () => {
+    const user = userEvent.setup();
+    // The English the API sends stands in for codes a catalog doesn't know,
+    // as a report from an older panel's; here it says what isn't shown.
+    const report = message(2, "tool", {
+      tool: { callId: "call_1", name: "diagnose", risk: "read", state: "done", status: 200 },
+      cards: [
+        {
+          type: "report",
+          id: "diag_1",
+          title: "stand-in",
+          data: {
+            id: "diag_1",
+            check: "disk",
+            code: "disk",
+            title: "stand-in title",
+            status: "problem",
+            summary: "stand-in summary",
+            problems: 1,
+            warnings: 1,
+            ran: at,
+            findings: [
+              {
+                name: "stand-in",
+                status: "problem",
+                detail: "stand-in",
+                what: "pool",
+                params: { name: "tank" },
+                facts: [{ code: "full", params: { percent: "96" } }],
+                link: "/storage/pools/pool_tank",
+              },
+              {
+                name: "stand-in",
+                status: "warning",
+                detail: "stand-in",
+                what: "certificate",
+                params: { name: "mail" },
+                facts: [{ code: "certificate_expiring", params: { date: "2026-12-01T12:00:00Z" } }],
+              },
+              {
+                name: "stand-in",
+                status: "skipped",
+                detail: "stand-in",
+                what: "filesystems",
+                facts: [{ code: "module_off", params: { module: "ai" } }],
+              },
+              {
+                name: "A check from a newer panel",
+                status: "ok",
+                detail: "Its English stays.",
+                what: "newer",
+                facts: [{ code: "newer" }],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const stopped = message(3, "assistant", {
+      text: "stand-in",
+      code: "tool_rounds",
+      params: { rounds: "1" },
+    });
+    const question = message(1, "user", { text: "Is the disk full?" });
+    renderShell({
+      modules: [ai],
+      messages,
+      api: api({
+        "POST /api/v1/ai/conversations": () => json(detail()),
+        "POST /api/v1/ai/conversations/aiconv_1/messages": () =>
+          json({ message: question, model: "openai/gpt-4o-mini", after: 0 }),
+        "GET /api/v1/ai/conversations/aiconv_1/stream": () =>
+          sse([
+            { type: "message", message: report },
+            { type: "message", message: stopped },
+            { type: "state", state: "done" },
+          ]),
+        "GET /api/v1/ai/conversations/aiconv_1": () =>
+          json(detail({ messages: [question, report, stopped] })),
+      }),
+    });
+    const dock = await openDock(user);
+    await user.type(
+      within(dock).getByRole("textbox", { name: "Message to the assistant" }),
+      "Is the disk full?{Enter}",
+    );
+    expect(await within(dock).findByText("Disk space")).toBeInTheDocument();
+    expect(within(dock).getByText("1 problem and 1 warning found.")).toBeInTheDocument();
+    expect(within(dock).getByText("tank: problem")).toBeInTheDocument();
+    expect(within(dock).getByText("It is 96% full.")).toBeInTheDocument();
+    expect(within(dock).getByText("mail: warning")).toBeInTheDocument();
+    expect(
+      within(dock).getByText("It expires on Dec 1, 2026 and hasn't been renewed yet."),
+    ).toBeInTheDocument();
+    expect(within(dock).getByText("Filesystems: skipped")).toBeInTheDocument();
+    expect(
+      within(dock).getByText("Assistant isn't on, so what it keeps isn't checked."),
+    ).toBeInTheDocument();
+    expect(within(dock).getByText("A check from a newer panel: fine")).toBeInTheDocument();
+    expect(within(dock).getByText("Its English stays.")).toBeInTheDocument();
+    expect(within(dock).queryByText(/stand-in/)).toBeNull();
+    expect(
+      within(dock).getByText(
+        "I stopped after 1 round of tools without an answer. Ask again with more detail, or in smaller steps.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("waits for approval before a change runs", async () => {
@@ -636,6 +764,66 @@ describe("the assistant dock", () => {
     expect(
       await within(dock).findByText("The account's plan doesn't include the assistant."),
     ).toBeInTheDocument();
+  });
+});
+
+describe("an assistant without a model", () => {
+  const unset = { ...status, models: [], configured: false };
+
+  it("says so on its overview, as a state rather than a failure", async () => {
+    const { unmount } = renderShell({
+      modules: [ai],
+      messages,
+      path: "/ai",
+      api: api({ "GET /api/v1/ai/status": () => json(unset) }),
+    });
+    // The dock, which shows on wide screens, says so too.
+    const main = await screen.findByRole("main");
+    expect(await within(main).findByText("No model yet")).toBeInTheDocument();
+    expect(within(main).getByRole("link", { name: "Add a provider" })).toHaveAttribute(
+      "href",
+      "/ai/providers",
+    );
+    unmount();
+    renderShell({ modules: [ai], messages, path: "/ai", api: api() });
+    const shown = await screen.findByRole("main");
+    expect(await within(shown).findByText("Models")).toBeInTheDocument();
+    expect(within(shown).queryByText("No model yet")).toBeNull();
+  });
+
+  it("runs its checks and asks about them only once it has one", async () => {
+    const user = userEvent.setup();
+    const report = {
+      id: "diag_1",
+      check: "certificates",
+      code: "certificates",
+      title: "Certificates",
+      status: "ok",
+      summary: "Everything checked works.",
+      problems: 0,
+      warnings: 0,
+      ran: at,
+      findings: [],
+    };
+    renderShell({
+      modules: [ai],
+      messages,
+      path: "/ai/diagnostics",
+      api: api({
+        "GET /api/v1/ai/status": () => json(unset),
+        "GET /api/v1/ai/diagnostics/certificates": () => json(report),
+      }),
+    });
+    expect(
+      await screen.findByText(
+        "The checks run without a model; asking the assistant about a report needs one.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: "Check" }));
+    await user.click(await screen.findByRole("option", { name: "Certificates" }));
+    await user.click(screen.getByRole("button", { name: "Run the check" }));
+    expect(await screen.findByText("Everything checked works.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ask the assistant about it" })).toBeNull();
   });
 });
 

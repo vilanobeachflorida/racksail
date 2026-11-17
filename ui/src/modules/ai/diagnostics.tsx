@@ -13,11 +13,11 @@ import {
 } from "@/design/components/ui/select";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
-import { type Check, checks, diagnose, type Report } from "./api";
+import { type Check, checks, diagnose, type Report, useStatus } from "./api";
 import { askAssistant } from "./ask";
-import { MessageCard } from "./cards";
+import { MessageCard, useReportWords } from "./cards";
 import { m } from "./ids";
-import { AiScreen, ScreenHeader } from "./parts";
+import { AiScreen, NoModel, ScreenHeader } from "./parts";
 
 // Nothing on this screen waits for approval, and a line to explain is
 // asked about in the dock.
@@ -33,11 +33,14 @@ const reportActions = {
  * The diagnostics engine without a model: a check of a site that is down
  * or slow, mail delivery, DNS, certificates, the disk or a migration, as a
  * structured report with links to its evidence, which the assistant can
- * then explain.
+ * then explain once it has a model.
  */
 function Diagnostics() {
   const intl = useIntl();
   const api = useApi();
+  const status = useStatus();
+  const words = useReportWords();
+  const noModel = status.data !== undefined && !status.data.configured;
   const [check, setCheck] = useState<Check>("site-down");
   const [target, setTarget] = useState("");
   const [running, setRunning] = useState(false);
@@ -93,6 +96,7 @@ function Diagnostics() {
           {intl.formatMessage(m("ai.diag.run"))}
         </Button>
       </form>
+      {noModel ? <NoModel note={intl.formatMessage(m("ai.diag.noModel"))} /> : null}
       {failure ? <Alert tone="danger">{errorMessage(intl, failure)}</Alert> : null}
       {report ? (
         <div className="flex flex-col gap-3">
@@ -100,13 +104,17 @@ function Diagnostics() {
             card={{ type: "report", title: report.title, id: report.id, data: report }}
             actions={reportActions}
           />
-          <Button
-            variant="outline"
-            className="w-fit"
-            onClick={() => askAssistant(`/explain ${report.title}: ${report.summary}`)}
-          >
-            {intl.formatMessage(m("ai.diag.ask"))}
-          </Button>
+          {noModel ? null : (
+            <Button
+              variant="outline"
+              className="w-fit"
+              onClick={() =>
+                askAssistant(`/explain ${words.title(report)}: ${words.summary(report)}`)
+              }
+            >
+              {intl.formatMessage(m("ai.diag.ask"))}
+            </Button>
+          )}
         </div>
       ) : null}
     </div>

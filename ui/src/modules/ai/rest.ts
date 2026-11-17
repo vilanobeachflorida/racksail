@@ -133,6 +133,15 @@ export default defineRest({
     },
   ],
   overlays: [{ id: "ask", overlay: () => lazy().then((l) => l.overlay()), permission: chat }],
+  slashCommands: [
+    { name: "explain", description: m("ai.slash.explain") },
+    { name: "fix", description: m("ai.slash.fix") },
+    { name: "logs", description: m("ai.slash.logs") },
+    { name: "index", description: m("ai.slash.index") },
+    { name: "diagnose", description: m("ai.slash.diagnose") },
+    { name: "docs", description: m("ai.slash.docs") },
+    { name: "new", description: m("ai.slash.new") },
+  ],
   assistantHints: [
     {
       id: "ai",

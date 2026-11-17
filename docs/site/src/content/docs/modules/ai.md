@@ -9,7 +9,7 @@ Turning the module on installs nothing. llama.cpp is installed the first time yo
 
 ## Where answers come from
 
-The assistant needs at least one model: a provider's, a local one, or both. Until it has one, the dock says so, with links to add a provider or download a model, and only its own commands, such as `/docs` and `/help`, answer.
+The assistant needs at least one model: a provider's, a local one, or both. Until it has one, the dock, the assistant's screen and its settings say so, with links to add a provider or download a model, and only its own commands, such as `/docs` and `/help`, answer; diagnostics run all the same. Having no model yet is a state, which the status's `configured` reports, not a failure: the panel's health stays fine. Once the local model service has a model, the health report's `ai.local` check fails while the service doesn't listen.
 
 ### Providers
 
@@ -170,12 +170,14 @@ Each opens the dock with the question asked. Modules of the panel ask the same w
 | Mail isn't delivered | The mail domain an address or host name is under, with each of its deliverability checks: its DNS records, reverse DNS, port 25, blocklists, SPF, DKIM, DMARC and its certificate |
 | DNS | The zone a name is in: whether the parent zone delegates it to its name servers, they answer for it, the glue and DS records match, and the world's resolvers see the name |
 | Certificates | Whether the domains of every site, or of the one you name, point here and are verified, which their certificates need, and when the certificates of the server's own services, such as mail's, expire |
-| Disk space | How full the server's pools are, the health of its disks and pools, and the panel's own health checks |
+| Disk space | How full the server's pools and its other filesystems are, with a warning from 85% and a problem from 95%, the health of its disks and pools, and the panel's own health checks |
 | A migration | Every migration, or the one you name: its state, the stage it's at and why its last job failed |
 
 The target is a site's name or one of its domains, a domain, a name in a zone or a migration's name, or the ID of any of them. It's found by its ID, else by a name or domain it has exactly, else by a part of its name when only one matches. When nothing matches, or several do, the report says so and names them, rather than diagnosing something else. Left empty, a site, mail or DNS check takes the only one there is, and the certificate and migration checks look at all of them.
 
-The report gives the worst of what was found, then each finding: fine, a warning, a problem, or skipped, when a module isn't on or you may not see what it looks at. Findings link to their evidence. **Ask the assistant about it** opens the dock with the report. The assistant runs the same diagnoses itself when it investigates, and `/diagnose` asks it to.
+The report gives the worst of what was found, then each finding: fine, a warning, a problem, or skipped, when a module isn't on or you may not see what it looks at. A finding that is skipped because a module is off names the module, and what the rest of the check looks at still runs: with web hosting off, the certificate check still checks the server's own certificates; with storage or monitoring off, the disk check still reads the rest. Findings link to their evidence. **Ask the assistant about it** opens the dock with the report, once the assistant has a model. The assistant runs the same diagnoses itself when it investigates, and `/diagnose` asks it to.
+
+Reports are in the language the panel is shown in. The API gives each title, finding and sentence in English and as a code with the values it names, which the panel's pages and other clients word in their reader's language; the assistant reads the English.
 
 ```sh
 racksail ai run-ai-diagnosis site-down --target shop.example.com
@@ -250,7 +252,7 @@ racksail ai get-ai-usage --months 2
 
 ## Languages
 
-The assistant answers in the language the panel is shown in, whatever language the server's logs and tools answer in.
+The assistant answers in the language the panel is shown in, whatever language the server's logs and tools answer in. Reports, and what the panel itself writes in a conversation, such as that an answer took too many rounds of tools, are worded in that language too.
 
 ## Settings
 

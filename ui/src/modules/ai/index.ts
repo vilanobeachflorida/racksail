@@ -16,9 +16,9 @@ const screen = (name: keyof Routes) => () =>
 
 const chat = "ai.chat.use";
 
-// The dock can show on the first screen, so the entry names its panel and
-// the command bar's slash commands; the rest of what the module adds is in
-// rest.ts.
+// The dock can show on the first screen, so the entry names its panel; the
+// rest of what the module adds, the command bar's slash commands among it,
+// is in rest.ts.
 export default defineModule({
   id: "ai",
   name: m("ai.name"),
@@ -53,23 +53,12 @@ export default defineModule({
   homeCards: [
     {
       id: "assistant",
-      title: m("ai.card.title"),
+      title: m("ai.name"),
       card: () => import("./home-card"),
       size: "small",
       permission: chat,
     },
   ],
-  assistant: {
-    panel: () => lazy().then((l) => l.panel()),
-    slashCommands: [
-      { name: "explain", description: m("ai.slash.explain") },
-      { name: "fix", description: m("ai.slash.fix") },
-      { name: "logs", description: m("ai.slash.logs") },
-      { name: "index", description: m("ai.slash.index") },
-      { name: "diagnose", description: m("ai.slash.diagnose") },
-      { name: "docs", description: m("ai.slash.docs") },
-      { name: "new", description: m("ai.slash.new") },
-    ],
-  },
+  assistant: { panel: () => lazy().then((l) => l.panel()) },
   rest: () => import("./rest"),
 });

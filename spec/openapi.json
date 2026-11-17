@@ -998,24 +998,61 @@
         ],
         "type": "object"
       },
+      "AiFact": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The sentence, as a code, such as full or record_missing",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The values it names, such as percent, record or date, a date as RFC 3339",
+            "type": "object"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
       "AiFinding": {
         "additionalProperties": false,
         "properties": {
           "detail": {
-            "description": "What was found",
+            "description": "What was found, in English",
             "type": "string"
           },
           "evidence": {
             "description": "The API operation the finding comes from",
             "type": "string"
           },
+          "facts": {
+            "description": "What was found, a sentence each, as codes with the values they name",
+            "items": {
+              "$ref": "#/components/schemas/AiFact"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "link": {
             "description": "The panel page that shows it",
             "type": "string"
           },
           "name": {
-            "description": "What was checked",
+            "description": "What was checked, in English",
             "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The values the name names, such as name, record or type",
+            "type": "object"
           },
           "status": {
             "description": "How it went",
@@ -1026,11 +1063,16 @@
               "skipped"
             ],
             "type": "string"
+          },
+          "what": {
+            "description": "What was checked, as a code, such as site_setup, dns_record or pool",
+            "type": "string"
           }
         },
         "required": [
           "name",
-          "status"
+          "status",
+          "what"
         ],
         "type": "object"
       },
@@ -1309,6 +1351,13 @@
               "null"
             ]
           },
+          "code": {
+            "description": "What the panel said, when it wrote the message rather than a model: tool_rounds when an answer took too many rounds of tools",
+            "enum": [
+              "tool_rounds"
+            ],
+            "type": "string"
+          },
           "context": {
             "$ref": "#/components/schemas/AiPageContext",
             "description": "What the person was looking at when they wrote it"
@@ -1321,6 +1370,13 @@
           "model": {
             "description": "The model that wrote it, for the assistant's messages",
             "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The values the code names, such as rounds",
+            "type": "object"
           },
           "role": {
             "description": "Who wrote it: the person, the assistant, or a tool the assistant ran",
@@ -2156,6 +2212,23 @@
             ],
             "type": "string"
           },
+          "code": {
+            "description": "What the report is about, as a code: site, mail, dns, certificates_of and migration name what they are about, sites, mail_domains, zones, certificates, disk and migrations don't",
+            "enum": [
+              "site",
+              "sites",
+              "mail",
+              "mail_domains",
+              "dns",
+              "zones",
+              "certificates",
+              "certificates_of",
+              "disk",
+              "migration",
+              "migrations"
+            ],
+            "type": "string"
+          },
           "findings": {
             "description": "What each check found",
             "items": {
@@ -2169,6 +2242,18 @@
           "id": {
             "description": "The report's ID",
             "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The values the title names: name",
+            "type": "object"
+          },
+          "problems": {
+            "description": "How many of its findings are problems",
+            "format": "int64",
+            "type": "integer"
           },
           "ran": {
             "description": "When it ran",
@@ -2186,7 +2271,7 @@
             "type": "string"
           },
           "summary": {
-            "description": "What it found, in a sentence",
+            "description": "What it found, in a sentence, in English",
             "type": "string"
           },
           "target": {
@@ -2194,16 +2279,24 @@
             "type": "string"
           },
           "title": {
-            "description": "What the report is about",
+            "description": "What the report is about, in English",
             "type": "string"
+          },
+          "warnings": {
+            "description": "How many of its findings are warnings",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
           "id",
           "check",
           "title",
+          "code",
           "status",
           "summary",
+          "problems",
+          "warnings",
           "findings",
           "ran"
         ],
@@ -2267,6 +2360,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "configured": {
+            "description": "Whether the server has a model for the assistant: a provider that is on, or a local model. Without one nobody gets an answer, and the assistant's screens say how to add one",
+            "type": "boolean"
+          },
           "localOnly": {
             "description": "Whether only local models may be used",
             "type": "boolean"
@@ -2320,6 +2417,7 @@
           }
         },
         "required": [
+          "configured",
           "models",
           "mode",
           "usedTokens",
@@ -71106,7 +71204,7 @@
     },
     "/api/v1/ai/status": {
       "get": {
-        "description": "Answers with the models you may use, the permission mode new conversations start in, your account's tokens this month and its budget, and the size of local model this server's memory fits. Accounts whose hosting plan leaves the assistant out are refused.",
+        "description": "Answers with whether the server has a model for the assistant yet, the models you may use, the permission mode new conversations start in, your account's tokens this month and its budget, and the size of local model this server's memory fits. Accounts whose hosting plan leaves the assistant out are refused.",
         "operationId": "getAiStatus",
         "parameters": [
           {

@@ -637,7 +637,7 @@ export interface paths {
         };
         /**
          * Say what the assistant offers you
-         * @description Answers with the models you may use, the permission mode new conversations start in, your account's tokens this month and its budget, and the size of local model this server's memory fits. Accounts whose hosting plan leaves the assistant out are refused.
+         * @description Answers with whether the server has a model for the assistant yet, the models you may use, the permission mode new conversations start in, your account's tokens this month and its budget, and the size of local model this server's memory fits. Accounts whose hosting plan leaves the assistant out are refused.
          */
         get: operations["getAiStatus"];
         put?: never;
@@ -17498,20 +17498,36 @@ export interface components {
             /** @description The page's title and the section's heading */
             title: string;
         };
+        AiFact: {
+            /** @description The sentence, as a code, such as full or record_missing */
+            code: string;
+            /** @description The values it names, such as percent, record or date, a date as RFC 3339 */
+            params?: {
+                [key: string]: string;
+            };
+        };
         AiFinding: {
-            /** @description What was found */
+            /** @description What was found, in English */
             detail?: string;
             /** @description The API operation the finding comes from */
             evidence?: string;
+            /** @description What was found, a sentence each, as codes with the values they name */
+            facts?: components["schemas"]["AiFact"][] | null;
             /** @description The panel page that shows it */
             link?: string;
-            /** @description What was checked */
+            /** @description What was checked, in English */
             name: string;
+            /** @description The values the name names, such as name, record or type */
+            params?: {
+                [key: string]: string;
+            };
             /**
              * @description How it went
              * @enum {string}
              */
             status: "ok" | "warning" | "problem" | "skipped";
+            /** @description What was checked, as a code, such as site_setup, dns_record or pool */
+            what: string;
         };
         /** @description Local model service: llama.cpp answering with one of the downloaded models, installed from its official release the first time. It starts when the assistant asks something and stops when idle, within a memory and CPU cap and at the lowest CPU and disk priority, so sites and mail always come first. Switching models restarts it with the new one. */
         AiLocal: {
@@ -17656,6 +17672,11 @@ export interface components {
         AiMessage: {
             /** @description What the panel shows with it: change sets to review, approvals, charts, log excerpts, reports and evidence */
             cards?: components["schemas"]["AiCard"][] | null;
+            /**
+             * @description What the panel said, when it wrote the message rather than a model: tool_rounds when an answer took too many rounds of tools
+             * @enum {string}
+             */
+            code?: "tool_rounds";
             /** @description What the person was looking at when they wrote it */
             context?: components["schemas"]["AiPageContext"];
             /**
@@ -17665,6 +17686,10 @@ export interface components {
             created: string;
             /** @description The model that wrote it, for the assistant's messages */
             model?: string;
+            /** @description The values the code names, such as rounds */
+            params?: {
+                [key: string]: string;
+            };
             /**
              * @description Who wrote it: the person, the assistant, or a tool the assistant ran
              * @enum {string}
@@ -18064,10 +18089,24 @@ export interface components {
              * @enum {string}
              */
             check: "site-down" | "site-slow" | "mail-delivery" | "dns" | "certificates" | "disk" | "migration";
+            /**
+             * @description What the report is about, as a code: site, mail, dns, certificates_of and migration name what they are about, sites, mail_domains, zones, certificates, disk and migrations don't
+             * @enum {string}
+             */
+            code: "site" | "sites" | "mail" | "mail_domains" | "dns" | "zones" | "certificates" | "certificates_of" | "disk" | "migration" | "migrations";
             /** @description What each check found */
             findings: components["schemas"]["AiFinding"][] | null;
             /** @description The report's ID */
             id: string;
+            /** @description The values the title names: name */
+            params?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description How many of its findings are problems
+             */
+            problems: number;
             /**
              * Format: date-time
              * @description When it ran
@@ -18078,12 +18117,17 @@ export interface components {
              * @enum {string}
              */
             status: "ok" | "warning" | "problem" | "unknown";
-            /** @description What it found, in a sentence */
+            /** @description What it found, in a sentence, in English */
             summary: string;
             /** @description The site, domain or mail domain diagnosed */
             target?: string;
-            /** @description What the report is about */
+            /** @description What the report is about, in English */
             title: string;
+            /**
+             * Format: int64
+             * @description How many of its findings are warnings
+             */
+            warnings: number;
         };
         AiSent: {
             /**
@@ -18119,6 +18163,8 @@ export interface components {
              * @description The tokens their account may use this month; no limit when left out
              */
             budget?: number;
+            /** @description Whether the server has a model for the assistant: a provider that is on, or a local model. Without one nobody gets an answer, and the assistant's screens say how to add one */
+            configured: boolean;
             /** @description Whether only local models may be used */
             localOnly?: boolean;
             /**

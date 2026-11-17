@@ -51,6 +51,9 @@ func answerStatus(dryRun bool) int {
 
 // Status is what the assistant offers whoever asks.
 type Status struct {
+	// Configured tells a server without a model yet, which is a state
+	// rather than a failure, from models the person may not use.
+	Configured  bool          `json:"configured" doc:"Whether the server has a model for the assistant: a provider that is on, or a local model. Without one nobody gets an answer, and the assistant's screens say how to add one"`
 	Models      []ModelChoice `json:"models" doc:"The models they may use, the default first"`
 	Mode        string        `json:"mode" enum:"ask,auto,read-only" doc:"The permission mode new conversations start in"`
 	UsedTokens  int64         `json:"usedTokens" doc:"The tokens their account used this month; theirs for the server's people"`
@@ -80,8 +83,9 @@ type statusInput struct {
 func (m *Module) registerStatus(a huma.API, svc *modules.Services, base string) {
 	op := huma.Operation{OperationID: "getAiStatus", Method: http.MethodGet, Path: base + "/status", Tags: []string{apiTag}, Security: api.Protected,
 		Summary: "Say what the assistant offers you",
-		Description: "Answers with the models you may use, the permission mode new conversations start in, your account's tokens this month and its budget, " +
-			"and the size of local model this server's memory fits. Accounts whose hosting plan leaves the assistant out are refused."}
+		Description: "Answers with whether the server has a model for the assistant yet, the models you may use, the permission mode new conversations start in, " +
+			"your account's tokens this month and its budget, and the size of local model this server's memory fits. " +
+			"Accounts whose hosting plan leaves the assistant out are refused."}
 	api.Describe(&op, api.Info{Operation: "status", Permission: string(PermChat), Risk: store.RiskRead})
 	huma.Register(a, op, func(ctx context.Context, in *statusInput) (*statusOutput, error) {
 		_, p, err := m.authorize(ctx, svc, PermChat, in.Account)
@@ -90,6 +94,9 @@ func (m *Module) registerStatus(a huma.API, svc *modules.Services, base string) 
 		}
 		s := m.settingsOf(ctx)
 		out := Status{Mode: s.PermissionMode, Models: []ModelChoice{}, Retention: s.RetentionDays}
+		if out.Configured, err = m.hasModel(ctx, svc.Store); err != nil {
+			return nil, err
+		}
 		def, defErr := m.resolveModel(ctx, svc, p, JobChat, "")
 		choices, localOnly, err := m.choices(ctx, svc, p)
 		if err != nil {
