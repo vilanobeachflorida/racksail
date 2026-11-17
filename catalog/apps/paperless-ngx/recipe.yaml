@@ -1,0 +1,145 @@
+format: 1
+kind: app
+id: paperless-ngx
+name: Paperless-ngx
+version: "3.4.2"
+summary: Turns your paper and PDFs into a searchable archive, with OCR, tags and automatic filing.
+description: >-
+  Paperless-ngx takes in scanned paper and PDFs, reads their text with OCR, and files them by correspondent,
+  type and tags it learns from you, so any letter, receipt or contract is a search away. Everything dropped in
+  the inbox share you choose, as a scanner that saves to a network folder does, is taken in and then removed
+  from it. The documents and their archived copies are in the app's data, with its database and search index,
+  next to the Valkey broker it hands its work to. OCR reads English, German, French, Italian and Spanish
+  out of the box; name other Tesseract languages, such as por or nld, and Paperless downloads them when it
+  starts. Sign in with the administrator below.
+license: GPL-3.0-only
+licenseClass: open-source
+homepage: https://docs.paperless-ngx.com/
+source: https://github.com/paperless-ngx/paperless-ngx
+icon: icon.svg
+categories: [documents, ocr, productivity]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 2048, diskMB: 4096}
+inputs:
+  - name: consume
+    type: resource
+    kind: shares.share
+    label: Inbox share
+    description: >-
+      The file share Paperless takes documents in from, at /usr/src/paperless/consume. Point your scanner at it,
+      or drop files in it from your computer; Paperless removes each file once it is filed.
+    required: true
+  - name: adminUser
+    type: string
+    label: Administrator
+    description: The user name of the administrator Paperless creates when it first starts.
+    default: admin
+    pattern: "[A-Za-z0-9@.+_-]{1,150}"
+  - name: adminPassword
+    type: password
+    label: Administrator's password
+    description: The administrator's password. Change it in Paperless afterwards if you like; this one is only used to create the account.
+    required: true
+  - name: secretKey
+    type: secret
+    label: Secret key
+    description: >-
+      A long random string Paperless signs sessions and tasks with, such as one from a password generator, of at
+      least 32 characters. Changing it later signs everyone out.
+    required: true
+    pattern: "[!-~]{32,256}"
+  - name: ocrLanguage
+    type: string
+    label: OCR languages
+    description: The Tesseract languages of your documents, joined with +, such as eng or deu+eng.
+    default: eng
+    pattern: "[a-z_]{3,}(\\+[a-z_]{3,}){0,7}"
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone dates are shown and parsed in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Paperless is served with HTTPS, such as paperless.example.com. Leave it empty for a temporary name under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: Paperless's mobile apps sign in to Paperless itself and can't get past the panel's sign-in.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Paperless's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+resources:
+  - name: broker
+    kind: containers.app
+    spec:
+      name: paperless-broker
+      description: Paperless-ngx's Valkey, for its task queue
+      image: docker.io/valkey/valkey:9-alpine
+      volumes:
+        - {name: data, path: /data}
+      healthCheck:
+        shell: valkey-cli ping || exit 1
+  - name: app
+    kind: containers.app
+    spec:
+      name: paperless-ngx
+      description: Paperless-ngx document archive
+      image: ghcr.io/paperless-ngx/paperless-ngx:3.4.2
+      env:
+        PAPERLESS_REDIS: redis://paperless-broker:6379
+        PAPERLESS_DBENGINE: sqlite
+        PAPERLESS_ADMIN_USER: "${inputs.adminUser}"
+        PAPERLESS_OCR_LANGUAGE: "${inputs.ocrLanguage}"
+        PAPERLESS_TIME_ZONE: "${inputs.timezone}"
+        # The edge serves Paperless with HTTPS and says so in this header,
+        # which Django's checks of where a form was sent from need.
+        PAPERLESS_PROXY_SSL_HEADER: '["HTTP_X_FORWARDED_PROTO", "https"]'
+        # The inbox share's files belong to root and the shares' group, so
+        # Paperless runs as root in its container to take them in.
+        USERMAP_UID: "0"
+        USERMAP_GID: "0"
+      secretEnv: |-
+        PAPERLESS_SECRET_KEY=${inputs.secretKey}
+        PAPERLESS_ADMIN_PASSWORD=${inputs.adminPassword}
+      secretEnvNames: [PAPERLESS_SECRET_KEY, PAPERLESS_ADMIN_PASSWORD]
+      volumes:
+        - {name: data, path: /usr/src/paperless/data}
+        - {name: media, path: /usr/src/paperless/media}
+        - {name: export, path: /usr/src/paperless/export, excludeFromBackups: true}
+        - {type: share, share: "${inputs.consume}", path: /usr/src/paperless/consume}
+      healthCheck:
+        command: [curl, -fsS, -L, --max-time, "2", -o, /dev/null, http://localhost:8000]
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 10
+      web:
+        port: 8000
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /accounts/login/
+    dependsOn: [broker]
+health:
+  - {type: resource, target: app, timeoutSeconds: 600}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Paperless migrates its database when a new version starts, and some versions rebuild the search index or
+    the archived copies, which takes a while with many documents; the database, index and documents are
+    snapshotted first. Read the release notes of a new major version before upgrading.
+uninstall:
+  keepData: true
+  notes: >-
+    The documents, their archived copies, the database and the search index are kept unless you choose
+    otherwise. The inbox share belongs to the Shares module and is kept either way.
+tests:
+  inputs:
+    consume: share_052d6xep82czfg5thpw6qzp4n0
+    adminPassword: correct-horse-battery
+    secretKey: 9f3c1e7a5b2d8e4f6a0c3b5d7e9f1a2c4e6b8d0f
+    domain: paperless.example.test
+  timeoutSeconds: 900
