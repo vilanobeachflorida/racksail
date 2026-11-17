@@ -188,7 +188,7 @@ func (m *Module) start(ctx context.Context, svc *modules.Services, wf *store.Obj
 	identity := identityOf(wf)
 	vars := m.scopeOf(run, nil)
 	for name, tpl := range wf.Spec.Variables {
-		v, err := render(tpl, vars)
+		v, err := m.exprs.render(tpl, vars)
 		if err != nil {
 			return nil, i18n.Invalid(i18n.Field("variables."+name, i18n.ErrBadValue, "reason", err.Error()))
 		}
@@ -390,7 +390,7 @@ func (m *Module) advance(ctx context.Context, svc *modules.Services, run *Run) e
 		vars := m.scopeOf(run, wf)
 		if rec.State == StepPending {
 			if st.If != "" {
-				ok, err := truth(st.If, vars)
+				ok, err := m.exprs.truth(st.If, vars)
 				if err != nil {
 					m.logStep(run, "error", "Its condition couldn't be checked: "+err.Error())
 					rec.State, rec.Error, rec.Ended = StepFailed, err.Error(), now
@@ -456,7 +456,7 @@ func (m *Module) advance(ctx context.Context, svc *modules.Services, run *Run) e
 			vars = m.scopeOf(run, wf)
 			vars["result"] = out.result
 			for name, expr := range st.Set {
-				v, err := evaluate(expr, vars)
+				v, err := m.exprs.evaluate(expr, vars)
 				if err != nil {
 					rec.State, rec.Error = StepFailed, err.Error()
 					m.logStep(run, "error", "Setting "+name+" failed: "+err.Error())
@@ -556,7 +556,7 @@ func (m *Module) actionStep(ctx context.Context, svc *modules.Services, wf *stor
 	ctx, identity := identityContext(ctx, svc, wf)
 	change := changeset.Change{Kind: a.Kind, Op: changeset.Op(a.Op)}
 	if a.Resource != "" {
-		id, err := renderText(a.Resource, vars)
+		id, err := m.exprs.renderText(a.Resource, vars)
 		if err != nil {
 			return failed(err)
 		}
@@ -569,7 +569,7 @@ func (m *Module) actionStep(ctx context.Context, svc *modules.Services, wf *stor
 	case "create":
 		change.Scope = wf.Scope
 		if a.Scope != "" {
-			text, err := renderText(a.Scope, vars)
+			text, err := m.exprs.renderText(a.Scope, vars)
 			if err != nil {
 				return failed(err)
 			}
@@ -579,7 +579,7 @@ func (m *Module) actionStep(ctx context.Context, svc *modules.Services, wf *stor
 			}
 			change.Scope = sc
 		}
-		spec, err := renderTree(mapOrEmpty(a.Spec), vars)
+		spec, err := m.exprs.renderTree(mapOrEmpty(a.Spec), vars)
 		if err != nil {
 			return failed(err)
 		}
@@ -595,7 +595,7 @@ func (m *Module) actionStep(ctx context.Context, svc *modules.Services, wf *stor
 		if !mayUpdate {
 			return failed(fmt.Errorf("%s isn't a %s the workflow may change", change.ID, a.Kind))
 		}
-		patch, err := renderTree(mapOrEmpty(a.Spec), vars)
+		patch, err := m.exprs.renderTree(mapOrEmpty(a.Spec), vars)
 		if err != nil {
 			return failed(err)
 		}
@@ -610,7 +610,7 @@ func (m *Module) actionStep(ctx context.Context, svc *modules.Services, wf *stor
 		change.Revision = current.Revision
 	case "action":
 		change.Action = a.Action
-		input, err := renderTree(mapOrEmpty(a.Input), vars)
+		input, err := m.exprs.renderTree(mapOrEmpty(a.Input), vars)
 		if err != nil {
 			return failed(err)
 		}
@@ -721,7 +721,7 @@ func (m *Module) recipeStep(ctx context.Context, svc *modules.Services, wf *stor
 		return failed(errors.New("recipes run through the marketplace, which isn't on"))
 	}
 	r := st.Recipe
-	inputs, err := renderTree(mapOrEmpty(r.Inputs), vars)
+	inputs, err := m.exprs.renderTree(mapOrEmpty(r.Inputs), vars)
 	if err != nil {
 		return failed(err)
 	}
@@ -753,7 +753,7 @@ func (m *Module) readStep(ctx context.Context, svc *modules.Services, wf *store.
 		return svc.Authorizer != nil && svc.Authorizer.Authorize(ctx, identity, perm, auth.Target{Scope: res.Scope, Object: res.ID}) == nil
 	}
 	if r.Resource != "" {
-		id, err := renderText(r.Resource, vars)
+		id, err := m.exprs.renderText(r.Resource, vars)
 		if err != nil {
 			return failed(err)
 		}
@@ -803,7 +803,7 @@ func resourceView(r *store.Resource) map[string]any {
 // conditionStep checks what has to hold for the run to go on.
 func (m *Module) conditionStep(run *Run, st Step, vars scope) outcome {
 	c := st.Condition
-	ok, err := truth(c.Expression, vars)
+	ok, err := m.exprs.truth(c.Expression, vars)
 	if err != nil {
 		return failed(err)
 	}
@@ -815,7 +815,7 @@ func (m *Module) conditionStep(run *Run, st Step, vars scope) outcome {
 	if msg == "" {
 		msg = c.Expression + " doesn't hold."
 	}
-	if text, err := renderText(msg, vars); err == nil {
+	if text, err := m.exprs.renderText(msg, vars); err == nil {
 		msg = text
 	}
 	m.logStep(run, "info", msg)
@@ -840,7 +840,7 @@ func (m *Module) waitStep(run *Run, st Step, rec *StepRecord, waiting *Waiting, 
 	w := st.Wait
 	now := m.clock()
 	if w.Condition != "" {
-		ok, err := truth(w.Condition, vars)
+		ok, err := m.exprs.truth(w.Condition, vars)
 		if err != nil {
 			return failed(err)
 		}
@@ -867,7 +867,7 @@ func (m *Module) waitStep(run *Run, st Step, rec *StepRecord, waiting *Waiting, 
 		}
 		until = now.Add(d)
 	} else {
-		text, err := renderText(w.Until, vars)
+		text, err := m.exprs.renderText(w.Until, vars)
 		if err != nil {
 			return failed(err)
 		}
@@ -907,7 +907,7 @@ func (m *Module) approvalStep(ctx context.Context, svc *modules.Services, wf *st
 	if msg == "" {
 		msg = "Approve the run of " + wf.Spec.Name + " to let it go on."
 	}
-	text, err := renderText(msg, vars)
+	text, err := m.exprs.renderText(msg, vars)
 	if err != nil {
 		return failed(err)
 	}
@@ -949,11 +949,11 @@ func (m *Module) approvalStep(ctx context.Context, svc *modules.Services, wf *st
 // notifyStep sends a notification. A dry run only says what it would send.
 func (m *Module) notifyStep(ctx context.Context, svc *modules.Services, run *Run, st Step, vars scope) outcome {
 	n := st.Notify
-	title, err := renderText(n.Title, vars)
+	title, err := m.exprs.renderText(n.Title, vars)
 	if err != nil {
 		return failed(err)
 	}
-	body, err := renderText(n.Body, vars)
+	body, err := m.exprs.renderText(n.Body, vars)
 	if err != nil {
 		return failed(err)
 	}

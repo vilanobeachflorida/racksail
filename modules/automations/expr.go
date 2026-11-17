@@ -62,25 +62,47 @@ func celEnv() (*cel.Env, error) {
 	return env, envErr
 }
 
-var (
-	programsMu sync.Mutex
-	programs   = map[string]cel.Program{}
-)
+// maxPrograms bounds the programs an exprs keeps; past it, it starts again.
+const maxPrograms = 2000
 
-// program compiles an expression, keeping what it compiled.
-func program(source string) (cel.Program, error) {
+// exprs evaluates expressions, keeping the programs it compiled, as runs
+// evaluate the same few again and again: an event filter for every event,
+// a wait's condition at every check. The engine's is the module's own.
+type exprs struct {
+	mu       sync.Mutex
+	programs map[string]cel.Program
+}
+
+// program returns an expression's program, compiling it the first time.
+func (x *exprs) program(source string) (cel.Program, error) {
+	source = strings.TrimSpace(source)
+	x.mu.Lock()
+	prg, ok := x.programs[source]
+	x.mu.Unlock()
+	if ok {
+		return prg, nil
+	}
+	prg, err := compile(source)
+	if err != nil {
+		return nil, err
+	}
+	x.mu.Lock()
+	if x.programs == nil || len(x.programs) >= maxPrograms {
+		x.programs = map[string]cel.Program{}
+	}
+	x.programs[source] = prg
+	x.mu.Unlock()
+	return prg, nil
+}
+
+// compile compiles an expression.
+func compile(source string) (cel.Program, error) {
 	source = strings.TrimSpace(source)
 	if source == "" {
 		return nil, errors.New("the expression is empty")
 	}
 	if len(source) > maxExpression {
 		return nil, fmt.Errorf("the expression is longer than %d characters", maxExpression)
-	}
-	programsMu.Lock()
-	prg, ok := programs[source]
-	programsMu.Unlock()
-	if ok {
-		return prg, nil
 	}
 	e, err := celEnv()
 	if err != nil {
@@ -90,17 +112,7 @@ func program(source string) (cel.Program, error) {
 	if issues != nil && issues.Err() != nil {
 		return nil, fmt.Errorf("the expression %q doesn't compile: %s", source, firstLine(issues.Err().Error()))
 	}
-	prg, err = e.Program(ast, cel.CostLimit(costLimit), cel.InterruptCheckFrequency(100))
-	if err != nil {
-		return nil, err
-	}
-	programsMu.Lock()
-	if len(programs) > 2000 {
-		programs = map[string]cel.Program{}
-	}
-	programs[source] = prg
-	programsMu.Unlock()
-	return prg, nil
+	return e.Program(ast, cel.CostLimit(costLimit), cel.InterruptCheckFrequency(100))
 }
 
 func firstLine(s string) string {
@@ -111,9 +123,10 @@ func firstLine(s string) string {
 	return strings.TrimSpace(s)
 }
 
-// checkExpression reports whether an expression compiles.
+// checkExpression reports whether an expression compiles. Saving a
+// workflow checks each of its expressions once, so nothing is kept.
 func checkExpression(source string) error {
-	_, err := program(source)
+	_, err := compile(source)
 	return err
 }
 
@@ -122,8 +135,8 @@ type scope map[string]any
 
 // evaluate runs an expression and returns its value as plain Go values:
 // maps, lists, strings, numbers and booleans.
-func evaluate(source string, vars scope) (any, error) {
-	prg, err := program(source)
+func (x *exprs) evaluate(source string, vars scope) (any, error) {
+	prg, err := x.program(source)
 	if err != nil {
 		return nil, err
 	}
@@ -146,8 +159,8 @@ func evaluate(source string, vars scope) (any, error) {
 }
 
 // truth evaluates an expression that has to give true or false.
-func truth(source string, vars scope) (bool, error) {
-	v, err := evaluate(source, vars)
+func (x *exprs) truth(source string, vars scope) (bool, error) {
+	v, err := x.evaluate(source, vars)
 	if err != nil {
 		return false, err
 	}
@@ -266,17 +279,17 @@ func checkTemplate(s string) error {
 
 // render fills in the expressions in a text. A text that is one
 // expression alone keeps the expression's value, whatever its type.
-func render(s string, vars scope) (any, error) {
+func (x *exprs) render(s string, vars scope) (any, error) {
 	if !strings.Contains(s, "{{") {
 		return s, nil
 	}
 	trimmed := strings.TrimSpace(s)
 	if m := templatePattern.FindStringSubmatchIndex(trimmed); m != nil && m[0] == 0 && m[1] == len(trimmed) {
-		return evaluate(trimmed[m[2]:m[3]], vars)
+		return x.evaluate(trimmed[m[2]:m[3]], vars)
 	}
 	var firstErr error
 	out := templatePattern.ReplaceAllStringFunc(s, func(match string) string {
-		v, err := evaluate(match[2:len(match)-2], vars)
+		v, err := x.evaluate(match[2:len(match)-2], vars)
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err
@@ -289,8 +302,8 @@ func render(s string, vars scope) (any, error) {
 }
 
 // renderText fills in a text and returns it as text.
-func renderText(s string, vars scope) (string, error) {
-	v, err := render(s, vars)
+func (x *exprs) renderText(s string, vars scope) (string, error) {
+	v, err := x.render(s, vars)
 	if err != nil {
 		return "", err
 	}
@@ -298,14 +311,14 @@ func renderText(s string, vars scope) (string, error) {
 }
 
 // renderTree fills in every text of a JSON value.
-func renderTree(v any, vars scope) (any, error) {
+func (x *exprs) renderTree(v any, vars scope) (any, error) {
 	switch t := v.(type) {
 	case string:
-		return render(t, vars)
+		return x.render(t, vars)
 	case map[string]any:
 		out := make(map[string]any, len(t))
 		for k, item := range t {
-			r, err := renderTree(item, vars)
+			r, err := x.renderTree(item, vars)
 			if err != nil {
 				return nil, err
 			}
@@ -315,7 +328,7 @@ func renderTree(v any, vars scope) (any, error) {
 	case []any:
 		out := make([]any, len(t))
 		for i, item := range t {
-			r, err := renderTree(item, vars)
+			r, err := x.renderTree(item, vars)
 			if err != nil {
 				return nil, err
 			}

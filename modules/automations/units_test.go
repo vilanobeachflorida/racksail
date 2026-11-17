@@ -86,6 +86,7 @@ func TestDurations(t *testing.T) {
 }
 
 func TestTemplates(t *testing.T) {
+	x := &exprs{}
 	vars := scope{
 		"inputs": map[string]any{"site": "site_1", "count": 3.0},
 		"vars":   map[string]any{"names": []any{"a", "b"}},
@@ -100,7 +101,7 @@ func TestTemplates(t *testing.T) {
 		"{{ steps.check.result.status.phase == 'ready' }}": true,
 		"{{ size(vars.names) > 1 }}":                       true,
 	} {
-		got, err := render(in, vars)
+		got, err := x.render(in, vars)
 		if err != nil {
 			t.Errorf("%s: %v", in, err)
 			continue
@@ -115,7 +116,7 @@ func TestTemplates(t *testing.T) {
 	if err := checkTemplate("{{ inputs.site"); err == nil {
 		t.Error("an unclosed expression passed")
 	}
-	if _, err := truth("inputs.site", vars); err == nil {
+	if _, err := x.truth("inputs.site", vars); err == nil {
 		t.Error("a condition giving text passed as true or false")
 	}
 }

@@ -79,11 +79,11 @@ func TestCatalogTemplates(t *testing.T) {
 				if st.Notify == nil {
 					continue
 				}
-				title, err := renderText(st.Notify.Title, vars)
+				title, err := e.m.exprs.renderText(st.Notify.Title, vars)
 				if err != nil || title == "" {
 					t.Errorf("%s, step %s with event %v: the title is %q, %v", file, st.ID, ev, title, err)
 				}
-				if _, err := renderText(st.Notify.Body, vars); err != nil {
+				if _, err := e.m.exprs.renderText(st.Notify.Body, vars); err != nil {
 					t.Errorf("%s, step %s with event %v: the body: %v", file, st.ID, ev, err)
 				}
 			}
@@ -101,7 +101,7 @@ func (m *Module) sampleScope(spec WorkflowSpec, ev any, found map[string]any) (s
 		run.Trigger = RunTrigger{Type: TriggerEvent, Data: ev}
 	}
 	for name, tpl := range spec.Variables {
-		v, err := render(tpl, m.scopeOf(run, nil))
+		v, err := m.exprs.render(tpl, m.scopeOf(run, nil))
 		if err != nil {
 			return nil, err
 		}
@@ -119,7 +119,7 @@ func (m *Module) sampleScope(spec WorkflowSpec, ev any, found map[string]any) (s
 		vars := m.scopeOf(run, nil)
 		vars["result"] = rec.Result
 		for name, expr := range st.Set {
-			v, err := evaluate(expr, vars)
+			v, err := m.exprs.evaluate(expr, vars)
 			if err != nil {
 				return nil, fmt.Errorf("step %s sets %s: %w", st.ID, name, err)
 			}
@@ -197,10 +197,10 @@ func TestCertificateWatch(t *testing.T) {
 		if st.Notify == nil {
 			continue
 		}
-		if title, err := renderText(st.Notify.Title, vars); err != nil || title != "2 certificates expire within 14 days" {
+		if title, err := m.exprs.renderText(st.Notify.Title, vars); err != nil || title != "2 certificates expire within 14 days" {
 			t.Errorf("the title = %q, %v", title, err)
 		}
-		if body, err := renderText(st.Notify.Body, vars); err != nil || body != want[0].(string)+"\n"+want[1].(string) {
+		if body, err := m.exprs.renderText(st.Notify.Body, vars); err != nil || body != want[0].(string)+"\n"+want[1].(string) {
 			t.Errorf("the body = %q, %v", body, err)
 		}
 	}
@@ -244,7 +244,7 @@ func TestStagedUpdatesCheck(t *testing.T) {
 			t.Fatal(err)
 		}
 		vars["run"].(map[string]any)["dryRun"] = c.dry
-		if got, err := truth(check.Expression, vars); err != nil || got != c.want {
+		if got, err := m.exprs.truth(check.Expression, vars); err != nil || got != c.want {
 			t.Errorf("%s: %v, %v", name, got, err)
 		}
 	}

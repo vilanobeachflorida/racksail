@@ -104,11 +104,12 @@ func FuzzTemplate(f *testing.F) {
 		"inputs": map[string]any{"site": "example.org"}, "vars": map[string]any{}, "steps": map[string]any{},
 		"event": map[string]any{"data": map[string]any{"percent": 91}},
 	}
+	x := &exprs{}
 	f.Fuzz(func(t *testing.T, s string) {
 		if checkTemplate(s) != nil {
 			return
 		}
-		_, _ = render(s, vars)
-		_, _ = renderText(s, vars)
+		_, _ = x.render(s, vars)
+		_, _ = x.renderText(s, vars)
 	})
 }

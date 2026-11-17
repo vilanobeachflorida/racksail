@@ -44,6 +44,8 @@ type Module struct {
 	eventRuns, webhookRuns minuteCounter
 	// lastPrune is when the history of ended runs was last pruned.
 	lastPrune time.Time
+	// exprs evaluates runs' expressions and triggers' filters.
+	exprs exprs
 	// now is the module's clock, which tests set.
 	now func() time.Time
 }

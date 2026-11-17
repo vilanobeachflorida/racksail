@@ -215,7 +215,7 @@ func (m *Module) matches(ctx context.Context, svc *modules.Services, wf *store.O
 			continue
 		}
 		if t.Filter != "" {
-			ok, err := truth(t.Filter, scope{"event": eventView(e), "workflow": map[string]any{"id": string(wf.ID), "name": wf.Spec.Name}})
+			ok, err := m.exprs.truth(t.Filter, scope{"event": eventView(e), "workflow": map[string]any{"id": string(wf.ID), "name": wf.Spec.Name}})
 			if err != nil || !ok {
 				continue
 			}
