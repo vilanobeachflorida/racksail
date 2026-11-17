@@ -174,10 +174,25 @@ func (m *Module) runScan(ctx context.Context, job *jobs.Job, raw json.RawMessage
 	if obj.Deleted() {
 		return nil, ErrNotFound.New("what", "The scan")
 	}
+	now := m.clock()
+	sr := &scanRun{
+		m: m, svc: svc, scan: obj, args: args, r: r, s: m.settingsOf(ctx),
+		seen: map[string]bool{}, covered: map[store.ID]bool{}, actor: args.Actor,
+		run: Run{RunSummary: RunSummary{Run: string(store.NewID("secrun")), Started: now}, Scan: obj.ID, Scope: obj.Scope, Job: job.ID, Trigger: args.Trigger},
+	}
+	if sr.run.Trigger == "" {
+		sr.run.Trigger = "manual"
+	}
 	files, err := capabilities.Files.Get(m.caps())
 	if err != nil {
-		return nil, ErrNoFiles.New()
+		// The run is kept as failed, so a scheduled scan waits for its next
+		// time rather than starting again at once.
+		noFiles := ErrNoFiles.New()
+		sr.run.Finished, sr.run.Outcome, sr.run.Message = m.clock(), "failed", noFiles.Error()
+		m.finishRun(ctx, sr)
+		return sr.run, noFiles
 	}
+	sr.files = files
 	key := "scan:" + string(obj.ID)
 	if len(args.Paths) == 0 {
 		m.mu.Lock()
@@ -188,15 +203,6 @@ func (m *Module) runScan(ctx context.Context, job *jobs.Job, raw json.RawMessage
 			delete(m.running, key)
 			m.mu.Unlock()
 		}()
-	}
-	now := m.clock()
-	sr := &scanRun{
-		m: m, svc: svc, scan: obj, args: args, files: files, r: r, s: m.settingsOf(ctx),
-		seen: map[string]bool{}, covered: map[store.ID]bool{}, actor: args.Actor,
-		run: Run{RunSummary: RunSummary{Run: string(store.NewID("secrun")), Started: now}, Scan: obj.ID, Scope: obj.Scope, Job: job.ID, Trigger: args.Trigger},
-	}
-	if sr.run.Trigger == "" {
-		sr.run.Trigger = "manual"
 	}
 	scanErr := sr.readAll(ctx)
 	sr.run.Finished = m.clock()
@@ -367,14 +373,21 @@ func (sr *scanRun) clamScan(ctx context.Context, acct store.ID, scope store.Scop
 	if sr.svc.Agent == nil {
 		return i18n.ErrUnavailable.New("what", "The agent")
 	}
-	sr.m.useClam(true)
-	out, err := ClamScan.Call(ctx, sr.svc.Agent, ClamScanInput{Paths: paths}, agent.CallOptions{Owner: sr.scan.ID})
-	sr.m.useClam(false)
-	if err != nil {
-		return fmt.Errorf("ClamAV: %w", err)
+	var hits []ClamHit
+	var errs []string
+	for len(paths) > 0 {
+		batch := paths[:min(len(paths), maxClamPaths)]
+		paths = paths[len(batch):]
+		sr.m.useClam(true)
+		out, err := ClamScan.Call(ctx, sr.svc.Agent, ClamScanInput{Paths: batch}, agent.CallOptions{Owner: sr.scan.ID})
+		sr.m.useClam(false)
+		if err != nil {
+			return fmt.Errorf("ClamAV: %w", err)
+		}
+		hits, errs = append(hits, out.Hits...), append(errs, out.Errors...)
 	}
 	root := system.AccountDir(slug) + "/"
-	for _, hit := range out.Hits {
+	for _, hit := range hits {
 		rel, ok := strings.CutPrefix(hit.Path, root)
 		if !ok {
 			continue
@@ -388,7 +401,7 @@ func (sr *scanRun) clamScan(ctx context.Context, acct store.ID, scope store.Scop
 			return err
 		}
 	}
-	for _, e := range out.Errors {
+	for _, e := range errs {
 		sr.r.Log(slog.LevelWarn, "ClamAV couldn't scan a file", "detail", e)
 	}
 	return nil
@@ -618,24 +631,19 @@ func (m *Module) quarantine(ctx context.Context, f *Finding, by string) (Quarant
 	return qf, nil
 }
 
-// useClam notes that a scan starts or stops using ClamAV's scanner.
+// useClam notes that a scan starts or stops using ClamAV's scanner. While
+// one uses it, the scanner holds clamLock shared, so stopping it idle,
+// which takes the lock alone, never cuts a scan short.
 func (m *Module) useClam(busy bool) {
-	m.mu.Lock()
 	if busy {
-		m.clamBusy++
-	} else if m.clamBusy > 0 {
-		m.clamBusy--
+		m.clamLock.RLock()
 	}
+	m.mu.Lock()
 	m.lastScan = m.now()
 	m.mu.Unlock()
-}
-
-// clamInUse reports whether a scan uses ClamAV's scanner now or did
-// lately, so it is left running for the next one.
-func (m *Module) clamInUse(now time.Time) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.clamBusy > 0 || (!m.lastScan.IsZero() && now.Sub(m.lastScan) < clamIdle)
+	if !busy {
+		m.clamLock.RUnlock()
+	}
 }
 
 // severityOf is how urgent a finding's event is.

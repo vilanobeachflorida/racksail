@@ -83,10 +83,24 @@ func (m *Module) inboxItems(ctx context.Context, q inbox.Query) ([]inbox.Item, e
 		return nil, err
 	}
 	for _, s := range scans {
-		if s.Deleted() || s.Status.Last == nil || s.Status.Last.Outcome != "failed" || !reaches(q, s.Scope) {
+		if s.Deleted() || !reaches(q, s.Scope) {
 			continue
 		}
 		meta := s.Meta
+		if s.Status.Waiting == waitingFiles {
+			out = append(out, inbox.Item{
+				ID: "security.waiting/" + string(s.ID), Category: inbox.CategoryAlert, Severity: events.SeverityWarning, Code: "scan_waiting",
+				Params: map[string]string{"scan": s.Spec.Name},
+				Title:  "The scan " + s.Spec.Name + " waits for Files and terminal", Message: ErrNoFiles.New().Error(), Time: s.UpdatedAt,
+				Subject: s.ID, Kind: Scan.Name(), Scope: s.Scope, Version: waitingFiles,
+				Actions: []inbox.Action{{Type: inbox.ActionOpenResource, Title: "Open the scan", Target: string(s.ID)}},
+				Access:  inbox.Access{Resource: &meta},
+			})
+			continue
+		}
+		if s.Status.Last == nil || s.Status.Last.Outcome != "failed" {
+			continue
+		}
 		last := s.Status.Last
 		out = append(out, inbox.Item{
 			ID: "security.run/" + string(s.ID), Category: inbox.CategoryAlert, Severity: events.SeverityError, Code: "scan_failed",

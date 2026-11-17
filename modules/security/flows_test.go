@@ -3,14 +3,17 @@ package security
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"path"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
@@ -111,6 +114,46 @@ func TestMalwareScanInstallsClamAV(t *testing.T) {
 	}
 	if st, _ := backend.Units.Status(ctx, clamdUnit); st.ActiveState != "active" {
 		t.Errorf("the scanner wasn't started for the scan: %+v", st)
+	}
+
+	// Changing the scan once ClamAV is set up leaves the scanner, which a
+	// run may be using, alone.
+	spec := scans[0].Spec
+	spec.Hour = 3
+	e.MustApply(t, changeset.Request{Title: "Change the scan", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Scan.Name(), ID: scans[0].ID, Spec: mustJSON(spec)}}})
+	if st, _ := backend.Units.Status(ctx, clamdUnit); st.ActiveState != "active" {
+		t.Errorf("changing the scan stopped the scanner: %+v", st)
+	}
+
+	// Uploads of more files than one call of the scanner takes are scanned
+	// in batches.
+	var uploaded []string
+	for i := range maxClamPaths + 1 {
+		name := fmt.Sprintf("sites/blog/uploads/f%03d.txt", i)
+		put(t, e, files, scope.ID, acct.Spec.Slug, name, "plain text")
+		uploaded = append(uploaded, name)
+	}
+	res, err = m.runScan(ctx, &jobs.Job{ID: store.NewID("job")}, mustJSON(scanArgs{Scan: scans[0].ID, Trigger: "upload", Account: scope.ID, Paths: uploaded}), quietReporter{})
+	if err != nil {
+		t.Fatalf("a scan of %d uploads = %v", len(uploaded), err)
+	}
+	if run := res.(Run); run.Outcome != "ok" || run.Files != int64(len(uploaded)) {
+		t.Fatalf("the run of the uploads = %+v", run)
+	}
+
+	// Once idle a while, the scanner stops, and a dry run of a scan says it
+	// would start it without doing so.
+	m.now = func() time.Time { return time.Now().Add(clamIdle + time.Minute) }
+	m.stopIdleClam(ctx, m.now())
+	if st, _ := backend.Units.Status(ctx, clamdUnit); st.ActiveState == "active" {
+		t.Errorf("the idle scanner still runs: %+v", st)
+	}
+	dry, err := ClamScan.Call(ctx, e.Agent, ClamScanInput{Paths: []string{system.AccountDir(acct.Spec.Slug) + "/sites"}}, agent.CallOptions{Check: true})
+	if err != nil || !dry.Changed {
+		t.Fatalf("a dry run of a scan = %+v, %v", dry, err)
+	}
+	if st, _ := backend.Units.Status(ctx, clamdUnit); st.ActiveState == "active" {
+		t.Errorf("a dry run started the scanner: %+v", st)
 	}
 
 	e.MustApply(t, changeset.Request{Title: "No malware scan", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Scan.Name(), ID: scans[0].ID}}})
@@ -316,5 +359,60 @@ func TestIntegrityBaselineAndChanges(t *testing.T) {
 	}
 	if c, ok := run(false).(CheckSummary); !ok || c.Changed+c.Added+c.Removed != 0 {
 		t.Fatalf("after accepting = %+v", c)
+	}
+}
+
+// While Files and terminal is off, scans wait and say so in their status
+// and the attention inbox rather than fail each minute; a run started
+// anyway is kept as failed, so the schedule waits for its next time.
+func TestScansWaitWhileFilesIsOff(t *testing.T) {
+	m := New()
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(capabilitiestest.NewFiles()), m)...)
+	e.TurnOn(t, "security")
+	e.MustApply(t, changeset.Request{Title: "Scan", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Scan.Name(), Scope: store.ServerScope(), Spec: mustJSON(ScanSpec{Name: "hourly", WebShells: true, Schedule: ScheduleHourly}),
+	}}})
+	scans, _, err := Scan.List(ctx, e.Store, store.Query{Limit: 1})
+	if err != nil || len(scans) != 1 {
+		t.Fatal(scans, err)
+	}
+	id := scans[0].ID
+	m.tick(ctx)
+	queued := func() int {
+		t.Helper()
+		list, _, err := e.Queue.List(ctx, jobs.Filter{Type: jobScan, Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(list)
+	}
+	if n := queued(); n != 0 {
+		t.Fatalf("%d scans started while Files and terminal is off", n)
+	}
+	if got, _ := Scan.Get(ctx, e.Store, id); got.Status.Waiting != waitingFiles {
+		t.Fatalf("status = %+v", got.Status)
+	}
+	items, err := m.inboxItems(ctx, inbox.Query{All: true})
+	if err != nil || len(items) != 1 || items[0].Code != "scan_waiting" {
+		t.Fatalf("inbox = %+v, %v", items, err)
+	}
+
+	if _, err := m.runScan(ctx, &jobs.Job{ID: store.NewID("job")}, mustJSON(scanArgs{Scan: id, Trigger: "manual"}), quietReporter{}); !ErrNoFiles.Is(err) {
+		t.Fatalf("a run without Files and terminal = %v", err)
+	}
+	got, _ := Scan.Get(ctx, e.Store, id)
+	if got.Status.Last == nil || got.Status.Last.Outcome != "failed" {
+		t.Fatalf("the failed run isn't kept: %+v", got.Status)
+	}
+
+	// Back on, the scan stops waiting, and its schedule counts from the
+	// failed run.
+	e.TurnOn(t, "files")
+	m.tick(ctx)
+	if got, _ := Scan.Get(ctx, e.Store, id); got.Status.Waiting != "" {
+		t.Fatalf("status once Files and terminal is on = %+v", got.Status)
+	}
+	if n := queued(); n != 0 {
+		t.Errorf("%d scans started right after a failed run", n)
 	}
 }

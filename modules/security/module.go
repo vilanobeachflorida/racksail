@@ -34,11 +34,12 @@ type Module struct {
 	// running are the scans and checks running now, so one never runs
 	// twice at once.
 	running map[string]bool
-	// lastScan is when ClamAV's scanner last scanned, so it stops once
-	// it has been idle a while, and clamBusy counts the scans using it
-	// now, which a long scan can do for longer than that.
+	// lastScan is when ClamAV's scanner last scanned, or may have been
+	// started, so it stops once it has been idle a while. Scans hold
+	// clamLock shared while they use the scanner, which a long scan can do
+	// for longer than that, and stopping it takes the lock alone.
 	lastScan time.Time
-	clamBusy int
+	clamLock sync.RWMutex
 	// clamInfo is what was last learned of ClamAV, at clamAt.
 	clamInfo *ClamInfo
 	clamAt   time.Time
@@ -159,6 +160,11 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	}
 	loop, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	m.stop, m.done = cancel, make(chan struct{})
+	// A scanner left running when the panel last stopped is stopped once
+	// it has been idle a while, as if it had just scanned.
+	if m.lastScan.IsZero() {
+		m.lastScan = m.now()
+	}
 	go func(done chan struct{}) {
 		defer close(done)
 		m.schedule(loop)

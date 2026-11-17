@@ -8,6 +8,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -19,6 +20,9 @@ const clamIdle = 10 * time.Minute
 // clamInfoEvery is how often the scheduler asks after ClamAV's version
 // and signatures.
 const clamInfoEvery = time.Hour
+
+// waitingFiles is why scans wait while Files and terminal is off.
+const waitingFiles = "files"
 
 // uploadEvent is the part of files.upload.finished the module reads.
 type uploadEvent struct {
@@ -59,9 +63,22 @@ func (m *Module) tick(ctx context.Context) {
 	}
 	ctx = auth.WithActor(ctx, auth.System("security"))
 	now := m.clock()
+	_, filesErr := capabilities.Files.Get(m.caps())
 	if scans, _, err := Scan.List(ctx, svc.Store, store.Query{Limit: 1000}); err == nil {
 		for _, s := range scans {
-			if s.Deleted() || m.isRunning("scan:"+string(s.ID)) {
+			if s.Deleted() {
+				continue
+			}
+			// Scans read files through Files and terminal; while it is off
+			// they wait, saying so, rather than failing each minute.
+			waiting := ""
+			if filesErr != nil {
+				waiting = waitingFiles
+			}
+			if s.Status.Waiting != waiting {
+				m.writeScanStatus(ctx, s.ID, func(st *ScanStatus) { st.Waiting = waiting })
+			}
+			if waiting != "" || m.isRunning("scan:"+string(s.ID)) {
 				continue
 			}
 			var last time.Time
@@ -145,12 +162,18 @@ func (m *Module) purge(ctx context.Context, q QuarantinedFile, by string) error 
 }
 
 // stopIdleClam stops ClamAV's scanner once nothing has scanned for a
-// while.
+// while. It holds clamLock alone while it does, so no scan starts using
+// the scanner between the check and the stop; a scan holding it skips the
+// stop until the next tick.
 func (m *Module) stopIdleClam(ctx context.Context, now time.Time) {
+	if !m.clamLock.TryLock() {
+		return
+	}
+	defer m.clamLock.Unlock()
 	m.mu.Lock()
-	last, busy := m.lastScan, m.clamBusy
+	last := m.lastScan
 	m.mu.Unlock()
-	if busy > 0 || last.IsZero() || now.Sub(last) < clamIdle {
+	if last.IsZero() || now.Sub(last) < clamIdle {
 		return
 	}
 	svc := m.services()
@@ -222,6 +245,9 @@ func (m *Module) uploaded(ctx context.Context, e events.Event) {
 func (m *Module) scanNew(ctx context.Context, acct store.ID, paths []string, trigger string) {
 	svc := m.services()
 	if svc == nil || svc.Store == nil {
+		return
+	}
+	if _, err := capabilities.Files.Get(m.caps()); err != nil {
 		return
 	}
 	scans, _, err := Scan.List(ctx, svc.Store, store.Query{Limit: 1000})

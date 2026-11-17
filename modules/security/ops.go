@@ -82,8 +82,8 @@ type ClamScanInput struct {
 
 // Validate implements agent.Input.
 func (in ClamScanInput) Validate() error {
-	if len(in.Paths) == 0 || len(in.Paths) > 200 {
-		return fmt.Errorf("give 1 to 200 paths to scan")
+	if len(in.Paths) == 0 || len(in.Paths) > maxClamPaths {
+		return fmt.Errorf("give 1 to %d paths to scan", maxClamPaths)
 	}
 	for _, p := range in.Paths {
 		if err := agent.CheckRead(p); err != nil {
@@ -104,47 +104,64 @@ type ClamHit struct {
 
 // ClamScanOutput is what ClamAV found.
 type ClamScanOutput struct {
+	// Result says whether the scanner had to be started first.
+	agent.Result
 	Hits []ClamHit `json:"hits" doc:"The files it found malware in"`
 	// Errors are files it couldn't read, which aren't a failure of the
 	// scan as a whole.
 	Errors []string `json:"errors,omitempty" doc:"Files it couldn't scan, with why"`
 }
 
+// maxClamPaths is the most paths one call of ClamScan takes.
+const maxClamPaths = 200
+
 // ClamScan has ClamAV scan files, starting its scanner first.
 var ClamScan = agent.Register(agent.Def[ClamScanInput, ClamScanOutput]{
 	Name:    "security.ClamScan",
 	Summary: "Scan accounts' files for malware with ClamAV",
 	Description: "Starts ClamAV's scanner when it isn't running and has it scan the paths, passing it each file open so it reads " +
-		"nothing the agent didn't open, and returns the files it found malware in. Paths that are or pass through symbolic links are refused.",
-	ReadOnly: true,
+		"nothing the agent didn't open, and returns the files it found malware in. Paths that are or pass through symbolic links are refused. " +
+		"Starting the scanner is what it changes; a dry run says whether it would.",
+	Effects: func(ClamScanInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectService, Action: "start", Target: clamdUnit, Detail: "when it isn't running, to scan"}}
+	},
 	Run: func(ctx context.Context, env *agent.Env, in ClamScanInput) (ClamScanOutput, error) {
 		for _, p := range in.Paths {
 			if err := agent.CheckNoSymlinks(ctx, env, p); err != nil {
 				return ClamScanOutput{}, err
 			}
 		}
-		if env.Check {
-			return ClamScanOutput{Hits: []ClamHit{}}, nil
-		}
+		out := ClamScanOutput{Result: agent.Unchanged(), Hits: []ClamHit{}}
 		if st, err := env.System.Units.Status(ctx, clamdUnit); err != nil || st.ActiveState != "active" {
+			effect := system.Effect{Type: system.EffectService, Action: "start", Target: clamdUnit, Detail: "to scan"}
+			out.Result = agent.Changed(effect)
+			if env.Check {
+				return out, nil
+			}
 			if err := env.System.Units.Start(ctx, clamdUnit); err != nil {
 				return ClamScanOutput{}, fmt.Errorf("starting ClamAV's scanner: %w", err)
 			}
 		}
-		out, err := env.System.Exec.Run(ctx, clamdscanCommand(in.Paths))
+		if env.Check {
+			return out, nil
+		}
+		res, err := env.System.Exec.Run(ctx, clamdscanCommand(in.Paths))
 		var exit *system.ExitError
 		if err != nil && (!errors.As(err, &exit) || exit.ExitCode > 1) {
-			if exit != nil && len(out.Stdout) > 0 {
+			if exit != nil && len(res.Stdout) > 0 {
 				// clamdscan exits with 2 when some files couldn't be read;
 				// what it did scan still counts.
-				res := parseClamOutput(out.Stdout)
-				if len(res.Hits) > 0 || len(res.Errors) > 0 {
-					return res, nil
+				parsed := parseClamOutput(res.Stdout)
+				if len(parsed.Hits) > 0 || len(parsed.Errors) > 0 {
+					parsed.Result = out.Result
+					return parsed, nil
 				}
 			}
 			return ClamScanOutput{}, fmt.Errorf("ClamAV: %w", err)
 		}
-		return parseClamOutput(out.Stdout), nil
+		parsed := parseClamOutput(res.Stdout)
+		parsed.Result = out.Result
+		return parsed, nil
 	},
 })
 

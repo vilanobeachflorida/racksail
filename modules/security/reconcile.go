@@ -41,7 +41,8 @@ func malwareElsewhere(ctx context.Context, rd store.Reader, id store.ID) (bool, 
 // configured from the module's settings, with the signature updater
 // running and the scanner left to start when a scan needs it rather
 // than at boot. stopScanner also stops the scanner, which its package
-// starts when it is installed, unless a scan is using it.
+// starts when it is installed; once ClamAV is set up, a scan may be using
+// it, and the scheduler stops it when it is idle instead.
 func clamSteps(ctx context.Context, rd store.Reader, s settings, stopScanner bool) ([]agent.Step, error) {
 	man, err := modules.ParseManifest(manifest)
 	if err != nil {
@@ -85,7 +86,11 @@ func (r *scanReconciler) Plan(ctx context.Context, obj *store.Object[ScanSpec, S
 		}
 		return reconcile.Plan{Steps: clamOffSteps()}, nil
 	}
-	steps, err := clamSteps(ctx, req.Read, settingsFrom(ctx, req.Read), !r.m.clamInUse(r.m.clock()))
+	ready, err := clamSetUp(ctx, req.Read)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	steps, err := clamSteps(ctx, req.Read, settingsFrom(ctx, req.Read), !ready)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
@@ -94,6 +99,21 @@ func (r *scanReconciler) Plan(ctx context.Context, obj *store.Object[ScanSpec, S
 		Effects: []system.Effect{{Type: system.EffectProcess, Action: "run", Target: clamdUnit, Detail: "about 1 GB of memory while a scan runs"}},
 		Checks:  []reconcile.HealthCheck{{Name: "freshclam", Type: reconcile.CheckUnit, Target: freshclamUnit}},
 	}, nil
+}
+
+// clamSetUp reports whether a scan's status says ClamAV was set up for
+// it, which the plan reads rather than what runs in the panel now.
+func clamSetUp(ctx context.Context, rd store.Reader) (bool, error) {
+	objs, _, err := Scan.List(ctx, rd, store.Query{Limit: 1000})
+	if err != nil {
+		return false, err
+	}
+	for _, o := range objs {
+		if !o.Deleted() && o.Spec.Malware && o.Status.ClamAVReady {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // clamInstalled reports whether the module's status says ClamAV was
@@ -135,8 +155,17 @@ func (r *scanReconciler) Apply(ctx context.Context, obj *store.Object[ScanSpec, 
 		st.Next = &next
 	}
 	st.Open = r.m.openFindings(ctx, obj.ID)
+	st.ClamAVReady = obj.Spec.Malware
 	if !obj.Spec.Malware {
 		st.ClamAV = ""
+	} else {
+		// The scanner may run now, as its package starts it; the scheduler
+		// stops it once it is idle.
+		r.m.mu.Lock()
+		if r.m.lastScan.IsZero() {
+			r.m.lastScan = r.m.now()
+		}
+		r.m.mu.Unlock()
 	}
 	return st, nil
 }

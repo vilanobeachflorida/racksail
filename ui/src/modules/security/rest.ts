@@ -80,7 +80,7 @@ export default defineRest({
       ],
     },
     {
-      codes: ["scan_failed"],
+      codes: ["scan_failed", "scan_waiting"],
       actions: () => [{ id: "open", label: m("security.inbox.open"), run: go("/security") }],
     },
     {

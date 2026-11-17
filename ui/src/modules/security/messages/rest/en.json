@@ -11,6 +11,8 @@
   "security.inbox.malware_found.message": "{rule}. Quarantine the file, or mark it as safe if you know it is.",
   "security.inbox.scan_failed": "The scan {scan} failed",
   "security.inbox.scan_failed.message": "{reason}",
+  "security.inbox.scan_waiting": "The scan {scan} waits for Files and terminal",
+  "security.inbox.scan_waiting.message": "Scans read accounts' files through Files and terminal, which is off. Turn it on to scan.",
   "security.inbox.integrity_changed": "{count, plural, one {# system file differs} other {# system files differ}} from the baseline",
   "security.inbox.integrity_changed.message": "{changed} changed, {added} appeared and {removed} went. Accept them if you expect them, as after an upgrade.",
   "security.inbox.signatures_outdated": "ClamAV's malware signatures are {days} days old",

@@ -129,6 +129,12 @@ type ScanStatus struct {
 	Open int         `json:"open" doc:"Findings of the scan nobody has dealt with yet"`
 	// ClamAV is the scanner's version once malware scanning is in use.
 	ClamAV string `json:"clamav,omitempty" doc:"The ClamAV version that scans for malware, once it is installed"`
+	// ClamAVReady says ClamAV was set up for the scan, so later plans leave
+	// a scanner a scan may be using running.
+	ClamAVReady bool `json:"clamavReady,omitempty" doc:"Whether ClamAV was set up for the scan's malware scanning"`
+	// Waiting says why the scan can't run now: files while Files and
+	// terminal is off.
+	Waiting string `json:"waiting,omitempty" enum:"files" doc:"Why the scan can't run now: files while Files and terminal, which it reads files through, is off"`
 }
 
 // IntegritySpec is system file integrity monitoring: which system
