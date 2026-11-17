@@ -71,6 +71,8 @@ var keyless = map[string]string{
 
 	"receiveAutomationsWebhook":     signedHook,
 	"makeAutomationsWebhookAddress": secretOnce,
+
+	"checkSetup": noChange,
 }
 
 // Every call that changes something takes dryRun, which checks it without

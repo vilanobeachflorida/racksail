@@ -2063,6 +2063,125 @@
         ],
         "type": "object"
       },
+      "BootloaderInput": {
+        "additionalProperties": false,
+        "properties": {
+          "arch": {
+            "description": "amd64 or arm64",
+            "type": "string"
+          },
+          "biosDisks": {
+            "description": "Whole disks that get GRUB for BIOS firmware",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "esps": {
+            "description": "The EFI system partitions, the one mounted at /boot/efi first",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "uefi": {
+            "description": "Whether the machine booted with UEFI, so its boot entries can be written",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "arch"
+        ],
+        "type": "object"
+      },
+      "BootstrapInput": {
+        "additionalProperties": false,
+        "properties": {
+          "arch": {
+            "description": "amd64 or arm64",
+            "type": "string"
+          },
+          "components": {
+            "description": "Archive areas besides main: contrib, non-free or non-free-firmware",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "mirrors": {
+            "description": "Debian mirrors, tried in order until one answers",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "packages": {
+            "description": "Packages to install besides Debian's important ones",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "securityMirror": {
+            "description": "Where Debian's security updates come from",
+            "type": "string"
+          },
+          "suite": {
+            "description": "The Debian release, such as trixie",
+            "type": "string"
+          }
+        },
+        "required": [
+          "suite",
+          "arch",
+          "mirrors",
+          "securityMirror",
+          "packages"
+        ],
+        "type": "object"
+      },
+      "BootstrapResult": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "mirror": {
+            "description": "The mirror Debian was installed from",
+            "type": "string"
+          }
+        },
+        "required": [
+          "changed"
+        ],
+        "type": "object"
+      },
       "BtrfsDeviceInput": {
         "additionalProperties": false,
         "properties": {
@@ -3273,6 +3392,35 @@
         },
         "required": [
           "tag"
+        ],
+        "type": "object"
+      },
+      "ConsoleKeymapInput": {
+        "additionalProperties": false,
+        "properties": {
+          "layout": {
+            "description": "The layout as console-setup names it, with an optional variant after a dash, such as de or de-nodeadkeys",
+            "examples": [
+              "de"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "layout"
+        ],
+        "type": "object"
+      },
+      "ConsoleScreenInput": {
+        "additionalProperties": false,
+        "properties": {
+          "binary": {
+            "description": "Where the server keeps the racksail executable the status screen runs",
+            "type": "string"
+          }
+        },
+        "required": [
+          "binary"
         ],
         "type": "object"
       },
@@ -7450,6 +7598,9 @@
       "Event": {
         "additionalProperties": false,
         "properties": {
+          "by": {
+            "type": "string"
+          },
           "drift": {
             "$ref": "#/components/schemas/Drift"
           },
@@ -10613,6 +10764,44 @@
         ],
         "type": "object"
       },
+      "InstallTargetInput": {
+        "additionalProperties": false,
+        "properties": {
+          "devices": {
+            "description": "The devices of the system's Btrfs filesystem",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "esp": {
+            "description": "The EFI system partition mounted at /boot/efi",
+            "type": "string"
+          },
+          "keepData": {
+            "description": "Keep the data subvolumes of the filesystem that is there",
+            "type": "boolean"
+          },
+          "subvolumes": {
+            "description": "The subvolumes, the root's first",
+            "items": {
+              "$ref": "#/components/schemas/SystemSubvolume"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "devices",
+          "subvolumes"
+        ],
+        "type": "object"
+      },
       "Instance": {
         "additionalProperties": false,
         "properties": {
@@ -13526,6 +13715,40 @@
         ],
         "type": "object"
       },
+      "MountInstalledInput": {
+        "additionalProperties": false,
+        "properties": {
+          "devices": {
+            "description": "The devices of the installed system's Btrfs filesystem",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "esp": {
+            "description": "The EFI system partition mounted at /boot/efi",
+            "type": "string"
+          },
+          "subvolumes": {
+            "description": "The subvolumes, the root's first",
+            "items": {
+              "$ref": "#/components/schemas/SystemSubvolume"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "devices",
+          "subvolumes"
+        ],
+        "type": "object"
+      },
       "MountList": {
         "additionalProperties": false,
         "properties": {
@@ -15991,6 +16214,23 @@
         ],
         "type": "object"
       },
+      "PowerInput": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "reboot restarts the machine; poweroff shuts it down",
+            "enum": [
+              "reboot",
+              "poweroff"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
       "Pressure": {
         "additionalProperties": false,
         "properties": {
@@ -16231,6 +16471,46 @@
         },
         "required": [
           "processes"
+        ],
+        "type": "object"
+      },
+      "PublicAddress": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The address, when one was found",
+            "type": "string"
+          },
+          "carrierNat": {
+            "description": "Whether the address is in the range carriers use for their own NAT",
+            "type": "boolean"
+          },
+          "error": {
+            "description": "Why no address was found, such as a connection without IPv6",
+            "type": "string"
+          },
+          "source": {
+            "description": "The service that answered",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PublicAddressInput": {
+        "additionalProperties": false,
+        "properties": {
+          "family": {
+            "description": "4 for the IPv4 address, 6 for the IPv6 one",
+            "enum": [
+              4,
+              6
+            ],
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "family"
         ],
         "type": "object"
       },
@@ -18780,6 +19060,204 @@
         ],
         "type": "object"
       },
+      "SystemSetupInput": {
+        "additionalProperties": false,
+        "properties": {
+          "admin": {
+            "$ref": "#/components/schemas/TargetAdmin",
+            "description": "The admin's login on the server"
+          },
+          "binary": {
+            "description": "Where the installed system keeps the racksail executable",
+            "type": "string"
+          },
+          "enable": {
+            "description": "The units the installed system starts at boot",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "handovers": {
+            "description": "Files the installer leaves for the panel, such as its first admin's account, which go to the panel's user",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "source": {
+            "description": "The racksail executable on the installer image that is copied",
+            "type": "string"
+          }
+        },
+        "required": [
+          "binary",
+          "source",
+          "admin",
+          "enable"
+        ],
+        "type": "object"
+      },
+      "SystemSubvolume": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "description": "Whether a reinstall that keeps data keeps it",
+            "type": "boolean"
+          },
+          "mount": {
+            "description": "Where the installed system mounts it",
+            "type": "string"
+          },
+          "name": {
+            "description": "The subvolume's name at the top of the filesystem, such as @log",
+            "type": "string"
+          },
+          "noCow": {
+            "description": "Whether copy-on-write is off for its files, as for databases",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "mount"
+        ],
+        "type": "object"
+      },
+      "TargetAdmin": {
+        "additionalProperties": false,
+        "properties": {
+          "passwordHash": {
+            "description": "A yescrypt or SHA-512 crypt hash of their password, never the password",
+            "type": "string"
+          },
+          "sshKeys": {
+            "description": "Their SSH public keys",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "username": {
+            "description": "Their login name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username"
+        ],
+        "type": "object"
+      },
+      "TargetFile": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "contentEncoding": "base64",
+            "description": "The file's contents",
+            "type": "string"
+          },
+          "mode": {
+            "description": "The file's permissions",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "description": "The file's path in the installed system, such as /etc/hostname",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "content",
+          "mode"
+        ],
+        "type": "object"
+      },
+      "TargetFilesInput": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "description": "The files to write",
+            "items": {
+              "$ref": "#/components/schemas/TargetFile"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "remove": {
+            "description": "Files of the installed system to remove, such as network files a repair replaces",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "type": "object"
+      },
+      "TargetFstabInput": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "description": "A device of the system's Btrfs filesystem",
+            "type": "string"
+          },
+          "esp": {
+            "description": "The EFI system partition mounted at /boot/efi",
+            "type": "string"
+          },
+          "subvolumes": {
+            "description": "The subvolumes, the root's first",
+            "items": {
+              "$ref": "#/components/schemas/SystemSubvolume"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "device",
+          "subvolumes"
+        ],
+        "type": "object"
+      },
+      "TargetPasswordInput": {
+        "additionalProperties": false,
+        "properties": {
+          "passwordHash": {
+            "description": "A yescrypt or SHA-512 crypt hash of the new password, never the password",
+            "type": "string"
+          },
+          "username": {
+            "description": "The login whose password is set",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "passwordHash"
+        ],
+        "type": "object"
+      },
       "TimeSync": {
         "additionalProperties": false,
         "properties": {
@@ -19465,6 +19943,159 @@
         },
         "required": [
           "changed"
+        ],
+        "type": "object"
+      },
+      "UplinkChange": {
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "description": "The admin who made the change at the console",
+            "type": "string"
+          },
+          "deadline": {
+            "description": "When the previous files come back unless the change is kept",
+            "format": "date-time",
+            "type": "string"
+          },
+          "summary": {
+            "description": "What the change is, as the console describes it",
+            "type": "string"
+          },
+          "token": {
+            "description": "Pass to ConfirmUplink to keep the change, or to RollBackUplink to undo it now",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "deadline"
+        ],
+        "type": "object"
+      },
+      "UplinkInput": {
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "description": "The admin making the change at the console, by their login",
+            "type": "string"
+          },
+          "confirmWithin": {
+            "description": "Seconds to wait for ConfirmUplink before the previous files come back on their own; zero keeps the change without asking",
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The uplink's networkd files by name, each starting with 90-racksail-installer-; the uplink's other files are removed",
+            "type": "object"
+          },
+          "summary": {
+            "description": "What the change is, in a few words, as the console shows it while it waits",
+            "type": "string"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "type": "object"
+      },
+      "UplinkOutcome": {
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "description": "The admin who made the change",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "confirmed when it was kept, rolled_back when the previous files came back",
+            "enum": [
+              "confirmed",
+              "rolled_back"
+            ],
+            "type": "string"
+          },
+          "time": {
+            "description": "When it ended",
+            "format": "date-time",
+            "type": "string"
+          },
+          "token": {
+            "description": "The change's token",
+            "type": "string"
+          },
+          "undone": {
+            "description": "Whether someone put the previous files back before the time to keep the change ran out",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "token",
+          "outcome",
+          "time"
+        ],
+        "type": "object"
+      },
+      "UplinkResult": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "pending": {
+            "$ref": "#/components/schemas/UplinkChange",
+            "description": "The change waiting to be kept, when confirmWithin was given, or when the files were in place already and still wait"
+          },
+          "previous": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The uplink's files before the change",
+            "type": "object"
+          }
+        },
+        "required": [
+          "changed"
+        ],
+        "type": "object"
+      },
+      "UplinkStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "last": {
+            "$ref": "#/components/schemas/UplinkOutcome",
+            "description": "How the last change that waited to be kept ended"
+          },
+          "pending": {
+            "$ref": "#/components/schemas/UplinkChange",
+            "description": "The change waiting to be kept"
+          }
+        },
+        "type": "object"
+      },
+      "UplinkTokenInput": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "description": "The token ApplyUplink returned",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
         ],
         "type": "object"
       },
@@ -22137,6 +22768,119 @@
         ]
       }
     },
+    "/v1/ops/ApplyUplink": {
+      "post": {
+        "description": "Replaces the networkd files the installer wrote for the server's uplink, named 90-racksail-installer-*, and reloads networkd. With confirmWithin the previous files are kept in the agent's state first and come back on their own unless ConfirmUplink is called in time, whatever becomes of the console; while such a change waits, another is refused. The network module's own files are left alone and win where they configure the same port. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "ApplyUplink",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UplinkInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UplinkResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Change the server's uplink from its console",
+        "tags": [
+          "core"
+        ]
+      }
+    },
     "/v1/ops/AssembleArray": {
       "post": {
         "description": "Assembles an mdadm array that isn't running from the disks that carry its UUID, read-only when asked, and names it at every boot. For an array that runs already, it only switches it between read-only and read-write.",
@@ -22357,6 +23101,119 @@
           }
         },
         "summary": "Convert a Btrfs pool's profiles",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/BootstrapDebian": {
+      "post": {
+        "description": "Finds the first of the mirrors that serves the release and installs Debian's important packages and the ones given below /target with mmdebstrap, which checks everything it downloads against Debian's archive keys. The new system's apt sources name the same mirror and Debian's security archive. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "BootstrapDebian",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BootstrapInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BootstrapResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Install Debian onto the new system",
         "tags": [
           "core"
         ]
@@ -23823,6 +24680,119 @@
           }
         },
         "summary": "Confirm an update works",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/ConfirmUplink": {
+      "post": {
+        "description": "Keeps a change ApplyUplink made with confirmWithin, once the admin at the console has checked the server can still be reached. Keeping the same change again changes nothing; one whose time ran out, or a token when no change waits, is a conflict. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "ConfirmUplink",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UplinkTokenInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Keep a change to the server's uplink",
         "tags": [
           "core"
         ]
@@ -28786,6 +29756,119 @@
         ]
       }
     },
+    "/v1/ops/GetUplinkChange": {
+      "post": {
+        "description": "Says which change to the uplink made at the console waits to be kept, by whom and until when, and how the last one that waited ended, so a console started again can offer to keep it. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "GetUplinkChange",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UplinkStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Report a change to the server's uplink waiting to be kept",
+        "tags": [
+          "core"
+        ]
+      }
+    },
     "/v1/ops/GrowArrayFilesystem": {
       "post": {
         "description": "Grows the XFS or ext4 filesystem on an array to fill it, once the array grew onto another member and finished reshaping. Does nothing while the array reshapes, when it is read-only, or when the filesystem fills it already.",
@@ -29237,6 +30320,119 @@
         ]
       }
     },
+    "/v1/ops/InstallBootloader": {
+      "post": {
+        "description": "Installs GRUB with Debian's signed shim into every EFI system partition, so Secure Boot works and the server boots from any disk of a mirror, and into the BIOS boot partitions of the disks given, then writes GRUB's menu and the initial RAM disk. The firmware's boot entry is written only when the installer booted with UEFI. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "InstallBootloader",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BootloaderInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Install the new system's bootloader",
+        "tags": [
+          "core"
+        ]
+      }
+    },
     "/v1/ops/InstallCertificate": {
       "post": {
         "operationId": "InstallCertificate",
@@ -29344,6 +30540,119 @@
           }
         },
         "summary": "Install a certificate",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/InstallConsoleScreen": {
+      "post": {
+        "description": "Writes /etc/update-motd.d/50-racksail, which adds Racksail's status to the message SSH logins show, and the drop-in in /usr/local/lib/systemd/system that runs the status screen and its menu on the first console in place of a login prompt, then restarts that console when it runs and its drop-in changed. Drop-ins of the administrator's in /etc override it. The other consoles keep their login prompts. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "InstallConsoleScreen",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleScreenInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Show Racksail's status on the console and at SSH logins",
         "tags": [
           "core"
         ]
@@ -31146,6 +32455,119 @@
         ]
       }
     },
+    "/v1/ops/LookupPublicAddress": {
+      "post": {
+        "description": "Asks an address echo service over HTTPS, icanhazip.com or else ipify.org, which IPv4 or IPv6 address the internet sees this server at, as the setup wizard does to find the router's address in front of a server behind NAT. Answers the internet couldn't reach are refused, and an address in the range carriers share between customers is flagged. No address isn't an error: the answer says why there is none.",
+        "operationId": "LookupPublicAddress",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicAddressInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicAddress"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Find the address the internet sees the server at",
+        "tags": [
+          "core"
+        ]
+      }
+    },
     "/v1/ops/LookupUser": {
       "post": {
         "operationId": "LookupUser",
@@ -31253,6 +32675,119 @@
           }
         },
         "summary": "Describe a user",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/MountInstalledSystem": {
+      "post": {
+        "description": "Mounts the subvolumes of an installed Racksail system and its EFI system partition below /target, as they are, so the installer's rescue mode can open a shell in it, reset the admin's password or repair its network. Subvolumes are neither created nor removed; one that is missing is an error. Whatever was mounted below /target before is unmounted first. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "MountInstalledSystem",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MountInstalledInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Mount an installed system to repair it",
         "tags": [
           "core"
         ]
@@ -31817,6 +33352,232 @@
           }
         },
         "summary": "Keep the firewall across reboots",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/PowerMachine": {
+      "post": {
+        "description": "Asks systemd to restart or shut down the machine at once, as the console menu's Reboot and Shut down do and the installer does once it has finished. The panel schedules reboots with ScheduleReboot instead. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "PowerMachine",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PowerInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Restart or shut down the machine now",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/PrepareInstallTarget": {
+      "post": {
+        "description": "Creates the subvolumes of the system's Btrfs filesystem, turns copy-on-write off where databases live, and mounts them and the EFI system partition below /target. A reinstall that keeps data keeps the data subvolumes and makes the root afresh. Whatever was mounted below /target before is unmounted first, so the step can be run again. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "PrepareInstallTarget",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallTargetInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Lay out and mount the system being installed",
         "tags": [
           "core"
         ]
@@ -32718,6 +34479,232 @@
           }
         },
         "summary": "Report whether the server needs a reboot",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/RefreshConsoleScreen": {
+      "post": {
+        "description": "Writes the first console's drop-in in /usr/local/lib/systemd/system and /etc/update-motd.d/50-racksail again where they are and this version of Racksail writes them differently, the drop-in for the racksail binary it already runs, and has systemd read the drop-in again; the console runs it when it next starts. Nothing is written where neither is, as on servers the Debian package set up, whose drop-in the package updates, nor over a drop-in that doesn't run racksail console. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "RefreshConsoleScreen",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Bring the console's status screen up to date",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/ReleaseInstallTarget": {
+      "post": {
+        "description": "Unmounts everything below /target, deepest first, so the new system's filesystems are clean when the machine restarts. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "ReleaseInstallTarget",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Unmount the system being installed",
         "tags": [
           "core"
         ]
@@ -34972,6 +36959,119 @@
         ]
       }
     },
+    "/v1/ops/RollBackUplink": {
+      "post": {
+        "description": "Puts back the uplink's files from before a change ApplyUplink made with confirmWithin, without waiting for its time to run out. A change that came back already changes nothing; one that was kept, or a token when no change waits, is a conflict. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "RollBackUplink",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UplinkTokenInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Undo a change to the server's uplink now",
+        "tags": [
+          "core"
+        ]
+      }
+    },
     "/v1/ops/RollbackRelease": {
       "post": {
         "operationId": "RollbackRelease",
@@ -35534,6 +37634,119 @@
         ]
       }
     },
+    "/v1/ops/SetConsoleKeymap": {
+      "post": {
+        "description": "Compiles a console keymap from a keyboard layout and variant, as console-setup names them, with ckbcomp, and loads it with loadkeys, as the installer's keyboard screen does for the console it runs on. Nothing is written to disk: the installed system takes its layout from /etc/default/keyboard. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "SetConsoleKeymap",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleKeymapInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Switch the consoles to a keyboard layout",
+        "tags": [
+          "core"
+        ]
+      }
+    },
     "/v1/ops/SetDebianRelease": {
       "post": {
         "description": "Rewrites the suites in Debian's apt sources and in Racksail's release pin from one Debian release to another, keeping each file as it was beside it with a .racksail-\u003crelease\u003e suffix.",
@@ -35983,6 +38196,119 @@
         ]
       }
     },
+    "/v1/ops/SetTargetPassword": {
+      "post": {
+        "description": "Sets the password of a login of the system mounted at /target from its crypt hash with that system's own usermod, which also unlocks it. The login must exist there; root and the system's own users can't be changed this way. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "SetTargetPassword",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TargetPasswordInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Set an admin's password on an installed system",
+        "tags": [
+          "core"
+        ]
+      }
+    },
     "/v1/ops/SetUnitProperties": {
       "post": {
         "description": "Sets resource-control limits of a unit Racksail manages, as systemctl set-property does: at once, and unless runtime is set, also in a drop-in that outlives a reboot. Racksail's own units and the root system services can't be adjusted.",
@@ -36091,6 +38417,119 @@
           }
         },
         "summary": "Change the resource limits of a unit",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/SetUpInstalledSystem": {
+      "post": {
+        "description": "Copies the installer's racksail executable into the system mounted at /target, creates Racksail's system users and directories from the sysusers.d and tmpfiles.d files written there, creates the admin's login with their password hash and SSH keys and a place among the sudoers (without a password when they sign in with keys alone), hands the installer's files to the panel's user and enables the units that start at boot. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "SetUpInstalledSystem",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SystemSetupInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Set up Racksail on the new system",
         "tags": [
           "core"
         ]
@@ -38680,6 +41119,232 @@
           }
         },
         "summary": "Write a file",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/WriteTargetFiles": {
+      "post": {
+        "description": "Writes files the installer rendered, such as the hostname, the network's configuration and Racksail's settings, into the system mounted at /target, owned by root, creating the directories above them. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "WriteTargetFiles",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TargetFilesInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Write the new system's configuration",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/WriteTargetFstab": {
+      "post": {
+        "description": "Writes /etc/fstab of the system mounted at /target, naming its Btrfs filesystem and its EFI system partition by their UUIDs, which only exist once they are formatted. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "WriteTargetFstab",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TargetFstabInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Write the new system's file systems table",
         "tags": [
           "core"
         ]

@@ -14,6 +14,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+	"github.com/vilanobeachflorida/racksail/packaging/motd"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")
@@ -93,10 +94,17 @@ func TestConvertOnTheSimulatedServer(t *testing.T) {
 	if err := Convert(ctx, client, steps, func(i int, s Step) { titles = append(titles, s.Title) }); err != nil {
 		t.Fatal(err)
 	}
-	if len(titles) != 5 {
+	if len(titles) != 6 {
 		t.Errorf("steps = %v", titles)
 	}
 	b := m.Backend()
+	// The server's screen and SSH logins show Racksail's status.
+	if script, err := b.Files.ReadFile(ctx, motd.Path, 0); err != nil || !bytes.Equal(script, motd.Script) {
+		t.Errorf("%s = %q, %v", motd.Path, script, err)
+	}
+	if dropIn, err := b.Files.ReadFile(ctx, motd.ConsoleDropInPath, 0); err != nil || !bytes.Contains(dropIn, []byte("ExecStart=-/usr/bin/racksail console")) {
+		t.Errorf("%s = %q, %v", motd.ConsoleDropInPath, dropIn, err)
+	}
 	if h, _ := b.Network.Hostname(ctx); h != "web1" {
 		t.Errorf("hostname = %q", h)
 	}

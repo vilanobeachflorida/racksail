@@ -56725,6 +56725,137 @@
         ],
         "type": "object"
       },
+      "SetupAddressCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "carrierNat": {
+            "description": "Whether the internet sees an address in the range carriers share between customers, so nothing outside can reach the server on it",
+            "type": "boolean"
+          },
+          "error": {
+            "description": "Why the public IPv4 address isn't known",
+            "type": "string"
+          },
+          "forward": {
+            "description": "Behind NAT, the ports to forward to the server on the router: the panel's, those of the modules that are on, and those the edge keeps open, as the server's firewall opens them; SSH's is left out",
+            "items": {
+              "$ref": "#/components/schemas/SetupPort"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "ipv4": {
+            "description": "The IPv4 address the internet sees the server at",
+            "examples": [
+              "203.0.113.10"
+            ],
+            "type": "string"
+          },
+          "ipv6": {
+            "description": "The server's public IPv6 address",
+            "examples": [
+              "2001:db8::10"
+            ],
+            "type": "string"
+          },
+          "local": {
+            "description": "The addresses on the server's interfaces",
+            "items": {
+              "$ref": "#/components/schemas/SetupLocalAddress"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "nat": {
+            "description": "Whether the server reaches the internet through NAT: it has only a private IPv4 address, and a router forwards what reaches the public one",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "nat"
+        ],
+        "type": "object"
+      },
+      "SetupCheckInput": {
+        "additionalProperties": false,
+        "properties": {
+          "mail": {
+            "description": "Also check that mail can leave the server on port 25, and the reverse DNS of its public addresses",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The server's fully qualified name to look up, such as server1.example.com",
+            "examples": [
+              "server1.example.com"
+            ],
+            "maxLength": 253,
+            "type": "string"
+          },
+          "nameservers": {
+            "description": "Name server names to look up, such as ns1.example.com, which should point at the server when it answers for its domains",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 13,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "SetupChecks": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "$ref": "#/components/schemas/SetupAddressCheck",
+            "description": "The server's addresses and the one the internet sees"
+          },
+          "checkedAt": {
+            "description": "When the checks ran",
+            "format": "date-time",
+            "type": "string"
+          },
+          "mail": {
+            "$ref": "#/components/schemas/SetupMailCheck",
+            "description": "Whether mail can leave on port 25"
+          },
+          "name": {
+            "$ref": "#/components/schemas/SetupNameCheck",
+            "description": "What the server's name resolves to"
+          },
+          "nameservers": {
+            "description": "What each name server's name resolves to",
+            "items": {
+              "$ref": "#/components/schemas/SetupNameCheck"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "reverse": {
+            "description": "The reverse DNS of each public address",
+            "items": {
+              "$ref": "#/components/schemas/SetupReverseCheck"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "addresses",
+          "checkedAt"
+        ],
+        "type": "object"
+      },
       "SetupInput": {
         "additionalProperties": false,
         "properties": {
@@ -56763,6 +56894,242 @@
         ],
         "type": "object"
       },
+      "SetupLocalAddress": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The address, without its prefix length",
+            "examples": [
+              "192.168.1.10"
+            ],
+            "type": "string"
+          },
+          "interface": {
+            "description": "The interface",
+            "examples": [
+              "eno1"
+            ],
+            "type": "string"
+          },
+          "public": {
+            "description": "Whether the internet can reach it directly",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "interface",
+          "address",
+          "public"
+        ],
+        "type": "object"
+      },
+      "SetupMailCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "description": "Why the connection failed; a timeout is what a blocked port looks like",
+            "type": "string"
+          },
+          "greeting": {
+            "description": "What it answered",
+            "type": "string"
+          },
+          "open": {
+            "description": "Whether it answered, so the server's provider doesn't block port 25",
+            "type": "boolean"
+          },
+          "target": {
+            "description": "The mail server tried",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "open"
+        ],
+        "type": "object"
+      },
+      "SetupNameCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "description": "The addresses it resolves to",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "error": {
+            "description": "Why it couldn't be looked up",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name looked up",
+            "type": "string"
+          },
+          "state": {
+            "description": "here when every address it has is the server's, partly when only some are, elsewhere when none are, missing when it doesn't resolve",
+            "enum": [
+              "here",
+              "partly",
+              "elsewhere",
+              "missing",
+              "invalid",
+              "error"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state"
+        ],
+        "type": "object"
+      },
+      "SetupPort": {
+        "additionalProperties": false,
+        "properties": {
+          "for": {
+            "description": "What serves it: the panel, a module that is on, or the edge, which publishes the web interfaces of modules",
+            "examples": [
+              "Web hosting"
+            ],
+            "type": "string"
+          },
+          "port": {
+            "description": "The port",
+            "examples": [
+              443
+            ],
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "protocol": {
+            "description": "tcp or udp",
+            "enum": [
+              "tcp",
+              "udp"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "port",
+          "protocol",
+          "for"
+        ],
+        "type": "object"
+      },
+      "SetupProgressChange": {
+        "additionalProperties": false,
+        "properties": {
+          "finished": {
+            "description": "true finishes the wizard, so the panel stops offering it; false offers it again",
+            "type": "boolean"
+          },
+          "steps": {
+            "description": "Steps to mark",
+            "items": {
+              "$ref": "#/components/schemas/SetupStepChange"
+            },
+            "maxItems": 7,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "SetupRestore": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "description": "Why the restore didn't start; empty while it waits for the backups module to start it",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SetupReverseCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The address",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why it couldn't be looked up",
+            "type": "string"
+          },
+          "names": {
+            "description": "The names its PTR records give",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "match when it gives the server's name, other when it gives another, missing when it has none",
+            "enum": [
+              "match",
+              "other",
+              "missing",
+              "error"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "state"
+        ],
+        "type": "object"
+      },
+      "SetupServer": {
+        "additionalProperties": false,
+        "properties": {
+          "arch": {
+            "description": "Its architecture: amd64 or arm64",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why the server couldn't be described",
+            "type": "string"
+          },
+          "fqdn": {
+            "description": "Its fully qualified name",
+            "type": "string"
+          },
+          "hostname": {
+            "description": "Its host name",
+            "type": "string"
+          },
+          "memoryBytes": {
+            "description": "Its memory",
+            "format": "int64",
+            "type": "integer"
+          },
+          "modelSize": {
+            "description": "The size class of local model the server's memory suits: small from about 4 GB, medium from 8 GB and large from 16 GB; empty below, where a provider suits better",
+            "enum": [
+              "small",
+              "medium",
+              "large"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "SetupStatusOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -56773,6 +57140,121 @@
         },
         "required": [
           "required"
+        ],
+        "type": "object"
+      },
+      "SetupStep": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "When it was last done or skipped",
+            "format": "date-time",
+            "type": "string"
+          },
+          "by": {
+            "description": "Who did or skipped it",
+            "type": "string"
+          },
+          "id": {
+            "description": "The step: profile, name (host name and name servers), network (addresses, NAT, port 25 and reverse DNS), assistant, backups, notifications or start (a first site, app or migration)",
+            "enum": [
+              "profile",
+              "name",
+              "network",
+              "assistant",
+              "backups",
+              "notifications",
+              "start"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "description": "todo until someone does or skips it",
+            "enum": [
+              "todo",
+              "done",
+              "skipped"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state"
+        ],
+        "type": "object"
+      },
+      "SetupStepChange": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The step",
+            "enum": [
+              "profile",
+              "name",
+              "network",
+              "assistant",
+              "backups",
+              "notifications",
+              "start"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "description": "What became of it",
+            "enum": [
+              "todo",
+              "done",
+              "skipped"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state"
+        ],
+        "type": "object"
+      },
+      "SetupWizard": {
+        "additionalProperties": false,
+        "properties": {
+          "finished": {
+            "description": "Whether an admin finished or closed the wizard, so the panel stops offering it",
+            "type": "boolean"
+          },
+          "finishedAt": {
+            "description": "When the wizard was finished or closed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "finishedBy": {
+            "description": "Who finished or closed it",
+            "type": "string"
+          },
+          "restore": {
+            "$ref": "#/components/schemas/SetupRestore",
+            "description": "A restore the installer handed over, while it hasn't started"
+          },
+          "server": {
+            "$ref": "#/components/schemas/SetupServer",
+            "description": "What the server is"
+          },
+          "steps": {
+            "description": "The wizard's steps in order, with how far each got",
+            "items": {
+              "$ref": "#/components/schemas/SetupStep"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "server",
+          "steps",
+          "finished"
         ],
         "type": "object"
       },
@@ -151858,6 +152340,173 @@
         ],
         "x-racksail-risk": "read",
         "x-racksail-session": true
+      }
+    },
+    "/api/v1/setup": {
+      "get": {
+        "description": "The setup wizard's steps with how far each got, whether it is finished, what the server is (its name, its memory and the local model size that suits it) and a restore the installer handed over that hasn't started.",
+        "operationId": "getSetupWizard",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupWizard"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "See how far the setup wizard got",
+        "tags": [
+          "Setup"
+        ],
+        "x-racksail-permission": "core.setup.read",
+        "x-racksail-risk": "read"
+      },
+      "put": {
+        "description": "Marks steps of the setup wizard done, skipped or to do, and finishes the wizard so the panel stops offering it, or offers it again. The steps' own settings are saved by their own operations. Each save is kept in the audit log, and finishing the wizard, offering it again and skipping a step publish core.setup.finished, core.setup.reopened and core.setup.step_skipped. With dryRun=true it only checks the request, and answers with the progress it would save.",
+        "operationId": "saveSetupWizard",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupProgressChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupWizard"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Save the setup wizard's progress",
+        "tags": [
+          "Setup"
+        ],
+        "x-racksail-permission": "core.setup.manage",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/setup/checks": {
+      "post": {
+        "description": "Looks at the server the way the internet does: its addresses and the one the internet sees it at, so NAT shows, with the ports to forward to it; what its name and its name servers' names resolve to; and, when asked, whether mail can leave on port 25 and what its public addresses' reverse DNS gives. Nothing changes.",
+        "operationId": "checkSetup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupCheckInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupChecks"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Check the server's names, addresses and mail",
+        "tags": [
+          "Setup"
+        ],
+        "x-racksail-permission": "core.setup.read",
+        "x-racksail-risk": "read"
       }
     },
     "/api/v1/shares/groups": {

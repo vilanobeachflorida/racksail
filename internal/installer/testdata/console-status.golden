@@ -1,0 +1,13 @@
+web1 runs Racksail 1.4.0.
+
+The panel:
+  https://203.0.113.10:8443
+  https://[2001:db8::10]:8443
+
+Services:
+  Agent  running
+  Panel  not running (failed)
+  Edge   running
+
+Needs attention:
+  - The panel isn't running (failed). journalctl -u racksail-panel.service says why.

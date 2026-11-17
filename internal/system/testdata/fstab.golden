@@ -1,0 +1,10 @@
+# Written by the Racksail installer. The system's Btrfs subvolumes and
+# its EFI system partition.
+# <file system>	<mount point>	<type>	<options>	<dump>	<pass>
+UUID=0b7c4f0e-6a43-4f58-9c1e-2d1f5a7c9e10	/	btrfs	noatime,compress=zstd:1,subvol=/@	0	0
+UUID=0b7c4f0e-6a43-4f58-9c1e-2d1f5a7c9e10	/var/log	btrfs	noatime,compress=zstd:1,subvol=/@log	0	0
+UUID=0b7c4f0e-6a43-4f58-9c1e-2d1f5a7c9e10	/var/lib/racksail	btrfs	noatime,compress=zstd:1,subvol=/@state	0	0
+UUID=0b7c4f0e-6a43-4f58-9c1e-2d1f5a7c9e10	/srv/racksail	btrfs	noatime,compress=zstd:1,subvol=/@srv	0	0
+UUID=0b7c4f0e-6a43-4f58-9c1e-2d1f5a7c9e10	/var/lib/racksail-db	btrfs	noatime,subvol=/@db	0	0
+UUID=0b7c4f0e-6a43-4f58-9c1e-2d1f5a7c9e10	/.snapshots	btrfs	noatime,compress=zstd:1,subvol=/@snapshots	0	0
+UUID=A1B2-C3D4	/boot/efi	vfat	umask=0077,nofail	0	1

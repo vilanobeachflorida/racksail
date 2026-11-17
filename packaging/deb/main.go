@@ -80,6 +80,10 @@ func Files(license []byte) (map[string]file, error) {
 	for name, data := range p.Units {
 		out["units/"+name] = file{data, 0o644}
 	}
+	if p.Motd != nil {
+		out["motd/50-racksail"] = file{p.Motd, 0o755}
+		out["console/racksail-console.conf"] = file{p.ConsoleDropIn, 0o644}
+	}
 	for name, data := range scripts {
 		out["scripts/"+name] = file{data, 0o755}
 	}

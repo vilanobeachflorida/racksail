@@ -122,6 +122,10 @@ var coreCommands = map[string]string{
 	"getNotificationPreferences": "notification preferences",
 	"setNotificationPreferences": "notification set-preferences",
 	"sendTestNotification":       "notification test",
+
+	"getSetupWizard":  "setup status",
+	"saveSetupWizard": "setup save",
+	"checkSetup":      "setup check",
 }
 
 // handWritten are operations commands of this package cover by hand.

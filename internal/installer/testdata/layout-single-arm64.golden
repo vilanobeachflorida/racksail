@@ -1,0 +1,68 @@
+{
+  "arch": "arm64",
+  "disks": [
+    {
+      "device": "/dev/vda",
+      "name": "vda",
+      "partitions": [
+        {
+          "number": 1,
+          "sizeBytes": 1073741824,
+          "type": "efi",
+          "name": "EFI"
+        },
+        {
+          "number": 2,
+          "sizeBytes": 0,
+          "type": "linux",
+          "name": "racksail"
+        }
+      ],
+      "esp": "/dev/vda1",
+      "root": "/dev/vda2"
+    }
+  ],
+  "root": {
+    "type": "btrfs",
+    "devices": [
+      "/dev/vda2"
+    ],
+    "label": "racksail",
+    "profiles": {
+      "data": "single",
+      "metadata": "dup"
+    }
+  },
+  "subvolumes": [
+    {
+      "name": "@",
+      "mount": "/"
+    },
+    {
+      "name": "@log",
+      "mount": "/var/log",
+      "data": true
+    },
+    {
+      "name": "@state",
+      "mount": "/var/lib/racksail",
+      "data": true
+    },
+    {
+      "name": "@srv",
+      "mount": "/srv/racksail",
+      "data": true
+    },
+    {
+      "name": "@db",
+      "mount": "/var/lib/racksail-db",
+      "noCow": true,
+      "data": true
+    },
+    {
+      "name": "@snapshots",
+      "mount": "/.snapshots",
+      "data": true
+    }
+  ]
+}

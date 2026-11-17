@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/installer"
+	"github.com/vilanobeachflorida/racksail/packaging/motd"
 )
 
 // Stand-ins for the tools the maintainer scripts call. They keep what
@@ -387,6 +388,8 @@ func TestPreinstRefusesAServerTheScriptSetUp(t *testing.T) {
 		{"a fresh server", nil, []string{"install"}, false},
 		{"the script's binary", map[string]string{ScriptBinary: "binary"}, []string{"install"}, true},
 		{"the script's units without its binary", map[string]string{"/etc/systemd/system/" + installer.PanelUnit: scriptUnit}, []string{"install"}, true},
+		{"the script's console without its binary", map[string]string{motd.ConsoleDropInPath: string(motd.ConsoleDropIn(ScriptBinary))}, []string{"install"}, true},
+		{"the package's own console", map[string]string{ConsoleDropInDir + "racksail-console.conf": string(motd.ConsoleDropIn(Binary))}, []string{"install"}, false},
 		{"installing again after a removal", map[string]string{ScriptBinary: "binary"}, []string{"install", "1.0.0"}, true},
 		// An administrator's copy of the package's unit runs the package's
 		// binary.

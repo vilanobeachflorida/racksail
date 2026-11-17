@@ -162,6 +162,7 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	m.stop, m.done = cancel, make(chan struct{})
 	go func(done chan struct{}) {
 		defer close(done)
+		m.restoreFromInstaller(loop, svc)
 		m.schedule(loop)
 	}(m.done)
 	return nil

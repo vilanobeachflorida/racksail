@@ -178,13 +178,14 @@ func TestAgentEventsWithoutAResource(t *testing.T) {
 		{Type: agent.EventDrift, Time: now, Drift: &agent.Drift{Owner: gone, Kind: "file", Target: "/srv/racksail/pages/old.html", Reason: "missing"}},
 		{Type: agent.EventNetworkRolledBack, Time: now, Message: "The network change wasn't confirmed in time and was rolled back."},
 		{Type: agent.EventNetworkConfirmed, Time: now},
+		{Type: agent.EventUplinkRolledBack, Time: now, By: "sam", Message: "The change to the server's uplink made at its console wasn't kept in time, so the previous one is back."},
 	}
 	background(t, func(ctx context.Context) { runner.Run(ctx, time.Hour) })
 	background(t, func(ctx context.Context) { followAgent(ctx, src, runner, timeline, log) })
 
 	var found []events.Event
 	deadline := time.Now().Add(10 * time.Second)
-	for len(found) < 4 {
+	for len(found) < 5 {
 		if time.Now().After(deadline) {
 			t.Fatalf("events = %+v", found)
 		}
@@ -214,12 +215,15 @@ func TestAgentEventsWithoutAResource(t *testing.T) {
 	if m := got[networkRolledBack.Name][0].Message; !strings.Contains(m, "rolled back") {
 		t.Errorf("rollback message = %q", m)
 	}
+	if up := got[uplinkRolledBack.Name]; len(up) != 1 || !strings.Contains(string(up[0].Data), `"by":"sam"`) {
+		t.Errorf("uplink events = %+v", up)
+	}
 
 	if err := events.Err(); err != nil {
 		t.Fatal(err)
 	}
 	catalog := events.Catalog(nil)
-	for _, want := range []string{driftFound.Name, networkRolledBack.Name, networkConfirmed.Name} {
+	for _, want := range []string{driftFound.Name, networkRolledBack.Name, networkConfirmed.Name, uplinkRolledBack.Name} {
 		if !slices.ContainsFunc(catalog, func(t events.Type) bool { return t.Name == want }) {
 			t.Errorf("the catalog has no %s", want)
 		}

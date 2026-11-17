@@ -79,6 +79,7 @@ export const messages = {
   jobsOpenRunning: m("app.jobs.openRunning"),
   jobsAll: m("app.jobs.all"),
   jobsTitle: m("app.jobs.title"),
+  welcomeTitle: m("app.welcome.title"),
   eventsTitle: m("app.events.title"),
   changesTitle: m("app.changes.title"),
   searchTitle: m("app.search.title"),
