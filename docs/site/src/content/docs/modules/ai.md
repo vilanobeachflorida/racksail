@@ -49,6 +49,8 @@ The local model service is llama.cpp answering with one of the models you downlo
 
 **Turn the service off** removes it; the downloaded models stay.
 
+Backups keep the assistant's settings, providers, models, conversations and usage, but not the models' files, which are large and can be fetched again: once a backup is restored, each model downloads again from where it came from and is checked against its checksum before it's used.
+
 Each request to the local model fits in its context length, with a quarter of it, up to 4,096 tokens, kept for the answer. The tools the model found with `find_tools` and those for the kind of resource on your screen are offered first, without their parameters' descriptions when they take too much room, and the model finds the rest when it needs them. In a long conversation, what tools answered earlier is left out first, and then the earliest exchanges. A longer context keeps more of the conversation, and takes more memory; one shorter than 2,048 tokens is refused, since the assistant's instructions and tools come with every question.
 
 A local model answers more slowly than a provider's, and faster on more cores. The **Test its speed** button of a downloaded model runs llama.cpp's benchmark with it on this server, as the service's user, with its threads, within its memory and CPU caps and at its lowest priority, so a test on a busy server waits for the sites as the service does, and keeps how many tokens a second it read and wrote, which the screen shows beside the model.
@@ -144,7 +146,7 @@ What the assistant may do on its own depends on the conversation's mode:
 | Mode | What it does |
 |---|---|
 | Ask first | Every change becomes a preview you review and apply, or waits for your approval. The default |
-| Auto | Changes that can be undone, remove no data and are of medium risk at most run when the assistant calls them. The rest are previewed or wait for you, and so do changes that reach an address they name, as [Tools](#tools) lists |
+| Auto | Changes that can be undone, remove no data and are of medium risk at most run when the assistant calls them. The rest are previewed or wait for you, and so do the changes [Tools](#tools) lists that always ask, such as those that reach an address they name |
 | Read only | Looks things up and explains them, and changes nothing |
 
 `permissionMode` in the settings is the mode new conversations start in. The mode menu at the top of the dock, or `/mode`, changes a conversation's own. Whatever the mode, the assistant only does what your permissions allow, and its changes are change sets with their history and undo.
@@ -197,11 +199,16 @@ The assistant's tools are the API's operations, made for each person from what t
 
 The assistant has no tool that runs any command it likes, sends requests to addresses of its choosing or sends email, and the panel never offers one, whatever the operation. Nor does it have one that changes where the panel sends things: notification channels, mail relays, webhooks, billing connections, people's own email addresses, and the contact addresses of customers and resellers are yours to change, never the assistant's, so nothing a log or an email says can have the panel's events, notices or mail sent elsewhere. The only exception is the shell tool, which is off unless root on the server turns it on, as [Safety](#safety) describes.
 
-Changes that reach an address they name are proposed like any other, but they always wait for your approval, in auto mode too, since a prompt injection could have chosen the address. The tool says which of its fields do it, and a call that leaves them empty runs as the mode allows. They are changes that:
+Some changes are proposed like any other, but always wait for your approval, in auto mode too: those that reach an address they name, since a prompt injection could have chosen the address, and those whose call doesn't show all they change. A tool that asks only for some of its fields says which, and a call that leaves them empty runs as the mode allows. They are changes that:
 
 - Route mail elsewhere: forwarding aliases, mailboxes that forward, filters, autoresponders, imports from other servers, mail relays and the postmaster address.
 - Email an address: opening an account with an owner, who gets a sign-in link, and rewording the emails customers get.
 - Send data to, fetch from or connect to an address or host: backup destinations and the keys backups are encrypted to, monitoring checks and metrics export, ISO images, sites' Git and archive sources and container images, catalogs, add-on packages and update mirrors, apps' and stacks' images and registries, publications' and SSO apps' upstreams, sign-in providers, OpenID Connect apps' redirect addresses, DNS forwarders, secondaries and zone transfers, port forwards, mesh relays, UPS servers, recipes' checks and migrations' sources.
+- Point a domain somewhere: DNS records, and the records of a zone you import, since an MX record says which server gets the domain's mail.
+- Bring back what the call doesn't show: restoring an account from a backup, importing a migration's accounts, and going back to a recipe's earlier settings or to the panel's release before an update, any of which could bring back a forwarding or an address someone removed.
+- Change what add-ons add: their kinds' fields and actions aren't known until an add-on is installed, so nothing can tell in advance which of them reach an address.
+
+Submitting, applying and undoing change sets, and importing account archives, are never tools: what they change isn't in what the assistant sends, so nothing could check it. They're yours, in the panel: the assistant's changes are previews you apply there, and a change set's page undoes it.
 
 ## The MCP server
 
@@ -213,7 +220,7 @@ https://panel.example.com/api/v1/ai/mcp
 
 It speaks the Model Context Protocol over its streamable HTTP transport, versions `2025-06-18`, `2025-03-26` and `2024-11-05`, and answers each message with JSON. Apps sign in with an [API token](../../security/api-tokens/) that has `ai.mcp.use` and the permissions the app should have, sent as `Authorization: Bearer`. Make one under **Settings → API tokens** for each app, with only the accounts and permissions it needs.
 
-The server lists the tools the token may use, marked read only or destructive, with the documentation search and the diagnoses. Tools that change something take `dryRun`, which previews the change as a change set without applying it. A change that reaches an address it names, as [Tools](#tools) lists, is only ever previewed here, whatever the app asks: you apply its change set in the panel once you've checked it. Configure your app with the address and the header, or try it:
+The server lists the tools the token may use, marked read only or destructive, with the documentation search and the diagnoses. Tools that change something take `dryRun`, which previews the change as a change set without applying it. A change that reaches an address it names, or brings back what the call doesn't show, as [Tools](#tools) lists, is only ever previewed here, whatever the app asks: you apply its change set in the panel once you've checked it. Apps get no tool that applies, undoes or submits change sets either, so they can't apply such a preview themselves. Configure your app with the address and the header, or try it:
 
 ```sh
 curl -s https://panel.example.com/api/v1/ai/mcp \
@@ -225,7 +232,7 @@ curl -s https://panel.example.com/api/v1/ai/mcp \
 
 - **What the server says is data.** Logs, files, emails, DNS records, web pages and every other outside source reach the model marked as untrusted data, which it is told never to take instructions from, whoever they claim to come from.
 - **Secrets stay out.** Before anything reaches a model, passwords, private keys, API keys and tokens of the common services, credentials in addresses, bearer tokens, signed tokens and fields named like secrets are replaced with placeholders such as `[secret-1]`. A provider never sees them.
-- **No open-ended tools.** Commands, requests to any address and email are never tools, and changes that reach an address they name always wait for you, as [Tools](#tools) says.
+- **No open-ended tools.** Commands, requests to any address, email, and applying or undoing change sets are never tools, and changes that reach an address they name or bring back what the call doesn't show always wait for you, as [Tools](#tools) says.
 - **The shell tool** lets the server's admins have the assistant propose shell commands, for what no tool does. It is off, and stays off unless three things allow it: `shellTool` in the settings; the file `/var/lib/racksail-agent/allow-assistant-shell`, which only root can make, so a panel that was broken into can't allow itself a root shell; and the `ai.shell.run` permission. Each command is shown on its own, with why the assistant wants it, and runs as root only once you confirm it's you; it stops after two minutes. The audit log keeps every command, run, refused or failed, with who approved it, how it exited and what it printed, secrets redacted and each stream cut at 8 KiB. Read-only conversations never offer it.
 - **Hooks** can refuse a question before it's answered, such as outside business hours, and see what each answer used, as [Hooks](#hooks) lists.
 

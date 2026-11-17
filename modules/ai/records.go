@@ -67,7 +67,11 @@ type Message struct {
 	Model   string       `json:"model,omitempty" doc:"The model that wrote it, for the assistant's messages"`
 	Usage   *Usage       `json:"usage,omitempty" doc:"The tokens it took, for the assistant's messages"`
 	Context *PageContext `json:"context,omitempty" doc:"What the person was looking at when they wrote it"`
-	Created time.Time    `json:"created" doc:"When it was written"`
+	// Job and Language are what the person's message asked for, which the
+	// answer carries on with after they approve or refuse a call.
+	Job      string    `json:"job,omitempty" enum:"command,chat,diagnosis,automations" doc:"What the person's message is for, which picked its model"`
+	Language string    `json:"language,omitempty" doc:"The language the person's message asked to be answered in"`
+	Created  time.Time `json:"created" doc:"When it was written"`
 }
 
 // What the panel writes in a conversation itself.

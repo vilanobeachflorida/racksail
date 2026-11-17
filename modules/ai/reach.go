@@ -33,10 +33,13 @@ type reachRule struct {
 	reach  reach
 }
 
-// reachRules are the changes that reach addresses their input names. A
-// test reads every field of the whole API document and fails on a field
-// that names an address and none of these, or its own list of fields
-// checked to reach nothing, account for.
+// reachRules are the changes that reach addresses their input names, or
+// that make what their input doesn't show. A test reads every field of
+// the whole API document and fails on a field that names an address and
+// none of these, or its own list of fields checked to reach nothing,
+// account for; another fails on an operation that applies, undoes,
+// imports, restores or rolls back without being left out, asking, or
+// checked to bring back nothing that reaches an address.
 var reachRules = []reachRule{
 	// Where the panel sends people's notifications and customers' emails.
 	{on: "core.user", fields: []string{"email"}, reach: reachDenied},
@@ -86,6 +89,26 @@ var reachRules = []reachRule{
 	{on: "dns.zone", fields: []string{"transfers"}, reach: reachAsks},
 	{on: "network.opening", fields: []string{"forward"}, reach: reachAsks},
 	{on: "network.firewall", fields: []string{"forwards"}, reach: reachAsks},
+
+	// Where a domain's mail and visitors go: an MX record names the host
+	// that gets the domain's mail.
+	{on: "dns.record", reach: reachAsks},
+	{on: "dns.zone", fields: []string{"records"}, reach: reachAsks},
+
+	// Resources made again, or settings put back, from a backup, an earlier
+	// version, the panel's database before an update or what a migration
+	// copied, none of which the call's arguments show: they could bring
+	// back a forwarding, a relay or an address someone removed.
+	{on: "restoreBackupsAccount", reach: reachAsks},
+	{on: "importMigrationAccounts", reach: reachAsks},
+	{on: "rollbackBuilderRecipe", reach: reachAsks},
+	{on: "rollbackCoreUpdateSettings", reach: reachAsks},
+
+	// Add-ons' kinds and actions, whose fields aren't known until the
+	// add-on is installed, so no rule here can say which reach an address.
+	{on: "createSchemaKindResource", reach: reachAsks},
+	{on: "updateSchemaKindResource", reach: reachAsks},
+	{on: "runSchemaKindAction", reach: reachAsks},
 }
 
 // rulesFor are the rules about an operation: its kind's, or its own.

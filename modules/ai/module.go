@@ -209,19 +209,12 @@ func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 	}
 }
 
-// Backups implements modules.BackupProvider. Model files download again
-// from where they came from when a backup is restored, so backups leave
-// them out; conversations are in the panel's database, which backups of
-// the server keep.
-func (m *Module) Backups() []capabilities.Backup {
-	return []capabilities.Backup{{
-		Kind: Model.Name(),
-		Paths: func(ctx context.Context, r *store.Resource) ([]string, error) {
-			return []string{modelDir}, nil
-		},
-		Exclude: []string{"*.gguf", "*.part", "*.sha256"},
-	}}
-}
+// The module adds nothing to backups. Everything it keeps besides model
+// files, its resources, conversations, usage and speed tests, is in the
+// panel's database, which backups of the server keep. A model's file is
+// gigabytes that its reconciler downloads again from the address its
+// resource names, checked against its checksum, once a restore brings
+// the resource back, so copying it into every backup would only take room.
 
 // Event types of the assistant.
 const (

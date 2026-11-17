@@ -13,6 +13,11 @@ const inline = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\([^)\s]+\))|(\*[^*\s
 
 /** Where a link may go: the panel's own pages, or web pages. */
 export function safeHref(href: string): { internal: boolean; href: string } | null {
+  // Browsers read a backslash as a slash and drop tabs and line breaks, so
+  // "/\evil.example" would look like a page of the panel and leave it.
+  if (/[\\\s\p{Cc}]/u.test(href)) {
+    return null;
+  }
   if (href.startsWith("/") && !href.startsWith("//")) {
     return { internal: true, href };
   }

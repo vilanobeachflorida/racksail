@@ -395,7 +395,7 @@ export interface paths {
         put?: never;
         /**
          * Talk to the MCP server
-         * @description The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools that change something take dryRun, to preview the change as a change set first. Tools that send email or requests of someone's choosing, or run commands, are never offered.
+         * @description The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools that change something take dryRun, to preview the change as a change set first; those that route mail or reach an address they name, or bring back what the call doesn't show, are only previewed. Tools that send email or requests of someone's choosing, run commands, or submit, apply or undo change sets are never offered.
          */
         post: operations["callAiMcp"];
         delete?: never;
@@ -17684,6 +17684,13 @@ export interface components {
              * @description When it was written
              */
             created: string;
+            /**
+             * @description What the person's message is for, which picked its model
+             * @enum {string}
+             */
+            job?: "command" | "chat" | "diagnosis" | "automations";
+            /** @description The language the person's message asked to be answered in */
+            language?: string;
             /** @description The model that wrote it, for the assistant's messages */
             model?: string;
             /** @description The values the code names, such as rounds */
@@ -18230,7 +18237,7 @@ export interface components {
             type: "delta" | "message" | "state";
         };
         AiTool: {
-            /** @description Whether every call needs your approval, in auto mode too, because what it changes routes mail or reaches addresses its arguments name */
+            /** @description Whether every call needs your approval, in auto mode too: what it changes routes mail or reaches addresses its arguments name, or isn't all in its arguments, as with a restore or an add-on's kind */
             approval?: boolean;
             /** @description The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names */
             asksFor?: string[] | null;

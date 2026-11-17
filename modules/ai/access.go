@@ -245,7 +245,10 @@ type resolvedModel struct {
 
 // resolveModel picks the model for a job: the one asked for, the job's
 // route, the default model, then the first provider's first model, then
-// the local model; within what the server and the account allow.
+// the local model; within what the server and the account allow. A model
+// asked for that they don't allow is refused; a route or default model
+// they don't allow is passed over for one they do, so a local-only
+// account answers with the local model whatever the server's default.
 func (m *Module) resolveModel(ctx context.Context, svc *modules.Services, p party, job, asked string) (resolvedModel, error) {
 	s := m.settingsOf(ctx)
 	var acc *AccessSpec
@@ -308,23 +311,34 @@ func (m *Module) resolveModel(ctx context.Context, svc *modules.Services, p part
 		}
 		return resolvedModel{}, ErrModelRef.New("model", ref)
 	}
-	for _, ref := range []string{asked, s.Routing.of(job), s.DefaultModel} {
-		if ref != "" {
+	if asked != "" {
+		return lookup(asked)
+	}
+	// refused is the first model passed over, which the error names when
+	// nothing allowed is left.
+	refused := ""
+	try := func(ref string) bool {
+		provider, _, _ := strings.Cut(ref, "/")
+		if allowed(provider) {
+			return true
+		}
+		if refused == "" {
+			refused = ref
+		}
+		return false
+	}
+	for _, ref := range []string{s.Routing.of(job), s.DefaultModel} {
+		if ref != "" && try(ref) {
 			return lookup(ref)
 		}
 	}
-	refused := ""
 	for _, pr := range provs {
-		if pr.Deleted() || pr.Spec.Disabled {
+		if pr.Deleted() || pr.Spec.Disabled || len(pr.Spec.Models) == 0 {
 			continue
 		}
-		if !allowed(pr.Spec.Name) {
-			if refused == "" {
-				refused = pr.Spec.Name
-			}
-			continue
+		if ref := pr.Spec.Name + "/" + pr.Spec.Models[0]; try(ref) {
+			return lookup(ref)
 		}
-		return lookup(pr.Spec.Name + "/" + pr.Spec.Models[0])
 	}
 	if local != nil && local.Spec.Model != "" {
 		return lookup(localProvider)
@@ -333,7 +347,8 @@ func (m *Module) resolveModel(ctx context.Context, svc *modules.Services, p part
 	case refused != "" && localOnly:
 		return resolvedModel{}, ErrLocalOnly.New("model", refused)
 	case refused != "":
-		return resolvedModel{}, ErrProviderNotAllowed.New("provider", refused)
+		provider, _, _ := strings.Cut(refused, "/")
+		return resolvedModel{}, ErrProviderNotAllowed.New("provider", provider)
 	}
 	return resolvedModel{}, ErrNoModel.New()
 }

@@ -77,8 +77,9 @@ func (m *Module) registerMCP(a huma.API, svc *modules.Services, base string) {
 		Summary: "Talk to the MCP server",
 		Description: "The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with " +
 			"the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools that change " +
-			"something take dryRun, to preview the change as a change set first. Tools that send email or requests of someone's choosing, or run " +
-			"commands, are never offered.",
+			"something take dryRun, to preview the change as a change set first; those that route mail or reach an address they name, or bring back " +
+			"what the call doesn't show, are only previewed. Tools that send email or requests of someone's choosing, run commands, or submit, apply " +
+			"or undo change sets are never offered.",
 		RequestBody: &huma.RequestBody{Required: true, Description: "A JSON-RPC message, or a batch of them", Content: map[string]*huma.MediaType{
 			"application/json": {Schema: &huma.Schema{Type: huma.TypeObject, Description: "A JSON-RPC 2.0 request, notification or response, or an array of them"}},
 		}},
@@ -313,11 +314,12 @@ func (m *Module) mcpCall(ctx context.Context, svc *modules.Services, actor *auth
 		_ = json.Unmarshal(raw, &dryRun)
 		delete(args, "dryRun")
 	}
-	// A change that routes mail or reaches an address it names is only
-	// ever previewed here: the person applies its change set in the panel.
+	// A change that routes mail, reaches an address it names or brings
+	// back what the call doesn't show is only ever previewed here: the
+	// person applies its change set in the panel, as no tool applies one.
 	asks := tool.asks(args)
 	if asks && !tool.DryRun {
-		return text("This change routes mail to, or reaches, an address it names, so it needs your approval in the panel; it didn't run.", true), nil
+		return text("This change routes mail to or reaches an address it names, or brings back what the call doesn't show, so it needs your approval in the panel; it didn't run.", true), nil
 	}
 	status, body, err := m.chat.dispatch(ctx, tool, args, (dryRun || asks) && tool.DryRun)
 	if err != nil {
@@ -325,7 +327,7 @@ func (m *Module) mcpCall(ctx context.Context, svc *modules.Services, actor *auth
 	}
 	out := wrapData("tool "+tool.Name+" answered "+itoa(status), truncate(string(red.JSON(body)), maxBody))
 	if asks && !dryRun && status < 400 {
-		out += "\nThis change routes mail to, or reaches, an address it names, so it was only previewed: apply its change set in the panel once you have checked it."
+		out += "\nThis change routes mail to or reaches an address it names, or brings back what the call doesn't show, so it was only previewed: apply its change set in the panel once you have checked it."
 	}
 	return text(out, status >= 400), nil
 }

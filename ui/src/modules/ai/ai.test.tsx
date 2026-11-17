@@ -161,6 +161,9 @@ describe("the assistant's parts", () => {
   it("show answers' Markdown without running anything in them", () => {
     expect(safeHref("javascript:alert(1)")).toBeNull();
     expect(safeHref("//evil.example.com")).toBeNull();
+    expect(safeHref("/\\evil.example.com")).toBeNull();
+    expect(safeHref("/\t/evil.example.com")).toBeNull();
+    expect(safeHref("https://example.com\\@evil.example.com")).toBeNull();
     expect(safeHref("/web/sites/site_1")).toEqual({ internal: true, href: "/web/sites/site_1" });
     expect(blocks("# Title\n\n- one\n- two\n\n```\ncode\n```\ntext").map((b) => b.type)).toEqual([
       "h",
@@ -739,6 +742,56 @@ describe("the assistant dock", () => {
     expect(sent?.job).toBe("diagnosis");
     expect(sent?.text).toBe(`Find out why this failed and propose a fix: @${site}`);
     expect(sent?.context?.mentions).toEqual([site]);
+  });
+
+  it("shows the model that answers next when the last one isn't allowed any more", async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem("racksail.ai.conversation", "aiconv_1");
+    let sent: Record<string, unknown> | undefined;
+    const question = message(1, "user", { text: "Hello" });
+    renderShell({
+      modules: [ai],
+      messages,
+      api: api({
+        // The account became local-only after a provider's model answered.
+        "GET /api/v1/ai/status": () =>
+          json({
+            ...status,
+            localOnly: true,
+            models: [
+              {
+                ref: "local/qwen3-4b",
+                provider: "local",
+                model: "qwen3-4b",
+                local: true,
+                default: true,
+              },
+            ],
+          }),
+        "GET /api/v1/ai/conversations/aiconv_1": () =>
+          json(detail({ model: "openai/gpt-4o-mini" })),
+        "POST /api/v1/ai/conversations/aiconv_1/messages": async (request) => {
+          sent = (await request.json()) as Record<string, unknown>;
+          return json({ message: question, model: "local/qwen3-4b", after: 0 });
+        },
+        "GET /api/v1/ai/conversations/aiconv_1/stream": () =>
+          sse([{ type: "state", state: "done" }]),
+      }),
+    });
+    try {
+      const dock = await openDock(user);
+      expect(await within(dock).findByText("Local model qwen3-4b")).toBeInTheDocument();
+      expect(within(dock).queryByText("openai/gpt-4o-mini")).not.toBeInTheDocument();
+      await user.type(
+        within(dock).getByRole("textbox", { name: "Message to the assistant" }),
+        "Hello{Enter}",
+      );
+      await waitFor(() => expect(sent).toBeDefined());
+      // The panel picks the model, so the job's route still applies.
+      expect(sent).not.toHaveProperty("model");
+    } finally {
+      sessionStorage.removeItem("racksail.ai.conversation");
+    }
   });
 
   it("says why an account can't use it", async () => {

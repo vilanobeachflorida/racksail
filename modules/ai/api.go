@@ -540,7 +540,7 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 			if m.chat.busy(c.ID) {
 				return nil, ErrBusy.New()
 			}
-			msg := Message{Role: RoleUser, Text: text, Context: in.Body.Context, Created: m.clock()}
+			msg := Message{Role: RoleUser, Text: text, Context: in.Body.Context, Job: job, Language: in.Body.Language, Created: m.clock()}
 			if in.DryRun {
 				return &sentOutput{Status: http.StatusOK, Body: Sent{Message: msg, Model: model.Ref}}, nil
 			}
@@ -686,9 +686,16 @@ func (m *Module) decide(ctx context.Context, svc *modules.Services, actor *auth.
 	case approve && !shell && call.Name == toolShell:
 		return ErrShellConfirm.New()
 	}
-	model, err := m.resolveModel(ctx, svc, p, JobChat, c.Model)
+	// The answer carries on with what the person's latest message asked
+	// for: its job, its language and the page they were on.
+	asked := lastAsked(msgs)
+	job := asked.Job
+	if job == "" {
+		job = JobChat
+	}
+	model, err := m.resolveModel(ctx, svc, p, job, c.Model)
 	if err != nil {
-		model, err = m.resolveModel(ctx, svc, p, JobChat, "")
+		model, err = m.resolveModel(ctx, svc, p, job, "")
 		if err != nil {
 			return err
 		}
@@ -726,7 +733,17 @@ func (m *Module) decide(ctx context.Context, svc *modules.Services, actor *auth.
 	if len(waitingCalls(append(msgs, result))) > 0 {
 		return nil
 	}
-	return m.chat.begin(ctx, &turn{svc: svc, person: actor, party: p, conv: c, job: JobChat, model: model})
+	return m.chat.begin(ctx, &turn{svc: svc, person: actor, party: p, conv: c, job: job, model: model, language: asked.Language, page: asked.Context})
+}
+
+// lastAsked is the person's latest message in a conversation.
+func lastAsked(msgs []Message) Message {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == RoleUser {
+			return msgs[i]
+		}
+	}
+	return Message{}
 }
 
 func (m *Module) registerStream(a huma.API, svc *modules.Services, base string) {

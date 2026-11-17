@@ -7,6 +7,9 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -99,5 +102,110 @@ func TestResellersAndPeopleOfSeveralAccounts(t *testing.T) {
 	te.plans.Put(first, capabilities.AccountPlan{ID: "plan_basic", Name: "Basic"})
 	if c, body := te.do("both", http.MethodPost, "/api/v1/ai/conversations/"+string(conv.ID)+"/messages", map[string]any{"text": "Again"}); c != http.StatusUnprocessableEntity {
 		t.Errorf("a message once the first account's plan left the assistant out = %d %s", c, body)
+	}
+}
+
+// useLocalModel downloads a model and has the local model service answer
+// with it.
+func useLocalModel(t *testing.T, te *testEnv) {
+	t.Helper()
+	spec := testModel(te.e)
+	model := store.NewID(Model.Info().Prefix)
+	te.e.MustApply(t, changeset.Request{Title: "Use a local model", Changes: []changeset.Change{
+		{Op: changeset.OpCreate, Kind: Model.Name(), ID: model, Scope: store.ServerScope(), Spec: mustRaw(spec)},
+		{Op: changeset.OpCreate, Kind: Local.Name(), Scope: store.ServerScope(), Spec: mustRaw(LocalSpec{Model: model, MemoryMaxMB: 2048})},
+	}})
+	te.e.Settle(t)
+}
+
+func setAccess(t *testing.T, te *testEnv, spec AccessSpec) {
+	t.Helper()
+	spec.Account = te.account
+	change := changeset.Change{Op: changeset.OpCreate, Kind: Access.Name(), Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec)}
+	if acc, _, err := Access.List(ctx, te.e.Store, store.Query{Kind: Access.Name(), Limit: 1}); err == nil && len(acc) == 1 {
+		change.Op, change.ID = changeset.OpUpdate, acc[0].ID
+	}
+	te.e.MustApply(t, changeset.Request{Title: "Access", Changes: []changeset.Change{change}})
+}
+
+// A route or default model that local-only mode or an account's
+// providers don't allow is passed over for one they do, the local model
+// last; only a model asked for by name is refused.
+func TestModelsFallBackWithinWhatIsAllowed(t *testing.T) {
+	te := newTestEnv(t)
+	useLocalModel(t, te)
+	te.e.MustApply(t, changeset.Request{Title: "Connect Mistral", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Provider.Name(), Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, ProviderSpec{Name: "mistral", Type: TypeOpenAI, BaseURL: "https://api.mistral.ai/v1", Models: []string{"mistral-small"}}),
+	}}})
+	te.settings(map[string]any{"defaultModel": "openai/gpt-4o-mini", "routing": map[string]any{"diagnosis": "openai/gpt-4o"}})
+	owner, admin := partyOf(te.actors["owner"], ""), partyOf(te.actors["admin"], "")
+	resolve := func(p party, job, asked string) string {
+		t.Helper()
+		r, err := te.m.resolveModel(ctx, te.e.Services, p, job, asked)
+		if err != nil {
+			return string(i18n.From(err).Code)
+		}
+		return r.Ref
+	}
+	if got := resolve(owner, JobChat, ""); got != "openai/gpt-4o-mini" {
+		t.Errorf("without rules = %s", got)
+	}
+
+	setAccess(t, te, AccessSpec{Providers: []string{"mistral"}})
+	for job, want := range map[string]string{JobChat: "mistral/mistral-small", JobDiagnosis: "mistral/mistral-small"} {
+		if got := resolve(owner, job, ""); got != want {
+			t.Errorf("an account that may use only Mistral, for %s = %s", job, got)
+		}
+	}
+	if got := resolve(owner, JobChat, "openai/gpt-4o"); got != "ai.provider_not_allowed" {
+		t.Errorf("asking for a provider the account may not use = %s", got)
+	}
+
+	setAccess(t, te, AccessSpec{LocalOnly: true})
+	for job, want := range map[string]string{JobChat: "local/tiny-1b", JobDiagnosis: "local/tiny-1b"} {
+		if got := resolve(owner, job, ""); got != want {
+			t.Errorf("a local-only account, for %s = %s", job, got)
+		}
+	}
+	if got := resolve(owner, JobChat, "mistral/mistral-small"); got != "ai.local_only" {
+		t.Errorf("a local-only account asking for a provider's model = %s", got)
+	}
+	if got := resolve(admin, JobChat, ""); got != "openai/gpt-4o-mini" {
+		t.Errorf("the server's admin, held to no account's rules = %s", got)
+	}
+
+	// The account's people get an answer from the local model without
+	// picking it, and the dock shows it as the default.
+	te.plans.Put(te.account, capabilities.AccountPlan{ID: "plan_pro", Name: "Pro", Features: []string{capabilities.FeatureAssistant}})
+	c, body := te.do("owner", http.MethodGet, "/api/v1/ai/status", nil)
+	var st Status
+	if err := json.Unmarshal(body, &st); c != http.StatusOK || err != nil || !st.LocalOnly || len(st.Models) != 1 || !st.Models[0].Default || st.Models[0].Ref != "local/tiny-1b" {
+		t.Errorf("the status = %d %s", c, body)
+	}
+	c, body = te.do("owner", http.MethodPost, "/api/v1/ai/conversations", map[string]any{})
+	var d ConversationDetail
+	if err := json.Unmarshal(body, &d); c != http.StatusCreated || err != nil {
+		t.Fatalf("starting a conversation = %d %s", c, body)
+	}
+	te.chat.script(say("Hello."))
+	te.ask("owner", d.ID, map[string]any{"text": "Hello"})
+	if last := te.chat.models[len(te.chat.models)-1]; !last.Local || last.Ref != "local/tiny-1b" {
+		t.Errorf("the answer came from %+v", last)
+	}
+
+	te.settings(map[string]any{"localOnly": true})
+	if got := resolve(admin, JobDiagnosis, ""); got != "local/tiny-1b" {
+		t.Errorf("the server's own local-only mode, for a routed job = %s", got)
+	}
+}
+
+// With nothing allowed left, the error names the model passed over.
+func TestLocalOnlyWithoutALocalModel(t *testing.T) {
+	te := newTestEnv(t)
+	te.settings(map[string]any{"localOnly": true, "defaultModel": "openai/gpt-4o"})
+	_, err := te.m.resolveModel(ctx, te.e.Services, partyOf(te.actors["admin"], ""), JobChat, "")
+	if ie := i18n.From(err); ie.Code != "ai.local_only" || ie.Params["model"] != "openai/gpt-4o" {
+		t.Errorf("local-only without a local model = %v", err)
 	}
 }

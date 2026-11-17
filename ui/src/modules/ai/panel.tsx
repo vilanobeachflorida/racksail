@@ -489,7 +489,12 @@ function Panel({ question, questionId, onClose, hints }: AssistantPanelProps) {
 
   const models = status.data?.models ?? [];
   const defaultModel = models.find((c) => c.default) ?? models[0];
-  const currentModel = model ?? detail.data?.model ?? defaultModel?.ref;
+  // A conversation's last model that the person may no longer use, as when
+  // their account became local-only, isn't what answers next: the default is.
+  const lastModel = models.some((c) => c.ref === detail.data?.model)
+    ? detail.data?.model
+    : undefined;
+  const currentModel = model ?? lastModel ?? defaultModel?.ref;
   const mode: Mode = detail.data?.mode ?? newMode ?? status.data?.mode ?? "ask";
 
   const context = (mentions: string[]): PageContext | undefined => {

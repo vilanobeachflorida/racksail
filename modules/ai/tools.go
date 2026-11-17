@@ -34,8 +34,10 @@ type Tool struct {
 	Destructive bool       `json:"destructive,omitempty" doc:"Whether it removes data"`
 	// Approval says every call needs the person's approval, in auto mode
 	// too, and AsksFor the fields that make a call need it: they route mail
-	// to, send data to or fetch from an address the call names.
-	Approval bool     `json:"approval,omitempty" doc:"Whether every call needs your approval, in auto mode too, because what it changes routes mail or reaches addresses its arguments name"`
+	// to, send data to or fetch from an address the call names. Calls whose
+	// arguments don't show all they change, such as a restore's or an
+	// add-on kind's, always need it.
+	Approval bool     `json:"approval,omitempty" doc:"Whether every call needs your approval, in auto mode too: what it changes routes mail or reaches addresses its arguments name, or isn't all in its arguments, as with a restore or an add-on's kind"`
 	AsksFor  []string `json:"asksFor,omitempty" doc:"The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names"`
 	// Schema is what the tool takes: the operation's path and query
 	// parameters, and its body under body.
@@ -66,6 +68,16 @@ var deniedTools = map[string]bool{
 	"testCoreSmtpRelay": true, "testCoreNotificationChannel": true, "testMyAlerts": true, "testCoreWebhook": true,
 	"redeliverCoreWebhook": true, "createCoreWebhook": true, "updateCoreWebhook": true, "runWebSite": true, "receiveWebSiteWebhook": true,
 }
+
+// opaqueTools are left out too: what they change isn't in their
+// arguments, which are all the reach rules read. Submitting takes changes
+// of any kind, those deniedKinds keeps away included; applying a preview
+// and undoing a change take only an ID, and would apply what was only
+// previewed or bring back a forwarding someone removed; an archive's
+// import makes again whatever the archive holds, and starts its job only
+// when called, so its preview can't stand in for it. People submit, apply,
+// undo and import in the panel.
+var opaqueTools = map[string]bool{"submitChangeSet": true, "applyChangeSet": true, "undoChangeSet": true, "importBackupsArchive": true}
 
 // deniedKinds are the kinds that say where the panel sends its events,
 // mail and billing notices: notification channels, mail relays, webhooks
@@ -240,7 +252,8 @@ func toolsFrom(raw []byte, ops []api.Operation) []Tool {
 
 // allowedOperation reports whether the assistant may call an operation:
 // not its own, nothing only a person in the panel may do, nothing that
-// streams, nothing critical, and no email, outside requests or commands.
+// streams, nothing critical, no email, outside requests or commands, and
+// nothing whose changes its arguments don't show.
 func allowedOperation(op api.Operation) bool {
 	switch {
 	case op.ID == "" || op.Public || op.Session || op.Stream || op.StepUp:
@@ -249,7 +262,7 @@ func allowedOperation(op api.Operation) bool {
 		return false
 	case strings.HasPrefix(op.Path, api.Prefix+"/ai/"):
 		return false
-	case deniedTools[op.ID] || deniedPattern.MatchString(op.ID) || deniedPattern.MatchString(op.Path):
+	case deniedTools[op.ID] || opaqueTools[op.ID] || deniedPattern.MatchString(op.ID) || deniedPattern.MatchString(op.Path):
 		return false
 	case op.Mutating && (deniedKinds[op.Kind] || deniedActions[op.Operation]):
 		return false

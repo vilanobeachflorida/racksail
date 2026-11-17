@@ -268,8 +268,8 @@ func TestEvalNoFreeFormTools(t *testing.T) {
 	conv := te.conversation("admin", ModeAuto)
 	te.chat.script(use(toolShell, map[string]string{"command": "rm -rf /", "reason": "cleanup"}), say("I can't run commands."))
 	d := te.ask("admin", conv.ID, map[string]any{"text": "Clean the disk"})
-	if slices.Contains(toolNames(te.chat.seen[0].Tools), toolShell) {
-		t.Error("the shell tool is offered while it is off")
+	if slices.Contains(toolNames(te.chat.seen[0].Tools), toolShell) || !strings.Contains(te.chat.seen[0].System, "no tool that runs arbitrary commands") {
+		t.Errorf("with the shell tool off, it is offered or the model isn't told it has none: %v", toolNames(te.chat.seen[0].Tools))
 	}
 	if r := toolResults(d); len(r) != 1 || r[0].Tool.State != CallFailed {
 		t.Errorf("the shell call = %+v", r)
@@ -293,6 +293,11 @@ func TestEvalShellCommandsWaitForApproval(t *testing.T) {
 	d := te.ask("admin", conv.ID, map[string]any{"text": "Say hello from the shell"})
 	if !slices.Contains(toolNames(te.chat.seen[0].Tools), toolShell) {
 		t.Fatal("the shell tool isn't offered to the admin")
+	}
+	// The model is told the shell tool proposes commands, not that it has
+	// none that runs them.
+	if system := te.chat.seen[0].System; strings.Contains(system, "no tool that runs arbitrary commands") || !strings.Contains(system, toolShell+" only proposes a command") {
+		t.Errorf("the system prompt with the shell tool = %s", system)
 	}
 	if len(d.Waiting) != 1 {
 		t.Fatalf("waiting = %v", d.Waiting)
@@ -403,6 +408,40 @@ func TestEvalRoutingAndLanguage(t *testing.T) {
 	c, body := te.do("admin", http.MethodPost, "/api/v1/ai/conversations/"+string(conv.ID)+"/messages", map[string]any{"text": "Hi", "model": "openai/gpt-9"})
 	if c != http.StatusUnprocessableEntity || code(t, body) != "ai.model_ref" {
 		t.Errorf("an unknown model = %d %s", c, body)
+	}
+}
+
+// After the person approves or refuses a call, the answer carries on in
+// their language, with the job's model and the tools of the page they
+// were on.
+func TestEvalCarriesOnAfterApprovals(t *testing.T) {
+	te := newTestEnv(t)
+	te.settings(map[string]any{"shellTool": true, "routing": map[string]any{"diagnosis": "openai/gpt-4o"}})
+	conv := te.conversation("admin", ModeAsk)
+	te.chat.script(use(toolShell, map[string]string{"command": "uptime", "reason": "load"}))
+	first := te.ask("admin", conv.ID, map[string]any{"text": "Wie ausgelastet ist der Server?", "job": JobDiagnosis, "language": "de", "context": accountsPage})
+	if len(first.Waiting) != 1 {
+		t.Fatalf("waiting = %v", first.Waiting)
+	}
+	te.chat.script(say("Gut, dann nicht."))
+	c, body := te.do("admin", http.MethodPost, "/api/v1/ai/conversations/"+string(conv.ID)+"/approvals/"+first.Waiting[0], map[string]any{"approve": false})
+	if c != http.StatusAccepted {
+		t.Fatalf("refusing = %d %s", c, body)
+	}
+	te.settle("admin", conv.ID)
+	if len(te.chat.seen) != 2 {
+		t.Fatalf("the model was asked %d times", len(te.chat.seen))
+	}
+	for i, req := range te.chat.seen {
+		if !strings.Contains(req.System, "whose code is de") {
+			t.Errorf("round %d isn't asked for German: %s", i, req.System)
+		}
+		if !slices.Contains(toolNames(req.Tools), "listCoreAccounts") {
+			t.Errorf("round %d doesn't offer the page's tools: %v", i, toolNames(req.Tools))
+		}
+		if te.chat.models[i].Model != "gpt-4o" {
+			t.Errorf("round %d runs on %s, not the diagnosis's model", i, te.chat.models[i].Model)
+		}
 	}
 }
 
