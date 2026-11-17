@@ -104,6 +104,11 @@ var reachRules = []reachRule{
 	{on: "rollbackBuilderRecipe", reach: reachAsks},
 	{on: "rollbackCoreUpdateSettings", reach: reachAsks},
 
+	// A file put back from quarantine is one a scan found to hold a web
+	// shell or malware, code that can take commands from or send data to
+	// addresses the call doesn't show.
+	{on: "restoreSecurityQuarantined", reach: reachAsks},
+
 	// Add-ons' kinds and actions, whose fields aren't known until the
 	// add-on is installed, so no rule here can say which reach an address.
 	{on: "createSchemaKindResource", reach: reachAsks},

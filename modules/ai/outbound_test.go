@@ -416,7 +416,7 @@ func TestReplayedChangesAreAccountedFor(t *testing.T) {
 			t.Errorf("%s is offered as a tool", id)
 		}
 	}
-	for _, id := range []string{"restoreBackupsAccount", "importMigrationAccounts", "rollbackBuilderRecipe", "rollbackCoreUpdateSettings", "createDnsRecord", "updateDnsRecord",
+	for _, id := range []string{"restoreBackupsAccount", "importMigrationAccounts", "rollbackBuilderRecipe", "rollbackCoreUpdateSettings", "restoreSecurityQuarantined", "createDnsRecord", "updateDnsRecord",
 		"importDnsRecords", "createSchemaKindResource", "updateSchemaKindResource", "runSchemaKindAction", "importAutomationsWorkflow",
 		"runAutomationsWorkflow", "approveAutomationsWorkflow"} {
 		if tool, ok := offered[id]; !ok || !tool.Approval || !tool.asks(nil) {
