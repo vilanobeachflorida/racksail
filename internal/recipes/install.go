@@ -807,8 +807,9 @@ func (e *Engine) UninstallRequest(ctx context.Context, id store.ID, in Uninstall
 		return changeset.Request{}, err
 	}
 	keepData := true
-	if r, err := Parse([]byte(inst.Spec.Recipe)); err == nil {
-		keepData = r.Uninstall.Keeps()
+	recipe, err := Parse([]byte(inst.Spec.Recipe))
+	if err == nil {
+		keepData = recipe.Uninstall.Keeps()
 	}
 	if in.KeepData != nil {
 		keepData = *in.KeepData
@@ -830,7 +831,7 @@ func (e *Engine) UninstallRequest(ctx context.Context, id store.ID, in Uninstall
 			return changeset.Request{}, err
 		}
 	}
-	keepReferenced(inst.Spec.Resources, specs, kept)
+	keepReferenced(inst.Spec.Resources, specs, e.needs(recipe, inst.Spec.Resources), kept)
 	req := changeset.Request{Title: "Uninstall " + inst.Spec.Name}
 	for i := len(inst.Spec.Resources) - 1; i >= 0; i-- {
 		res := inst.Spec.Resources[i]
@@ -859,10 +860,38 @@ func (e *Engine) keeps(ctx context.Context, r *store.Resource, keepData bool) (b
 	return e.opts.HoldsData(ctx, r)
 }
 
+// needs maps each of an installation's resources to those its recipe says
+// it depends on that hold no data, such as the database user a site
+// connects as, which its spec doesn't name. Whether a resource holding data
+// is worth keeping was asked of it alone.
+func (e *Engine) needs(r *Recipe, resources []InstalledResource) map[store.ID][]store.ID {
+	if r == nil {
+		return nil
+	}
+	installed := map[string]InstalledResource{}
+	for _, res := range resources {
+		installed[res.Name] = res
+	}
+	out := map[store.ID][]store.ID{}
+	for _, res := range r.Resources {
+		from, ok := installed[res.Name]
+		if !ok {
+			continue
+		}
+		for _, name := range res.DependsOn {
+			if dep, ok := installed[name]; ok && (e.opts.DataKinds == nil || !e.opts.DataKinds(dep.Kind)) {
+				out[from.ID] = append(out[from.ID], dep.ID)
+			}
+		}
+	}
+	return out
+}
+
 // keepReferenced keeps, with what is kept, the installation's resources a
-// kept one refers to, such as the network a kept app joins: removing them
-// would break what stays, or be refused while it is used.
-func keepReferenced(resources []InstalledResource, specs map[store.ID][]byte, kept map[store.ID]bool) {
+// kept one refers to or needs, such as the network a kept app joins or the
+// database user a kept site connects as: removing them would break what
+// stays, or be refused while it is used.
+func keepReferenced(resources []InstalledResource, specs map[store.ID][]byte, needs map[store.ID][]store.ID, kept map[store.ID]bool) {
 	for more := true; more; {
 		more = false
 		for _, res := range resources {
@@ -870,7 +899,7 @@ func keepReferenced(resources []InstalledResource, specs map[store.ID][]byte, ke
 				continue
 			}
 			for id, k := range kept {
-				if k && bytes.Contains(specs[id], []byte(res.ID)) {
+				if k && (bytes.Contains(specs[id], []byte(res.ID)) || slices.Contains(needs[id], res.ID)) {
 					kept[res.ID], more = true, true
 					break
 				}

@@ -3,6 +3,7 @@ package recipes
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -65,18 +66,68 @@ func TestKeepReferenced(t *testing.T) {
 		ids["models"]:   []byte(`{}`),
 	}
 	kept := map[store.ID]bool{ids["cache"]: true}
-	keepReferenced(resources, specs, kept)
+	keepReferenced(resources, specs, nil, kept)
 	for name, want := range map[string]bool{"network": false, "database": false, "server": false, "cache": true, "models": true} {
 		if kept[ids[name]] != want {
 			t.Errorf("keeping the cache keeps the %s: %v", name, kept[ids[name]])
 		}
 	}
 	kept = map[store.ID]bool{ids["server"]: true}
-	keepReferenced(resources, specs, kept)
+	keepReferenced(resources, specs, nil, kept)
 	for name := range ids {
 		if !kept[ids[name]] {
 			t.Errorf("keeping the server, which refers to the rest, doesn't keep the %s", name)
 		}
+	}
+	// What a kept resource needs is kept too, though its spec doesn't
+	// name it, and so is what that refers to.
+	kept = map[store.ID]bool{ids["models"]: true}
+	keepReferenced(resources, specs, map[store.ID][]store.ID{ids["models"]: {ids["database"]}}, kept)
+	for name, want := range map[string]bool{"network": true, "database": true, "server": false, "cache": false, "models": true} {
+		if kept[ids[name]] != want {
+			t.Errorf("keeping the models, which need the database, keeps the %s: %v", name, kept[ids[name]])
+		}
+	}
+}
+
+// A kept resource needs what its recipe says it depends on that holds no
+// data, such as the user a site connects to its database as; what holds
+// data is asked on its own whether it is worth keeping.
+func TestNeeds(t *testing.T) {
+	r, err := Parse([]byte(`format: 1
+kind: app
+id: shop
+name: Shop
+version: "1.0"
+summary: A shop.
+description: A shop and its database.
+license: MIT
+licenseClass: open-source
+homepage: https://example.com/
+source: https://example.com/shop
+maintainers: [{name: Maintainers, github: example}]
+resources:
+  - {name: database, kind: test.database, spec: {}}
+  - {name: user, kind: test.user, spec: {database: "${resources.database.id}"}, dependsOn: [database]}
+  - {name: worker, kind: test.app, spec: {}}
+  - {name: site, kind: test.site, spec: {database: "${resources.database.id}"}, dependsOn: [user, worker]}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]store.ID{}
+	var resources []InstalledResource
+	for _, res := range r.Resources {
+		ids[res.Name] = store.NewID("res")
+		resources = append(resources, InstalledResource{Name: res.Name, Kind: res.Kind, ID: ids[res.Name]})
+	}
+	e := NewEngine(EngineOptions{DataKinds: func(kind string) bool { return kind != "test.user" }})
+	got := e.needs(r, resources)
+	if !slices.Equal(got[ids["site"]], []store.ID{ids["user"]}) || len(got[ids["user"]]) != 0 {
+		t.Errorf("the site needs %v, the user %v; want only the user, %s", got[ids["site"]], got[ids["user"]], ids["user"])
+	}
+	if e.needs(nil, resources) != nil {
+		t.Error("an installation whose recipe can't be read needs something")
 	}
 }
 
