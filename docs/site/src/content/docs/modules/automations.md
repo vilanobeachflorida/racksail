@@ -57,7 +57,7 @@ curl -X POST -H 'Content-Type: application/json' \
 | Step | What it does |
 |---|---|
 | Action | Adds, changes or removes a resource, or takes one of its actions, such as a site's deploy or a database's optimize. A change merges the settings given into the resource's current ones. The step waits until its change set is applied; its result names the change set and the resource, with what the action returned |
-| Read | Reads one resource, or a kind's resources with the labels given, for later steps to look at |
+| Read | Reads one resource, or a kind's resources with the labels given, for later steps to look at: those the workflow may read, up to a limit, 100 unless set otherwise |
 | Condition | Goes on when an expression holds. Otherwise it ends the run, fails it, or goes on anyway, as you choose; when it holds, it can skip ahead to a later step |
 | Wait | Waits for a while, such as `10m` or `1d`, until a time, or until an expression holds, checked again and again up to a limit |
 | Approval | Asks people to approve or reject the run before it goes on, with a message. Only the people it names may decide, or anyone allowed to approve when it names nobody. The run fails when nobody decides in time, a day unless set otherwise |
@@ -99,15 +99,15 @@ Steps can't approve, reject or cancel runs: decisions are for people.
 
 **Runs at once** limits how many runs of the workflow go on at the same time, waiting ones included; a run past the limit waits for its turn, or is skipped, as you choose. The module's settings limit how many runs go on across every workflow. **Time limit for a run** bounds a whole run, waits and approvals included, a day unless set otherwise.
 
-**Pause** stops the workflow's triggers until **Resume**; a paused workflow can't be run by hand either.
+**Pause** stops the workflow's triggers until **Resume**; a paused workflow can't be run by hand either. Schedules pass while it is paused: on **Resume**, each one waits for its next time rather than making up for the times it missed.
 
 ## Run history
 
-Each workflow's page lists its runs, and **Automations → Run history** lists every run you may see, newest first, with a filter by state; **Show older runs** under the list goes further back. The home screen's automations card says which runs wait for approval and how many failed in the last day. A run's page shows what started it, each step's state, how long it took, how many tries it needed, what it logged, its result and a link to its change set, and the run's inputs and variables. Runs waiting for approval are listed at the top of the automations screen, and approved or rejected from the run's page, with a comment kept with the decision. **Cancel run** stops a run before its next step; what its finished steps changed stays, and each change can be undone from its change set.
+Each workflow's page lists its runs, and **Automations → Run history** lists every run you may see, newest first, with a filter by state; **Show older runs** under the list goes further back. The home screen's automations card says how many runs wait for approval and how many failed in the last day, counted over every run, however many there are. A run's page shows what started it, each step's state, how long it took, how many tries it needed, what it logged, its result and a link to its change set, and the run's inputs and variables. Runs waiting for approval are listed at the top of the automations screen, the newest 50 with how many more wait, and approved or rejected from the run's page, with a comment kept with the decision. **Cancel run** stops a run before its next step; what its finished steps changed stays, and each change can be undone from its change set.
 
-A run reads with the workflow's identity, which may read everything where the workflow belongs, so its steps' results, its variables and what its trigger handed it can hold what you may not read. Someone who may see the workflow but not all of that sees how each step went and what it logged, without those, and the run's page says so.
+A run reads with the workflow's identity, which may read everything where the workflow belongs, so its steps' results, its variables, what its trigger handed it and whatever its expressions put into words, such as an approval's message or a notification's title, can hold what you may not read. Someone who may see the workflow but not all of that sees how each step went, what it logged and why it failed, without those: log lines leave out what expressions gave them, and they see an approval's message only when they may decide it. The run's page says when something is left out. Why a step failed never quotes what an expression gave; the log line beside it does, for those who may see it.
 
-The run history is kept for as many days as the module's settings say.
+The module's settings say for how many days the history of runs that ended is kept, and how many runs that ended each workflow keeps at most, older ones going first. Runs that haven't ended are kept, however old.
 
 ### Failure alerts
 
@@ -146,12 +146,13 @@ workflow:
 
 ## Settings
 
-The module's settings, under **Settings → Modules → Automations**:
+The module's settings are part of its `core.module` resource, which you change like any other: **Edit** on the module's screen under **Panel → Modules**, or `PUT /api/v1/core/modules/{id}`.
 
 | Setting | What it does |
 |---|---|
 | `maxRunning` | How many runs may go on at once across every workflow, waiting ones included, from 1 to 100; more wait for their turn. 10 unless changed |
 | `keepDays` | How long the history of runs that ended is kept, from 1 to 365 days; 30 unless changed |
+| `keepRuns` | How many runs that ended each workflow keeps at most, from 10 to 100000; older ones go first, however few days old. 1000 unless changed |
 | `eventsPerMinute` | How many runs events may start for one workflow in a minute, from 1 to 600; 30 unless changed |
 | `webhooksPerMinute` | How many deliveries one workflow's webhooks take in a minute, from 1 to 600; 60 unless changed. More are answered with 429 Too Many Requests |
 | `webhookKB` | The largest body a webhook takes, in KB, up to 4096; 256 unless changed |

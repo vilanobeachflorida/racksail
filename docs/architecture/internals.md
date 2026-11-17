@@ -577,7 +577,7 @@ Each fake keeps in memory what its provider would, as if the plans it answered w
 | `edge.certificates` | `ServiceCertificates` | the panel (`internal/edge/publishing`) | mail |
 | `mail.sending` | `PlatformMail` | mail | the panel's notifications |
 | `core.data` | `DataContributions` | the panel, from every `BackupProvider` | backups, snapshots, the account archive, the recipe engine |
-| `monitoring.targets` | `MonitoringTargets` | every module that runs something: web, databases, dns, mail, network, containers, vms, shares, home, storage, backups, ai, cluster, security, builder; hosting, for its customers' accounts; the marketplace, for its catalogs and what is installed from them; and performance, for its measuring and what it measured | monitoring |
+| `monitoring.targets` | `MonitoringTargets` | every module that runs something: web, databases, dns, mail, network, containers, vms, shares, home, storage, backups, ai, cluster, security, builder; hosting, for its customers' accounts; the marketplace, for its catalogs and what is installed from them; performance, for its measuring and what it measured; and automations, for how many runs go on, wait and fail | monitoring |
 | `hosting.usage` | `UsageReporter` | every module whose resources plans limit: web, databases, mail, network, ai, vms | hosting |
 | `hosting.suspensions` | `AccountSuspensions` | hosting | files, mail, databases, shares: whatever lets an account's people in other than through the edge |
 | `hosting.plans` | `AccountPlans` | hosting | every module that offers what a plan decides: web, files, backups, containers, performance, ai, monitoring; and the rules engine, for `plan` |
