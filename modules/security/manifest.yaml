@@ -9,7 +9,9 @@ dependencies:
   uses: [files, web]
   note: >-
     Scans read accounts' files through Files and terminal, so without it scans have nothing to read and
-    wait for it. Deploys of web hosting's sites are checked for known web shells before they go live.
+    wait for it. Deploys, pushes and refreshes of web hosting's sites are checked for known web shells
+    before they go live; releases built from Git or downloaded from a URL are checked once live and
+    rolled back when they hold one.
 profiles: []
 hardware:
   arch: [amd64, arm64]
@@ -66,7 +68,9 @@ settings:
     blockDeploys:
       type: boolean
       default: true
-      description: Whether deploys of sites that hold a known web shell are refused.
+      description: >-
+        Whether deploys, pushes and refreshes of sites that hold a known web shell are refused, and
+        releases found to hold one once live are rolled back to the release before.
 permissions:
   - name: security.finding.read
     description: See what scans found in the files one may read, and the scans' runs.

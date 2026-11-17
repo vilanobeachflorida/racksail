@@ -3,7 +3,7 @@ title: "Security scanning"
 description: "Malware and web-shell scanning, and system file integrity."
 ---
 
-The security scanning module looks for what an attacker leaves behind. Scans read accounts' files for PHP web shells with Racksail's own rules and, once you allow it, for malware with [ClamAV](https://www.clamav.net/). Deploys of sites that hold a known web shell are refused before they go live. Integrity monitoring watches the server's system files, such as those in `/etc` and `/usr/bin`, and tells you when they change. Open **Security scanning** in the rail: the overview counts what needs a look, lists the latest runs and shows what scans look with.
+The security scanning module looks for what an attacker leaves behind. Scans read accounts' files for PHP web shells with Racksail's own rules and, once you allow it, for malware with [ClamAV](https://www.clamav.net/). Deploys of sites that hold a known web shell are refused before they go live, and releases found to hold one once live are rolled back. Integrity monitoring watches the server's system files, such as those in `/etc` and `/usr/bin`, and tells you when they change. Open **Security scanning** in the rail: the overview counts what needs a look, lists the latest runs and shows what scans look with.
 
 Scans read files through **Files and terminal**, so turn that module on first; without it scans wait and say so.
 
@@ -15,7 +15,9 @@ A scan reads files and reports what it finds. Add one on **Security scanning →
 - **What it looks for.** **Web shells** runs Racksail's rules for PHP. **Malware** adds ClamAV. **Quarantine** moves what the scan finds into quarantine at once; otherwise it is only reported.
 - **When.** Hourly, daily or weekly at the hour you choose (UTC), or only when you start it. **Scan uploads** also scans files as they are uploaded through the file manager, and sites' new releases as they are deployed.
 
-**Scan now** on a scan starts it as a job, whose log names each file it finds something in. The run's outcome, the files it read and what it found show on the overview, and the scan's status counts its open findings.
+**Scan now** on a scan starts it as a job, whose log names each file it finds something in. The run's outcome, the files it read and what it found show on the overview, and the scan's status counts its open findings. While **Files and terminal** is off, a scan's status says it is waiting for it, the attention inbox says so too, and a scan started anyway records a failed run that says why.
+
+Deleting a scan deletes its runs and its findings; files it quarantined stay in quarantine until their time is up. Deleting an account deletes what scans found in its files, its scans' runs and its quarantined files.
 
 ### Web-shell rules
 
@@ -35,26 +37,33 @@ The signatures are checked for several times a day (**signature checks a day**, 
 
 ## Findings
 
-Each file a scan found something in is a finding, on **Security scanning → Findings** and in the [attention inbox](../home/) of those who may see the account's files. A finding is about one file: found again, it stays one finding with the time it was last seen.
+Each file a scan found something in is a finding, on **Security scanning → Findings** and in the [attention inbox](../home/) of those who may see the account's files. A finding is about one file: found again, it stays one finding with the time it was last seen. The list shows a page at a time, newest first; **Show more** loads the next.
 
 - **Quarantine** moves the file out of the account's files. A file that changed since it was found is left alone.
-- **It's safe** marks the finding as ignored: scans leave the file alone until its contents change.
-- **Resolved** marks it as dealt with. A whole run that no longer finds a file resolves its finding by itself.
+- **It's safe** marks the finding as ignored: scans and deploy checks leave files with exactly these contents in the account alone, until the contents change.
+- **Resolved** marks it as dealt with. A whole run that no longer finds a file resolves its finding by itself, and a scan that finds the file again opens it again.
+- **Open again** undoes **It's safe** or **Resolved**.
+
+Each of these asks first, with a preview of what it changes that the server works out without changing anything: a quarantine's preview checks the file is still there to move and says when the quarantined copy would be deleted for good. Confirming sends the change once, even when you have to try again after a dropped connection.
+
+A file found inside an archive uploaded for a deploy shows as the file within the archive, such as `theme/shell.php in sites/blog/uploads/theme.zip`. It can't be quarantined on its own; delete the archive instead.
 
 ## Quarantine
 
 Quarantined files live in the agent's own state, `/var/lib/racksail-agent/security/quarantine`, which only root reads, so nothing the account runs, nothing the panel serves and not even the panel's own user can reach them. **Security scanning → Quarantine** lists them with where each was and why.
 
-- **Put back** writes the file where it was, owned by the account's user. It never replaces a file that is there now, and marks the finding as safe.
+- **Put back** writes the file where it was, owned by the account's user. It never replaces a file that is there now, and marks the finding as safe. Its preview says when a file is in the way; through the API, `path` puts it back under another name.
 - **Delete for good** deletes it at once.
 
 Quarantined files are deleted for good after **quarantine days** (90 by default). They stay out of backups on purpose, so a restore never brings malware back. Removing the module without its data deletes them; removing it with its data keeps them.
 
 ## Deploys
 
-While **block deploys** is on, as it is by default, a deploy of a [site](../web/) is checked before anything goes live: an uploaded archive, or the live files of the site it copies from, as pushing staging does. A file a critical or high rule matches stops the deploy, and the deploy's change says which file and which rule. Remove the file and deploy again.
+While **block deploys** is on, as it is by default, deploys, pushes and refreshes of [sites](../web/) are checked before anything goes live. The check reads what the change would make live: an uploaded archive, or the files of the site it copies from, as pushing staging to production and refreshing staging from production do, read through that site's current release the way the copy reads them. A file a critical or high rule matches stops the change, and the change says which file and which rule; a preview of the change shows the refusal too, without recording it. Remove the file and deploy again. If you know the file is safe, mark its finding **It's safe**: a deploy that holds the same contents then goes ahead.
 
-A deploy from Git can only be read once it is checked out, so its new release is scanned as soon as it is live, by each scan that scans uploads and reads the account's files. When the files can't be read in time, as when the agent is away, the deploy goes ahead and the next scan reads them.
+A release built from Git, or downloaded from an archive's URL, only exists once it is checked out or downloaded, so it is read as soon as it is live. If it holds a known web shell, the module rolls the site back to the ready release before it, as a change of its own that names the file and what it matched, and the finding and the `security.deploy.refused` event say it was rolled back. A site edited in place has no release to go back to, so what is found in it is reported, not rolled back.
+
+When the check before a change can't finish in time, as when the agent is away, the change goes ahead and the check once it is live reads its files. With **block deploys** off, nothing is refused or rolled back. Either way, each scan that scans uploads and reads the account's files scans a site's new release as soon as it is live.
 
 ## File integrity
 
@@ -71,7 +80,7 @@ The module's settings are:
 | Largest file | 100 MB | Files larger than this are counted as skipped. |
 | Signature checks a day | 12 | How often ClamAV checks for new signatures. |
 | Quarantine days | 90 | How long quarantined files are kept. |
-| Block deploys | On | Whether deploys holding a known web shell are refused. |
+| Block deploys | On | Whether deploys, pushes and refreshes holding a known web shell are refused, and releases found to hold one once live rolled back. |
 
 ## Permissions
 
@@ -95,4 +104,6 @@ Monitoring records `racksail_security_findings_open` by severity, `racksail_secu
 
 ## API
 
-Besides the operations of scans and integrity monitoring, the API has `GET /api/v1/security/findings`, `POST /api/v1/security/findings/{id}/state`, `POST /api/v1/security/findings/{id}/quarantine`, `GET /api/v1/security/quarantine`, `POST /api/v1/security/quarantine/{id}/restore`, `DELETE /api/v1/security/quarantine/{id}`, `GET /api/v1/security/runs`, `GET /api/v1/security/integrity/report`, `GET /api/v1/security/engines` and `POST /api/v1/security/clamav/signatures`. Each that changes something takes `dryRun` and an `Idempotency-Key`, and is recorded in the audit log.
+Besides the operations of scans and integrity monitoring, the API has `GET /api/v1/security/findings`, `POST /api/v1/security/findings/{id}/state`, `POST /api/v1/security/findings/{id}/quarantine`, `GET /api/v1/security/quarantine`, `POST /api/v1/security/quarantine/{id}/restore`, `DELETE /api/v1/security/quarantine/{id}`, `GET /api/v1/security/runs`, `GET /api/v1/security/integrity/report`, `GET /api/v1/security/engines` and `POST /api/v1/security/clamav/signatures`. Each that changes something takes `dryRun` and an `Idempotency-Key`, and is recorded in the audit log. A dry run changes nothing: a quarantine's checks with the agent that the file is still there to move, and a restore's that nothing is in the way.
+
+The lists answer a page at a time, newest first, with only what the caller may see. `limit` sets how many rows a page holds (100 by default, at most 500), and the answer's `next`, empty on the last page, is the `cursor` that gets the next one.
