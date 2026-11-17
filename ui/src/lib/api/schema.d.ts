@@ -1829,13 +1829,13 @@ export interface paths {
         };
         /**
          * List moves
-         * @description Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. Lists the moves you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with websites or apps published on the web moves only to the panel's own server, whose web server serves them. Lists the moves you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listClusterMoves"];
         put?: never;
         /**
          * Create an account move
-         * @description Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with websites or apps published on the web moves only to the panel's own server, whose web server serves them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createClusterMove"];
         delete?: never;
@@ -1853,7 +1853,7 @@ export interface paths {
         };
         /**
          * Get an account move
-         * @description Returns one account move: its settings (spec), and what Racksail last saw of it (status). Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server.
+         * @description Returns one account move: its settings (spec), and what Racksail last saw of it (status). Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with websites or apps published on the web moves only to the panel's own server, whose web server serves them.
          */
         get: operations["getClusterMove"];
         /**
@@ -20475,7 +20475,7 @@ export interface components {
             /** @description The one-time join token, which isn't kept anywhere and isn't shown again; empty for a dry run */
             token?: string;
         };
-        /** @description Account move: Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. */
+        /** @description Account move: Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with websites or apps published on the web moves only to the panel's own server, whose web server serves them. */
         ClusterMove: {
             /**
              * Format: date-time

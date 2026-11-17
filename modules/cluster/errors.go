@@ -27,6 +27,7 @@ var (
 	ErrMoveBusy           = i18n.Define("cluster.move_busy", http.StatusConflict, "The account {account} is moving already; finish or remove that move first.")
 	ErrMoveStage          = i18n.Define("cluster.move_stage", http.StatusConflict, "The move can't do that while it is {stage}.")
 	ErrMoveResource       = i18n.Define("cluster.move_resource", http.StatusConflict, "{resource} doesn't run on its new server: {reason}.")
+	ErrMoveServed         = i18n.Define("cluster.move_served", http.StatusConflict, "The account {account} has websites or apps published on the web, which only the panel's own server serves for now, so moving it to {server} would take them offline.")
 	ErrStandbyTaken       = i18n.Define("cluster.standby_taken", http.StatusConflict, "There is already a standby pair called {value}.")
 	ErrStandbyPaired      = i18n.Define("cluster.standby_paired", http.StatusConflict, "One of the servers is in the standby pair {name} already; a server is in one pair at most.")
 	ErrStandbyState       = i18n.Define("cluster.standby_state", http.StatusConflict, "The standby pair can't do that while it is {state}.")

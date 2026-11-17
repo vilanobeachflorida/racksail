@@ -17,6 +17,7 @@
   "error.cluster.move_busy": "The account {account} is moving already; finish or remove that move first.",
   "error.cluster.move_stage": "The move can't do that while it is {stage}.",
   "error.cluster.move_resource": "{resource} doesn't run on its new server: {reason}.",
+  "error.cluster.move_served": "The account {account} has websites or apps published on the web, which only the panel's own server serves for now, so moving it to {server} would take them offline.",
   "error.cluster.standby_taken": "There is already a standby pair called {value}.",
   "error.cluster.standby_paired": "One of the servers is in the standby pair {name} already; a server is in one pair at most.",
   "error.cluster.standby_state": "The standby pair can't do that while it is {state}.",

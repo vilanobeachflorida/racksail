@@ -92,7 +92,8 @@ var Move = store.Define[MoveSpec, MoveStatus](store.KindInfo{
 	Title: "Account move", Plural: "moves",
 	Description: "Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, " +
 		"with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. " +
-		"The old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server.",
+		"The old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. " +
+		"An account with websites or apps published on the web moves only to the panel's own server, whose web server serves them.",
 	Risks: store.Risks{Create: store.RiskMedium, Update: store.RiskLow, Delete: store.RiskMedium},
 	Actions: []store.Action{
 		{
@@ -209,7 +210,42 @@ func (m *Module) checkMove(ctx context.Context, c *hooks.Context) error {
 	if cands[i].Skew == SkewBehind {
 		return ErrNotPlaceable.New("server", srv.Spec.Name, "reason", "it runs an older Racksail release than the panel, which can't put a moving account's files in place; upgrade it first")
 	}
+	// Websites and published apps are served through the panel's own
+	// server, which reaches only what runs there, so a cutover elsewhere
+	// would take them offline.
+	if kind, err := m.servedOnWeb(ctx, rd, spec.Account); err != nil {
+		return err
+	} else if kind != "" {
+		return ErrMoveServed.New("account", string(spec.Account), "server", srv.Spec.Name)
+	}
 	return nil
+}
+
+// servedKinds are the kinds of an account's that the web reaches through
+// the panel's own server: its websites and its published apps.
+var servedKinds = []string{"web.site", "core.publication"}
+
+// servedOnWeb returns the kind of one of an account's resources served on
+// the web through the panel's own server, or "" when it has none. Kinds
+// of modules that aren't there have none.
+func (m *Module) servedOnWeb(ctx context.Context, rd store.Reader, account store.ID) (string, error) {
+	svc := m.services()
+	scope := store.AccountScope(account)
+	for _, kind := range servedKinds {
+		if _, ok := svc.Kinds.Get(kind); !ok {
+			continue
+		}
+		page, err := rd.List(ctx, store.Query{Kind: kind, Scope: &scope, Limit: 1})
+		if err != nil {
+			return "", err
+		}
+		for _, r := range page.Items {
+			if !r.Deleted() {
+				return kind, nil
+			}
+		}
+	}
+	return "", nil
 }
 
 // moveReconciler starts a new move's first copy and clears what a removed

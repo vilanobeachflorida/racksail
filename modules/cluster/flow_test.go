@@ -703,3 +703,71 @@ func TestMoveStoresWhereItComesFrom(t *testing.T) {
 		t.Errorf("before the reconcile's status is stored, the move holds %+v, %v", stored.Status, err)
 	}
 }
+
+// siteKind stands in for web hosting's websites, which the panel's own
+// server serves.
+var siteKind = store.Define[pageSpec, store.Status](store.KindInfo{
+	Name: "web.site", Prefix: "site", Scope: store.ScopeAccount,
+	Title: "Website", Plural: "websites", Description: "A website, for the cluster's tests.",
+})
+
+type sitesModule struct{ modules.Base }
+
+func (sitesModule) Kinds() []store.Kind { return []store.Kind{siteKind} }
+
+func (sitesModule) Reconcilers() []reconcile.Reconciler {
+	return []reconcile.Reconciler{reconcile.Typed(siteKind, readyPage{})}
+}
+
+func newSitesModule() sitesModule {
+	return sitesModule{modules.NewBase([]byte(`id: web
+name: Web hosting
+description: Websites, for the cluster's tests.
+version: 0.1.0
+license: AGPL-3.0-or-later
+category: hosting
+dependencies: {}
+profiles: [all-in-one]
+hardware: {arch: [amd64, arm64]}
+cost: {idleMemoryMB: 1, activeMemoryMB: 4, diskMB: 1}
+upstream: []
+`))}
+}
+
+// An account with a website, which only the panel's own server serves,
+// can't move to another server, where nothing would serve it; one without
+// any can, and one with a website can move to the panel's server.
+func TestMoveRefusesServedAccount(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, _ := clusterOfTwoWith(t, nil, nil, newSitesModule())
+	e.TurnOn(t, "web")
+	move := func(acct, to store.ID) error {
+		_, err := e.Submit(t, changeset.Request{Title: "Move the account", DryRun: true, Changes: []changeset.Change{{
+			Op: changeset.OpCreate, Kind: Move.Name(), Scope: store.ServerScope(),
+			Spec: modulestest.JSON(t, MoveSpec{Account: acct, To: to}),
+		}}})
+		return err
+	}
+	quiet := e.Account(t)
+	if err := move(quiet.ID, web2); err != nil {
+		t.Fatalf("moving an account without websites: %v", err)
+	}
+	served := e.Account(t)
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{
+			Meta: store.Meta{ID: store.NewID(siteKind.Info().Prefix), Kind: siteKind.Name(), Scope: served},
+			Spec: modulestest.JSON(t, pageSpec{Name: "example.com"}),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := move(served.ID, web2); !ErrMoveServed.Is(err) {
+		t.Errorf("moving an account with a website to web2: %v", err)
+	}
+	if err := (&servers{m: m}).Moved(ctx, served.ID, web2); err != nil {
+		t.Fatal(err)
+	}
+	if err := move(served.ID, ""); err != nil {
+		t.Errorf("moving an account with a website back to the panel's server: %v", err)
+	}
+}

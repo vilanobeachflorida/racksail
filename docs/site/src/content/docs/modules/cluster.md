@@ -68,7 +68,7 @@ The panel's own server takes no accounts unless the settings let it, as on a sma
 
 A move takes an account to another server while it keeps running. Start one from the account's **Server** tab, which says where the account runs, or from **Multi-server → Moves → Move an account**:
 
-1. Choose the account and the server it goes to, which must have joined, run the panel's release and have the web role. The panel's own server is offered too.
+1. Choose the account and the server it goes to, which must have joined, run the panel's release and have the web role. The panel's own server is offered too. An account with websites or apps published on the web moves only to the panel's own server for now, since that server's web server is the one that serves them.
 2. Choose how short its DNS records are kept while it moves, 300 seconds unless you change it, from 30 to 3600, and whether the cutover waits for you.
 3. Check the preview and apply it.
 
@@ -129,7 +129,7 @@ The module's own records, its servers, placement settings, moves, standby pairs 
 
 - Moves copy directories that aren't subvolumes of their own, such as the files of an account without a disk quota, in full each time.
 - Standby pairs copy databases as dumps made with each copy, not as replicas that follow every change.
-- Websites and apps published on the web are served through the panel's own server, which reaches only what runs there, so they are served only while their account runs on the panel's server, not once it is placed on another server or a move or a failover takes it there.
+- Websites and apps published on the web are served through the panel's own server, which reaches only what runs there, so they are served only while their account runs on the panel's server: a move to another server refuses an account with any, and a failover to another server leaves them unserved until it fails back.
 - Sites and apps reach their databases on their own server only. Keep an account's database servers on the server the account runs on: one on a server with the databases role, apart from the account's, can't be reached from it yet, and a move leaves an account's databases where they are.
 - A standby panel is up to a minute behind the panel: what changed after the replica last arrived isn't there once the standby is promoted.
 - A promoted standby sets up again what ran on the lost panel's own server, its accounts and the rest, as the panel's database describes them, but without their files or the contents of their databases: bring those back from backups.
