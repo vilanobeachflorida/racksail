@@ -883,6 +883,62 @@ export class FakePanel {
     this.secrets.set(ref, value);
   }
 
+  /**
+   * Sets secret fields of a resource the fake panel holds as a change that
+   * brought their values would: each value is kept as one of the resource's
+   * secrets and the field holds its reference, which it returns by field.
+   * The fields are dotted paths, such as a kind's secret fields.
+   */
+  putSecrets(id: string, values: Record<string, string>): Record<string, string> {
+    const r = this.objects.get(id);
+    if (!r) return {};
+    const cs = this.#next("chg_test");
+    const refs: Record<string, string> = {};
+    for (const [path, value] of Object.entries(values)) {
+      const ref = secretRef(id, path, cs);
+      this.secrets.set(ref, value);
+      setPath(r.spec, path, ref);
+      refs[path] = ref;
+    }
+    return refs;
+  }
+
+  /**
+   * Does with the values a change brings what the panel does. For a kind
+   * the add-on adds, each is the value of one of its secret fields, kept as
+   * a secret named for the field and the change set, whose reference the
+   * field then holds; a secret field never holds a value itself. Other
+   * kinds' values are kept by the name they came with. It returns the
+   * values by reference.
+   */
+  #keepSecrets(change: ResourceChange, cs: string, values: Record<string, string>): Map<string, string> {
+    const kept = new Map<string, string>();
+    const decl = (this.manifest.kinds ?? []).find((k) => k.name === change.kind);
+    if (!decl || change.op === "delete" || change.op === "action") {
+      for (const [name, value] of Object.entries(values)) kept.set(`${change.id}/${name}`, value);
+      return kept;
+    }
+    const fields = decl.secrets ?? [];
+    const doc = change.after;
+    if (!isObject(doc)) throw new Refused(422, "core.invalid", `The settings of a ${change.kind} must be an object.`);
+    for (const path of fields) {
+      const v = pathValue(doc, path);
+      if (typeof v === "string" && v !== "" && !v.startsWith(`${change.id}/`)) {
+        throw new Refused(422, "core.invalid", `${path} of a ${change.kind} holds a reference to one of the resource's own secrets, and its value is sent separately, in secrets.`);
+      }
+    }
+    for (const [path, value] of Object.entries(values)) {
+      if (!fields.includes(path)) throw new Refused(422, "core.invalid", `${path} isn't a secret field of ${change.kind}.`);
+      let field = "";
+      if (value !== "") {
+        field = secretRef(change.id, path, cs);
+        kept.set(field, value);
+      }
+      setPath(doc, path, field);
+    }
+    return kept;
+  }
+
   #addonActor(): Actor {
     return { type: "addon", id: "addon_test", name: this.manifest.id, source: "addon" };
   }
@@ -917,19 +973,24 @@ export class FakePanel {
 
   // Records a change the add-on asked for, plans its change set as the
   // panel would, and applies it unless it is a dry run.
-  #answer(change: ResourceChange, dryRun: boolean, key: string): [number, ChangeSet] {
+  #answer(change: ResourceChange, dryRun: boolean, key: string, secrets: Record<string, string> = {}): [number, ChangeSet] {
     const kept = key ? this.#keys.get(key) : undefined;
     if (kept) return kept;
     this.checkWrite(change);
+    const id = this.#next("chg_api");
+    const values = this.#keepSecrets(change, id, secrets);
     this.submitted.push({
       op: change.op, kind: change.kind, id: change.id, action: change.action ?? "", spec: clone(change.after),
       input: clone(change.input), labels: clone(change.labels), dryRun,
     });
     const cs = this.changeSet([change], { state: dryRun ? "planned" : "applied", actor: this.#addonActor() });
-    cs.id = this.#next("chg_api");
+    cs.id = id;
     if (dryRun) cs.dryRun = true;
     for (const fn of this.#planners) fn(cs);
-    if (!dryRun) this.#apply(cs);
+    if (!dryRun) {
+      this.#apply(cs);
+      for (const [ref, value] of values) this.secrets.set(ref, value);
+    }
     const answer: [number, ChangeSet] = [dryRun ? 200 : 202, this.grants.filterSet(cs)];
     if (key) this.#keys.set(key, answer);
     return answer;
@@ -1036,7 +1097,10 @@ export class FakePanel {
     if (!this.grants.permissions.secrets) return [403, problem(403, "addons.no_secrets", `${this.manifest.name} wasn't allowed to read secrets.`)];
     const owner = this.objects.get(ref.split("/")[0] ?? "");
     const value = this.secrets.get(ref);
-    if (!owner || owner.deleted || !this.grants.canRead(owner.kind)[1] || value === undefined) {
+    // One that may see some fields of a kind reads only the secrets those
+    // fields hold.
+    const [fields, readable] = owner ? this.grants.canRead(owner.kind) : [null, false];
+    if (!owner || owner.deleted || !readable || value === undefined || (fields !== null && !holdsRef(project(owner.spec, fields), ref))) {
       return [404, problem(404, "core.not_found", `${ref} doesn't exist or was deleted.`)];
     }
     return [200, { ref, value }, { "Cache-Control": "no-store" }];
@@ -1081,11 +1145,7 @@ export class FakePanel {
       after: this.grants.writes(kind).whole || !defaults ? spec : mergeDefaults(spec, defaults),
       scope: { level: "server" }, labels: isObject(body["labels"]) ? (body["labels"] as Record<string, string>) : {}, source: { type: "request" },
     };
-    const [status, cs] = this.#answer(change, dryRun, key);
-    if (status === 202 && isObject(body["secrets"])) {
-      for (const [ref, value] of Object.entries(body["secrets"])) this.secrets.set(`${cs.changes[0]?.id ?? ""}/${ref}`, String(value));
-    }
-    return [status, cs];
+    return this.#answer(change, dryRun, key, secretValues(body["secrets"]));
   }
 
   #update(kind: string, rid: string, body: unknown, dryRun: boolean, key: string): [number, unknown] {
@@ -1099,12 +1159,51 @@ export class FakePanel {
       op: "update", kind, id: rid, scope: r.scope, revision: r.revision, before: r.spec, after: body["spec"] as JSONObject,
       labels: labels ?? r.labels ?? {}, labelsBefore: r.labels ?? {}, source: { type: "request" },
     };
-    const [status, cs] = this.#answer(change, dryRun, key);
-    if (status === 202 && isObject(body["secrets"])) {
-      for (const [ref, value] of Object.entries(body["secrets"])) this.secrets.set(`${rid}/${ref}`, String(value));
-    }
-    return [status, cs];
+    return this.#answer(change, dryRun, key, secretValues(body["secrets"]));
   }
+}
+
+/** The values a change brings for secret fields, by field. */
+function secretValues(v: unknown): Record<string, string> {
+  if (!isObject(v)) return {};
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)]));
+}
+
+/**
+ * Names the secret holding a field's value as a change set set it, as the
+ * panel names them: <resource ID>/<field>.<change set ID>, with the field's
+ * capitals as a hyphen and the letter.
+ */
+function secretRef(id: string, path: string, cs: string): string {
+  return `${id}/${path.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}.${cs}`;
+}
+
+function pathValue(doc: Doc, path: string): unknown {
+  let at: unknown = doc;
+  for (const name of path.split(".")) {
+    if (!isObject(at)) return undefined;
+    at = at[name];
+  }
+  return at;
+}
+
+/** Sets the value at a dotted path of an object, making the objects on the way. */
+function setPath(doc: Doc, path: string, v: unknown): void {
+  const names = path.split(".");
+  let at = doc;
+  for (const name of names.slice(0, -1)) {
+    if (!isObject(at[name])) at[name] = {};
+    at = at[name] as Doc;
+  }
+  at[names[names.length - 1] ?? ""] = v;
+}
+
+/** Reports whether a document holds a secret's reference as one of its values. */
+function holdsRef(doc: unknown, ref: string): boolean {
+  if (typeof doc === "string") return doc === ref;
+  if (Array.isArray(doc)) return doc.some((x) => holdsRef(x, ref));
+  if (isObject(doc)) return Object.values(doc).some((x) => holdsRef(x, ref));
+  return false;
 }
 
 /** Carries out one step of a plan, as the panel's agent does. */

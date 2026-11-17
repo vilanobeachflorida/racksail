@@ -108,6 +108,14 @@ export interface KindDecl {
   schema: JSONObject;
   /** A JSON Schema of the status apply returns. */
   status?: JSONObject;
+  /**
+   * The settings that hold secrets, such as a token or a webhook's address,
+   * as dotted paths of string properties of the schema. The panel keeps
+   * their values as the resource's secrets, so the settings the add-on gets
+   * hold a reference to each, which it reads with panel.secret. That takes
+   * permissions.secrets.
+   */
+  secrets?: string[];
   actions?: ActionDecl[];
 }
 
@@ -168,7 +176,18 @@ const scopeFields = ["kind", "fields", "labels", "delete", "actions"];
 const resourceFields = ["cpu", "memoryMB"];
 const uiFields = ["type", "label", "icon", "kind", "path"];
 const routeFields = ["method", "path", "summary"];
-const kindFields = ["name", "prefix", "scope", "title", "plural", "description", "schema", "status", "actions"];
+const kindFields = ["name", "prefix", "scope", "title", "plural", "description", "schema", "status", "secrets", "actions"];
+const secretPathPattern = /^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*$/;
+
+/** Returns the schema of the property at a dotted path of a JSON Schema, through the properties of objects. */
+function schemaProperty(schema: unknown, path: string): Doc | undefined {
+  let at: unknown = schema;
+  for (const name of path.split(".")) {
+    if (!isObject(at) || !isObject(at["properties"])) return undefined;
+    at = at["properties"][name];
+  }
+  return isObject(at) ? at : undefined;
+}
 const actionFields = ["name", "title", "summary", "description", "risk", "destructive", "reversible", "input"];
 const uiTypes = ["nav", "tab", "card", "command", "settings", "column"];
 const methods = ["GET", "POST", "PUT", "PATCH", "DELETE"];
@@ -288,7 +307,7 @@ export function validateManifest(m: unknown): string[] {
   let kinds: unknown[] = [];
   if (Array.isArray(m["kinds"] ?? [])) kinds = (m["kinds"] ?? []) as unknown[];
   else bad("kinds must be a list");
-  problems.push(...kindProblems(kinds, granted));
+  problems.push(...kindProblems(kinds, granted, perms["secrets"] === true));
   return problems;
 }
 
@@ -426,7 +445,7 @@ function uiProblems(e: unknown, routes: Doc[]): string[] {
   return problems;
 }
 
-function kindProblems(kinds: unknown[], granted: string[]): string[] {
+function kindProblems(kinds: unknown[], granted: string[], readsSecrets: boolean): string[] {
   if (!kinds.length) return [];
   const problems: string[] = [];
   const bad = (p: string) => problems.push(p);
@@ -457,6 +476,20 @@ function kindProblems(kinds: unknown[], granted: string[]): string[] {
     for (const key of [`name:${named}`, `prefix:${String(prefix)}`, `plural:${String(plural)}`]) {
       if (seen.has(key)) bad(`the kind ${named} has a name, prefix or plural another of the add-on's kinds has`);
       seen.add(key);
+    }
+    const secrets = k["secrets"] ?? [];
+    if (!isStrings(secrets)) bad(`the secrets of ${named} must be a list of fields`);
+    else {
+      if (secrets.length && !readsSecrets) bad(`the kind ${named} keeps secrets, which the add-on reads with secrets under permissions`);
+      const listed = new Set<string>();
+      for (const path of secrets) {
+        const prop = schemaProperty(k["schema"], path);
+        if (path.length > 48 || !secretPathPattern.test(path)) bad(`the secret field ${q(path)} of ${named} must be camelCase names joined by dots, at most 48 characters`);
+        else if (listed.has(path)) bad(`the kind ${named} names the secret field ${path} twice`);
+        else if (!prop) bad(`the secret field ${path} isn't a property of the schema of ${named}`);
+        else if (prop["type"] !== "string") bad(`the secret field ${path} of ${named} must have type string, as its value is kept as text`);
+        listed.add(path);
+      }
     }
     const actions = k["actions"] ?? [];
     if (!Array.isArray(actions)) {

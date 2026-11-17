@@ -79,3 +79,24 @@ test("writes YAML that reads back as it was written", () => {
   assert.equal(dumpYAML({ list: [{ a: 1, b: [1, 2] }, [], {}, ["x", "y"]] }), "list:\n  - a: 1\n    b: [1, 2]\n  - []\n  - {}\n  - [x, \"y\"]\n");
   assert.equal(dumpYAML({ "1:30": "x", "a,b": ["a,b"] }), '"1:30": x\na,b: ["a,b"]\n');
 });
+
+test("checks a kind's secret fields", () => {
+  const room = {
+    name: "chat.room", prefix: "room", scope: "server", title: "Room", plural: "rooms", description: "x",
+    schema: { type: "object", properties: { url: { type: "string" }, events: { type: "array" }, bot: { type: "object", properties: { token: { type: "string" } } } } },
+    secrets: ["url", "bot.token"],
+  };
+  const perms = { hooks: ["system"], read: [{ kind: "chat.room" }], secrets: true };
+  assert.equal(problems({ ...full, permissions: perms, kinds: [room] }), "");
+  const cases: [Record<string, unknown>, unknown, RegExp][] = [
+    [{ hooks: ["system"] }, ["url"], /reads with secrets under permissions/],
+    [perms, ["password"], /isn't a property of the schema/],
+    [perms, ["events"], /must have type string/],
+    [perms, ["url", "url"], /twice/],
+    [perms, ["URL"], /camelCase/],
+    [perms, "url", /must be a list/],
+  ];
+  for (const [permissions, secrets, problem] of cases) {
+    assert.match(problems({ ...full, permissions, kinds: [{ ...room, secrets }] }), problem, JSON.stringify(secrets));
+  }
+});

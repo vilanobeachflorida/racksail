@@ -3,8 +3,10 @@
  * Discord rooms, through their incoming webhooks, when a site is deployed
  * and when a backup doesn't succeed. The rooms are resources of chat.room, a
  * kind the add-on adds, so people add and change them as they do anything
- * else in the panel. The official add-on in addons/chat-notifier does the
- * same in Go.
+ * else in the panel. A webhook's address is all it takes to post to its
+ * room, so it is a secret field: the panel keeps it as one of the room's
+ * secrets, and the add-on reads it when it posts. The official add-on in
+ * addons/chat-notifier does the same in Go.
  *
  * Observe hooks can't hold a change up: the panel calls them once it is
  * done, and the SDK answers at once and posts in the background.
@@ -20,7 +22,7 @@ export const roomKind = "chat.room";
 /** What a room asks to hear about: deploys of sites, and backups that don't succeed. */
 export type Event = "deploys" | "backups";
 
-/** A room's settings. */
+/** A room's settings, whose url holds the reference to the secret holding the webhook's address. */
 export type Room = { url: string; events: Event[] };
 
 // The webhooks' addresses, which are also the only hosts the add-on may
@@ -31,17 +33,26 @@ const discordHooks = "https://discord.com/api/webhooks/";
 /** Posts a JSON body to a webhook. */
 export type Post = (url: string, body: JSONObject) => Promise<void>;
 
-/** Posts with fetch, giving up after ten seconds. */
+/**
+ * Posts with fetch, giving up after ten seconds. What goes wrong names the
+ * webhook's host only, as the rest of its address is the room's secret.
+ */
 export async function postJSON(url: string, body: JSONObject): Promise<void> {
-  const res = await fetch(url, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(10_000),
-  });
-  if (!res.ok) throw failed(`${new URL(url).host} answered ${res.status} ${res.statusText}`);
+  const host = new URL(url).host;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    throw failed(`${host} couldn't be reached`);
+  }
+  if (!res.ok) throw failed(`${host} answered ${res.status} ${res.statusText}`);
 }
 
-/** Refuses an address that isn't a Slack or Discord incoming webhook. */
+/** Refuses an address that isn't a Slack or Discord incoming webhook, without repeating it. */
 export function checkWebhook(url: string): void {
-  if (!url.startsWith(slackHooks) && !url.startsWith(discordHooks)) throw invalid(`${url} isn't a Slack or Discord incoming webhook`);
+  if (!url.startsWith(slackHooks) && !url.startsWith(discordHooks)) throw invalid("the webhook isn't a Slack or Discord incoming webhook");
 }
 
 /** Returns text as the body a webhook's service takes. */
@@ -64,17 +75,22 @@ export function chatNotifier(post: Post = postJSON): Addon {
     description: "Posts to Slack and Discord rooms when a site is deployed and when a backup doesn't succeed. A small example of observe hooks.",
     permissions: {
       read: [{ kind: "web.site", fields: ["domains"] }, { kind: roomKind }],
+      // Only to read the rooms' webhooks: with no more than the domains of
+      // sites, it reads none of theirs.
+      secrets: true,
       network: ["hooks.slack.com", "discord.com"],
       resources: { cpu: "5%", memoryMB: 32 },
     },
   });
 
   // Rooms are only settings the add-on reads when it posts, so their plans
-  // have no steps; a plan refuses an address that isn't a webhook.
+  // have no steps. The panel checks a webhook's address against the schema
+  // as it keeps it, so the settings only hold a reference to it here.
   addon.kind<Room>({
     name: roomKind, prefix: "room", scope: "server", title: "Chat room", plural: "chat-rooms",
     description: "A Slack or Discord room the chat notifier posts to, by the room's incoming webhook. " +
-      "Anyone who may read rooms sees the webhook's address, which is all it takes to post there.",
+      "The webhook's address is all it takes to post there, so the panel keeps it as a secret.",
+    secrets: ["url"],
     schema: {
       type: "object",
       additionalProperties: false,
@@ -92,7 +108,7 @@ export function chatNotifier(post: Post = postJSON): Addon {
       },
     },
   }, (call) => {
-    if (!call.resource.deleted) checkWebhook(call.resource.spec.url ?? "");
+    if (!call.resource.deleted && !call.resource.spec.url) throw invalid("the room has no webhook");
     return {};
   }, () => ({}));
 
@@ -103,7 +119,8 @@ export function chatNotifier(post: Post = postJSON): Addon {
     for (const room of await addon.panel.all<Room>(roomKind)) {
       if (!room.spec.events?.includes(event)) continue;
       try {
-        await post(room.spec.url, shape(room.spec.url, text));
+        const url = await addon.panel.secret(room.spec.url);
+        await post(url, shape(url, text));
       } catch (e) {
         failures.push(`posting to ${room.id}: ${e instanceof Error ? e.message : String(e)}`);
       }

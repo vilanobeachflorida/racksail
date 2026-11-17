@@ -42,8 +42,11 @@ describe("the chat notifier", () => {
     const addon = chatNotifier(async (url, b) => void posted.push([url, b]));
     addon.log = quiet;
     panel = await FakePanel.start(addon);
-    panel.put(roomKind, { id: "room_01", spec: { url: slackRoom, events: ["deploys"] } });
-    panel.put(roomKind, { id: "room_02", spec: { url: discordRoom, events: ["backups", "deploys"] } });
+    // The panel keeps the rooms' webhooks as their secrets.
+    panel.put(roomKind, { id: "room_01", spec: { events: ["deploys"] } });
+    panel.putSecrets("room_01", { url: slackRoom });
+    panel.put(roomKind, { id: "room_02", spec: { events: ["backups", "deploys"] } });
+    panel.putSecrets("room_02", { url: discordRoom });
   });
 
   afterEach(() => panel.close());
@@ -62,13 +65,48 @@ describe("the chat notifier", () => {
     assert.deepEqual(posted, [[discordRoom, { content: "The backup nightly failed. The disk is full.", allowed_mentions: { parse: [] } }]]);
   });
 
-  test("keeps rooms of webhooks only", async () => {
-    const room = { kind: roomKind, id: "room_03", spec: { url: slackRoom, events: ["deploys"] } };
+  test("keeps rooms with a webhook only", async () => {
+    const room = { kind: roomKind, id: "room_03", spec: { url: "room_03/url.chg_01", events: ["deploys"] } };
     assert.deepEqual((await panel.apply(room)).plan, {});
-    await assert.rejects(panel.plan({ ...room, spec: { url: "https://example.com/hook", events: ["deploys"] } }),
-      (e: unknown) => e instanceof Failure && e.status === 422 && /isn't a Slack or Discord/.test(e.message));
-    assert.deepEqual(await panel.plan({ ...room, spec: { url: "https://example.com/hook", events: [] }, deleted: true }), {});
+    await assert.rejects(panel.plan({ ...room, spec: { events: ["deploys"] } }),
+      (e: unknown) => e instanceof Failure && e.status === 422 && /has no webhook/.test(e.message));
+    assert.deepEqual(await panel.plan({ ...room, spec: { events: [] }, deleted: true }), {});
     assert.throws(() => shape("https://example.com/hook", "hi"), /isn't a Slack or Discord/);
+  });
+
+  test("never names a webhook when posting fails", async () => {
+    panel.put(roomKind, { id: "room_03", spec: { events: ["backups"] } });
+    panel.putSecrets("room_03", { url: "https://example.com/hooks/s3cret" });
+    const failures: string[] = [];
+    panel.addon.log = { ...quiet, error: (msg, e) => void failures.push(`${msg} ${e instanceof Error ? e.message : String(e)}`) };
+    await panel.notify("backups.run.after", { name: "nightly", record: { outcome: "failed" } });
+    assert.equal(failures.length, 1);
+    assert.match(failures[0] ?? "", /posting to room_03: the webhook isn't a Slack or Discord incoming webhook/);
+    assert.doesNotMatch(failures[0] ?? "", /s3cret/);
+  });
+
+  test("declares the webhook a secret field", () => {
+    const kind = panel.manifest.kinds?.find((k) => k.name === roomKind);
+    assert.deepEqual(kind?.secrets, ["url"]);
+    assert.equal(panel.manifest.permissions.secrets, true);
+  });
+
+  test("has its rooms' webhooks kept as secrets by the fake panel", async () => {
+    const room = panel.resource("room_01");
+    assert.match(String(room?.spec["url"]), /^room_01\/url\.chg_test/);
+    assert.equal(panel.secrets.get(String(room?.spec["url"])), slackRoom);
+    // A change through the API keeps a webhook as the panel does, and a
+    // webhook can't stand in the settings themselves.
+    panel.grants.permissions.write = [{ kind: roomKind }];
+    const client = panel.addon.panel;
+    assert.ok(client);
+    const cs = await client.create(roomKind, { spec: { events: ["deploys"] }, secrets: { url: discordRoom } });
+    const id = cs.changes[0]?.id ?? "";
+    const ref = String(panel.resource(id)?.spec["url"]);
+    assert.ok(ref.startsWith(`${id}/url.chg_api`), ref);
+    assert.equal(await client.secret(ref), discordRoom);
+    await assert.rejects(client.create(roomKind, { spec: { url: discordRoom, events: ["deploys"] } }), /value is sent separately/);
+    await assert.rejects(client.create(roomKind, { spec: { events: ["deploys"] }, secrets: { events: "x" } }), /isn't a secret field/);
   });
 });
 
