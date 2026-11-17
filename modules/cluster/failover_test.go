@@ -87,17 +87,27 @@ func TestFailoverByFloatingIP(t *testing.T) {
 	}
 }
 
-// A pair whose address no provider routes can't fail over by floating IP,
-// and says so.
+// A pair fails over by floating IP only through an address a provider
+// routes: one naming another address is refused, and one whose address no
+// provider routes any more says so when it would fail over.
 func TestFailoverByFloatingIPNeedsFailoverAddress(t *testing.T) {
 	ctx := t.Context()
 	addrs := capabilitiestest.NewAddresses()
 	e, m, web2, _ := clusterOfTwoWith(t, []capabilities.Provision{capabilities.Addresses.Provide(addrs)}, nil)
 	accountWithPage(t, e, "# v1\n")
-	plain := store.NewID(floatingKind.Info().Prefix)
-	id := pairOf(t, e, m, web2, FailoverSpec{Method: FailoverFloatingIP, Address: plain, Provider: store.NewID("nfprov")})
+	floating, provider := store.NewID(floatingKind.Info().Prefix), store.NewID("nfprov")
+	failover := FailoverSpec{Method: FailoverFloatingIP, Address: floating, Provider: provider}
+	if _, err := e.Submit(t, changeset.Request{Title: "Pair the panel's server with web2", DryRun: true, Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Standby.Name(), Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, StandbySpec{Name: "panel-standby", Standby: web2, Paused: true, Failover: failover}),
+	}}}); !ErrStandbyAddress.Is(err) {
+		t.Errorf("a pair failing over to an address no provider routes: %v", err)
+	}
+	addrs.Failover(floating, store.NewID("nfprov"))
+	id := pairOf(t, e, m, web2, failover)
+	addrs.Failover(floating, "")
 	if err := m.failover(ctx, id, nil); !ErrStandbyAddress.Is(err) {
-		t.Fatalf("failing over to an address no provider routes: %v", err)
+		t.Fatalf("failing over to an address no provider routes any more: %v", err)
 	}
 	if got := addrs.FailoverMoves(); len(got) != 0 {
 		t.Errorf("the address moved: %q", got)

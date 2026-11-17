@@ -181,7 +181,8 @@ type standbyArgs struct {
 }
 
 // checkStandby refuses a pair whose servers can't be one: the standby must
-// be a joined server, and a server is in one pair at most.
+// be a joined server, and a server is in one pair at most. One that fails
+// over by floating IP must name a failover address.
 func (m *Module) checkStandby(ctx context.Context, c *hooks.Context) error {
 	ch := c.Change
 	if ch == nil || ch.Kind != Standby.Name() {
@@ -202,6 +203,15 @@ func (m *Module) checkStandby(ctx context.Context, c *hooks.Context) error {
 	if spec.Primary != "" {
 		if p, err := Server.Get(ctx, rd, spec.Primary); err != nil || p.Deleted() || p.Status.JoinedAt == nil {
 			return ErrNoServer.New("server", string(spec.Primary))
+		}
+	}
+	// A pair fails over by floating IP only to an address a provider
+	// routes.
+	if spec.Failover.Method == FailoverFloatingIP {
+		if fo, err := m.addressFailover(); err == nil {
+			if _, ok, err := fo.FailoverProvider(ctx, rd, spec.Failover.Address); err != nil || !ok {
+				return ErrStandbyAddress.New("address", string(spec.Failover.Address))
+			}
 		}
 	}
 	pairs, _, err := Standby.List(ctx, rd, store.Query{Limit: store.MaxLimit})

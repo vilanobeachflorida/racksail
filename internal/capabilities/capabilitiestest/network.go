@@ -32,12 +32,17 @@ var (
 	_ capabilities.AddressFailover   = (*Addresses)(nil)
 )
 
-// Failover makes an address one that a provider account routes.
+// Failover makes an address one that a provider account routes, or with
+// no provider one that none does.
 func (a *Addresses) Failover(address, provider store.ID) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.failover == nil {
 		a.failover = map[store.ID]store.ID{}
+	}
+	if provider == "" {
+		delete(a.failover, address)
+		return
 	}
 	a.failover[address] = provider
 }
