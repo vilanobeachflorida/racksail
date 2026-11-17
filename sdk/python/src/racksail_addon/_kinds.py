@@ -2,7 +2,7 @@
 directory, which the panel's agent carries out."""
 
 import base64
-import os
+import posixpath
 
 KIND_OPS = ("WriteFile", "EnsureDir", "RemovePath", "ReadFile", "StatPath", "ListDir")
 
@@ -44,18 +44,32 @@ def list_dir(title, path):
     return _step("ListDir", title, path=path)
 
 
+def _clean(path):
+    # The path as Go's path.Clean writes it, which is the only spelling of a
+    # path the panel takes.
+    clean = posixpath.normpath(path) if path else "."
+    return "/" + clean.lstrip("/") if clean.startswith("//") else clean
+
+
 def check_steps(directory, steps):
     """Return the problems the panel would find with a plan's steps: an
-    operation a plan may not use, or a path outside the add-on's
-    directory."""
+    operation a plan may not use, a path outside the add-on's directory or
+    not written plainly, such as with a trailing slash or .., and files
+    given an owner, since everything a plan writes belongs to root."""
     problems = []
-    root = os.path.normpath(directory)
+    root = _clean(directory)
     for i, step in enumerate(steps):
-        if step.get("op") not in KIND_OPS:
-            problems.append(f"step {i + 1} uses {step.get('op')!r}, which a kind's plan may not")
+        if not isinstance(step, dict) or step.get("op") not in KIND_OPS:
+            op = step.get("op") if isinstance(step, dict) else step
+            problems.append(f"step {i + 1} uses {op!r}, which a kind's plan may not")
             continue
-        path = str((step.get("input") or {}).get("path", ""))
-        clean = os.path.normpath(path)
-        if not os.path.isabs(path) or (clean != root and not clean.startswith(root + os.sep)):
+        inp = step.get("input") or {}
+        path = inp.get("path", "") if isinstance(inp, dict) else ""
+        if not isinstance(path, str) or not path.startswith("/") or path != _clean(path) or (
+                path != root and not path.startswith(root.rstrip("/") + "/")):
             problems.append(f"step {i + 1} reaches {path!r}, outside {directory}")
+            continue
+        owner = inp.get("owner")
+        if owner not in (None, "", {}):
+            problems.append(f"step {i + 1} gives {path!r} an owner; what a kind's plan writes belongs to root")
     return problems

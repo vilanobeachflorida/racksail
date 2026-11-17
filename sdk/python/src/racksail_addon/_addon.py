@@ -3,7 +3,10 @@ kind, the methods of capabilities, the plans and applies of kinds, and
 routes and screens."""
 
 import argparse
+import base64
+import binascii
 import copy
+import http
 import http.server
 import json
 import logging
@@ -16,25 +19,48 @@ import sys
 import threading
 import urllib.parse
 
-from . import _yaml
+from . import _manifest, _yaml
+from ._kinds import check_steps
 from ._panel import NoPanel, Panel
 
-API_VERSIONS = ("v1",)
+API_VERSIONS = _manifest.API_VERSIONS
 
+#: The most the panel sends in one call or request; a change set is far
+#: smaller.
 MAX_CALL = 8 << 20
 
 log = logging.getLogger("racksail_addon")
 
+_TITLES = {400: "Bad Request", 404: "Not Found", 405: "Method Not Allowed", 413: "Request Entity Too Large",
+           422: "Unprocessable Entity", 500: "Internal Server Error", 501: "Not Implemented", 502: "Bad Gateway"}
+
+
+def problem(status, code, detail):
+    """Return problem details as the panel reads them: a title, the status,
+    a stable code and the detail it shows."""
+    title = _TITLES.get(status)
+    if title is None:
+        try:
+            title = http.HTTPStatus(status).phrase
+        except ValueError:
+            title = "Error"
+    return {"title": title, "status": status, "code": code, "detail": detail}
+
 
 class Error(Exception):
-    """An error the panel shows as the add-on's answer."""
+    """An error the panel shows as the add-on's answer. code is a stable
+    code in the form <add-on>.<snake_case>, such as cloudflare.token_refused."""
 
     status = 502
     code = "addon.failed"
 
-    def __init__(self, detail):
+    def __init__(self, detail, code=None, status=None):
         super().__init__(detail)
         self.detail = detail
+        if code:
+            self.code = code
+        if status:
+            self.status = status
 
 
 class Failed(Error):
@@ -49,6 +75,11 @@ class Invalid(Error):
     code = "addon.invalid"
 
 
+class _BadCall(Error):
+    status = 400
+    code = "addon.bad_call"
+
+
 class Deny(Exception):
     """A validate hook's refusal, with the reason shown to the person making
     the change."""
@@ -58,14 +89,7 @@ class Deny(Exception):
         self.reason = reason
 
 
-_LEVELS = ("observe", "validate", "modify", "system")
-
-
-def match_point(declared, point):
-    """Report whether a point is one a declared point covers, where * stands
-    for one part of the name."""
-    want, got = declared.split("."), point.split(".")
-    return len(want) == len(got) and all(w in ("*", g) for w, g in zip(want, got))
+match_point = _manifest.match_point
 
 
 class Call:
@@ -78,7 +102,8 @@ class Call:
         self.change_set = body.get("changeSet")
         self.data = body.get("data")
         changes = (self.change_set or {}).get("changes") or []
-        self.changes = [changes[i] for i in body.get("changes") or [] if 0 <= i < len(changes)]
+        self.indexes = [i for i in body.get("changes") or [] if isinstance(i, int) and 0 <= i < len(changes)]
+        self.changes = [changes[i] for i in self.indexes]
         index = body.get("change")
         self.change = changes[index] if isinstance(index, int) and 0 <= index < len(changes) else None
         config = body.get("config") or {}
@@ -86,12 +111,61 @@ class Call:
         self.config = config.get("config") or {}
 
     def add(self, change):
-        """Add a change to the change set, from a modify hook."""
+        """Add a change to the change set, from a modify hook, which the
+        preview labels as the add-on's. The panel checks it against what the
+        add-on may write."""
+        change = dict(change)
+        change.setdefault("source", {"type": "addon"})
         self.change_set.setdefault("changes", []).append(change)
 
     def add_effect(self, effect):
-        """Add an effect to the change set, from a modify hook."""
+        """Add an effect to the change set, from a modify hook, such as a call
+        the add-on makes to an outside service once the change is applied."""
         self.change_set.setdefault("effects", []).append(effect)
+
+
+def sign_in(subject, username="", name="", email="", groups=()):
+    """Return a sign-in provider's answer for someone it knows: subject never
+    changes for the person at the provider, unlike a username or an email
+    address."""
+    identity = {"subject": subject}
+    for key, value in (("username", username), ("name", name), ("email", email)):
+        if value:
+            identity[key] = value
+    if groups:
+        identity["groups"] = list(groups)
+    return {"identity": identity}
+
+
+def refuse(reason):
+    """Return a sign-in provider's refusal, such as for a wrong password,
+    with the reason the person is shown."""
+    return {"refused": True, "reason": reason}
+
+
+#: The results of checking a second step.
+MFA_PASSED, MFA_PENDING, MFA_FAILED = "passed", "pending", "failed"
+
+
+def _strict(raw, known, what):
+    # A call's input, refusing what the method doesn't take, so a mistake is
+    # reported rather than ignored.
+    raw = raw or {}
+    if not isinstance(raw, dict):
+        raise Invalid(f"{what} can't be read: it isn't an object")
+    unknown = sorted(set(raw) - set(known))
+    if unknown:
+        raise Invalid(f"{what} can't be read: it has {', '.join(unknown)}, which the method doesn't take")
+    return raw
+
+
+def _unbase64(value, what):
+    if not value:
+        return b""
+    try:
+        return base64.b64decode(value, validate=True)
+    except (binascii.Error, TypeError, ValueError):
+        raise Invalid(f"{what} isn't base64") from None
 
 
 class Addon:
@@ -127,7 +201,8 @@ class Addon:
 
     def validate(self, point, **opts):
         """Register a validate hook: it returns to allow the change, and raises
-        Deny to refuse it."""
+        Deny to refuse it. Two validate hooks may not cover the same point:
+        declare one and tell points apart by call.point."""
         return lambda fn: self._hook("validate", point, fn, **opts)
 
     def modify(self, point, **opts):
@@ -135,10 +210,10 @@ class Addon:
         place, or adds changes and effects with call.add and call.add_effect."""
         return lambda fn: self._hook("modify", point, fn, **opts)
 
-    def observe(self, point, **opts):
+    def observe(self, point, priority=0):
         """Register an observe hook, which the add-on answers at once and runs
         in the background."""
-        return lambda fn: self._hook("observe", point, fn, **opts)
+        return lambda fn: self._hook("observe", point, fn, priority=priority)
 
     def system(self, point):
         """Register a system hook, which patches call.config in place."""
@@ -157,24 +232,116 @@ class Addon:
     def provide_dns(self, open_provider):
         """Provide dns: open_provider(settings) returns an object with
         zones(), records(zone) and set_records(zone, set)."""
+
+        def records(settings, call):
+            call = _strict(call, ("zone",), "the records call")
+            return {"records": list(open_provider(settings).records(call.get("zone", "")))}
+
+        def set_records(settings, call):
+            call = _strict(call, ("zone", "set"), "the set-records call")
+            open_provider(settings).set_records(call.get("zone", ""), call.get("set") or {})
+            return {}
+
         self.provide("dns", "zones")(lambda s, _: {"zones": list(open_provider(s).zones())})
-        self.provide("dns", "records")(lambda s, i: {"records": list(open_provider(s).records(i["zone"]))})
-        self.provide("dns", "set-records")(lambda s, i: open_provider(s).set_records(i["zone"], i["set"]) or {})
+        self.provide("dns", "records")(records)
+        self.provide("dns", "set-records")(set_records)
+
+    def provide_sign_in(self, open_provider):
+        """Provide auth-provider: open_provider(settings) returns a provider
+        with check_password(username, password), for people who type them on
+        the panel's own sign-in screen, or with begin(callback), returning
+        where to send the browser and the state to keep, and
+        complete(state, callback, query), for providers that sign people in
+        on their own page. Checks answer sign_in(...) or refuse(reason);
+        errors are for a provider that couldn't answer."""
+
+        def opened(settings, method):
+            p = open_provider(settings)
+            if method is not None and not callable(getattr(p, method, None)):
+                how = "signs in on its own page" if callable(getattr(p, "begin", None)) else "checks passwords"
+                raise Invalid(f"the provider doesn't answer {method.replace('_', '-')}; it {how}")
+            return p
+
+        def describe(settings, _):
+            p = opened(settings, None)
+            if callable(getattr(p, "check_password", None)):
+                return {"method": "password"}
+            if callable(getattr(p, "begin", None)) and callable(getattr(p, "complete", None)):
+                return {"method": "redirect"}
+            raise Invalid("the provider signs in neither with a password nor on its own page")
+
+        def check_password(settings, call):
+            call = _strict(call, ("username", "password"), "the check-password call")
+            return opened(settings, "check_password").check_password(call.get("username", ""), call.get("password", ""))
+
+        def begin(settings, call):
+            call = _strict(call, ("callback",), "the begin call")
+            redirect, state = opened(settings, "begin").begin(call.get("callback", ""))
+            return {"redirect": redirect, "state": base64.b64encode(bytes(state or b"")).decode()}
+
+        def complete(settings, call):
+            call = _strict(call, ("state", "callback", "query"), "the complete call")
+            state = _unbase64(call.get("state"), "the state")
+            query = {k: list(v) for k, v in (call.get("query") or {}).items()}
+            return opened(settings, "complete").complete(state, call.get("callback", ""), query)
+
+        for method, fn in (("describe", describe), ("check-password", check_password), ("begin", begin),
+                           ("complete", complete)):
+            self.provide("auth-provider", method)(fn)
+
+    def provide_second_step(self, open_step):
+        """Provide mfa, a second step for signing in such as a push to a
+        phone: open_step(settings) returns an object with challenge(user),
+        returning {"prompt": ..., "input": whether the person types an
+        answer, "state": bytes the panel keeps}, and verify(user, state,
+        response), returning MFA_PASSED, MFA_PENDING while the person hasn't
+        answered yet, or MFA_FAILED."""
+
+        def challenge(settings, call):
+            call = _strict(call, ("user",), "the challenge call")
+            out = dict(open_step(settings).challenge(call.get("user") or {}))
+            if isinstance(out.get("state"), (bytes, bytearray)):
+                out["state"] = base64.b64encode(bytes(out["state"])).decode()
+            return out
+
+        def verify(settings, call):
+            call = _strict(call, ("user", "state", "response"), "the verify call")
+            state = _unbase64(call.get("state"), "the state")
+            result = open_step(settings).verify(call.get("user") or {}, state, call.get("response", ""))
+            if result not in (MFA_PASSED, MFA_PENDING, MFA_FAILED):
+                raise Error(f"the second step answered {result!r}, which is neither passed, pending nor failed")
+            return {"result": result}
+
+        self.provide("mfa", "challenge")(challenge)
+        self.provide("mfa", "verify")(verify)
+
+    def provide_notifier(self, open_notifier):
+        """Provide notifier, so people pick the add-on as a notification
+        channel: open_notifier(settings) returns an object with
+        send(message), where message has title, body and severity, and an ID
+        that is the same on every attempt to deliver it."""
+
+        def send(settings, message):
+            if not isinstance(message, dict):
+                raise Invalid("the message can't be read: it isn't an object")
+            open_notifier(settings).send(message)
+            return {}
+
+        self.provide("notifier", "send")(send)
 
     def kind(self, decl, plan, apply):
         """Add a kind: plan(call) returns its plan, and apply(call) what
         applying it gave once the plan's steps ran."""
         self._kinds[decl["name"]] = (dict(decl), plan, apply)
 
-    def route(self, method, path, summary=""):
-        """Register an API route, where {name} stands for one part of the
-        path; the handler gets the request and the parts by name."""
+    def route(self, method, path, summary):
+        """Register an API route, served under /api/v1/addons/<id>/, where
+        {name} stands for one part of the path; the handler gets the request
+        and the parts by name. The summary describes it in the panel's API
+        documentation."""
 
         def register(fn):
-            decl = {"method": method.upper(), "path": path}
-            if summary:
-                decl["summary"] = summary
-            self._routes.append((decl, fn))
+            self._routes.append(({"method": method.upper(), "path": path, "summary": summary}, fn))
             return fn
 
         return register
@@ -188,7 +355,7 @@ class Addon:
         """Return the manifest with what the add-on registered."""
         m = copy.deepcopy(self._manifest)
         if self._hooks:
-            m["hooks"] = [decl for decl, _ in self._hooks]
+            m["hooks"] = [dict(decl) for decl, _ in self._hooks]
         if self._provides:
             m["provides"] = sorted(set(m.get("provides", [])) | set(self._provides))
         levels = {decl["kind"] for decl, _ in self._hooks}
@@ -196,19 +363,16 @@ class Addon:
             levels.add("system")
         if levels:
             perms = m.setdefault("permissions", {})
-            perms["hooks"] = [lv for lv in _LEVELS if lv in levels or lv in perms.get("hooks", [])]
+            perms["hooks"] = [lv for lv in _manifest.LEVELS if lv in levels or lv in perms.get("hooks", [])]
         if self._routes:
-            m["routes"] = [decl for decl, _ in self._routes]
+            m["routes"] = [dict(decl) for decl, _ in self._routes]
         if self._kinds:
             m["kinds"] = [decl for decl, _, _ in self._kinds.values()]
-        order = ["format", "id", "name", "version", "license", "source", "author", "description", "apiVersions",
-                 "hooks", "provides", "permissions", "ui", "routes", "kinds"]
-        out = {k: m[k] for k in order if k in m}
+        out = {k: m[k] for k in _manifest._TOP if k in m}
         out.update({k: v for k, v in m.items() if k not in out})
-        if "permissions" in out:
+        if isinstance(out.get("permissions"), dict):
             p = out["permissions"]
-            porder = ["hooks", "read", "write", "secrets", "network", "resources", "override"]
-            out["permissions"] = {k: p[k] for k in porder if k in p} | {k: v for k, v in p.items() if k not in porder}
+            out["permissions"] = {k: p[k] for k in _manifest._PERMISSIONS if k in p} | {k: v for k, v in p.items() if k not in _manifest._PERMISSIONS}
         return out
 
     def manifest_yaml(self):
@@ -216,55 +380,64 @@ class Addon:
         return _yaml.dump(self.manifest())
 
     def validate_manifest(self):
-        """Return the problems the panel would find with the manifest."""
-        m, problems = self.manifest(), []
-        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,62}", m.get("id", "")):
-            problems.append("the id must be lowercase letters, digits and hyphens")
-        if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?", m.get("version", "")):
-            problems.append("the version must be semantic, such as 1.0.0")
-        for key in ("name", "license", "source", "author", "description"):
-            if not str(m.get(key, "")).strip():
-                problems.append(f"the manifest needs {key}")
-        if not set(m.get("apiVersions", [])) & set(API_VERSIONS):
-            problems.append("the manifest shares no hook API version with the SDK")
-        for decl in m.get("hooks", []):
-            if not re.fullmatch(r"[a-z][a-z0-9-]*(\.[a-z0-9*][a-z0-9_*-]*)+", decl["point"]):
-                problems.append(f"the hook point {decl['point']} isn't a point's name")
-            if decl["kind"] == "system" and "*" in decl["point"]:
-                problems.append(f"the system hook at {decl['point']} names one point, without *")
-        return problems
+        """Return the problems the panel would find with the manifest when it
+        installs the add-on, which it would refuse it for."""
+        return _manifest.validate(self.manifest())
 
     def wait(self):
         """Wait for observe hooks still at work."""
-        with self._lock:
-            threads, self._threads = self._threads, []
-        for t in threads:
-            t.join()
+        while True:
+            with self._lock:
+                threads, self._threads = self._threads, []
+            if not threads:
+                return
+            for t in threads:
+                t.join()
 
     # Answering calls.
 
     def _answer_hook(self, point, body):
+        if not isinstance(body, dict):
+            raise _BadCall("The hook call isn't what the add-on protocol says: it isn't an object.")
         kind = body.get("kind", "")
-        hooks = [(d, fn) for d, fn in self._hooks if d["kind"] == kind and match_point(d["point"], point)]
+        point = body.get("point") or point
+        body["point"] = point
+        if kind == "system":
+            hooks = [(d, fn) for d, fn in self._hooks if d["kind"] == kind and d["point"] == point]
+            if not isinstance(body.get("config"), dict):
+                hooks = []
+        else:
+            hooks = [(d, fn) for d, fn in self._hooks if d["kind"] == kind and match_point(d["point"], point)]
         if not hooks:
-            return 404, {"title": f"No {kind} hook at {point}", "status": 404}
+            return 404, problem(404, "addon.no_hook", f"The add-on has no {kind} hook at {point}.")
+        if len(hooks) > 1:
+            covering = " and ".join(d["point"] for d, _ in hooks)
+            return 500, problem(500, "addon.overlapping_hooks",
+                                f"The add-on's {kind} hooks on {covering} all cover {point}, so the panel calls it once for each.")
+        fn = hooks[0][1]
+        cs = body.get("changeSet")
+        if cs is not None and not isinstance(cs, dict):
+            raise _BadCall("The hook call isn't what the add-on protocol says: its change set isn't an object.")
+        if kind == "validate" and cs is not None and "change" in body:
+            index = body["change"]
+            if not isinstance(index, int) or not 0 <= index < len(cs.get("changes") or []):
+                raise _BadCall("The call names a change the change set doesn't have.")
         call = Call(body)
         if kind == "observe":
-            for _, fn in hooks:
-                t = threading.Thread(target=self._observe, args=(fn, call), daemon=True)
-                with self._lock:
-                    self._threads.append(t)
-                t.start()
+            t = threading.Thread(target=self._observe, args=(fn, call), daemon=True)
+            with self._lock:
+                self._threads.append(t)
+            t.start()
             return 200, {}
         if kind == "validate":
-            for _, fn in hooks:
-                try:
-                    fn(call)
-                except Deny as d:
-                    return 200, {"deny": True, "reason": d.reason}
+            try:
+                fn(call)
+            except Deny as d:
+                return 200, {"deny": True, "reason": d.reason}
             return 200, {}
-        for _, fn in hooks:
-            fn(call)
+        if kind == "modify" and cs is None:
+            return 200, {}
+        fn(call)
         if kind == "system":
             return 200, {"config": call.config}
         return 200, {"changeSet": call.change_set}
@@ -278,7 +451,12 @@ class Addon:
     def _answer_provide(self, capability, method, body):
         fn = self._provides.get(capability, {}).get(method)
         if fn is None:
-            return 404, {"title": f"The add-on doesn't provide {capability} {method}", "status": 404}
+            detail = f"The add-on doesn't provide {capability}."
+            if capability in self._provides:
+                detail = f"{capability} has no method {method} here."
+            return 404, problem(404, "addon.no_method", detail)
+        if not isinstance(body, dict):
+            raise _BadCall("The call isn't what the add-on protocol says: it isn't an object.")
         call = body.get("input") or {}
         out = fn(call.get("settings") or {}, call.get("input") or {})
         return 200, out if out is not None else {}
@@ -286,26 +464,28 @@ class Addon:
     def _answer_kind(self, kind, stage, body):
         entry = self._kinds.get(kind)
         if entry is None or stage not in ("plan", "apply"):
-            return 404, {"title": f"The add-on doesn't add {kind}", "status": 404}
-        out = (entry[1] if stage == "plan" else entry[2])(body)
-        return 200, out or {}
+            return 404, problem(404, "addon.no_kind", f"The add-on doesn't add {kind}.")
+        if stage == "plan":
+            plan = entry[1](body) or {}
+            problems = check_steps(body.get("dir", ""), plan.get("steps") or [])
+            if problems:
+                raise Error("the plan has a step the panel refuses: " + "; ".join(problems))
+            return 200, plan
+        return 200, entry[2](body) or {}
 
     def _find_route(self, method, path):
+        """Return the handler of a route and the parts of its path by name, or
+        None and whether a route takes the path with another method."""
+        other = False
         for decl, fn in self._routes:
+            params = _match_route(decl["path"], path)
+            if params is None:
+                continue
             if decl["method"] != method:
+                other = True
                 continue
-            want, got = decl["path"].strip("/").split("/"), path.strip("/").split("/")
-            if len(want) != len(got):
-                continue
-            params = {}
-            for w, g in zip(want, got):
-                if w.startswith("{") and w.endswith("}") and g:
-                    params[w[1:-1]] = urllib.parse.unquote(g)
-                elif w != g:
-                    break
-            else:
-                return fn, params
-        return None, None
+            return fn, params
+        return None, other
 
     def handler(self):
         """Return the request handler class that serves the add-on."""
@@ -317,22 +497,46 @@ class Addon:
             def log_message(self, fmt, *args):
                 log.debug(fmt, *args)
 
+            def parse_request(self):
+                self._body, self._body_failed = None, False
+                return super().parse_request()
+
             def _send(self, status, body, content_type="application/json"):
                 raw = body if isinstance(body, bytes) else json.dumps(body).encode()
                 if status >= 400 and content_type == "application/json":
                     content_type = "application/problem+json"
+                # A body the handler didn't read must be read past first, or
+                # it would be taken for the next request on the connection.
+                self._discard_body()
                 self.send_response(status)
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(raw)))
+                if self.close_connection:
+                    self.send_header("Connection", "close")
                 self.end_headers()
                 self.wfile.write(raw)
 
             def body(self):
-                n = int(self.headers.get("Content-Length") or 0)
-                if n > MAX_CALL:
-                    raise Invalid("the call is too large")
-                raw = self.rfile.read(n) if n else b""
-                return raw
+                """Return the request's body, as long as it is or in chunks, at
+                most MAX_CALL bytes."""
+                if self._body is None:
+                    if self._body_failed:
+                        raise _BadCall("The request's body couldn't be read.")
+                    try:
+                        self._body = read_body(self.rfile, self.headers)
+                    except Error:
+                        # What is left of the body can't be told from the
+                        # next request.
+                        self._body_failed, self.close_connection = True, True
+                        raise
+                return self._body
+
+            def _discard_body(self):
+                if self._body is None and not self._body_failed:
+                    try:
+                        self.body()
+                    except Error:
+                        self.close_connection = True
 
             def _serve(self):
                 url = urllib.parse.urlsplit(self.path)
@@ -349,39 +553,59 @@ class Addon:
                         m = addon.manifest()
                         return self._send(200, {"status": status, "version": m.get("version", ""), "apiVersion": API_VERSIONS[0]})
                     if self.command == "POST" and len(parts) == 2 and parts[0] == "hooks":
-                        return self._send(*addon._answer_hook(urllib.parse.unquote(parts[1]), self.json()))
+                        return self._send(*addon._answer_hook(urllib.parse.unquote(parts[1]), self.call()))
                     if self.command == "POST" and len(parts) == 3 and parts[0] == "provide":
-                        return self._send(*addon._answer_provide(parts[1], parts[2], self.json()))
+                        return self._send(*addon._answer_provide(parts[1], parts[2], self.call()))
                     if self.command == "POST" and len(parts) == 3 and parts[0] == "kinds":
-                        return self._send(*addon._answer_kind(parts[1], parts[2], self.json()))
+                        return self._send(*addon._answer_kind(parts[1], parts[2], self.call()))
+                    rest = "/" + "/".join(parts[1:])
                     if parts[0] == "routes":
-                        fn, params = addon._find_route(self.command, "/" + "/".join(parts[1:]))
+                        fn, params = addon._find_route(self.command, rest)
+                        if fn is None and params:
+                            return self._send(405, problem(405, "addon.method_not_allowed", f"The route doesn't take {self.command}."))
                         if fn is None:
-                            return self._send(404, {"title": "No such route", "status": 404})
-                        return self._reply(fn(Request(self, url, "/" + "/".join(parts[1:])), **params))
-                    if self.command == "GET" and parts[0] == "ui" and addon._screens is not None:
-                        return self._reply(addon._screens(Request(self, url, "/" + "/".join(parts[1:])), "/".join(parts[1:])))
-                    return self._send(404, {"title": "Not found", "status": 404})
+                            return self._send(404, problem(404, "addon.not_found", f"The add-on has no route {rest}."))
+                        return self._reply(fn(Request(self, url, rest), **params))
+                    if self.command == "GET" and parts[0] == "ui":
+                        if addon._screens is None:
+                            return self._send(404, problem(404, "addon.not_found", "The add-on has no screens."))
+                        return self._reply(addon._screens(Request(self, url, rest), "/".join(parts[1:])))
+                    return self._send(404, problem(404, "addon.not_found", f"The add-on serves nothing at {url.path}."))
                 except Error as e:
-                    return self._send(e.status, {"type": "https://racksail.dev/errors/" + e.code, "title": e.detail,
-                                                 "status": e.status, "detail": e.detail, "code": e.code})
+                    status = e.status if e.status >= 400 else 500
+                    log.warning("answering %s %s: %s", self.command, url.path, e.detail)
+                    return self._send(status, problem(status, e.code or "addon.failed", e.detail))
                 except Deny as d:
-                    return self._send(422, {"title": d.reason, "status": 422, "detail": d.reason, "code": "addon.denied"})
+                    return self._send(422, problem(422, "addon.denied", d.reason))
                 except Exception as e:
                     log.exception("answering %s %s", self.command, url.path)
-                    return self._send(502, {"title": str(e), "status": 502, "detail": str(e), "code": "addon.failed"})
+                    return self._send(500, problem(500, "addon.failed", str(e)))
 
-            def json(self):
+            def call(self):
+                """Return a protocol call's body, decoded from JSON."""
                 raw = self.body()
                 try:
                     return json.loads(raw or b"{}")
                 except ValueError as e:
-                    raise Invalid(f"the call isn't JSON: {e}") from None
+                    raise _BadCall(f"The call isn't what the add-on protocol says: {e}") from None
+
+            def json(self):
+                """Return a route request's body, decoded from JSON."""
+                raw = self.body()
+                try:
+                    return json.loads(raw) if raw else None
+                except ValueError as e:
+                    raise Error(f"The request's body isn't JSON: {e}", "addon.bad_request", 400) from None
 
             def _reply(self, out):
                 if isinstance(out, tuple):
                     status, body, *rest = out
-                    ctype = rest[0] if rest else ("application/json" if not isinstance(body, (bytes, str)) else "text/plain; charset=utf-8")
+                    if rest:
+                        ctype = rest[0]
+                    elif isinstance(body, (bytes, str)):
+                        ctype = "text/plain; charset=utf-8"
+                    else:
+                        ctype = "application/json"
                     return self._send(status, body.encode() if isinstance(body, str) else body, ctype)
                 return self._send(200, out if out is not None else {})
 
@@ -421,7 +645,7 @@ class Addon:
             raise SystemExit(f"unknown command {args.command!r}")
         problems = self.validate_manifest()
         if problems:
-            raise SystemExit("the manifest can't be used: " + "; ".join(problems))
+            raise SystemExit("the manifest can't be used:\n- " + "\n- ".join(problems))
         if self.panel is None:
             try:
                 self.panel = Panel.connect()
@@ -438,6 +662,73 @@ class Addon:
             self.wait()
 
 
+def read_body(rfile, headers, limit=MAX_CALL):
+    """Read a request's body from rfile, sent whole with its length or in
+    chunks, as Go's HTTP client sends a body it can't tell the length of,
+    refusing one longer than limit."""
+    coding = headers.get("Transfer-Encoding")
+    if coding is not None:
+        if [c.strip().lower() for c in coding.split(",") if c.strip()] != ["chunked"]:
+            raise Error(f"The add-on takes bodies sent whole or in chunks, not {coding}.", "addon.bad_call", 501)
+        return _read_chunks(rfile, limit)
+    length = headers.get("Content-Length")
+    if length is None:
+        return b""
+    if not re.fullmatch(r"[0-9]+", length.strip()):
+        raise _BadCall(f"The request's length, {length}, isn't a number.")
+    n = int(length)
+    if n > limit:
+        raise Error(f"The request is larger than {limit} bytes.", "addon.too_large", 413)
+    data = rfile.read(n)
+    if len(data) < n:
+        raise _BadCall("The request ended before its body did.")
+    return data
+
+
+def _read_chunks(rfile, limit):
+    out = bytearray()
+    while True:
+        line = rfile.readline(1026)
+        if not line.endswith(b"\n"):
+            raise _BadCall("A chunk's size is cut off.")
+        size = line.split(b";", 1)[0].strip()
+        if not re.fullmatch(rb"[0-9A-Fa-f]{1,16}", size):
+            raise _BadCall("A chunk's size isn't a hexadecimal number.")
+        n = int(size, 16)
+        if n == 0:
+            # Trailers, which the add-on has no use for, end with an empty
+            # line.
+            while True:
+                trailer = rfile.readline(8194)
+                if trailer in (b"\r\n", b"\n"):
+                    return bytes(out)
+                if not trailer.endswith(b"\n"):
+                    raise _BadCall("The chunks' trailer is cut off.")
+        if len(out) + n > limit:
+            raise Error(f"The request is larger than {limit} bytes.", "addon.too_large", 413)
+        chunk = rfile.read(n)
+        if len(chunk) < n:
+            raise _BadCall("The request ended within a chunk.")
+        out += chunk
+        if rfile.readline(3) not in (b"\r\n", b"\n"):
+            raise _BadCall("A chunk is longer than its size says.")
+
+
+def _match_route(pattern, path):
+    # The parts of path by name when it is one pattern covers, where {name}
+    # stands for one part.
+    want, got = pattern.strip("/").split("/"), path.strip("/").split("/")
+    if len(want) != len(got):
+        return None
+    params = {}
+    for w, g in zip(want, got):
+        if w.startswith("{") and w.endswith("}") and g:
+            params[w[1:-1]] = urllib.parse.unquote(g)
+        elif w != g:
+            return None
+    return params
+
+
 class Request:
     """A request for a route or a screen, with who asks."""
 
@@ -448,7 +739,12 @@ class Request:
         self.headers = handler.headers
         self._handler = handler
         actor = handler.headers.get("Racksail-Actor")
-        self.actor = json.loads(actor) if actor else None
+        try:
+            self.actor = json.loads(actor) if actor else None
+        except ValueError:
+            self.actor = None
+        if not isinstance(self.actor, dict) or not self.actor.get("type"):
+            self.actor = None
         self.request_id = handler.headers.get("Racksail-Request-Id", "")
         self.frame_base = handler.headers.get("Racksail-Frame-Base", "")
         self.nonce = handler.headers.get("Racksail-Nonce", "")
@@ -458,7 +754,8 @@ class Request:
         return self._handler.body()
 
     def json(self):
-        """Return the request's body decoded from JSON."""
+        """Return the request's body decoded from JSON, or None when it has
+        none."""
         return self._handler.json()
 
 

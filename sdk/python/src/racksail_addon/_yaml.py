@@ -1,31 +1,39 @@
 """Writes manifests as YAML without a library: block mappings and
 sequences, flow sequences for short lists of scalars, and strings plain
-where YAML reads them back as the same strings."""
+where YAML 1.1 and 1.2 both read them back as the same strings, as the Go
+SDK writes them."""
 
 import json
 import re
 
-_RESERVED = re.compile(
-    r"^(?:~|null|Null|NULL|true|True|TRUE|false|False|FALSE|yes|Yes|YES|no|No|NO|on|On|ON|off|Off|OFF|y|Y|n|N)$"
-)
-# Characters YAML reads as line breaks or a byte order mark.
-_BREAKS = tuple(chr(c) for c in (0x0A, 0x0D, 0x09, 0x85, 0x2028, 0x2029, 0xFEFF))
-_NUMBER = re.compile(r"^[-+]?(?:\.?[0-9][0-9_]*(?:\.[0-9_]*)?(?:[eE][-+]?[0-9]+)?|0x[0-9a-fA-F_]+|0o[0-7_]+|\.inf|\.nan)$", re.I)
+# YAML 1.1 and 1.2 read these as something other than strings: booleans,
+# null, infinities, and numbers in any base, with underscores, or
+# sexagesimal, such as 1:30.
+_SPECIAL = re.compile(r"(?i)^(y|n|yes|no|on|off|true|false|null|~|[-+]?\.?(inf|nan))$")
+_NUMBER = re.compile(
+    r"^[-+]?(\.[0-9]+|[0-9][0-9_]*(\.[0-9_]*)?)([eE][-+]?[0-9]+)?$|^0[xXoObB][0-9a-fA-F_]+$|^[0-9]+(:[0-5]?[0-9])+$")
+# Characters YAML takes for line breaks, or a byte order mark, which a
+# quoted string holds escaped.
+_BREAKS = {"\x85": "\\u0085", " ": "\\u2028", " ": "\\u2029", "﻿": "\\ufeff"}
 
 
 def _plain(s, in_flow):
-    if s == "" or s != s.strip() or _RESERVED.match(s) or _NUMBER.match(s):
+    if s == "" or s != s.strip() or _SPECIAL.match(s) or _NUMBER.match(s):
         return False
-    first = s[0]
-    if first in ",[]{}#&*!|>'\"%@`":
+    if s[0] in "-?:,[]{}#&*!|>'\"%@`":
         return False
-    if first in "-?:" and (len(s) == 1 or s[1] == " " or first == ":"):
-        return False
-    if ": " in s or " #" in s or s.endswith(":") or any(c in s for c in _BREAKS):
+    if ": " in s or " #" in s or s.endswith(":"):
         return False
     if in_flow and any(c in s for c in ",[]{}"):
         return False
-    return all(c.isprintable() for c in s)
+    return not any(ord(c) < 0x20 or ord(c) == 0x7F or c in _BREAKS for c in s)
+
+
+def _quote(s):
+    out = json.dumps(s, ensure_ascii=False)
+    for c, escaped in _BREAKS.items():
+        out = out.replace(c, escaped)
+    return out
 
 
 def _scalar(v, in_flow=False):
@@ -38,7 +46,7 @@ def _scalar(v, in_flow=False):
     if isinstance(v, (int, float)):
         return json.dumps(v)
     s = str(v)
-    return s if _plain(s, in_flow) else json.dumps(s, ensure_ascii=False)
+    return s if _plain(s, in_flow) else _quote(s)
 
 
 def _is_scalar(v):
@@ -52,8 +60,8 @@ def _write(v, indent, out):
             key = _scalar(k)
             if _is_scalar(item):
                 out.append(f"{pad}{key}: {_scalar(item)}")
-            elif isinstance(item, (list, tuple)) and _flow(item):
-                out.append(f"{pad}{key}: {_flow(item)}")
+            elif isinstance(item, (list, tuple)) and _flow(item, indent):
+                out.append(f"{pad}{key}: {_flow(item, indent)}")
             elif not item:
                 out.append(f"{pad}{key}: {'{}' if isinstance(item, dict) else '[]'}")
             else:
@@ -66,17 +74,22 @@ def _write(v, indent, out):
         elif isinstance(item, dict) and item:
             lines = []
             _write(item, indent + 2, lines)
-            lines[0] = pad + "- " + lines[0][indent + 2 :]
+            lines[0] = pad + "- " + lines[0][indent + 2:]
             out.extend(lines)
+        elif isinstance(item, (list, tuple)) and _flow(item, indent):
+            out.append(f"{pad}- {_flow(item, indent)}")
+        elif not item:
+            out.append(f"{pad}- {'{}' if isinstance(item, dict) else '[]'}")
         else:
-            out.append(f"{pad}- {json.dumps(item)}")
+            out.append(f"{pad}-")
+            _write(item, indent + 2, out)
 
 
-def _flow(items):
+def _flow(items, indent):
     if not items or not all(_is_scalar(i) for i in items):
         return ""
     text = "[" + ", ".join(_scalar(i, True) for i in items) + "]"
-    return text if len(text) < 100 else ""
+    return text if indent + len(text) < 100 else ""
 
 
 def dump(doc):

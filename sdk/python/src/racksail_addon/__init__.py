@@ -37,6 +37,11 @@ __all__ = [
     "Invalid",
     "match_point",
     "decode_settings",
+    "sign_in",
+    "refuse",
+    "MFA_PASSED",
+    "MFA_PENDING",
+    "MFA_FAILED",
     "Panel",
     "APIError",
     "NoPanel",
@@ -67,6 +72,11 @@ Failed = _addon.Failed
 Invalid = _addon.Invalid
 match_point = _addon.match_point
 decode_settings = _addon.decode_settings
+sign_in = _addon.sign_in
+refuse = _addon.refuse
+MFA_PASSED = _addon.MFA_PASSED
+MFA_PENDING = _addon.MFA_PENDING
+MFA_FAILED = _addon.MFA_FAILED
 Panel = _panel.Panel
 APIError = _panel.APIError
 NoPanel = _panel.NoPanel
