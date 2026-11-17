@@ -2,6 +2,7 @@ package linux
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -23,7 +24,14 @@ func (f *files) AppendFrom(ctx context.Context, p string, r io.Reader, perm fs.F
 		return 0, err
 	}
 	file, err := os.OpenFile(f.h.path(p), os.O_WRONLY|os.O_APPEND|os.O_CREATE|syscall.O_NOFOLLOW, perm.Perm())
-	if err != nil {
+	switch {
+	case errors.Is(err, syscall.ELOOP):
+		// O_NOFOLLOW refuses a final symbolic link, which could point
+		// anywhere the agent may write.
+		return 0, fmt.Errorf("%s is a symbolic link: %w", p, system.ErrInvalid)
+	case errors.Is(err, syscall.EISDIR):
+		return 0, fmt.Errorf("%s isn't a regular file: %w", p, system.ErrInvalid)
+	case err != nil:
 		return 0, mapErr("append", p, err)
 	}
 	fi, err := file.Stat()
