@@ -17,7 +17,9 @@ import (
 // panel's user and sandbox: only that user may open the panel's database,
 // and no service the panel installs may run as that user. Litestream stops
 // with the panel, and starts again with it once the module starts and
-// reconciles the standby panel.
+// reconciles the standby panel. It is one of the exceptions to running
+// programs only through agent operations that decision L5 holds for the
+// maintainers' approval.
 
 // litestreamProc is the Litestream process the module runs.
 type litestreamProc struct {

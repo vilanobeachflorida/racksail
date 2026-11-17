@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/linux"
 	"github.com/vilanobeachflorida/racksail/modules/cluster"
 )
 
@@ -109,7 +109,7 @@ func promote(ctx context.Context, out io.Writer, p promotion) error {
 	aside := func(name string) string { return name + ".before-promote-" + stamp }
 
 	fmt.Fprintln(out, "Stopping this server's panel.")
-	if err := p.Run(ctx, "systemctl", "stop", system.PanelUnit); err != nil {
+	if err := p.Run(ctx, systemctl, "stop", system.PanelUnit); err != nil {
 		return err
 	}
 	var undo []func()
@@ -196,7 +196,7 @@ func promote(ctx context.Context, out io.Writer, p promotion) error {
 	}
 
 	fmt.Fprintln(out, "Starting the panel.")
-	if err := p.Run(ctx, "systemctl", "start", system.PanelUnit); err != nil {
+	if err := p.Run(ctx, systemctl, "start", system.PanelUnit); err != nil {
 		return err
 	}
 	fmt.Fprintln(out, "This server is the panel now. Point the panel's name at this server's address, "+
@@ -279,11 +279,23 @@ func chownLike(file, like string) error {
 	return os.Chown(file, int(st.Uid), int(st.Gid))
 }
 
-// runProgram runs a program, with what it writes on failure in the error.
+// systemctl is where Debian keeps systemd's control program; programs run
+// from fixed paths, never looked up.
+const systemctl = "/usr/bin/systemctl"
+
+// restoreTimeout bounds restoring the panel's database from the replica,
+// which takes as long as the database is big.
+const restoreTimeout = time.Hour
+
+// runProgram runs a program through the system package's runner, the one
+// the agent's operations run programs with: a fixed path, an argument
+// vector, a fixed environment and a time limit, with what it wrote on
+// failure in the error. Promoting runs from the command line, as root,
+// while the panel that would ask the agent is stopped.
 func runProgram(ctx context.Context, name string, args ...string) error {
-	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+	_, err := (&linux.OSRunner{}).Run(ctx, system.Command{Path: name, Args: args, Timeout: restoreTimeout})
 	if err != nil {
-		return fmt.Errorf("%s: %w: %s", filepath.Base(name), err, out)
+		return fmt.Errorf("%s: %w", filepath.Base(name), err)
 	}
 	return nil
 }

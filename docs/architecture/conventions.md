@@ -58,7 +58,7 @@ test/                    end-to-end harness and fixtures
 - `context.Context` is the first argument of anything that does I/O.
 - No global state other than registries populated in `init()`.
 - Never log secrets, tokens, passwords or private keys.
-- External programs run only through agent operations, with argument vectors. Never `sh -c`, never string concatenation of commands. The one exception is the builder's build script, which security.md's rule 2 describes and decision L5 holds for the maintainers' approval.
+- External programs run only through agent operations, with argument vectors. Never `sh -c`, never string concatenation of commands. The exceptions are the builder's build script, which security.md's rule 2 describes, the standby panel's Litestream, which the panel runs beside it as its own user, and `racksail agent promote`, which runs `systemctl` and Litestream's restore through the system package's runner on a standby whose panel is stopped; decision L5 holds them for the maintainers' approval.
 - Render and apply are separate. Rendering (config files, units, rulesets) is pure and has golden-file tests. Applying is thin.
 - Every kind, action and reconciler has tests against the `sim` backend.
 - Prefer the standard library. New dependencies need an OSI-approved license compatible with AGPL-3.0, and a reason.
