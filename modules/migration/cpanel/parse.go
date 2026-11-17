@@ -547,7 +547,10 @@ func databaseOf(s string) (string, bool) {
 			b.WriteByte(c)
 		}
 	}
-	return b.String(), b.Len() > 0
+	// Escaped, % and the like are a name's own characters, but no
+	// database cPanel makes has them.
+	name := b.String()
+	return name, name != "" && !strings.ContainsAny(name, "%`\\/\x00")
 }
 
 // FTPAccount is an FTP account of the account, as proftpdpasswd keeps
