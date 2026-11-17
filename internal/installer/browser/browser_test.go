@@ -325,4 +325,3 @@ func TestLaunchServesTLSWithTheShownFingerprint(t *testing.T) {
 		t.Error("the updates didn't close when the browser mode stopped")
 	}
 }
-

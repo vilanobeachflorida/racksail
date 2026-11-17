@@ -18,8 +18,10 @@ import (
 type networkScreen struct {
 	form   form
 	repair bool
-	status string
-	busy   bool
+	// console changes the running server's uplink from its console.
+	console bool
+	status  string
+	busy    bool
 }
 
 func newNetworkScreen(m *Model, repair bool) *networkScreen {
@@ -83,6 +85,11 @@ func (s *networkScreen) title() string {
 	return "Network"
 }
 
+type appliedMsg struct {
+	previous map[string]string
+	err      error
+}
+
 func (*networkScreen) help() string {
 	return "↑↓ move · ←→ change · Enter next · Esc back"
 }
@@ -143,6 +150,14 @@ type repairedMsg struct{ err error }
 
 func (s *networkScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	switch msg := msg.(type) {
+	case appliedMsg:
+		s.busy = false
+		if msg.err != nil {
+			s.status = m.st.danger(wrap("The network wasn't changed: "+msg.err.Error(), 76))
+			return nil, nil
+		}
+		m.cur = &keepUplinkScreen{previous: msg.previous, left: m.con.opts.Confirm}
+		return nil, keepTick()
 	case repairedMsg:
 		s.busy = false
 		if msg.err != nil {
@@ -175,15 +190,27 @@ func (s *networkScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 		s.status = "Repairing…"
 		return nil, func() tea.Msg { return repairedMsg{m.env.RepairNetwork(m.ctx, n)} }
 	}
+	if s.console {
+		s.busy = true
+		s.status = "Changing the network…"
+		by := m.con.by
+		return nil, func() tea.Msg {
+			previous, err := m.con.env.ApplyUplink(m.ctx, by, n)
+			return appliedMsg{previous, err}
+		}
+	}
 	m.answers.Network = n
 	return nil, m.go2(newDisksScreen(m))
 }
 
 func (s *networkScreen) view(m *Model) string {
 	var b strings.Builder
-	if s.repair {
+	switch {
+	case s.repair:
 		b.WriteString(wrap("The installed server's uplink gets this configuration in place of the installer's. The network module's own settings, if it has any, still win for the ports they configure.", 76))
-	} else {
+	case s.console:
+		b.WriteString(wrap("The server's uplink gets this configuration. If it cuts the server off, the old one comes back unless you keep the new one within a minute. The network module's settings still win for the ports they configure.", 76))
+	default:
 		b.WriteString(wrap("How this server reaches the network. DHCP suits most networks; a server with a fixed public address takes a static one.", 76))
 	}
 	b.WriteString("\n\n")

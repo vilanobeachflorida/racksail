@@ -99,6 +99,9 @@ type Model struct {
 	outcome Outcome
 	// status is a line the welcome screen shows, such as a mistake.
 	status string
+	// con is the console's state when the model is the server's console
+	// rather than the installer.
+	con *consoleState
 }
 
 // New returns the installer's model. The machine is surveyed before the
@@ -129,7 +132,12 @@ func Run(ctx context.Context, env Env, opts Options, teaOpts ...tea.ProgramOptio
 }
 
 // Init implements tea.Model.
-func (m *Model) Init() tea.Cmd { return m.survey() }
+func (m *Model) Init() tea.Cmd {
+	if m.con != nil {
+		return tea.Batch(m.refreshStatus(), m.consoleTick())
+	}
+	return m.survey()
+}
 
 type surveyedMsg struct {
 	machine installer.Machine
@@ -149,6 +157,18 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil
+	}
+	if m.con != nil {
+		if handled, cmd := m.consoleUpdate(msg); handled {
+			return m, cmd
+		}
+		next, cmd := m.cur.update(m, msg)
+		if next != nil && next != m.cur {
+			m.cur = next
+		}
+		return m, cmd
+	}
+	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		if msg.String() == "ctrl+c" {
 			if _, busy := m.cur.(*progressScreen); !busy {
@@ -209,7 +229,15 @@ func (m *Model) View() string {
 		width = 80
 	}
 	var b strings.Builder
-	b.WriteString(m.st.header(m.cur.title(), m.opts.Version, width))
+	if m.con != nil {
+		title := m.cur.title()
+		if title == "" {
+			title = m.con.status.Hostname
+		}
+		b.WriteString(m.st.header(title, m.opts.Version, width, true))
+	} else {
+		b.WriteString(m.st.header(m.cur.title(), m.opts.Version, width, false))
+	}
 	b.WriteString("\n\n")
 	body := m.cur.view(m)
 	b.WriteString(body)

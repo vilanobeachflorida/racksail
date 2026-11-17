@@ -35,9 +35,13 @@ func (s styles) sgr(on, off, text string) string {
 func (s styles) bold(text string) string { return s.sgr("1", "22", text) }
 func (s styles) dim(text string) string  { return s.sgr("2", "22", text) }
 
-// header is the line at the top of every screen.
-func (s styles) header(title, version string, width int) string {
+// header is the line at the top of every screen of the installer, and of
+// the server's console with console set.
+func (s styles) header(title, version string, width int, console bool) string {
 	left := "Racksail installer"
+	if console {
+		left = "Racksail"
+	}
 	if version != "" {
 		left += " " + version
 	}
