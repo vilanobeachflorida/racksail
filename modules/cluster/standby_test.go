@@ -192,3 +192,21 @@ func TestDefaultsAndPhases(t *testing.T) {
 		}
 	}
 }
+
+// A copy is named by the millisecond it is made in, and always after the
+// last copy, which a copy made right after it can share the millisecond
+// with.
+func TestCopyStamp(t *testing.T) {
+	at := time.Date(2026, 11, 16, 23, 0, 0, 7_400_000, time.UTC)
+	for _, c := range []struct{ last, want string }{
+		{"", "20261116T230000007"},
+		{"20261116T225959999", "20261116T230000007"},
+		{"20261116T230000007", "20261116T230000008"},
+		{"20261116T235959999", "20261117T000000000"},
+		{"not a copy", "20261116T230000007"},
+	} {
+		if got := copyStamp(at, c.last); got != c.want {
+			t.Errorf("copyStamp after %q = %s, want %s", c.last, got, c.want)
+		}
+	}
+}

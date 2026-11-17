@@ -93,7 +93,7 @@ The pair also says how visitors reach the standby once it takes over:
 
 **Fail over** runs the server's accounts and database servers on the standby from the last copy: it puts the copy's files in place, loads the databases' dumps and sends the traffic there. What changed on the server after the last copy isn't on the standby. Tick **Fail over on its own when the server stops answering** to have the cluster do it once the server hasn't answered for 5 minutes, or the time you choose.
 
-**Fail back**, once the server answers again, dumps the databases on the standby, copies the accounts' files back, runs them on the server again with their databases and sends the traffic back. Copies start again from then on.
+**Fail back**, once the server answers again, dumps the databases on the standby, copies the accounts' files back in place of what the server still had from before, runs them on the server again with their databases and sends the traffic back. Copies start again from then on.
 
 A failover or failback that fails says why on the pair's card and can be tried again, as can one the panel stopped in the middle of when it restarted. Trying a failover again takes along what the first try already ran on the standby.
 
@@ -103,7 +103,7 @@ When the backups module is on, a pair can also name a backups destination, such 
 
 A standby panel keeps another server ready to become the panel if the panel's own server is lost. Under **Multi-server → Standby → Standby panel**, choose the server, check the preview and apply it. Racksail installs Litestream on the panel's server and on the standby, checked against the checksums Racksail pins. Litestream streams the panel's database into a replica every second, and every minute the replica goes to the standby with the panel's secrets, still encrypted. The key they are encrypted with goes there once, sealed for the standby as the credential `racksail-standby-secrets-key`, beside the key of the standby's own panel. The card says when the replica last arrived and whether the key is there.
 
-Removing the standby panel, or choosing another server for it, takes the replica, the secrets and the key off the server that kept them.
+Removing the standby panel, or choosing another server for it, takes the replica, the secrets and the key off the server that kept them, when that server answers.
 
 If the panel's server is lost, run this as root on the standby:
 
@@ -128,6 +128,7 @@ The module's own records, its servers, placement settings, moves, standby pairs 
 ## Limits
 
 - Moves copy an account's directories in full each time, rather than only what changed.
+- Standby pairs copy databases as dumps made with each copy, not as replicas that follow every change.
 - A database server on one server is reached from another over the network, which its own settings must allow.
 - Joined servers let each other in on every port, not only those Racksail uses.
 - A standby panel is up to a minute behind the panel: what changed after the replica last arrived isn't there once the standby is promoted.

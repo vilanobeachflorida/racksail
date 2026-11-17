@@ -245,8 +245,13 @@ func TestStandbyCopyFailoverAndFailback(t *testing.T) {
 	}
 
 	write(t, standbyFiles, dir+"/home.md", "# v3\n", 0o644, system.Owner{})
+	// A page deleted while the standby served stays deleted.
+	write(t, panelFiles, dir+"/old.md", "# old\n", 0o644, system.Owner{})
 	if err := m.failback(ctx, id, nil); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := panelFiles.Stat(ctx, dir+"/old.md"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("a page the standby doesn't have came back on the panel's server: %v", err)
 	}
 	pair, err = Standby.Get(ctx, e.Store, id)
 	if err != nil {

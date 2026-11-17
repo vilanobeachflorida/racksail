@@ -9,6 +9,7 @@ import (
 	"path"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -589,9 +590,7 @@ func (m *Module) copyStandby(ctx context.Context, id store.ID, rep jobs.Reporter
 		return m.writeStandby(ctx, id, func(st *StandbyStatus) { st.LastCopy, st.Bytes, st.Databases = &now, 0, nil })
 	}
 	progress(1, 4, "Taking the snapshots to copy")
-	// Milliseconds keep a copy made right after another apart from it.
-	at := time.Now().UTC()
-	stamp := at.Format("20060102T150405") + fmt.Sprintf("%03d", at.Nanosecond()/int(time.Millisecond))
+	stamp := copyStamp(time.Now().UTC(), path.Base(pair.Status.Copy))
 	label := "cluster_standby_" + strings.ToLower(idPart(id)) + "_" + strings.ToLower(stamp)
 	snaps, err := agent.SnapshotPaths.Call(ctx, from, agent.SnapshotPathsInput{Paths: paths, Label: label}, agent.CallOptions{Owner: id})
 	if err != nil {
@@ -652,6 +651,24 @@ func (m *Module) copyStandby(ctx context.Context, id store.ID, rep jobs.Reporter
 	m.publishStandby(ctx, pair, EventStandbyCopied, "A copy went to the standby "+pair.Spec.Name+".")
 	progress(4, 4, "Done")
 	return nil
+}
+
+// copyStamp names a copy by when it is made, to the millisecond, and
+// always after the last copy, which one made right after it can share the
+// millisecond with.
+func copyStamp(at time.Time, last string) string {
+	stamp := func(t time.Time) string {
+		return t.Format("20060102T150405") + fmt.Sprintf("%03d", t.Nanosecond()/int(time.Millisecond))
+	}
+	s := stamp(at)
+	if len(last) == len(s) && s <= last {
+		t, err := time.Parse("20060102T150405", last[:15])
+		ms, err2 := strconv.Atoi(last[15:])
+		if err == nil && err2 == nil {
+			s = stamp(t.Add(time.Duration(ms+1) * time.Millisecond))
+		}
+	}
+	return s
 }
 
 // dumpDatabases writes a dump of each database under the pair's dump
@@ -923,6 +940,12 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 		return err
 	}
 	progress(3, 5, "Putting the files and databases in place")
+	// What the primary still has from before the failover makes way for
+	// what the accounts have now, so files deleted meanwhile don't come
+	// back.
+	if err := clearPaths(ctx, primary, paths, back, id); err != nil {
+		return err
+	}
 	if err := placePaths(ctx, standby, primary, paths, back, id); err != nil {
 		return err
 	}
@@ -951,6 +974,30 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 	}
 	m.publishStandby(ctx, pair, EventStandbyFailedBack, "The accounts of "+pair.Spec.Name+" run on their primary again.")
 	progress(5, 5, "Done")
+	return nil
+}
+
+// clearPaths empties each path that has an archive under dir to take its
+// place, keeping the directory itself with its owner and mode.
+func clearPaths(ctx context.Context, c agent.Client, paths []string, dir string, owner store.ID) error {
+	for i, p := range paths {
+		if st, err := agent.StatPath.Call(ctx, c, agent.PathInput{Path: path.Join(dir, archiveName(i))}, agent.CallOptions{Owner: owner}); err != nil || !st.Exists {
+			continue
+		}
+		list, err := agent.ListDir.Call(ctx, c, agent.PathInput{Path: p}, agent.CallOptions{Owner: owner})
+		if agent.ErrNotFound.Is(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		for _, e := range list.Entries {
+			in := agent.RemovePathInput{Path: path.Join(p, path.Base(e.Path)), Recursive: true}
+			if _, err := agent.RemovePath.Call(ctx, c, in, agent.CallOptions{Owner: owner}); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
