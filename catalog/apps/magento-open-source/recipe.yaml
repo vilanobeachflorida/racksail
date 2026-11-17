@@ -120,8 +120,36 @@ resources:
         keep: 2
       shared: [var/import, var/export, var/importexport]
       php: {extensions: [soap]}
+      # Magento's cron starts its index and consumers groups, and the queue
+      # consumers, as processes of their own, which a scheduled job's end
+      # would stop. So those groups run as jobs of their own, as Magento
+      # would run them, and the consumers' job lasts while its consumers
+      # work, starting any others that have messages each minute; they stop
+      # once their queues are empty. A reindex can take hours.
+      schedules:
+        - name: cron
+          when: "* * * * *"
+          command: php bin/magento cron:run --exclude-group=index --exclude-group=consumers --bootstrap=standaloneProcessStarted=1
+          timeoutMinutes: 1440
+        - name: cron-index
+          when: "* * * * *"
+          command: php bin/magento cron:run --group=index --bootstrap=standaloneProcessStarted=1
+          timeoutMinutes: 1440
+        - name: cron-consumers
+          when: "* * * * *"
+          command: >-
+            php -r '$magento = realpath("bin/magento");
+            $working = function () use ($magento) { foreach (glob("/proc/[0-9]*/cmdline") ?: [] as $f) {
+            $args = explode("\0", (string) @file_get_contents($f));
+            if (in_array($magento, $args, true) && in_array("queue:consumers:start", $args, true)) return true; } return false; };
+            while (true) {
+            $p = proc_open([PHP_BINARY, "bin/magento", "cron:run", "--group=consumers", "--bootstrap=standaloneProcessStarted=1"], [STDIN, STDOUT, STDERR], $pipes);
+            if ($p === false || proc_close($p) !== 0) exit(1);
+            if (!$working()) break;
+            sleep(60 - time() % 60); }'
+          timeoutMinutes: 1440
       rules:
-        # Cron runs from the site's schedule. Its web entry point, which
+        # Cron runs from the site's schedules. Its web entry point, which
         # anyone could call, is closed, as Magento's own server settings
         # close it.
         access: [{path: /cron.php, deny: [0.0.0.0/0, "::/0"]}]
@@ -174,7 +202,7 @@ resources:
             "--language=" . getenv("MAGENTO_LANGUAGE"), "--currency=" . getenv("MAGENTO_CURRENCY"), "--timezone=" . getenv("MAGENTO_TIMEZONE"),
             "--session-save=db", "--search-engine=opensearch", "--opensearch-host=" . getenv("MAGENTO_SEARCH_HOST"),
             "--opensearch-port=" . getenv("MAGENTO_SEARCH_PORT"), "--opensearch-index-prefix=" . getenv("MAGENTO_SEARCH_PREFIX"),
-            "--opensearch-enable-auth=0"]);
+            "--opensearch-enable-auth=0", "--consumers-wait-for-messages=0"]);
             $run([PHP_BINARY, "bin/magento", "config:set", "dev/static/sign", "0"]);
             $run([PHP_BINARY, "bin/magento", "deploy:mode:set", "production", "--skip-compilation"]);
             if (!is_dir(dirname($env)) && !mkdir(dirname($env), 0700, true)) exit(1);
