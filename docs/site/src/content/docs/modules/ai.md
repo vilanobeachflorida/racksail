@@ -170,7 +170,7 @@ Each opens the dock with the question asked. Modules of the panel ask the same w
 | Mail isn't delivered | The mail domain an address or host name is under, with each of its deliverability checks: its DNS records, reverse DNS, port 25, blocklists, SPF, DKIM, DMARC and its certificate |
 | DNS | The zone a name is in: whether the parent zone delegates it to its name servers, they answer for it, the glue and DS records match, and the world's resolvers see the name |
 | Certificates | Whether the domains of every site, or of the one you name, point here and are verified, which their certificates need, and when the certificates of the server's own services, such as mail's, expire |
-| Disk space | The server's disks and pools, and the panel's own health checks |
+| Disk space | How full the server's pools are, the health of its disks and pools, and the panel's own health checks |
 | A migration | Every migration, or the one you name: its state, the stage it's at and why its last job failed |
 
 The target is a site's name or one of its domains, a domain, a name in a zone or a migration's name, or the ID of any of them. It's found by its ID, else by a name or domain it has exactly, else by a part of its name when only one matches. When nothing matches, or several do, the report says so and names them, rather than diagnosing something else. Left empty, a site, mail or DNS check takes the only one there is, and the certificate and migration checks look at all of them.
