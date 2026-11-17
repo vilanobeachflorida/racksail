@@ -60,7 +60,9 @@ func TestInstallOperationsValidate(t *testing.T) {
 		{"an admin without a way in", setup(func(in *SystemSetupInput) { in.Admin.SSHKeys = nil }), false},
 		{"a plain password", setup(func(in *SystemSetupInput) { in.Admin.PasswordHash = "hunter2hunter2" }), false},
 		{"an MD5 crypt hash", setup(func(in *SystemSetupInput) { in.Admin.PasswordHash = "$1$saltsalt$abcdefghijklmnop" }), false},
-		{"a yescrypt hash", setup(func(in *SystemSetupInput) { in.Admin.PasswordHash = "$y$j9T$abcdefghijklmnop$abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG" }), true},
+		{"a yescrypt hash", setup(func(in *SystemSetupInput) {
+			in.Admin.PasswordHash = "$y$j9T$abcdefghijklmnop$abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"
+		}), true},
 		{"a key with a newline", setup(func(in *SystemSetupInput) { in.Admin.SSHKeys = []string{installTestKey + "\nssh-rsa AAAA"} }), false},
 		{"a handover elsewhere", setup(func(in *SystemSetupInput) { in.Handovers = []string{"/etc/shadow"} }), false},
 		{"a handover below the state", setup(func(in *SystemSetupInput) { in.Handovers = []string{"/var/lib/racksail/x/../../../etc/shadow"} }), false},
