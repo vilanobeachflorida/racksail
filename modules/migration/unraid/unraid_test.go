@@ -379,6 +379,63 @@ func TestTransfers(t *testing.T) {
 	}
 }
 
+// Read over SSH, the server keeps its disks: its pools stay out of the
+// inventory, nothing only moving the disks needs is asked or refused, and
+// every item's data is copied over the network from where it is served.
+func TestTransfersOverNetwork(t *testing.T) {
+	f := fixtureFiles(t)
+	f.Disks = []byte(strings.Replace(string(f.Disks), `id="ST4000VN008-2DR166_ZGY0DAT2"`+"\nstatus=\"DISK_OK\"", `id="ST4000VN008-2DR166_ZGY0DAT2"`+"\nstatus=\"DISK_DSBL\"", 1))
+	settings := source.Settings{Reach: source.ReachSSH, SSH: &source.SSHSettings{Host: "192.0.2.20", User: "root", HostKey: "SHA256:" + strings.Repeat("A", 43)},
+		Options: map[string]string{OptionParity: "VAJPAR01"}}
+	im := &Importer{env: source.Env{Reach: source.ReachSSH, Settings: settings}, files: fixedReader{f}}
+	inv, err := im.Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := inv.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range inv.Items {
+		if it.Type == capabilities.ItemPool {
+			t.Errorf("the pool %s is in the inventory", it.Key)
+		}
+	}
+	for _, w := range inv.Warnings {
+		if strings.Contains(w.Message, "parity") || strings.Contains(w.Message, "mover") {
+			t.Errorf("a warning only moving the disks needs: %s", w.Message)
+		}
+	}
+	ts, err := im.Transfers(context.Background(), inv.Items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := hooks.ValidateTransfers(ts); err != nil {
+		t.Fatal(err)
+	}
+	paths := map[string]string{}
+	for _, tr := range ts {
+		if tr.Method != hooks.TransferRsync || tr.SSH == nil || tr.SSH.Host != "192.0.2.20" {
+			t.Errorf("%s comes over as %+v", tr.Item, tr)
+		}
+		paths[dataKey(tr.Item, tr.Data)] = tr.Path
+	}
+	for k, want := range map[string]string{
+		dataKey("share:media", "files"):            "/mnt/user/media",
+		dataKey("share:appdata", "files"):          "/mnt/user/appdata",
+		dataKey("app:plex-media-server", "config"): "/mnt/user/appdata/plex",
+		dataKey("vm:Windows-11", "disk0"):          "/mnt/user/domains/Windows11/vdisk1.img",
+		dataKey("vm:HomeAssistant", "disk0"):       "/mnt/cache/domains/haos/haos_ova.qcow2",
+	} {
+		if paths[k] != want {
+			t.Errorf("%s is read from %q, want %q", k, paths[k], want)
+		}
+	}
+	secrets, err := im.Secrets(context.Background(), inv.Items)
+	if err != nil || slices.ContainsFunc(secrets, func(s capabilities.ArchiveSecret) bool { return s.Name == "key" }) {
+		t.Errorf("secrets %+v: %v", secrets, err)
+	}
+}
+
 func TestVMsWithoutSizes(t *testing.T) {
 	f := fixtureFiles(t)
 	f.Sizes = nil

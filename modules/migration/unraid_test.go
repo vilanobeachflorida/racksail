@@ -78,7 +78,7 @@ func seedUnraid(t *testing.T, f *flow) {
 			put("/mnt/flash/racksail/disks.ini", body)
 		case strings.HasPrefix(p, "etc/libvirt/qemu/"):
 			put("/mnt/flash/racksail/qemu/"+path.Base(p), body)
-		case strings.HasPrefix(p, "mnt/"):
+		case strings.HasPrefix(p, "mnt/") && strings.Contains(p, "/domains/"):
 			fmt.Fprintf(&sizes, "%d\t/%s\n", len(body), p)
 			// The VMs' disks are on the cache pool, as their share keeps
 			// them there.
@@ -321,8 +321,10 @@ func TestMigrationFromUnraidCopy(t *testing.T) {
 }
 
 // A running Unraid server is read over SSH, with the VMs' disk images
-// sized where they are.
-func TestScanUnraidOverSSH(t *testing.T) {
+// sized where they are, and keeps its disks: its pools don't come over as
+// pools, and every item's data is copied over the network from where the
+// server serves it.
+func TestMigrationFromUnraidOverSSH(t *testing.T) {
 	storage := newUnraidStorage()
 	f := newFlowWith(t, "192.0.2.151", fixtures.Unraid(), nil, modulestest.StandIn("storage", capabilities.Storage.Provide(storage)))
 	f.TurnOn(t, "storage")
@@ -349,5 +351,34 @@ func TestScanUnraidOverSSH(t *testing.T) {
 	}
 	if vms != 2 {
 		t.Errorf("the scan found %d VMs: %+v", vms, inv.Warnings)
+	}
+	if slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Type == capabilities.ItemPool }) {
+		t.Errorf("the old server's pools are in the inventory: %+v", inv.Items)
+	}
+
+	f.act(t, id, ActionSync, nil)
+	mig := f.get(t, id)
+	if len(storage.adopted) != 0 || len(mig.Status.Adopted) != 0 {
+		t.Errorf("disks were taken in: %+v", storage.adopted)
+	}
+	for _, tr := range mig.Status.Transfers {
+		if tr.Method != string(hooks.TransferRsync) || tr.Error != "" || tr.InPlace != "" {
+			t.Errorf("%s comes over as %+v", tr.Item, tr)
+		}
+	}
+	ctx := context.Background()
+	files := f.Machine.Backend().Files
+	disk, err := fs.ReadFile(fixtures.Unraid(), "files/mnt/user/domains/Windows11/vdisk1.img")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]string{
+		serverStagedPath(t, mig, "app:plex-media-server", "config") + "/Preferences.xml": "<Preferences/>\n",
+		serverStagedPath(t, mig, "share:media", "files") + "/Movies/film.mkv":            "a film\n",
+		serverStagedPath(t, mig, "vm:Windows-11", "disk0"):                               string(disk),
+	} {
+		if got, err := files.ReadFile(ctx, p, 1<<20); err != nil || string(got) != want {
+			t.Errorf("the copy at %s is %q: %v", p, got, err)
+		}
 	}
 }

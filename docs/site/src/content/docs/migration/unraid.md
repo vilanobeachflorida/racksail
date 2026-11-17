@@ -3,16 +3,16 @@ title: "From Unraid"
 description: "Bring shares, containers and virtual machines over from an Unraid server."
 ---
 
-Racksail moves an Unraid server's disks into this one: the array's data disks keep their files and become a pool of this server's, its cache pools come with them, and its shares, Docker containers and virtual machines come over on top of them. Nothing on the old disks is written while the migration reads them, and the old parity disk is never touched, so the old server can be put back together until the new parity checks out. See [Moving to Racksail](../overview/) for the steps every migration goes through.
+Racksail brings an Unraid server's shares, Docker containers and virtual machines over in one of two ways. Moved into this server, its disks keep their files: the array's data disks become a pool of this server's, its cache pools come with them, and everything else comes over on top of them. Nothing on the old disks is written while the migration reads them, and the old parity disk is never touched, so the old server can be put back together until the new parity checks out. Or the old server keeps its disks and runs on, and the files are copied over the network. See [Moving to Racksail](../overview/) for the steps every migration goes through.
 
 Turn on [Storage](../../modules/storage/) for the disks, [Shares](../../modules/shares/) for the shares and their users, [Containers](../../modules/containers/) for the Docker containers and [Virtual machines](../../modules/vms/) for the VMs before you scan. The plan says which of them are still off.
 
 ## Read the server
 
-Choose **Unraid** when you start the migration. Racksail reads the server in one of two ways:
+Choose **Unraid** when you start the migration, then how Racksail reads the server:
 
-- **Over SSH, while it runs.** Give its address and sign in as `root`, with root's password or a key Unraid keeps in root's `authorized_keys`. Racksail reads the flash drive under `/boot/config`, the disk assignments Unraid keeps in `/var/local/emhttp/disks.ini`, the VM definitions in `/etc/libvirt/qemu` and the sizes of the VMs' disk images, with programs that only read. Do this before you shut it down to move its disks: it is the way that needs nothing prepared.
-- **From its flash drive.** Plug the flash drive into this server and mount it read-only below `/mnt` or `/media`, or copy what is on it into a directory there, and give that directory. The flash drive holds the shares, users, network settings, Docker templates and plugins, but Unraid keeps the disk assignments in a file of its own format, so copy what the migration needs onto the flash drive first, on the old server while it still runs:
+- **Over SSH, while it runs, its disks staying in it.** Give its address and sign in as `root`, with root's password or a key in root's `authorized_keys`. Racksail reads the flash drive under `/boot/config`, the disk assignments Unraid keeps in `/var/local/emhttp/disks.ini`, the VM definitions in `/etc/libvirt/qemu` and the sizes of the VMs' disk images, with programs that only read. Copying the data then reads the files over the network with rsync, from where Unraid serves them: each share from `/mnt/user`, with whatever of it is still on a cache pool, and the containers' and VMs' files from the paths they use. The old server keeps running until you switch; stop its containers and VMs before the last copy, so their files don't change while they are read. **The old disks**, **Disks for the new parity** and **Encryption key** don't apply.
+- **From its flash drive, its disks moved into this server.** Plug the flash drive into this server and mount it read-only below `/mnt` or `/media`, or copy what is on it into a directory there, and give that directory. The flash drive holds the shares, users, network settings, Docker templates and plugins, but Unraid keeps the disk assignments in a file of its own format, so copy what the migration needs onto the flash drive first, on the old server while it still runs:
 
 ```sh
 mkdir -p /boot/racksail/qemu
@@ -25,7 +25,7 @@ du -ab /mnt/user/domains > /boot/racksail/vdisks.txt
 
 ## The old disks
 
-**The old disks** says what becomes of them:
+When the migration reads the flash drive, **The old disks** says what becomes of the disks moved in:
 
 - **keep**, the default: the array and each cache pool become pools of this server's, taken in by the storage module as [Take in disks](../../modules/storage/) does. Each disk is found by its serial number and mounted read-only with the filesystem it has, XFS, Btrfs or ZFS, and the array's data disks are pooled into one place, as `/mnt/user` was. The shares', containers' and VMs' files stay where they are and are used there, without being copied. The pools stay read-only until the migration finishes.
 - **copy**: the disks are mounted read-only for the migration alone, everything is copied onto this server's own pools, and the disks are let go when the migration finishes, as they were.
@@ -56,7 +56,7 @@ The scan refuses an array whose data disk is disabled, missing or emulated: its 
 | Docker containers | Apps from the templates in `/boot/config/plugins/dockerMan/templates-user`: the image, ports, paths and variables, with the appdata folders as the apps' data and masked variables as secret ones |
 | Virtual machines | Machines from their libvirt definitions, read by the [Virtual machines](../../modules/vms/) module's import: CPUs, memory, firmware with Secure Boot and the TPM, network cards and disk images |
 
-Each share's folder becomes the share's volume where it is on the pool, and stays read-only while the pool does: turn **Read-only** off in each share's settings once you made the pool writable. An app's path that is a whole share becomes that share, and one below `appdata` the app's data; a path in part of another share is listed for you to map on the app's page. A VM's disk images come with it when they are in a share or on a pool or array disk.
+With the disks moved in and kept, each share's folder becomes the share's volume where it is on the pool, and stays read-only while the pool does: turn **Read-only** off in each share's settings once you made the pool writable. Copied, from the disks or over the network, the shares' files go on this server's own pools instead, and the array and cache pools don't come over as pools. An app's path that is a whole share becomes that share, and one below `appdata` the app's data; a path in part of another share is listed for you to map on the app's page. A VM's disk images come with it when they are in a share or on a pool or array disk.
 
 ## What stays behind
 

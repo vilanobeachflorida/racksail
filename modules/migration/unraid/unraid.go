@@ -65,7 +65,7 @@ func init() {
 		Reaches:     []source.Reach{source.ReachMounted, source.ReachSSH},
 		Fields: []source.Field{
 			{Name: OptionDisks, Title: "The old disks", Choices: []string{"keep", "copy"},
-				Description: "keep: the array's and pools' disks become this server's pools, read-only until you make them writable, with the files where they are. copy: their files are copied onto this server's pools, and the disks are let go when the migration finishes. keep when left out."},
+				Description: "keep: the array's and pools' disks become this server's pools, read-only until you make them writable, with the files where they are. copy: their files are copied onto this server's pools, and the disks are let go when the migration finishes. keep when left out. Read over SSH, the disks stay in the old server and the files are copied over the network."},
 			{Name: OptionParity, Title: "Disks for the new parity",
 				Description: "The serial numbers of this server's empty disks the array's SnapRAID parity is built on, separated by commas, each at least as large as the largest data disk. The old parity disks are left as they are."},
 			{Name: OptionKey, Title: "Encryption key", Secret: true, Multiline: true,
@@ -151,9 +151,10 @@ func (im *Importer) load(ctx context.Context) (*plan, error) {
 func (im *Importer) options() Options {
 	o := im.env.Settings.Options
 	return Options{
-		Copy:   o[OptionDisks] == "copy",
-		Parity: parityOption(o[OptionParity]),
-		Key:    o[OptionKey] != "",
+		Copy:    o[OptionDisks] == "copy",
+		Parity:  parityOption(o[OptionParity]),
+		Key:     o[OptionKey] != "",
+		Network: im.env.Reach == source.ReachSSH,
 	}
 }
 
@@ -168,24 +169,35 @@ func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 
 // Transfers implements hooks.Importer: every item's data is read where it
 // is on the old disks, taken in place when they stay as pools of this
-// server's, and copied from them otherwise.
+// server's, and copied from them otherwise; read over SSH, the server
+// keeps its disks, and the data is copied over the network from where it
+// serves it.
 func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveItem) ([]hooks.ImportTransfer, error) {
 	p, err := im.load(ctx)
 	if err != nil {
 		return nil, err
 	}
+	opts := im.options()
 	method := hooks.TransferAdopt
-	if im.options().Copy {
+	switch {
+	case opts.Network:
+		method = hooks.TransferRsync
+	case opts.Copy:
 		method = hooks.TransferMounted
 	}
 	var out []hooks.ImportTransfer
 	for _, it := range items {
 		for _, d := range it.Data {
-			place, ok := p.places[dataKey(it.Key, d.Name)]
+			k := dataKey(it.Key, d.Name)
+			place, ok := p.places[k]
 			if !ok {
 				continue
 			}
-			out = append(out, hooks.ImportTransfer{Item: it.Key, Data: d.Name, Method: method, Path: place, SizeBytes: p.sizes[dataKey(it.Key, d.Name)]})
+			t := hooks.ImportTransfer{Item: it.Key, Data: d.Name, Method: method, Path: place, SizeBytes: p.sizes[k]}
+			if opts.Network {
+				t.Path, t.SSH = p.paths[k], im.env.Settings.Endpoint()
+			}
+			out = append(out, t)
 		}
 	}
 	return out, nil

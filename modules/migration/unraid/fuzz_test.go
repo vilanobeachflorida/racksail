@@ -71,7 +71,8 @@ func FuzzPlan(f *testing.F) {
 		if err != nil {
 			return
 		}
-		opts := Options{Parity: parityOption(parity)}
+		// An odd-length parity setting reads the server as over SSH.
+		opts := Options{Parity: parityOption(parity), Network: len(parity)%2 == 1}
 		if len(validate(sourceSettings(parity))) > 0 {
 			return
 		}

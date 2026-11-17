@@ -51,6 +51,9 @@ type Options struct {
 	Parity []string
 	// Key says the migration has the key the disks are encrypted with.
 	Key bool
+	// Network copies the files over the network from the running server,
+	// which keeps its disks, so its pools don't come over as pools.
+	Network bool
 }
 
 // plan is what a scan makes of a server's configuration: the inventory
@@ -60,6 +63,9 @@ type plan struct {
 	// places are where each item's data is, by the item's key and the
 	// data's name, as a transfer's path: a place and the path below it.
 	places map[string]string
+	// paths are where each item's data is on the old server, which a copy
+	// over the network reads, by the same keys.
+	paths map[string]string
 	// sizes are the data's sizes when they are known.
 	sizes map[string]int64
 	// secretEnv are the masked variables of each app, by its item's key.
@@ -88,6 +94,7 @@ func buildPlan(c *Config, opts Options) (*plan, error) {
 	b := &builder{c: c, opts: opts, pools: map[string]bool{}, shares: map[string]Share{}, users: map[string]bool{}, p: &plan{
 		inv:       &hooks.ImportInventory{Source: capabilities.ArchiveSource{Product: Name, Version: lineOrEmpty(c.Version, 64), Hostname: hostnameOrEmpty(c.Hostname)}, Accounts: []hooks.ImportAccount{}},
 		places:    map[string]string{},
+		paths:     map[string]string{},
 		sizes:     map[string]int64{},
 		secretEnv: map[string]map[string]string{},
 		encrypted: map[string]bool{},
@@ -160,6 +167,9 @@ func (b *builder) arrayPool() error {
 		every = append(every, p.Devices...)
 	}
 	for i, serial := range b.opts.Parity {
+		if b.opts.Network {
+			break
+		}
 		if j := slices.IndexFunc(every, func(d Device) bool { return strings.EqualFold(d.Serial, serial) || strings.EqualFold(d.ID, serial) }); j >= 0 {
 			return ErrParityDisk.New("serial", serial, "slot", every[j].Slot)
 		}
@@ -180,8 +190,15 @@ func (b *builder) arrayPool() error {
 	var largest int64
 	encrypted := 0
 	for _, d := range data {
-		if !slices.Contains(readableStatus, d.Status) {
+		// A running server serves an emulated disk's files from parity,
+		// so only moving the disks needs every one of them whole.
+		if !slices.Contains(readableStatus, d.Status) && !b.opts.Network {
 			return ErrEmulatedDisk.New("slot", d.Slot, "status", statusWords(d.Status))
+		}
+		if b.opts.Network {
+			// The old server reads its own file systems, whichever they are.
+			pool.Disks = append(pool.Disks, capabilities.PoolDisk{Slot: d.Slot, Role: "data", Serial: d.Serial})
+			continue
 		}
 		if d.FileSystem == "" {
 			b.warn("", "%s of the array (%s) has no file system Racksail reads, XFS, Btrfs or ZFS, so it stays behind with whatever it holds.", d.Slot, d.Serial)
@@ -206,6 +223,10 @@ func (b *builder) arrayPool() error {
 		for i := range pool.Disks {
 			pool.Disks[i].Encrypted = false
 		}
+	}
+	if b.opts.Network {
+		b.pools[b.array] = true
+		return nil
 	}
 	for i, serial := range b.opts.Parity {
 		slot := "parity"
@@ -282,7 +303,9 @@ func (b *builder) cachePools() {
 		encrypted := 0
 		for _, d := range p.Devices {
 			if !slices.Contains(readableStatus, d.Status) {
-				b.warn(key, "The disk %s of the pool %s is %s on the old server, so the pool comes over without it.", d.Slot, p.Name, statusWords(d.Status))
+				if !b.opts.Network {
+					b.warn(key, "The disk %s of the pool %s is %s on the old server, so the pool comes over without it.", d.Slot, p.Name, statusWords(d.Status))
+				}
 				continue
 			}
 			if d.SizeBytes <= 0 || slots[d.Slot] || d.Slot == b.array {
@@ -302,6 +325,10 @@ func (b *builder) cachePools() {
 			for i := range item.Disks {
 				item.Disks[i].Encrypted = false
 			}
+		}
+		if b.opts.Network {
+			b.pools[p.Name] = true
+			continue
 		}
 		if err := item.Validate(); err != nil {
 			b.warn("", "The pool %s can't come over as it is: %v.", p.Name, err)
@@ -323,6 +350,7 @@ func (b *builder) add(it capabilities.ArchiveItem) {
 		b.warn("", "%s can't come over as it is: %v.", it.Title, err)
 		for _, d := range it.Data {
 			delete(b.p.places, dataKey(it.Key, d.Name))
+			delete(b.p.paths, dataKey(it.Key, d.Name))
 			delete(b.p.sizes, dataKey(it.Key, d.Name))
 		}
 		return
@@ -415,7 +443,9 @@ func (b *builder) shareItems() {
 		if place := b.placeOf(s); place != "" {
 			it.Data = []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}}
 			b.p.places[dataKey(key, "files")] = place + "/" + s.Name
-			if s.UseCache == "yes" && b.pools[s.CachePool] && place != s.CachePool {
+			// /mnt/user has the share's files on every disk and pool.
+			b.p.paths[dataKey(key, "files")] = "/mnt/user/" + s.Name
+			if s.UseCache == "yes" && b.pools[s.CachePool] && place != s.CachePool && !b.opts.Network {
 				b.warn(key, "New files of the share %s land on the pool %s and the mover moves them to the array: run the mover on the old server before moving the disks, or what is still on %s stays behind.", s.Name, s.CachePool, s.CachePool)
 			}
 		} else {
@@ -611,6 +641,7 @@ func (b *builder) appVolume(it *capabilities.ArchiveItem, t Template, c Template
 	it.Data = append(it.Data, capabilities.ItemData{Name: name, Type: capabilities.ContentAppData, Format: capabilities.FormatTar})
 	it.App.Volumes = append(it.App.Volumes, capabilities.AppVolume{Data: name, Path: target, ReadOnly: ro})
 	b.p.places[dataKey(it.Key, name)] = place + "/" + rest
+	b.p.paths[dataKey(it.Key, name)] = path.Clean(host)
 }
 
 // vmNetwork is how a VM's card reaches the network here: the old server's
@@ -661,6 +692,7 @@ func (b *builder) vms() {
 			it.Data = append(it.Data, capabilities.ItemData{Name: name, Type: capabilities.ContentVMDisk, Format: capabilities.FormatRaw, SizeBytes: size})
 			vm.Disks = append(vm.Disks, capabilities.VMDisk{Data: name, SizeBytes: size, Bus: bus})
 			b.p.places[dataKey(key, name)] = place + "/" + rest
+			b.p.paths[dataKey(key, name)] = path.Clean(disk.File)
 			b.p.sizes[dataKey(key, name)] = size
 		}
 		if skip == "" && vm.MemoryMB < 1 {
@@ -669,6 +701,7 @@ func (b *builder) vms() {
 		if skip != "" {
 			for _, data := range it.Data {
 				delete(b.p.places, dataKey(key, data.Name))
+				delete(b.p.paths, dataKey(key, data.Name))
 				delete(b.p.sizes, dataKey(key, data.Name))
 			}
 			b.warn("", "The VM %s stays behind: %s.", d.Name, skip)
