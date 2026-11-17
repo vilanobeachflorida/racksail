@@ -162,13 +162,15 @@ Each opens the dock with the question asked. Modules of the panel ask the same w
 
 | Check | Looks at |
 |---|---|
-| A site is down | The site's state and checks, its DNS records as the world sees them, and the errors in its latest logs |
-| A site is slow | The same, and what the site's processes use next to its limits |
-| Mail isn't delivered | A mail domain's deliverability: its DNS records, reverse DNS, port 25, blocklists, SPF, DKIM, DMARC and its certificate |
-| DNS | A zone's checks and records |
-| Certificates | The certificates of every site you may see, and those about to expire |
+| A site is down | The site's state and conditions, whether the world sees the DNS records its domains need, the errors in the newest lines of its logs, and whether its units run |
+| A site is slow | The same, the answers in its access log that took 2 seconds or more, and the memory its processes use next to their limit |
+| Mail isn't delivered | The mail domain an address or host name is under, with each of its deliverability checks: its DNS records, reverse DNS, port 25, blocklists, SPF, DKIM, DMARC and its certificate |
+| DNS | The zone a name is in: whether the parent zone delegates it to its name servers, they answer for it, the glue and DS records match, and the world's resolvers see the name |
+| Certificates | Whether the domains of every site, or of the one you name, point here and are verified, which their certificates need, and when the certificates of the server's own services, such as mail's, expire |
 | Disk space | The server's disks and pools, and the panel's own health checks |
-| A migration | The state of migrations and what they found |
+| A migration | Every migration, or the one you name: its state, the stage it's at and why its last job failed |
+
+The target is a site's name or one of its domains, a domain, a name in a zone or a migration's name, or the ID of any of them. It's found by its ID, else by a name or domain it has exactly, else by a part of its name when only one matches. When nothing matches, or several do, the report says so and names them, rather than diagnosing something else. Left empty, a site, mail or DNS check takes the only one there is, and the certificate and migration checks look at all of them.
 
 The report gives the worst of what was found, then each finding: fine, a warning, a problem, or skipped, when a module isn't on or you may not see what it looks at. Findings link to their evidence. **Ask the assistant about it** opens the dock with the report. The assistant runs the same diagnoses itself when it investigates, and `/diagnose` asks it to.
 

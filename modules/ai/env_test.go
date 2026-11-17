@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -119,12 +120,28 @@ func newTestEnv(t *testing.T) *testEnv {
 }
 
 // newTestEnvWith is newTestEnv with the panel's options, such as kinds
-// that stand in for other modules'.
-func newTestEnvWith(t *testing.T, opts modulestest.Options) *testEnv {
+// that stand in for other modules', and modules that take the place of
+// the stand-ins with their IDs.
+func newTestEnvWith(t *testing.T, opts modulestest.Options, fakes ...modules.Module) *testEnv {
 	t.Helper()
 	plans := capabilitiestest.NewPlans()
 	m := New()
-	e := modulestest.New(t, opts, append(standIns(plans), m)...)
+	mods := []modules.Module{}
+	for _, s := range standIns(plans) {
+		replaced := false
+		for _, f := range fakes {
+			replaced = replaced || f.Manifest().ID == s.Manifest().ID
+		}
+		if !replaced {
+			mods = append(mods, s)
+		}
+	}
+	for _, f := range fakes {
+		if !slices.ContainsFunc(mods, func(x modules.Module) bool { return x.Manifest().ID == f.Manifest().ID }) {
+			mods = append(mods, f)
+		}
+	}
+	e := modulestest.New(t, opts, append(mods, m)...)
 	e.TurnOn(t, "hosting")
 	e.TurnOn(t, "ai")
 	acct := e.Account(t).ID
