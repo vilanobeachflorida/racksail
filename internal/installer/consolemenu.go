@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -26,8 +25,10 @@ import (
 type Console struct {
 	Backend *system.Backend
 	// Client runs the console's operations in its own process; they are
-	// local, so no other caller may.
+	// local, so no other caller may. Runtime is its runtime, which puts
+	// back a network change nobody kept in time.
 	Client   agent.Client
+	Runtime  *agent.Runtime
 	StateDir string
 	Version  string
 	// Listen is the panel's listen address, from its settings.
@@ -157,38 +158,88 @@ func member(groupFile []byte, group, login string) bool {
 	return false
 }
 
-// ApplyUplink gives the server's uplink the network n and returns the files
-// it had, which RevertUplink puts back.
-func (c *Console) ApplyUplink(ctx context.Context, by string, n Network) (map[string]string, error) {
+// Start picks up a network change an earlier console left waiting, which
+// goes back as it was unless an admin keeps it in time, and until ctx ends
+// records in the panel's audit log each change the agent put back because
+// nobody kept it.
+func (c *Console) Start(ctx context.Context) error {
+	if c.Runtime == nil {
+		return nil
+	}
+	events, stop := c.Runtime.Subscribe()
+	go func() {
+		defer stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case e, ok := <-events:
+				if !ok {
+					return
+				}
+				if e.Type == agent.EventUplinkRolledBack && !e.Undone {
+					c.Audit(ctx, e.By, "console.network.update", "The server's uplink went back as it was, as nobody kept the change in time", "success")
+				}
+			}
+		}
+	}()
+	return c.Runtime.RecoverUplink(ctx)
+}
+
+// ApplyUplink gives the server's uplink the network n on probation: unless
+// KeepUplink is called within confirm, the agent puts the old one back, so
+// the change can't outlive its time whatever becomes of the console.
+func (c *Console) ApplyUplink(ctx context.Context, by string, n Network, confirm time.Duration) (agent.UplinkChange, error) {
 	files, err := n.Render()
 	if err != nil {
-		return nil, err
+		return agent.UplinkChange{}, err
 	}
-	in := agent.UplinkInput{Files: map[string]string{}}
+	in := agent.UplinkInput{Files: map[string]string{}, ConfirmWithin: max(int(confirm/time.Second), 1), By: by, Summary: describeUplink(n)}
 	for name, data := range files {
 		in.Files[name] = string(data)
 	}
 	res, err := agent.ApplyUplink.Call(ctx, c.Client, in, agent.CallOptions{})
+	if err == nil && res.Pending == nil {
+		err = errors.New("the server's uplink has this configuration already")
+	}
 	outcome := "success"
 	if err != nil {
 		outcome = "failed"
 	}
-	c.Audit(ctx, by, "console.network.update", "Changed the server's uplink from the console: "+describeUplink(n), outcome)
+	c.Audit(ctx, by, "console.network.update", "Changed the server's uplink from the console, until kept: "+in.Summary, outcome)
 	if err != nil {
-		return nil, err
+		return agent.UplinkChange{}, err
 	}
-	return res.Previous, nil
+	return *res.Pending, nil
 }
 
-// RevertUplink puts back the uplink files ApplyUplink returned.
-func (c *Console) RevertUplink(ctx context.Context, by string, previous map[string]string) error {
-	_, err := agent.ApplyUplink.Call(ctx, c.Client, agent.UplinkInput{Files: maps.Clone(previous)}, agent.CallOptions{})
+// KeepUplink keeps the network change waiting.
+func (c *Console) KeepUplink(ctx context.Context, by, token string) error {
+	_, err := agent.ConfirmUplink.Call(ctx, c.Client, agent.UplinkTokenInput{Token: token}, agent.CallOptions{})
 	outcome := "success"
 	if err != nil {
 		outcome = "failed"
 	}
-	c.Audit(ctx, by, "console.network.update", "Put the server's uplink back as it was, as nobody confirmed the new one", outcome)
+	c.Audit(ctx, by, "console.network.update", "Kept the change to the server's uplink", outcome)
 	return err
+}
+
+// RevertUplink puts the uplink back as it was before the change waiting,
+// without waiting for its time to run out.
+func (c *Console) RevertUplink(ctx context.Context, by, token string) error {
+	_, err := agent.RollBackUplink.Call(ctx, c.Client, agent.UplinkTokenInput{Token: token}, agent.CallOptions{})
+	outcome := "success"
+	if err != nil {
+		outcome = "failed"
+	}
+	c.Audit(ctx, by, "console.network.update", "Put the server's uplink back as it was before the change", outcome)
+	return err
+}
+
+// PendingUplink reports the network change waiting to be kept, if any, and
+// how the last one ended.
+func (c *Console) PendingUplink(ctx context.Context) (agent.UplinkStatus, error) {
+	return agent.GetUplinkChange.Call(ctx, c.Client, agent.Empty{}, agent.CallOptions{})
 }
 
 func describeUplink(n Network) string {

@@ -46,7 +46,10 @@ type Runtime struct {
 	// verified is when each file in the ledger was last compared in full.
 	verified map[string]time.Time
 	rollback *time.Timer
-	started  bool
+	// uplinkTimer puts back a change to the uplink made at the console
+	// unless it is kept in time.
+	uplinkTimer *time.Timer
+	started     bool
 
 	events   *eventHub
 	refusals refusalLog
@@ -156,7 +159,9 @@ func (rt *Runtime) Audit() Auditor { return rt.audit }
 // Start recovers what an earlier run left: a network change that wasn't
 // confirmed in time is rolled back now, one still waiting gets its timer
 // back. Then it checks for drift periodically until ctx is done, publishing
-// what it finds. Starting again does nothing.
+// what it finds, and puts back a change to the uplink that the console
+// which made it left waiting well past its time. Starting again does
+// nothing.
 func (rt *Runtime) Start(ctx context.Context) error {
 	rt.mu.Lock()
 	if rt.started {
@@ -168,6 +173,7 @@ func (rt *Runtime) Start(ctx context.Context) error {
 	if err := rt.recoverNetwork(ctx); err != nil {
 		rt.log.Error("recovering a network change", "error", err)
 	}
+	rt.checkUplink(ctx)
 	go func() {
 		t := time.NewTicker(rt.driftEvery)
 		defer t.Stop()
@@ -176,6 +182,7 @@ func (rt *Runtime) Start(ctx context.Context) error {
 			case <-ctx.Done():
 				return
 			case <-t.C:
+				rt.checkUplink(ctx)
 				drift, err := rt.CheckDrift(ctx)
 				if err != nil {
 					rt.log.Warn("checking for drift", "error", err)
@@ -359,6 +366,9 @@ const (
 	EventDrift             = "drift"
 	EventNetworkRolledBack = "network.rolled_back"
 	EventNetworkConfirmed  = "network.confirmed"
+	// EventUplinkRolledBack is a change to the uplink made at the console
+	// that went back to the previous one.
+	EventUplinkRolledBack = "uplink.rolled_back"
 )
 
 // Event is something the agent tells the panel about without being asked.
@@ -374,6 +384,9 @@ type Event struct {
 	// Undone says a network change went back because someone undid it,
 	// rather than its time running out.
 	Undone bool `json:"undone,omitempty"`
+	// By names the admin who made the change to the uplink an uplink
+	// event is about, as the console named them.
+	By string `json:"by,omitempty"`
 }
 
 type eventHub struct {

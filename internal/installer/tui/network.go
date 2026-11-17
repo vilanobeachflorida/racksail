@@ -8,6 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -86,8 +87,8 @@ func (s *networkScreen) title() string {
 }
 
 type appliedMsg struct {
-	previous map[string]string
-	err      error
+	change agent.UplinkChange
+	err    error
 }
 
 func (*networkScreen) help() string {
@@ -156,7 +157,8 @@ func (s *networkScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 			s.status = m.st.danger(wrap("The network wasn't changed: "+msg.err.Error(), 76))
 			return nil, nil
 		}
-		m.cur = &keepUplinkScreen{previous: msg.previous, left: m.con.opts.Confirm}
+		m.con.uplink = &msg.change
+		m.cur = newKeepUplinkScreen(msg.change)
 		return nil, keepTick()
 	case repairedMsg:
 		s.busy = false
@@ -193,10 +195,10 @@ func (s *networkScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	if s.console {
 		s.busy = true
 		s.status = "Changing the network…"
-		by := m.con.by
+		by, confirm := m.con.by, m.con.opts.Confirm
 		return nil, func() tea.Msg {
-			previous, err := m.con.env.ApplyUplink(m.ctx, by, n)
-			return appliedMsg{previous, err}
+			change, err := m.con.env.ApplyUplink(m.ctx, by, n, confirm)
+			return appliedMsg{change, err}
 		}
 	}
 	m.answers.Network = n
@@ -209,7 +211,7 @@ func (s *networkScreen) view(m *Model) string {
 	case s.repair:
 		b.WriteString(wrap("The installed server's uplink gets this configuration in place of the installer's. The network module's own settings, if it has any, still win for the ports they configure.", 76))
 	case s.console:
-		b.WriteString(wrap("The server's uplink gets this configuration. If it cuts the server off, the old one comes back unless you keep the new one within a minute. The network module's settings still win for the ports they configure.", 76))
+		b.WriteString(wrap(fmt.Sprintf("The server's uplink gets this configuration. If it cuts the server off, the old one comes back on its own unless you keep the new one within %s. The network module's settings still win for the ports they configure.", humanDuration(m.con.opts.Confirm)), 76))
 	default:
 		b.WriteString(wrap("How this server reaches the network. DHCP suits most networks; a server with a fixed public address takes a static one.", 76))
 	}

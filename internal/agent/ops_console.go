@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/packaging/motd"
@@ -282,6 +283,13 @@ type UplinkInput struct {
 	// Files are the networkd files by name; those of the uplink that are
 	// there and not listed are removed.
 	Files map[string]string `json:"files" doc:"The uplink's networkd files by name, each starting with 90-racksail-installer-; the uplink's other files are removed"`
+	// ConfirmWithin applies the change on probation: unless ConfirmUplink
+	// is called within this many seconds, the previous files come back.
+	ConfirmWithin int `json:"confirmWithin,omitempty" doc:"Seconds to wait for ConfirmUplink before the previous files come back on their own; zero keeps the change without asking"`
+	// By and Summary describe the change while it waits, and By the
+	// events of how it ended.
+	By      string `json:"by,omitempty" doc:"The admin making the change at the console, by their login"`
+	Summary string `json:"summary,omitempty" doc:"What the change is, in a few words, as the console shows it while it waits"`
 }
 
 // Validate implements Input.
@@ -301,13 +309,24 @@ func (in UplinkInput) Validate() error {
 			return err
 		}
 	}
+	if in.ConfirmWithin < 0 || in.ConfirmWithin > 3600 {
+		return errors.New("confirmWithin must be between 0 and 3600 seconds")
+	}
+	if in.By != "" && (!loginName.MatchString(in.By) || len(in.By) > 64) {
+		return fmt.Errorf("login name %q", in.By)
+	}
+	if len(in.Summary) > 200 || strings.ContainsFunc(in.Summary, func(r rune) bool { return r < ' ' || r == 0x7f }) {
+		return errors.New("the summary must be one line of at most 200 bytes")
+	}
 	return nil
 }
 
-// UplinkResult has the files the uplink had before, which put it back.
+// UplinkResult has the files the uplink had before and, for a change on
+// probation, the change waiting to be kept.
 type UplinkResult struct {
 	Result
-	Previous map[string]string `json:"previous,omitempty" doc:"The uplink's files before the change, which put it back when it cut the server off"`
+	Previous map[string]string `json:"previous,omitempty" doc:"The uplink's files before the change"`
+	Pending  *UplinkChange     `json:"pending,omitempty" doc:"The change waiting to be kept, when confirmWithin was given, or when the files were in place already and still wait"`
 }
 
 // readUplink reads the installer's uplink files.
@@ -335,13 +354,15 @@ func readUplink(ctx context.Context, sys *system.Backend) (map[string]string, er
 }
 
 // ApplyUplink replaces the server's uplink configuration from the console
-// menu, which keeps the files it returns to put the old one back.
+// menu, on probation: unless the admin keeps the change in time, the agent
+// puts the previous files back on its own.
 var ApplyUplink = Register(Def[UplinkInput, UplinkResult]{
 	Name:    "ApplyUplink",
 	Summary: "Change the server's uplink from its console",
 	Description: "Replaces the networkd files the installer wrote for the server's uplink, named 90-racksail-installer-*, and reloads " +
-		"networkd. It returns the files from before, which the console applies again unless the person at it confirms that the " +
-		"server can still be reached. The network module's own files are left alone and win where they configure the same port.",
+		"networkd. With confirmWithin the previous files are kept in the agent's state first and come back on their own unless " +
+		"ConfirmUplink is called in time, whatever becomes of the console; while such a change waits, another is refused. The " +
+		"network module's own files are left alone and win where they configure the same port.",
 	Local: true,
 	Effects: func(in UplinkInput) []system.Effect {
 		var out []system.Effect
@@ -352,45 +373,100 @@ var ApplyUplink = Register(Def[UplinkInput, UplinkResult]{
 	},
 	Run: func(ctx context.Context, env *Env, in UplinkInput) (UplinkResult, error) {
 		sys := env.System
-		current, err := readUplink(ctx, sys)
-		if err != nil {
-			return UplinkResult{}, err
-		}
-		if maps.Equal(current, in.Files) {
-			return UplinkResult{Previous: current}, nil
-		}
-		var effects []system.Effect
-		for _, name := range slices.Sorted(maps.Keys(in.Files)) {
-			if current[name] != in.Files[name] {
-				effects = append(effects, system.Effect{Type: system.EffectNetwork, Action: "write", Target: path.Join(system.NetworkdDir, name)})
-			}
-		}
-		for _, name := range slices.Sorted(maps.Keys(current)) {
-			if _, keep := in.Files[name]; !keep {
-				effects = append(effects, system.Effect{Type: system.EffectNetwork, Action: "remove", Target: path.Join(system.NetworkdDir, name)})
-			}
-		}
-		if env.Check {
-			return UplinkResult{Result: Changed(effects...), Previous: current}, nil
-		}
-		if err := mkdirAll(ctx, sys.Files, system.NetworkdDir); err != nil {
-			return UplinkResult{}, err
-		}
-		for name := range current {
-			if _, keep := in.Files[name]; !keep {
-				if err := sys.Files.Remove(ctx, path.Join(system.NetworkdDir, name)); err != nil && !errors.Is(err, system.ErrNotFound) {
-					return UplinkResult{}, err
-				}
-			}
-		}
-		for name, content := range in.Files {
-			if err := sys.Files.WriteFile(ctx, path.Join(system.NetworkdDir, name), []byte(content), 0o644, system.Owner{}); err != nil {
+		if env.Check || env.Runtime == nil {
+			current, err := readUplink(ctx, sys)
+			if err != nil {
 				return UplinkResult{}, err
 			}
+			switch {
+			case maps.Equal(current, in.Files):
+				return UplinkResult{Previous: current}, nil
+			case env.Check:
+				return UplinkResult{Result: Changed(uplinkEffects(current, in.Files)...), Previous: current}, nil
+			case in.ConfirmWithin > 0:
+				return UplinkResult{}, errNoRuntime
+			}
+			if err := writeUplink(ctx, sys, current, in.Files); err != nil {
+				return UplinkResult{}, err
+			}
+			return UplinkResult{Result: Changed(uplinkEffects(current, in.Files)...), Previous: current}, nil
 		}
-		if _, err := sys.Exec.Run(ctx, system.Command{Path: progNetworkctl, Args: []string{"reload"}}); err != nil {
-			return UplinkResult{}, fmt.Errorf("reloading systemd-networkd: %w", err)
+		return env.Runtime.applyUplink(ctx, in, time.Duration(in.ConfirmWithin)*time.Second)
+	},
+})
+
+// UplinkTokenInput names a change to the uplink waiting to be kept.
+type UplinkTokenInput struct {
+	Token string `json:"token" doc:"The token ApplyUplink returned"`
+}
+
+// Validate implements Input.
+func (in UplinkTokenInput) Validate() error {
+	if !tokenPattern.MatchString(in.Token) {
+		return errors.New("the token isn't one ApplyUplink returns")
+	}
+	return nil
+}
+
+func uplinkEndEffect(action string) []system.Effect {
+	return []system.Effect{{Type: system.EffectNetwork, Action: action, Target: "uplink"}}
+}
+
+// ConfirmUplink keeps a change to the uplink, so its previous files don't
+// come back.
+var ConfirmUplink = Register(Def[UplinkTokenInput, Result]{
+	Name:    "ConfirmUplink",
+	Summary: "Keep a change to the server's uplink",
+	Description: "Keeps a change ApplyUplink made with confirmWithin, once the admin at the console has checked the server can still be " +
+		"reached. Keeping the same change again changes nothing; one whose time ran out, or a token when no change waits, is a conflict.",
+	Local:   true,
+	Effects: func(UplinkTokenInput) []system.Effect { return uplinkEndEffect("confirm") },
+	Run: func(ctx context.Context, env *Env, in UplinkTokenInput) (Result, error) {
+		if env.Runtime == nil {
+			return Result{}, errNoRuntime
 		}
-		return UplinkResult{Result: Changed(effects...), Previous: current}, nil
+		kept, err := env.Runtime.confirmUplink(ctx, in.Token, env.Check)
+		if err != nil || !kept {
+			return Unchanged(), err
+		}
+		return Changed(uplinkEndEffect("confirm")...), nil
+	},
+})
+
+// RollBackUplink puts the previous files back now, rather than when the
+// time to keep the change runs out.
+var RollBackUplink = Register(Def[UplinkTokenInput, Result]{
+	Name:    "RollBackUplink",
+	Summary: "Undo a change to the server's uplink now",
+	Description: "Puts back the uplink's files from before a change ApplyUplink made with confirmWithin, without waiting for its time to " +
+		"run out. A change that came back already changes nothing; one that was kept, or a token when no change waits, is a conflict.",
+	Local:   true,
+	Effects: func(UplinkTokenInput) []system.Effect { return uplinkEndEffect("roll-back") },
+	Run: func(ctx context.Context, env *Env, in UplinkTokenInput) (Result, error) {
+		if env.Runtime == nil {
+			return Result{}, errNoRuntime
+		}
+		done, err := env.Runtime.rollBackUplinkNow(ctx, in.Token, env.Check)
+		if err != nil || !done {
+			return Unchanged(), err
+		}
+		return Changed(uplinkEndEffect("roll-back")...), nil
+	},
+})
+
+// GetUplinkChange reports a change to the uplink waiting to be kept, and
+// how the last one ended.
+var GetUplinkChange = Register(Def[Empty, UplinkStatus]{
+	Name:    "GetUplinkChange",
+	Summary: "Report a change to the server's uplink waiting to be kept",
+	Description: "Says which change to the uplink made at the console waits to be kept, by whom and until when, and how the last one " +
+		"that waited ended, so a console started again can offer to keep it.",
+	Local:    true,
+	ReadOnly: true,
+	Run: func(ctx context.Context, env *Env, _ Empty) (UplinkStatus, error) {
+		if env.Runtime == nil {
+			return UplinkStatus{}, errNoRuntime
+		}
+		return env.Runtime.uplinkStatus(ctx)
 	},
 })

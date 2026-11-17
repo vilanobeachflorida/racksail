@@ -95,7 +95,8 @@ func testConsole(t *testing.T) (*Console, *sim.Machine, *time.Time) {
 		}
 	}
 	now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
-	c := &Console{Backend: b, Client: agent.NewLocal(b, slog.New(slog.DiscardHandler)), StateDir: t.TempDir(), Version: "1.2.3", Listen: "[::]:8443", Requests: Requests{Owner: noOwner}}
+	client := agent.NewLocal(b, slog.New(slog.DiscardHandler))
+	c := &Console{Backend: b, Client: client, Runtime: client.Runtime(), StateDir: t.TempDir(), Version: "1.2.3", Listen: "[::]:8443", Requests: Requests{Owner: noOwner}}
 	c.now = func() time.Time { return now }
 	return c, m, &now
 }
@@ -170,15 +171,21 @@ func TestConsoleNetworkChangeCanBePutBack(t *testing.T) {
 	if err := simWrite(ctx, c.Backend.Files, dhcp, []byte("[Match]\nName=e*\n\n[Network]\nDHCP=yes\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	previous, err := c.ApplyUplink(ctx, "sam", Network{Mode: "static", Address: "203.0.113.10/24", Gateway: "203.0.113.1"})
+	change, err := c.ApplyUplink(ctx, "sam", Network{Mode: "static", Address: "203.0.113.10/24", Gateway: "203.0.113.1"}, time.Minute)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if change.By != "sam" || change.Summary != "203.0.113.10/24 via 203.0.113.1" {
+		t.Errorf("change = %+v", change)
 	}
 	now, err := c.Backend.Files.ReadFile(ctx, dhcp, 0)
 	if err != nil || !strings.Contains(string(now), "Address=203.0.113.10/24") {
 		t.Errorf("uplink = %s, %v", now, err)
 	}
-	if err := c.RevertUplink(ctx, "sam", previous); err != nil {
+	if st, err := c.PendingUplink(ctx); err != nil || st.Pending == nil || st.Pending.Token != change.Token {
+		t.Errorf("waiting = %+v, %v", st, err)
+	}
+	if err := c.RevertUplink(ctx, "sam", change.Token); err != nil {
 		t.Fatal(err)
 	}
 	back, err := c.Backend.Files.ReadFile(ctx, dhcp, 0)
@@ -187,5 +194,59 @@ func TestConsoleNetworkChangeCanBePutBack(t *testing.T) {
 	}
 	if reloads != 2 {
 		t.Errorf("networkd reloaded %d times", reloads)
+	}
+	// Keeping the next one keeps it.
+	change, err = c.ApplyUplink(ctx, "sam", Network{Mode: "static", Address: "203.0.113.10/24", Gateway: "203.0.113.1"}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.KeepUplink(ctx, "sam", change.Token); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := c.PendingUplink(ctx); err != nil || st.Pending != nil || st.Last == nil || st.Last.Outcome != "confirmed" {
+		t.Errorf("kept = %+v, %v", st, err)
+	}
+	if _, err := c.ApplyUplink(ctx, "sam", Network{Mode: "static", Address: "203.0.113.10/24", Gateway: "203.0.113.1"}, time.Minute); err == nil {
+		t.Error("applying what the uplink has already worked")
+	}
+}
+
+// The panel's audit log hears of a change nobody kept, which the agent put
+// back on its own, under the admin who made it.
+func TestConsoleRecordsAChangeNobodyKept(t *testing.T) {
+	c, m, _ := testConsole(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.SetProgram("/usr/bin/networkctl", func(context.Context, *sim.Machine, system.Command) (system.Output, error) {
+		return system.Output{}, nil
+	})
+	// The panel drops requests from long ago, so they carry the real time.
+	c.now = nil
+	c.Requests = Requests{Dir: t.TempDir(), Owner: noOwner, Poll: 5 * time.Millisecond}
+	audits := make(chan ConsoleRequest, 8)
+	go func() {
+		_ = c.Requests.Serve(ctx, func(_ context.Context, r ConsoleRequest) ConsoleResponse {
+			audits <- r
+			return ConsoleResponse{}
+		})
+	}()
+	if err := c.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ApplyUplink(ctx, "sam", Network{Mode: "dhcp", VLAN: 7}, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case r := <-audits:
+			if strings.Contains(r.Summary, "nobody kept") {
+				if r.By != "sam" || r.What != "console.network.update" {
+					t.Errorf("audit = %+v", r)
+				}
+				return
+			}
+		case <-time.After(15 * time.Second):
+			t.Fatal("the change that went back wasn't recorded")
+		}
 	}
 }

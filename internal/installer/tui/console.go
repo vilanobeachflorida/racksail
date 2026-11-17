@@ -10,6 +10,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
@@ -21,8 +22,13 @@ type ConsoleEnv interface {
 	Status(ctx context.Context) (installer.ConsoleStatus, string)
 	Ports(ctx context.Context) ([]system.Interface, error)
 	SignIn(ctx context.Context, login, password string) error
-	ApplyUplink(ctx context.Context, by string, n installer.Network) (map[string]string, error)
-	RevertUplink(ctx context.Context, by string, previous map[string]string) error
+	// ApplyUplink changes the uplink on probation: the agent puts the old
+	// one back at the change's deadline unless KeepUplink is called, so
+	// leaving a screen never leaves an unkept change behind.
+	ApplyUplink(ctx context.Context, by string, n installer.Network, confirm time.Duration) (agent.UplinkChange, error)
+	KeepUplink(ctx context.Context, by, token string) error
+	RevertUplink(ctx context.Context, by, token string) error
+	PendingUplink(ctx context.Context) (agent.UplinkStatus, error)
 	ResetPanelPassword(ctx context.Context, by, username string, removeTwoFactor bool) (installer.ConsoleResponse, error)
 	SafeModeOn() bool
 	SafeMode(ctx context.Context, by string) error
@@ -41,8 +47,8 @@ type ConsoleOptions struct {
 	// Idle is how long the menu stays open without a key pressed before
 	// it closes; five minutes when zero.
 	Idle time.Duration
-	// Confirm is how long a network change waits to be kept before it is
-	// put back; a minute when zero.
+	// Confirm is how long a network change waits to be kept before the
+	// agent puts the old network back; a minute when zero.
 	Confirm time.Duration
 }
 
@@ -55,6 +61,9 @@ type consoleState struct {
 	loaded  bool
 	by      string
 	lastKey time.Time
+	// uplink is a network change made at the console that waits to be
+	// kept, which the status screen points out.
+	uplink *agent.UplinkChange
 }
 
 // NewConsole returns the model of the server's console: its status screen
@@ -87,6 +96,7 @@ func RunConsole(ctx context.Context, env ConsoleEnv, opts ConsoleOptions, teaOpt
 type consoleStatusMsg struct {
 	status installer.ConsoleStatus
 	code   string
+	uplink *agent.UplinkChange
 }
 
 type consoleTickMsg struct{}
@@ -94,7 +104,11 @@ type consoleTickMsg struct{}
 func (m *Model) refreshStatus() tea.Cmd {
 	return func() tea.Msg {
 		s, code := m.con.env.Status(m.ctx)
-		return consoleStatusMsg{s, code}
+		msg := consoleStatusMsg{status: s, code: code}
+		if st, err := m.con.env.PendingUplink(m.ctx); err == nil {
+			msg.uplink = st.Pending
+		}
+		return msg
 	}
 }
 
@@ -107,7 +121,7 @@ func (m *Model) consoleTick() tea.Cmd {
 func (m *Model) consoleUpdate(msg tea.Msg) (handled bool, cmd tea.Cmd) {
 	switch msg := msg.(type) {
 	case consoleStatusMsg:
-		m.con.status, m.con.code, m.con.loaded = msg.status, msg.code, true
+		m.con.status, m.con.code, m.con.loaded, m.con.uplink = msg.status, msg.code, true, msg.uplink
 		return true, nil
 	case consoleTickMsg:
 		cmds := []tea.Cmd{m.refreshStatus(), m.consoleTick()}
@@ -121,8 +135,16 @@ func (m *Model) consoleUpdate(msg tea.Msg) (handled bool, cmd tea.Cmd) {
 		m.con.lastKey = time.Now()
 		if msg.String() == "ctrl+c" {
 			// The console takes the place of a login prompt; Ctrl+C
-			// leaves a screen rather than the console.
-			if _, ok := m.cur.(*statusScreen); !ok {
+			// leaves a screen rather than the console. It leaves neither a
+			// network change on its way nor the countdown to keep one,
+			// which the agent ends at its deadline either way.
+			switch cur := m.cur.(type) {
+			case *statusScreen, *keepUplinkScreen:
+			case *networkScreen:
+				if !cur.busy {
+					m.signOut()
+				}
+			default:
 				m.signOut()
 			}
 			return true, nil
@@ -215,6 +237,9 @@ func (s *statusScreen) view(m *Model) string {
 		}
 		b.WriteString(l + "   " + r + "\n")
 	}
+	if u := m.con.uplink; u != nil {
+		b.WriteString("\n" + m.st.warning(wrap("! "+uplinkWaiting(u), 78)) + "\n")
+	}
 	if att := st.Attention(); len(att) > 0 {
 		b.WriteString("\n")
 		for _, a := range att[:min(len(att), 3)] {
@@ -222,6 +247,16 @@ func (s *statusScreen) view(m *Model) string {
 		}
 	}
 	return b.String()
+}
+
+// uplinkWaiting says what becomes of a network change nobody kept yet.
+func uplinkWaiting(u *agent.UplinkChange) string {
+	who := "at the console"
+	if u.By != "" {
+		who = "by " + u.By
+	}
+	return "The network change made " + who + " goes back at " + u.Deadline.Local().Format("15:04:05") +
+		" unless an admin signs in and keeps it."
 }
 
 // visibleLen counts the characters of a line without its escape codes.
@@ -275,6 +310,13 @@ func (s *signInScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 		m.con.by = msg.login
 		m.back = []screen{&statusScreen{}}
 		m.cur = newConsoleMenu(m)
+		// A network change waiting to be kept comes first, so an admin
+		// who signs in after leaving its countdown can still keep it.
+		if u := m.con.uplink; u != nil {
+			m.back = append(m.back, m.cur)
+			m.cur = newKeepUplinkScreen(*u)
+			return nil, tea.Batch(keepTick(), m.pollUplink())
+		}
 		return nil, nil
 	case tea.KeyMsg:
 		if s.busy {
@@ -457,17 +499,34 @@ func newConsoleNetworkScreen(m *Model) *networkScreen {
 }
 
 // keepUplinkScreen waits for the admin to say the server can still be
-// reached after a network change, and puts the old configuration back when
-// nobody does in time.
+// reached after a network change. The agent holds the change's deadline and
+// puts the old network back by itself when it passes, so the screen only
+// counts down, keeps the change or undoes it at once, and shows how it
+// ended.
 type keepUplinkScreen struct {
-	previous map[string]string
-	left     time.Duration
-	done     string
-	busy     bool
+	change agent.UplinkChange
+	done   string
+	busy   bool
+}
+
+func newKeepUplinkScreen(c agent.UplinkChange) *keepUplinkScreen {
+	return &keepUplinkScreen{change: c}
 }
 
 type keepTickMsg struct{}
-type revertedMsg struct{ err error }
+
+// uplinkStatusMsg is what the agent says of the change waiting.
+type uplinkStatusMsg struct {
+	status agent.UplinkStatus
+	err    error
+}
+
+// uplinkEndedMsg is the answer to keeping the change or putting the old
+// network back.
+type uplinkEndedMsg struct {
+	kept bool
+	err  error
+}
 
 func (k *keepUplinkScreen) title() string { return "Keep the network?" }
 func (k *keepUplinkScreen) help() string {
@@ -481,28 +540,50 @@ func keepTick() tea.Cmd {
 	return tea.Tick(time.Second, func(time.Time) tea.Msg { return keepTickMsg{} })
 }
 
-func (k *keepUplinkScreen) revert(m *Model) tea.Cmd {
-	k.busy = true
-	by, previous := m.con.by, k.previous
-	return func() tea.Msg { return revertedMsg{m.con.env.RevertUplink(m.ctx, by, previous)} }
+func (m *Model) pollUplink() tea.Cmd {
+	return func() tea.Msg {
+		st, err := m.con.env.PendingUplink(m.ctx)
+		return uplinkStatusMsg{st, err}
+	}
+}
+
+// left is how long until the agent puts the old network back.
+func (k *keepUplinkScreen) left() time.Duration {
+	return time.Until(k.change.Deadline).Round(time.Second)
 }
 
 func (k *keepUplinkScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	switch msg := msg.(type) {
 	case keepTickMsg:
-		if k.done != "" || k.busy {
+		if k.done != "" {
 			return nil, nil
 		}
-		k.left -= time.Second
-		if k.left <= 0 {
-			return nil, k.revert(m)
+		return nil, tea.Batch(keepTick(), m.pollUplink())
+	case uplinkStatusMsg:
+		if k.done != "" || k.busy || msg.err != nil {
+			return nil, nil
 		}
-		return nil, keepTick()
-	case revertedMsg:
-		k.busy = false
-		if msg.err != nil {
-			k.done = m.st.danger(wrap("The old configuration couldn't be put back: "+msg.err.Error(), 76))
+		if p := msg.status.Pending; p != nil && p.Token == k.change.Token {
+			return nil, nil
+		}
+		// The change ended without this screen: its time ran out, so the
+		// agent put the old network back.
+		if l := msg.status.Last; l != nil && l.Token == k.change.Token && l.Outcome == "confirmed" {
+			k.done = m.st.success("The new network stays.")
 		} else {
+			k.done = "Nobody kept the change in time, so the network is back as it was."
+		}
+		return nil, nil
+	case uplinkEndedMsg:
+		k.busy = false
+		switch {
+		case msg.err != nil && msg.kept:
+			k.done = m.st.danger(wrap("The change couldn't be kept: "+msg.err.Error(), 76))
+		case msg.err != nil:
+			k.done = m.st.danger(wrap("The old network couldn't be put back: "+msg.err.Error(), 76))
+		case msg.kept:
+			k.done = m.st.success("The new network stays.")
+		default:
 			k.done = "The network is back as it was."
 		}
 		return nil, nil
@@ -514,14 +595,18 @@ func (k *keepUplinkScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 			if msg.String() == "esc" || msg.String() == "enter" {
 				m.back = m.back[:1]
 				m.cur = newConsoleMenu(m)
+				m.con.uplink = nil
 			}
 			return nil, nil
 		}
+		by, token := m.con.by, k.change.Token
 		switch msg.String() {
 		case "enter":
-			k.done = m.st.success("The new network stays.")
+			k.busy = true
+			return nil, func() tea.Msg { return uplinkEndedMsg{true, m.con.env.KeepUplink(m.ctx, by, token)} }
 		case "esc":
-			return nil, k.revert(m)
+			k.busy = true
+			return nil, func() tea.Msg { return uplinkEndedMsg{false, m.con.env.RevertUplink(m.ctx, by, token)} }
 		}
 	}
 	return nil, nil
@@ -529,13 +614,20 @@ func (k *keepUplinkScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 
 func (k *keepUplinkScreen) view(m *Model) string {
 	if k.done != "" {
-		return k.done + "\n"
+		return wrap(k.done, 76) + "\n"
 	}
 	if k.busy {
-		return "Putting the old network back…\n"
+		return "Asking the agent…\n"
 	}
-	return wrap("The server's network changed. Check that you can still reach it, such as by opening the panel from another computer, then press Enter to keep the change.", 76) +
-		"\n\n" + m.st.warning(fmt.Sprintf("Without Enter, the old network comes back in %d seconds.", int(k.left.Seconds()))) + "\n"
+	out := wrap("The server's network changed. Check that you can still reach it, such as by opening the panel from another computer, then press Enter to keep the change.", 76) + "\n"
+	if k.change.Summary != "" {
+		out += "\n" + m.st.dim(wrap("The change: "+k.change.Summary, 76)) + "\n"
+	}
+	left := k.left()
+	if left <= 0 {
+		return out + "\n" + m.st.warning("The time ran out; the old network is coming back.") + "\n"
+	}
+	return out + "\n" + m.st.warning(fmt.Sprintf("Without Enter, the old network comes back in %d seconds.", int(left.Seconds()))) + "\n"
 }
 
 // panelResetScreen gets a panel user a sign-in link to choose a new
@@ -626,4 +718,18 @@ func (s *panelResetScreen) view(m *Model) string {
 		out += "\n" + s.status + "\n"
 	}
 	return out
+}
+
+// humanDuration says how long a wait is in words, such as "a minute" or
+// "90 seconds".
+func humanDuration(d time.Duration) string {
+	switch {
+	case d == time.Minute:
+		return "a minute"
+	case d >= 2*time.Minute && d%time.Minute == 0:
+		return fmt.Sprintf("%d minutes", int(d/time.Minute))
+	case d == time.Second:
+		return "a second"
+	}
+	return fmt.Sprintf("%d seconds", int(d.Round(time.Second)/time.Second))
 }

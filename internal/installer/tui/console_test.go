@@ -2,6 +2,8 @@ package tui
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 	"sync"
@@ -11,16 +13,22 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/exp/teatest"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
-// fakeConsole is a server's console that records what its menu did.
+// fakeConsole is a server's console that records what its menu did. Like
+// the agent, it puts the old network back when a change's time runs out.
 type fakeConsole struct {
 	mu       sync.Mutex
 	applied  []installer.Network
+	kept     int
 	reverted int
+	expired  int
+	pending  *agent.UplinkChange
+	last     *agent.UplinkOutcome
 	resets   []string
 	safe     bool
 	power    []string
@@ -48,20 +56,60 @@ func (f *fakeConsole) SignIn(_ context.Context, login, password string) error {
 	return installer.ErrSignIn
 }
 
-func (f *fakeConsole) ApplyUplink(_ context.Context, by string, n installer.Network) (map[string]string, error) {
+func (f *fakeConsole) ApplyUplink(_ context.Context, by string, n installer.Network, confirm time.Duration) (agent.UplinkChange, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.applied = append(f.applied, n)
-	return map[string]string{"90-racksail-installer-uplink.network": "[Network]\nDHCP=yes\n"}, nil
+	c := agent.UplinkChange{Token: fmt.Sprintf("%032x", len(f.applied)), Deadline: time.Now().Add(confirm), By: by, Summary: n.Address}
+	f.pending = &c
+	time.AfterFunc(confirm, func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.pending != nil && f.pending.Token == c.Token {
+			f.expired++
+			f.end("rolled_back")
+		}
+	})
+	return c, nil
 }
 
-func (f *fakeConsole) RevertUplink(_ context.Context, by string, previous map[string]string) error {
+// end records how the change waiting ended. The caller holds f.mu.
+func (f *fakeConsole) end(outcome string) {
+	f.last = &agent.UplinkOutcome{Token: f.pending.Token, Outcome: outcome, By: f.pending.By, Time: time.Now()}
+	f.pending = nil
+}
+
+func (f *fakeConsole) KeepUplink(_ context.Context, by, token string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if previous["90-racksail-installer-uplink.network"] != "" {
-		f.reverted++
+	if f.pending == nil || f.pending.Token != token {
+		return errors.New("no change waits")
 	}
+	f.kept++
+	f.end("confirmed")
 	return nil
+}
+
+func (f *fakeConsole) RevertUplink(_ context.Context, by, token string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.pending == nil || f.pending.Token != token {
+		return errors.New("no change waits")
+	}
+	f.reverted++
+	f.end("rolled_back")
+	return nil
+}
+
+func (f *fakeConsole) PendingUplink(context.Context) (agent.UplinkStatus, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	st := agent.UplinkStatus{Last: f.last}
+	if f.pending != nil {
+		p := *f.pending
+		st.Pending = &p
+	}
+	return st, nil
 }
 
 func (f *fakeConsole) ResetPanelPassword(_ context.Context, by, username string, removeTwoFactor bool) (installer.ConsoleResponse, error) {
@@ -125,7 +173,7 @@ func TestConsoleShowsTheStatusAndItsMenuToAdmins(t *testing.T) {
 	typeRunes(tm, "203.0.113.1")
 	press(tm, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter)
 	waitFor(t, tm, "the old network comes back in")
-	waitFor(t, tm, "The network is back as it was.")
+	waitFor(t, tm, "Nobody kept the change in time")
 	press(tm, tea.KeyEnter)
 
 	// A panel user gets a sign-in link.
@@ -155,8 +203,8 @@ func TestConsoleShowsTheStatusAndItsMenuToAdmins(t *testing.T) {
 
 	env.mu.Lock()
 	defer env.mu.Unlock()
-	if len(env.applied) != 1 || env.applied[0].Address != "203.0.113.20/24" || env.applied[0].Interface != "" || env.reverted != 1 {
-		t.Errorf("network: applied %+v, reverted %d", env.applied, env.reverted)
+	if len(env.applied) != 1 || env.applied[0].Address != "203.0.113.20/24" || env.applied[0].Interface != "" || env.expired != 1 || env.reverted != 0 {
+		t.Errorf("network: applied %+v, expired %d, reverted %d", env.applied, env.expired, env.reverted)
 	}
 	if strings.Join(env.resets, ",") != "sam>admin" || !env.safe {
 		t.Errorf("resets %v, safe mode %v", env.resets, env.safe)
@@ -184,8 +232,8 @@ func TestConsoleKeepsANetworkChangeAndClosesAnIdleMenu(t *testing.T) {
 	tm.WaitFinished(t, teatest.WithFinalTimeout(5*time.Second))
 	env.mu.Lock()
 	defer env.mu.Unlock()
-	if len(env.applied) != 1 || env.reverted != 0 {
-		t.Errorf("applied %+v, reverted %d", env.applied, env.reverted)
+	if len(env.applied) != 1 || env.kept != 1 || env.reverted != 0 || env.expired != 0 {
+		t.Errorf("applied %+v, kept %d, reverted %d, expired %d", env.applied, env.kept, env.reverted, env.expired)
 	}
 }
 
@@ -193,7 +241,7 @@ func TestConsoleStatusFitsTheScreen(t *testing.T) {
 	m := NewConsole(context.Background(), &fakeConsole{}, ConsoleOptions{Version: "1.2.3", Palette: theme.Default().Console, Depth: theme.Color16})
 	m.width, m.height = 80, 25
 	s, code := (&fakeConsole{}).Status(context.Background())
-	m.Update(consoleStatusMsg{s, code})
+	m.Update(consoleStatusMsg{status: s, code: code})
 	for _, sc := range []screen{&statusScreen{}, newSignInScreen(), newPanelResetScreen()} {
 		m.cur = sc
 		view := m.View()

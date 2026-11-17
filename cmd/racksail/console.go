@@ -89,7 +89,7 @@ func consoleMenu(b *system.Backend, configPath string) (*installer.Console, erro
 	// the panel's audit log covers, stay off it.
 	client := agent.NewLocal(b, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return &installer.Console{
-		Backend: b, Client: client, StateDir: cfg.Paths.State, Version: updates.Build().Version, Listen: cfg.Panel.Listen,
+		Backend: b, Client: client, Runtime: client.Runtime(), StateDir: cfg.Paths.State, Version: updates.Build().Version, Listen: cfg.Panel.Listen,
 		Requests: installer.Requests{Dir: filepath.Join(cfg.Paths.State, installer.RequestsDir)}, Cmdline: addons.ReadCmdline(),
 	}, nil
 }
@@ -119,6 +119,11 @@ func newConsoleCommand() *cobra.Command {
 				con, err := consoleMenu(b, configPath)
 				if err != nil {
 					return err
+				}
+				// A network change an earlier console left waiting still
+				// goes back at its deadline unless an admin keeps it.
+				if err := con.Start(cmd.Context()); err != nil {
+					fmt.Fprintf(cmd.ErrOrStderr(), "racksail console: putting back a network change nobody kept: %v\n", err)
 				}
 				opts := tui.ConsoleOptions{Version: updates.Build().Version, Palette: theme.Default().Console, Depth: theme.DetectColorDepth(os.Getenv), Every: every}
 				return tui.RunConsole(cmd.Context(), con, opts, tea.WithInput(cmd.InOrStdin()), tea.WithOutput(out))

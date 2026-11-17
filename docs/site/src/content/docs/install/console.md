@@ -19,13 +19,15 @@ Press <kbd>Enter</kbd> on the status screen to open the menu. It asks for the Li
 
 | Item | What it does |
 |---|---|
-| Network | Changes the server's uplink: the port, DHCP or a static address, IPv6 and a VLAN. The change is kept only if you press <kbd>Enter</kbd> within a minute, once you've checked the server can still be reached; otherwise the old network comes back on its own |
+| Network | Changes the server's uplink: the port, DHCP or a static address, IPv6 and a VLAN. The change is kept only if you press <kbd>Enter</kbd> within a minute, once you've checked the server can still be reached; otherwise the old network comes back on its own. <kbd>Esc</kbd> puts it back at once |
 | Reset a panel password | Makes a sign-in link with which a panel user chooses a new password. It lifts a lockout, can remove the user's second sign-in steps too, and works once, for a limited time |
 | Shell | A shell as the admin who signed in, not as root: `sudo` gives root |
 | Safe mode | Stops every add-on within seconds, after asking, for an add-on that keeps the panel from working. The menu shows when it's on |
 | Restart | Restarts the server, after asking |
 | Shut down | Turns the server off, after asking |
 | Sign out | Closes the menu and shows the status screen |
+
+The agent, not the screen, keeps the minute a network change has: the old network comes back when it runs out whatever happens at the console, even when the console restarts or stops. Until then the status screen says whose change is waiting and until when, and the next admin to sign in goes straight to keeping it or putting the old network back.
 
 The menu closes by itself after five minutes without a key pressed. What an admin does in it is recorded in the panel's audit log under their Linux login, because whoever stands at the console shouldn't be able to change the server unseen.
 

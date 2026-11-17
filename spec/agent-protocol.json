@@ -7379,6 +7379,9 @@
       "Event": {
         "additionalProperties": false,
         "properties": {
+          "by": {
+            "type": "string"
+          },
           "drift": {
             "$ref": "#/components/schemas/Drift"
           },
@@ -19684,19 +19687,95 @@
         ],
         "type": "object"
       },
+      "UplinkChange": {
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "description": "The admin who made the change at the console",
+            "type": "string"
+          },
+          "deadline": {
+            "description": "When the previous files come back unless the change is kept",
+            "format": "date-time",
+            "type": "string"
+          },
+          "summary": {
+            "description": "What the change is, as the console describes it",
+            "type": "string"
+          },
+          "token": {
+            "description": "Pass to ConfirmUplink to keep the change, or to RollBackUplink to undo it now",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "deadline"
+        ],
+        "type": "object"
+      },
       "UplinkInput": {
         "additionalProperties": false,
         "properties": {
+          "by": {
+            "description": "The admin making the change at the console, by their login",
+            "type": "string"
+          },
+          "confirmWithin": {
+            "description": "Seconds to wait for ConfirmUplink before the previous files come back on their own; zero keeps the change without asking",
+            "format": "int64",
+            "type": "integer"
+          },
           "files": {
             "additionalProperties": {
               "type": "string"
             },
             "description": "The uplink's networkd files by name, each starting with 90-racksail-installer-; the uplink's other files are removed",
             "type": "object"
+          },
+          "summary": {
+            "description": "What the change is, in a few words, as the console shows it while it waits",
+            "type": "string"
           }
         },
         "required": [
           "files"
+        ],
+        "type": "object"
+      },
+      "UplinkOutcome": {
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "description": "The admin who made the change",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "confirmed when it was kept, rolled_back when the previous files came back",
+            "enum": [
+              "confirmed",
+              "rolled_back"
+            ],
+            "type": "string"
+          },
+          "time": {
+            "description": "When it ended",
+            "format": "date-time",
+            "type": "string"
+          },
+          "token": {
+            "description": "The change's token",
+            "type": "string"
+          },
+          "undone": {
+            "description": "Whether someone put the previous files back before the time to keep the change ran out",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "token",
+          "outcome",
+          "time"
         ],
         "type": "object"
       },
@@ -19717,16 +19796,47 @@
               "null"
             ]
           },
+          "pending": {
+            "$ref": "#/components/schemas/UplinkChange",
+            "description": "The change waiting to be kept, when confirmWithin was given, or when the files were in place already and still wait"
+          },
           "previous": {
             "additionalProperties": {
               "type": "string"
             },
-            "description": "The uplink's files before the change, which put it back when it cut the server off",
+            "description": "The uplink's files before the change",
             "type": "object"
           }
         },
         "required": [
           "changed"
+        ],
+        "type": "object"
+      },
+      "UplinkStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "last": {
+            "$ref": "#/components/schemas/UplinkOutcome",
+            "description": "How the last change that waited to be kept ended"
+          },
+          "pending": {
+            "$ref": "#/components/schemas/UplinkChange",
+            "description": "The change waiting to be kept"
+          }
+        },
+        "type": "object"
+      },
+      "UplinkTokenInput": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "description": "The token ApplyUplink returned",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
         ],
         "type": "object"
       },
@@ -22401,7 +22511,7 @@
     },
     "/v1/ops/ApplyUplink": {
       "post": {
-        "description": "Replaces the networkd files the installer wrote for the server's uplink, named 90-racksail-installer-*, and reloads networkd. It returns the files from before, which the console applies again unless the person at it confirms that the server can still be reached. The network module's own files are left alone and win where they configure the same port. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "description": "Replaces the networkd files the installer wrote for the server's uplink, named 90-racksail-installer-*, and reloads networkd. With confirmWithin the previous files are kept in the agent's state first and come back on their own unless ConfirmUplink is called in time, whatever becomes of the console; while such a change waits, another is refused. The network module's own files are left alone and win where they configure the same port. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
         "operationId": "ApplyUplink",
         "parameters": [
           {
@@ -24311,6 +24421,119 @@
           }
         },
         "summary": "Confirm an update works",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/ConfirmUplink": {
+      "post": {
+        "description": "Keeps a change ApplyUplink made with confirmWithin, once the admin at the console has checked the server can still be reached. Keeping the same change again changes nothing; one whose time ran out, or a token when no change waits, is a conflict. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "ConfirmUplink",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UplinkTokenInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Keep a change to the server's uplink",
         "tags": [
           "core"
         ]
@@ -29269,6 +29492,119 @@
           }
         },
         "summary": "Read kernel parameters",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/GetUplinkChange": {
+      "post": {
+        "description": "Says which change to the uplink made at the console waits to be kept, by whom and until when, and how the last one that waited ended, so a console started again can offer to keep it. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "GetUplinkChange",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UplinkStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Report a change to the server's uplink waiting to be kept",
         "tags": [
           "core"
         ]
@@ -36133,6 +36469,119 @@
           }
         },
         "summary": "Undo a network change now",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/RollBackUplink": {
+      "post": {
+        "description": "Puts back the uplink's files from before a change ApplyUplink made with confirmWithin, without waiting for its time to run out. A change that came back already changes nothing; one that was kept, or a token when no change waits, is a conflict. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "RollBackUplink",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UplinkTokenInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Undo a change to the server's uplink now",
         "tags": [
           "core"
         ]
