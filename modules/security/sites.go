@@ -3,7 +3,6 @@ package security
 import (
 	"context"
 	"encoding/json"
-	"path"
 	"sync"
 	"time"
 
@@ -47,11 +46,11 @@ func (m *Module) watchSites(ctx context.Context) *siteWatch {
 	if svc == nil || svc.Store == nil || svc.Kinds == nil {
 		return nil
 	}
-	if _, ok := svc.Kinds.Get("web.site"); !ok {
+	if _, ok := svc.Kinds.Get(siteKind); !ok {
 		return nil
 	}
 	sw := &siteWatch{
-		w:    svc.Store.Watch(store.WatchFilter{Kinds: []string{"web.site"}}, 256),
+		w:    svc.Store.Watch(store.WatchFilter{Kinds: []string{siteKind}}, 256),
 		live: map[store.ID]string{}, noticed: map[store.ID]liveRelease{},
 	}
 	m.readSites(ctx, sw, false)
@@ -68,7 +67,7 @@ func (m *Module) readSites(ctx context.Context, sw *siteWatch, notice bool) {
 	}
 	now := m.clock()
 	seen := map[store.ID]bool{}
-	q := store.Query{Kind: "web.site", Limit: store.MaxLimit}
+	q := store.Query{Kind: siteKind, Limit: store.MaxLimit}
 	for {
 		page, err := svc.Store.List(ctx, q)
 		if err != nil {
@@ -175,7 +174,7 @@ func (m *Module) checkNoticed(ctx context.Context, sw *siteWatch, now time.Time)
 		if m.settingsOf(ctx).BlockDeploys {
 			m.enqueueReleaseCheck(ctx, releaseArgs{Site: id, Account: n.account, Release: n.release, Previous: n.previous, Action: actionDeploy})
 		}
-		m.scanNew(ctx, n.account, []string{path.Join("sites", n.name, "releases", n.release)}, "deploy")
+		m.scanNew(ctx, n.account, []string{releaseDir(n.name, n.release)}, "deploy")
 	}
 }
 

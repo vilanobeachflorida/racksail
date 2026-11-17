@@ -90,9 +90,9 @@ func (m *Module) runReleaseCheck(ctx context.Context, job *jobs.Job, raw json.Ra
 	if err != nil {
 		return nil, err
 	}
-	dir := path.Join("sites", site.Name, "files")
+	dir := siteFilesDir(site.Name)
 	if !site.direct() {
-		dir = path.Join("sites", site.Name, "releases", args.Release)
+		dir = releaseDir(site.Name, args.Release)
 	}
 	cctx, cancel := context.WithTimeout(ctx, releaseCheckTimeout)
 	defer cancel()
@@ -189,7 +189,7 @@ func (m *Module) rollBack(ctx context.Context, args releaseArgs, site siteSpec, 
 	if previous == "" {
 		return "", nil
 	}
-	input, err := json.Marshal(map[string]string{"release": previous})
+	input, err := json.Marshal(rollbackInput{Release: previous})
 	if err != nil {
 		return "", err
 	}
@@ -197,7 +197,7 @@ func (m *Module) rollBack(ctx context.Context, args releaseArgs, site siteSpec, 
 		Actor: auth.System("security"),
 		Title: fmt.Sprintf("Roll %s back to %s: %s matches %s", site.Name, previous, f.Path, f.Title),
 		Changes: []changeset.Change{{
-			Op: changeset.OpAction, Kind: "web.site", ID: args.Site, Action: actionRollback, Input: input,
+			Op: changeset.OpAction, Kind: siteKind, ID: args.Site, Action: actionRollback, Input: input,
 		}},
 	})
 	if err != nil {
@@ -215,7 +215,7 @@ func (m *Module) rollbackTarget(ctx context.Context, args releaseArgs, site site
 		if id == "" || id == args.Release || !st.ready(id) {
 			return false
 		}
-		_, shell := m.openFindingUnder(ctx, args.Account, path.Join("sites", site.Name, "releases", id))
+		_, shell := m.openFindingUnder(ctx, args.Account, releaseDir(site.Name, id))
 		return !shell
 	}
 	if clean(args.Previous) {
@@ -242,19 +242,4 @@ func (m *Module) rollbackTarget(ctx context.Context, args releaseArgs, site site
 // keep a shell live.
 func ownRollback(cs *changeset.ChangeSet) bool {
 	return cs != nil && cs.Actor != nil && cs.Actor.Type == auth.ActorSystem && cs.Actor.Name == "security"
-}
-
-// releaseNumber reads a release's number from its ID, such as 12 from r12.
-func releaseNumber(id string) int {
-	n := 0
-	if len(id) < 2 || id[0] != 'r' {
-		return 0
-	}
-	for _, c := range id[1:] {
-		if c < '0' || c > '9' {
-			return 0
-		}
-		n = n*10 + int(c-'0')
-	}
-	return n
 }
