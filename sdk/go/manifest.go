@@ -411,10 +411,10 @@ func Overlap(a, b string) bool {
 func segmentsMeet(a, b string) bool {
 	type at struct{ i, j int }
 	seen := map[at]bool{}
-	todo := []at{{0, 0}}
-	for len(todo) > 0 {
-		p := todo[len(todo)-1]
-		todo = todo[:len(todo)-1]
+	pending := []at{{0, 0}}
+	for len(pending) > 0 {
+		p := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
 		if seen[p] {
 			continue
 		}
@@ -424,19 +424,19 @@ func segmentsMeet(a, b string) bool {
 			return true
 		}
 		if i < len(a) && a[i] == '*' {
-			todo = append(todo, at{i + 1, j})
+			pending = append(pending, at{i + 1, j})
 			if j < len(b) {
-				todo = append(todo, at{i, j + 1})
+				pending = append(pending, at{i, j + 1})
 			}
 		}
 		if j < len(b) && b[j] == '*' {
-			todo = append(todo, at{i, j + 1})
+			pending = append(pending, at{i, j + 1})
 			if i < len(a) {
-				todo = append(todo, at{i + 1, j})
+				pending = append(pending, at{i + 1, j})
 			}
 		}
 		if i < len(a) && j < len(b) && a[i] != '*' && b[j] != '*' && a[i] == b[j] {
-			todo = append(todo, at{i + 1, j + 1})
+			pending = append(pending, at{i + 1, j + 1})
 		}
 	}
 	return false

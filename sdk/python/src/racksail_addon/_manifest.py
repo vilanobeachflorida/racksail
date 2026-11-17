@@ -67,24 +67,24 @@ def match_point(declared, point):
 def _segments_meet(a, b):
     # Whether some segment matches both a and b, where * stands for any run
     # of characters: a walk over both patterns at once.
-    seen, todo = set(), [(0, 0)]
-    while todo:
-        i, j = todo.pop()
+    seen, pending = set(), [(0, 0)]
+    while pending:
+        i, j = pending.pop()
         if (i, j) in seen:
             continue
         seen.add((i, j))
         if i == len(a) and j == len(b):
             return True
         if i < len(a) and a[i] == "*":
-            todo.append((i + 1, j))
+            pending.append((i + 1, j))
             if j < len(b):
-                todo.append((i, j + 1))
+                pending.append((i, j + 1))
         if j < len(b) and b[j] == "*":
-            todo.append((i, j + 1))
+            pending.append((i, j + 1))
             if i < len(a):
-                todo.append((i + 1, j))
+                pending.append((i + 1, j))
         if i < len(a) and j < len(b) and a[i] != "*" and b[j] != "*" and a[i] == b[j]:
-            todo.append((i + 1, j + 1))
+            pending.append((i + 1, j + 1))
     return False
 
 
