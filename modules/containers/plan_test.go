@@ -137,3 +137,24 @@ func TestAccountsRunContainersOnlyOnPlansWithThem(t *testing.T) {
 		t.Errorf("the app started without the hosting module: %+v %+v", a.Spec, a.Status.Container)
 	}
 }
+
+func TestAppsWaitForTheirOwnHealthCheck(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		check *AppHealthCheck
+		want  int
+	}{
+		{"no check of its own", nil, 60},
+		{"the image's check turned off", &AppHealthCheck{Disabled: true}, 60},
+		// Four rounds of the defaults, 30 seconds apart and 10 each.
+		{"the defaults", &AppHealthCheck{Shell: "true"}, 160},
+		{"a slow starter", &AppHealthCheck{Shell: "true", IntervalSeconds: 30, TimeoutSeconds: 10, Retries: 10}, 440},
+		{"a start period", &AppHealthCheck{Shell: "true", IntervalSeconds: 5, TimeoutSeconds: 1, Retries: 2, StartPeriodSeconds: 120}, 138},
+		{"a quick check", &AppHealthCheck{Shell: "true", IntervalSeconds: 5, TimeoutSeconds: 2, Retries: 3}, 60},
+		{"longer than a step waits", &AppHealthCheck{Shell: "true", IntervalSeconds: 120, TimeoutSeconds: 30, Retries: 10}, maxWaitSeconds},
+	} {
+		if got := appWait(c.check); got != c.want {
+			t.Errorf("%s: applying waits %d seconds, not %d", c.name, got, c.want)
+		}
+	}
+}

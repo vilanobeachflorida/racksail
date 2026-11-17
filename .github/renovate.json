@@ -66,6 +66,12 @@
       "commitMessageTopic": "{{depName}} in the catalog"
     },
     {
+      "description": "Immich's server and machine learning images move together, as its releases do.",
+      "matchFileNames": ["catalog/apps/immich/recipe.yaml"],
+      "matchPackageNames": ["ghcr.io/immich-app/immich-server", "ghcr.io/immich-app/immich-machine-learning"],
+      "groupName": "Immich in the catalog"
+    },
+    {
       "description": "The cosign install.sh downloads; the pins workflow writes its checksums.",
       "matchFileNames": ["packaging/install.sh"],
       "matchPackageNames": ["sigstore/cosign"],

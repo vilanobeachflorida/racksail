@@ -7,6 +7,8 @@ Rules for apps, besides the catalog's:
 - At least one health check that shows the app answering, usually an `http` check of its address.
 - An install test with values for every required input, such as `domain: blog.example.test`.
 - Downloads of the app's own release, pinned by SHA-256 checksum and size, and verified against the upstream signature where there is one.
+- Container images are the project's official ones, each pinned to a digest: a `# renovate: datasource=docker depName=<image>` comment on the line before `image:`, the tag in `image:` and the digest on the line after it, so Renovate moves the two together. The app's `version` is the tag of the image it's served from, without the `v` some tags start with, and is marked the same way, so a new release moves it with its images. An image that moves with another project's release instead, as Immich's PostgreSQL and Valkey move with the compose file of an Immich release, has no comment and is brought in by hand from that release, with the version. The catalog's tests check all of this.
+- An app whose image runs it as a user of its own, taking that user's group from a variable, as Syncthing's, Paperless-ngx's and Plex's images do, is given the group of the share it mounts, read from the share when it starts (`stat -c %g`), rather than run as root to reach the share. What it writes then belongs to the shares' group, as every file in a share does.
 - `upgrade.strategy` says how new versions are installed, and `uninstall.keepData` whether removing the app keeps its data by default.
 
 ```
@@ -44,4 +46,19 @@ health:
 tests:
   inputs: {domain: wordpress.example.test, adminPassword: correct-horse-battery}
   timeoutSeconds: 600
+```
+
+A container app's image, pinned as the rules say:
+
+```yaml
+# renovate: datasource=docker depName=jellyfin/jellyfin
+version: "12.4"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: jellyfin
+      # renovate: datasource=docker depName=jellyfin/jellyfin
+      image: jellyfin/jellyfin:12.4
+      digest: sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
 ```

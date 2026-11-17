@@ -58,9 +58,15 @@
         "diskMB": { "type": "integer", "minimum": 0 },
         "arch": { "type": "array", "uniqueItems": true, "items": { "enum": ["amd64", "arm64"] } },
         "features": {
+          "description": "Hardware it can't run without: kvm, iommu, tpm, virtualization, x86-64-v2, which Intel and AMD servers need for software built for that level of the instruction set and others don't, or a processor flag as /proc/cpuinfo names it, such as avx2.",
           "type": "array",
           "uniqueItems": true,
-          "items": { "enum": ["virtualization", "kvm", "iommu", "gpu", "x86-64-v2"] }
+          "items": {
+            "anyOf": [
+              { "enum": ["virtualization", "kvm", "iommu", "tpm", "x86-64-v2"] },
+              { "description": "A processor flag, such as avx2 or sse4_2", "type": "string", "pattern": "^[a-z0-9_]{2,32}$" }
+            ]
+          }
         }
       }
     },

@@ -1,0 +1,114 @@
+format: 1
+kind: app
+id: pihole
+name: Pi-hole
+# renovate: datasource=docker depName=pihole/pihole
+version: "2026.11.0"
+summary: A DNS server for your network that blocks ads and trackers for every device on it.
+description: >-
+  Pi-hole answers your network's DNS queries and refuses the ones for advertising and tracking domains, so
+  every phone, TV and computer that uses it is covered without anything installed on them. It answers on
+  port 53 of the server, to private networks only, and its web interface, at /admin, shows what each device
+  looks up.
+  Point your router's DHCP at the server's address, or set it as the DNS server of each device. If something
+  else on the server already answers on port 53, give Pi-hole one of the server's addresses of its own.
+  Its DHCP server isn't used here: it needs the server's own network, which apps don't get.
+license: EUPL-1.2
+licenseClass: open-source
+homepage: https://pi-hole.net/
+source: https://github.com/pi-hole/docker-pi-hole
+icon: icon.svg
+categories: [dns, network, privacy]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 256, diskMB: 512}
+inputs:
+  - name: password
+    type: password
+    label: Web interface password
+    description: The password of Pi-hole's web interface.
+    required: true
+  - name: address
+    type: string
+    label: Address to answer on
+    description: >-
+      One of the server's addresses for Pi-hole's DNS, such as 192.168.1.10. Leave it empty to answer on all of
+      them, unless another DNS server on the server already uses port 53.
+    pattern: "[0-9]{1,3}(\\.[0-9]{1,3}){3}|[0-9A-Fa-f:]{2,39}"
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where the web interface is served with HTTPS, such as pihole.example.com. Leave it empty for a temporary name under the server's.
+  - name: access
+    type: select
+    label: Who can open the web interface
+    description: Pi-hole's web interface has a password of its own; the panel's sign-in in front keeps it to the panel's users too.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Pi-hole's own password"}
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone the query log shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: pihole
+      description: Pi-hole DNS
+      # renovate: datasource=docker depName=pihole/pihole
+      image: pihole/pihole:2026.11.0
+      digest: sha256:66c798d79a95c2691f280329c3611dba1746117c61c9f331907ca35a06a52778
+      env:
+        TZ: "${inputs.timezone}"
+        # Queries reach the container from the engine's network rather than
+        # from the devices' own, which Pi-hole only answers in this mode.
+        FTLCONF_dns_listeningMode: ALL
+      secretEnv: "FTLCONF_webserver_api_password=${inputs.password}"
+      secretEnvNames: [FTLCONF_webserver_api_password]
+      ports:
+        - name: dns
+          container: 53
+          host: 53
+          protocol: udp
+          open: true
+          address: "${inputs.address}"
+          from: [10.0.0.0/8, 100.64.0.0/10, 172.16.0.0/12, 192.168.0.0/16, fc00::/7, fe80::/10]
+        - name: dns-tcp
+          container: 53
+          host: 53
+          protocol: tcp
+          open: true
+          address: "${inputs.address}"
+          from: [10.0.0.0/8, 100.64.0.0/10, 172.16.0.0/12, 192.168.0.0/16, fc00::/7, fe80::/10]
+      volumes:
+        - {name: pihole, path: /etc/pihole}
+      healthCheck:
+        shell: 'dig -p "$(pihole-FTL --config dns.port)" +short +norecurse +retry=0 @127.0.0.1 pi.hole || exit 1'
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+      web:
+        port: 80
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /admin/login
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Pi-hole updates its gravity database and settings when a new version starts, so its data is snapshotted
+    first. Updating from inside the container isn't supported; new versions come as new images, through this
+    recipe.
+uninstall:
+  keepData: true
+  notes: >-
+    Pi-hole's settings, block lists and query history are kept unless you choose otherwise. Point your router
+    and devices at another DNS server before removing it, or they stop resolving names.
+tests:
+  inputs: {password: correct-horse-battery, domain: pihole.example.test}
+  timeoutSeconds: 600

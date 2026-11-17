@@ -137,6 +137,11 @@ func fitOf(in fitInput) Fit {
 		add(c)
 	}
 	for _, f := range req.Features {
+		// x86-64-v2 is a level of Intel's and AMD's instruction set, which
+		// other servers needn't have.
+		if f == "x86-64-v2" && in.Facts.Arch != "amd64" {
+			continue
+		}
 		ok := recipes.HasFeature(in.Facts, f)
 		c := FitCheck{Check: CheckFeature, Name: f, OK: ok, Message: "It needs " + featureName(f) + ", which the server has."}
 		if !ok {
@@ -158,10 +163,8 @@ func featureName(f string) string {
 		return "a TPM"
 	case "virtualization":
 		return "hardware virtualization"
-	case "gpu":
-		return "a GPU"
 	case "x86-64-v2":
-		return "x86-64-v2 on an Intel or AMD processor"
+		return "a processor with x86-64-v2"
 	}
 	return "the CPU feature " + f
 }

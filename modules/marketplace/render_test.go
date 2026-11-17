@@ -6,6 +6,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -93,6 +94,48 @@ func TestFitGolden(t *testing.T) {
 	f := fitOf(fitInput{Requires: recipeOf(t, "apps/huge/recipe.yaml").Requires, On: on})
 	if !f.OK || len(f.Checks) != 1 {
 		t.Errorf("unmeasured = %+v", f)
+	}
+}
+
+// Hardware features are checked as the recipe engine checks them and said
+// for people, and x86-64-v2, a level of Intel's and AMD's instruction set,
+// only on servers with their processors.
+func TestFitFeatures(t *testing.T) {
+	v2 := []string{"cx16", "lahf_lm", "pni", "popcnt", "sse4_1", "sse4_2", "ssse3"}
+	req := recipes.Requirements{Features: []string{"x86-64-v2", "tpm", "avx2"}}
+	for _, tc := range []struct {
+		name  string
+		facts system.MachineFacts
+		want  []string
+	}{
+		{"an Intel server with x86-64-v2", system.MachineFacts{Arch: "amd64", TPM: true, CPU: system.CPUInfo{Flags: append(v2, "avx2")}}, []string{
+			"It needs a processor with x86-64-v2, which the server has.",
+			"It needs a TPM, which the server has.",
+			"It needs the CPU feature avx2, which the server has.",
+		}},
+		{"an older Intel server", system.MachineFacts{Arch: "amd64", CPU: system.CPUInfo{Flags: []string{"cx16", "lahf_lm"}}}, []string{
+			"It needs a processor with x86-64-v2, which the server doesn't have.",
+			"It needs a TPM, which the server doesn't have.",
+			"It needs the CPU feature avx2, which the server doesn't have.",
+		}},
+		{"an ARM server", system.MachineFacts{Arch: "arm64", TPM: true, CPU: system.CPUInfo{Flags: []string{"fp", "asimd"}}}, []string{
+			"It needs a TPM, which the server has.",
+			"It needs the CPU feature avx2, which the server doesn't have.",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := fitOf(fitInput{Requires: req, Facts: tc.facts, Measured: true})
+			var got []string
+			for _, c := range f.Checks {
+				if c.Check != CheckFeature || c.OK != recipes.HasFeature(tc.facts, c.Name) {
+					t.Errorf("check %+v", c)
+				}
+				got = append(got, c.Message)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("checks say %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
