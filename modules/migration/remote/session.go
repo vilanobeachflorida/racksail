@@ -409,9 +409,11 @@ func (s *Session) treeReaders(ctx context.Context, rds []Reader, idx []int) erro
 	for _, i := range idx {
 		argv = append(argv, rds[i].Path)
 	}
+	// Root's group counts like anyone's, as readerOf has it on the way: a
+	// directory of root's that its group may change is printed too.
 	argv = append(argv, "-mindepth", "1", "-type", "d",
-		"(", "!", "-uid", "0", "-o", "-perm", "-0020", "!", "-gid", "0", "-o", "-perm", "-0002", ")",
-		"-printf", `%u %g %m %p\n`)
+		"(", "!", "-uid", "0", "-o", "-perm", "-0020", "-o", "-perm", "-0002", ")",
+		"-printf", `%u %g %G %m %p\n`)
 	res, err := Run.Call(ctx, s.client, RunInput{Conn: s.conn, Argv: argv, MaxOutput: defaultOutput}, s.opts())
 	if err != nil {
 		return err
@@ -439,39 +441,43 @@ func (s *Session) treeReaders(ctx context.Context, rds []Reader, idx []int) erro
 }
 
 // treeOf reads what find printed of the directories below a path that
-// others than root own or may change, as '%u %g %m %p' lines, of which
+// others than root own or may change, as '%u %g %G %m %p' lines, of which
 // those below other paths are left out: one user who owns or may change
 // them all reads the path, and anyone else among them, or everyone,
 // leaves no one to read it as. A group that may change one counts as the
-// user of its name, whose own group it usually is.
+// user of its name, whose own group it usually is, except root's: a
+// directory of root's that group 0 may change is shared, as readerOf has
+// one on the way, since no user's name says who else is in it.
 func treeOf(rd Reader, out []byte) Reader {
 	below := strings.TrimSuffix(rd.Path, "/") + "/"
 	for line := range strings.SplitSeq(string(out), "\n") {
-		f := strings.SplitN(line, " ", 4)
-		if len(f) != 4 || !strings.HasPrefix(f[3], below) {
+		f := strings.SplitN(line, " ", 5)
+		if len(f) != 5 || !strings.HasPrefix(f[4], below) {
 			continue
 		}
-		mode, err := strconv.ParseInt(f[2], 8, 32)
+		mode, err := strconv.ParseInt(f[3], 8, 32)
 		if err != nil {
-			rd.As, rd.Shared = "", f[3]
+			rd.As, rd.Shared = "", f[4]
 			return rd
 		}
 		sticky := mode&0o1000 != 0
-		if mode&0o002 != 0 && !sticky {
-			rd.As, rd.Shared = "", f[3]
+		groupWrites := mode&0o020 != 0 && !sticky
+		rootGroup := f[2] == "0"
+		if mode&0o002 != 0 && !sticky || groupWrites && rootGroup && f[0] == "root" {
+			rd.As, rd.Shared = "", f[4]
 			return rd
 		}
 		var names []string
 		if f[0] != "root" {
 			names = append(names, f[0])
 		}
-		if mode&0o020 != 0 && f[1] != "root" && !sticky {
+		if groupWrites && !rootGroup && f[1] != "root" {
 			names = append(names, f[1])
 		}
 		for _, n := range names {
 			// A number is an owner without a name.
 			if !userPattern.MatchString(n) || rd.As != "" && n != rd.As {
-				rd.As, rd.Shared = "", f[3]
+				rd.As, rd.Shared = "", f[4]
 				return rd
 			}
 			rd.As = n

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -389,23 +390,61 @@ func FuzzParseStat(f *testing.F) {
 
 // What is root's all the way is read as root only while nobody else owns
 // or may change a directory below it; one user who does reads it all, and
-// more than one, or everyone, leaves no one to read it as.
+// more than one, or everyone, leaves no one to read it as. A directory of
+// root's that group 0 may change is shared, as it is on the way.
 func TestTreeOf(t *testing.T) {
 	for out, want := range map[string]Reader{
 		"": {Path: "/p"},
-		"www-data www-data 755 /p/storage\nwww-data www-data 755 /p/storage/logs\n": {Path: "/p", As: "www-data"},
-		"root www-data 775 /p/uploads\n":                                            {Path: "/p", As: "www-data"},
-		"deploy www-data 775 /p/x\n":                                                {Path: "/p", Shared: "/p/x"},
-		"root root 1777 /p/tmp\nbob bob 700 /p/tmp/bob\n":                           {Path: "/p", As: "bob"},
-		"root root 777 /p/open\n":                                                   {Path: "/p", Shared: "/p/open"},
-		"1005 1005 755 /p/gone\n":                                                   {Path: "/p", Shared: "/p/gone"},
-		"www-data www-data 755 /p/a\nbob bob 755 /p/b\n":                            {Path: "/p", Shared: "/p/b"},
-		"root root 9x9 /p/odd\n":                                                    {Path: "/p", Shared: "/p/odd"},
-		"short line\n":                                                              {Path: "/p"},
-		"bob bob 755 /q/b\nbob bob 755 /pp/b\nroot root 777 /p\n":                   {Path: "/p"},
+		"www-data www-data 33 755 /p/storage\nwww-data www-data 33 755 /p/storage/logs\n": {Path: "/p", As: "www-data"},
+		"root www-data 33 775 /p/uploads\n":                                               {Path: "/p", As: "www-data"},
+		"deploy www-data 33 775 /p/x\n":                                                   {Path: "/p", Shared: "/p/x"},
+		"root root 0 1777 /p/tmp\nbob bob 1001 700 /p/tmp/bob\n":                          {Path: "/p", As: "bob"},
+		"root root 0 777 /p/open\n":                                                       {Path: "/p", Shared: "/p/open"},
+		"root root 0 775 /p/group\n":                                                      {Path: "/p", Shared: "/p/group"},
+		"root wheel 0 770 /p/wheel\n":                                                     {Path: "/p", Shared: "/p/wheel"},
+		"root root 0 3775 /p/sticky\n":                                                    {Path: "/p"},
+		"bob root 0 775 /p/bob\n":                                                         {Path: "/p", As: "bob"},
+		"1005 1005 1005 755 /p/gone\n":                                                    {Path: "/p", Shared: "/p/gone"},
+		"www-data www-data 33 755 /p/a\nbob bob 1001 755 /p/b\n":                          {Path: "/p", Shared: "/p/b"},
+		"root root 0 9x9 /p/odd\n":                                                        {Path: "/p", Shared: "/p/odd"},
+		"short line\n":                                                                    {Path: "/p"},
+		"bob bob 1001 755 /q/b\nbob bob 1001 755 /pp/b\nroot root 0 777 /p\n":             {Path: "/p"},
 	} {
 		if got := treeOf(Reader{Path: "/p"}, []byte(out)); got != want {
 			t.Errorf("%q = %+v, want %+v", out, got, want)
 		}
 	}
+}
+
+func FuzzTreeOf(f *testing.F) {
+	f.Add("/p", []byte("root www-data 33 775 /p/uploads\nroot root 0 775 /p/group\n"))
+	f.Add("/srv/site/", []byte("bob bob 1001 700 /srv/site/a\n1005 1005 1005 755 /srv/site/b\n"))
+	f.Fuzz(func(t *testing.T, p string, out []byte) {
+		got := treeOf(Reader{Path: p}, out)
+		if got.Path != p {
+			t.Fatalf("the path changed to %q", got.Path)
+		}
+		if got.As != "" && (got.Shared != "" || !userPattern.MatchString(got.As)) {
+			t.Fatalf("%q read as %+v", out, got)
+		}
+		if got.Shared != "" && !strings.HasPrefix(got.Shared, strings.TrimSuffix(p, "/")+"/") {
+			t.Fatalf("%q is shared outside %q", got.Shared, p)
+		}
+	})
+}
+
+func FuzzParseUnreadable(f *testing.F) {
+	f.Add([]byte(`rsync: [sender] opendir "/home/acme/private" failed: Permission denied (13)`+"\n"), "/home/acme/")
+	f.Add([]byte(`rsync: [sender] send_files failed to open "/home/acme/.": Permission denied (13)`), "/home/acme")
+	f.Fuzz(func(t *testing.T, stderr []byte, src string) {
+		n, skipped := ParseUnreadable(stderr, src)
+		if n < int64(len(skipped)) || len(skipped) > maxSkipped || n > int64(strings.Count(string(stderr), "Permission denied (13)")) {
+			t.Fatalf("%q counted %d with %q", stderr, n, skipped)
+		}
+		for _, p := range skipped {
+			if !utf8.ValidString(p) || p == "" {
+				t.Fatalf("%q kept %q", stderr, p)
+			}
+		}
+	})
 }

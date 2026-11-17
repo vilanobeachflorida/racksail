@@ -10,11 +10,12 @@ category: operations
 dependencies:
   uses: [web, hosting, databases, dns, mail, files, storage, shares, containers, vms, network]
   note: >-
-    Turns on the modules for whatever it imports: an import needs the modules that keep what comes over
-    on, and leaves out what no module here takes yet. Each imports its part through its accounts.archive
-    importer. When they are on, the switch checks the DNS module's zones through dns.records and points
-    domains at the network module's shared addresses through network.addresses, and the password files of
-    protected directories go into the account's files through files.access.
+    Imports into the modules that keep what comes over, which have to be on: the plan warns about each
+    that is off, and an import that needs one stops with migration.modules_off, saying which to turn on,
+    rather than turning it on. What no module here takes yet is left out. Each imports its part through
+    its accounts.archive importer. When they are on, the switch checks the DNS module's zones through
+    dns.records and points domains at the network module's shared addresses through network.addresses,
+    and the password files of protected directories go into the account's files through files.access.
 profiles: []
 hardware:
   arch: [amd64, arm64]
