@@ -2,6 +2,7 @@ package hestia
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
@@ -35,12 +36,20 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 		dbs[d.name] = d
 	}
 	var out []hooks.ImportTransfer
-	kept := map[string]bool{}
-	keepArchive := func(id, member string) string {
-		if !kept[id] {
-			kept[id] = true
-			out = append(out, hooks.ImportTransfer{ID: id, Method: hooks.TransferArchive, Path: member, SizeBytes: b.sizes[member]})
+	// Each archive taken out of the backup is kept under a name of its
+	// own: two domains such as my-site.com and my.site.com would otherwise
+	// share one, and one's data would come out of the other's archive.
+	ids, taken := map[string]string{}, map[string]bool{}
+	keepArchive := func(prefix, dir, member string) string {
+		if id, ok := ids[member]; ok {
+			return id
 		}
+		id := archiveID(prefix, dir)
+		for n := 2; taken[id]; n++ {
+			id = archiveID(prefix, dir+"-"+strconv.Itoa(n))
+		}
+		ids[member], taken[id] = id, true
+		out = append(out, hooks.ImportTransfer{ID: id, Method: hooks.TransferArchive, Path: member, SizeBytes: b.sizes[member]})
 		return id
 	}
 	for _, it := range items {
@@ -50,7 +59,7 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 			if !ok || s.from.data == "" {
 				continue
 			}
-			from := keepArchive(archiveID("web", s.from.dir), s.from.data)
+			from := keepArchive("web", s.from.dir, s.from.data)
 			out = append(out, hooks.ImportTransfer{Item: it.Key, Data: "files", Method: hooks.TransferArchive, Archive: from, Path: s.dir,
 				Exclude: s.exclude, SizeBytes: sizeOf(it, "files")})
 		case capabilities.ItemMailbox:
@@ -62,7 +71,7 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 			if m == nil || m.data == "" {
 				continue
 			}
-			from := keepArchive(archiveID("mail", m.dir), m.data)
+			from := keepArchive("mail", m.dir, m.data)
 			out = append(out, hooks.ImportTransfer{Item: it.Key, Data: "mail", Method: hooks.TransferArchive, Archive: from, Path: local, SizeBytes: sizeOf(it, "mail")})
 		case capabilities.ItemDatabase:
 			if it.Database == nil {

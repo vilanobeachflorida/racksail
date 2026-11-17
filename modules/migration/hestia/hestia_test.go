@@ -439,3 +439,40 @@ func TestOddBackups(t *testing.T) {
 		t.Errorf("the zone = %+v", z)
 	}
 }
+
+// Two domains whose names differ only where an archive's name can't, such
+// as my-site.com and my.site.com, each get their files out of their own
+// archive.
+func TestArchivesOfLikeNames(t *testing.T) {
+	ctx := context.Background()
+	files := fixture.Files(false)
+	for _, d := range []string{"my-site.com", "my.site.com"} {
+		files["web/"+d+"/hestia/web.conf"] = []byte("DOMAIN='" + d + "' ALIAS='' BACKEND='PHP-8_3' SSL='no'\n")
+		files["web/"+d+"/conf/nginx.conf"] = []byte("server {\n    root /home/acme/web/" + d + "/public_html;\n}\n")
+		files["web/"+d+"/domain_data.tar.zst"] = fixture.Compress(fixture.Pack(map[string][]byte{"public_html/index.html": []byte(d)}), false)
+	}
+	im := importer(files, fixture.Name)
+	inv, err := im.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transfers, err := im.Transfers(ctx, inv.Accounts[0].Items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := hooks.ValidateTransfers(transfers); err != nil {
+		t.Fatal(err)
+	}
+	members := map[string]string{}
+	for _, tr := range transfers {
+		if tr.ID != "" {
+			members[tr.ID] = tr.Path
+		}
+	}
+	for _, d := range []string{"my-site.com", "my.site.com"} {
+		i := slices.IndexFunc(transfers, func(tr hooks.ImportTransfer) bool { return tr.Item == "site:"+d })
+		if i < 0 || members[transfers[i].Archive] != "web/"+d+"/domain_data.tar.zst" {
+			t.Errorf("%s's files don't come out of its own archive: %+v", d, transfers)
+		}
+	}
+}
