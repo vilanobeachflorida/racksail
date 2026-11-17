@@ -94,6 +94,42 @@ func TestMergeStatus(t *testing.T) {
 		t.Errorf("merged new pair = %+v, again %v, %v", ss, again, err)
 	}
 
+	// The phase follows what the others wrote, not the status the reconcile
+	// worked out its phase from: a pair whose server went shows degraded,
+	// and a standby panel the panel started on after promote too.
+	removed := "The server srv_gone was removed from the cluster, so the pair neither copies nor fails over any more. Remove the pair."
+	raw, again, err = pair.MergeStatus(ctx, resource(Standby.Name(), StandbyStatus{State: StateStandingBy, LastCopy: &early, Error: removed}),
+		modulestest.JSON(t, StandbyStatus{Status: ready, State: StateStandingBy, LastCopy: &early}))
+	ss = StandbyStatus{}
+	if err == nil {
+		err = json.Unmarshal(raw, &ss)
+	}
+	if err != nil || !again || ss.Status.Phase != store.PhaseDegraded || ss.Status.Message != removed || ss.Status.ObservedGeneration != 3 {
+		t.Errorf("a pair whose server went while it was reconciled = %+v, again %v, %v", ss, again, err)
+	}
+	promoted := &store.Resource{Meta: store.Meta{ID: "res_1", Kind: PanelStandby.Name()}, Spec: modulestest.JSON(t, PanelStandbySpec{Server: "srv_web2"}),
+		Status: modulestest.JSON(t, PanelStandbyStatus{PromotedServer: "srv_web2", Error: "The server this standby panel names became the panel."})}
+	raw, again, err = panel.MergeStatus(ctx, promoted, modulestest.JSON(t, PanelStandbyStatus{
+		Status: store.Status{Phase: store.PhasePending, Message: "Waiting for the replica to reach the standby."}, Version: LitestreamVersion,
+	}))
+	ps = PanelStandbyStatus{}
+	if err == nil {
+		err = json.Unmarshal(raw, &ps)
+	}
+	if err != nil || !again || ps.Status.Phase != store.PhaseDegraded || ps.Status.Message != ps.Error || ps.PromotedServer != "srv_web2" {
+		t.Errorf("a standby panel promoted while it was reconciled = %+v, again %v, %v", ps, again, err)
+	}
+	// A reconcile whose steps failed still says so.
+	raw, _, err = pair.MergeStatus(ctx, resource(Standby.Name(), StandbyStatus{State: StateStandingBy, Down: &late}),
+		modulestest.JSON(t, StandbyStatus{Status: store.Status{Phase: store.PhaseFailed, Message: "The agent refused."}, State: StateStandingBy}))
+	ss = StandbyStatus{}
+	if err == nil {
+		err = json.Unmarshal(raw, &ss)
+	}
+	if err != nil || ss.Status.Phase != store.PhaseFailed {
+		t.Errorf("a pair whose reconcile failed = %+v, %v", ss, err)
+	}
+
 	// The server joined while it was reconciled as one waiting to join.
 	srv := &serverReconciler{m: m}
 	raw, again, err = srv.MergeStatus(ctx, resource(Server.Name(), ServerStatus{JoinedAt: &late, Hostname: "web2.example.net"}),

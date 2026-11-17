@@ -75,8 +75,9 @@ func othersChanged[T any](applied, stored T, clear func(*T)) (bool, error) {
 // MergeStatus implements reconcile.StatusMerger. A reconcile owns the
 // fields every status has, and starts a new move; the move's jobs write
 // the rest as they go, so what they wrote meanwhile stays. When they wrote
-// any of it, the phase came from what was there before, and the move is
-// reconciled again.
+// any of it, the phase the reconcile worked out came from what was there
+// before, so it follows what is stored now, and the move is reconciled
+// again.
 func (r *moveReconciler) MergeStatus(_ context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
 	var got MoveStatus
 	if err := json.Unmarshal(applied, &got); err != nil {
@@ -95,6 +96,9 @@ func (r *moveReconciler) MergeStatus(_ context.Context, stored *store.Resource, 
 		return nil, false, err
 	}
 	st.Status = got.Status
+	if again && got.Status.Phase != store.PhaseFailed {
+		st.Status.Phase, st.Status.Message = movePhase(st)
+	}
 	out, err := json.Marshal(st)
 	return out, again, err
 }
@@ -103,7 +107,8 @@ func (r *moveReconciler) MergeStatus(_ context.Context, stored *store.Resource, 
 // fields every status has, and sets a new pair standing by; copies,
 // failovers, failbacks and the watch over the primaries write the rest,
 // so what they wrote meanwhile stays. When they wrote any of it, the phase
-// came from what was there before, and the pair is reconciled again.
+// the reconcile worked out came from what was there before, so it follows
+// what is stored now, and the pair is reconciled again.
 func (r *standbyReconciler) MergeStatus(_ context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
 	var got StandbyStatus
 	if err := json.Unmarshal(applied, &got); err != nil {
@@ -122,6 +127,9 @@ func (r *standbyReconciler) MergeStatus(_ context.Context, stored *store.Resourc
 		return nil, false, err
 	}
 	st.Status = got.Status
+	if again && got.Status.Phase != store.PhaseFailed {
+		st.Status.Phase, st.Status.Message = standbyPhase(cur.Spec, st)
+	}
 	out, err := json.Marshal(st)
 	return out, again, err
 }
@@ -131,8 +139,9 @@ func (r *standbyReconciler) MergeStatus(_ context.Context, stored *store.Resourc
 // rest every minute, and the panel starting after promote the promoted
 // server, so what they wrote meanwhile stays: a reconcile never has the
 // standby panel ship to the server that is the panel now. When they wrote
-// any of it, the phase came from what was there before, and the standby
-// panel is reconciled again.
+// any of it, the phase the reconcile worked out came from what was there
+// before, so it follows what is stored now, and the standby panel is
+// reconciled again.
 func (r *panelStandbyReconciler) MergeStatus(_ context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
 	var got PanelStandbyStatus
 	if err := json.Unmarshal(applied, &got); err != nil {
@@ -148,6 +157,9 @@ func (r *panelStandbyReconciler) MergeStatus(_ context.Context, stored *store.Re
 		return nil, false, err
 	}
 	st.Status, st.Version = got.Status, got.Version
+	if again && got.Status.Phase != store.PhaseFailed && !cur.Deleted() {
+		st.Status.Phase, st.Status.Message = panelStandbyPhase(cur.Spec, st)
+	}
 	out, err := json.Marshal(st)
 	return out, again, err
 }

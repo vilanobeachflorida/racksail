@@ -228,13 +228,21 @@ func (r *panelStandbyReconciler) Apply(ctx context.Context, obj *store.Object[Pa
 	state := stateDir(r.m.services())
 	r.m.startLitestream(litestreamConfigPath(state), string(litestreamConfigFile(panelDatabase(r.m.services()), panelReplica(state), obj.Spec.sync())))
 	st.Version = LitestreamVersion
-	switch {
-	case promotedHere(obj.Spec, st), st.Error != "":
-		st.Status.Phase, st.Status.Message = store.PhaseDegraded, st.Error
-	case st.Shipped == nil:
-		st.Status.Phase, st.Status.Message = store.PhasePending, "Waiting for the replica to reach the standby."
-	}
+	st.Status.Phase, st.Status.Message = panelStandbyPhase(obj.Spec, st)
 	return st, nil
+}
+
+// panelStandbyPhase is the phase of a standby panel whose Litestream was
+// set up: degraded while shipping fails or the standby is the panel now,
+// pending until the first shipment.
+func panelStandbyPhase(spec PanelStandbySpec, st PanelStandbyStatus) (store.Phase, string) {
+	switch {
+	case promotedHere(spec, st), st.Error != "":
+		return store.PhaseDegraded, st.Error
+	case st.Shipped == nil:
+		return store.PhasePending, "Waiting for the replica to reach the standby."
+	}
+	return store.PhaseReady, ""
 }
 
 // PlanAction implements reconcile.ActionPlanner: shipping now sends the
