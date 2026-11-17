@@ -417,7 +417,8 @@ func TestReplayedChangesAreAccountedFor(t *testing.T) {
 		}
 	}
 	for _, id := range []string{"restoreBackupsAccount", "importMigrationAccounts", "rollbackBuilderRecipe", "rollbackCoreUpdateSettings", "createDnsRecord", "updateDnsRecord",
-		"importDnsRecords", "createSchemaKindResource", "updateSchemaKindResource", "runSchemaKindAction"} {
+		"importDnsRecords", "createSchemaKindResource", "updateSchemaKindResource", "runSchemaKindAction", "importAutomationsWorkflow",
+		"runAutomationsWorkflow", "approveAutomationsWorkflow"} {
 		if tool, ok := offered[id]; !ok || !tool.Approval || !tool.asks(nil) {
 			t.Errorf("%s doesn't always ask", id)
 		}
@@ -454,14 +455,14 @@ func TestChangesThatReachAddressesAsk(t *testing.T) {
 		"createMailServer": "body.spec.postmaster", "updateMailDomain": "body.spec.relay", "createMonitoringCheck": "body.spec.target",
 		"updateMonitoringCheck": "body.spec.target", "createVmsIso": "body.spec.source.url", "openCoreAccount": "body.owner",
 		"createWebSite": "body.spec.source.git.url", "updateMonitoringSettings": "body.spec.export", "createContainersApp": "body.spec.image",
-		"createMigrationMigration": "body.spec.settings",
+		"createMigrationMigration": "body.spec.settings", "createAutomationsWorkflow": "body.spec.steps", "updateAutomationsWorkflow": "body.spec.onFailure",
 	} {
 		tool := get(name)
 		if tool.Approval || !slices.Contains(tool.AsksFor, field) {
 			t.Errorf("%s asks for %v, not for %s alone", name, tool.AsksFor, field)
 		}
 	}
-	for _, name := range []string{"updateWebSite", "updateCoreAccount", "deleteMailMailbox"} {
+	for _, name := range []string{"updateWebSite", "updateCoreAccount", "deleteMailMailbox", "cancelAutomationsWorkflow", "rejectAutomationsWorkflow"} {
 		if tool := get(name); tool.Approval {
 			t.Errorf("%s always asks", name)
 		}

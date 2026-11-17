@@ -109,6 +109,15 @@ var reachRules = []reachRule{
 	{on: "createSchemaKindResource", reach: reachAsks},
 	{on: "updateSchemaKindResource", reach: reachAsks},
 	{on: "runSchemaKindAction", reach: reachAsks},
+
+	// Workflows, whose steps make changes of any kind, which no rule here
+	// reads inside a workflow, and whose notifications can email an
+	// address. An import's workflow is in its YAML, and a run, or an
+	// approval that lets one go on, makes changes the call doesn't show.
+	{on: "automations.workflow", fields: []string{"steps", "onFailure"}, reach: reachAsks},
+	{on: "importAutomationsWorkflow", reach: reachAsks},
+	{on: "runAutomationsWorkflow", reach: reachAsks},
+	{on: "approveAutomationsWorkflow", reach: reachAsks},
 }
 
 // rulesFor are the rules about an operation: its kind's, or its own.

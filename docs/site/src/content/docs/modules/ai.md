@@ -207,6 +207,7 @@ Some changes are proposed like any other, but always wait for your approval, in 
 - Point a domain somewhere: DNS records, and the records of a zone you import, since an MX record says which server gets the domain's mail.
 - Bring back what the call doesn't show: restoring an account from a backup, importing a migration's accounts, and going back to a recipe's earlier settings or to the panel's release before an update, any of which could bring back a forwarding or an address someone removed.
 - Change what add-ons add: their kinds' fields and actions aren't known until an add-on is installed, so nothing can tell in advance which of them reach an address.
+- Make and run automations: adding, changing or importing a workflow, whose steps can make any change and whose notifications can email an address, and running a workflow or approving a run, which then takes steps the call doesn't show.
 
 Submitting, applying and undoing change sets, and importing account archives, are never tools: what they change isn't in what the assistant sends, so nothing could check it. They're yours, in the panel: the assistant's changes are previews you apply there, and a change set's page undoes it.
 
