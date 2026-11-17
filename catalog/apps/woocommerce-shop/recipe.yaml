@@ -1,10 +1,10 @@
 format: 1
 kind: app
 id: woocommerce-shop
-name: WooCommerce
-# The site deploys WordPress's release, so a new version of the recipe is a
-# new WordPress release: one with only a new WooCommerce would deploy
-# nothing.
+# A WordPress preset, named so: the site deploys WordPress's release, so a
+# new version of the recipe is a new WordPress release, and one with only a
+# new WooCommerce would deploy nothing.
+name: WordPress with WooCommerce
 # renovate: datasource=github-tags depName=WordPress/WordPress
 version: "7.1.4"
 summary: An online shop on WordPress with WooCommerce, installed with its database and an admin account.
