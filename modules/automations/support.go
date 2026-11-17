@@ -60,7 +60,9 @@ func (m *Module) Hints() []modules.Hint {
 			"through the change pipeline: create, update, delete or a kind's action), read (resources the workflow may read), condition, wait, " +
 			"approval, notify and recipe. Text may hold {{ expressions }} in CEL over inputs, vars, steps.<id>.result, trigger and event; set " +
 			"stores a step's result in variables. Runs act as the workflow: identity.permissions names what they may change, which can't go " +
-			"beyond what the person saving it may do. To write one from plain words, draft the spec, show it, then create it with dryRun first " +
+			"beyond what the person saving it may do. Notify steps, approvers and onFailure reach only people who may see the workflow: an " +
+			"account's workflow emails only its own people, a reseller's tells people rather than addresses, and notification channels are " +
+			"for the server's own workflows. To write one from plain words, draft the spec, show it, then create it with dryRun first " +
 			"so the person sees the change set, and offer a dry run of the workflow before its first real run.",
 			Examples: []string{"Every night at 3, update WordPress on the staging site, check it, then push it to production after I approve",
 				"Tell me on the ops channel when a site goes down", "Restore last night's backup of the shop database into a scratch database every month and check it",
