@@ -903,7 +903,12 @@ func (m *Module) approvalStep(ctx context.Context, svc *modules.Services, wf *st
 	publish(ctx, svc, events.Event{Type: EventApprovalRequested, Severity: events.SeverityNotice, Subject: wf.ID, Kind: Workflow.Name(), Scope: wf.Scope,
 		Message: "Run " + string(run.ID) + " of " + run.WorkflowName + " waits for approval"}, data)
 	if svc.Notify != nil {
+		approve := auth.KindPermission(Workflow.Name(), "approve")
 		for _, person := range a.Approvers {
+			if err := personMay(ctx, svc, person, approve, wf.Meta, "may not approve this workflow's runs"); err != nil {
+				m.logStep(run, "warning", "Didn't ask "+string(person)+": "+err.Error())
+				continue
+			}
 			_, err := svc.Notify.Send(ctx, notify.Recipient{Person: person}, notify.Message{
 				ID: string(run.ID) + "/" + st.ID, Title: "Approve the run of " + wf.Spec.Name, Body: text, Severity: events.SeverityNotice,
 				URL: runLink(run), ActionLabel: "Look at the run",
@@ -941,6 +946,12 @@ func (m *Module) notifyStep(ctx context.Context, svc *modules.Services, run *Run
 	sent := 0
 	var errs []string
 	for i, to := range n.To {
+		// Whom the workflow may tell can change after it was saved.
+		if err := mayTell(ctx, svc, svc.Store, runMeta(run), to); err != nil {
+			m.logStep(run, "warning", "Didn't tell "+recipientText(to)+": "+err.Error())
+			errs = append(errs, err.Error())
+			continue
+		}
 		_, err := svc.Notify.Send(ctx, notify.Recipient{Channel: to.Channel, Person: to.Person, Email: to.Email}, notify.Message{
 			ID: fmt.Sprintf("%s/%s/%d", run.ID, st.ID, i), Title: title, Body: body, Severity: sev, URL: runLink(run), ActionLabel: "Look at the run",
 		})
@@ -955,6 +966,22 @@ func (m *Module) notifyStep(ctx context.Context, svc *modules.Services, run *Run
 		return failed(errors.New(strings.Join(errs, "; ")))
 	}
 	return done(map[string]any{"title": title, "body": body, "sent": sent})
+}
+
+// runMeta is the workflow a run belongs to, as it was when the run started.
+func runMeta(run *Run) store.Meta {
+	return store.Meta{ID: run.Workflow, Kind: Workflow.Name(), Scope: run.Scope}
+}
+
+// recipientText names a recipient in a run's log.
+func recipientText(r Recipient) string {
+	switch {
+	case r.Channel != "":
+		return "the channel " + string(r.Channel)
+	case r.Person != "":
+		return string(r.Person)
+	}
+	return r.Email
 }
 
 // runLink is where the panel shows a run.
@@ -1009,6 +1036,10 @@ func (m *Module) finish(ctx context.Context, svc *modules.Services, run *Run, wf
 		}
 		if (state == RunFailed || state == RunRejected) && !run.DryRun && svc.Notify != nil {
 			for _, to := range run.Spec.OnFailure {
+				if err := mayTell(ctx, svc, svc.Store, wf.Meta, to); err != nil {
+					m.warn(svc, "telling "+recipientText(to)+" of a failed run", err)
+					continue
+				}
 				_, err := svc.Notify.Send(ctx, notify.Recipient{Channel: to.Channel, Person: to.Person, Email: to.Email}, notify.Message{
 					ID: string(run.ID) + "/failed", Title: "The run of " + run.WorkflowName + " failed", Body: reason, Severity: events.SeverityError,
 					URL: runLink(run), ActionLabel: "Look at the run",

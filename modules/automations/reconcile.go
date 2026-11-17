@@ -39,6 +39,16 @@ func (r *workflowReconciler) Plan(ctx context.Context, obj *store.Object[Workflo
 			return reconcile.Plan{}, err
 		}
 	}
+	// Notifications go only to those who may see the workflow.
+	if svc := r.m.services(); svc != nil {
+		rd := req.Read
+		if rd == nil {
+			rd = svc.Store
+		}
+		if err := checkRecipients(ctx, svc, rd, obj.Meta, obj.Spec); err != nil {
+			return reconcile.Plan{}, err
+		}
+	}
 	return reconcile.Plan{}, nil
 }
 

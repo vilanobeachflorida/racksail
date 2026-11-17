@@ -430,7 +430,7 @@ func validateSpec(scope store.Scope, s WorkflowSpec) error {
 		ids[st.ID] = i
 	}
 	for i, st := range s.Steps {
-		validateStep("steps["+strconv.Itoa(i)+"]", i, st, ids, bad)
+		validateStep(scope, "steps["+strconv.Itoa(i)+"]", i, st, ids, bad)
 	}
 	// Only the patterns are checked here; whether the person saving the
 	// workflow may hand them out is checked when the change is planned.
@@ -438,7 +438,7 @@ func validateSpec(scope store.Scope, s WorkflowSpec) error {
 		bad("identity.permissions", "use permissions such as web.site.deploy or patterns such as web.site.*")
 	}
 	for i, r := range s.OnFailure {
-		if err := checkRecipient(r); err != "" {
+		if err := checkRecipient(scope, r); err != "" {
 			bad("onFailure["+strconv.Itoa(i)+"]", err)
 		}
 	}
@@ -448,8 +448,8 @@ func validateSpec(scope store.Scope, s WorkflowSpec) error {
 	return nil
 }
 
-// validateStep checks one step.
-func validateStep(p string, index int, st Step, ids map[string]int, bad func(path, reason string)) {
+// validateStep checks one step of a workflow that belongs to scope.
+func validateStep(scope store.Scope, p string, index int, st Step, ids map[string]int, bad func(path, reason string)) {
 	if !stepIDPattern.MatchString(st.ID) {
 		bad(p+".id", "a step's ID starts with a letter and holds letters, digits and underscores")
 	}
@@ -568,7 +568,7 @@ func validateStep(p string, index int, st Step, ids map[string]int, bad func(pat
 			bad(p+".notify.to", "say who is told")
 		}
 		for i, r := range n.To {
-			if err := checkRecipient(r); err != "" {
+			if err := checkRecipient(scope, r); err != "" {
 				bad(p+".notify.to["+strconv.Itoa(i)+"]", err)
 			}
 		}
@@ -583,8 +583,10 @@ func validateStep(p string, index int, st Step, ids map[string]int, bad func(pat
 	}
 }
 
-// checkRecipient says what is wrong with a recipient, or nothing.
-func checkRecipient(r Recipient) string {
+// checkRecipient says what is wrong with a recipient of a workflow that
+// belongs to scope, or nothing. Whether the people and addresses it names
+// may see the workflow is checked when the change is planned.
+func checkRecipient(scope store.Scope, r Recipient) string {
 	set := 0
 	for _, v := range []bool{r.Channel != "", r.Person != "", r.Email != ""} {
 		if v {
@@ -598,6 +600,10 @@ func checkRecipient(r Recipient) string {
 		return "it isn't a resource ID"
 	case r.Email != "" && !strings.Contains(r.Email, "@"):
 		return "it isn't an email address"
+	case r.Channel != "" && scope.Level != store.ScopeServer:
+		return "notification channels are the server's; a workflow of an account or a reseller tells people"
+	case r.Email != "" && scope.Level == store.ScopeReseller:
+		return "a reseller's workflow tells people, by their notification settings, rather than addresses"
 	}
 	return ""
 }

@@ -1,6 +1,6 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, Plus, Save, Trash2 } from "lucide-react";
-import { type ReactNode, useCallback, useId, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useId, useState } from "react";
 import { useIntl } from "react-intl";
 import { createResource, updateResource } from "@/app/screens/resources/api";
 import { newResourceID } from "@/app/screens/resources/ids";
@@ -52,6 +52,7 @@ import {
   type RecipientType,
   recipient,
   recipientType,
+  recipientTypes,
   recipientValue,
   retype,
   stepTypes,
@@ -237,6 +238,9 @@ function KindList({ id, kinds }: { id: string; kinds: readonly Kind[] }) {
   );
 }
 
+/** The recipients the workflow's scope allows, which the form sets. */
+const AllowedRecipients = createContext<readonly RecipientType[]>(recipientTypes("server"));
+
 /** Who a notification goes to: people, email addresses or channels. */
 function RecipientsField({
   label,
@@ -250,7 +254,7 @@ function RecipientsField({
   onChange: (value: Recipient[]) => void;
 }) {
   const intl = useIntl();
-  const types: readonly RecipientType[] = ["email", "person", "channel"];
+  const allowed = useContext(AllowedRecipients);
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="font-medium text-sm">{label}</legend>
@@ -276,11 +280,14 @@ function RecipientsField({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {types.map((t) => (
-                <SelectItem key={t} value={t}>
-                  {intl.formatMessage(m("automations.recipient.typeName"), { type: t })}
-                </SelectItem>
-              ))}
+              {/* One the scope doesn't allow stays listed, for saving refuses it with why. */}
+              {(allowed.includes(recipientType(r)) ? allowed : [...allowed, recipientType(r)]).map(
+                (t) => (
+                  <SelectItem key={t} value={t}>
+                    {intl.formatMessage(m("automations.recipient.typeName"), { type: t })}
+                  </SelectItem>
+                ),
+              )}
             </SelectContent>
           </Select>
           <Input
@@ -307,7 +314,11 @@ function RecipientsField({
         </div>
       ))}
       <div>
-        <Button variant="outline" size="sm" onClick={() => onChange([...value, { email: "" }])}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => onChange([...value, recipient(allowed[0] ?? "person", "")])}
+        >
           <Plus aria-hidden="true" />
           {intl.formatMessage(m("automations.recipient.add"))}
         </Button>
@@ -1134,6 +1145,7 @@ function Form({ kind, workflow }: { kind: Kind; workflow?: Workflow }) {
   const set = (patch: Partial<WorkflowSpec>) => setSpec((s) => ({ ...s, ...patch }));
   const setSteps = (next: Step[]) => set({ steps: next });
   const account = owner ?? fallbackOwner;
+  const allowed = recipientTypes(workflow ? workflow.scope?.level : ownerScope(account).level);
   const ready = spec.name.trim() !== "" && steps.length > 0 && Object.keys(problems).length === 0;
 
   const save = () => {
@@ -1163,253 +1175,262 @@ function Form({ kind, workflow }: { kind: Kind; workflow?: Workflow }) {
   };
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-8">
-      <header className="flex flex-col gap-3">
-        <BackLink to={workflow ? paths.workflow(workflow.id) : paths.workflows}>
-          {t(workflow ? "automations.editor.backToWorkflow" : "automations.back")}
-        </BackLink>
-        <div className="flex flex-col gap-1">
-          <h1 className="font-semibold text-2xl">
-            {workflow
-              ? t("automations.editor.editTitle", { name: workflow.spec.name })
-              : t("automations.editor.newTitle")}
-          </h1>
-          <p className="text-muted-foreground">{t("automations.editor.description")}</p>
-        </div>
-      </header>
-
-      <Part title={t("automations.editor.about")}>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field
-            label={t("automations.editor.name")}
-            required
-            requiredLabel={t("automations.required")}
-          >
-            <Input
-              value={spec.name}
-              maxLength={100}
-              placeholder={t("automations.editor.namePlaceholder")}
-              onChange={(e) => set({ name: e.target.value })}
-            />
-          </Field>
-          {workflow ? null : <OwnerField value={account} onChange={setOwner} />}
-          <div className="sm:col-span-2">
-            <Field label={t("automations.editor.descriptionField")}>
-              <Textarea
-                rows={2}
-                value={spec.description ?? ""}
-                onChange={(e) => set({ description: e.target.value })}
-              />
-            </Field>
+    <AllowedRecipients.Provider value={allowed}>
+      <div className="mx-auto flex max-w-4xl flex-col gap-8">
+        <header className="flex flex-col gap-3">
+          <BackLink to={workflow ? paths.workflow(workflow.id) : paths.workflows}>
+            {t(workflow ? "automations.editor.backToWorkflow" : "automations.back")}
+          </BackLink>
+          <div className="flex flex-col gap-1">
+            <h1 className="font-semibold text-2xl">
+              {workflow
+                ? t("automations.editor.editTitle", { name: workflow.spec.name })
+                : t("automations.editor.newTitle")}
+            </h1>
+            <p className="text-muted-foreground">{t("automations.editor.description")}</p>
           </div>
-        </div>
-      </Part>
+        </header>
 
-      <Part
-        title={t("automations.editor.triggers")}
-        description={t("automations.editor.triggersHelp")}
-      >
-        <ul className="flex flex-col gap-2">
-          {triggers.map((tr, i) => (
-            <TriggerRow
-              // A trigger's ID is edited in this row, so its place is its key.
-              // biome-ignore lint/suspicious/noArrayIndexKey: IDs change as they're typed
-              key={i}
-              trigger={tr}
-              taken={triggers.map((x) => x.id)}
-              onChange={(next) => set({ triggers: triggers.map((x, j) => (j === i ? next : x)) })}
-              onRemove={() => set({ triggers: triggers.filter((_, j) => j !== i) })}
-            />
-          ))}
-        </ul>
-        <div className="flex flex-wrap gap-2">
-          {triggerTypes.map((type) => (
-            <Button
-              key={type}
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                set({
-                  triggers: [
-                    ...triggers,
-                    newTrigger(
-                      type,
-                      triggers.map((x) => x.id),
-                    ),
-                  ],
-                })
-              }
-            >
-              <Plus aria-hidden="true" />
-              {t("automations.trigger.type", { type })}
-            </Button>
-          ))}
-        </div>
-      </Part>
-
-      <Part title={t("automations.editor.inputs")} description={t("automations.editor.inputsHelp")}>
-        <ul className="flex flex-col gap-2">
-          {inputs.map((input, i) => (
-            <InputRow
-              // biome-ignore lint/suspicious/noArrayIndexKey: names change as they're typed
-              key={i}
-              input={input}
-              onChange={(next) => set({ inputs: inputs.map((x, j) => (j === i ? next : x)) })}
-              onRemove={() => set({ inputs: inputs.filter((_, j) => j !== i) })}
-            />
-          ))}
-        </ul>
-        <div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              set({ inputs: [...inputs, { name: `input${inputs.length + 1}`, type: "string" }] })
-            }
-          >
-            <Plus aria-hidden="true" />
-            {t("automations.input.add")}
-          </Button>
-        </div>
-        <LinesField
-          field="variables"
-          label={t("automations.editor.variables")}
-          description={t("automations.editor.variablesHelp")}
-          value={spec.variables}
-          onChange={(variables) => set({ variables })}
-          report={report}
-        />
-      </Part>
-
-      <Part title={t("automations.editor.steps")} description={t("automations.editor.stepsHelp")}>
-        <ol className="flex flex-col gap-3">
-          {steps.map((step, i) => (
-            <li
-              // biome-ignore lint/suspicious/noArrayIndexKey: a step's ID is edited in its card
-              key={i}
-            >
-              <StepCard
-                step={step}
-                steps={steps}
-                index={i}
-                kinds={kinds.data ?? []}
-                onChange={(next) => setSteps(steps.map((s, j) => (j === i ? next : s)))}
-                onMove={(to) => setSteps(move(steps, i, to))}
-                onRemove={() => setSteps(steps.filter((_, j) => j !== i))}
-                report={report}
-              />
-            </li>
-          ))}
-        </ol>
-        <div className="flex flex-wrap gap-2">
-          {stepTypes.map((type) => (
-            <Button
-              key={type}
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                setSteps([
-                  ...steps,
-                  newStep(
-                    type,
-                    steps.map((s) => s.id),
-                  ),
-                ])
-              }
-            >
-              <Plus aria-hidden="true" />
-              {t("automations.step.typeName", { type })}
-            </Button>
-          ))}
-        </div>
-      </Part>
-
-      <Part title={t("automations.editor.runs")} description={t("automations.editor.runsHelp")}>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="sm:col-span-2">
+        <Part title={t("automations.editor.about")}>
+          <div className="grid gap-4 sm:grid-cols-2">
             <Field
-              label={t("automations.editor.permissions")}
-              description={t("automations.editor.permissionsHelp")}
+              label={t("automations.editor.name")}
+              required
+              requiredLabel={t("automations.required")}
             >
               <Input
-                className="font-mono"
-                value={(spec.identity?.permissions ?? []).join(" ")}
-                onChange={(e) =>
-                  set({
-                    identity: { ...(spec.identity ?? {}), permissions: wordsOf(e.target.value) },
-                  })
-                }
+                value={spec.name}
+                maxLength={100}
+                placeholder={t("automations.editor.namePlaceholder")}
+                onChange={(e) => set({ name: e.target.value })}
               />
             </Field>
+            {workflow ? null : <OwnerField value={account} onChange={setOwner} />}
+            <div className="sm:col-span-2">
+              <Field label={t("automations.editor.descriptionField")}>
+                <Textarea
+                  rows={2}
+                  value={spec.description ?? ""}
+                  onChange={(e) => set({ description: e.target.value })}
+                />
+              </Field>
+            </div>
           </div>
-          <NumberField
-            label={t("automations.editor.limit")}
-            description={t("automations.editor.limitHelp")}
-            value={spec.concurrency?.limit}
-            max={20}
-            onChange={(limit) =>
-              set({ concurrency: { ...(spec.concurrency ?? {}), limit: limit ?? 0 } })
-            }
-          />
-          <Choice
-            label={t("automations.editor.whenBusy")}
-            value={spec.concurrency?.whenBusy ?? "queue"}
-            options={["queue", "skip"] as const}
-            text={(v) => t("automations.editor.whenBusyName", { busy: v })}
-            onChange={(whenBusy) => set({ concurrency: { ...(spec.concurrency ?? {}), whenBusy } })}
-          />
-          <NumberField
-            label={t("automations.editor.timeout")}
-            description={t("automations.editor.timeoutHelp")}
-            value={spec.timeoutMinutes}
-            max={43200}
-            onChange={(timeoutMinutes) => set({ timeoutMinutes: timeoutMinutes ?? 0 })}
-          />
-          <div className="sm:col-span-2">
-            <RecipientsField
-              label={t("automations.editor.onFailure")}
-              description={t("automations.editor.onFailureHelp")}
-              value={spec.onFailure ?? []}
-              onChange={(onFailure) => set({ onFailure })}
-            />
-          </div>
-        </div>
-      </Part>
+        </Part>
 
-      {refused.length > 0 ? (
-        <Alert tone="danger" title={t("automations.editor.refused")}>
-          <ul className="flex flex-col gap-1 text-sm">
-            {refused.map((p) => {
-              const place = problemPlace(p.location ?? "");
-              return (
-                <li key={`${p.location}:${p.message}`}>
-                  {place.part
-                    ? `${t(placeWords[place.part], { number: place.number ?? 0 })}, `
-                    : null}
-                  {place.field ? (
-                    <code translate="no" className="font-mono">
-                      {place.field}
-                    </code>
-                  ) : null}
-                  {place.field ? ": " : null}
-                  {p.message}
-                </li>
-              );
-            })}
+        <Part
+          title={t("automations.editor.triggers")}
+          description={t("automations.editor.triggersHelp")}
+        >
+          <ul className="flex flex-col gap-2">
+            {triggers.map((tr, i) => (
+              <TriggerRow
+                // A trigger's ID is edited in this row, so its place is its key.
+                // biome-ignore lint/suspicious/noArrayIndexKey: IDs change as they're typed
+                key={i}
+                trigger={tr}
+                taken={triggers.map((x) => x.id)}
+                onChange={(next) => set({ triggers: triggers.map((x, j) => (j === i ? next : x)) })}
+                onRemove={() => set({ triggers: triggers.filter((_, j) => j !== i) })}
+              />
+            ))}
           </ul>
-        </Alert>
-      ) : null}
-      <div className="flex flex-wrap items-center gap-3 border-border border-t pt-4">
-        <Button onClick={save} disabled={!ready}>
-          <Save aria-hidden="true" />
-          {t(workflow ? "automations.editor.save" : "automations.editor.add")}
-        </Button>
-        {!ready ? (
-          <span className="text-muted-foreground text-sm">{t("automations.editor.notReady")}</span>
+          <div className="flex flex-wrap gap-2">
+            {triggerTypes.map((type) => (
+              <Button
+                key={type}
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  set({
+                    triggers: [
+                      ...triggers,
+                      newTrigger(
+                        type,
+                        triggers.map((x) => x.id),
+                      ),
+                    ],
+                  })
+                }
+              >
+                <Plus aria-hidden="true" />
+                {t("automations.trigger.type", { type })}
+              </Button>
+            ))}
+          </div>
+        </Part>
+
+        <Part
+          title={t("automations.editor.inputs")}
+          description={t("automations.editor.inputsHelp")}
+        >
+          <ul className="flex flex-col gap-2">
+            {inputs.map((input, i) => (
+              <InputRow
+                // biome-ignore lint/suspicious/noArrayIndexKey: names change as they're typed
+                key={i}
+                input={input}
+                onChange={(next) => set({ inputs: inputs.map((x, j) => (j === i ? next : x)) })}
+                onRemove={() => set({ inputs: inputs.filter((_, j) => j !== i) })}
+              />
+            ))}
+          </ul>
+          <div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                set({ inputs: [...inputs, { name: `input${inputs.length + 1}`, type: "string" }] })
+              }
+            >
+              <Plus aria-hidden="true" />
+              {t("automations.input.add")}
+            </Button>
+          </div>
+          <LinesField
+            field="variables"
+            label={t("automations.editor.variables")}
+            description={t("automations.editor.variablesHelp")}
+            value={spec.variables}
+            onChange={(variables) => set({ variables })}
+            report={report}
+          />
+        </Part>
+
+        <Part title={t("automations.editor.steps")} description={t("automations.editor.stepsHelp")}>
+          <ol className="flex flex-col gap-3">
+            {steps.map((step, i) => (
+              <li
+                // biome-ignore lint/suspicious/noArrayIndexKey: a step's ID is edited in its card
+                key={i}
+              >
+                <StepCard
+                  step={step}
+                  steps={steps}
+                  index={i}
+                  kinds={kinds.data ?? []}
+                  onChange={(next) => setSteps(steps.map((s, j) => (j === i ? next : s)))}
+                  onMove={(to) => setSteps(move(steps, i, to))}
+                  onRemove={() => setSteps(steps.filter((_, j) => j !== i))}
+                  report={report}
+                />
+              </li>
+            ))}
+          </ol>
+          <div className="flex flex-wrap gap-2">
+            {stepTypes.map((type) => (
+              <Button
+                key={type}
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  setSteps([
+                    ...steps,
+                    newStep(
+                      type,
+                      steps.map((s) => s.id),
+                    ),
+                  ])
+                }
+              >
+                <Plus aria-hidden="true" />
+                {t("automations.step.typeName", { type })}
+              </Button>
+            ))}
+          </div>
+        </Part>
+
+        <Part title={t("automations.editor.runs")} description={t("automations.editor.runsHelp")}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <Field
+                label={t("automations.editor.permissions")}
+                description={t("automations.editor.permissionsHelp")}
+              >
+                <Input
+                  className="font-mono"
+                  value={(spec.identity?.permissions ?? []).join(" ")}
+                  onChange={(e) =>
+                    set({
+                      identity: { ...(spec.identity ?? {}), permissions: wordsOf(e.target.value) },
+                    })
+                  }
+                />
+              </Field>
+            </div>
+            <NumberField
+              label={t("automations.editor.limit")}
+              description={t("automations.editor.limitHelp")}
+              value={spec.concurrency?.limit}
+              max={20}
+              onChange={(limit) =>
+                set({ concurrency: { ...(spec.concurrency ?? {}), limit: limit ?? 0 } })
+              }
+            />
+            <Choice
+              label={t("automations.editor.whenBusy")}
+              value={spec.concurrency?.whenBusy ?? "queue"}
+              options={["queue", "skip"] as const}
+              text={(v) => t("automations.editor.whenBusyName", { busy: v })}
+              onChange={(whenBusy) =>
+                set({ concurrency: { ...(spec.concurrency ?? {}), whenBusy } })
+              }
+            />
+            <NumberField
+              label={t("automations.editor.timeout")}
+              description={t("automations.editor.timeoutHelp")}
+              value={spec.timeoutMinutes}
+              max={43200}
+              onChange={(timeoutMinutes) => set({ timeoutMinutes: timeoutMinutes ?? 0 })}
+            />
+            <div className="sm:col-span-2">
+              <RecipientsField
+                label={t("automations.editor.onFailure")}
+                description={t("automations.editor.onFailureHelp")}
+                value={spec.onFailure ?? []}
+                onChange={(onFailure) => set({ onFailure })}
+              />
+            </div>
+          </div>
+        </Part>
+
+        {refused.length > 0 ? (
+          <Alert tone="danger" title={t("automations.editor.refused")}>
+            <ul className="flex flex-col gap-1 text-sm">
+              {refused.map((p) => {
+                const place = problemPlace(p.location ?? "");
+                return (
+                  <li key={`${p.location}:${p.message}`}>
+                    {place.part
+                      ? `${t(placeWords[place.part], { number: place.number ?? 0 })}, `
+                      : null}
+                    {place.field ? (
+                      <code translate="no" className="font-mono">
+                        {place.field}
+                      </code>
+                    ) : null}
+                    {place.field ? ": " : null}
+                    {p.message}
+                  </li>
+                );
+              })}
+            </ul>
+          </Alert>
         ) : null}
+        <div className="flex flex-wrap items-center gap-3 border-border border-t pt-4">
+          <Button onClick={save} disabled={!ready}>
+            <Save aria-hidden="true" />
+            {t(workflow ? "automations.editor.save" : "automations.editor.add")}
+          </Button>
+          {!ready ? (
+            <span className="text-muted-foreground text-sm">
+              {t("automations.editor.notReady")}
+            </span>
+          ) : null}
+        </div>
+        {change.dialog}
       </div>
-      {change.dialog}
-    </div>
+    </AllowedRecipients.Provider>
   );
 }
 

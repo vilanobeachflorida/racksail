@@ -163,6 +163,21 @@ export function recipient(type: RecipientType, value: string): Recipient {
   return { [type]: value.trim() };
 }
 
+/**
+ * The recipients a workflow of a scope may have: notification channels are
+ * the server's, and a reseller's workflow tells people rather than addresses.
+ */
+export function recipientTypes(level: string | undefined): readonly RecipientType[] {
+  switch (level) {
+    case "server":
+      return ["email", "person", "channel"];
+    case "reseller":
+      return ["person"];
+    default:
+      return ["email", "person"];
+  }
+}
+
 type ActionStep = NonNullable<Step["action"]>;
 
 /** What an action step sends for its operation: a field left from another operation would be refused. */

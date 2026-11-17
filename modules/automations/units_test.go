@@ -316,3 +316,28 @@ func TestScheduleClockChanges(t *testing.T) {
 		}
 	}
 }
+
+// Notification channels are the server's, and a reseller's workflow tells
+// people rather than addresses.
+func TestRecipientRules(t *testing.T) {
+	tell := func(r Recipient) WorkflowSpec {
+		return WorkflowSpec{Name: "Tell", Steps: []Step{{ID: "tell", Type: StepNotify, Notify: &NotifyStep{To: []Recipient{r}, Title: "Hello"}}}}
+	}
+	channel := Recipient{Channel: store.NewID("ntch")}
+	email := Recipient{Email: "ops@example.com"}
+	person := Recipient{Person: store.NewID("user")}
+	server, account, reseller := store.ServerScope(), store.AccountScope(store.NewID("acct")), store.ResellerScope(store.NewID("rsl"))
+	for _, c := range []struct {
+		scope store.Scope
+		to    Recipient
+		ok    bool
+	}{
+		{server, channel, true}, {account, channel, false}, {reseller, channel, false},
+		{server, email, true}, {account, email, true}, {reseller, email, false},
+		{server, person, true}, {account, person, true}, {reseller, person, true},
+	} {
+		if err := validateSpec(c.scope, tell(c.to)); (err == nil) != c.ok {
+			t.Errorf("telling %+v from the %s's workflow = %v", c.to, c.scope.Level, err)
+		}
+	}
+}

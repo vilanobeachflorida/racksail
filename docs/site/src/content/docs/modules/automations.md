@@ -59,7 +59,7 @@ curl -X POST -H 'Content-Type: application/json' \
 | Condition | Goes on when an expression holds. Otherwise it ends the run, fails it, or goes on anyway, as you choose; when it holds, it can skip ahead to a later step |
 | Wait | Waits for a while, such as `10m` or `1d`, until a time, or until an expression holds, checked again and again up to a limit |
 | Approval | Asks people to approve or reject the run before it goes on, with a message. Only the people it names may decide, or anyone allowed to approve when it names nobody. The run fails when nobody decides in time, a day unless set otherwise |
-| Notify | Sends a notification to people, email addresses or notification channels, with a title, a message and a severity |
+| Notify | Sends a notification to people, email addresses or notification channels, with a title, a message and a severity; see [Who a workflow tells](#who-a-workflow-tells) |
 | Recipe | Runs a recipe from a catalog or a module, with its inputs, as installing it would |
 
 Each step also has, under **When it runs, retries and time limits**:
@@ -108,6 +108,16 @@ The run history is kept for as many days as the module's settings say.
 ### Failure alerts
 
 **When a run fails, tell** names who hears about failed runs: people, email addresses or notification channels. The message says why it failed and links to the run. Failed dry runs tell nobody. Failures are also on the event timeline as `automations.run.failed`, which notification rules and other workflows can follow.
+
+### Who a workflow tells
+
+A notification says what the workflow's author wrote and links to the run, so a workflow tells only people who may see it:
+
+- **People** must be allowed to see the workflow, and the approvers an approval step names must be allowed to approve its runs.
+- **Email addresses** in a server workflow can be any address. An account's workflow emails only its own people who may see it, by the address on their user. A reseller's workflow tells people, who get it by their notification settings, rather than addresses.
+- **Notification channels** are the server's, so only the server's own workflows use them.
+
+Saving a workflow refuses a recipient it may not tell, with why. People's access changes, so each message is checked again as a run sends it: someone who may no longer see the workflow isn't told, the step's log says so, and a notify step that told nobody fails.
 
 ## Import and export
 

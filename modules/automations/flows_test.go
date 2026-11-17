@@ -3,6 +3,7 @@ package automations
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/notify"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -36,11 +38,54 @@ func (c *fakeClock) Add(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-// harness is a panel with the module on and a clock the test moves.
+// people are the panel's users as the identity service describes them.
+type people struct {
+	mu    sync.Mutex
+	users map[store.ID]auth.DirectoryUser
+}
+
+func (p *people) add(u auth.DirectoryUser) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.users[u.ID] = u
+}
+
+func (p *people) User(ctx context.Context, id store.ID) (auth.DirectoryUser, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u, ok := p.users[id]
+	if !ok {
+		return auth.DirectoryUser{}, store.ErrNotFound.New("what", string(id))
+	}
+	return u, nil
+}
+
+// Members are the users with a grant on the account itself.
+func (p *people) Members(ctx context.Context, account store.ID) ([]auth.DirectoryUser, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []auth.DirectoryUser
+	for _, u := range p.users {
+		for _, g := range u.Grants {
+			if g.Scope == store.AccountScope(account) {
+				out = append(out, u)
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+func (p *people) SSHKeys(ctx context.Context, user store.ID) ([]auth.SSHKey, error) { return nil, nil }
+
+// harness is a panel with the module on and a clock the test moves, with
+// the panel's users and the notifications it queues.
 type harness struct {
 	*modulestest.Env
-	m     *Module
-	clock *fakeClock
+	m      *Module
+	clock  *fakeClock
+	people *people
+	notify *notify.Service
 }
 
 func newEnv(t *testing.T) *harness {
@@ -48,9 +93,58 @@ func newEnv(t *testing.T) *harness {
 	m := New()
 	clock := &fakeClock{now: time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)}
 	m.now = clock.Now
-	e := modulestest.New(t, modulestest.Options{}, modulestest.StandIn("ai"), modulestest.StandIn("marketplace"), m)
+	e := modulestest.New(t, modulestest.Options{Kinds: []store.Kind{notify.ChannelKind, notify.PreferencesKind}},
+		modulestest.StandIn("ai"), modulestest.StandIn("marketplace"), m)
+	dir := &people{users: map[store.ID]auth.DirectoryUser{}}
+	dir.add(auth.DirectoryUser{ID: e.Admin.ID, Username: "admin", Email: "admin@example.com", Grants: e.Admin.Grants})
+	e.Services.Identity = dir
+	db, err := store.OpenDB(ctx, filepath.Join(t.TempDir(), "notify.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	n, err := notify.NewSQL(ctx, db, notify.Options{Store: e.Store, Log: e.Events, Authorizer: e.Services.Authorizer,
+		Directory: notify.Users(func() auth.Directory { return dir })})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Services.Notify = n
 	e.TurnOn(t, ID)
-	return &harness{Env: e, m: m, clock: clock}
+	return &harness{Env: e, m: m, clock: clock, people: dir, notify: n}
+}
+
+// sent lists the notifications queued, oldest first, as "to: title".
+func (e *harness) sent(t *testing.T) []string {
+	t.Helper()
+	list, _, err := e.notify.Deliveries(ctx, notify.DeliveryFilter{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for i := len(list) - 1; i >= 0; i-- {
+		d := list[i]
+		to := d.Address
+		switch {
+		case d.Channel != "":
+			to = string(d.Channel)
+		case d.Person != "":
+			to = string(d.Person)
+		}
+		out = append(out, to+": "+d.Title)
+	}
+	return out
+}
+
+// channel puts a notification channel in the store, as adding one would.
+func (e *harness) channel(t *testing.T) store.ID {
+	t.Helper()
+	id := store.NewID(notify.ChannelKind.Info().Prefix)
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: id, Kind: notify.ChannelKind.Name(), Scope: store.ServerScope()}, Spec: json.RawMessage(`{"name":"ops"}`)})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
 
 // create makes a workflow as the admin and returns it once applied.
@@ -202,8 +296,11 @@ func TestRunFlow(t *testing.T) {
 	if run.State != RunSucceeded {
 		t.Fatalf("the run = %s %s (%s)", run.State, run.Error, steps(run))
 	}
-	if want := "list=succeeded enough=succeeded change=succeeded ask=succeeded pause=succeeded skipped=skipped tell=failed"; steps(run) != want {
+	if want := "list=succeeded enough=succeeded change=succeeded ask=succeeded pause=succeeded skipped=skipped tell=succeeded"; steps(run) != want {
 		t.Errorf("steps = %s, want %s", steps(run), want)
+	}
+	if got := strings.Join(e.sent(t), "; "); got != "ops@example.com: Done" {
+		t.Errorf("notifications = %s", got)
 	}
 
 	records, _, err := e.Events.QueryAudit(ctx, events.Query{Actor: wf.ID, Limit: 50})
@@ -479,6 +576,12 @@ func TestImportAndDelete(t *testing.T) {
 	if err != nil || req.Changes[0].Op != changeset.OpCreate {
 		t.Fatalf("importing into an account = %+v, %v", req.Changes, err)
 	}
+	// An account's workflow emails only the account's own people.
+	if _, err := e.Submit(t, req); !i18n.ErrInvalid.Is(err) {
+		t.Fatalf("an account's workflow emailing a stranger = %v", err)
+	}
+	e.people.add(auth.DirectoryUser{ID: store.NewID("user"), Username: "ops", Email: "Ops@Example.com",
+		Grants: []auth.Grant{{Role: auth.RoleCollaborator, Scope: acct}}})
 	e.MustApply(t, req)
 
 	simple := e.create(t, server, WorkflowSpec{Name: "short", Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}})
@@ -602,5 +705,88 @@ func TestWebhookLimits(t *testing.T) {
 	}
 	if _, err := e.m.start(ctx, e.Services, wf, startRequest{Trigger: RunTrigger{Type: TriggerManual}}); !ErrOff.Is(err) {
 		t.Errorf("starting a run while the module is off = %v", err)
+	}
+}
+
+// A workflow tells only those who may see it: the server's notification
+// channels from the server's own workflows, people who may read it, and
+// from an account's workflow only its own people's addresses. Someone who
+// may no longer see it by the time a run gets to them isn't told, and who
+// hears of failures hears why.
+func TestRecipients(t *testing.T) {
+	e := newEnv(t)
+	server := store.ServerScope()
+	acct, other := e.Account(t), e.Account(t)
+	owner := auth.DirectoryUser{ID: store.NewID("user"), Username: "owner", Email: "owner@example.com",
+		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: acct}}}
+	member := auth.DirectoryUser{ID: store.NewID("user"), Username: "member", Email: "member@example.com",
+		Grants: []auth.Grant{{Role: auth.RoleCollaborator, Scope: acct}}}
+	stranger := auth.DirectoryUser{ID: store.NewID("user"), Username: "stranger", Email: "stranger@example.com",
+		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: other}}}
+	for _, u := range []auth.DirectoryUser{owner, member, stranger} {
+		e.people.add(u)
+	}
+	tell := func(to ...Recipient) WorkflowSpec {
+		return WorkflowSpec{Name: "Tell", Steps: []Step{{ID: "tell", Type: StepNotify, Notify: &NotifyStep{To: to, Title: "Hello"}}}}
+	}
+	ch := e.channel(t)
+	for name, c := range map[string]struct {
+		scope store.Scope
+		spec  WorkflowSpec
+	}{
+		"a channel from an account":   {acct, tell(Recipient{Channel: ch})},
+		"a channel that isn't there":  {server, tell(Recipient{Channel: store.NewID(notify.ChannelKind.Info().Prefix)})},
+		"someone of another account":  {acct, tell(Recipient{Person: stranger.ID})},
+		"a stranger's address":        {acct, tell(Recipient{Email: stranger.Email})},
+		"no such user":                {server, tell(Recipient{Person: store.NewID("user")})},
+		"an account owner, by server": {server, tell(Recipient{Person: owner.ID})},
+		"an approver who may not":     {acct, WorkflowSpec{Name: "Ask", Steps: []Step{{ID: "ask", Type: StepApproval, Approval: &ApprovalStep{Approvers: []store.ID{stranger.ID}}}}}},
+		"failures to a stranger":      {acct, WorkflowSpec{Name: "Fail", OnFailure: []Recipient{{Email: stranger.Email}}, Steps: tell(Recipient{Person: member.ID}).Steps}},
+	} {
+		_, err := e.Submit(t, changeset.Request{Title: name, Changes: []changeset.Change{{
+			Op: changeset.OpCreate, Kind: Workflow.Name(), Scope: c.scope, Spec: modulestest.JSON(t, c.spec)}}})
+		if !i18n.ErrInvalid.Is(err) {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+
+	srv := e.create(t, server, tell(Recipient{Channel: ch}, Recipient{Person: e.Admin.ID}, Recipient{Email: "anyone@example.org"}))
+	if run := e.settle(t, e.runNow(t, srv.ID, RunInput{}).ID); run.State != RunSucceeded {
+		t.Fatalf("the server's run = %s %s", run.State, run.Error)
+	}
+	want := string(ch) + ": Hello; " + string(e.Admin.ID) + ": Hello; anyone@example.org: Hello"
+	if got := strings.Join(e.sent(t), "; "); got != want {
+		t.Fatalf("notifications = %s, want %s", got, want)
+	}
+
+	spec := tell(Recipient{Person: member.ID}, Recipient{Email: "Member@Example.com"})
+	spec.OnFailure = []Recipient{{Person: owner.ID}}
+	wf := e.create(t, acct, spec)
+	if run := e.settle(t, e.runNow(t, wf.ID, RunInput{}).ID); run.State != RunSucceeded {
+		t.Fatalf("the account's run = %s %s", run.State, run.Error)
+	}
+	want += "; " + string(member.ID) + ": Hello; Member@Example.com: Hello"
+	if got := strings.Join(e.sent(t), "; "); got != want {
+		t.Fatalf("notifications = %s, want %s", got, want)
+	}
+
+	// The member leaves the account: the next run tells no one, fails and
+	// tells the owner so.
+	member.Grants = nil
+	e.people.add(member)
+	run := e.settle(t, e.runNow(t, wf.ID, RunInput{}).ID)
+	if run.State != RunFailed {
+		t.Fatalf("the run telling no one = %s", run.State)
+	}
+	var logs []string
+	for _, l := range run.Steps[0].Logs {
+		logs = append(logs, l.Message)
+	}
+	if text := strings.Join(logs, " | "); !strings.Contains(text, "Didn't tell "+string(member.ID)) || !strings.Contains(text, "Didn't tell Member@Example.com") {
+		t.Errorf("the step's log = %s", text)
+	}
+	want += "; " + string(owner.ID) + ": The run of Tell failed"
+	if got := strings.Join(e.sent(t), "; "); got != want {
+		t.Errorf("notifications = %s, want %s", got, want)
 	}
 }
