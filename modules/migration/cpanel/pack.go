@@ -116,15 +116,13 @@ func findPacks(entries []remote.ArchiveEntry) []*pack {
 				}
 			}
 			p.entries[rel] = e
-			if rel == "homedir.tar" && e.Type == remote.EntryFile {
-				p.homeTar = true
-			}
 		}
 	}
 	slices.Sort(tops)
 	out := make([]*pack, len(tops))
 	for i, top := range tops {
 		out[i] = byTop[top]
+		_, out[i].homeTar = out[i].file("homedir.tar")
 	}
 	return out
 }

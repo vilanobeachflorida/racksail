@@ -63,8 +63,12 @@ func whmSettings(s source.APISettings) source.APISettings {
 		s.Header, s.Prefix = "Authorization", "whm root:"
 	}
 	if u, err := url.Parse(s.URL); err == nil {
-		if p := strings.TrimRight(u.Path, "/"); p == "/json-api" || strings.HasSuffix(p, "/json-api") {
-			u.Path = strings.TrimSuffix(p, "json-api")
+		p, named := strings.TrimRight(u.Path, "/"), false
+		for p == "/json-api" || strings.HasSuffix(p, "/json-api") {
+			p, named = strings.TrimRight(strings.TrimSuffix(p, "json-api"), "/"), true
+		}
+		if named {
+			u.Path = p + "/"
 			s.URL = u.String()
 		}
 	}
@@ -176,19 +180,36 @@ type whmPackage struct {
 	MaxAddon any    `json:"MAXADDON"`
 }
 
+// maxLimit is past any limit a server could reach, a quota of 8 EiB in
+// MiB among them, so a quota in bytes stays in range.
+const maxLimit = 1 << 43
+
 // limit reads one of a package's limits, which WHM gives as a number or
-// as a string, unlimited among them.
+// as a string, unlimited among them: 0 for none, as for one past
+// maxLimit.
 func limit(v any) int64 {
+	var n int64
 	switch x := v.(type) {
 	case float64:
-		if x >= 0 && x < 1<<53 {
-			return int64(x)
+		if x >= 0 && x < maxLimit {
+			n = int64(x)
 		}
 	case string:
-		n, _ := strconv.ParseInt(strings.TrimSpace(x), 10, 64)
-		return max(n, 0)
+		n, _ = strconv.ParseInt(strings.TrimSpace(x), 10, 64)
 	}
-	return 0
+	if n < 0 || n >= maxLimit {
+		return 0
+	}
+	return n
+}
+
+// planOf is the plan a package comes over as, when it has a name.
+func planOf(p whmPackage) (planInfo, bool) {
+	if strings.TrimSpace(p.Name) == "" {
+		return planInfo{}, false
+	}
+	limits := map[string]int64{"MAXPOP": limit(p.MaxPOP), "MAXSQL": limit(p.MaxSQL), "MAXSUB": limit(p.MaxSub), "MAXADDON": limit(p.MaxAddon)}
+	return planInfo{name: p.Name, limits: planLimits(limits, limit(p.Quota)<<20)}, true
 }
 
 // loadLive lists the server's accounts and packages. A scan has pkgacct
@@ -225,11 +246,9 @@ func (im *Importer) loadLive(ctx context.Context, scan bool) error {
 	im.server.plans = nil
 	if err := l.whm(ctx, "listpkgs", nil, &pkgs); err == nil {
 		for _, p := range pkgs.Pkg {
-			if strings.TrimSpace(p.Name) == "" {
-				continue
+			if plan, ok := planOf(p); ok {
+				im.server.plans = append(im.server.plans, plan)
 			}
-			limits := map[string]int64{"MAXPOP": limit(p.MaxPOP), "MAXSQL": limit(p.MaxSQL), "MAXSUB": limit(p.MaxSub), "MAXADDON": limit(p.MaxAddon)}
-			im.server.plans = append(im.server.plans, planInfo{name: p.Name, limits: planLimits(limits, limit(p.Quota)<<20)})
 		}
 	}
 	var users []string

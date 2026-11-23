@@ -289,7 +289,7 @@ type warnings struct{ list []hooks.ImportWarning }
 
 func (w *warnings) add(item, format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
-	msg = strings.Join(strings.FieldsFunc(msg, func(r rune) bool { return r < ' ' || r == 0x7f }), " ")
+	msg = strings.Join(strings.FieldsFunc(msg, unicode.IsControl), " ")
 	if r := []rune(msg); len(r) > 900 {
 		msg = string(r[:900]) + "…"
 	}

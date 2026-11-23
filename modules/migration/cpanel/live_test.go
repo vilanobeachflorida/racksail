@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"net"
 	"net/http/httptest"
 	"strings"
@@ -268,6 +269,7 @@ func TestConnect(t *testing.T) {
 		{source.APISettings{URL: "https://cpanel.example.net:2087/json-api/", Header: "Authorization", Prefix: "Bearer "}, "https://cpanel.example.net:2087/", "Authorization", "whm root:"},
 		{source.APISettings{URL: "https://cpanel.example.net:2087/cpsess123/json-api", Header: "authorization", Prefix: "whm reseller:"}, "https://cpanel.example.net:2087/cpsess123/", "authorization", "whm reseller:"},
 		{source.APISettings{URL: "https://cpanel.example.net/whm/", Header: "X-Token"}, "https://cpanel.example.net/whm/", "X-Token", ""},
+		{source.APISettings{URL: "https://cpanel.example.net:2087/json-api/json-api/?x=1"}, "https://cpanel.example.net:2087/?x=1", "Authorization", "whm root:"},
 	} {
 		got := whmSettings(tc.in)
 		if got.URL != tc.url || got.Header != tc.h || got.Prefix != tc.prefix {
@@ -295,5 +297,22 @@ func TestConnect(t *testing.T) {
 	}
 	if err := newLive(env).whm(context.Background(), "version", nil, &ver); err != nil || ver.Version != "11.124.0.5" {
 		t.Errorf("WHM's version: %q %v", ver.Version, err)
+	}
+}
+
+// A package's limits come over as its plan's, WHM's unlimited and a limit
+// past any a server could reach as none, never as one that wrapped
+// around.
+func TestPlanOf(t *testing.T) {
+	plan, ok := planOf(whmPackage{Name: "Business", Quota: "10240", MaxPOP: "50", MaxSQL: float64(10), MaxSub: "unlimited", MaxAddon: "5"})
+	if want := map[string]int64{"web.disk": 10240 << 20, "web.sites": 6, "mail.mailboxes": 50, "databases.databases": 10}; !ok || plan.name != "Business" || !maps.Equal(plan.limits, want) {
+		t.Errorf("Business = %+v", plan)
+	}
+	huge, ok := planOf(whmPackage{Name: "Huge", Quota: "17592186044417", MaxAddon: "9223372036854775807", MaxPOP: float64(1e300), MaxSQL: "-1"})
+	if !ok || len(huge.limits) != 0 {
+		t.Errorf("Huge = %+v", huge)
+	}
+	if _, ok := planOf(whmPackage{Name: "  "}); ok {
+		t.Error("a package with no name came over")
 	}
 }
