@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/netip"
 	"slices"
@@ -140,4 +141,125 @@ func portElementIs6(v string) bool {
 	}
 	a, err := netip.ParseAddr(network)
 	return err == nil && a.Is6()
+}
+
+// Kinds of the databases module the cluster reconciles again when what
+// connects to them moves.
+const (
+	databaseKindName = "databases.database"
+	databaseUserKind = "databases.user"
+)
+
+// reconnect has what decides where databases are reached from reconciled
+// again once resources moved to another server: for a moved account, its
+// database users, whose hosts are the servers it runs on, and the servers
+// of its databases, which listen for it and keep its rules; for a moved
+// database server, the sites and apps of the accounts whose databases it
+// keeps, which reach it at its new address, and its users. The cluster's
+// port sets follow within the minute.
+func (m *Module) reconnect(ctx context.Context, moved []*store.Resource) {
+	svc := m.services()
+	if svc == nil || svc.Modules == nil {
+		return
+	}
+	for _, r := range m.reconnecting(ctx, moved) {
+		svc.Modules.Enqueue(r.id, r.why)
+	}
+}
+
+// reconnection is a resource to reconcile again, and why.
+type reconnection struct {
+	id  store.ID
+	why string
+}
+
+// reconnecting lists what reconnect reconciles again.
+func (m *Module) reconnecting(ctx context.Context, moved []*store.Resource) []reconnection {
+	svc := m.services()
+	if svc == nil || svc.Store == nil {
+		return nil
+	}
+	if _, ok := svc.Kinds.Get(databaseKindName); !ok {
+		return nil
+	}
+	queue := map[store.ID]bool{}
+	for _, r := range moved {
+		queue[r.ID] = true
+	}
+	var out []reconnection
+	enqueue := func(id store.ID, why string) {
+		if id != "" && !queue[id] {
+			queue[id] = true
+			out = append(out, reconnection{id, why})
+		}
+	}
+	var accounts []store.ID
+	for _, r := range moved {
+		switch r.Kind {
+		case "core.account":
+			scope := store.AccountScope(r.ID)
+			for _, kind := range []string{databaseUserKind, databaseKindName} {
+				_ = eachOfKind(ctx, svc.Store, kind, &scope, func(o *store.Resource) {
+					if kind == databaseUserKind {
+						enqueue(o.ID, "the account it is for moved to another server")
+						return
+					}
+					enqueue(specServer(o), "an account whose database it keeps moved to another server")
+				})
+			}
+		case databaseServerKind:
+			_ = eachOfKind(ctx, svc.Store, databaseUserKind, nil, func(o *store.Resource) {
+				if specServer(o) == r.ID {
+					enqueue(o.ID, "its database server moved to another server")
+				}
+			})
+			_ = eachOfKind(ctx, svc.Store, databaseKindName, nil, func(o *store.Resource) {
+				if specServer(o) == r.ID && o.Scope.Level == store.ScopeAccount && !slices.Contains(accounts, o.Scope.ID) {
+					accounts = append(accounts, o.Scope.ID)
+				}
+			})
+		}
+	}
+	for _, account := range accounts {
+		scope := store.AccountScope(account)
+		for _, k := range svc.Kinds.All() {
+			if name := k.Info().Name; followsAccount(name) {
+				_ = eachOfKind(ctx, svc.Store, name, &scope, func(o *store.Resource) {
+					enqueue(o.ID, "the server of its database moved to another server")
+				})
+			}
+		}
+	}
+	return out
+}
+
+// eachOfKind calls fn with every resource of a kind, in a scope when one
+// is given, that isn't being deleted.
+func eachOfKind(ctx context.Context, rd store.Reader, kind string, scope *store.Scope, fn func(*store.Resource)) error {
+	q := store.Query{Kind: kind, Scope: scope, Limit: store.MaxLimit}
+	for {
+		page, err := rd.List(ctx, q)
+		if err != nil {
+			return err
+		}
+		for _, r := range page.Items {
+			if !r.Deleted() {
+				fn(r)
+			}
+		}
+		if page.Next == "" {
+			return nil
+		}
+		q.Cursor = page.Next
+	}
+}
+
+// specServer is the database server a database or a user is on, as its
+// spec names it.
+func specServer(r *store.Resource) store.ID {
+	var spec struct {
+		Server store.ID `json:"server"`
+	}
+	_ = json.Unmarshal(r.Spec, &spec)
+	return spec.Server
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
@@ -98,24 +99,42 @@ type serverStandInSpec struct {
 	Engine string `json:"engine"`
 }
 
-type databaseServersModule struct{ modules.Base }
-
-func (databaseServersModule) Kinds() []store.Kind { return []store.Kind{databaseServerStandIn} }
-
-func (databaseServersModule) Reconcilers() []reconcile.Reconciler {
-	return []reconcile.Reconciler{reconcile.Typed(databaseServerStandIn, readyServerStandIn{})}
+// databaseStandInSpec is a database's or a user's, on its server.
+type databaseStandInSpec struct {
+	Name   string   `json:"name"`
+	Server store.ID `json:"server,omitempty"`
 }
 
-type readyServerStandIn struct{}
+// readyStandIn reconciles a stand-in to ready, doing nothing.
+type readyStandIn[S any] struct{}
 
-func (readyServerStandIn) Plan(ctx context.Context, obj *store.Object[serverStandInSpec, store.Status], req reconcile.Request) (reconcile.Plan, error) {
+func (readyStandIn[S]) Plan(ctx context.Context, obj *store.Object[S, store.Status], req reconcile.Request) (reconcile.Plan, error) {
 	return reconcile.Plan{}, nil
 }
 
-func (readyServerStandIn) Apply(ctx context.Context, obj *store.Object[serverStandInSpec, store.Status], plan reconcile.Plan, ex reconcile.Executor) (store.Status, error) {
+func (readyStandIn[S]) Apply(ctx context.Context, obj *store.Object[S, store.Status], plan reconcile.Plan, ex reconcile.Executor) (store.Status, error) {
 	st := obj.Status
-	st.Phase = store.PhaseReady
-	return st, nil
+	return st, reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st, time.Now())
+}
+
+// databaseUserStandIn stands in for the databases module's users.
+var databaseUserStandIn = store.Define[databaseStandInSpec, store.Status](store.KindInfo{
+	Name: databaseUserKind, Prefix: "tdbuser", Scope: store.ScopeServer, Levels: []store.ScopeLevel{store.ScopeAccount},
+	Title: "Database user", Plural: "users", Description: "A database user, for the cluster's tests.",
+})
+
+type databaseServersModule struct{ modules.Base }
+
+func (databaseServersModule) Kinds() []store.Kind {
+	return []store.Kind{databaseServerStandIn, databaseUserStandIn, databaseKind}
+}
+
+func (databaseServersModule) Reconcilers() []reconcile.Reconciler {
+	return []reconcile.Reconciler{
+		reconcile.Typed(databaseServerStandIn, readyStandIn[serverStandInSpec]{}),
+		reconcile.Typed(databaseUserStandIn, readyStandIn[databaseStandInSpec]{}),
+		reconcile.Typed(databaseKind, readyStandIn[databaseStandInSpec]{}),
+	}
 }
 
 func newDatabaseServersModule() databaseServersModule {
@@ -180,5 +199,63 @@ func TestAccountDatabaseServers(t *testing.T) {
 	}
 	if err := move(); !ErrMoveDatabaseServer.Is(err) {
 		t.Errorf("moving an account with a server of its own: %v", err)
+	}
+}
+
+// Once an account moves, its database users and the servers of its
+// databases are reconciled again, for the hosts and rules that let it in
+// from where it runs now; once a database server moves, so are its users
+// and the sites and apps of the accounts whose databases it keeps, which
+// reach it at its new address.
+func TestReconnectAfterMoving(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, _ := clusterOfTwoWith(t, nil, nil, newDatabaseServersModule())
+	e.TurnOn(t, "databases")
+	scope := e.Account(t)
+	srv, db, user, page := store.NewID("tdbserver"), store.NewID(databaseKind.Info().Prefix), store.NewID("tdbuser"), store.NewID(pageKind.Info().Prefix)
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		for _, r := range []*store.Resource{
+			{Meta: store.Meta{ID: srv, Kind: databaseServerKind, Scope: store.ServerScope(), Server: web2}, Spec: modulestest.JSON(t, serverStandInSpec{Name: "shared", Engine: "mariadb"})},
+			{Meta: store.Meta{ID: db, Kind: databaseKindName, Scope: scope, Server: web2}, Spec: modulestest.JSON(t, databaseStandInSpec{Name: "blog", Server: srv})},
+			{Meta: store.Meta{ID: user, Kind: databaseUserKind, Scope: scope, Server: web2}, Spec: modulestest.JSON(t, databaseStandInSpec{Name: "blog", Server: srv})},
+			{Meta: store.Meta{ID: page, Kind: pageKind.Name(), Scope: scope}, Spec: modulestest.JSON(t, pageSpec{Name: "blog"})},
+		} {
+			if err := tx.Create(ctx, r); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ids := func(list []reconnection) []string {
+		var out []string
+		for _, r := range list {
+			out = append(out, string(r.id))
+		}
+		slices.Sort(out)
+		return out
+	}
+	want := func(id ...store.ID) []string {
+		var out []string
+		for _, v := range id {
+			out = append(out, string(v))
+		}
+		slices.Sort(out)
+		return out
+	}
+	account, err := e.Store.Get(ctx, scope.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(m.reconnecting(ctx, []*store.Resource{account})); !slices.Equal(got, want(user, srv)) {
+		t.Errorf("after the account moved: %v", got)
+	}
+	server, err := e.Store.Get(ctx, srv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(m.reconnecting(ctx, []*store.Resource{server})); !slices.Equal(got, want(user, page)) {
+		t.Errorf("after the database server moved: %v", got)
 	}
 }

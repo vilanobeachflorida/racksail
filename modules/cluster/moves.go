@@ -528,6 +528,7 @@ func (m *Module) runMove(ctx context.Context, id store.ID, cutover bool, rep job
 		}
 		svc.Modules.Enqueue(r.ID, "it moved to another server of the cluster")
 	}
+	m.reconnect(ctx, resources)
 	if err := m.waitPlaced(ctx, ids, 5*time.Minute); err != nil {
 		return err
 	}

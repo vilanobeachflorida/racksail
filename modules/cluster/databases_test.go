@@ -15,8 +15,8 @@ import (
 
 // databaseKind stands in for the databases module's databases, whose dumps
 // standby pairs copy and load.
-var databaseKind = store.Define[pageSpec, store.Status](store.KindInfo{
-	Name: "databases.database", Prefix: "tdb", Scope: store.ScopeServer,
+var databaseKind = store.Define[databaseStandInSpec, store.Status](store.KindInfo{
+	Name: "databases.database", Prefix: "tdb", Scope: store.ScopeServer, Levels: []store.ScopeLevel{store.ScopeAccount},
 	Title: "Database", Plural: "databases", Description: "A database, for the cluster's tests.",
 })
 
@@ -28,7 +28,7 @@ type databasesModule struct{ modules.Base }
 func (databasesModule) Kinds() []store.Kind { return []store.Kind{databaseKind} }
 
 func (databasesModule) Reconcilers() []reconcile.Reconciler {
-	return []reconcile.Reconciler{reconcile.Typed(databaseKind, readyPage{})}
+	return []reconcile.Reconciler{reconcile.Typed(databaseKind, readyStandIn[databaseStandInSpec]{})}
 }
 
 // Backups dumps a database as a file holding its name, and loads one by

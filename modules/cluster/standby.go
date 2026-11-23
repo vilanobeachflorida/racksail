@@ -835,6 +835,7 @@ func (m *Module) failover(ctx context.Context, id store.ID, rep jobs.Reporter) (
 		}
 		svc.Modules.Enqueue(rid, "its server failed over to a standby")
 	}
+	m.reconnect(ctx, resources)
 	if err := m.waitPlaced(ctx, ids, 10*time.Minute); err != nil {
 		return err
 	}
@@ -951,6 +952,7 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 		}
 		svc.Modules.Enqueue(r.ID, "it failed back to its server")
 	}
+	m.reconnect(ctx, resources)
 	if err := m.waitPlaced(ctx, ids, 10*time.Minute); err != nil {
 		return err
 	}
