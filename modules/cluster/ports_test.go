@@ -1,0 +1,184 @@
+package cluster
+
+import (
+	"context"
+	"net/netip"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// portsOf stands in for the databases module's provisioning, of which the
+// cluster asks only which ports to open.
+type portsOf struct {
+	capabilities.DatabaseProvisioning
+	mu    sync.Mutex
+	ports []capabilities.ClusterPort
+}
+
+func (p *portsOf) ClusterPorts(ctx context.Context, rd store.Reader) ([]capabilities.ClusterPort, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.ports), nil
+}
+
+func (p *portsOf) set(ports ...capabilities.ClusterPort) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.ports = ports
+}
+
+func single(v string) netip.Prefix {
+	a := netip.MustParseAddr(v)
+	return netip.PrefixFrom(a, a.BitLen())
+}
+
+// What runs on a server and takes connections from others has its port
+// opened in that server's firewall to those servers alone, the panel's own
+// server's included, and closed once nothing takes them any more.
+func TestPortsOpenToTheirServersAlone(t *testing.T) {
+	ctx := t.Context()
+	ports := &portsOf{}
+	e, m, web2, machine := clusterOfTwoWith(t, nil, nil, modulestest.StandIn("databases", capabilities.Databases.Provide(ports)))
+	e.TurnOn(t, "databases")
+	remote := agent.NewLocal(machine.Backend(), nil)
+	for _, c := range []agent.Client{e.Agent, remote} {
+		if _, err := agent.ApplyFirewall.Call(ctx, c, agent.ApplyFirewallInput{Ruleset: racksailRuleset(t)}, agent.CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ports.set(
+		capabilities.ClusterPort{Server: web2, Port: 3306, From: []netip.Prefix{single("10.0.0.10"), single("2001:db8::10")}},
+		capabilities.ClusterPort{Server: web2, Port: 3307, From: []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}},
+		capabilities.ClusterPort{Port: 5432, From: []netip.Prefix{single("10.0.0.12")}},
+	)
+	servers, err := listServers(ctx, e.Store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.openPorts(ctx, servers)
+	if got := setElements(t, remote, system.ClusterTCPSet, false); strings.Join(got, ", ") != "10.0.0.10 . 3306, 203.0.113.0/24 . 3307" {
+		t.Errorf("web2 opens %q", got)
+	}
+	if got := setElements(t, remote, system.ClusterTCPSet, true); strings.Join(got, ", ") != "2001:db8::10 . 3306" {
+		t.Errorf("web2 opens %q over IPv6", got)
+	}
+	if got := setElements(t, e.Agent, system.ClusterTCPSet, false); strings.Join(got, ", ") != "10.0.0.12 . 5432" {
+		t.Errorf("the panel's server opens %q", got)
+	}
+
+	ports.set(capabilities.ClusterPort{Server: web2, Port: 3306, From: []netip.Prefix{single("10.0.0.10")}})
+	m.openPorts(ctx, servers)
+	if got := setElements(t, remote, system.ClusterTCPSet, false); strings.Join(got, ", ") != "10.0.0.10 . 3306" {
+		t.Errorf("web2 opens %q", got)
+	}
+	if got := append(setElements(t, remote, system.ClusterTCPSet, true), setElements(t, e.Agent, system.ClusterTCPSet, false)...); len(got) != 0 {
+		t.Errorf("what nothing takes is still open: %q", got)
+	}
+}
+
+// databaseServerStandIn stands in for the databases module's servers.
+var databaseServerStandIn = store.Define[serverStandInSpec, store.Status](store.KindInfo{
+	Name: databaseServerKind, Prefix: "tdbserver", Scope: store.ScopeServer, Levels: []store.ScopeLevel{store.ScopeAccount},
+	Title: "Database server", Plural: "servers", Description: "A database server, for the cluster's tests.",
+})
+
+type serverStandInSpec struct {
+	Name   string `json:"name"`
+	Engine string `json:"engine"`
+}
+
+type databaseServersModule struct{ modules.Base }
+
+func (databaseServersModule) Kinds() []store.Kind { return []store.Kind{databaseServerStandIn} }
+
+func (databaseServersModule) Reconcilers() []reconcile.Reconciler {
+	return []reconcile.Reconciler{reconcile.Typed(databaseServerStandIn, readyServerStandIn{})}
+}
+
+type readyServerStandIn struct{}
+
+func (readyServerStandIn) Plan(ctx context.Context, obj *store.Object[serverStandInSpec, store.Status], req reconcile.Request) (reconcile.Plan, error) {
+	return reconcile.Plan{}, nil
+}
+
+func (readyServerStandIn) Apply(ctx context.Context, obj *store.Object[serverStandInSpec, store.Status], plan reconcile.Plan, ex reconcile.Executor) (store.Status, error) {
+	st := obj.Status
+	st.Phase = store.PhaseReady
+	return st, nil
+}
+
+func newDatabaseServersModule() databaseServersModule {
+	return databaseServersModule{modules.NewBase([]byte(`id: databases
+name: Databases
+description: Database servers, for the cluster's tests.
+version: 0.1.0
+license: AGPL-3.0-or-later
+category: hosting
+dependencies: {}
+profiles: [all-in-one]
+hardware: {arch: [amd64, arm64]}
+cost: {idleMemoryMB: 1, activeMemoryMB: 4, diskMB: 1}
+upstream: []
+`))}
+}
+
+// An account's own database servers, its dedicated ones and its sites'
+// caches, run beside its files on its server, which needs no databases
+// role for them; a move takes its caches along and refuses an account with
+// a dedicated server, whose data doesn't move as files do.
+func TestAccountDatabaseServers(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, _ := clusterOfTwoWith(t, nil, nil, newDatabaseServersModule())
+	e.TurnOn(t, "databases")
+	scope := e.Account(t)
+	if err := (&servers{m: m}).Moved(ctx, scope.ID, web2); err != nil {
+		t.Fatal(err)
+	}
+	cache, dedicated := store.NewID("tdbserver"), store.NewID("tdbserver")
+	e.MustApply(t, changeset.Request{Title: "The account's cache", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: databaseServerKind, ID: cache, Scope: scope,
+		Spec: modulestest.JSON(t, serverStandInSpec{Name: "cache-1", Engine: "valkey"}),
+	}}})
+	if r, err := e.Store.Get(ctx, cache); err != nil || r.Server != web2 {
+		t.Fatalf("the account's cache runs on %q, %v", r.Server, err)
+	}
+	resources, err := m.movable(ctx, scope.ID, web2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(resources, func(r *store.Resource) bool { return r.ID == cache }) {
+		t.Error("a move leaves the account's cache behind")
+	}
+	move := func() error {
+		_, err := e.Submit(t, changeset.Request{Title: "Move the account", DryRun: true, Changes: []changeset.Change{{
+			Op: changeset.OpCreate, Kind: Move.Name(), Scope: store.ServerScope(),
+			Spec: modulestest.JSON(t, MoveSpec{Account: scope.ID, To: ""}),
+		}}})
+		return err
+	}
+	if err := move(); err != nil {
+		t.Errorf("moving an account with a cache: %v", err)
+	}
+
+	e.MustApply(t, changeset.Request{Title: "The account's own server", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: databaseServerKind, ID: dedicated, Scope: scope,
+		Spec: modulestest.JSON(t, serverStandInSpec{Name: "acme-mariadb118", Engine: "mariadb"}),
+	}}})
+	if r, err := e.Store.Get(ctx, dedicated); err != nil || r.Server != web2 {
+		t.Fatalf("the account's own server runs on %q, %v", r.Server, err)
+	}
+	if err := move(); !ErrMoveDatabaseServer.Is(err) {
+		t.Errorf("moving an account with a server of its own: %v", err)
+	}
+}

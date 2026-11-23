@@ -267,6 +267,38 @@ var kindRoles = map[string]string{
 // any server may.
 func roleOf(kind string) string { return kindRoles[kind] }
 
+// databaseServerKind is the databases module's servers, shared ones on a
+// server with the databases role, and those of an account's own, its
+// dedicated servers and its sites' caches, beside the account's files.
+const databaseServerKind = "databases.server"
+
+// roleFor is the role a server needs to run a resource: its kind's, but
+// none for a database server of an account's own, which runs as the
+// account, beside its files, on whatever server the account is on.
+func roleFor(kind string, scope store.Scope) string {
+	if kind == databaseServerKind && scope.Level == store.ScopeAccount {
+		return ""
+	}
+	return roleOf(kind)
+}
+
+// cacheEngines are the engines of the databases module's caches, which
+// hold nothing that can't be made again, so they move with their account.
+var cacheEngines = []string{"valkey", "memcached"}
+
+// accountDatabaseServer reports whether a resource is a database server of
+// an account's own, and whether it is a cache.
+func accountDatabaseServer(r *store.Resource) (own, cache bool) {
+	if r.Kind != databaseServerKind || r.Scope.Level != store.ScopeAccount {
+		return false, false
+	}
+	var spec struct {
+		Engine string `json:"engine"`
+	}
+	_ = json.Unmarshal(r.Spec, &spec)
+	return true, slices.Contains(cacheEngines, spec.Engine)
+}
+
 // followsAccount reports whether a kind's resources run beside their
 // account's files, on the server the account is placed on: its sites and
 // apps, their previews, caches and analytics, and its archives and
@@ -334,7 +366,7 @@ func (m *Module) checkPlacement(ctx context.Context, c *hooks.Context) error {
 	if i < 0 {
 		return ErrNoServer.New("server", srv.Spec.Name)
 	}
-	role := roleOf(ch.Kind)
+	role := roleFor(ch.Kind, ch.Scope)
 	if ch.Kind != "core.account" {
 		// What hooks add for a server, such as its secondary, may go on it
 		// before its agent first connects.
@@ -362,10 +394,11 @@ func (m *Module) checkPlacement(ctx context.Context, c *hooks.Context) error {
 // place chooses the server a new resource goes on when its change names
 // none: an account by the placement settings among the servers with the
 // web role, a database server or a virtual machine on a server with its
-// role, what runs beside an account's files on the account's server, a
-// database or its user on its database server's, and a publication on its
-// owner's, whose edge serves it. Everything else, and everything while no
-// other server has the role, stays on the panel's own server.
+// role, what runs beside an account's files on the account's server, an
+// account's own database servers and caches among them, a database or its
+// user on its database server's, and a publication or a cache on its
+// owner's, whose edge serves it or which alone reaches it. Everything else, and everything while no other server
+// has the role, stays on the panel's own server.
 func (m *Module) place(ctx context.Context, rd store.Reader, r *store.Resource) (store.ID, error) {
 	servers, err := listServers(ctx, rd)
 	if err != nil {
@@ -395,7 +428,11 @@ func (m *Module) place(ctx context.Context, rd store.Reader, r *store.Resource) 
 		return host.Server, nil
 	case r.Kind == publicationKind:
 		return publishedOn(ctx, rd, r), nil
-	case r.Scope.Level == store.ScopeAccount && followsAccount(r.Kind):
+	case r.Kind == databaseServerKind && r.Scope.Level == store.ScopeServer && r.Labels[capabilities.OwnerLabel] != "":
+		// A cache made for something of the server's own, such as an app,
+		// is reached beside it alone.
+		return publishedOn(ctx, rd, r), nil
+	case r.Scope.Level == store.ScopeAccount && (followsAccount(r.Kind) || r.Kind == databaseServerKind):
 		account, err := rd.Get(ctx, r.Scope.ID)
 		if err != nil {
 			return "", nil

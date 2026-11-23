@@ -625,6 +625,7 @@ func (m *Module) refresh(ctx context.Context, done chan struct{}) {
 		m.renewHub(ctx)
 		m.watchStandbys(ctx)
 		m.pruneEdges(ctx)
+		m.openPorts(ctx, servers)
 		m.shipPanel(ctx)
 		m.collectSnapshots(ctx, servers)
 	}

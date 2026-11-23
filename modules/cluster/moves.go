@@ -171,6 +171,13 @@ func (m *Module) checkMove(ctx context.Context, c *hooks.Context) error {
 	if account.Server == spec.To {
 		return ErrMoveSame.New("account", string(spec.Account))
 	}
+	// A database server of the account's own runs beside its files, and
+	// its data can't be copied as files are while it runs.
+	if name, err := m.ownDatabaseServer(ctx, rd, spec.Account, account.Server); err != nil {
+		return err
+	} else if name != "" {
+		return ErrMoveDatabaseServer.New("account", string(spec.Account), "server", name)
+	}
 	moves, _, err := Move.List(ctx, rd, store.Query{Limit: store.MaxLimit})
 	if err != nil {
 		return err
@@ -219,6 +226,35 @@ func (m *Module) checkMove(ctx context.Context, c *hooks.Context) error {
 		return ErrMoveServed.New("account", string(spec.Account), "server", srv.Spec.Name, "host", host)
 	}
 	return nil
+}
+
+// ownDatabaseServer returns the name of one of an account's own database
+// servers on the server it runs on, other than its caches.
+func (m *Module) ownDatabaseServer(ctx context.Context, rd store.Reader, account, server store.ID) (string, error) {
+	if _, ok := m.services().Kinds.Get(databaseServerKind); !ok {
+		return "", nil
+	}
+	scope := store.AccountScope(account)
+	q := store.Query{Kind: databaseServerKind, Scope: &scope, Server: &server, Limit: store.MaxLimit}
+	for {
+		page, err := rd.List(ctx, q)
+		if err != nil {
+			return "", err
+		}
+		for _, r := range page.Items {
+			if own, cache := accountDatabaseServer(r); own && !cache && !r.Deleted() && r.Server == server {
+				var spec struct {
+					Name string `json:"name"`
+				}
+				_ = json.Unmarshal(r.Spec, &spec)
+				return spec.Name, nil
+			}
+		}
+		if page.Next == "" {
+			return "", nil
+		}
+		q.Cursor = page.Next
+	}
 }
 
 // signedInPublication returns the host of one of an account's
@@ -604,7 +640,7 @@ func (m *Module) movable(ctx context.Context, account, from store.ID) ([]*store.
 	scope := store.AccountScope(account)
 	for _, k := range svc.Kinds.All() {
 		info := k.Info()
-		if !followsAccount(info.Name) {
+		if !followsAccount(info.Name) && info.Name != databaseServerKind {
 			continue
 		}
 		cursor := ""
@@ -614,6 +650,11 @@ func (m *Module) movable(ctx context.Context, account, from store.ID) ([]*store.
 				return nil, err
 			}
 			for _, r := range page.Items {
+				// Of the account's own database servers, its caches
+				// move with it; checkMove refuses the others.
+				if _, cache := accountDatabaseServer(r); info.Name == databaseServerKind && !cache {
+					continue
+				}
 				if !r.Deleted() && r.Server == from {
 					out = append(out, r)
 				}
