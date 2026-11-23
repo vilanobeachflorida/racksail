@@ -2,9 +2,12 @@ package cpanel
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -431,5 +434,29 @@ func TestMailLeftBehind(t *testing.T) {
 	}
 	if find(items, "autoresponder:sales@example.com") == nil {
 		t.Error("sales's automatic reply didn't come over")
+	}
+}
+
+// The new-migration screen names cPanel and its fields from its catalog,
+// in the words the source gives in English.
+func TestCatalogWords(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "ui", "src", "modules", "migration", "screens", "messages", "en.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog map[string]string
+	if err := json.Unmarshal(raw, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := source.Lookup(Name)
+	words := map[string]string{"migration.source.cpanel.title": s.Title, "migration.source.cpanel.description": s.Description}
+	for _, f := range s.Fields {
+		words["migration.source.cpanel.field."+f.Name+".title"] = f.Title
+		words["migration.source.cpanel.field."+f.Name+".description"] = f.Description
+	}
+	for id, want := range words {
+		if got := catalog[id]; got != want {
+			t.Errorf("the screens' catalog says %q as %s, which the source says as %q", got, id, want)
+		}
 	}
 }

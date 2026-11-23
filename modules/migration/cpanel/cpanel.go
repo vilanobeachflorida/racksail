@@ -52,7 +52,7 @@ func init() {
 	api := []source.Reach{source.ReachAPI}
 	source.Register(source.Source{
 		Name: Name, Title: "cPanel",
-		Description: "Accounts with their sites, databases, mail, DNS zones, certificates, cron jobs and FTP users, from cpmove archives or live through a WHM API token.",
+		Description: "Accounts with their sites, databases, mail, DNS zones, certificates, cron jobs and FTP users, from cpmove archives or live through a WHM API token and SSH.",
 		Reaches:     []source.Reach{source.ReachUpload, source.ReachDownload, source.ReachAPI},
 		Fields: []source.Field{
 			{Name: fieldHostKey, Title: "SSH host key", Reaches: api, Required: true,
