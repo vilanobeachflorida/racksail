@@ -357,6 +357,9 @@ func (m *Module) customerPlanned(ctx context.Context, c *hooks.Context) error {
 		if err != nil {
 			return err
 		}
+		if addrs, err = forAccount(ctx, rd, c.ChangeSet, added, ch.Scope.ID, addrs); err != nil {
+			return err
+		}
 		added = append(added, addrs...)
 	}
 	return capabilities.Contribute(c.ChangeSet, added)
@@ -382,6 +385,9 @@ func (m *Module) customerReleased(ctx context.Context, c *hooks.Context) error {
 		}
 		changes, err := m.accountAddressChanges(ctx, rd, ch.Scope.ID, true, false)
 		if err != nil {
+			return err
+		}
+		if changes, err = forAccount(ctx, rd, c.ChangeSet, added, ch.Scope.ID, changes); err != nil {
 			return err
 		}
 		added = append(added, changes...)
@@ -424,6 +430,9 @@ func (m *Module) planChanged(ctx context.Context, c *hooks.Context) error {
 			if before.DedicatedIP != after.DedicatedIP {
 				changes, err := m.accountAddressChanges(ctx, rd, sub.Scope.ID, before.DedicatedIP, after.DedicatedIP)
 				if err != nil {
+					return err
+				}
+				if changes, err = forAccount(ctx, rd, c.ChangeSet, added, sub.Scope.ID, changes); err != nil {
 					return err
 				}
 				added = append(added, changes...)
@@ -491,6 +500,45 @@ func (m *Module) accountAddressChanges(ctx context.Context, rd store.Reader, acc
 		return nil, err
 	}
 	return plan.Changes, nil
+}
+
+// forAccount returns the changes that dedicate an account's address or
+// free it, after an update of the account when they need one. The network
+// module makes those changes for the account (decision D8), and they stand
+// for someone whose grants don't reach the server's addresses, as a
+// reseller's don't, only when the change set changes the account with
+// their own grants too. Hosting changes the account's limits when its plan
+// gives others, but moving it to a plan with the same resources, a plan
+// that starts or stops giving an address, and deleting its customer while
+// it stays change nothing of the account itself. So unless the change set,
+// or what hosting adds with these changes, changes the account already, an
+// update that keeps the account as it is comes first.
+func forAccount(ctx context.Context, rd store.Reader, cs *changeset.ChangeSet, added []changeset.Change, acct store.ID, changes []changeset.Change) ([]changeset.Change, error) {
+	if len(changes) == 0 {
+		return nil, nil
+	}
+	for _, c := range cs.Changes {
+		if c.ID == acct {
+			return changes, nil
+		}
+	}
+	for _, c := range added {
+		if c.ID == acct {
+			return changes, nil
+		}
+	}
+	r, err := rd.Get(ctx, acct)
+	if err != nil {
+		if store.ErrNotFound.Is(err) {
+			return changes, nil
+		}
+		return nil, err
+	}
+	if r.Kind != account.Kind.Name() || r.Deleted() {
+		return changes, nil
+	}
+	touch := changeset.Change{Op: changeset.OpUpdate, Kind: r.Kind, ID: r.ID, Scope: r.Scope, Spec: r.Spec}
+	return append([]changeset.Change{touch}, changes...), nil
 }
 
 // resellerPlanned keeps a reseller's vanity name servers' address records
