@@ -99,9 +99,12 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 }
 
 // openings are a server's openings in the firewall: its port, from the
-// networks its users may connect from, while it takes remote clients.
+// networks its users may connect from, while it takes remote clients. The
+// firewall the network module keeps is the panel's own server's, so a
+// server running on another server of a cluster has none there: the
+// cluster opens its port in that server's firewall (ClusterPorts).
 func openings(ctx context.Context, rd store.Reader, srv *store.Object[ServerSpec, ServerStatus]) ([]capabilities.FirewallOpening, error) {
-	if srv.Deleted() || !srv.Spec.RemoteAccess || srv.Spec.Port == 0 {
+	if srv.Deleted() || !srv.Spec.RemoteAccess || srv.Spec.Port == 0 || srv.Server != "" {
 		return nil, nil
 	}
 	users, err := listOf(ctx, rd, User, map[string]string{"onServer": string(srv.ID)})

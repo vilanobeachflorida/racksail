@@ -248,8 +248,12 @@ func (m *Module) applyLock(ctx context.Context, db *store.Object[DatabaseSpec, D
 	if err != nil {
 		return err
 	}
+	srv, err := Server.Get(ctx, svc.Store, db.Spec.Server)
+	if err != nil {
+		return err
+	}
 	for _, u := range users {
-		in, err := userInput(ctx, svc.Store, svc.Secrets, ref, u, false)
+		in, err := m.userInput(ctx, svc.Store, svc.Secrets, ref, srv, u, false)
 		if err != nil {
 			return err
 		}

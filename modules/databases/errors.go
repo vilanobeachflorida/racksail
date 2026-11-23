@@ -33,5 +33,7 @@ var (
 	ErrNoBuild          = i18n.Define("databases.no_build", http.StatusUnprocessableEntity, "{engine} has no build for {arch} servers. Choose another version.")
 	ErrCloneBlocked     = i18n.Define("databases.clone_blocked", http.StatusConflict, "{source} can't be copied to {target} yet: {problems}.")
 	ErrWriteLocked      = i18n.Define("databases.write_locked", http.StatusConflict, "{database} is over its quota, so writes to it are locked. Make room in it or raise its quota first.")
+	ErrNoClusterAddress = i18n.Define("databases.no_cluster_address", http.StatusConflict, "The server the database server {server} runs on has no address the cluster's other servers reach it at.")
+	ErrCacheElsewhere   = i18n.Define("databases.cache_elsewhere", http.StatusConflict, "The cache {server} runs on another server than what uses it, and a cache is reached beside it alone.")
 	ErrGrantTooWide     = i18n.Define("databases.grant_too_wide", http.StatusForbidden, "You may let users read {name}, but not change it, because you can't change it yourself.")
 )

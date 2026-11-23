@@ -81,11 +81,18 @@ func TestDatabaseURLs(t *testing.T) {
 			"postgresql://shop:p%40ss@localhost:5432/shop?host=/run/postgresql"},
 		{"mysql on its socket", capabilities.DatabaseConnection{Family: capabilities.DatabaseMySQL, Socket: "/run/mysqld/mysqld.sock", Database: "shop", Username: "shop"},
 			"mysql://shop:p%40ss@localhost/shop?socket=/run/mysqld/mysqld.sock"},
+		{"postgresql on another server", capabilities.DatabaseConnection{Family: capabilities.DatabasePostgreSQL, Host: "10.0.0.13", Port: 5432, TLS: true, Database: "shop", Username: "shop"},
+			"postgresql://shop:p%40ss@10.0.0.13:5432/shop?sslmode=require"},
+		{"mysql on another server", capabilities.DatabaseConnection{Family: capabilities.DatabaseMySQL, Host: "10.0.0.13", Port: 3306, TLS: true, Database: "shop", Username: "shop"},
+			"mysql://shop:p%40ss@10.0.0.13:3306/shop"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := connectionEnv(tc.conn, "p@ss")
 			if env["DATABASE_URL"] != tc.want || env["DB_SOCKET"] != tc.conn.Socket {
 				t.Errorf("DATABASE_URL is %s, DB_SOCKET %s; want %s and %s", env["DATABASE_URL"], env["DB_SOCKET"], tc.want, tc.conn.Socket)
+			}
+			if tls := env["DB_SSLMODE"] == "require"; tls != tc.conn.TLS {
+				t.Errorf("DB_SSLMODE is %q", env["DB_SSLMODE"])
 			}
 		})
 	}

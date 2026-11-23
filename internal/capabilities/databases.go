@@ -86,9 +86,10 @@ type DatabaseRequest struct {
 	Family  DatabaseFamily
 	Engine  string
 	Version string
-	// Server is the cluster server the owner runs on, when it isn't the
-	// database's, so the user may connect from there and the firewall lets
-	// it in.
+	// Server is the cluster server the owner runs on, when the caller
+	// knows it; the account's is taken otherwise. A shared server there is
+	// preferred, and the owner reaches one on another server over the
+	// network, from there alone.
 	Server store.ID
 	// Dedicated asks for a server of the account's own rather than the
 	// shared one, as plans with their own database server have.
@@ -119,6 +120,10 @@ type DatabaseConnection struct {
 	Host   string `json:"host,omitempty" doc:"The address the database server listens on for the owner"`
 	Port   int    `json:"port,omitempty" doc:"The port the database server listens on"`
 	Socket string `json:"socket,omitempty" doc:"The Unix socket the database server listens on, for owners on the same server"`
+	// TLS says the owner connects over TLS, which the server asks of
+	// clients on other machines, as an owner on another server of a
+	// cluster is.
+	TLS bool `json:"tls,omitempty" doc:"Whether the owner must connect over TLS, as it does to a database server on another server"`
 	// Database is the database's name on the server, and Username its
 	// user's.
 	Database string `json:"database" doc:"The database's name on the server"`

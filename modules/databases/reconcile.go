@@ -110,12 +110,23 @@ const (
 )
 
 // serverConfig works out a server's configuration from its settings, its
-// users' remote access and what system hooks patch into it.
+// users' remote access, the sites and apps that use it from other servers
+// of a cluster, and what system hooks patch into it.
 func (m *Module) serverConfig(ctx context.Context, rd store.Reader, sec secrets.Reader, srv *store.Object[ServerSpec, ServerStatus], ref ServerRef) (ServerConfig, *hooks.PatchResult, error) {
 	s := srv.Spec
 	cfg := ServerConfig{
 		Server: ref, Remote: s.RemoteAccess, MemoryMB: s.MemoryMB, MaxConnections: s.MaxConnections,
 		Persistence: s.Persistence, Eviction: s.Eviction,
+	}
+	cluster := m.cluster(ctx, rd)
+	clients, err := cluster.clients(ctx, rd, srv)
+	if err != nil {
+		return cfg, nil, err
+	}
+	if len(clients) > 0 && ref.Port > 0 {
+		// Sites and apps on other servers reach it over the network, as
+		// remote clients do.
+		cfg.Remote = true
 	}
 	if ref.engine().sql() && !s.SlowQueries.Disabled {
 		cfg.SlowQueryMS = s.SlowQueries.ThresholdMS
@@ -149,6 +160,15 @@ func (m *Module) serverConfig(ctx context.Context, rd store.Reader, sec secrets.
 		rules, err := remoteRules(ctx, rd, srv.ID)
 		if err != nil {
 			return cfg, nil, err
+		}
+		more, err := cluster.rules(ctx, rd, srv)
+		if err != nil {
+			return cfg, nil, err
+		}
+		for _, r := range more {
+			if !slices.Contains(rules, r) {
+				rules = append(rules, r)
+			}
 		}
 		cfg.Rules = rules
 	}
@@ -350,8 +370,12 @@ func (m *Module) rebuildSteps(ctx context.Context, rd store.Reader, sec secrets.
 	if err != nil {
 		return nil, err
 	}
+	srv, err := Server.Get(ctx, rd, server)
+	if err != nil {
+		return nil, err
+	}
 	for _, u := range users {
-		in, err := userInput(ctx, rd, sec, ref, u, true)
+		in, err := m.userInput(ctx, rd, sec, ref, srv, u, true)
 		if err != nil {
 			return nil, err
 		}
@@ -572,7 +596,7 @@ func (r *userReconciler) Plan(ctx context.Context, obj *store.Object[UserSpec, U
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
-	in, err := userInput(ctx, req.Read, req.Secrets, ref, obj, obj.Status.PasswordApplied != passwordRef(obj.Spec))
+	in, err := r.m.userInput(ctx, req.Read, req.Secrets, ref, srv, obj, obj.Status.PasswordApplied != passwordRef(obj.Spec))
 	if err != nil {
 		return reconcile.Plan{}, err
 	}

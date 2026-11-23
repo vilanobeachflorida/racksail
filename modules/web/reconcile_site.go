@@ -229,6 +229,14 @@ func connectionEnv(c capabilities.DatabaseConnection, password string) map[strin
 	}
 	url += "/" + c.Database
 	switch {
+	case c.Socket == "" && c.TLS:
+		// A database server on another server of a cluster takes the site
+		// over TLS alone, which DB_SSLMODE asks for, as Laravel's does,
+		// and libpq's URLs carry.
+		env["DB_SSLMODE"] = "require"
+		if c.Family == capabilities.DatabasePostgreSQL {
+			url += "?sslmode=require"
+		}
 	case c.Socket == "":
 	case c.Family == capabilities.DatabasePostgreSQL:
 		// libpq and the drivers that read its URLs refuse a socket

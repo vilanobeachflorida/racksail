@@ -81,6 +81,30 @@ type ClusterEdges interface {
 	Edge(ctx context.Context, server store.ID) (edge.Router, error)
 }
 
+// ClusterPorts is what a capability's provider also does when what its
+// module runs on one server of a cluster takes connections from others:
+// databases.provisioning does, for the database servers that sites and
+// apps on other servers use. The cluster module opens each port in the
+// firewall of the server it is on to the networks listed alone, and closes
+// what is no longer listed.
+type ClusterPorts interface {
+	// ClusterPorts lists the TCP ports to open, by server.
+	ClusterPorts(ctx context.Context, rd store.Reader) ([]ClusterPort, error)
+}
+
+// ClusterPort is a TCP port of a server of a cluster that networks may
+// reach.
+type ClusterPort struct {
+	// Server is the server the port is on; empty for the panel's own.
+	Server store.ID
+	Port   int
+	// From are the networks that may reach it, such as the address of the
+	// server whose sites use a database server.
+	From []netip.Prefix
+	// Owner is what listens on the port, such as a database server.
+	Owner store.ID
+}
+
 // EdgeOf returns the router of the edge that serves what runs on server:
 // own, the panel's, for the panel's own server, and the joined server's
 // through the cluster otherwise.
