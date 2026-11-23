@@ -788,9 +788,20 @@ func (m *Module) checkAdopted(ctx context.Context, o *opened, t hooks.ImportTran
 		return "", err
 	}
 	for _, e := range entries {
-		if path.Base(e.Name) == name {
-			return path.Join(root, rel), nil
+		if path.Base(e.Name) != name {
+			continue
 		}
+		// The import reads what is there in place, so a link the old
+		// server's owner left could lead it anywhere on this server, and a
+		// device or a pipe isn't data.
+		if e.Type != remote.EntryDir && e.Type != remote.EntryFile {
+			what := "a device, a pipe or a socket"
+			if e.Type == remote.EntryLink {
+				what = "a link"
+			}
+			return "", fmt.Errorf("%s is %s on the source's disks, not a directory or a file, so it isn't taken over where it is", t.Path, what)
+		}
+		return path.Join(root, rel), nil
 	}
 	return "", fmt.Errorf("%s isn't on the source's disks", t.Path)
 }
