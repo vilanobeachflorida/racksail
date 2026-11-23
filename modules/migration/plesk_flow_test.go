@@ -42,14 +42,16 @@ func TestMigrationFromPlesk(t *testing.T) {
 
 	f.act(t, id, ActionScan, nil)
 	mig := f.get(t, id)
-	if mig.Status.Stage != StageScanned || mig.Status.Inventory == nil || len(mig.Status.Inventory.Accounts) != 2 {
+	if mig.Status.Stage != StageScanned || mig.Status.Inventory == nil || len(mig.Status.Inventory.Accounts) != 3 {
 		t.Fatalf("after the scan: %+v", mig.Status)
 	}
+	// example.info, for mail alone, has no system user, and its account is
+	// named after its customer.
 	plan := mig.Status.Plan
-	if plan == nil || plan.Blocked || len(plan.Accounts) != 2 || plan.Accounts[0].Slug != "examplecom" {
+	if plan == nil || plan.Blocked || len(plan.Accounts) != 3 || plan.Accounts[0].Slug != "examplecom" || plan.Accounts[1].Slug != "jdoe" {
 		t.Fatalf("plan = %+v", plan)
 	}
-	if plan.Accounts[0].Owner != "jane@example.org" || plan.Accounts[1].Owner != "admin@example.net" {
+	if plan.Accounts[0].Owner != "jane@example.org" || plan.Accounts[1].Owner != "jane@example.org" || plan.Accounts[2].Owner != "admin@example.net" {
 		t.Errorf("the accounts' owners: %+v", plan.Accounts)
 	}
 	if rep, ok := mig.Status.Htaccess["site:example.com"]; !ok || rep.Apache {
@@ -79,8 +81,11 @@ func TestMigrationFromPlesk(t *testing.T) {
 	if !f.exists(t, site+"/index.php") || !f.exists(t, site+"/.htaccess") || !f.exists(t, site+"/wp-config.php") {
 		t.Errorf("example.com's files weren't copied into %s", site)
 	}
-	if !f.exists(t, stagedPath(t, mig, "database:wp_example", "dump")) || !f.exists(t, stagedPath(t, mig, "mailbox:info@example.com", "mail")+"/.Sent/cur") {
-		t.Error("a dump or a mailbox wasn't copied")
+	for _, staged := range []string{stagedPath(t, mig, "database:wp_example", "dump"), stagedPath(t, mig, "database:analytics", "dump"),
+		stagedPath(t, mig, "mailbox:info@example.com", "mail") + "/.Sent/cur", stagedPath(t, mig, "mailbox:news@example.info", "mail") + "/cur"} {
+		if !f.exists(t, staged) {
+			t.Errorf("%s wasn't copied", staged)
+		}
 	}
 	secrets := f.m.sourceSecrets(ctx, id)
 	hashOf := func(item string) string {
@@ -96,6 +101,9 @@ func TestMigrationFromPlesk(t *testing.T) {
 	if h := hashOf("database_user:wp_user"); h != "*B7B772FFE48A3D94B394E0F00371FFCD9B67D5E6" {
 		t.Errorf("wp_user's hash = %q", h)
 	}
+	if h := hashOf("database_user:pg_user"); !strings.HasPrefix(h, "SCRAM-SHA-256$4096:") {
+		t.Errorf("pg_user's hash = %q", h)
+	}
 
 	f.importAll(t, id)
 	mig = f.get(t, id)
@@ -103,7 +111,7 @@ func TestMigrationFromPlesk(t *testing.T) {
 		t.Fatalf("after the import: %s %+v", mig.Status.Stage, mig.Status.Imports)
 	}
 	rec := mig.Status.Imports[0]
-	if len(rec.Accounts) != 2 || rec.Resources["site:example.com"] == "" {
+	if len(rec.Accounts) != 3 || rec.Resources["site:example.com"] == "" {
 		t.Fatalf("the import made %+v", rec)
 	}
 	if !f.exists(t, site+".loaded") {

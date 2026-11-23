@@ -5,14 +5,19 @@ import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/md5"
+	"crypto/pbkdf2"
+	"crypto/rand"
 	"crypto/sha1"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -432,10 +437,113 @@ func NativeHash(password string) string {
 	return "*" + strings.ToUpper(hex.EncodeToString(second[:]))
 }
 
-// PostgresMD5 is the MD5 form PostgreSQL keeps of a role's password.
+// PostgresMD5 is the MD5 form PostgreSQL keeps of a role's password,
+// salted with the role's name.
 func PostgresMD5(user, password string) string {
 	sum := md5.Sum([]byte(password + user))
 	return "md5" + hex.EncodeToString(sum[:])
+}
+
+// ScramHash is the SCRAM-SHA-256 verifier PostgreSQL keeps of a password,
+// as pg_authid writes it, for a salt and an iteration count.
+func ScramHash(password string, salt []byte, iterations int) (string, error) {
+	salted, err := pbkdf2.Key(sha256.New, password, salt, iterations, sha256.Size)
+	if err != nil {
+		return "", err
+	}
+	mac := func(msg string) []byte {
+		h := hmac.New(sha256.New, salted)
+		h.Write([]byte(msg))
+		return h.Sum(nil)
+	}
+	stored := sha256.Sum256(mac("Client Key"))
+	b64 := base64.StdEncoding.EncodeToString
+	return fmt.Sprintf("SCRAM-SHA-256$%d:%s$%s:%s", iterations, b64(salt), b64(stored[:]), b64(mac("Server Key"))), nil
+}
+
+// scramIterations is PostgreSQL's own default.
+const scramIterations = 4096
+
+// PostgresPassword is what PostgreSQL keeps of a role's password, made from
+// the password Plesk keeps for it: SCRAM-SHA-256 with a salt of its own,
+// which keeps working whatever the role is called here, for a password of
+// ASCII alone, which PostgreSQL's SASLprep leaves as it is; and MD5, which
+// hashes the bytes as they are but is salted with the role's name, for any
+// other, which SASLprep would change first.
+func PostgresPassword(role, password string) (string, error) {
+	if strings.ContainsFunc(password, func(r rune) bool { return r >= utf8.RuneSelf }) {
+		return PostgresMD5(role, password), nil
+	}
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	return ScramHash(password, salt, scramIterations)
+}
+
+// pgMajor is a PostgreSQL version's major release, as the version
+// PostgreSQL says it runs names it: its first number from 10 on, such as
+// 16 of 16.4 (Debian 16.4-1), and its first two before, such as 9.6 of
+// 9.6.24; nothing for what isn't a version.
+func pgMajor(v string) string {
+	word, _, _ := strings.Cut(strings.TrimSpace(v), " ")
+	parts := strings.Split(word, ".")
+	major, err := strconv.Atoi(parts[0])
+	switch {
+	case err != nil || major <= 0 || major > 999:
+		return ""
+	case major >= 10:
+		return strconv.Itoa(major)
+	case len(parts) < 2:
+		return ""
+	}
+	minor, err := strconv.Atoi(strings.TrimRightFunc(parts[1], func(r rune) bool { return r < '0' || r > '9' }))
+	if err != nil || minor < 0 || minor > 99 {
+		return ""
+	}
+	return strconv.Itoa(major) + "." + strconv.Itoa(minor)
+}
+
+// maxWarning is how long a warning is kept, in characters, short of what
+// an inventory takes.
+const maxWarning = 900
+
+// warningText makes a warning one line an inventory takes, whatever went
+// into it from the source, such as a file's name or a line of it: valid
+// UTF-8, each control character and line or paragraph separator a space,
+// and cut short on a character's boundary.
+func warningText(s string) string {
+	s = strings.ToValidUTF8(s, "\uFFFD")
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return ' '
+		}
+		return r
+	}, s)
+	s = strings.TrimSpace(s)
+	if utf8.RuneCountInString(s) > maxWarning {
+		s = strings.TrimSpace(string([]rune(s)[:maxWarning])) + "…"
+	}
+	return s
+}
+
+// commandPaths are the paths below dir a scheduled task's command names,
+// as its words, or parts of them, such as the file a redirection writes
+// to.
+func commandPaths(command, dir string) []string {
+	var out []string
+	words := strings.FieldsFunc(command, func(r rune) bool {
+		return unicode.IsSpace(r) || strings.ContainsRune(`'"<>|&;()=`+"`", r)
+	})
+	for _, w := range words {
+		if !strings.HasPrefix(w, dir+"/") {
+			continue
+		}
+		if p := path.Clean(w); within(p, dir) && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // planLimits are the limits of Plesk's service plans that plans here
@@ -563,9 +671,13 @@ func ParseShadow(data []byte) map[string]string {
 	return out
 }
 
+// oneLine is s as one line of up to n characters an item's title or a
+// name takes: valid UTF-8, with a space for each run of control characters
+// and line or paragraph separators.
 func oneLine(s string, n int) string {
-	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool { return r < ' ' || r == 0x7f }), " ")
-	if len([]rune(s)) > n {
+	s = strings.ToValidUTF8(s, "\uFFFD")
+	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }), " ")
+	if utf8.RuneCountInString(s) > n {
 		s = string([]rune(s)[:n])
 	}
 	return strings.TrimSpace(s)

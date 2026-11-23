@@ -1,10 +1,17 @@
 package plesk
 
 import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"io/fs"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 	fixtures "github.com/vilanobeachflorida/racksail/test/fixtures/migration"
@@ -143,6 +150,122 @@ func TestHashes(t *testing.T) {
 	}
 }
 
+// The verifier signs the exchange RFC 7677 shows: user, with the password
+// pencil, the salt W22ZaJ0SNY7soEsUEjb6gQ== and 4096 iterations.
+func TestScramHash(t *testing.T) {
+	salt, _ := base64.StdEncoding.DecodeString("W22ZaJ0SNY7soEsUEjb6gQ==")
+	v, err := ScramHash("pencil", salt, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := regexp.MustCompile(`^SCRAM-SHA-256\$4096:([^$]+)\$([^:]+):(.+)$`).FindStringSubmatch(v)
+	if parts == nil || parts[1] != "W22ZaJ0SNY7soEsUEjb6gQ==" {
+		t.Fatalf("verifier = %q", v)
+	}
+	if _, ok := source.PostgresHash(v); !ok {
+		t.Errorf("%q isn't a hash PostgreSQL keeps", v)
+	}
+	stored, _ := base64.StdEncoding.DecodeString(parts[2])
+	server, _ := base64.StdEncoding.DecodeString(parts[3])
+	auth := "n=user,r=rOprNGfwEbeRWgbNEkqO," +
+		"r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096," +
+		"c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0"
+	sign := func(key []byte) []byte {
+		h := hmac.New(sha256.New, key)
+		h.Write([]byte(auth))
+		return h.Sum(nil)
+	}
+	if got := base64.StdEncoding.EncodeToString(sign(server)); got != "6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=" {
+		t.Errorf("the server's signature = %s", got)
+	}
+	proof, _ := base64.StdEncoding.DecodeString("dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=")
+	sig := sign(stored)
+	key := make([]byte, len(proof))
+	for i := range proof {
+		key[i] = proof[i] ^ sig[i]
+	}
+	if sum := sha256.Sum256(key); !bytes.Equal(sum[:], stored) {
+		t.Error("the client's proof doesn't sign in with the stored key")
+	}
+}
+
+// A password of ASCII becomes a SCRAM verifier with a salt of its own; any
+// other, which PostgreSQL would normalize first, PostgreSQL's MD5.
+func TestPostgresPassword(t *testing.T) {
+	a, err := PostgresPassword("app", "s3cret!")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := PostgresPassword("app", "s3cret!")
+	if !strings.HasPrefix(a, "SCRAM-SHA-256$4096:") || a == b {
+		t.Errorf("verifiers = %q, %q", a, b)
+	}
+	salt64, _, _ := strings.Cut(strings.TrimPrefix(a, "SCRAM-SHA-256$4096:"), "$")
+	salt, _ := base64.StdEncoding.DecodeString(salt64)
+	if want, _ := ScramHash("s3cret!", salt, 4096); len(salt) != 16 || want != a {
+		t.Errorf("%q isn't the verifier of the password", a)
+	}
+	if h, _ := PostgresPassword("app", "contraseña"); h != PostgresMD5("app", "contraseña") {
+		t.Errorf("a password beyond ASCII = %q", h)
+	}
+}
+
+func TestPgMajor(t *testing.T) {
+	for v, want := range map[string]string{
+		"16.4 (Debian 16.4-1.pgdg120+2)": "16", "14.13 (Ubuntu 14.13-0ubuntu0.22.04.1)": "14", "9.6.24": "9.6", "10.23": "10",
+		"17beta1": "", "": "", "x": "", "9": "", "-1.2": "", "1000.1": "",
+	} {
+		if got := pgMajor(v); got != want {
+			t.Errorf("pgMajor(%q) = %q, want %q", v, got, want)
+		}
+	}
+}
+
+func TestWarningText(t *testing.T) {
+	for in, want := range map[string]string{
+		"plain":                           "plain",
+		"two\nlines\r\tand a tab":         "two lines  and a tab",
+		"bad \xff byte":                   "bad \uFFFD byte",
+		"c1 \u0085 and \u2028 seps\u2029": "c1   and   seps",
+		"  spaced  ":                      "spaced",
+	} {
+		if got := warningText(in); got != want {
+			t.Errorf("warningText(%q) = %q, want %q", in, got, want)
+		}
+	}
+	long := warningText(strings.Repeat("é", 2000))
+	if utf8.RuneCountInString(long) != maxWarning+1 || !strings.HasSuffix(long, "é…") || !utf8.ValidString(long) {
+		t.Errorf("a long warning is %d characters: %q", utf8.RuneCountInString(long), long[len(long)-8:])
+	}
+}
+
+func TestCommandPaths(t *testing.T) {
+	home := "/var/www/vhosts/example.com"
+	for cmd, want := range map[string][]string{
+		"/opt/plesk/php/8.2/bin/php -q /var/www/vhosts/example.com/httpdocs/wp-cron.php >/dev/null 2>&1": {home + "/httpdocs/wp-cron.php"},
+		"cd /var/www/vhosts/example.com/app && php artisan schedule:run >>/var/www/vhosts/example.com/logs/cron.log": {
+			home + "/app", home + "/logs/cron.log"},
+		"tar -czf '/var/www/vhosts/example.com/private/b.tgz' -C /var/www/vhosts/example.com httpdocs": {home + "/private/b.tgz"},
+		"FILE=/var/www/vhosts/example.com/x/../y.sh; $FILE":                                            {home + "/y.sh"},
+		"/var/www/vhosts/example.com/../example.net/run.sh":                                            nil,
+		"/var/www/vhosts/example.com.old/run.sh":                                                       nil,
+		"echo hello":                                                                                   nil,
+	} {
+		if got := commandPaths(cmd, home); !slices.Equal(got, want) {
+			t.Errorf("commandPaths(%q) = %q, want %q", cmd, got, want)
+		}
+	}
+}
+
+func TestOneLine(t *testing.T) {
+	if got := oneLine("Jane\u0085Doe\x00\xff\n", 200); got != "Jane Doe \uFFFD" {
+		t.Errorf("oneLine = %q", got)
+	}
+	if got := oneLine("ééééé", 3); got != "ééé" {
+		t.Errorf("a short line = %q", got)
+	}
+}
+
 func TestParseCertificate(t *testing.T) {
 	cert, key := simCertificate("seed", []string{"example.com", "www.example.com"})
 	c, ok := ParseCertificate(append(key, cert...))
@@ -262,5 +385,28 @@ func FuzzSmallParsers(f *testing.F) {
 		}
 		_ = PlanLimits(map[string]string{"max_site": param})
 		_, _ = SecretKey(shadow)
+	})
+}
+
+func FuzzWarningText(f *testing.F) {
+	f.Add("a\nb\xff\u2028")
+	f.Add(strings.Repeat("ü", 1200))
+	f.Fuzz(func(t *testing.T, s string) {
+		w := warningText(s)
+		if !utf8.ValidString(w) || strings.ContainsFunc(w, unicode.IsControl) || utf8.RuneCountInString(w) > 1000 || w != strings.TrimSpace(w) {
+			t.Errorf("warningText(%q) = %q", s, w)
+		}
+	})
+}
+
+func FuzzCommandPaths(f *testing.F) {
+	f.Add("/srv/a/b.sh >/srv/a/log 2>&1")
+	f.Add("/srv/a/../../etc/passwd")
+	f.Fuzz(func(t *testing.T, cmd string) {
+		for _, p := range commandPaths(cmd, "/srv/a") {
+			if !strings.HasPrefix(p, "/srv/a/") || strings.Contains(p, "/../") || strings.HasSuffix(p, "/..") {
+				t.Errorf("commandPaths(%q) has %q", cmd, p)
+			}
+		}
 	})
 }
