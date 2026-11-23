@@ -738,6 +738,88 @@ describe("the migrations", () => {
     });
   });
 
+  it("start an Unraid migration with its settings in the person's words", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds: [migrationKind] }),
+      "GET /api/v1/kinds/migration.migration": () => json(migrationKind),
+      "GET /api/v1/changesets": () => json({ changeSets: [] }),
+      "GET /api/v1/migration/sources": () =>
+        json({
+          sources: [
+            {
+              name: "unraid",
+              title: "Unraid",
+              description: "An Unraid server, as the server says it.",
+              reach: "mounted",
+              reaches: ["mounted", "ssh"],
+              fields: [
+                {
+                  name: "disks",
+                  title: "The old disks",
+                  choices: ["keep", "copy"],
+                  reaches: ["mounted"],
+                },
+                { name: "parity", title: "Disks for the new parity", reaches: ["mounted"] },
+                {
+                  name: "key",
+                  title: "Encryption key",
+                  secret: true,
+                  multiline: true,
+                  reaches: ["mounted"],
+                },
+              ],
+            },
+          ],
+        }),
+      "POST /api/v1/migration/migrations": async (request) => {
+        sent.push(await request.json());
+        return json({}, 422);
+      },
+    });
+    renderShell({
+      modules: [migration],
+      messages,
+      path: "/migration/new",
+      api,
+      states: { migration: "on" },
+    });
+    await user.click(await screen.findByText(screens["migration.source.unraid.title"]));
+    expect(screen.getByText(screens["migration.source.unraid.description"])).toBeInTheDocument();
+    expect(screen.queryByText("An Unraid server, as the server says it.")).not.toBeInTheDocument();
+    // Its fields and their choices are in the person's words as well.
+    expect(
+      screen.getByText(screens["migration.source.unraid.field.parity.description"]),
+    ).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: /Directory/ }), "/mnt/flash");
+    await user.click(screen.getByRole("combobox", { name: /The old disks/ }));
+    expect(
+      await screen.findByRole("option", {
+        name: screens["migration.source.unraid.field.disks.choice.keep"],
+      }),
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("option", {
+        name: screens["migration.source.unraid.field.disks.choice.copy"],
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Create the migration" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({
+      spec: {
+        name: "From /mnt/flash",
+        source: "unraid",
+        settings: {
+          reach: "mounted",
+          mounted: { path: "/mnt/flash" },
+          options: { disks: "copy" },
+        },
+      },
+      scope: { level: "server" },
+    });
+  });
+
   it("carry an archive's upload on with the pieces the server doesn't have", async () => {
     const user = userEvent.setup();
     const { api, sent } = archivePanel();

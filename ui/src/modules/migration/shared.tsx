@@ -137,6 +137,10 @@ const sourceWords = {
     title: m("migration.source.ssh.title"),
     description: m("migration.source.ssh.description"),
   },
+  unraid: {
+    title: m("migration.source.unraid.title"),
+    description: m("migration.source.unraid.description"),
+  },
 } as const;
 
 /**
