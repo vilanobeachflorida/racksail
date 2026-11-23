@@ -12,7 +12,7 @@ Racksail reads two kinds of servers so far:
 
 Add-ons can add more sources through the `provide.importer` hook point, and they show in the same list; [Importers](../../addons/importers/) says how to write one.
 
-Each source says how it is reached: over SSH, from a backup archive uploaded to the migration, from an archive fetched over HTTPS, through the old panel's HTTPS API, or from a directory mounted on this server, such as the old server's disk. The new migration screen asks for what the chosen way needs, with the source's own settings beside it.
+Each source says how it is reached: over SSH, from a backup archive uploaded to the migration, from an archive fetched over HTTPS, through the old panel's HTTPS API, or from a directory mounted on this server, such as the old server's disk. The new migration screen asks for what the chosen way needs, with the source's own settings beside it. A mounted directory is read by Racksail's agent, as root, without following a link anywhere from `/mnt` or `/media` down, so a link the old server's owner left on its disk can't lead the migration to this server's own files: mount the disk at a directory, not at a link to one.
 
 ## Turning it on
 

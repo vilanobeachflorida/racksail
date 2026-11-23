@@ -95,6 +95,19 @@ func (b simBeneath) OpenTree(ctx context.Context, dir string) (system.Tree, erro
 	if err := b.check(ctx, dir); err != nil {
 		return nil, err
 	}
+	// Nor is the directory itself a link followed, as on a server; the
+	// root is resolved as usual.
+	if dir, err := cleanAbs(dir); err == nil && dir != b.root {
+		m := b.f.m
+		if err := m.lock(ctx); err != nil {
+			return nil, err
+		}
+		n, ok := m.files[dir]
+		m.mu.Unlock()
+		if ok && n.mode&fs.ModeSymlink != 0 {
+			return nil, invalid("%s is a symbolic link, which isn't followed here", dir)
+		}
+	}
 	return b.f.OpenTree(ctx, dir)
 }
 

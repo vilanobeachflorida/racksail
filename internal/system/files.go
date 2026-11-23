@@ -25,7 +25,9 @@ type Files interface {
 	// OpenRandom opens a regular file for reading at any offset.
 	OpenRandom(ctx context.Context, path string) (RandomReader, error)
 	// OpenTree opens a directory as a Tree, for work inside directories
-	// other users can change.
+	// other users can change. The way to dir is resolved as usual, links on
+	// it and dir itself included, so a directory that others can change,
+	// or that is below one, is opened through Beneath.
 	OpenTree(ctx context.Context, dir string) (Tree, error)
 	// Beneath returns a view of the files at and below root. Every path it
 	// is given must lie there, and no symbolic link below root is followed
