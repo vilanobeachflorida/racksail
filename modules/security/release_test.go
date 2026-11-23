@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"path"
 	"strings"
@@ -254,6 +255,47 @@ func TestReleaseIsReadInParts(t *testing.T) {
 	}
 	if len(read) != 2 || read[0] != 2 || read[1] != 2 || strings.Join(matches, ",") != "z.php" {
 		t.Fatalf("read %v, matched %v", read, matches)
+	}
+}
+
+// The bounds count the files that hold PHP: a release with far more images
+// than the bounds' files goes live, read whole, while a shell hidden in an
+// image is still found and counts as PHP.
+func TestMediaHeavyReleaseIsCheckedWhole(t *testing.T) {
+	e := newWebEnv(t)
+	blog := e.site(t, "blog", web.SiteSource{Type: web.SourceUpload}, nil)
+	saved := maxReleaseFiles
+	maxReleaseFiles = 2
+	t.Cleanup(func() { maxReleaseFiles = saved })
+	media := map[string]string{"index.php": "<?php echo 1;", "lib.php": "<?php echo 2;"}
+	for i := range 40 {
+		media[fmt.Sprintf("media/catalog/%02d.jpg", i)] = "\xff\xd8\xff\xe0JFIF photo " + strings.Repeat("x", i*100)
+	}
+	// Files after the last that holds PHP don't stop the check either.
+	media["zz/last.png"] = "\x89PNG picture"
+	e.upload(t, "blog", "u0000000000000003.zip", media)
+	if _, err := e.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000003.zip"}); err != nil {
+		t.Fatalf("the deploy of a site with much media = %v", err)
+	}
+	live := e.siteObj(t, blog).Status.Release
+	if live == "" {
+		t.Fatal("no release went live")
+	}
+	out, err := ScanRelease.Call(ctx, e.Agent, ScanReleaseInput{Account: e.slug, Path: "sites/blog/releases/" + live, Format: "dir"}, agent.CallOptions{})
+	if err != nil || out.Truncated || out.Files != 2 {
+		t.Fatalf("the check of the live release read %d files, truncated %v: %v", out.Files, out.Truncated, err)
+	}
+
+	hidden := map[string]string{"index.php": "<?php echo 1;", "media/catalog/shell.jpg": "GIF89a" + evalShell}
+	for i := range 40 {
+		hidden[fmt.Sprintf("media/catalog/%02d.jpg", i)] = "\xff\xd8\xff\xe0JFIF photo"
+	}
+	e.upload(t, "blog", "u0000000000000004.zip", hidden)
+	if _, err := e.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000004.zip"}); !ErrWebShell.Is(err) || !strings.Contains(err.Error(), "shell.jpg") {
+		t.Fatalf("the deploy of a shell hidden in an image = %v", err)
+	}
+	if got := e.siteObj(t, blog).Status.Release; got != live {
+		t.Fatalf("release %s went live", got)
 	}
 }
 

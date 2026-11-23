@@ -18426,7 +18426,7 @@
             "type": "string"
           },
           "files": {
-            "description": "How many files the rules read",
+            "description": "How many files that hold PHP the rules read",
             "format": "int64",
             "type": "integer"
           },
