@@ -902,7 +902,7 @@ func accountName(sub subscription, taken map[string]bool) string {
 // owns the subscription, or its domain for the administrator's own.
 func displayName(sub subscription) string {
 	if sub.customer == adminLogin || sub.contact == "" {
-		return sub.domain
+		return oneLine(sub.domain, 200)
 	}
 	return sub.contact
 }
@@ -1489,15 +1489,19 @@ func (srv *server) cronItems(sub subscription, sites []site, items *[]capabiliti
 				left = append(left, p)
 			}
 		}
+		notCopied := "which isn't copied"
+		if len(left) > 1 {
+			notCopied = "which aren't copied"
+		}
 		switch {
 		case it.CronJob.Site == "" && len(left) > 0:
-			srv.warn(key, "The task at %s runs %s, which isn't copied, and none of the sites' files, so it doesn't come over: only the sites' own directories are copied from %s, and a scheduled job comes over with the site it runs. Set it up again by hand",
-				j.Schedule, strings.Join(left, ", "), sub.home)
+			srv.warn(key, "The task at %s runs %s, %s, and none of the sites' files, so it doesn't come over: only the sites' own directories are copied from %s, and a scheduled job comes over with the site it runs. Set it up again by hand",
+				j.Schedule, strings.Join(left, ", "), notCopied, sub.home)
 		case it.CronJob.Site == "":
 			srv.warn(key, "The task at %s runs none of the sites' files, so it doesn't come over: a scheduled job comes over with the site it runs. Set it up again by hand", j.Schedule)
 		case len(left) > 0:
-			srv.warn(key, "The task at %s runs %s, which isn't copied: only the sites' own directories come over from %s. Copy what it needs by hand, and check its command once it is imported",
-				j.Schedule, strings.Join(left, ", "), sub.home)
+			srv.warn(key, "The task at %s runs %s, %s: only the sites' own directories come over from %s. Copy what it needs by hand, and check its command once it is imported",
+				j.Schedule, strings.Join(left, ", "), notCopied, sub.home)
 		case len(paths) > 0:
 			srv.warn(key, "The task at %s names paths under %s, where Plesk keeps the subscription's files; the sites' files are elsewhere here, so check its command once it is imported", j.Schedule, sub.home)
 		}

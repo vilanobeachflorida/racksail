@@ -196,7 +196,7 @@ func TestScan(t *testing.T) {
 			crons = append(crons, it.CronJob.Schedule+"|"+it.CronJob.Site)
 		}
 	}
-	if !slices.Equal(crons, []string{"*/15 * * * *|site:example.com", "0 3 * * *|"}) {
+	if !slices.Equal(crons, []string{"*/15 * * * *|site:example.com", "0 3 * * *|", "30 4 * * *|"}) {
 		t.Errorf("scheduled tasks = %v", crons)
 	}
 	if u := find(com, "sftp_user:examplecom"); u == nil || u.SFTPUser.Home != "" {
@@ -237,6 +237,7 @@ func TestScan(t *testing.T) {
 		{"", "example.test receives"}, {"", "/srv/elsewhere"}, {"sftp_user:deploy", "kept to the folder httpdocs of the account's files, with the password"},
 		{"sftp_user:examplenet", "examplenet's password is locked"}, {"", "MAILTO"},
 		{"cron_job:examplecom-2", "/var/www/vhosts/example.com/bin/backup.sh, which isn't copied"},
+		{"cron_job:examplecom-3", "/var/www/vhosts/example.com/bin/rotate.sh, /var/www/vhosts/example.com/logs/app.log, which aren't copied"},
 		{"cron_job:examplecom-1", "names paths under /var/www/vhosts/example.com"},
 	} {
 		if !warned(w[0], w[1]) {
