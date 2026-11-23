@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -124,6 +126,71 @@ func (m *Module) dropRoutes(ctx context.Context, server store.ID, owners []store
 	for _, owner := range owners {
 		if err := router.DeleteRoutes(ctx, owner); err != nil && svc != nil && svc.Log != nil {
 			svc.Log.Warn("taking a moved resource's routes off a server's edge", "server", server, "resource", owner, "error", err)
+		}
+	}
+}
+
+// pruneEdges takes off the joined servers' edges the routes of what no
+// longer runs there, such as a site removed while its server didn't
+// answer. An unfinished move's old copy keeps its routes on the server it
+// moves from until the move finishes.
+func (m *Module) pruneEdges(ctx context.Context) {
+	svc := m.services()
+	if svc == nil || svc.Store == nil {
+		return
+	}
+	m.edges.mu.Lock()
+	links := maps.Clone(m.edges.links)
+	m.edges.mu.Unlock()
+	if len(links) == 0 {
+		return
+	}
+	moving := map[store.ID]store.ID{}
+	if moves, _, err := Move.List(ctx, svc.Store, store.Query{Limit: store.MaxLimit}); err == nil {
+		for _, mv := range moves {
+			if mv.Deleted() || mv.Status.Stage == StageFinished {
+				continue
+			}
+			for _, rid := range mv.Status.Resources {
+				moving[rid] = mv.Status.From
+			}
+		}
+	} else {
+		return
+	}
+	for server, l := range links {
+		if on, _ := m.online(server); !on {
+			continue
+		}
+		routes, err := l.Routes(ctx)
+		if err != nil {
+			continue
+		}
+		var stale []store.ID
+		for _, r := range routes {
+			owner := r.Owner
+			if owner == edge.PanelOwner || slices.Contains(stale, owner) {
+				continue
+			}
+			if from, ok := moving[owner]; ok && from == server {
+				continue
+			}
+			res, err := svc.Store.Get(ctx, owner)
+			switch {
+			case errors.Is(err, store.ErrNotFound):
+			case err != nil:
+				continue
+			case res.Server == server:
+				continue
+			}
+			stale = append(stale, owner)
+		}
+		for _, owner := range stale {
+			if err := l.DeleteRoutes(ctx, owner); err != nil {
+				if svc.Log != nil {
+					svc.Log.Warn("taking stale routes off a server's edge", "server", server, "owner", owner, "error", err)
+				}
+			}
 		}
 	}
 }

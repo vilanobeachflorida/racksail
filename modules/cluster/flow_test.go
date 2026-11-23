@@ -903,7 +903,7 @@ func simOwners(machine *sim.Machine) []store.ID {
 // panel's.
 func TestSiteServedByTheEdgeOfItsServer(t *testing.T) {
 	ctx := t.Context()
-	e, _, web2, machine := clusterOfTwoWith(t, nil, nil, newSitesModule())
+	e, m, web2, machine := clusterOfTwoWith(t, nil, nil, newSitesModule())
 	e.TurnOn(t, "web")
 	panelEdge := e.Services.Edge
 	scope, site := siteOnThePanel(t, e)
@@ -952,6 +952,17 @@ func TestSiteServedByTheEdgeOfItsServer(t *testing.T) {
 		t.Errorf("web2's edge serves %v once the move finished", got)
 	}
 
+	// Routes of what doesn't run on web2, such as a site removed while it
+	// didn't answer, come off its edge; the site's own stay.
+	gone := store.NewID(siteKind.Info().Prefix)
+	if err := m.edgeLink(web2).SetRoutes(ctx, gone, []edge.Route{{ID: "web", Hosts: []string{"gone.example.com"},
+		Handler: edge.Handler{Type: edge.HandleRespond, Code: 200}}}); err != nil {
+		t.Fatal(err)
+	}
+	m.pruneEdges(ctx)
+	if got := simOwners(machine); !slices.Equal(got, []store.ID{site}) {
+		t.Errorf("web2's edge serves %v after pruning", got)
+	}
 }
 
 // siteOnThePanel makes an account with a page and a website on the panel's
