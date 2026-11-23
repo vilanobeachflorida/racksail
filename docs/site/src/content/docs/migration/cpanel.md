@@ -3,34 +3,51 @@ title: "From cPanel"
 description: "Import cPanel accounts with their sites, mail, databases and DNS."
 ---
 
-Racksail imports cPanel accounts from the archives cPanel makes of them: the `cpmove-<account>.tar.gz` files that WHM's transfers and `pkgacct` write, and the full backups an account makes from cPanel's **Backup** page, named `backup-<date>_<account>.tar.gz`. It can read an archive you upload or one it downloads, or have a whole server's accounts backed up and copied through WHM. Nothing in the accounts changes on the old server. See [Moving to Racksail](../overview/) for the steps every migration goes through.
+Racksail imports cPanel accounts from the archives cPanel makes of them: the `cpmove-<account>.tar.gz` files that WHM's transfers and `pkgacct` write, and the full backups an account makes from cPanel's **Backup** page, named `backup-<date>_<account>.tar.gz`. It reads an archive you upload or one it fetches, or has a whole server's accounts packed and copied through WHM. Nothing in the accounts changes on the old server. See [Moving to Racksail](../overview/) for the steps every migration goes through.
 
-## Three ways to connect
+## Three ways to reach the archives
 
-Choose **cPanel** when you start the migration, then how Racksail reaches the archives:
+Choose **cPanel** when you start the migration, then how this server reaches the archives:
 
-- **Upload** an archive from your computer. One archive may hold several accounts' `cpmove-<account>` directories; each comes over as an account.
-- **Download** an archive from an HTTPS address, such as a backup kept on another server.
-- **WHM** reads a whole server. Give WHM's address, such as `https://cpanel.example.net:2087`, and an API token of root's from WHM's **Manage API Tokens**, and, for copying the backups, the server's SSH host key fingerprint, its SSH port, and root's password or a key in root's `authorized_keys`. Racksail lists the accounts and packages through WHM's API, has cPanel make each account's full backup in the account's home, waits until cPanel has finished it, and copies it over SSH. Each scan and each copy of the data has cPanel make the backups anew, so the last copy before the switch brings what the accounts have then.
+- **From an archive you upload**: an archive from your computer. One archive may hold several accounts' `cpmove-<account>` directories; each comes over as an account.
+- **From an archive over HTTPS**: an archive this server fetches from an address you give, such as a backup kept on another server.
+- **Through its HTTPS API**: a whole cPanel server, live, through WHM's API and SSH, as the next section describes.
 
-Racksail only reads the old server over SSH, so the backups stay in the accounts' homes there, one for each scan and copy, as `backup-<date>_<account>.tar.gz`. They count toward each account's disk quota: delete them once the migration is finished.
+An archive without an account's `cp/<account>` file is refused before anything else is read. An archive is read where it is: the scan unpacks nothing. When `pkgacct` packed the account's home in `homedir.tar` within the archive, each copy of the data takes `homedir.tar` out into the staging directory while the files and mail are copied out of it, and deletes it once they are, so a copy needs room for the home once more while it runs.
 
-An archive without an account's `cp/<account>` file is refused before anything else is read.
+## A whole server through WHM
+
+For **Through its HTTPS API**, give:
+
+- **Address**: WHM's, such as `https://cpanel.example.net:2087`. An address that ends in `/json-api/`, as cPanel's own examples give it, works too.
+- **Token**: an API token of root's, made in WHM's **Manage API Tokens**. Leave **Header** and **Before the token** as they come: WHM takes root's token after `whm root:` in the `Authorization` header, which is what Racksail sends then.
+- **Certificate's SHA-256**, when no authority signed WHM's certificate, as on many new servers.
+- **SSH host key**: the SHA256 fingerprint of the server's SSH host key, as `ssh-keygen -l` prints it, since the archives are copied over SSH.
+- **SSH port**, 22 when left out, and **SSH user**, root when left out, with the user's **SSH password**, or an **SSH private key** without a passphrase whose public key is in the user's `authorized_keys`.
+
+Racksail lists the accounts and packages through WHM's API. The scan then has `pkgacct` make each account's archive, through WHM's `start_background_pkgacct`, at a low priority so the server's sites stay responsive and without the account's access logs and bandwidth data. It waits until pkgacct's log says the archive is done, and copies the archive over SSH into the migration's staging directory. A server with many or large accounts takes as long to scan as pkgacct takes to pack them, which can be hours: pkgacct is given 12 hours for each account, and one that prints nothing and writes nothing more for half an hour is taken to have stopped.
+
+pkgacct writes each archive as `/home/cpmove-<account>.tar.gz`, outside the account's home, so it doesn't count toward the account's quota, and the SSH user copies it from there, so that user has to be able to read it: root can. Racksail deletes nothing on the old server, so the archives stay there, and each copy of the data replaces them with new ones. Delete them once the migration is finished; the plan says how much room they take.
+
+The scan keeps each account's archive in the staging directory until the migration is finished or deleted, beside the data the copies bring, and the plan says how much room they take. It checks the staging directory's disk has room for each archive before copying it. An account whose archive pkgacct couldn't make, or that doesn't fit, is left out, and the plan says why: scan again once that is seen to. A scan that can't have any account's archive fails.
+
+Each **Copy the data** has pkgacct make each chosen account's archive anew and copies it, so the last copy before the switch brings what the accounts have then. A copy is refused before it starts when the staging directory's disk has no room for the new archive, and the migration's bandwidth cap on the **Copies** tab caps copying the archives too. The data comes out of the new archive where the scan found it in the old one; an archive pkgacct lays out otherwise, such as with the home no longer in `homedir.tar`, isn't copied from, and the copy asks you to scan again. The password hashes the migration keeps are read from the archive the last copy made, so a password changed after the scan comes over as it is then.
 
 ## What comes over
 
 | On cPanel | Here |
 |---|---|
 | Accounts | Accounts, under the same name, with the contact email |
-| Packages | Plans, with their limits on sites, mailboxes, databases and disk space |
+| Packages | Plans, with their limits on sites, mailboxes, databases and disk space: live, WHM's packages; from an archive, each account's package with the limits its `cp/<account>` file gives and its disk quota |
 | Main domains, addon domains, subdomains and parked domains | Sites, with their document roots from the account's userdata; parked domains and `www.` names are the main domain's aliases, and an addon domain keeps the subdomain cPanel made for it as an alias |
 | MultiPHP versions | Each site's PHP version, such as 8.1 for `ea-php81` |
+| `.htaccess` files | The native stack, or the Apache-compatible stack when they need Apache, with the password files of the directories Directory Privacy protects |
 | MySQL databases and users | Databases from the archive's dumps, and users with their hosts, grants and password hashes from `mysql.sql` |
 | Mail domains and mailboxes | The same, with the mailboxes' mail, quotas and password hashes |
 | Forwarders and default addresses | Aliases, and a domain's catch-all when its default address forwards to an address |
 | Autoresponders | Automatic replies, with their subjects, text and dates |
 | DNS zones | Zones with their records while the [DNS](../../modules/dns/) module is on, the records that pointed at the old server pointing here; the SOA and the apex's name servers are this server's own |
-| SSL certificates and keys | Certificates with their keys and chains, each matched with its key by its public key |
+| SSL certificates and keys | Certificates with their keys and chains, each matched with its key by its public key; of a certificate renewed beside the one it replaces, the one that lasts longest |
 | Cron jobs | Scheduled jobs, from the account's crontab |
 | FTP accounts | SFTP users with the same password hashes and home directories |
 
@@ -39,12 +56,19 @@ Passwords keep working: mailboxes, database users and FTP accounts come over wit
 ## What the plan tells you
 
 - **PHP versions.** A site that inherits the server's default PHP version runs this server's default; choose its version in the site's settings.
+- **Sites that need Apache.** Each site's `.htaccess` files are read: WordPress's rules, Laravel's, a redirect to HTTPS, caching and compression are what the native stack does anyway, so those sites run natively. A rewrite of its own, a directory Directory Privacy protects, `<Files>` rules or headers put the site on the Apache-compatible stack, and the plan shows the line that did it. `php_value` lines are PHP settings to set in the site's settings.
 - **Database grants.** A grant on a pattern of databases, such as `acme\_%`, or on a single table doesn't come over; grant it again here. PostgreSQL databases stay behind: dump them with `pg_dump` and import them by hand.
-- **Mail.** Forwarders to programs and files, such as `|/home/acme/bin/handler.php`, don't come over, nor do automatic replies of addresses that aren't mailboxes.
+- **Mail.** What doesn't come over is listed with the address it is about:
+  - forwarders to programs and files, such as `|/home/acme/bin/handler.php`, and to the server's own users;
+  - a mailbox's forward of a copy of its mail, as a mailbox here keeps its mail: set the forward up again once it is imported;
+  - a domain forwarded whole to another domain, and the mail filters of a domain or of a mailbox: set them up again here;
+  - the account's own mailbox, `mail/` in its home, and the mail forwarders and default addresses send there: move what should stay into a mailbox that comes over before the switch;
+  - automatic replies of addresses that aren't mailboxes.
 - **Certificates.** Certificates without their keys, and expired ones, stay behind; the edge obtains new certificates once the domains point here.
 - **Cron jobs.** Jobs that name paths under `/home/<account>` run in the account's own directory here, so check their commands. `@reboot` lines and variables such as `MAILTO` don't come over.
 - **FTP accounts.** Racksail doesn't serve FTP, so FTP accounts come over as SFTP users where a module here takes them. An FTP account kept to a directory outside its account's home stays behind.
 - **Suspended accounts** come over active; suspend them here if they should stay so.
+- **Accounts left out.** An account whose archive can't be read, and, live, one pkgacct couldn't make an archive of or whose archive doesn't fit, is left out with why, and the others come over all the same.
 - **Records outside a zone**, and record types the archive doesn't carry, such as `HINFO`, are listed and left out.
 
 A site whose document root is inside another's, such as a subdomain in `public_html/shop`, is copied as a site of its own and left out of the other's copy. When a document root is a `public`, `web`, `htdocs` or `webroot` directory, its parent comes over with it, as a Laravel app's does.
@@ -55,11 +79,10 @@ A site whose document root isn't within its account's home comes over without it
 
 Everything comes from the account's archive:
 
-- Site files and mail from the account's home directory, which `pkgacct` packs in `homedir.tar` within the archive and cPanel's own backups keep under `homedir/`. Mail is in `mail/<domain>/<mailbox>`, as Maildir, and the mailboxes' passwords and quotas in `etc/<domain>/`.
+- Site files and mail from the account's home directory, which `pkgacct` packs in `homedir.tar` within the archive and cPanel's own backups keep under `homedir/`. Mail is in `mail/<domain>/<mailbox>`, as Maildir, and the mailboxes' passwords, quotas and filters in `etc/<domain>/`.
 - Databases from the dumps in `mysql/`, and their users and grants from `mysql.sql`.
-- Zones from `dnszones/`, forwarders from `va/`, certificates and keys from `sslcerts/` and `sslkeys/`, cron jobs from `cron/` and FTP accounts from `proftpdpasswd`.
-
-The scan reads what is in the home, such as the mailboxes' passwords and automatic replies, from a copy of `homedir.tar` in the migration's staging directory, so an archive packed by `pkgacct` needs room there for its home once more, until the migration is finished.
+- Zones from `dnszones/`, forwarders from `va/`, certificates and keys from `sslcerts/` and `sslkeys/`, cron jobs from `cron/` and FTP accounts from `proftpdpasswd`. Domain forwarders in `vad/` and domain filters in `vf/` are read for the plan to list.
+- Each site's `.htaccess` files, within four directories of its document root and up to 256 KiB each, and the password files their lines name within the account's home, such as those Directory Privacy keeps in `/home/<account>/.htpasswds`. Each password file is checked to be one, lines of `user:hash`, `user:realm:hash` for digest authentication or `group: members` for a group file, before it goes in the account's `.htpasswds` directory here. The plan lists the others for you to copy and set by hand: files outside the home, files named by a path only the old server's Apache resolves, and those beyond a site's first 20.
 
 ## Switching
 
