@@ -4,21 +4,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
 	"log"
 	"net"
-	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"path"
-	"strconv"
 	"strings"
-	"sync"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -30,96 +23,12 @@ import (
 	fixtures "github.com/vilanobeachflorida/racksail/test/fixtures/migration"
 )
 
-// swapFS is a server's files that change while it is read, as the
-// archives pkgacct writes do.
-type swapFS struct {
-	mu    sync.Mutex
-	files fstest.MapFS
-}
-
-func (s *swapFS) Open(name string) (fs.File, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.files.Open(name)
-}
-
-func (s *swapFS) set(name string, data []byte) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.files[name] = &fstest.MapFile{Data: data, Mode: 0o600}
-}
-
-// whmSim answers WHM's API as a server with the accounts acme and broken
-// does, signed in with root's token: pkgacct writes acme's next archive
-// once its log has been read twice, and broken's session can't be read.
-type whmSim struct {
-	mu       sync.Mutex
-	files    *swapFS
-	archives [][]byte
-	made     int
-	polls    map[string]int
-	started  []url.Values
-	auth     []string
-}
-
-func (s *whmSim) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.auth = append(s.auth, r.Header.Get("Authorization"))
-	if r.Header.Get("Authorization") != "whm root:whm-token" {
-		http.Error(w, "Access denied", http.StatusForbidden)
-		return
-	}
-	whm := func(data any) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"metadata": map[string]any{"result": 1, "version": 1, "reason": "OK"}, "data": data})
-	}
-	refuse := func(reason string) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"metadata": map[string]any{"result": 0, "version": 1, "reason": reason}})
-	}
-	q := r.URL.Query()
-	if q.Get("api.version") != "1" || path.Dir(r.URL.Path) != "/json-api" {
-		http.NotFound(w, r)
-		return
-	}
-	switch path.Base(r.URL.Path) {
-	case "version":
-		whm(map[string]any{"version": "11.124.0.5"})
-	case "gethostname":
-		whm(map[string]any{"hostname": "cpanel.example.net"})
-	case "listaccts":
-		whm(map[string]any{"acct": []map[string]any{{"user": "broken", "domain": "broken.example"}, {"user": "acme", "domain": "example.com"}}})
-	case "listpkgs":
-		whm(map[string]any{"pkg": []map[string]any{{"name": "Business", "QUOTA": "10240", "MAXPOP": "50", "MAXSQL": 10, "MAXSUB": "unlimited", "MAXADDON": "5"}}})
-	case "start_background_pkgacct":
-		s.started = append(s.started, q)
-		whm(map[string]any{"session_id": q.Get("user") + "-" + strconv.Itoa(len(s.started)), "complete_master_log": "master.log"})
-	case "fetch_pkgacct_master_log":
-		id := q.Get("session_id")
-		if strings.HasPrefix(id, "broken-") {
-			refuse("The session " + id + " doesn't exist.")
-			return
-		}
-		s.polls[id]++
-		lines := `{"contents":"pkgacct started.\n","partial":0}` + "\n" + `{"contents":"Copying homedir...","partial":1}` + "\n"
-		if s.polls[id] >= 2 {
-			if s.polls[id] == 2 {
-				s.files.set("files/home/cpmove-acme.tar.gz", s.archives[min(s.made, len(s.archives)-1)])
-				s.made++
-			}
-			lines += `{"contents":"Done\n","partial":0}` + "\n" + `{"contents":"pkgacct completed\n","partial":0}` + "\n"
-		}
-		whm(map[string]any{"log": lines})
-	default:
-		http.NotFound(w, r)
-	}
-}
-
 // liveServer is a simulated cPanel server, with WHM's API and SSH, and the
 // machine whose migration reads it.
 type liveServer struct {
 	env *remotetest.Env
 	src *remotetest.Source
-	sim *whmSim
+	sim *fixtures.CPanelServer
 	srv *httptest.Server
 	id  store.ID
 }
@@ -129,20 +38,15 @@ type liveServer struct {
 func newLiveServer(t *testing.T, archives ...[]byte) *liveServer {
 	t.Helper()
 	ctx := context.Background()
-	files := &swapFS{files: fstest.MapFS{
-		"source.json": {Data: []byte(`{"hostname": "cpanel.example.net", "hostKeySeed": "cpanel synthetic host key",
-			"passwords": {"root": "cpanel-demo-password"}, "owners": {"/home/acme": "acme"}, "modes": {"/home/acme": "711"}}`)},
-		"files/home/acme/public_html/index.php": {Data: []byte("<?php echo 'live';\n")},
-	}}
+	sim := fixtures.NewCPanelServer("whm-token", archives...)
 	env := remotetest.New(t)
-	src := remotetest.Serve(t, "192.0.2.40", files, nil)
+	src := remotetest.Serve(t, "192.0.2.40", sim, nil)
 	// The staging root is there, as the module's installation makes it.
 	for _, dir := range []string{"/srv", "/srv/racksail", remote.StagingRoot} {
 		if err := env.Machine.Backend().Files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) && !errors.Is(err, fs.ErrExist) {
 			t.Fatal(err)
 		}
 	}
-	sim := &whmSim{files: files, archives: archives, polls: map[string]int{}}
 	srv := httptest.NewUnstartedServer(sim)
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
 	srv.StartTLS()
@@ -255,10 +159,10 @@ func TestLiveTransfer(t *testing.T) {
 			t.Errorf("no %s", key)
 		}
 	}
-	if l.sim.made != 1 {
-		t.Fatalf("the scan had %d archives made", l.sim.made)
+	if l.sim.Made() != 1 {
+		t.Fatalf("the scan had %d archives made", l.sim.Made())
 	}
-	for _, q := range l.sim.started {
+	for _, q := range l.sim.Started() {
 		if q.Get("tarroot") != "/home" || q.Get("compressionsetting") != "compress" || q.Get("low_priority") != "1" {
 			t.Errorf("pkgacct was started with %v", q)
 		}
@@ -292,8 +196,8 @@ func TestLiveTransfer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats.Bytes != int64(len(second)) || l.sim.made != 2 {
-		t.Fatalf("the copy: %+v, %d archives made", stats, l.sim.made)
+	if stats.Bytes != int64(len(second)) || l.sim.Made() != 2 {
+		t.Fatalf("the copy: %+v, %d archives made", stats, l.sim.Made())
 	}
 	if h := secretsOf(t, imp, items)["mailbox:jo@example.com passwordHash"]; !strings.Contains(h, "$6$renewedsalt$") {
 		t.Errorf("jo's hash isn't the one the copy brought: %q", h)
@@ -306,7 +210,7 @@ func TestLiveTransfer(t *testing.T) {
 	if _, err := l.open(t, 1<<30).Copy(ctx, kept, small); err == nil || !strings.Contains(err.Error(), "room") {
 		t.Errorf("a copy with no room for it: %v", err)
 	}
-	for _, a := range l.sim.auth {
+	for _, a := range l.sim.Auth() {
 		if a != "whm root:whm-token" {
 			t.Fatalf("WHM was asked with %q", a)
 		}
@@ -328,7 +232,9 @@ func TestLiveLayoutChanged(t *testing.T) {
 	imp := l.open(t, 1<<30)
 	kept := transfersOf(t, imp, inv.Accounts[0].Items)["#"+liveID("acme")]
 	_, err = imp.Copy(ctx, kept, source.CopyTarget{Dest: remote.StagingDir(l.id) + "/.nested/" + liveID("acme"), MaxBytes: 1 << 30,
-		Open: func(ctx context.Context, p string) (*remote.Archive, error) { return remote.OpenArchive(ctx, l.env.Agent, l.id, p) }})
+		Open: func(ctx context.Context, p string) (*remote.Archive, error) {
+			return remote.OpenArchive(ctx, l.env.Agent, l.id, p)
+		}})
 	if err == nil || !strings.Contains(err.Error(), "scan again") {
 		t.Fatalf("a copy from an archive laid out otherwise: %v", err)
 	}

@@ -5,11 +5,16 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/modules/migration/cpanel"
@@ -138,6 +143,9 @@ func TestMigrationFromCPanelArchive(t *testing.T) {
 			if mig.Status.Stage != StageImported || len(mig.Status.Imports) != 1 {
 				t.Fatalf("after the import: %s %+v", mig.Status.Stage, mig.Status.Imports)
 			}
+			if h := mailHash(t, f, mig.Status.Imports[0], "mailbox:jo@example.com"); h != "{SHA512-CRYPT}$6$saltsalt$bZNX9GgH0f4X/muOi1U0zD/PMonkGEUgUI5z44812G9vqiCTS8/mx4Waq8Tl2Qzd7V1d65kc3fLZMKYBN8STY/" {
+				t.Errorf("jo's mailbox came with the hash %q", h)
+			}
 			if !slices.ContainsFunc(mig.Status.Previews, func(p PreviewLink) bool { return p.Item == "site:example.com" }) {
 				t.Errorf("previews = %+v", mig.Status.Previews)
 			}
@@ -146,5 +154,130 @@ func TestMigrationFromCPanelArchive(t *testing.T) {
 				t.Error("finishing left the copies or the upload")
 			}
 		})
+	}
+}
+
+// mailHash is the password hash the mail module was given for a mailbox
+// of the account acme an import made.
+func mailHash(t *testing.T, f *flow, rec ImportRecord, mailbox string) string {
+	t.Helper()
+	for _, req := range f.mail.imports() {
+		if req.Scope.ID == rec.Accounts["acme"] {
+			h, _ := req.Secret(mailbox, "passwordHash")
+			return h
+		}
+	}
+	t.Fatal("the mail module wasn't asked to import acme's mail")
+	return ""
+}
+
+// A cPanel server reached live, through WHM's API with root's token and
+// over SSH as root with its password: the scan has pkgacct make each
+// account's archive and reads it, an account whose archive can't be had
+// left out with why; the sync has the archive made anew and takes each
+// item's data out of it, homedir.tar's only while it is copied from; the
+// import brings the mailboxes' hashes the copy brought.
+func TestMigrationFromCPanelLive(t *testing.T) {
+	first := fixtures.CPanelBackup("cpmove-acme", true)
+	second := fixtures.CPanelBackupWith("cpmove-acme", true, map[string]string{
+		"homedir/etc/example.com/shadow": "jo:$6$renewedsalt$zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA9876543210zyxwvutsrqpon:19700:0:99999:7:::\n",
+	})
+	sim := fixtures.NewCPanelServer("whm-token", first, second)
+	sim.Polls = 1
+	f := newFlowOf(t, "192.0.2.170", sim, nil)
+	whm := httptest.NewUnstartedServer(sim)
+	whm.Config.ErrorLog = log.New(io.Discard, "", 0)
+	whm.StartTLS()
+	t.Cleanup(whm.Close)
+	f.m.dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, network, whm.Listener.Addr().String())
+	}
+	ctx := context.Background()
+	sum := sha256.Sum256(whm.Certificate().Raw)
+	id := store.NewID("mig")
+	spec := MigrationSpec{Name: "Old cPanel server", Source: cpanel.Name, Settings: source.Settings{
+		Reach:   source.ReachAPI,
+		API:     &source.APISettings{URL: "https://192.0.2.170:2087", CertSHA256: hex.EncodeToString(sum[:])},
+		Options: map[string]string{"hostKey": f.src.Fingerprint},
+	}}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),
+		Secrets: map[string]string{"settings.api.token": "whm-token", "settings.options.password": fixtures.CPanelRootPassword},
+	}}})
+
+	f.act(t, id, ActionScan, nil)
+	mig := f.get(t, id)
+	inv := mig.Status.Inventory
+	if inv == nil || len(inv.Accounts) != 1 || inv.Accounts[0].Account.Slug != "acme" {
+		t.Fatalf("the inventory = %+v", inv)
+	}
+	if inv.Source.Version != "11.124.0.5" || inv.Source.Hostname != "cpanel.example.net" {
+		t.Errorf("the source = %+v", inv.Source)
+	}
+	if !slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool { return strings.Contains(w.Message, "broken doesn't come over") }) {
+		t.Errorf("nothing says broken doesn't come over: %+v", inv.Warnings)
+	}
+	if mig.Status.Plan == nil || mig.Status.Plan.Blocked {
+		t.Fatalf("the plan = %+v, unsupported %+v", mig.Status.Plan, mig.Status.Unsupported)
+	}
+	if rep := mig.Status.Htaccess["site:example.com"]; !rep.Apache {
+		t.Errorf("example.com's .htaccess = %+v", rep)
+	}
+	if sim.Made() != 1 {
+		t.Fatalf("the scan had %d archives made", sim.Made())
+	}
+
+	f.act(t, id, ActionSync, nil)
+	mig = f.get(t, id)
+	if sim.Made() != 2 {
+		t.Fatalf("the sync had %d archives made in all", sim.Made())
+	}
+	if len(mig.Status.Transfers) == 0 {
+		t.Fatal("nothing was copied")
+	}
+	for _, tr := range mig.Status.Transfers {
+		if tr.Error != "" || tr.Method != "archive" {
+			t.Errorf("%s %s: %s, %d files, %s", tr.Item, tr.Data, tr.Method, tr.Files, tr.Error)
+		}
+	}
+	files := f.Machine.Backend().Files
+	read := func(p string) string {
+		t.Helper()
+		data, err := files.ReadFile(ctx, p, 1<<20)
+		if err != nil {
+			t.Errorf("%s: %v", p, err)
+		}
+		return string(data)
+	}
+	if got := read(stagedPath(t, mig, "site:example.com", "files") + "/wp-config.php"); !strings.Contains(got, "acme_wp") {
+		t.Errorf("example.com's settings = %q", got)
+	}
+	if got := read(stagedPath(t, mig, "mailbox:jo@example.com", "mail") + "/cur/1700000000.M1P1.cpanel,S=120:2,S"); !strings.Contains(got, "Subject: Hello") {
+		t.Errorf("jo's message = %q", got)
+	}
+	if got := read(stagedPath(t, mig, "database:acme_wp", "dump")); !strings.Contains(got, "Hello from cPanel") {
+		t.Errorf("acme_wp's dump = %q", got)
+	}
+	if f.exists(t, remote.StagingDir(id)+"/.nested") {
+		t.Error("homedir.tar stayed once its data was copied")
+	}
+
+	f.importAll(t, id)
+	mig = f.get(t, id)
+	if mig.Status.Stage != StageImported || len(mig.Status.Imports) != 1 {
+		t.Fatalf("after the import: %s %+v", mig.Status.Stage, mig.Status.Imports)
+	}
+	if h := mailHash(t, f, mig.Status.Imports[0], "mailbox:jo@example.com"); !strings.HasPrefix(h, "{SHA512-CRYPT}$6$renewedsalt$") {
+		t.Errorf("jo's mailbox came without the hash the copy brought: %q", h)
+	}
+	for _, a := range sim.Auth() {
+		if a != "whm root:whm-token" {
+			t.Fatalf("WHM was asked with %q", a)
+		}
+	}
+	f.act(t, id, ActionFinish, nil)
+	if f.exists(t, remote.StagingDir(id)) {
+		t.Error("finishing left the archives")
 	}
 }
