@@ -34,9 +34,9 @@ const (
 // MigrationSpec is a migration from one server.
 type MigrationSpec struct {
 	Name string `json:"name" minLength:"1" maxLength:"100" doc:"What the migration is called" example:"Old CWP server"`
-	// Source names a source the module comes with, cwp or ssh, or an
-	// add-on's provider of provide.importer.
-	Source   string          `json:"source" minLength:"1" maxLength:"63" doc:"The kind of server it imports from: cwp, ssh, or an add-on's importer" example:"cwp"`
+	// Source names a source the module comes with, such as cwp, ssh or
+	// unraid, or an add-on's provider of provide.importer.
+	Source   string          `json:"source" minLength:"1" maxLength:"63" doc:"The kind of server it imports from: a source the sources list has, such as cwp, ssh or unraid, or an add-on's importer" example:"cwp"`
 	Settings source.Settings `json:"settings" doc:"How the source is reached"`
 	// Mapping is what comes over from a server that is no panel.
 	Mapping *source.Mapping `json:"mapping,omitempty" doc:"What comes over from a server that is no panel, chosen on the mapping screen"`
@@ -374,7 +374,7 @@ type JobOutput struct {
 var (
 	ErrBusy          = i18n.Define("migration.busy", http.StatusConflict, "The migration is busy with a job already: {job}. Wait for it to finish or cancel it.")
 	ErrStage         = i18n.Define("migration.stage", http.StatusConflict, "The migration can't {action} yet: {reason}.")
-	ErrUnknownSource = i18n.Define("migration.unknown_source", http.StatusUnprocessableEntity, "There is no migration source called {source}. Choose one the sources list has: cwp, ssh, or an importer an add-on provides.")
+	ErrUnknownSource = i18n.Define("migration.unknown_source", http.StatusUnprocessableEntity, "There is no migration source called {source}. Choose one the sources list has: one Racksail comes with, such as cwp, ssh or unraid, or an importer an add-on provides.")
 	ErrBlocked       = i18n.Define("migration.blocked", http.StatusConflict, "The plan has to change before data is copied: {reason}.")
 	ErrModulesOff    = i18n.Define("migration.modules_off", http.StatusConflict, "Turn on {modules} first: they keep what this migration imports.")
 	ErrNothingToCopy = i18n.Define("migration.nothing_to_copy", http.StatusConflict, "Nothing is chosen to come over. Choose accounts or map what comes over first.")
@@ -470,7 +470,7 @@ func validateMigration(ctx context.Context, m, _ *store.Object[MigrationSpec, Mi
 		fields = append(fields, field("spec.name", "give the migration a name"))
 	}
 	if !sourceName.MatchString(s.Source) {
-		fields = append(fields, field("spec.source", "use cwp, ssh or an add-on's importer"))
+		fields = append(fields, field("spec.source", "name a source the sources list has, such as cwp, ssh or unraid, or an add-on's importer"))
 	}
 	// A source the module comes with checks the settings as it declares
 	// them; an add-on's importer checks its own when it is opened, and

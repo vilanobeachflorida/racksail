@@ -1,7 +1,7 @@
 {
   "error.migration.busy": "The migration is busy with a job already: {job}. Wait for it to finish or cancel it.",
   "error.migration.stage": "The migration can't {action} yet: {reason}.",
-  "error.migration.unknown_source": "There is no migration source called {source}. Choose one the sources list has: cwp, ssh, or an importer an add-on provides.",
+  "error.migration.unknown_source": "There is no migration source called {source}. Choose one the sources list has: one Racksail comes with, such as cwp, ssh or unraid, or an importer an add-on provides.",
   "error.migration.blocked": "The plan has to change before data is copied: {reason}.",
   "error.migration.modules_off": "Turn on {modules} first: they keep what this migration imports.",
   "error.migration.nothing_to_copy": "Nothing is chosen to come over. Choose accounts or map what comes over first.",
