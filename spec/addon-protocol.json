@@ -1430,6 +1430,10 @@
             ],
             "type": "string"
           },
+          "sha256": {
+            "description": "The SHA-256 of the file, checked once it is fetched",
+            "type": "string"
+          },
           "url": {
             "description": "What is fetched, over HTTPS",
             "examples": [
@@ -1688,7 +1692,7 @@
         "additionalProperties": false,
         "properties": {
           "archive": {
-            "description": "The download an archive transfer takes data out of; the uploaded archive when left out",
+            "description": "The download or archive transfer, by its ID, whose archive an archive transfer takes data out of; the archive uploaded or fetched for the source when left out",
             "type": "string"
           },
           "as": {
@@ -1731,7 +1735,7 @@
             "description": "What a download fetches over HTTPS"
           },
           "id": {
-            "description": "The name of a download that archive transfers take data out of",
+            "description": "The name of the archive a download fetches, or an archive transfer takes out of another, for archive transfers to take data out of",
             "examples": [
               "acme-backup"
             ],

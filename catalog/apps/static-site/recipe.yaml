@@ -1,0 +1,68 @@
+format: 1
+kind: app
+id: static-site
+name: Static site
+# renovate: datasource=github-releases depName=h5bp/html5-boilerplate
+version: "9.0.1"
+summary: A site of plain HTML, CSS and JavaScript files, served straight from the edge, starting from HTML5 Boilerplate.
+description: >-
+  Makes a static site at the domain you choose, served with HTTPS by the edge itself with no process of its own
+  to run, and starts its files from HTML5 Boilerplate, whose page, stylesheet, favicon, robots.txt and 404 page
+  are a tidy place to begin. Edit the files in place with the file manager or over SFTP; they are yours from
+  the first change.
+license: MIT
+licenseClass: open-source
+homepage: https://html5boilerplate.com/
+source: https://github.com/h5bp/html5-boilerplate
+icon: icon.svg
+categories: [websites, static]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [web], memoryMB: 64, diskMB: 50}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: "The address the site is served at, such as example.com."
+    required: true
+  - name: name
+    type: string
+    label: Site name
+    description: The site's short name within its account, which names its directory; it can't be changed later.
+    default: site
+    pattern: "[a-z]([a-z0-9-]{0,30}[a-z0-9])?"
+# The site unpacks this download, so a new release and the checksums the pins
+# workflow writes for it reach the site's archive too.
+downloads:
+  - &release
+    # renovate: datasource=github-releases depName=h5bp/html5-boilerplate
+    url: https://github.com/h5bp/html5-boilerplate/releases/download/v9.0.1/html5-boilerplate_v9.0.1.zip
+    sha256: f8b02fecb4532381a49a2eb9f481cf46f4e3a420f09587ce5cc6309d9ec67076
+    size: 14047
+resources:
+  - name: site
+    kind: web.site
+    spec:
+      name: "${inputs.name}"
+      domains: [{name: "${inputs.domain}"}]
+      stack: static
+      source:
+        type: direct
+        archive:
+          <<: *release
+          format: zip
+health:
+  - {type: http, target: "https://${inputs.domain}/"}
+upgrade:
+  strategy: manual
+  notes: >-
+    The site's files are edited in place and are yours once installed, so upgrading the item changes nothing on
+    the site. A new HTML5 Boilerplate release only changes what new static sites start from.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, the site itself is kept, still serving its files. It stays on the Sites
+    page, where removing it deletes them after a snapshot, and while it is there a new install needs another
+    site name.
+tests:
+  inputs: {domain: site.example.test}
+  timeoutSeconds: 300

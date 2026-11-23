@@ -15,6 +15,8 @@ const (
 	secretOnce = "its answer shows a secret once, which a retry mustn't show again"
 	noChange   = "it changes nothing"
 	delivery   = "a delivery from a repository's host, signed with the site's secret rather than sent with the panel's parameters; a redelivery deploys the same push again"
+	protocol   = "a message of a protocol outside programs speak, which says in itself what it asks; the calls it makes take dryRun and Idempotency-Key themselves"
+	signedHook = "a delivery to a workflow's signed webhook address rather than a call with the panel's parameters; each delivery starts a run, as its sender asks"
 )
 
 var keyless = map[string]string{
@@ -66,6 +68,13 @@ var keyless = map[string]string{
 	"lintDnsZone":           noChange,
 	"previewDnsImport":      noChange,
 	"receiveWebSiteWebhook": delivery,
+
+	"callAiMcp": protocol,
+
+	"receiveAutomationsWebhook":     signedHook,
+	"makeAutomationsWebhookAddress": secretOnce,
+
+	"checkSetup": noChange,
 }
 
 // Every call that changes something takes dryRun, which checks it without

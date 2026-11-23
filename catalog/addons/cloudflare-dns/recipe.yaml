@@ -1,0 +1,23 @@
+format: 1
+kind: addon
+id: cloudflare-dns
+name: Cloudflare DNS
+version: 1.0.0
+summary: Keep the records of zones hosted at Cloudflare from the panel, and dynamic DNS names current there.
+description: >-
+  Adds Cloudflare as a DNS provider. Connect it in the DNS module, with cloudflare-dns as the provider and a
+  Cloudflare API token that has Zone:Read and DNS:Edit on your zones as the secret, and the zones it holds are kept
+  like the server's own: sites, mail domains and the rest get their records there, and dynamic DNS keeps a home
+  server's address current. Records Cloudflare proxies stay proxied, and record types Racksail doesn't hold are
+  left alone.
+license: AGPL-3.0-or-later
+licenseClass: open-source
+homepage: https://github.com/vilanobeachflorida/racksail/tree/main/addons/cloudflare-dns
+source: https://github.com/vilanobeachflorida/racksail/tree/main/addons/cloudflare-dns
+icon: icon.svg
+categories: [dns, networking]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+health:
+  - {type: unit, target: racksail-addon@cloudflare-dns.service}
+tests:
+  timeoutSeconds: 120

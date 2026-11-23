@@ -1,0 +1,130 @@
+format: 1
+kind: app
+id: laravel-app
+name: Laravel
+# renovate: datasource=github-tags depName=laravel/laravel
+version: "13.11.0"
+summary: A new Laravel application with its database, queue worker and scheduler, ready for your code.
+description: >-
+  Deploys the official Laravel application skeleton as a PHP site with its own MariaDB, MySQL or PostgreSQL
+  database and user. Composer installs its dependencies, the migrations run before each release goes live, and the
+  site runs a queue worker and Laravel's scheduler every minute. The application key is made on the first deploy
+  and kept with the storage directory, outside the releases. Laravel reads the database's connection, and which
+  engine it is, from the site's environment. It suits a fresh application: once you build your own, deploy it from
+  your repository by switching the site's source to Git, and stop upgrading it through this recipe. Install the
+  Laravel tuning preset for the site afterwards for PHP and OPcache settings measured for Laravel.
+license: MIT
+licenseClass: open-source
+homepage: https://laravel.com/
+source: https://github.com/laravel/laravel
+icon: icon.svg
+categories: [framework, php, developer]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [web, databases], memoryMB: 512, diskMB: 400, arch: [amd64, arm64]}
+inputs:
+  - {name: domain, type: domain, label: Domain, required: true, description: "The address the application answers on, such as app.example.com."}
+  - {name: appName, type: string, label: Application name, default: Laravel, pattern: "[^\"\\\\\\x00-\\x1f]{1,100}"}
+  - name: name
+    type: string
+    label: Site name
+    default: laravel
+    pattern: "[a-z]([a-z0-9-]{0,30}[a-z0-9])?"
+    description: The site's short name in its account, which names its directory and services.
+  - name: databaseName
+    type: string
+    label: Database name
+    required: true
+    pattern: "[a-z][a-z0-9_]{0,31}"
+    description: The name of the database and of its user. On a shared database server it starts with the account's name and an underscore, such as acme_app.
+  - {name: databasePassword, type: password, label: Database password, required: true, description: "The password of the database's user, which only the site uses."}
+  - name: databaseServer
+    type: resource
+    kind: databases.server
+    label: Database server
+    required: true
+    description: The MariaDB, MySQL, Percona or PostgreSQL server the database goes on.
+  - name: phpVersion
+    type: select
+    label: PHP version
+    default: "8.4"
+    options: [{value: "8.3", label: PHP 8.3}, {value: "8.4", label: PHP 8.4}, {value: "8.5", label: PHP 8.5}]
+downloads:
+  # renovate: datasource=github-tags depName=laravel/laravel
+  - url: https://github.com/laravel/laravel/archive/refs/tags/v13.11.0.tar.gz
+    sha256: afd5c6f2d147287b6ccc04b505cc673e12bb583ceb4d68c763c5c2646431639d
+    size: 35486
+resources:
+  - name: database
+    kind: databases.database
+    # The character set is left out, so the database has the engine's own:
+    # utf8mb4 on MariaDB, MySQL and Percona, and UTF-8 on PostgreSQL.
+    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", description: "Laravel at ${inputs.domain}"}
+  - name: databaseUser
+    kind: databases.user
+    spec:
+      server: "${inputs.databaseServer}"
+      username: "${inputs.databaseName}"
+      password: "${inputs.databasePassword}"
+      grants: [{database: "${resources.database.id}", access: all}]
+      description: "Laravel at ${inputs.domain}"
+    dependsOn: [database]
+  - name: site
+    kind: web.site
+    # The Laravel preset serves public/, keeps storage/, runs the migrations
+    # before a release goes live and php artisan optimize after, and runs
+    # the queue worker and the scheduler.
+    spec:
+      name: "${inputs.name}"
+      domains: [{name: "${inputs.domain}"}]
+      # The app knows its address, so the site answers on that name only,
+      # never redirected to the www or bare one.
+      www: "off"
+      stack: php
+      framework: laravel
+      runtime: {version: "${inputs.phpVersion}"}
+      database: "${resources.database.id}"
+      source:
+        type: archive
+        archive:
+          # renovate: datasource=github-tags depName=laravel/laravel
+          url: https://github.com/laravel/laravel/archive/refs/tags/v13.11.0.tar.gz
+          sha256: afd5c6f2d147287b6ccc04b505cc673e12bb583ceb4d68c763c5c2646431639d
+          size: 35486
+          strip: 1
+      env:
+        APP_NAME: "${inputs.appName}"
+        APP_URL: "https://${inputs.domain}"
+        APP_DEBUG: "false"
+      build:
+        commands:
+          # The key is made once and kept outside the releases, so sessions
+          # and encrypted values outlive a deploy.
+          - >-
+            php -r 'umask(077); $env = "../../shared/.env";
+            if (!is_file($env) && file_put_contents($env, "APP_KEY=base64:" . base64_encode(random_bytes(32)) . PHP_EOL) === false) exit(1);
+            if (!is_link(".env") && !symlink($env, ".env")) exit(1);'
+          - composer install --no-dev --optimize-autoloader --no-interaction --no-progress
+          - php artisan storage:link
+    dependsOn: [database, databaseUser]
+health:
+  - {type: resource, target: site, timeoutSeconds: 600}
+  # Laravel's own health route, which boots the application.
+  - {type: http, target: "https://${inputs.domain}/up", expect: "200", timeoutSeconds: 120}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    The site's files are snapshotted, then the new skeleton release is deployed beside the live one, its
+    dependencies installed and the migrations run before it goes live. The database isn't part of the snapshot, so
+    dump it first, with the database's Dump action, to have a point to restore it to from before the migrations. It
+    replaces the application's code, so upgrade this way only while the application is the skeleton; once it holds
+    your code, deploy from your own repository. The application key and the storage directory are kept.
+uninstall:
+  keepData: true
+  notes: The database, its user and the site's files, the application key and storage included, are kept unless you choose to remove them.
+tests:
+  inputs:
+    domain: app.example.test
+    databaseName: acme_laravel
+    databasePassword: another-long-database-password
+    databaseServer: dbserver_01kbg000000000000000000mdb
+  timeoutSeconds: 1200

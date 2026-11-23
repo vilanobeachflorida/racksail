@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
@@ -38,10 +39,15 @@ func published(st *DynamicDNSStatus, generation int64, err error, now time.Time)
 }
 
 // openProvider connects a name's outside DNS provider with its settings
-// and secret.
+// and secret. An add-on's provider opens to a caller of its socket, which
+// hooks.RemoteDNSProvider speaks to and holds to what it may answer.
 func (m *Module) openProvider(ctx context.Context, spec DynamicDNSSpec) (hooks.DNSProvider, error) {
 	svc := m.services()
 	if svc == nil || svc.Hooks == nil || svc.Hooks.Registry == nil {
+		return nil, ErrUnknownProvider.New("provider", spec.Provider)
+	}
+	reg, ok := svc.Hooks.Registry.Provider(hooks.ProvideDNS, spec.Provider)
+	if !ok {
 		return nil, ErrUnknownProvider.New("provider", spec.Provider)
 	}
 	settings := map[string]any{}
@@ -59,11 +65,17 @@ func (m *Module) openProvider(ctx context.Context, spec DynamicDNSSpec) (hooks.D
 	if err != nil {
 		return nil, err
 	}
-	p, err := hooks.Open[hooks.DNSProvider](ctx, svc.Hooks.Registry, hooks.ProvideDNS, spec.Provider, raw)
-	if hooks.ErrUnknownProvider.Is(err) {
-		return nil, ErrUnknownProvider.New("provider", spec.Provider)
+	v, err := reg.Provider.Open(ctx, raw)
+	if err != nil {
+		return nil, err
 	}
-	return p, err
+	switch p := v.(type) {
+	case hooks.DNSProvider:
+		return p, nil
+	case auth.Caller:
+		return hooks.RemoteDNSProvider(p), nil
+	}
+	return nil, fmt.Errorf("the provider %s, from %s, returned %T, which isn't a DNS provider", spec.Provider, reg.Owner, v)
 }
 
 // providerZone is the zone a name's records go in at its provider: the one
@@ -266,6 +278,7 @@ func (m *Module) checkName(ctx context.Context, id store.ID) (CheckOutput, error
 		err = pubErr
 	}
 	st := obj.Status
+	checkErr := err
 	if err := m.updateStatus(ctx, obj.ID, func(r *store.Resource) error {
 		o, err := DynamicDNS.Decode(r)
 		if err != nil {
@@ -278,14 +291,17 @@ func (m *Module) checkName(ctx context.Context, id store.ID) (CheckOutput, error
 		o.Status.IPv4, o.Status.IPv6 = v4, v6
 		wasCarrier := o.Status.CarrierNAT
 		o.Status.CarrierNAT = carrier
+		// The status says how the check went, so a provider that refused
+		// the new address leaves the name degraded rather than current.
+		statusErr := checkErr
 		if obj.Spec.Provider == providerRacksail {
 			// Without a zone here, the records to make by hand say where
 			// the name should point meanwhile.
-			if zerr := m.racksailZone(ctx, obj.Spec, &o.Status); err == nil {
-				err = zerr
+			if zerr := m.racksailZone(ctx, obj.Spec, &o.Status); statusErr == nil {
+				statusErr = zerr
 			}
 		}
-		published(&o.Status, o.Generation, err, now)
+		published(&o.Status, o.Generation, statusErr, now)
 		if carrier && !wasCarrier {
 			publish(ctx, svc, events.Event{
 				Type: EventCarrierNAT, Severity: events.SeverityWarning, Subject: obj.ID, Kind: DynamicDNS.Name(), Scope: obj.Scope, Actor: actor(),

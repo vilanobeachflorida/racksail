@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/vilanobeachflorida/racksail/addons/internal/serve"
 	"github.com/vilanobeachflorida/racksail/addons/oidc-sign-in/oidc"
+	addon "github.com/vilanobeachflorida/racksail/sdk/go"
 )
 
 // Settings are what the admin who connects the provider gives: the
@@ -69,7 +69,7 @@ var (
 // work.
 func load(raw json.RawMessage) (*Settings, error) {
 	var s Settings
-	if err := serve.Decode(raw, &s, "OpenID Connect settings"); err != nil {
+	if err := addon.DecodeSettings(raw, &s); err != nil {
 		return nil, err
 	}
 	def := func(v *string, d string) {
@@ -92,33 +92,33 @@ func load(raw json.RawMessage) (*Settings, error) {
 	u, err := url.Parse(s.Issuer)
 	switch {
 	case s.Issuer == "":
-		return nil, serve.Invalid("issuer is the provider's address, such as https://accounts.example.com")
+		return nil, addon.Invalid("issuer is the provider's address, such as https://accounts.example.com")
 	case err != nil || u.RawQuery != "":
-		return nil, serve.Invalid("issuer %q is an address without a query", s.Issuer)
+		return nil, addon.Invalid("issuer %q is an address without a query", s.Issuer)
 	case strings.TrimSpace(s.ClientID) == "":
-		return nil, serve.Invalid("clientId is the client the provider registered for the panel")
+		return nil, addon.Invalid("clientId is the client the provider registered for the panel")
 	case !slices.Contains(prompts, s.Prompt):
-		return nil, serve.Invalid("prompt is none, login, consent or select_account")
+		return nil, addon.Invalid("prompt is none, login, consent or select_account")
 	case s.TimeoutSeconds < 1 || s.TimeoutSeconds > maxTimeout:
-		return nil, serve.Invalid("timeoutSeconds is from 1 to %d", maxTimeout)
+		return nil, addon.Invalid("timeoutSeconds is from 1 to %d", maxTimeout)
 	}
 	if err := oidc.CheckURL("issuer", s.Issuer); err != nil {
-		return nil, serve.Invalid("%v; only a provider on this server may use http", err)
+		return nil, addon.Invalid("%v; only a provider on this server may use http", err)
 	}
 	for _, sc := range s.Scopes {
 		if !scopePattern.MatchString(sc) {
-			return nil, serve.Invalid("scope %q has characters scopes can't", sc)
+			return nil, addon.Invalid("scope %q has characters scopes can't", sc)
 		}
 	}
 	for name, claim := range map[string]string{"usernameClaim": s.UsernameClaim, "nameClaim": s.NameClaim, "groupsClaim": s.GroupsClaim} {
 		if !claimPattern.MatchString(claim) {
-			return nil, serve.Invalid("%s %q isn't a claim's name", name, claim)
+			return nil, addon.Invalid("%s %q isn't a claim's name", name, claim)
 		}
 	}
 	for i, d := range s.AllowedDomains {
 		s.AllowedDomains[i] = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d), "@"))
 		if s.AllowedDomains[i] == "" || strings.ContainsAny(s.AllowedDomains[i], "@ /") {
-			return nil, serve.Invalid("allowedDomains holds domains, such as example.com")
+			return nil, addon.Invalid("allowedDomains holds domains, such as example.com")
 		}
 	}
 	if s.CACertificate != "" {
@@ -135,7 +135,7 @@ func pool(caPEM string) (*x509.CertPool, error) {
 		p = x509.NewCertPool()
 	}
 	if !p.AppendCertsFromPEM([]byte(caPEM)) {
-		return nil, serve.Invalid("caCertificate holds no PEM certificate")
+		return nil, addon.Invalid("caCertificate holds no PEM certificate")
 	}
 	return p, nil
 }
@@ -188,7 +188,7 @@ func (p *provider) metadata(ctx context.Context, hc *http.Client, issuer string)
 	}
 	md, err := oidc.Discover(ctx, hc, issuer)
 	if err != nil {
-		return nil, serve.Failed("%v", err)
+		return nil, addon.Failed("%v", err)
 	}
 	p.mu.Lock()
 	p.meta[issuer] = cached[*oidc.Metadata]{value: md, fetched: p.now()}
@@ -210,7 +210,7 @@ func (p *provider) verify(ctx context.Context, hc *http.Client, md *oidc.Metadat
 		if fresh || !ok || p.now().Sub(c.fetched) >= cacheAge {
 			ks, err := oidc.FetchKeys(ctx, hc, md.JWKSURI)
 			if err != nil {
-				return nil, serve.Failed("%v", err)
+				return nil, addon.Failed("%v", err)
 			}
 			c = cached[*oidc.KeySet]{value: ks, fetched: p.now()}
 			p.mu.Lock()
@@ -223,18 +223,17 @@ func (p *provider) verify(ctx context.Context, hc *http.Client, md *oidc.Metadat
 			continue
 		}
 		if err != nil {
-			return nil, serve.Failed("%v", err)
+			return nil, addon.Failed("%v", err)
 		}
 		return payload, nil
 	}
 }
 
-// describe tells the panel that people sign in on the provider's own page.
-func (p *provider) describe(ctx context.Context, settings, input json.RawMessage) (any, error) {
-	if _, err := load(settings); err != nil {
-		return nil, err
-	}
-	return map[string]string{"method": "redirect"}, nil
+// signIn is one provider's settings, which the panel sends with every
+// call, and what is kept across calls.
+type signIn struct {
+	p *provider
+	s *Settings
 }
 
 // pending is what the panel keeps of a sign-in while the person is at the
@@ -248,47 +247,31 @@ type pending struct {
 	Started  int64  `json:"started"`
 }
 
-type redirectStart struct {
-	Callback string `json:"callback"`
-}
-
-type redirectBegun struct {
-	Redirect string `json:"redirect"`
-	State    []byte `json:"state"`
-}
-
-// begin sends the browser to the provider's authorization endpoint with a
+// Begin sends the browser to the provider's authorization endpoint with a
 // new state, nonce and PKCE challenge.
-func (p *provider) begin(ctx context.Context, settings, input json.RawMessage) (any, error) {
-	s, err := load(settings)
-	if err != nil {
-		return nil, err
-	}
-	var in redirectStart
-	if err := serve.Decode(input, &in, "start of the sign-in"); err != nil {
-		return nil, err
-	}
-	cb, err := url.Parse(in.Callback)
+func (si *signIn) Begin(ctx context.Context, callback string) (string, []byte, error) {
+	p, s := si.p, si.s
+	cb, err := url.Parse(callback)
 	if err != nil || (cb.Scheme != "https" && cb.Scheme != "http") || cb.Host == "" || cb.Fragment != "" {
-		return nil, serve.Invalid("the callback %q isn't an address the provider can send the browser back to", in.Callback)
+		return "", nil, addon.Invalid("the callback %q isn't an address the provider can send the browser back to", callback)
 	}
 	hc, err := s.client()
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	md, err := p.metadata(ctx, hc, s.Issuer)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	pd := pending{State: oidc.Random(), Nonce: oidc.Random(), Verifier: oidc.Random(), Callback: in.Callback, Issuer: s.Issuer, Started: p.now().Unix()}
+	pd := pending{State: oidc.Random(), Nonce: oidc.Random(), Verifier: oidc.Random(), Callback: callback, Issuer: s.Issuer, Started: p.now().Unix()}
 	to, err := url.Parse(md.AuthorizationEndpoint)
 	if err != nil {
-		return nil, serve.Failed("the provider's authorization endpoint can't be read")
+		return "", nil, addon.Failed("the provider's authorization endpoint can't be read")
 	}
 	q := to.Query()
 	q.Set("response_type", "code")
 	q.Set("client_id", s.ClientID)
-	q.Set("redirect_uri", in.Callback)
+	q.Set("redirect_uri", callback)
 	q.Set("scope", strings.Join(s.Scopes, " "))
 	q.Set("state", pd.State)
 	q.Set("nonce", pd.Nonce)
@@ -300,29 +283,9 @@ func (p *provider) begin(ctx context.Context, settings, input json.RawMessage) (
 	to.RawQuery = q.Encode()
 	state, err := json.Marshal(pd)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	return redirectBegun{Redirect: to.String(), State: state}, nil
-}
-
-type redirectReturn struct {
-	State    []byte     `json:"state"`
-	Callback string     `json:"callback"`
-	Query    url.Values `json:"query"`
-}
-
-type identity struct {
-	Subject  string   `json:"subject"`
-	Username string   `json:"username,omitempty"`
-	Name     string   `json:"name,omitempty"`
-	Email    string   `json:"email,omitempty"`
-	Groups   []string `json:"groups,omitempty"`
-}
-
-type answer struct {
-	Identity *identity `json:"identity,omitempty"`
-	Refused  bool      `json:"refused,omitempty"`
-	Reason   string    `json:"reason,omitempty"`
+	return to.String(), state, nil
 }
 
 // reasons say, for people, why a provider turned a sign-in down.
@@ -334,46 +297,39 @@ var reasons = map[string]string{
 	"account_selection_required": "the provider needs you to choose an account first",
 }
 
-// complete finishes the sign-in with what the browser came back with: it
+// Complete finishes the sign-in with what the browser came back with: it
 // checks the response is the one this sign-in waits for, trades the code
 // for tokens and validates the ID token.
-func (p *provider) complete(ctx context.Context, settings, input json.RawMessage) (any, error) {
-	s, err := load(settings)
-	if err != nil {
-		return nil, err
-	}
-	var in redirectReturn
-	if err := serve.Decode(input, &in, "return from the provider"); err != nil {
-		return nil, err
-	}
+func (si *signIn) Complete(ctx context.Context, state []byte, callback string, query url.Values) (addon.SignIn, error) {
+	p, s := si.p, si.s
 	var pd pending
-	if err := json.Unmarshal(in.State, &pd); err != nil || pd.State == "" || pd.Nonce == "" || pd.Verifier == "" {
-		return nil, serve.Invalid("the sign-in's state can't be read")
+	if err := json.Unmarshal(state, &pd); err != nil || pd.State == "" || pd.Nonce == "" || pd.Verifier == "" {
+		return addon.SignIn{}, addon.Invalid("the sign-in's state can't be read")
 	}
 	switch {
 	case pd.Issuer != s.Issuer:
-		return nil, serve.Failed("the sign-in was started with another provider")
+		return addon.SignIn{}, addon.Failed("the sign-in was started with another provider")
 	case p.now().Sub(time.Unix(pd.Started, 0)) > signInAge:
-		return answer{Refused: true, Reason: "the sign-in took too long; start it again"}, nil
-	case in.Callback != pd.Callback:
-		return nil, serve.Failed("the browser came back to another address than the sign-in started from")
+		return addon.SignIn{Refused: true, Reason: "the sign-in took too long; start it again"}, nil
+	case callback != pd.Callback:
+		return addon.SignIn{}, addon.Failed("the browser came back to another address than the sign-in started from")
 	}
-	q := in.Query
+	q := query
 	if subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(pd.State)) != 1 {
-		return nil, serve.Failed("the provider came back for another sign-in")
+		return addon.SignIn{}, addon.Failed("the provider came back for another sign-in")
 	}
 	hc, err := s.client()
 	if err != nil {
-		return nil, err
+		return addon.SignIn{}, err
 	}
 	md, err := p.metadata(ctx, hc, s.Issuer)
 	if err != nil {
-		return nil, err
+		return addon.SignIn{}, err
 	}
 	// RFC 9207: a response that names its issuer must name this one, and
 	// one from a provider that always names it must do so.
 	if iss, ok := q["iss"]; (ok && (len(iss) != 1 || iss[0] != s.Issuer)) || (!ok && md.IssParameterSupported) {
-		return nil, serve.Failed("the response isn't from %s", s.Issuer)
+		return addon.SignIn{}, addon.Failed("the response isn't from %s", s.Issuer)
 	}
 	if code := q.Get("error"); code != "" {
 		reason := q.Get("error_description")
@@ -383,35 +339,35 @@ func (p *provider) complete(ctx context.Context, settings, input json.RawMessage
 		if reason == "" {
 			reason = "the provider answered " + code
 		}
-		return answer{Refused: true, Reason: reason}, nil
+		return addon.SignIn{Refused: true, Reason: reason}, nil
 	}
 	if q.Get("code") == "" {
-		return nil, serve.Failed("the provider came back without a code")
+		return addon.SignIn{}, addon.Failed("the provider came back without a code")
 	}
 	token, err := oidc.Exchange(ctx, hc, md, s.ClientID, s.Secret, q.Get("code"), pd.Callback, pd.Verifier)
 	if err != nil {
-		return nil, serve.Failed("the provider didn't take the code: %v", err)
+		return addon.SignIn{}, addon.Failed("the provider didn't take the code: %v", err)
 	}
 	payload, err := p.verify(ctx, hc, md, token.IDToken)
 	if err != nil {
-		return nil, err
+		return addon.SignIn{}, err
 	}
 	claims, err := oidc.ParseClaims(payload)
 	if err != nil {
-		return nil, serve.Failed("%v", err)
+		return addon.SignIn{}, addon.Failed("%v", err)
 	}
 	if err := claims.Check(s.Issuer, s.ClientID, pd.Nonce, p.now()); err != nil {
-		return nil, serve.Failed("%v", err)
+		return addon.SignIn{}, addon.Failed("%v", err)
 	}
 	if missing(claims, s) && md.UserinfoEndpoint != "" && token.AccessToken != "" {
 		info, err := oidc.UserInfo(ctx, hc, md, token.AccessToken)
 		if err != nil {
-			return nil, serve.Failed("%v", err)
+			return addon.SignIn{}, addon.Failed("%v", err)
 		}
 		// UserInfo about someone else is a substitution attack (OpenID
 		// Connect Core 1.0, section 5.3.2).
 		if info.String("sub") != claims.String("sub") {
-			return nil, serve.Failed("the provider's UserInfo is about someone else")
+			return addon.SignIn{}, addon.Failed("the provider's UserInfo is about someone else")
 		}
 		for k, v := range info {
 			if _, ok := claims[k]; !ok {
@@ -433,7 +389,7 @@ func missing(c oidc.Claims, s *Settings) bool {
 	return !ok && len(s.AllowedGroups) > 0
 }
 
-func (s *Settings) answer(c oidc.Claims) answer {
+func (s *Settings) answer(c oidc.Claims) addon.SignIn {
 	email := c.String("email")
 	if !s.AcceptUnverifiedEmail && !c.True("email_verified") {
 		email = ""
@@ -441,18 +397,18 @@ func (s *Settings) answer(c oidc.Claims) answer {
 	if len(s.AllowedDomains) > 0 {
 		_, domain, _ := strings.Cut(strings.ToLower(email), "@")
 		if email == "" || !slices.Contains(s.AllowedDomains, domain) {
-			return answer{Refused: true, Reason: "your email address isn't at a domain that may sign in here"}
+			return addon.SignIn{Refused: true, Reason: "your email address isn't at a domain that may sign in here"}
 		}
 	}
 	groups := c.Strings(s.GroupsClaim)
 	if len(s.AllowedGroups) > 0 && !slices.ContainsFunc(groups, func(g string) bool { return slices.Contains(s.AllowedGroups, g) }) {
-		return answer{Refused: true, Reason: "you aren't in a group that may sign in here"}
+		return addon.SignIn{Refused: true, Reason: "you aren't in a group that may sign in here"}
 	}
 	name := c.String(s.NameClaim)
 	if name == "" {
 		name = strings.TrimSpace(c.String("given_name") + " " + c.String("family_name"))
 	}
-	return answer{Identity: &identity{
+	return addon.SignIn{Identity: &addon.Identity{
 		Subject:  c.String("sub"),
 		Username: c.String(s.UsernameClaim),
 		Name:     name,

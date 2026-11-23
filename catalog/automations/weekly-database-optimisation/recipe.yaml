@@ -1,0 +1,50 @@
+format: 1
+kind: automation
+id: weekly-database-optimisation
+name: Weekly database optimisation
+version: "1.0.0"
+summary: Rebuilds a database's tables and statistics once a week, and emails you if it fails.
+description: >-
+  Takes the database's optimize action every week at the hour you choose, as a change set you can find
+  in the change history. It tries again after ten minutes when the database is busy, and emails you
+  when it still fails. Runs act with only the permission to optimize databases.
+license: MIT
+licenseClass: open-source
+icon: icon.svg
+categories: [databases, performance]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [automations, databases]}
+inputs:
+  - {name: database, type: resource, label: Database, kind: databases.database, required: true}
+  - name: schedule
+    type: select
+    label: When
+    default: "0 3 * * 0"
+    options:
+      - {value: "0 3 * * 0", label: "Sundays at 3 in the morning"}
+      - {value: "0 3 * * 6", label: "Saturdays at 3 in the morning"}
+      - {value: "0 1 * * 1", label: "Mondays at 1 in the morning"}
+  - {name: email, type: email, label: Email address, description: Who hears when it fails., required: true}
+resources:
+  - name: workflow
+    kind: automations.workflow
+    spec:
+      name: Weekly database optimisation
+      description: Optimizes the database every week and emails ${inputs.email} when it fails.
+      triggers:
+        - {id: weekly, type: schedule, schedule: "${inputs.schedule}"}
+      identity: {permissions: [databases.database.optimize]}
+      concurrency: {limit: 1, whenBusy: skip}
+      timeoutMinutes: 240
+      onFailure: [{email: "${inputs.email}"}]
+      steps:
+        - id: optimize
+          type: action
+          name: Optimize the database
+          action: {kind: databases.database, op: action, resource: "${inputs.database}", name: optimize}
+          retry: {attempts: 2, delaySeconds: 600}
+health:
+  - {type: resource, target: workflow}
+tests:
+  inputs: {database: db_01h455vb4pex5vsknk084sn02q, email: ops@example.com}
+  timeoutSeconds: 60

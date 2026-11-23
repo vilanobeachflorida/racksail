@@ -1,0 +1,48 @@
+format: 1
+kind: model
+id: qwen3-4b
+name: Qwen3 4B
+version: "3"
+summary: A medium model that reasons through a problem before it answers, for diagnosing sites and suggesting fixes.
+description: >-
+  The 4-billion-parameter model of Alibaba Cloud's Qwen3 family, quantized to 4 bits by its publisher. It
+  thinks a problem through before answering, calls the assistant's tools, writes code and configuration, and
+  answers in over a hundred languages. It needs about 4 GB of memory and answers best with four cores or more.
+license: Apache-2.0
+licenseClass: open-source
+homepage: https://huggingface.co/Qwen/Qwen3-4B-GGUF
+source: https://huggingface.co/Qwen/Qwen3-4B
+icon: icon.svg
+categories: [ai]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [ai], memoryMB: 4096, diskMB: 2400}
+model:
+  family: qwen3
+  parameters: 4B
+  quantization: Q4_K_M
+  format: gguf
+  contextLength: 32768
+  size: medium
+  capabilities: [chat, tools, code]
+downloads:
+  - url: https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/bc640142c66e1fdd12af0bd68f40445458f3869b/Qwen3-4B-Q4_K_M.gguf
+    sha256: 7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5
+    size: 2497280256
+resources:
+  - name: model
+    kind: ai.model
+    spec:
+      name: qwen3-4b
+      title: Qwen3 4B
+      url: https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/bc640142c66e1fdd12af0bd68f40445458f3869b/Qwen3-4B-Q4_K_M.gguf
+      sha256: 7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5
+      sizeBytes: 2497280256
+      size: medium
+      license: Apache-2.0
+      parameters: 4B
+      quantization: Q4_K_M
+      contextLength: 32768
+health:
+  - {type: resource, target: model}
+tests:
+  timeoutSeconds: 3600

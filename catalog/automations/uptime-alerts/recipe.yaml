@@ -1,0 +1,48 @@
+format: 1
+kind: automation
+id: uptime-alerts
+name: Uptime alerts
+version: "1.0.0"
+summary: Emails you when a site stops answering, at most once every ten minutes.
+description: >-
+  Follows the event timeline for the site becoming unreachable and emails the address you give, with
+  what the panel saw. After each alert the workflow waits ten minutes, and alerts in that time are
+  skipped, so a site that keeps failing doesn't flood your inbox.
+license: MIT
+licenseClass: open-source
+icon: icon.svg
+categories: [monitoring, web]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [automations, web]}
+inputs:
+  - {name: site, type: resource, label: Site, kind: web.site, required: true}
+  - {name: email, type: email, label: Email address, description: Where the alerts go., required: true}
+resources:
+  - name: workflow
+    kind: automations.workflow
+    spec:
+      name: Uptime alerts
+      description: Emails ${inputs.email} when the site stops answering.
+      triggers:
+        - {id: unreachable, type: event, events: [web.site.unreachable], filter: "event.subject == '${inputs.site}'"}
+      concurrency: {limit: 1, whenBusy: skip}
+      steps:
+        - id: tell
+          type: notify
+          name: Email the alert
+          notify:
+            to: [{email: "${inputs.email}"}]
+            severity: error
+            title: "{{ event == null ? 'Site alerts are set up' : event.message }}"
+            body: >-
+              {{ event == null ? 'This run was started by hand to try the alert; the site may well be up.'
+              : 'Racksail found the site unreachable at ' + event.time + '. Alerts for this site pause for ten minutes after this one.' }}
+        - id: quiet
+          type: wait
+          name: Wait before the next alert
+          wait: {duration: 10m}
+health:
+  - {type: resource, target: workflow}
+tests:
+  inputs: {site: site_01h455vb4pex5vsknk084sn02q, email: ops@example.com}
+  timeoutSeconds: 60

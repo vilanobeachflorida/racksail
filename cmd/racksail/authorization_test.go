@@ -318,6 +318,11 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"setNotificationPreferences": {open: true, body: map[string]any{"email": false}},
 		"sendTestNotification":       {open: true},
 
+		// The setup wizard is the server's admins'.
+		"getSetupWizard":  {},
+		"saveSetupWizard": {body: map[string]any{"finished": true}},
+		"checkSetup":      {body: map[string]any{}},
+
 		// The backups module: restore points are for who may browse those
 		// of their scope, the key and the server's restore for its admins,
 		// and an account's backups for who may act on the account.
@@ -418,6 +423,8 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"listMigrationSources":    {},
 		"lookUpMigrationHostKeys": {body: map[string]any{"host": "old.example.com"}},
 		"importMigrationAccounts": {path: map[string]string{"id": string(store.NewID("mig"))}, body: map[string]any{}},
+		"getMigrationUpload":      {path: map[string]string{"id": string(store.NewID("mig"))}},
+		"putMigrationUploadChunk": {path: map[string]string{"id": string(store.NewID("mig")), "index": "0"}, body: "a piece"},
 		// The network module: the server's network is its admins'.
 		"getNetworkInventory":     {},
 		"getNetworkPendingChange": {},
@@ -529,6 +536,23 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"addPerformanceObjectCache":  {path: map[string]string{"id": string(store.NewID("site"))}, body: map[string]any{}},
 		"optimizePerformanceImages":  {path: map[string]string{"id": string(store.NewID("site"))}, body: map[string]any{}},
 
+		// Security scanning: findings, the quarantine and runs list what the
+		// caller may see; one finding or quarantined file is for who may see
+		// its account's; the summary counts for who may read findings
+		// somewhere; integrity, the engines and signatures are the server's
+		// admins'.
+		"listSecurityFindings":       {open: true},
+		"getSecuritySummary":         {},
+		"setSecurityFindingState":    {path: map[string]string{"id": "f0123456789abcdef01234567"}, body: map[string]any{"state": "ignored"}},
+		"quarantineSecurityFinding":  {path: map[string]string{"id": "f0123456789abcdef01234567"}},
+		"listSecurityQuarantine":     {open: true},
+		"restoreSecurityQuarantined": {path: map[string]string{"id": "q0123456789abcdef01234567"}, body: map[string]any{}},
+		"deleteSecurityQuarantined":  {path: map[string]string{"id": "q0123456789abcdef01234567"}},
+		"listSecurityRuns":           {open: true},
+		"getSecurityIntegrityReport": {},
+		"getSecurityEngines":         {},
+		"updateSecuritySignatures":   {},
+
 		// Mail: the queue and the trace are the server's; the rest are a
 		// domain's or a mailbox's.
 		"listMailQueue":           {},
@@ -572,6 +596,41 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		// The shares module: the pools new shares can go in are for who may
 		// make shares.
 		"listSharesPools": {},
+
+		// The assistant: conversations are the caller's own, but talking to
+		// it at all is for who may use it where their grants are.
+		"getAiStatus":           {},
+		"listAiTools":           {},
+		"listAiConversations":   {},
+		"createAiConversation":  {body: map[string]any{"mode": "ask"}},
+		"deleteAiConversations": {},
+		"getAiConversation":     {path: map[string]string{"id": string(store.NewID("aiconv"))}},
+		"updateAiConversation":  {path: map[string]string{"id": string(store.NewID("aiconv"))}, body: map[string]any{"title": "Mail"}},
+		"deleteAiConversation":  {path: map[string]string{"id": string(store.NewID("aiconv"))}},
+		"sendAiMessage":         {path: map[string]string{"id": string(store.NewID("aiconv"))}, body: map[string]any{"text": "Why is mail slow?"}},
+		"decideAiApproval":      {path: map[string]string{"id": string(store.NewID("aiconv")), "call": "call_1"}, body: map[string]any{"approve": true}},
+		"runAiShellCommand":     {path: map[string]string{"id": string(store.NewID("aiconv")), "call": "call_1"}},
+		"stopAiConversation":    {path: map[string]string{"id": string(store.NewID("aiconv"))}},
+		"streamAiConversation":  {path: map[string]string{"id": string(store.NewID("aiconv"))}},
+		"runAiDiagnosis":        {path: map[string]string{"check": "disk"}},
+		"searchAiDocs":          {query: url.Values{"q": {"backups"}}},
+		"callAiMcp":             {body: map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}},
+		"getAiModelProgress":    {path: map[string]string{"id": string(store.NewID("aimodel"))}},
+		"streamAiModelProgress": {path: map[string]string{"id": string(store.NewID("aimodel"))}},
+		"getAiUsage":            {},
+		"listAiProviderTypes":   {},
+
+		// Automations: runs, their overview and exports are for who may read
+		// the workflow, an import for who may make or change workflows where
+		// it goes, a webhook's address for who may change the workflow, and
+		// the places new workflows can go for who may make them somewhere.
+		"listAutomationsRuns":           {},
+		"getAutomationsOverview":        {},
+		"getAutomationsRun":             {path: map[string]string{"run": string(store.NewID("aurun"))}},
+		"exportAutomationsWorkflow":     {path: map[string]string{"id": string(store.NewID("auwf"))}},
+		"importAutomationsWorkflow":     {body: map[string]any{"yaml": "format: 1\nworkflow:\n  name: x\n", "scope": map[string]any{"level": "account", "id": string(account.ID)}}},
+		"makeAutomationsWebhookAddress": {path: map[string]string{"id": string(store.NewID("auwf")), "trigger": "hook"}},
+		"listAutomationsPlaces":         {},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {

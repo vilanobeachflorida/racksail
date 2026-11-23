@@ -3,4 +3,295 @@ title: "Assistant"
 description: "Chat, providers, local models, model downloads, the MCP server and diagnostics."
 ---
 
-Chat, providers, local models, model downloads, the MCP server and diagnostics.
+The assistant module docks a chat beside every screen of the panel. It answers with a model that runs on the server itself, through [llama.cpp](https://github.com/ggml-org/llama.cpp), or with a provider you connect: any OpenAI-compatible API, Anthropic or Google Gemini. It works through the panel's API with the permissions of whoever is talking to it, so it sees and does only what they could, and every change it proposes is a change set they review before it's applied. It also explains errors where they appear, runs diagnostics that end in a report, searches this documentation, and serves the API's tools to assistant apps outside the panel over MCP.
+
+Turning the module on installs nothing. llama.cpp is installed the first time you set up the local model service, and models are downloaded only when you choose one.
+
+## Where answers come from
+
+The assistant needs at least one model: a provider's, a local one, or both. Until it has one, the dock, the assistant's screen and its settings say so, with links to add a provider or download a model, and only its own commands, such as `/docs` and `/help`, answer; diagnostics run all the same. Having no model yet is a state, which the status's `configured` reports, not a failure: the panel's health stays fine. Once the local model service has a model, the health report's `ai.local` check fails while the service doesn't listen.
+
+### Providers
+
+Open **Assistant** in the rail, then **Providers**, and choose **Add a provider**:
+
+| Type | For | Address when left out |
+|---|---|---|
+| OpenAI-compatible | OpenAI, OpenRouter, Mistral, Groq, and servers that speak the same API, such as Ollama, LM Studio and vLLM | `https://api.openai.com/v1` |
+| Anthropic | Anthropic's API | `https://api.anthropic.com` |
+| Google Gemini | Google's Gemini API | `https://generativelanguage.googleapis.com` |
+| An add-on's | A provider an installed add-on adds at `provide.ai`, listed by its name, such as one with an API of its own | None: the add-on reaches its API |
+
+Give the provider a short **name**, which models are chosen by: a provider called `openai` offering `gpt-4o-mini` makes the model `openai/gpt-4o-mini`. List the models it offers by the names the provider gives them. The **API key** is kept encrypted with the panel's other secrets and never reaches the browser; servers on your own network, such as Ollama at `http://127.0.0.1:11434/v1`, need none. **Turned off** keeps a provider without using it.
+
+An add-on's provider takes no address. Its **settings**, one `name=value` a line, such as `region=eu`, go to the add-on with every question, with the API key as `apiKey`. The add-on answers each round of the conversation whole, so its answers appear at once rather than word by word. When the add-on is removed, its providers stay, marked degraded, until it's back or you delete them. `racksail ai list-ai-provider-types` lists the APIs the assistant speaks and the add-ons' providers; [SDKs](../../addons/sdks/#capabilities) describes what an add-on's provider is sent and answers.
+
+From the command line, with the key read from a file so it stays out of your shell's history:
+
+```sh
+racksail ai provider create --name openai --type openai --models gpt-4o-mini,gpt-4o --api-key @openai-key.txt
+racksail ai provider list
+```
+
+Questions, the tool results they lead to and what's on your screen go to the provider you choose. To keep everything on the server, use local models only, as [Privacy and budgets](#privacy-and-budgets) describes.
+
+### Local models
+
+The local model service is llama.cpp answering with one of the models you downloaded. It takes nothing while nobody asks: its socket starts it with the first question, and it stops once nothing asked for ten minutes. While it runs, it runs as a user of its own in a sandbox that can't change the server, listens on no network port at all, only on a socket in a directory nobody else may enter, which the panel reaches through the socket that starts it, so no site or other user on the server can ask the model around the panel's permissions, plans and budgets, and it sits at the lowest CPU and disk priority within a memory and CPU cap, so sites and mail always come first. The service is set up the first time you choose **Use this model**, which installs llama.cpp's official release for the server's architecture, checked against the checksum Racksail pins. Then **Local model service** on the **Local models** screen sets its caps:
+
+| Setting | When left empty |
+|---|---|
+| Memory cap (MB) | The model's size, 512 MB and 160 KB for each token of context |
+| CPU cap (%) | Half of the server's cores, and at least one |
+| Threads | One for each 100% of CPU it may use |
+| Context length | 8,192 tokens, or the model's own context when shorter |
+| Stop after idle (minutes) | 10 |
+
+**Turn the service off** removes it; the downloaded models stay.
+
+Backups keep the assistant's settings, providers, models, conversations and usage, but not the models' files, which are large and can be fetched again: once a backup is restored, each model downloads again from where it came from and is checked against its checksum before it's used.
+
+Each request to the local model fits in its context length, with a quarter of it, up to 4,096 tokens, kept for the answer. The tools the model found with `find_tools` and those for the kind of resource on your screen are offered first, without their parameters' descriptions when they take too much room, and the model finds the rest when it needs them. In a long conversation, what tools answered earlier is left out first, and then the earliest exchanges. A longer context keeps more of the conversation, and takes more memory; one shorter than 2,048 tokens is refused, since the assistant's instructions and tools come with every question.
+
+A local model answers more slowly than a provider's, and faster on more cores. The **Test its speed** button of a downloaded model runs llama.cpp's benchmark with it on this server, as the service's user, with its threads, within its memory and CPU caps and at its lowest priority, so a test on a busy server waits for the sites as the service does, and keeps how many tokens a second it read and wrote, which the screen shows beside the model.
+
+### The model picker
+
+The **Local models** screen lists the models of the [catalogs](../marketplace/#catalogs) the marketplace fetches while it is on, with what each needs, and marks one **Recommended** for the server's memory:
+
+| Server memory | Recommended size |
+|---|---|
+| 4 GB or more | Small |
+| 16 GB or more | Medium |
+| 32 GB or more | Large |
+
+Of the models of that size, it recommends the largest, those under a license the Open Source Initiative approved first. Models that need more memory than the server has say so. Racksail's own catalog offers:
+
+| Model | Size | Download | Memory | Context |
+|---|---|---|---|---|
+| Qwen2.5 1.5B Instruct | Small | 1.1 GB | 2,048 MB | 32,768 tokens |
+| Granite 3.3 2B Instruct | Small | 1.5 GB | 3,072 MB | 131,072 tokens |
+| Qwen3 4B | Medium | 2.5 GB | 4,096 MB | 32,768 tokens |
+| Qwen3 8B | Large | 5 GB | 6,400 MB | 32,768 tokens |
+
+The memory each needs is for the service's default context of 8,192 tokens; a longer context takes more.
+
+Every model in a catalog is free to download and use. One under a license the Open Source Initiative hasn't approved shows it, and **Download** waits until you accept it.
+
+**Download** previews the model and the space it takes, then downloads it in the background from its publisher. The screen shows how far it got. A download that was interrupted, by a restart or a dropped connection, picks up where it stopped, and the whole file is checked against the SHA-256 and size its catalog pins before it takes its place, so a file that doesn't match is never used. The screen follows a download as it goes, without asking the server again and again. **Use this model** switches the local model service to the model, which takes over at the next question; the service restarts only when its model or settings change. **Delete** removes the model's file. The model the service answers with can't be deleted, which is refused with `ai.model_in_use`: use another one, or turn the service off, first.
+
+A model that isn't in a catalog can be added by the address of its GGUF file, its SHA-256 and its size, under **Another model**. The same checks apply.
+
+### Which model does what
+
+The module's settings, under **Settings → Assistant**, choose the model each job uses, as `provider/model` or `local`:
+
+| Setting | Used for |
+|---|---|
+| `defaultModel` | Every job without a model of its own |
+| `routing.command` | Questions asked in the command bar |
+| `routing.chat` | Conversations in the dock |
+| `routing.diagnosis` | Explaining errors, fixing failed deploys and diagnostics |
+| `routing.automations` | Writing automations from plain words |
+
+A small local model can answer the command bar quickly while a provider's larger model takes the investigations. Without any of these, the assistant takes the first model of the first provider the person may use, or else the local model. The model menu at the top of the dock shows the conversation's model and switches it, as `/model` does.
+
+## The dock
+
+The assistant's dock sits at the side of every screen. It is open from the start on wide screens; elsewhere the assistant's button opens it. Questions typed in the command bar open it too. The home screen's **Assistant** card shows the model that answers and the tokens used this month, against the budget when there is one.
+
+### What it knows about
+
+A chip above the message box says what you're looking at, such as a site or a database. The assistant gets the screen's address and the resource, and the tools of that screen come first. **Leave out** sends the question without it.
+
+Type `@` to mention resources: the panel's search lists those you may see, and the ones you pick are sent with the question. A resource's ID pasted into the message counts as a mention too.
+
+### Commands
+
+Type `/` for the commands:
+
+| Command | What it does |
+|---|---|
+| `/explain` | Explains what's on the screen, or what you paste after it, such as an error or a log line |
+| `/fix` | Finds out why something failed, such as a deploy, and proposes a fix |
+| `/logs` | Reads a site's or app's latest logs and explains the errors in them |
+| `/index` | Looks at a database's slow queries and suggests indexes |
+| `/diagnose` | Runs the diagnosis that fits a site that is down or slow, mail, DNS, certificates or the disk |
+| `/docs` | Searches this documentation, without a model |
+| `/model` | Chooses the conversation's model |
+| `/mode` | Chooses the conversation's permission mode |
+| `/new` | Starts a new conversation |
+| `/help` | Lists the commands |
+
+### Answers
+
+Answers are written as they come, and **Stop answering** stops one. Besides text, an answer can hold:
+
+- **Change sets**: what the assistant proposes, with **Review and apply the change**, which opens the change's preview. Nothing changes until you apply it there, and what you apply has its history and undo like any other change.
+- **Approvals**: a tool call waiting for you, with its risk and what it will send, and **Approve** or **Deny**.
+- **Reports**: what a diagnosis found, each finding with its state and a link to its evidence.
+- **Logs** and **charts**: log lines and measurements a tool returned, such as a site's response times. Pick a line of a log and **Explain this line** asks about it.
+- **Sources**: links to the pages the answer's evidence comes from, and links in the text to the resources it talks about.
+
+The bar at the top of the dock shows the conversation's model and [permission mode](#permission-modes), each a menu that changes it, and the tokens you or your account used this month, against the budget when there is one.
+
+### Conversations
+
+**Conversations** lists yours, newest first; nobody else sees them, admins included. Delete one, or all of them at once. Conversations are deleted on their own a number of days after their last message, 90 unless `retentionDays` says otherwise.
+
+## Permission modes
+
+What the assistant may do on its own depends on the conversation's mode:
+
+| Mode | What it does |
+|---|---|
+| Ask first | Every change becomes a preview you review and apply, or waits for your approval. The default |
+| Auto | Changes that can be undone, remove no data and are of medium risk at most run when the assistant calls them. The rest are previewed or wait for you, and so do the changes [Tools](#tools) lists that always ask, such as those that reach an address they name |
+| Read only | Looks things up and explains them, and changes nothing |
+
+`permissionMode` in the settings is the mode new conversations start in. The mode menu at the top of the dock, or `/mode`, changes a conversation's own. Whatever the mode, the assistant only does what your permissions allow, and its changes are change sets with their history and undo.
+
+## Asking from where you are
+
+The assistant is a click away where problems show up:
+
+- **The inbox**: every item has **Explain this**, and failures, such as a failed deploy, **Fix it**.
+- **The command bar**, about the resource on screen or one you searched for: **Ask the assistant about** it, for any resource; **Fix the failed deploy** and **Explain the errors in the logs** of sites and apps; **Suggest indexes** for databases.
+- **A log line**: select it in any of the panel's logs, such as a job's or a site's, or pick it in a log the assistant showed, and choose **Explain this line**. Selecting a word takes in its whole line, and selecting several lines asks about all of them. A line copied from anywhere else can be sent after `/explain`.
+
+Each opens the dock with the question asked. Modules of the panel ask the same way, by sending a `racksail:assistant-ask` event to the window, with the question as its detail's `question`.
+
+## Diagnostics
+
+**Diagnostics** on the assistant's screen runs a check and ends in a report:
+
+| Check | Looks at |
+|---|---|
+| A site is down | The site's state and conditions, whether the world sees the DNS records its domains need, the errors in the newest lines of its logs, and whether its units run |
+| A site is slow | The same, the answers in its access log that took 2 seconds or more, and the memory its processes use next to their limit |
+| Mail isn't delivered | The mail domain an address or host name is under, with each of its deliverability checks: its DNS records, reverse DNS, port 25, blocklists, SPF, DKIM, DMARC and its certificate |
+| DNS | The zone a name is in: whether the parent zone delegates it to its name servers, they answer for it, the glue and DS records match, and the world's resolvers see the name |
+| Certificates | Whether the domains of every site, or of the one you name, point here and are verified, which their certificates need, and when the certificates of the server's own services, such as mail's, expire |
+| Disk space | How full the server's pools and its other filesystems are, with a warning from 85% and a problem from 95%, the health of its disks and pools, and the panel's own health checks |
+| A migration | Every migration, or the one you name: its state, the stage it's at and why its last job failed |
+
+The target is a site's name or one of its domains, a domain, a name in a zone or a migration's name, or the ID of any of them. It's found by its ID, else by a name or domain it has exactly, else by a part of its name when only one matches. When nothing matches, or several do, the report says so and names them, rather than diagnosing something else. Left empty, a site, mail or DNS check takes the only one there is, and the certificate and migration checks look at all of them.
+
+The report gives the worst of what was found, then each finding: fine, a warning, a problem, or skipped, when a module isn't on or you may not see what it looks at. A finding that is skipped because a module is off names the module, and what the rest of the check looks at still runs: with web hosting off, the certificate check still checks the server's own certificates; with storage or monitoring off, the disk check still reads the rest. Findings link to their evidence. **Ask the assistant about it** opens the dock with the report, once the assistant has a model. The assistant runs the same diagnoses itself when it investigates, and `/diagnose` asks it to.
+
+Reports are in the language the panel is shown in. The API gives each title, finding and sentence in English and as a code with the values it names, which the panel's pages and other clients word in their reader's language; the assistant reads the English.
+
+```sh
+racksail ai run-ai-diagnosis site-down --target shop.example.com
+```
+
+## Searching the documentation
+
+The panel carries this documentation and searches it with SQLite's full-text search, so `/docs` and the documentation search answer without a model and without leaving the server. The assistant searches it too, and links the sections it used.
+
+```sh
+racksail ai search-ai-docs --search "dkim records"
+```
+
+## Tools
+
+The assistant's tools are the API's operations, made for each person from what they may do: an operation they may not use is never offered. Tools are grouped by module and kind and each carries its risk; those of the screen you're on are offered first, and the assistant finds the rest when it needs them. A tool that changes something becomes a change set, as described under [Permission modes](#permission-modes). One answer takes 12 rounds of tool calls at most, or what `maxToolRounds` says.
+
+The assistant has no tool that runs any command it likes, sends requests to addresses of its choosing or sends email, and the panel never offers one, whatever the operation. Nor does it have one that changes where the panel sends things: notification channels, mail relays, webhooks, billing connections, people's own email addresses, and the contact addresses of customers and resellers are yours to change, never the assistant's, so nothing a log or an email says can have the panel's events, notices or mail sent elsewhere. The only exception is the shell tool, which is off unless root on the server turns it on, as [Safety](#safety) describes.
+
+Some changes are proposed like any other, but always wait for your approval, in auto mode too: those that reach an address they name, since a prompt injection could have chosen the address, and those whose call doesn't show all they change. A tool that asks only for some of its fields says which, and a call that leaves them empty runs as the mode allows. They are changes that:
+
+- Route mail elsewhere: forwarding aliases, mailboxes that forward, filters, autoresponders, imports from other servers, mail relays and the postmaster address.
+- Email an address: opening an account with an owner, who gets a sign-in link, and rewording the emails customers get.
+- Send data to, fetch from or connect to an address or host: backup destinations and the keys backups are encrypted to, monitoring checks and metrics export, ISO images, sites' Git and archive sources and container images, catalogs, add-on packages and update mirrors, apps' and stacks' images and registries, publications' and SSO apps' upstreams, sign-in providers, OpenID Connect apps' redirect addresses, DNS forwarders, secondaries and zone transfers, port forwards, mesh relays, UPS servers, recipes' checks and migrations' sources.
+- Point a domain somewhere: DNS records, and the records of a zone you import, since an MX record says which server gets the domain's mail.
+- Bring back what the call doesn't show: restoring an account from a backup, importing a migration's accounts, and going back to a recipe's earlier settings or to the panel's release before an update, any of which could bring back a forwarding or an address someone removed, and putting back a file security scanning quarantined, which could be a web shell that takes commands from anywhere.
+- Change what add-ons add: their kinds' fields and actions aren't known until an add-on is installed, so nothing can tell in advance which of them reach an address.
+- Make and run automations: adding, changing or importing a workflow, whose steps can make any change and whose notifications can email an address, and running a workflow or approving a run, which then takes steps the call doesn't show.
+
+Submitting, applying and undoing change sets, and importing account archives, are never tools: what they change isn't in what the assistant sends, so nothing could check it. They're yours, in the panel: the assistant's changes are previews you apply there, and a change set's page undoes it.
+
+## The MCP server
+
+Assistant apps outside the panel, such as desktop chat apps and code editors, can use the same tools through the MCP server, at:
+
+```text
+https://panel.example.com/api/v1/ai/mcp
+```
+
+It speaks the Model Context Protocol over its streamable HTTP transport, versions `2025-06-18`, `2025-03-26` and `2024-11-05`, and answers each message with JSON. Apps sign in with an [API token](../../security/api-tokens/) that has `ai.mcp.use` and the permissions the app should have, sent as `Authorization: Bearer`. Make one under **Settings → API tokens** for each app, with only the accounts and permissions it needs.
+
+The server lists the tools the token may use, marked read only or destructive, with the documentation search and the diagnoses. Tools that change something take `dryRun`, which previews the change as a change set without applying it. A change that reaches an address it names, or brings back what the call doesn't show, as [Tools](#tools) lists, is only ever previewed here, whatever the app asks: you apply its change set in the panel once you've checked it. Apps get no tool that applies, undoes or submits change sets either, so they can't apply such a preview themselves. Configure your app with the address and the header, or try it:
+
+```sh
+curl -s https://panel.example.com/api/v1/ai/mcp \
+  -H "Authorization: Bearer $RACKSAIL_TOKEN" -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+## Safety
+
+- **What the server says is data.** Logs, files, emails, DNS records, web pages and every other outside source reach the model marked as untrusted data, which it is told never to take instructions from, whoever they claim to come from.
+- **Secrets stay out.** Before anything reaches a model, passwords, private keys, API keys and tokens of the common services, credentials in addresses, bearer tokens, signed tokens and fields named like secrets are replaced with placeholders such as `[secret-1]`. A provider never sees them.
+- **No open-ended tools.** Commands, requests to any address, email, and applying or undoing change sets are never tools, and changes that reach an address they name or bring back what the call doesn't show always wait for you, as [Tools](#tools) says.
+- **The shell tool** lets the server's admins have the assistant propose shell commands, for what no tool does. It is off, and stays off unless three things allow it: `shellTool` in the settings; the file `/var/lib/racksail-agent/allow-assistant-shell`, which only root can make, so a panel that was broken into can't allow itself a root shell; and the `ai.shell.run` permission. Each command is shown on its own, with why the assistant wants it, and runs as root only once you confirm it's you; it stops after two minutes. The audit log keeps every command, run, refused or failed, with who approved it, how it exited and what it printed, secrets redacted and each stream cut at 8 KiB. Read-only conversations never offer it.
+- **Hooks** can refuse a question before it's answered, such as outside business hours, and see what each answer used, as [Hooks](#hooks) lists.
+
+## Privacy and budgets
+
+**Accounts** on the assistant's screen sets, for each account, what its people may do with the assistant:
+
+- **Only some providers**: the providers they may use; every provider without it.
+- **Only local models**: no provider at all, so their questions never leave the server.
+- **Tokens a month**: their budget. Once it's used, questions are refused with `ai.budget_spent` until the next month.
+- **Turn the assistant off for the account**: no assistant for them, with `ai.access_disabled`.
+
+`localOnly` in the module's settings keeps every question on the server, whatever providers are set up.
+
+With hosting, the assistant is a feature of [plans](../hosting/#plans): the people of an account on a plan without it are refused with `capabilities.not_in_plan`, which names the plan, and the plan's `ai.tokens` limit is the account's monthly budget. An account with both a plan's limit and its own takes the smaller.
+
+**Usage** on the assistant's screen shows the tokens used, by month, account, person and model, to those with `ai.usage.read`: the server's admins see everyone's, and an account's people their own account's.
+
+Resellers use the assistant as themselves, outside their accounts' plans and budgets, or as one of their accounts when they name it. Someone who is one of the people of several accounts talks as the first of them unless they name another: the API's `account` parameter on the status, a new conversation and the MCP server picks it, and a conversation stays in the account it was started in, whose plan and budget it uses.
+
+```sh
+racksail ai get-ai-usage --months 2
+```
+
+## Languages
+
+The assistant answers in the language the panel is shown in, whatever language the server's logs and tools answer in. Reports, and what the panel itself writes in a conversation, such as that an answer took too many rounds of tools, are worded in that language too.
+
+## Settings
+
+The module's settings are part of its `core.module` resource: **Settings → Assistant**, or **Edit** on the module's screen under **Panel → Modules**.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `permissionMode` | `ask` | The mode new conversations start in: `ask`, `auto` or `read-only` |
+| `retentionDays` | 90 | How many days after their last message conversations are deleted |
+| `defaultModel` | | The model jobs without one of their own use |
+| `routing` | | The model of each job, as [Which model does what](#which-model-does-what) lists |
+| `localOnly` | off | Uses local models only, whatever providers are set up |
+| `maxToolRounds` | 12 | How many rounds of tool calls one answer may take |
+| `shellTool` | off | Offers the shell tool to the server's admins, as [Safety](#safety) describes |
+
+## Who can do what
+
+| Permission | What it allows |
+|---|---|
+| `ai.chat.use` | Talking to the assistant, and keeping and deleting one's conversations |
+| `ai.usage.read` | Seeing the assistant's usage |
+| `ai.mcp.use` | Using the tools from outside assistant apps through the MCP server |
+| `ai.shell.run` | Approving the shell commands the assistant proposes |
+
+Providers, local models, the local model service and accounts' access are resources with permissions of their own, such as `ai.provider.create` or `ai.model.speed_test`, which the server's admins have.
+
+## Hooks
+
+Besides the hook points every kind has, the module adds two:
+
+| Hook point | What hooks get |
+|---|---|
+| `ai.turn.before` | A message about to be answered, with the person, their account, the model and the job; a validate hook that refuses holds the answer back |
+| `ai.turn.after` | An answer that was written, with the tokens it used and the tools it called |

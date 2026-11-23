@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"net/url"
 	"path"
@@ -171,7 +172,14 @@ const (
 	// take data out of.
 	TransferDownload TransferMethod = "download"
 	// TransferArchive takes a directory or file out of an archive: one a
-	// person uploaded, or one a download fetched.
+	// person uploaded or the source's download reach fetched, one a
+	// download fetched, or one another archive transfer took out. With an
+	// ID it takes a file out as an archive for other archive transfers,
+	// such as the compressed archive of a site's files inside a panel's
+	// backup (web/example.com/domain_data.tar.zst), rather than filling an
+	// item's data. A dump, zone or certificate kept compressed with gzip
+	// or zstd, as panels keep their dumps (db/shop/shop.sql.zst), is
+	// decompressed as it is taken out.
 	TransferArchive TransferMethod = "archive"
 	// TransferMounted copies from the source's disks moved into this
 	// server, such as an Unraid server's, which the storage module mounts
@@ -190,13 +198,15 @@ var TransferMethods = []TransferMethod{TransferRsync, TransferDump, TransferIMAP
 // ImportTransfer says how some of an item's data comes over.
 type ImportTransfer struct {
 	// Item and Data are the key of the item and the name of its data the
-	// transfer fills. A download that archive transfers take data out of
-	// fills none and has an ID instead.
+	// transfer fills. A download or archive transfer that keeps an
+	// archive for archive transfers to take data out of fills none and
+	// has an ID instead.
 	Item string `json:"item,omitempty" doc:"The key of the item whose data it is"`
 	Data string `json:"data,omitempty" doc:"The name of the item's data it fills" example:"files"`
-	// ID names a download, for the archive transfers that take data out
+	// ID names the archive a download fetches, or an archive transfer
+	// takes out of another, for the archive transfers that take data out
 	// of it.
-	ID     string         `json:"id,omitempty" doc:"The name of a download that archive transfers take data out of" example:"acme-backup"`
+	ID     string         `json:"id,omitempty" doc:"The name of the archive a download fetches, or an archive transfer takes out of another, for archive transfers to take data out of" example:"acme-backup"`
 	Method TransferMethod `json:"method" enum:"rsync,dump,imap,download,archive,mounted,adopt" doc:"How the data comes over"`
 	// SSH is how rsync and dump transfers reach the source.
 	SSH *SSHEndpoint `json:"ssh,omitempty" doc:"How the source is reached over SSH"`
@@ -211,9 +221,10 @@ type ImportTransfer struct {
 	// array/media, or the slot of a parity pool's data disk, such as
 	// disk1/appdata/jellyfin.
 	Path string `json:"path,omitempty" doc:"The path on the source, inside the archive, or in the source's pools, starting with a pool's name or a disk's slot" example:"/home/acme/public_html"`
-	// Archive is the ID of the download an archive transfer takes data
-	// out of; the archive a person uploaded when empty.
-	Archive string `json:"archive,omitempty" doc:"The download an archive transfer takes data out of; the uploaded archive when left out"`
+	// Archive is the ID of the download, or of the archive transfer, whose
+	// archive an archive transfer takes data out of; the archive a person
+	// uploaded, or the source's download reach fetched, when empty.
+	Archive string `json:"archive,omitempty" doc:"The download or archive transfer, by its ID, whose archive an archive transfer takes data out of; the archive uploaded or fetched for the source when left out"`
 	// Exclude are patterns of what rsync and copies leave out, such as
 	// caches.
 	Exclude []string `json:"exclude,omitempty" doc:"Patterns of what is left out"`
@@ -251,6 +262,9 @@ type HTTPEndpoint struct {
 	// in hex, for sources whose certificates no authority signed, such as
 	// WHM on its own port; the system's roots check it otherwise.
 	CertSHA256 string `json:"certSha256,omitempty" doc:"The SHA-256 of the source's certificate, for one no authority signed"`
+	// SHA256 is the file's own SHA-256, in hex, which the download checks
+	// once it is fetched, when the source knows it.
+	SHA256 string `json:"sha256,omitempty" doc:"The SHA-256 of the file, checked once it is fetched"`
 	// Header, Prefix and Secret sign the request in: the header holds
 	// Prefix followed by the secret's value, such as Authorization with
 	// "whm root:" and the WHM API token.
@@ -420,9 +434,9 @@ func (t ImportTransfer) Validate() error {
 	if !slices.Contains(TransferMethods, t.Method) {
 		return fmt.Errorf("the transfer of %s has the method %q", t.what(), t.Method)
 	}
-	if t.Method == TransferDownload && t.ID != "" {
+	if t.KeepsArchive() {
 		if t.Item != "" || t.Data != "" || !transferIDPattern.MatchString(t.ID) {
-			return fmt.Errorf("the download %q is an archive for other transfers, so it fills no item's data itself", t.ID)
+			return fmt.Errorf("the %s %q keeps an archive for other transfers, so it fills no item's data itself", t.Method, t.ID)
 		}
 	} else if t.Item == "" || t.Data == "" || t.ID != "" {
 		return errors.New("a transfer needs the item and the data it fills")
@@ -493,8 +507,8 @@ func (t ImportTransfer) Validate() error {
 		if clean, err := capabilities.CleanRelativePath(t.Path); err != nil || clean == "" || clean != t.Path {
 			return fmt.Errorf("the archive transfer of %s needs a clean path inside the archive", t.what())
 		}
-		if t.Archive != "" && !transferIDPattern.MatchString(t.Archive) {
-			return fmt.Errorf("the archive transfer of %s takes data out of %q, which isn't a download's name", t.what(), t.Archive)
+		if t.Archive != "" && (!transferIDPattern.MatchString(t.Archive) || t.Archive == t.ID) {
+			return fmt.Errorf("the archive transfer of %s takes data out of %q, which isn't the name of another archive", t.what(), t.Archive)
 		}
 	case TransferMounted, TransferAdopt:
 		if clean, err := capabilities.CleanRelativePath(t.Path); err != nil || clean == "" || clean != t.Path {
@@ -546,6 +560,8 @@ func (h *HTTPEndpoint) validate() error {
 	switch {
 	case h.CertSHA256 != "" && !certPattern.MatchString(h.CertSHA256):
 		return errors.New("the certificate's SHA-256 isn't 64 hex digits")
+	case h.SHA256 != "" && !certPattern.MatchString(h.SHA256):
+		return errors.New("the file's SHA-256 isn't 64 hex digits")
 	case (h.Header == "") != (h.Secret == ""):
 		return errors.New("a header signs the request in with a secret setting, and a secret setting needs its header")
 	case h.Header != "" && !headerPattern.MatchString(h.Header):
@@ -608,19 +624,29 @@ func SourceAddress(addr netip.Addr, own []netip.Addr) error {
 	return nil
 }
 
+// KeepsArchive reports whether the transfer keeps an archive for other
+// archive transfers rather than filling an item's data: a download or an
+// archive transfer with an ID.
+func (t ImportTransfer) KeepsArchive() bool {
+	return t.ID != "" && (t.Method == TransferDownload || t.Method == TransferArchive)
+}
+
 // ValidateTransfers checks transfers on their own and together: each item's
-// data is filled once, downloads have names of their own, and archive
-// transfers take data out of downloads among them.
+// data is filled once, the archives downloads and archive transfers keep
+// have names of their own, and archive transfers take data out of those
+// among them, never out of one that comes out of themselves.
 func ValidateTransfers(ts []ImportTransfer) error {
 	var errs []error
 	filled := map[string]bool{}
-	downloads := map[string]bool{}
+	// kept are the archives kept, by their IDs, with the one each comes out
+	// of: "" for a download, or the uploaded archive.
+	kept := map[string]string{}
 	for _, t := range ts {
-		if t.Method == TransferDownload && t.ID != "" {
-			if downloads[t.ID] {
-				errs = append(errs, fmt.Errorf("two downloads are called %s", t.ID))
+		if t.KeepsArchive() {
+			if _, dup := kept[t.ID]; dup {
+				errs = append(errs, fmt.Errorf("two archives are called %s", t.ID))
 			}
-			downloads[t.ID] = true
+			kept[t.ID] = t.Archive
 		}
 	}
 	for _, t := range ts {
@@ -635,8 +661,20 @@ func ValidateTransfers(ts []ImportTransfer) error {
 			}
 			filled[key] = true
 		}
-		if t.Archive != "" && !downloads[t.Archive] {
-			errs = append(errs, fmt.Errorf("the archive transfer of %s takes data out of %s, which no download fetches", t.Item, t.Archive))
+		if _, ok := kept[t.Archive]; t.Archive != "" && !ok {
+			errs = append(errs, fmt.Errorf("the archive transfer of %s takes data out of %s, which no download or archive transfer keeps", t.what(), t.Archive))
+		}
+	}
+	// An archive kept out of another comes, in the end, out of one a
+	// download fetched or the archive uploaded, never out of itself.
+	for _, id := range slices.Sorted(maps.Keys(kept)) {
+		seen := map[string]bool{id: true}
+		for at := kept[id]; at != ""; at = kept[at] {
+			if seen[at] {
+				errs = append(errs, fmt.Errorf("the archive %s is taken out of itself, through %s", id, at))
+				break
+			}
+			seen[at] = true
 		}
 	}
 	return errors.Join(errs...)

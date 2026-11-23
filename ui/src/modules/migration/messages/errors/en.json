@@ -1,7 +1,7 @@
 {
   "error.migration.busy": "The migration is busy with a job already: {job}. Wait for it to finish or cancel it.",
   "error.migration.stage": "The migration can't {action} yet: {reason}.",
-  "error.migration.unknown_source": "There is no migration source called {source}. Choose cwp, ssh, or an importer an add-on provides.",
+  "error.migration.unknown_source": "There is no migration source called {source}. Choose one the sources list has: cwp, ssh, or an importer an add-on provides.",
   "error.migration.blocked": "The plan has to change before data is copied: {reason}.",
   "error.migration.modules_off": "Turn on {modules} first: they keep what this migration imports.",
   "error.migration.nothing_to_copy": "Nothing is chosen to come over. Choose accounts or map what comes over first.",
@@ -9,7 +9,7 @@
   "error.migration.no_host_key": "Confirm the source's host key first: look its keys up and choose the one its owner sees.",
   "error.migration.source_secrets": "The source's settings name a secret that isn't the migration's own.",
   "error.migration.nothing_to_catch_up": "No imported mailbox has mail to catch up.",
-  "error.migration.transfer_method": "The source copies {item} by {method}, which only the sources that bring their own copies, such as cPanel's backups or Unraid's disks, use.",
+  "error.migration.transfer_method": "The source copies {item} by {method}, which this server doesn't copy by: it copies by {methods}, and by what a source copies itself.",
   "error.migration.no_mail_password": "{user}'s mail can't be copied without its password: type it on the mapping screen.",
   "error.migration.zones_read_only": "This source's zones can't be changed by the migration. Turn off changing the old server's zones in the cutover settings, and lower the TTLs where the domains' DNS is hosted.",
   "error.migration.unreachable": "{host} can't be reached over SSH: {reason}. Check its name or address, its port and that its firewall lets this server in.",
@@ -20,5 +20,12 @@
   "error.migration.server_not_synced": "The data of the source's own items hasn't been copied yet. Copy it before importing.",
   "error.migration.password_file_outside": "{file} isn't within {home} on the old server once its links are followed, so it doesn't come over; copy it and set its path by hand.",
   "error.migration.read_as": "{item} is read as {user} on the old server, so that it brings nothing {user} couldn't read there, and the migration signs in as {login}. Sign in as root, or as {user}.",
-  "error.migration.shared_directory": "{dir} on the old server can be changed by users other than root, so {item} isn't read there as root: choose the user its files are read as on the mapping screen."
+  "error.migration.shared_directory": "{dir} on the old server can be changed by users other than root, so {item} isn't read there as root: choose the user its files are read as on the mapping screen.",
+  "error.migration.not_uploaded": "This migration's source isn't read from an uploaded archive, so nothing is uploaded to it.",
+  "error.migration.pool_migrating": "{pool} stays as it came until {migration} finishes, since what it imported is read from it where it is. Finish the migration first.",
+  "error.migration.storage_off": "The source's disks are read where they are through the storage module, which is off. Turn it on and copy again.",
+  "error.migration.upload_chunk": "Piece {index} of the archive has {size} bytes, and it needs {want}: every piece but the last is 8 MiB.",
+  "error.migration.upload_finished": "The migration is finished, and its staging directory with the upload is gone.",
+  "error.migration.upload_incomplete": "The archive isn't all uploaded yet: {bytes} of {size} are there. Carry on uploading it first.",
+  "error.migration.upload_mismatch": "The uploaded archive isn't the one described: {reason}. Upload it again."
 }

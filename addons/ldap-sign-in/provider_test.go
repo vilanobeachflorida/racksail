@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/addons/internal/catalogtest"
 	"github.com/vilanobeachflorida/racksail/addons/ldap-sign-in/ldap/ldaptest"
 )
 
@@ -31,7 +32,8 @@ var directory = []ldaptest.Entry{
 // what the add-on answered.
 func call(t *testing.T, method string, settings, input any) (int, map[string]any) {
 	t.Helper()
-	a := addon(slog.New(slog.DiscardHandler))
+	a := ldapSignIn()
+	a.Log = slog.New(slog.DiscardHandler)
 	body, err := json.Marshal(map[string]any{"input": map[string]any{"settings": settings, "input": input}})
 	if err != nil {
 		t.Fatal(err)
@@ -229,4 +231,8 @@ func mustJSON(t *testing.T, v any) json.RawMessage {
 		t.Fatal(err)
 	}
 	return b
+}
+
+func TestCatalogManifest(t *testing.T) {
+	catalogtest.Manifest(t, ldapSignIn())
 }

@@ -28,7 +28,7 @@ permissions:
 | `hooks` | The hook levels the add-on may use: `observe`, `validate`, `modify` and `system` | No hooks. Every hook in the manifest needs its level here |
 | `read` | Kinds of resources it may see. A kind on its own covers all of it: the settings, the status and the labels. With `fields`, as dotted paths, it sees those fields of the settings, the status's phase and, with `labels: true`, the labels | It learns which resources change and how, but none of their settings |
 | `write` | Kinds it may change, with the same lists. A kind on its own covers whole resources: their settings and labels, deleting them and every action. With `fields`, it may create resources and change those fields, and nothing else unless the scope also has `labels: true`, `delete: true` or the `actions` it may run. A resource it creates gets the rest of its settings from the kind's defaults, as anyone's does. Writing a field includes reading it | It changes nothing |
-| `secrets` | Reading the secrets of the resources it may read, such as a database user's password. People see it in red when they approve it | Secrets never reach it |
+| `secrets` | Reading the secrets of the resources it may read, such as a database user's password. With `fields`, only the secrets those fields hold. People see it in red when they approve it | Secrets never reach it |
 | `network` | Hosts it may connect to: names, IP addresses or networks such as `203.0.113.0/24` | No network at all |
 | `resources` | The most CPU, in percent of one CPU, and memory its process may use | 20% of a CPU and 64 MB |
 | `override` | `core.override`, which loosens the [invariants](../hooks/#configuration-patches-and-invariants) no hook can otherwise touch | Hooks can only make the invariants stricter |

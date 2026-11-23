@@ -22,6 +22,11 @@ const eventReadPermission = "core.event.read";
 const InboxCard = lazy(() => import("./screens/inbox/card"));
 // Add-ons' cards load only when there are some.
 const AddonCards = lazy(() => import("./addon-cards"));
+// The setup wizard's card loads with its words, for the server's admins.
+const SetupCard = lazy(() => import("./onboarding/card"));
+
+/** Who may see the setup wizard, as internal/installer/setupapi checks it. */
+const setupReadPermission = "core.setup.read";
 
 // One lazy component per card loader, so re-rendering the home screen never
 // loads or remounts a card.
@@ -73,6 +78,13 @@ export function Home() {
     <div className="mx-auto flex max-w-6xl flex-col gap-6">
       <h1 className="font-semibold text-2xl">{intl.formatMessage(messages.homeTitle)}</h1>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {allowed(setupReadPermission) ? (
+          <Suspense fallback={null}>
+            <div className={cn("empty:hidden", spans.large)}>
+              <SetupCard />
+            </div>
+          </Suspense>
+        ) : null}
         <div className={spans.large}>
           <Suspense fallback={loading}>
             <InboxCard />

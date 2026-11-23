@@ -59,6 +59,7 @@ func newPanelCommand() *cobra.Command {
 			if err := c.bootstrap(ctx, cmd.ErrOrStderr()); err != nil {
 				return err
 			}
+			c.serveConsoleRequests(ctx)
 			apiServer, err := c.apiServer(c.identity, false)
 			if err != nil {
 				return err

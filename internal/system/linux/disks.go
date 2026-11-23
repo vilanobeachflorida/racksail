@@ -400,7 +400,7 @@ func (d *disks) Wipe(ctx context.Context, device string) error {
 }
 
 var (
-	partitionTypeCodes = map[string]string{"efi": "EF00", "linux": "8300", "raid": "FD00", "swap": "8200"}
+	partitionTypeCodes = map[string]string{"bios": "EF02", "efi": "EF00", "linux": "8300", "raid": "FD00", "swap": "8200"}
 	labelPattern       = regexp.MustCompile(`^[A-Za-z0-9_.-]{0,32}$`)
 )
 

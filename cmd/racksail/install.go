@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/spf13/cobra"
 
@@ -21,20 +23,40 @@ func newInstallCommand() *cobra.Command {
 	var dryRun, simulated, convert bool
 	cmd := &cobra.Command{
 		Use:   "install",
-		Short: "Turn this Debian 13 server into a Racksail server, from an answers file",
-		Long: "Reads an answers file (see spec/schemas/answers.schema.json) and carries it out. The convert mode " +
-			"sets up the running Debian 13 system: Racksail's users, directories and services; --convert does that " +
-			"without an answers file. The install and restore modes erase disks, so they run from the Racksail " +
-			"installer image. --dry-run shows the plan without changing anything.",
+		Short: "Install Racksail from the installer image, or turn this Debian 13 server into a Racksail server",
+		Long: "On the Racksail installer image, racksail install looks for an answers file (see " +
+			"spec/schemas/answers.schema.json) on a USB stick labelled RACKSAIL or at the URL of the racksail.answers " +
+			"kernel parameter and carries it out unattended; without one it shows the terminal installer, which can " +
+			"also install from a browser, restore a server from its backup or rescue an installed one. The install " +
+			"and restore modes erase disks, so they run only from the image. On a running Debian 13 system, the " +
+			"convert mode sets up Racksail's users, directories and services; --convert does that without an answers " +
+			"file. --dry-run shows the plan without changing anything; --sim carries it out on a simulated server, or " +
+			"a simulated installer image, where the terminal installer runs too.",
 		Example: "  racksail install --convert --dry-run\n  sudo racksail install --convert\n" +
-			"  sudo racksail install --answers answers.yaml",
+			"  sudo racksail install --answers answers.yaml\n  racksail install --sim --answers install.yaml\n" +
+			"  racksail install --sim",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var data []byte
 			var err error
+			var image *system.Backend
+			if !convert && answersPath == "" {
+				if image, err = installerImage(cmd, simulated); err != nil {
+					return err
+				}
+			}
 			switch {
 			case answersPath == "" && convert:
 				data = []byte("format: 1\nmode: convert\n")
+			case answersPath == "" && image != nil:
+				data, err = lookForAnswers(cmd, image)
+				if errors.Is(err, errNoAnswers) && interactive(cmd) && !dryRun {
+					source := binary
+					if source == "" {
+						source = installer.ImageSource
+					}
+					return terminalInstall(cmd, image, source, simulated)
+				}
 			case answersPath == "":
 				return errors.New("give an answers file with --answers, or use --convert to set up this server as it is")
 			case answersPath == "-":
@@ -45,15 +67,31 @@ func newInstallCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// Answers the image found by itself are looked for again each
+			// time it starts the installer, which it does as soon as the
+			// installer exits.
+			found := answersPath == "" && image != nil && !dryRun
 			a, err := installer.ParseAnswers(data)
 			if err != nil {
-				return err
+				return holdOnImage(cmd, found, err)
 			}
 			if convert && a.Mode != installer.ModeConvert {
 				return fmt.Errorf("--convert sets up this server as it is, but the answers file is for the %s mode", a.Mode)
 			}
 			if a.Mode != installer.ModeConvert {
-				return fmt.Errorf("the %s mode erases disks, so it runs from the Racksail installer image, not on a running system; to set up this server as it is, use mode: convert", a.Mode)
+				if image == nil {
+					if image, err = installerImage(cmd, simulated); err != nil {
+						return err
+					}
+				}
+				if image == nil {
+					return fmt.Errorf("the %s mode erases disks, so it runs from the Racksail installer image, not on a running system; to set up this server as it is, use mode: convert", a.Mode)
+				}
+				source := binary
+				if source == "" {
+					source = installer.ImageSource
+				}
+				return holdOnImage(cmd, found, imageInstall(cmd, image, a, source, simulated, dryRun))
 			}
 			if binary == "" && simulated {
 				// The simulated server has Racksail where its package puts it.
@@ -97,7 +135,10 @@ func newInstallCommand() *cobra.Command {
 					return err
 				}
 			}
-			client := agent.NewLocal(backend, nil)
+			// Each operation's log line would land between the steps the
+			// person follows, so only what went wrong is shown.
+			quiet := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: slog.LevelWarn}))
+			client := agent.NewLocal(backend, quiet)
 			return installer.Convert(cmd.Context(), client, steps, func(i int, s installer.Step) {
 				fmt.Fprintf(out, "[%d/%d] %s\n", i+1, len(steps), s.Title)
 			})
@@ -109,4 +150,43 @@ func newInstallCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show the plan without changing anything")
 	cmd.Flags().BoolVar(&simulated, "sim", false, "carry out the plan on a simulated server")
 	return cmd
+}
+
+// installerImage returns the backend of the installer image this runs on,
+// the simulated one with --sim, or nil off the image.
+func installerImage(cmd *cobra.Command, simulated bool) (*system.Backend, error) {
+	if simulated {
+		m, err := installer.SimulatedImage()
+		if err != nil {
+			return nil, err
+		}
+		return m.Backend(), nil
+	}
+	if runtime.GOOS != "linux" {
+		return nil, nil
+	}
+	b, err := linux.New(cmd.Context())
+	if err != nil {
+		return nil, err
+	}
+	if !installer.OnImage(cmd.Context(), b.Files) {
+		return nil, nil
+	}
+	if err := requireRoot("installing"); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// holdOnImage keeps why an install the image started from its own answers
+// failed on the screen until someone presses Enter. The image starts the
+// installer again the moment it exits, which would scroll the reason away
+// and fail the same way every second.
+func holdOnImage(cmd *cobra.Command, found bool, err error) error {
+	if err == nil || !found || !interactive(cmd) {
+		return err
+	}
+	fmt.Fprintf(cmd.ErrOrStderr(), "racksail: %v\n", err)
+	waitForEnter(cmd, "Fix the answers or what they need, then press Enter to look for them again.")
+	return nil
 }

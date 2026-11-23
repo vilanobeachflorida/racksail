@@ -26,12 +26,26 @@ type SourceInfo struct {
 	Name        string `json:"name" doc:"What a migration's settings name it by" example:"cwp"`
 	Title       string `json:"title" doc:"What it is called"`
 	Description string `json:"description" doc:"What it brings over"`
-	// Reach is how it is reached: ssh, or addon for an add-on's importer,
-	// which takes the settings its add-on describes.
-	Reach string `json:"reach" enum:"ssh,addon" doc:"How the source is reached: over SSH, or as its add-on says"`
+	// Reach is its default reach, the first of Reaches: addon for an
+	// add-on's importer, which takes the settings its add-on describes.
+	Reach string `json:"reach" enum:"ssh,upload,download,api,mounted,addon" doc:"How the source is reached when the settings don't choose: the first of its reaches"`
+	// Reaches are the ways it can be reached, its default first; the
+	// settings of a migration choose one with the block of that name.
+	Reaches []string `json:"reaches" doc:"The ways the source can be reached, its default first: over SSH, from an uploaded archive, from an archive fetched over HTTPS, through its HTTPS API, from a directory mounted on this server, or as its add-on says"`
+	// Fields are its own settings, in the settings' options.
+	Fields []source.Field `json:"fields,omitempty" doc:"Its own settings, kept in the settings' options; secret ones go to the migration's secrets"`
 	// Mapping says people choose what comes over on a mapping screen.
 	Mapping bool   `json:"mapping,omitempty" doc:"Whether people map what comes over by hand"`
 	Owner   string `json:"owner,omitempty" doc:"The add-on that provides it, for an add-on's importer"`
+}
+
+// sourceInfo describes a source the module comes with.
+func sourceInfo(s source.Source) SourceInfo {
+	info := SourceInfo{Name: s.Name, Title: s.Title, Description: s.Description, Reach: string(s.Reaches[0]), Mapping: s.Mapping, Fields: s.Fields}
+	for _, r := range s.Reaches {
+		info.Reaches = append(info.Reaches, string(r))
+	}
+	return info
 }
 
 // SourcesOutput lists the sources.
@@ -71,11 +85,13 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	read := auth.KindPermission(KindMigration, "read")
 	create := auth.KindPermission(KindMigration, "create")
 	update := auth.KindPermission(KindMigration, "update")
+	m.registerUploads(a, svc)
 
 	op := huma.Operation{
 		OperationID: "listMigrationSources", Method: http.MethodGet, Path: api.Prefix + "/migration/sources", Tags: []string{tag}, Security: api.Protected,
-		Summary:     "List the kinds of servers migrations import from",
-		Description: "Lists the sources the migration module comes with, such as CentOS Web Panel and any server over SSH, and the importers add-ons provide.",
+		Summary: "List the kinds of servers migrations import from",
+		Description: "Lists the sources the migration module comes with, such as CentOS Web Panel and any server over SSH, and the importers add-ons provide, " +
+			"with the ways each is reached and its own settings, from which a migration's settings are made.",
 	}
 	api.Describe(&op, api.Info{Kind: KindMigration, Operation: "sources", Permission: string(read), Risk: store.RiskRead})
 	huma.Register(a, op, func(ctx context.Context, _ *struct{}) (*SourcesOutput, error) {
@@ -84,7 +100,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		}
 		out := &SourcesOutput{}
 		for _, s := range source.All() {
-			out.Body.Sources = append(out.Body.Sources, SourceInfo{Name: s.Name, Title: s.Title, Description: s.Description, Reach: string(s.Reach), Mapping: s.Mapping})
+			out.Body.Sources = append(out.Body.Sources, sourceInfo(s))
 		}
 		if svc.Hooks != nil && svc.Hooks.Registry != nil {
 			for _, reg := range svc.Hooks.Registry.Providers(hooks.ProvideImporter) {
@@ -92,7 +108,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 					continue
 				}
 				out.Body.Sources = append(out.Body.Sources, SourceInfo{Name: reg.Provider.Name, Title: reg.Provider.Title,
-					Description: reg.Provider.Description, Reach: "addon", Owner: strings.TrimPrefix(reg.Owner, "addon:")})
+					Description: reg.Provider.Description, Reach: string(source.ReachAddon), Reaches: []string{string(source.ReachAddon)}, Owner: strings.TrimPrefix(reg.Owner, "addon:")})
 			}
 		}
 		slices.SortStableFunc(out.Body.Sources, func(x, y SourceInfo) int { return strings.Compare(x.Title, y.Title) })

@@ -1,0 +1,118 @@
+format: 1
+kind: automation
+id: staged-wordpress-updates
+name: Staged WordPress updates
+version: "1.0.0"
+summary: Updates WordPress on a staging copy every week, and pushes it to production once you approve.
+description: >-
+  Every week at the hour you choose, copies production to its staging site, updates WordPress, its
+  plugins and its themes there with WP-CLI, and checks WordPress's files. Then it emails you to look
+  the staging site over: once you approve, it pushes the staging site's files to production and
+  updates production's database, so production's own data, such as orders and comments, stays as it
+  is. Every change is a change set you can find and undo, and you're emailed when a step fails or
+  nobody approves within two days.
+license: MIT
+licenseClass: open-source
+icon: icon.svg
+categories: [wordpress, cms]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [automations, web]}
+inputs:
+  - {name: site, type: resource, label: Production site, kind: web.site, required: true}
+  - name: staging
+    type: resource
+    label: Its staging site
+    kind: web.site
+    description: The production site's staging copy, where the updates are tried first.
+    required: true
+  - name: schedule
+    type: select
+    label: When
+    default: "0 3 * * 2"
+    options:
+      - {value: "0 3 * * 2", label: "Tuesdays at 3 in the morning"}
+      - {value: "0 3 * * 4", label: "Thursdays at 3 in the morning"}
+      - {value: "0 3 * * 0", label: "Sundays at 3 in the morning"}
+  - {name: email, type: email, label: Email address, description: Who hears when the updates are ready to look at or fail., required: true}
+resources:
+  - name: workflow
+    kind: automations.workflow
+    spec:
+      name: Staged WordPress updates
+      description: Updates WordPress on the staging copy every week, and pushes it to production once approved.
+      triggers:
+        - {id: weekly, type: schedule, schedule: "${inputs.schedule}"}
+      identity: {permissions: [web.site.refresh, web.site.run, web.site.push]}
+      concurrency: {limit: 1, whenBusy: skip}
+      timeoutMinutes: 4320
+      onFailure: [{email: "${inputs.email}"}]
+      steps:
+        - id: refresh
+          type: action
+          name: Copy production to staging
+          action: {kind: web.site, op: action, resource: "${inputs.staging}", name: refresh, input: {files: true, database: true}}
+          timeoutSeconds: 3600
+        - id: core
+          type: action
+          name: Update WordPress
+          action: {kind: web.site, op: action, resource: "${inputs.staging}", name: run, input: {tool: wp, args: [core, update]}}
+          timeoutSeconds: 1800
+        - id: plugins
+          type: action
+          name: Update the plugins
+          action: {kind: web.site, op: action, resource: "${inputs.staging}", name: run, input: {tool: wp, args: [plugin, update, --all]}}
+          timeoutSeconds: 1800
+        - id: themes
+          type: action
+          name: Update the themes
+          action: {kind: web.site, op: action, resource: "${inputs.staging}", name: run, input: {tool: wp, args: [theme, update, --all]}}
+          timeoutSeconds: 1800
+        - id: database
+          type: action
+          name: Update the staging database
+          action: {kind: web.site, op: action, resource: "${inputs.staging}", name: run, input: {tool: wp, args: [core, update-db]}}
+          timeoutSeconds: 1800
+        - id: verify
+          type: action
+          name: Check WordPress's files
+          action: {kind: web.site, op: action, resource: "${inputs.staging}", name: run, input: {tool: wp, args: [core, verify-checksums]}}
+          timeoutSeconds: 600
+        - id: updated
+          type: condition
+          name: Go on only if every update worked
+          condition:
+            expression: >-
+              run.dryRun || [steps.core, steps.plugins, steps.themes, steps.database, steps.verify]
+              .all(s, int(s.result.output.exitCode) == 0)
+            else: fail
+            message: An update didn't work on the staging site, so production stays as it is; each step's result has what WP-CLI said.
+        - id: ready
+          type: notify
+          name: Ask you to look at the staging site
+          notify:
+            to: [{email: "${inputs.email}"}]
+            title: The staging site has this week's WordPress updates
+            body: >-
+              WordPress, its plugins and its themes are updated on the staging site. Look it over, then approve
+              the run to push its files to production, or reject it to leave production as it is.
+        - id: approve
+          type: approval
+          name: Approve the push to production
+          approval:
+            message: The staging site has this week's updates. Approving pushes its files to production and updates production's database.
+            timeoutMinutes: 2880
+        - id: push
+          type: action
+          name: Push the files to production
+          action: {kind: web.site, op: action, resource: "${inputs.staging}", name: push, input: {files: true}}
+          timeoutSeconds: 3600
+        - id: migrate
+          type: action
+          name: Update production's database
+          action: {kind: web.site, op: action, resource: "${inputs.site}", name: run, input: {tool: wp, args: [core, update-db]}}
+          timeoutSeconds: 1800
+health:
+  - {type: resource, target: workflow}
+tests:
+  inputs: {site: site_01h455vb4pex5vsknk084sn02q, staging: site_01h455vb4pex5vsknk084sn02r, email: ops@example.com}
+  timeoutSeconds: 60

@@ -1,0 +1,194 @@
+format: 1
+kind: app
+id: immich
+name: Immich
+# Immich's images are tagged v3.4.1, and each release's compose file moves
+# PostgreSQL and Valkey too, so a new version is brought in by hand from
+# it; the catalog's tests hold this version to the server's tag.
+version: "3.4.1"
+summary: Backs up the photos and videos from your phones and lets you browse, search and share them.
+description: >-
+  Immich backs up the photos and videos from its phone apps as they are taken, and offers a timeline, albums,
+  maps, sharing and search by faces, objects and text in the browser and the apps. It runs as Immich's own
+  compose file does: the server, machine learning, Valkey and PostgreSQL with VectorChord, at the versions
+  Immich pins, finding each other by name on a network only they join. Originals, profile pictures and
+  Immich's nightly database backups go to the photo share you choose, where they can be read over the network
+  but only Immich changes them; thumbnails, transcoded videos and the downloaded models stay in the app's
+  data, out of backups, since Immich makes them again. With machine learning, Immich needs at least 6 GB of
+  memory, and on an Intel or AMD server a processor with x86-64-v2, as Intel's from 2008 and AMD's from 2011
+  on have. With the server's Intel or AMD graphics passed through, choose VA-API or QuickSync under
+  Administration, Video transcoding settings. Whoever first opens its address creates the administrator, so
+  open it yourself right after installing.
+license: AGPL-3.0-only
+licenseClass: open-source
+homepage: https://immich.app/
+source: https://github.com/immich-app/immich
+icon: icon.svg
+categories: [photos, media, backup]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 6144, diskMB: 8192, features: [x86-64-v2]}
+inputs:
+  - name: library
+    type: resource
+    kind: shares.share
+    label: Photo share
+    description: >-
+      The file share Immich keeps the uploaded originals in, at /data. Immich arranges the files itself, so give
+      it a share of its own and leave the files in it to Immich: they can be read over the network, but only
+      Immich changes them.
+    required: true
+  - name: dbPassword
+    type: secret
+    label: Database password
+    description: The password of Immich's own PostgreSQL. Use letters and digits only, at least 16 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{16,128}"
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Immich is served with HTTPS, such as photos.example.com. Leave it empty for a temporary name under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until its first visit creates the administrator, anyone who reaches Immich can do that, so open it
+      yourself right after installing. Its phone apps sign in to Immich itself and can't get past the panel's
+      sign-in, so keep it open to everyone unless you only use the browser.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Immich's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: gpu
+    type: boolean
+    label: Transcode with the server's graphics
+    description: Gives Immich's server the Intel or AMD graphics (/dev/dri) for hardware video transcoding. Leave it off on a server without them.
+    default: false
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone photos without one of their own are placed in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  # Valkey takes Immich's jobs without a password, so the four are on a
+  # network of Immich's own rather than the one every app shares.
+  - name: network
+    kind: containers.network
+    spec:
+      name: immich
+      description: Immich's server, machine learning, Valkey and PostgreSQL
+  # PostgreSQL and Valkey are the images and digests the release's compose
+  # file pins, and move only with Immich.
+  - name: database
+    kind: containers.app
+    spec:
+      name: immich-postgres
+      description: Immich's PostgreSQL with VectorChord
+      image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0
+      digest: sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        POSTGRES_USER: postgres
+        POSTGRES_DB: immich
+        POSTGRES_INITDB_ARGS: --data-checksums
+      secretEnv: "POSTGRES_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [POSTGRES_PASSWORD]
+      volumes:
+        - {name: postgres, path: /var/lib/postgresql/data}
+      resources: {shmSizeMB: 128}
+      healthCheck:
+        shell: pg_isready --dbname=immich --username=postgres || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+    dependsOn: [network]
+  - name: redis
+    kind: containers.app
+    spec:
+      name: immich-redis
+      description: Immich's Valkey, for its job queues
+      image: docker.io/valkey/valkey:9
+      digest: sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd
+      network: {mode: network, network: "${resources.network.id}"}
+      healthCheck:
+        shell: redis-cli ping || exit 1
+    dependsOn: [network]
+  - name: machineLearning
+    kind: containers.app
+    spec:
+      name: immich-machine-learning
+      description: Immich's machine learning, for faces, search and duplicates
+      # renovate: datasource=docker depName=ghcr.io/immich-app/immich-machine-learning
+      image: ghcr.io/immich-app/immich-machine-learning:v3.4.1
+      digest: sha256:8adebf414256f6e4f837bfbb66fa94f14f4da7260e3a1d65cbba49e4e35d8764
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        MACHINE_LEARNING_MODEL_REVISION: v2
+      volumes:
+        - {name: model-cache, path: /cache, excludeFromBackups: true}
+      healthCheck:
+        shell: python3 healthcheck.py
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+    dependsOn: [network]
+  - name: server
+    kind: containers.app
+    spec:
+      name: immich-server
+      description: Immich server
+      # renovate: datasource=docker depName=ghcr.io/immich-app/immich-server
+      image: ghcr.io/immich-app/immich-server:v3.4.1
+      digest: sha256:7c489add298fc2f92cda4c777de6462aa206877e04087b815f62c7664af0b53b
+      network: {mode: network, network: "${resources.network.id}"}
+      gpu: "${inputs.gpu}"
+      env:
+        DB_HOSTNAME: immich-postgres
+        DB_USERNAME: postgres
+        DB_DATABASE_NAME: immich
+        REDIS_HOSTNAME: immich-redis
+        IMMICH_MACHINE_LEARNING_URL: http://immich-machine-learning:3003
+        TZ: "${inputs.timezone}"
+      secretEnv: "DB_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [DB_PASSWORD]
+      volumes:
+        - {type: share, share: "${inputs.library}", path: /data}
+        - {name: thumbs, path: /data/thumbs, excludeFromBackups: true}
+        - {name: encoded-video, path: /data/encoded-video, excludeFromBackups: true}
+      # A new version migrates the database, and may index it again, before
+      # the server answers, so failures count only after a while.
+      healthCheck:
+        shell: immich-healthcheck
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 900
+      web:
+        port: 2283
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /api/server/ping
+    dependsOn: [network, database, redis, machineLearning]
+health:
+  - {type: resource, target: database, timeoutSeconds: 300}
+  - {type: resource, target: server, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    The server, machine learning, Valkey and PostgreSQL move together to the versions Immich's compose file
+    pins for the release, and the server migrates the database when it starts, so the database and the rest
+    of the app's data are snapshotted first. Read Immich's release notes before a new major version: some
+    change how the database or the files are kept, and the phone apps should be updated with the server.
+uninstall:
+  keepData: true
+  notes: >-
+    The database is kept unless you choose otherwise, with the network it joins; the thumbnails, transcoded
+    videos and models, which Immich makes again, go with the rest. The originals are on the photo share, which
+    belongs to the Shares module and is kept either way.
+tests:
+  inputs:
+    library: share_02szac8ffs7a5dwdz0t7bmjvfr
+    dbPassword: Tr4inStationPhotos2026
+    domain: photos.example.test
+  timeoutSeconds: 900

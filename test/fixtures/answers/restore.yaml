@@ -1,4 +1,5 @@
-# Installing and then restoring a backup from a restic repository.
+# Installing and then restoring the backups of a server that is gone, from
+# an SFTP server. The backups module restores them once the panel runs.
 format: 1
 mode: restore
 hostname: racksail-restore.example.test
@@ -11,6 +12,18 @@ account:
   username: admin
   githubKeys: racksail-e2e
 restore:
-  repository: sftp:backup@backup.example.test:/srv/restic/racksail
-  snapshot: latest
+  destination:
+    type: sftp
+    sftp:
+      host: backup.example.test
+      user: backup
+      path: /srv/restic/racksail
+      hostKey: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILOVCx0Utmhvafzmm0HYOckUK9zP6j0GTY3znySw9HGV
+  secrets:
+    sftp.privateKey: |
+      -----BEGIN OPENSSH PRIVATE KEY-----
+      b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
+      QyNTUxOQAAACBmZml4dHVyZS1rZXktZm9yLXRlc3RzLW9ubHktbm90LXJlYWwAAAAA
+      -----END OPENSSH PRIVATE KEY-----
+  key: BR67-MEWZ-2BAE-DA60-P7SE-7N65-PTKS-G08J-25TA
 reboot: true

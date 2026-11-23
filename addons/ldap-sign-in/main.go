@@ -6,37 +6,46 @@
 // The panel starts it from its racksail-addon@ socket and calls the
 // auth-provider capability's describe and check-password methods with the
 // provider's settings. Run by hand, it listens on the socket --socket
-// names.
+// names, and "manifest" prints its addon.yaml.
 package main
 
 import (
-	"flag"
-	"log/slog"
-	"os"
+	"context"
+	"encoding/json"
 
-	"github.com/vilanobeachflorida/racksail/addons/internal/serve"
+	addon "github.com/vilanobeachflorida/racksail/sdk/go"
 )
 
-// version is set when releases are built.
-var version = "0.0.0-dev"
+// version is the add-on's version, as in its addon.yaml in the catalog;
+// releases set it from there.
+var version = "1.0.0"
 
-func main() {
-	socket := flag.String("socket", "", "the Unix socket to listen on when systemd doesn't pass one")
-	flag.Parse()
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := serve.Run(addon(log), *socket); err != nil {
-		log.Error("the add-on stopped", "error", err)
-		os.Exit(1)
-	}
-}
+func main() { ldapSignIn().Main() }
 
-func addon(log *slog.Logger) *serve.Addon {
-	return &serve.Addon{
+// ldapSignIn returns the add-on.
+func ldapSignIn() *addon.Addon {
+	a := addon.New(addon.Manifest{
+		ID:      "ldap-sign-in",
 		Name:    "LDAP sign-in",
 		Version: version,
-		Log:     log,
-		Capabilities: map[string]map[string]serve.Method{
-			"auth-provider": {"describe": describe, "check-password": checkPassword},
+		License: "AGPL-3.0-or-later",
+		Source:  "https://github.com/vilanobeachflorida/racksail/tree/main/addons/ldap-sign-in",
+		Author:  "Racksail maintainers",
+		Description: "Signs people in with the username and password they have in an LDAP directory, such as OpenLDAP, " +
+			"389 Directory Server or Active Directory, over ldaps:// or StartTLS.",
+		Permissions: addon.Permissions{
+			// Which directory it connects to is the admin's choice when
+			// they connect the provider, so it may reach any address.
+			Network:   []string{"0.0.0.0/0", "::/0"},
+			Resources: &addon.Resources{CPU: "10%", MemoryMB: 64},
 		},
-	}
+	})
+	a.ProvideSignIn(func(ctx context.Context, settings json.RawMessage) (any, error) {
+		s, err := load(settings)
+		if err != nil {
+			return nil, err
+		}
+		return s, nil
+	})
+	return a
 }

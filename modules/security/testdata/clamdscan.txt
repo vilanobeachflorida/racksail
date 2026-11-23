@@ -1,0 +1,9 @@
+/usr/bin/clamdscan
+  --fdpass
+  --multiscan
+  --infected
+  --no-summary
+  --stdout
+  /srv/racksail/accounts/alice/sites
+  /srv/racksail/accounts/bob
+timeout 6h0m0s, output up to 8388608 bytes

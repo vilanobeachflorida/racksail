@@ -74,6 +74,11 @@ func ConvertSteps(a *Answers, binary string) ([]Step, error) {
 	steps = append(steps, Step{Title: "Install Racksail's services", Ops: []agent.Step{
 		agent.InstallPlatformUnits.Step(agent.PlatformUnitsInput{Binary: binary}),
 	}})
+	// The server's screen and SSH logins show Racksail's status, as on a
+	// server the installer image installed.
+	steps = append(steps, Step{Title: "Show Racksail's status on the console and at SSH logins", Ops: []agent.Step{
+		agent.InstallConsoleScreen.Step(agent.ConsoleScreenInput{Binary: binary}),
+	}})
 	steps = append(steps, Step{Title: "Start the agent, the panel and their sockets", Ops: []agent.Step{
 		agent.EnableUnits.Step(agent.UnitsInput{Names: []string{AgentUnit, PanelSocket, PanelUnit, EdgeSocket}}),
 		agent.StartUnit.Step(agent.UnitInput{Name: AgentUnit}),

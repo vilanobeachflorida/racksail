@@ -14,8 +14,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/vilanobeachflorida/racksail/addons/internal/serve"
 	"github.com/vilanobeachflorida/racksail/addons/ldap-sign-in/ldap"
+	addon "github.com/vilanobeachflorida/racksail/sdk/go"
 )
 
 // Settings are what the admin who connects the directory gives: where it
@@ -76,7 +76,7 @@ var attributePattern = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9-]*|[0-9]+(\.[0-9
 // sign-in.
 func load(raw json.RawMessage) (*Settings, error) {
 	var s Settings
-	if err := serve.Decode(raw, &s, "LDAP settings"); err != nil {
+	if err := addon.DecodeSettings(raw, &s); err != nil {
 		return nil, err
 	}
 	def := func(v *string, d string) {
@@ -98,35 +98,35 @@ func load(raw json.RawMessage) (*Settings, error) {
 	u, err := url.Parse(s.URL)
 	switch {
 	case s.URL == "":
-		return nil, serve.Invalid("url is the directory's address, such as ldaps://ldap.example.com")
+		return nil, addon.Invalid("url is the directory's address, such as ldaps://ldap.example.com")
 	case err != nil || (u.Scheme != "ldap" && u.Scheme != "ldaps") || u.Hostname() == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.User != nil:
-		return nil, serve.Invalid("url %q isn't an ldap:// or ldaps:// address with a host and nothing after it", s.URL)
+		return nil, addon.Invalid("url %q isn't an ldap:// or ldaps:// address with a host and nothing after it", s.URL)
 	case u.Scheme == "ldaps" && s.StartTLS:
-		return nil, serve.Invalid("startTLS is for ldap:// addresses; ldaps:// is encrypted from the start")
+		return nil, addon.Invalid("startTLS is for ldap:// addresses; ldaps:// is encrypted from the start")
 	case u.Scheme == "ldap" && !s.StartTLS && !loopback(u.Hostname()):
-		return nil, serve.Invalid("ldap:// without startTLS would send passwords in the clear; use ldaps://, or turn on startTLS")
+		return nil, addon.Invalid("ldap:// without startTLS would send passwords in the clear; use ldaps://, or turn on startTLS")
 	case s.BindDN != "" && s.Secret == "":
-		return nil, serve.Invalid("bindDN needs its password, in the provider's secret")
+		return nil, addon.Invalid("bindDN needs its password, in the provider's secret")
 	case s.UserDN != "" && !strings.Contains(s.UserDN, "{username}"):
-		return nil, serve.Invalid("userDN needs {username} where the username goes, such as uid={username},ou=people,dc=example,dc=com")
+		return nil, addon.Invalid("userDN needs {username} where the username goes, such as uid={username},ou=people,dc=example,dc=com")
 	case s.UserDN == "" && s.BaseDN == "":
-		return nil, serve.Invalid("baseDN is where people are searched for, such as ou=people,dc=example,dc=com; or give userDN to bind without searching")
+		return nil, addon.Invalid("baseDN is where people are searched for, such as ou=people,dc=example,dc=com; or give userDN to bind without searching")
 	case !strings.Contains(s.UserFilter, "{username}"):
-		return nil, serve.Invalid("userFilter needs {username} where the username goes, such as %s", defaultFilter)
+		return nil, addon.Invalid("userFilter needs {username} where the username goes, such as %s", defaultFilter)
 	case s.Scope != "sub" && s.Scope != "one":
-		return nil, serve.Invalid("scope is sub, to search everything below baseDN, or one, for its children only")
+		return nil, addon.Invalid("scope is sub, to search everything below baseDN, or one, for its children only")
 	case s.TimeoutSeconds < 1 || s.TimeoutSeconds > maxTimeout:
-		return nil, serve.Invalid("timeoutSeconds is from 1 to %d", maxTimeout)
+		return nil, addon.Invalid("timeoutSeconds is from 1 to %d", maxTimeout)
 	}
 	if _, err := ldap.EncodeFilter(strings.ReplaceAll(s.UserFilter, "{username}", "x")); err != nil {
-		return nil, serve.Invalid("userFilter: %v", err)
+		return nil, addon.Invalid("userFilter: %v", err)
 	}
 	for name, attr := range map[string]string{
 		"subjectAttribute": s.SubjectAttribute, "usernameAttribute": s.UsernameAttribute, "nameAttribute": s.NameAttribute,
 		"emailAttribute": s.EmailAttribute, "groupAttribute": s.GroupAttribute,
 	} {
 		if !attributePattern.MatchString(attr) {
-			return nil, serve.Invalid("%s %q isn't an attribute's name", name, attr)
+			return nil, addon.Invalid("%s %q isn't an attribute's name", name, attr)
 		}
 	}
 	if s.CACertificate != "" {
@@ -151,7 +151,7 @@ func pool(caPEM string) (*x509.CertPool, error) {
 		p = x509.NewCertPool()
 	}
 	if !p.AppendCertsFromPEM([]byte(caPEM)) {
-		return nil, serve.Invalid("caCertificate holds no PEM certificate")
+		return nil, addon.Invalid("caCertificate holds no PEM certificate")
 	}
 	return p, nil
 }
@@ -169,7 +169,7 @@ func (s *Settings) dial(ctx context.Context) (*ldap.Conn, error) {
 	}
 	c, err := ldap.Dial(ctx, ldap.Options{URL: s.URL, StartTLS: s.StartTLS, TLS: cfg, Timeout: s.timeout()})
 	if err != nil {
-		return nil, serve.Failed("the directory can't be reached: %v", err)
+		return nil, addon.Failed("the directory can't be reached: %v", err)
 	}
 	return c, nil
 }
@@ -178,80 +178,40 @@ func (s *Settings) attributes() []string {
 	return []string{s.SubjectAttribute, s.UsernameAttribute, s.NameAttribute, s.EmailAttribute, s.GroupAttribute}
 }
 
-// passwordCheck is what check-password takes, and identity and answer what
-// it answers, as the panel's auth.provider capability says.
-type passwordCheck struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
-}
-
-type identity struct {
-	Subject  string   `json:"subject"`
-	Username string   `json:"username,omitempty"`
-	Name     string   `json:"name,omitempty"`
-	Email    string   `json:"email,omitempty"`
-	Groups   []string `json:"groups,omitempty"`
-}
-
-type answer struct {
-	Identity *identity `json:"identity,omitempty"`
-	Refused  bool      `json:"refused,omitempty"`
-	Reason   string    `json:"reason,omitempty"`
-}
-
-func refused(reason string) answer { return answer{Refused: true, Reason: reason} }
-
-// describe tells the panel that people sign in with a username and a
-// password typed on its own screen.
-func describe(ctx context.Context, settings, input json.RawMessage) (any, error) {
-	if _, err := load(settings); err != nil {
-		return nil, err
-	}
-	return map[string]string{"method": "password"}, nil
-}
-
-// checkPassword finds the person in the directory and binds as them with
+// CheckPassword finds the person in the directory and binds as them with
 // the password they typed. A wrong password, a username the directory
 // doesn't know and someone outside the required groups are all refusals,
 // which the panel shows alike; a directory that can't answer is a failure.
-func checkPassword(ctx context.Context, settings, input json.RawMessage) (any, error) {
-	s, err := load(settings)
-	if err != nil {
-		return nil, err
-	}
-	var in passwordCheck
-	if err := serve.Decode(input, &in, "check"); err != nil {
-		return nil, err
-	}
-	username := strings.TrimSpace(in.Username)
-	if username == "" || in.Password == "" || len(username) > maxUsername || !utf8.ValidString(username) {
-		return refused("a username and a password are needed"), nil
+func (s *Settings) CheckPassword(ctx context.Context, username, password string) (addon.SignIn, error) {
+	username = strings.TrimSpace(username)
+	if username == "" || password == "" || len(username) > maxUsername || !utf8.ValidString(username) {
+		return addon.Refuse("a username and a password are needed"), nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*s.timeout())
 	defer cancel()
 	c, err := s.dial(ctx)
 	if err != nil {
-		return nil, err
+		return addon.SignIn{}, err
 	}
 	defer c.Close()
 
 	var entry ldap.Entry
 	if s.UserDN != "" {
-		entry, err = s.bindDirectly(ctx, c, username, in.Password)
+		entry, err = s.bindDirectly(ctx, c, username, password)
 	} else {
-		entry, err = s.searchAndBind(ctx, c, username, in.Password)
+		entry, err = s.searchAndBind(ctx, c, username, password)
 	}
 	if err != nil {
 		if r, ok := err.(refusal); ok {
-			return refused(string(r)), nil
+			return addon.Refuse(string(r)), nil
 		}
-		return nil, err
+		return addon.SignIn{}, err
 	}
 	groups := texts(entry.All(s.GroupAttribute))
 	if len(s.RequiredGroups) > 0 && !memberOfAny(groups, s.RequiredGroups) {
-		return refused("they aren't in a group that may sign in"), nil
+		return addon.Refuse("they aren't in a group that may sign in"), nil
 	}
-	id := &identity{
+	id := &addon.Identity{
 		Subject:  subject(entry, s.SubjectAttribute),
 		Username: entry.Get(s.UsernameAttribute),
 		Name:     entry.Get(s.NameAttribute),
@@ -261,7 +221,7 @@ func checkPassword(ctx context.Context, settings, input json.RawMessage) (any, e
 	if id.Username == "" {
 		id.Username = username
 	}
-	return answer{Identity: id}, nil
+	return addon.SignIn{Identity: id}, nil
 }
 
 // refusal is a sign-in the directory turned down, as opposed to one it
@@ -278,7 +238,7 @@ func (s *Settings) bindDirectly(ctx context.Context, c *ldap.Conn, username, pas
 		if ldap.IsInvalidCredentials(err) {
 			return ldap.Entry{}, refusal("the directory refused the username or password")
 		}
-		return ldap.Entry{}, serve.Failed("binding as the person failed: %v", err)
+		return ldap.Entry{}, addon.Failed("binding as the person failed: %v", err)
 	}
 	entries, err := c.Search(ctx, dn, ldap.ScopeBase, "(objectClass=*)", s.attributes(), 1)
 	switch {
@@ -289,7 +249,7 @@ func (s *Settings) bindDirectly(ctx context.Context, c *ldap.Conn, username, pas
 		// is all there is to go on then.
 		return ldap.Entry{DN: dn, Attributes: map[string][][]byte{}}, nil
 	}
-	return ldap.Entry{}, serve.Failed("reading the person's entry failed: %v", err)
+	return ldap.Entry{}, addon.Failed("reading the person's entry failed: %v", err)
 }
 
 // searchAndBind searches for the person, as the bind DN or anonymously,
@@ -298,9 +258,9 @@ func (s *Settings) searchAndBind(ctx context.Context, c *ldap.Conn, username, pa
 	if s.BindDN != "" {
 		if err := c.Bind(ctx, s.BindDN, s.Secret); err != nil {
 			if ldap.IsInvalidCredentials(err) {
-				return ldap.Entry{}, serve.Failed("the directory refused bindDN's password; check bindDN and the provider's secret")
+				return ldap.Entry{}, addon.Failed("the directory refused bindDN's password; check bindDN and the provider's secret")
 			}
-			return ldap.Entry{}, serve.Failed("binding as bindDN failed: %v", err)
+			return ldap.Entry{}, addon.Failed("binding as bindDN failed: %v", err)
 		}
 	}
 	scope := ldap.ScopeSubtree
@@ -311,9 +271,9 @@ func (s *Settings) searchAndBind(ctx context.Context, c *ldap.Conn, username, pa
 	entries, err := c.Search(ctx, s.BaseDN, scope, filter, s.attributes(), 2)
 	switch {
 	case ldap.IsResult(err, ldap.ResultSizeLimitExceeded), err == nil && len(entries) > 1:
-		return ldap.Entry{}, serve.Failed("more than one entry matches the username; make userFilter match one person only")
+		return ldap.Entry{}, addon.Failed("more than one entry matches the username; make userFilter match one person only")
 	case err != nil:
-		return ldap.Entry{}, serve.Failed("searching for the person failed: %v", err)
+		return ldap.Entry{}, addon.Failed("searching for the person failed: %v", err)
 	case len(entries) == 0:
 		return ldap.Entry{}, refusal("the directory doesn't know the username")
 	}
@@ -321,7 +281,7 @@ func (s *Settings) searchAndBind(ctx context.Context, c *ldap.Conn, username, pa
 		if ldap.IsInvalidCredentials(err) {
 			return ldap.Entry{}, refusal("the directory refused the username or password")
 		}
-		return ldap.Entry{}, serve.Failed("binding as the person failed: %v", err)
+		return ldap.Entry{}, addon.Failed("binding as the person failed: %v", err)
 	}
 	return entries[0], nil
 }

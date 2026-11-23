@@ -65,6 +65,12 @@
           "description": { "type": "string" },
           "schema": { "description": "JSON Schema of the spec.", "type": "object" },
           "status": { "description": "JSON Schema of the status fields the add-on reports.", "type": "object" },
+          "secrets": {
+            "description": "The settings that hold secrets, as dotted paths of string properties of the schema. The panel keeps their values as the resource's secrets and the settings hold a reference to each, which the add-on reads with the secrets permission.",
+            "type": "array",
+            "items": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*)*$", "maxLength": 48 },
+            "uniqueItems": true
+          },
           "actions": {
             "description": "Actions beyond creating, changing and deleting, which the add-on plans and applies.",
             "type": "array",

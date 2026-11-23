@@ -1,0 +1,51 @@
+format: 1
+kind: automation
+id: backup-failure-alerts
+name: Backup failure alerts
+version: "1.0.0"
+summary: Emails you when a backup, a repository check or a restore test fails.
+description: >-
+  Follows the event timeline for backups that fail or only partly work, repository checks that find
+  something wrong, restore tests that don't pass and copies to a standby that don't arrive, and emails
+  what happened to the address you give. It only reads and notifies; it changes nothing.
+license: MIT
+licenseClass: open-source
+icon: icon.svg
+categories: [backups, monitoring]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [automations, backups]}
+inputs:
+  - {name: email, type: email, label: Email address, description: Where the alerts go., required: true}
+resources:
+  - name: workflow
+    kind: automations.workflow
+    spec:
+      name: Backup failure alerts
+      description: Emails ${inputs.email} when a backup, a repository check or a restore test fails.
+      triggers:
+        - id: backups
+          type: event
+          events:
+            - backups.run.failed
+            - backups.run.partial
+            - backups.check.failed
+            - backups.test.failed
+            - backups.replica.failed
+            - backups.snapshot.failed
+      concurrency: {limit: 5, whenBusy: queue}
+      steps:
+        - id: tell
+          type: notify
+          name: Email what happened
+          notify:
+            to: [{email: "${inputs.email}"}]
+            severity: warning
+            title: "{{ event == null ? 'Backup alerts are set up' : event.message }}"
+            body: >-
+              {{ event == null ? 'This run was started by hand to try the alert; no backup failed.'
+              : 'Racksail recorded ' + event.type + ' at ' + event.time + '. Open the backups screen to see what it needs.' }}
+health:
+  - {type: resource, target: workflow}
+tests:
+  inputs: {email: ops@example.com}
+  timeoutSeconds: 60

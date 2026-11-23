@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/vilanobeachflorida/racksail/main/spec/schemas/answers.schema.json",
   "title": "Racksail installer answers",
-  "description": "The answers file for an unattended install, read from USB, a URL or a boot parameter. It answers the installer's five questions.",
+  "description": "The answers file for an unattended install, read from a USB stick labelled RACKSAIL or from the https URL of the racksail.answers boot parameter. It answers the terminal installer's questions.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "mode"],
@@ -100,11 +100,31 @@
       ]
     },
     "restore": {
-      "description": "Where to restore from in restore mode.",
+      "description": "Where the old server's backups are, for restore mode: the destination as the old server had it, the credentials its secret fields held and the backup key saved at the key ceremony. The backups module restores the old panel from them once the new server starts.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["repository"],
-      "properties": { "repository": { "type": "string" }, "snapshot": { "type": "string" } }
+      "required": ["destination", "key"],
+      "properties": {
+        "destination": {
+          "description": "The backups destination as the old server had it, such as {type: s3, s3: {endpoint: s3.amazonaws.com, bucket: acme-backups, accessKeyId: AKIA...}}, with its secret fields left out.",
+          "type": "object",
+          "required": ["type"],
+          "properties": { "type": { "enum": ["local", "s3", "sftp", "rest", "b2"] } }
+        },
+        "secrets": {
+          "description": "The destination's credentials, by the field that held each.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "s3.secretAccessKey": { "type": "string", "minLength": 1 },
+            "sftp.privateKey": { "type": "string", "minLength": 1 },
+            "rest.password": { "type": "string", "minLength": 1 },
+            "b2.accountKey": { "type": "string", "minLength": 1 }
+          }
+        },
+        "key": { "description": "The backup key as it was saved at the key ceremony.", "type": "string", "minLength": 16 },
+        "snapshot": { "description": "The backup to restore; the newest backup of the server when left out.", "type": "string", "pattern": "^[0-9a-f]{8,64}$" }
+      }
     },
     "reboot": { "description": "Reboot when the install has finished.", "type": "boolean" }
   },

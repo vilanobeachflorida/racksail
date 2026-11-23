@@ -64,7 +64,7 @@ tests:
 - `modules`: modules that must be on, such as `web` and `databases`
 - `memoryMB` and `diskMB`: memory the server must have, and disk the item takes
 - `arch`: the architectures it runs on, `amd64` and `arm64`
-- `features`: hardware it needs, such as `kvm`, `iommu`, `tpm`, `virtualization` or a processor flag like `avx2`
+- `features`: hardware it needs, such as `kvm`, `iommu`, `tpm`, `virtualization`, a processor flag like `avx2`, or `x86-64-v2`, which Intel and AMD servers need for software built for that level of the instruction set and others don't
 
 ## Inputs
 

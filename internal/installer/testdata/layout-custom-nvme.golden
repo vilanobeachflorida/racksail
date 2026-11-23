@@ -1,0 +1,103 @@
+{
+  "arch": "amd64",
+  "disks": [
+    {
+      "device": "/dev/nvme1n1",
+      "name": "nvme1n1",
+      "partitions": [
+        {
+          "number": 1,
+          "sizeBytes": 1048576,
+          "type": "bios",
+          "name": "BIOS"
+        },
+        {
+          "number": 2,
+          "sizeBytes": 1073741824,
+          "type": "efi",
+          "name": "EFI"
+        },
+        {
+          "number": 3,
+          "sizeBytes": 0,
+          "type": "linux",
+          "name": "racksail"
+        }
+      ],
+      "esp": "/dev/nvme1n1p2",
+      "root": "/dev/nvme1n1p3",
+      "bios": true
+    },
+    {
+      "device": "/dev/sda",
+      "name": "sda",
+      "partitions": [
+        {
+          "number": 1,
+          "sizeBytes": 1048576,
+          "type": "bios",
+          "name": "BIOS"
+        },
+        {
+          "number": 2,
+          "sizeBytes": 1073741824,
+          "type": "efi",
+          "name": "EFI"
+        },
+        {
+          "number": 3,
+          "sizeBytes": 0,
+          "type": "linux",
+          "name": "racksail"
+        }
+      ],
+      "esp": "/dev/sda2",
+      "root": "/dev/sda3",
+      "bios": true
+    }
+  ],
+  "root": {
+    "type": "btrfs",
+    "devices": [
+      "/dev/nvme1n1p3",
+      "/dev/sda3"
+    ],
+    "label": "racksail",
+    "profiles": {
+      "data": "raid1",
+      "metadata": "raid1"
+    }
+  },
+  "subvolumes": [
+    {
+      "name": "@",
+      "mount": "/"
+    },
+    {
+      "name": "@log",
+      "mount": "/var/log",
+      "data": true
+    },
+    {
+      "name": "@state",
+      "mount": "/var/lib/racksail",
+      "data": true
+    },
+    {
+      "name": "@srv",
+      "mount": "/srv/racksail",
+      "data": true
+    },
+    {
+      "name": "@db",
+      "mount": "/var/lib/racksail-db",
+      "noCow": true,
+      "data": true
+    },
+    {
+      "name": "@snapshots",
+      "mount": "/.snapshots",
+      "data": true
+    }
+  ]
+}

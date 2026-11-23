@@ -12,7 +12,7 @@ requires:
   modules: [notes]
   memoryMB: 1048576
   arch: [arm64]
-  features: [kvm, gpu]
+  features: [kvm, amx_tile]
 resources:
   - name: page
     kind: notes.page

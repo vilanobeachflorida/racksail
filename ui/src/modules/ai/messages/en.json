@@ -1,3 +1,5 @@
 {
-  "ai.name": "Assistant"
+  "ai.name": "Assistant",
+  "ai.nav.models": "Models",
+  "ai.nav.usage": "Usage"
 }

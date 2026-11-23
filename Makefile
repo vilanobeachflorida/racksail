@@ -82,6 +82,8 @@ help:
 	@echo "make sdk-check   test the add-on SDKs; PYTHON names a Python 3.11 or later"
 	@echo "make addons-check  vet, staticcheck and test the official add-ons in addons/"
 	@echo "make addons      build the official add-ons' release archives into $(DIST)/addons/"
+	@echo "make ai-eval     run the assistant's scripted scenarios for each size of model, as every release does"
+	@echo "make ai-eval-live  ask a real model the assistant's evaluation questions; AI_EVAL_URL, AI_EVAL_MODEL, AI_EVAL_SIZE"
 
 $(UI_DEPS): ui/package.json ui/package-lock.json
 	cd ui && $(NPM) ci --no-audit --no-fund
@@ -420,9 +422,11 @@ ci-lint:
 	$(GO) run $(ACTIONLINT)
 	shellcheck $$(git ls-files '*.sh' iso/auto/config 'iso/config/hooks/*' | grep -v '^\.')
 
-# The official add-ons in addons/, a Go module of their own: the LDAP and
-# OpenID Connect sign-ins. Each add-on's version is its catalog manifest's,
-# and its archive holds its program, called addon, as the panel unpacks it.
+# The official add-ons in addons/, a Go module of their own built with the
+# Go SDK: the LDAP and OpenID Connect sign-ins, Cloudflare DNS, the deploy
+# guard and the chat notifier. Each add-on's version is its catalog
+# manifest's, and its archive holds its program, called addon, as the panel
+# unpacks it.
 ADDONS = $(shell git ls-files 'addons/*/main.go' | grep -v '^addons/internal/' | xargs -n 1 dirname | xargs -n 1 basename)
 
 .PHONY: addons addons-check
@@ -460,3 +464,25 @@ check: integrations-check
 integrations-check:
 	@command -v $(PHP) >/dev/null || { echo "the FOSSBilling server manager's tests need PHP 8.1 or later, and there is no $(PHP) on the PATH; install it, or name it with PHP=/path/to/php"; exit 1; }
 	cd integrations/fossbilling && $(PHP) tests/run.php
+
+# The assistant's evaluation suites. ai-eval runs the scripted scenarios of
+# what models of each size do, which make check runs too and every release
+# runs on their own. ai-eval-live asks a real model: AI_EVAL_URL is a chat
+# completions API, such as llama.cpp's server at http://127.0.0.1:8080/v1
+# running a model from catalog/models, AI_EVAL_MODEL the model it
+# serves and AI_EVAL_SIZE its size: small, medium or large. A key the API
+# needs is read from RACKSAIL_AI_EVAL_KEY in the environment, so it never
+# shows in the log.
+AI_EVAL_URL   ?=
+AI_EVAL_MODEL ?=
+AI_EVAL_SIZE  ?= small
+
+.PHONY: ai-eval ai-eval-live
+
+ai-eval:
+	$(GO) test ./modules/ai -run '^TestEval' -count=1 -v
+
+ai-eval-live:
+	@test -n "$(AI_EVAL_URL)" && test -n "$(AI_EVAL_MODEL)" || { echo "make ai-eval-live needs AI_EVAL_URL, the model's chat completions API, and AI_EVAL_MODEL, the model it serves"; exit 1; }
+	RACKSAIL_AI_EVAL_URL="$(AI_EVAL_URL)" RACKSAIL_AI_EVAL_MODEL="$(AI_EVAL_MODEL)" RACKSAIL_AI_EVAL_SIZE="$(AI_EVAL_SIZE)" \
+		$(GO) test ./modules/ai -run TestLiveEval -count=1 -v -timeout 60m

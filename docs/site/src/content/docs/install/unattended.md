@@ -12,7 +12,9 @@ The installer looks for answers in two places when it starts:
 - **A USB stick**, or any volume, labelled `RACKSAIL` with the file `answers.yaml` at its root. FAT and ISO 9660 both work.
 - **A URL** on the kernel command line: `racksail.answers=https://deploy.example.com/web1.yaml`. To add it, press <kbd>e</kbd> on the boot menu's first entry and append it to the line that starts with `linux`, or set it in your network boot configuration.
 
-When it finds answers, it checks them before touching anything, shows them on the screen and the serial console, and installs without asking. A file that doesn't pass the checks stops the install with the reason, before any disk is changed.
+When it finds answers, it checks them before touching anything, says on the screen and the serial console which disks it installs on and what that erases, and installs without asking. A file that doesn't pass the checks stops the install with the reason, before any disk is changed; the reason stays on the screen until you press <kbd>Enter</kbd>, and the installer then looks for the answers again, so you can fix the file on the stick in the meantime.
+
+When a step of the install fails, the installer explains what happened, writes its log as `racksail-install.log` to a FAT or exFAT USB stick if one is plugged in, and tries again when you press <kbd>Enter</kbd>.
 
 To make the USB stick on Linux:
 
@@ -58,7 +60,7 @@ reboot: true
 | `network` | `mode: dhcp`, or `mode: static` with `address` (with its prefix length), `gateway` and `dns`. Optionally `interface` (a name or MAC address), `vlan`, and `ipv6` with `mode: auto`, `static` or `off` |
 | `disks` | `layout: single` (one disk), `mirror` (two disks in a Btrfs mirror) or `custom` (with `devices` and a Btrfs `profile`). `confirmWipe: true` is required to erase disks; `keepData: true` reinstalls the system and keeps the data of an earlier install |
 | `account` | The admin's `username`, and at least one way to sign in: `passwordHash`, `sshKeys` or `githubKeys`, a GitHub user whose public keys are imported |
-| `restore` | For `mode: restore`: the backup `repository` and optionally the `snapshot` |
+| `restore` | For `mode: restore`: the old server's backup `destination`, the credentials its secret fields held in `secrets`, the backup `key` and optionally the `snapshot`, [below](#restoring-a-server) |
 | `reboot` | Reboot when the install is done |
 
 Name disks so the name can't change between boots, such as `/dev/disk/by-id/nvme-Samsung_SSD_980_1TB_S64ANS0T123456`. Plain names such as `/dev/sda` can move when a USB stick is plugged in.
@@ -97,6 +99,38 @@ disks:
     - /dev/disk/by-id/ata-WDC_WD40EFRX-68N32N0_WD-WCC7K0654321
   confirmWipe: true
 ```
+
+### Restoring a server
+
+`mode: restore` installs as usual, then hands the old server's backups to the new panel, which restores them once its backups module is on. The destination is written as the old server had it, with its secret field left out and given under `secrets` instead; the key is the one saved at the key ceremony.
+
+```yaml
+format: 1
+mode: restore
+hostname: web1.example.com
+network:
+  mode: dhcp
+disks:
+  layout: single
+  devices: [/dev/disk/by-id/nvme-Samsung_SSD_980_1TB_S64ANS0T123456]
+  confirmWipe: true
+account:
+  username: admin
+  githubKeys: octocat
+restore:
+  destination:
+    type: s3
+    s3:
+      endpoint: s3.eu-central-1.amazonaws.com
+      bucket: acme-backups
+      accessKeyId: AKIAIOSFODNN7EXAMPLE
+  secrets:
+    s3.secretAccessKey: wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
+  key: BR67-MEWZ-2BAE-DA60-P7SE-7N65-PTKS-G08J-25TA
+reboot: true
+```
+
+The credentials and the key are written to the new server's state, readable only by the panel, and removed once the restore has started. Keep the answers file itself as safe as the key.
 
 ## Checks the installer makes
 

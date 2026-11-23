@@ -1,0 +1,48 @@
+format: 1
+kind: model
+id: qwen2-5-1-5b
+name: Qwen2.5 1.5B Instruct
+version: "2.5"
+summary: A small, quick model for short answers, explaining errors and the command bar on servers with little memory.
+description: >-
+  The 1.5-billion-parameter instruction model of Alibaba Cloud's Qwen2.5 family, quantized to 4 bits by its
+  publisher. It answers in many languages and calls the assistant's tools, and it runs on a few cores with
+  about 2 GB of memory. Longer investigations go better with a larger model or a provider.
+license: Apache-2.0
+licenseClass: open-source
+homepage: https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF
+source: https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct
+icon: icon.svg
+categories: [ai]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [ai], memoryMB: 2048, diskMB: 1100}
+model:
+  family: qwen2.5
+  parameters: 1.5B
+  quantization: Q4_K_M
+  format: gguf
+  contextLength: 32768
+  size: small
+  capabilities: [chat, tools]
+downloads:
+  - url: https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf
+    sha256: 6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e
+    size: 1117320736
+resources:
+  - name: model
+    kind: ai.model
+    spec:
+      name: qwen2-5-1-5b
+      title: Qwen2.5 1.5B Instruct
+      url: https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf
+      sha256: 6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e
+      sizeBytes: 1117320736
+      size: small
+      license: Apache-2.0
+      parameters: 1.5B
+      quantization: Q4_K_M
+      contextLength: 32768
+health:
+  - {type: resource, target: model}
+tests:
+  timeoutSeconds: 3600

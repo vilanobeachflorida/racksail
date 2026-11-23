@@ -44,7 +44,20 @@ var (
 		Description: "A network change was confirmed in time and kept.",
 		Data:        NetworkChangeEnd{},
 	}
+	uplinkRolledBack = events.Type{
+		Name: "core.uplink.rolled_back", Severity: events.SeverityWarning,
+		Description: "A change to the server's uplink made at its console wasn't kept in time, or was undone, so the previous one came back.",
+		Data:        UplinkChangeEnd{},
+	}
 )
+
+// UplinkChangeEnd is the data of core.uplink.rolled_back: which change to
+// the uplink went back, and who made it at the console.
+type UplinkChangeEnd struct {
+	Token  string `json:"token,omitempty" doc:"The token of the change"`
+	By     string `json:"by,omitempty" doc:"The admin who made the change at the console, by their login"`
+	Undone bool   `json:"undone,omitempty" doc:"Whether someone undid the change, rather than its time running out"`
+}
 
 // NetworkChangeEnd is the data of core.network.confirmed and
 // core.network.rolled_back: which change ended, so whoever applied it
@@ -61,7 +74,7 @@ type NetworkChangeEnd struct {
 type driftFoundData agent.Drift
 
 func init() {
-	for _, t := range []events.Type{driftFound, networkRolledBack, networkConfirmed} {
+	for _, t := range []events.Type{driftFound, networkRolledBack, networkConfirmed, uplinkRolledBack} {
 		events.RegisterType(t)
 	}
 }
@@ -151,6 +164,9 @@ func publishAgentEvent(ctx context.Context, timeline events.Bus, e agent.Event, 
 	case agent.EventNetworkConfirmed:
 		ev.Type, ev.Severity, ev.Message = networkConfirmed.Name, networkConfirmed.Severity, "The network change was confirmed and kept."
 		ev.Data, _ = json.Marshal(NetworkChangeEnd{Token: e.Token, Fingerprint: e.Fingerprint})
+	case agent.EventUplinkRolledBack:
+		ev.Type, ev.Severity, ev.Message = uplinkRolledBack.Name, uplinkRolledBack.Severity, e.Message
+		ev.Data, _ = json.Marshal(UplinkChangeEnd{Token: e.Token, By: e.By, Undone: e.Undone})
 	default:
 		return
 	}

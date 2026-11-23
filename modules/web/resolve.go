@@ -415,6 +415,13 @@ func siteEnv(c *siteConfig, spec SiteSpec, in siteInputs) map[string]string {
 	}
 	if c.Preset != nil {
 		for k, v := range c.Preset.Env {
+			// Where a copy of the web process listens is its own, so
+			// processEnv sets it on the unit; in the env file, which
+			// systemd reads over the unit's variables, it would stay
+			// unexpanded.
+			if strings.Contains(v, "{socket}") || strings.Contains(v, "{port}") {
+				continue
+			}
 			env[k] = v
 		}
 	}

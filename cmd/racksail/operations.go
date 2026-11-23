@@ -5,6 +5,7 @@ package main
 import (
 	_ "github.com/vilanobeachflorida/racksail/internal/edge/publishing/publishingapi"
 	_ "github.com/vilanobeachflorida/racksail/internal/hooks/hooksapi"
+	_ "github.com/vilanobeachflorida/racksail/internal/installer/setupapi"
 	_ "github.com/vilanobeachflorida/racksail/internal/modules/modulesapi"
 	_ "github.com/vilanobeachflorida/racksail/internal/notify/notifyapi"
 	_ "github.com/vilanobeachflorida/racksail/internal/recipes/recipesapi"

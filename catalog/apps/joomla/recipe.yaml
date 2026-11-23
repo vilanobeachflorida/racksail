@@ -1,0 +1,204 @@
+format: 1
+kind: app
+id: joomla
+name: Joomla
+# renovate: datasource=github-releases depName=joomla/joomla-cms
+version: "6.2.0"
+summary: The content management system, installed with its database and an admin account.
+description: >-
+  Installs Joomla from its full package as a PHP site with its own MariaDB, MySQL or PostgreSQL database and user,
+  running Joomla's own command-line installer with the admin account, so the site is ready to sign in to when the
+  install finishes. configuration.php, the temporary and log directories and the images are kept outside the
+  releases, and each new release brings along the extensions, templates and languages installed from Joomla's
+  administrator, so a new version of this recipe replaces Joomla's own files only. The database's structure is
+  brought up to date before a release goes live.
+license: GPL-2.0-or-later
+licenseClass: open-source
+homepage: https://www.joomla.org/
+source: https://github.com/joomla/joomla-cms
+icon: icon.svg
+categories: [cms, php]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [web, databases], memoryMB: 512, diskMB: 300, arch: [amd64, arm64]}
+inputs:
+  - {name: domain, type: domain, label: Domain, required: true, description: "The address the site answers on, such as www.example.com."}
+  - {name: title, type: string, label: Site name, default: My Joomla site, pattern: "[^\"\\\\\\x00-\\x1f]{1,100}"}
+  - {name: adminUser, type: string, label: Admin username, default: admin, pattern: "[A-Za-z0-9._@-]{3,60}"}
+  - {name: adminEmail, type: email, label: Admin email, required: true, description: "Where Joomla sends the admin's password resets and the site's notices."}
+  - name: adminPassword
+    type: password
+    label: Admin password
+    required: true
+    pattern: '[^"\\\x00-\x1f]+'
+    description: >-
+      At least 12 characters, as Joomla asks, without double quotes or backslashes. It stays in the site's encrypted
+      environment, which the site's PHP can read, so change it in Joomla once you have signed in.
+  - name: name
+    type: string
+    label: Short name
+    default: joomla
+    pattern: "[a-z]([a-z0-9-]{0,30}[a-z0-9])?"
+    description: The site's short name in its account, which names its directory and services.
+  - name: databaseName
+    type: string
+    label: Database name
+    required: true
+    pattern: "[a-z][a-z0-9_]{0,31}"
+    description: The name of the database and of its user. On a shared database server it starts with the account's name and an underscore, such as acme_joomla.
+  - {name: databasePassword, type: password, label: Database password, required: true, description: "The password of the database's user, which only the site uses."}
+  - name: databaseServer
+    type: resource
+    kind: databases.server
+    label: Database server
+    required: true
+    description: The MariaDB, MySQL, Percona or PostgreSQL server the database goes on.
+  - name: phpVersion
+    type: select
+    label: PHP version
+    default: "8.4"
+    options: [{value: "8.3", label: PHP 8.3}, {value: "8.4", label: PHP 8.4}, {value: "8.5", label: PHP 8.5}]
+downloads:
+  # renovate: datasource=github-releases depName=joomla/joomla-cms
+  - url: https://github.com/joomla/joomla-cms/releases/download/6.2.0/Joomla_6.2.0-Stable-Full_Package.tar.gz
+    sha256: f7a4c3962c4a8682f5847ea9d47d2848f6eb475109805935c9e19a5c6511829d
+    size: 28645199
+resources:
+  - name: database
+    kind: databases.database
+    # The character set is left out, so the database has the engine's own:
+    # utf8mb4 on MariaDB, MySQL and Percona, and UTF-8 on PostgreSQL.
+    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", description: "Joomla at ${inputs.domain}"}
+  - name: databaseUser
+    kind: databases.user
+    spec:
+      server: "${inputs.databaseServer}"
+      username: "${inputs.databaseName}"
+      password: "${inputs.databasePassword}"
+      grants: [{database: "${resources.database.id}", access: all}]
+      description: "Joomla at ${inputs.domain}"
+    dependsOn: [database]
+  - name: site
+    kind: web.site
+    # The Joomla preset keeps images/ from one release to the next.
+    spec:
+      name: "${inputs.name}"
+      domains: [{name: "${inputs.domain}"}]
+      # The app knows its address, so the site answers on that name only,
+      # never redirected to the www or bare one.
+      www: "off"
+      stack: php
+      framework: joomla
+      runtime: {version: "${inputs.phpVersion}"}
+      database: "${resources.database.id}"
+      source:
+        type: archive
+        archive:
+          # renovate: datasource=github-releases depName=joomla/joomla-cms
+          url: https://github.com/joomla/joomla-cms/releases/download/6.2.0/Joomla_6.2.0-Stable-Full_Package.tar.gz
+          sha256: f7a4c3962c4a8682f5847ea9d47d2848f6eb475109805935c9e19a5c6511829d
+          size: 28645199
+      env:
+        JOOMLA_SITE_NAME: "${inputs.title}"
+        JOOMLA_ADMIN_USER: "${inputs.adminUser}"
+        JOOMLA_ADMIN_EMAIL: "${inputs.adminEmail}"
+      rules:
+        # The command-line tools and the libraries, which Joomla's own
+        # server settings keep from visitors, are kept from them here too.
+        # So is the script Joomla Update unpacks a new version with, over
+        # the live release alone, whether an admin or an automated update
+        # starts it: Joomla moves with the releases of this recipe.
+        access:
+          - {path: /cli, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /libraries, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /administrator/components/com_joomlaupdate, deny: [0.0.0.0/0, "::/0"]}
+      secretNames: [JOOMLA_ADMIN_PASSWORD]
+      secrets: '{"JOOMLA_ADMIN_PASSWORD":"${inputs.adminPassword}"}'
+      build:
+        commands:
+          # What admins installed into the live release, which the package
+          # doesn't hold, comes along; the package's own files win. A package
+          # older than the Joomla the live release runs, which someone
+          # updated in place, is refused rather than deployed over the newer
+          # database.
+          - >-
+            php -r '$live = "../../current"; if (!is_dir($live)) exit(0);
+            $version = function (string $dir) { $xml = @simplexml_load_file("$dir/administrator/manifests/files/joomla.xml"); return $xml ? trim((string) $xml->version) : ""; };
+            $have = $version($live); $new = $version(".");
+            if ($have !== "" && $new !== "" && version_compare($have, $new, ">")) {
+            fwrite(STDERR, "The live release runs Joomla $have, newer than the $new this package holds.\n"); exit(1); }
+            $copy = function ($from, $to) use (&$copy) { if (is_link($from) || file_exists($to)) return;
+            if (!is_dir($from)) { if (!copy($from, $to)) exit(1); return; }
+            if (!mkdir($to, 0755)) exit(1); foreach (scandir($from) as $f) { if ($f !== "." && $f !== "..") $copy("$from/$f", "$to/$f"); } };
+            foreach (["components", "modules", "plugins", "plugins/*", "templates", "language", "language/overrides", "media", "libraries",
+            "api/components", "administrator/components", "administrator/modules", "administrator/templates", "administrator/language",
+            "administrator/language/overrides"] as $dir) {
+            foreach (glob("$live/$dir/*") as $item) { $rel = substr($item, strlen($live) + 1); if (is_dir(dirname($rel))) $copy($item, $rel); } }
+            foreach (glob("$live/administrator/manifests/{files,libraries,packages}/*.xml", GLOB_BRACE) as $item) { $copy($item, substr($item, strlen($live) + 1)); }'
+      hooks:
+        before:
+          # Joomla is installed into an empty database only, then its
+          # configuration.php moves out of the release, pointed at temporary
+          # and log directories that outlive releases too. The installer runs
+          # inside a PHP process that reads the passwords from the
+          # environment itself, so they never go on a command line, which
+          # the server's other accounts can read while it runs. PostgreSQL is
+          # reached on the loopback address, as Laravel and Doctrine reach it.
+          - >-
+            php -r '$shared = dirname(getcwd(), 2) . "/shared"; $config = "$shared/configuration.php";
+            $run = function (array $cmd) { $p = proc_open($cmd, [STDIN, STDOUT, STDERR], $pipes); if ($p === false || proc_close($p) !== 0) exit(1); };
+            $runWith = function (array $argv, array $secrets) use ($run) { $run([PHP_BINARY, "-r", "\$argv = " . var_export($argv, true) . ";"
+            . " foreach (" . var_export($secrets, true) . " as \$option => \$name) \$argv[] = \$option . getenv(\$name);"
+            . " \$_SERVER[\"argv\"] = \$argv; \$_SERVER[\"argc\"] = \$argc = count(\$argv);"
+            . " \$_SERVER[\"SCRIPT_FILENAME\"] = \$_SERVER[\"SCRIPT_NAME\"] = \$_SERVER[\"PHP_SELF\"] = \$argv[0]; require \$argv[0];"]); };
+            if (!is_file($config)) { $pgsql = getenv("DB_CONNECTION") === "pgsql"; $socket = $pgsql ? "" : getenv("DB_SOCKET");
+            $dsn = ($pgsql ? "pgsql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT")
+            : ($socket ? "mysql:unix_socket=" . $socket : "mysql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT")))
+            . ";dbname=" . getenv("DB_DATABASE");
+            $tables = (new PDO($dsn, getenv("DB_USERNAME"), getenv("DB_PASSWORD")))
+            ->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = " . ($pgsql ? "current_schema()" : "DATABASE()"))->fetchColumn();
+            if ($tables > 0) { fwrite(STDERR, "The database already holds tables, but the site has no configuration.php to use them with.\n"); exit(1); }
+            $host = $socket ? "localhost:" . $socket : getenv("DB_HOST") . (getenv("DB_PORT") ? ":" . getenv("DB_PORT") : "");
+            $runWith(["installation/joomla.php", "install", "--no-interaction", "--site-name=" . getenv("JOOMLA_SITE_NAME"),
+            "--admin-user=" . getenv("JOOMLA_ADMIN_USER"), "--admin-username=" . getenv("JOOMLA_ADMIN_USER"), "--admin-email=" . getenv("JOOMLA_ADMIN_EMAIL"),
+            "--db-type=" . ($pgsql ? "pgsql" : "mysqli"), "--db-host=" . $host, "--db-user=" . getenv("DB_USERNAME"),
+            "--db-name=" . getenv("DB_DATABASE"), "--db-prefix=jos_", "--db-encryption=0"], ["--admin-password=" => "JOOMLA_ADMIN_PASSWORD", "--db-pass=" => "DB_PASSWORD"]);
+            foreach (["tmp", "logs"] as $dir) { if (!is_dir("$shared/$dir") && !mkdir("$shared/$dir", 0750)) exit(1); }
+            $run([PHP_BINARY, "cli/joomla.php", "config:set", "tmp_path=$shared/tmp", "log_path=$shared/logs"]);
+            if (!rename("configuration.php", $config)) exit(1); }
+            if (!is_link("configuration.php") && !symlink("../../shared/configuration.php", "configuration.php")) exit(1);'
+          # Every package holds the installer, which only the first release
+          # uses and removes.
+          - rm -rf installation
+          # Core files a new version dropped, which came along with what
+          # admins installed, go as Joomla's own updater removes them.
+          - php cli/joomla.php update:joomla:remove-old-files
+          - php cli/joomla.php maintenance:database --fix
+        after:
+          - php cli/joomla.php cache:clean
+    dependsOn: [database, databaseUser]
+health:
+  - {type: resource, target: site, timeoutSeconds: 600}
+  - {type: http, target: "https://${inputs.domain}/administrator/index.php", expect: "200", timeoutSeconds: 120}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    The site's files are snapshotted, then the new Joomla package is deployed beside the live one, with the
+    extensions, templates and languages installed into the live release brought along, and the database's structure
+    is brought up to date before it goes live. The database isn't part of the snapshot, so dump it first, with the
+    database's Dump action, to have a point to restore it to. configuration.php and the images are kept. Read the release
+    notes of a new major version first: its own upgrade steps, such as extensions it no longer runs, still apply.
+    Joomla moves with this recipe: Joomla Update in its administrator can't unpack a new version over the live
+    release, and a package older than the Joomla the live release runs is refused rather than deployed over its
+    database.
+uninstall:
+  keepData: true
+  notes: The database, its user and the site's files, configuration.php included, are kept unless you choose to remove them.
+tests:
+  inputs:
+    domain: www.example.test
+    adminEmail: admin@example.test
+    adminPassword: correct-horse-battery-staple
+    databaseName: acme_joomla
+    databasePassword: another-long-database-password
+    databaseServer: dbserver_01kbg000000000000000000mdb
+  timeoutSeconds: 1200

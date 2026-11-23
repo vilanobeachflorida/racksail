@@ -92,6 +92,13 @@ func newRecipes(cfg config.Config, st store.Store, kinds *store.KindRegistry, re
 			}
 			return nil, nil
 		},
+		HoldsData: func(ctx context.Context, r *store.Resource) (bool, error) {
+			b, ok := data.Backup(r.Kind)
+			if !ok {
+				return false, nil
+			}
+			return b.Holds(ctx, r)
+		},
 	})
 	return catalogs, engine, nil
 }

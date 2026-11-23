@@ -1,0 +1,22 @@
+{
+  "error.security.accounts_only": "An account's scan covers its own files. Leave the accounts out.",
+  "error.security.bad_file_path": "{path} isn't a file's path within the account's files.",
+  "error.security.bad_path": "{path} isn't a folder within an account's files.",
+  "error.security.bad_system_path": "{path} isn't one of the system folders integrity monitoring can watch.",
+  "error.security.check_failed": "The last check of the system files failed: {reason}",
+  "error.security.clamav_missing": "A scan looks for malware, but ClamAV isn't installed. Allow ClamAV in the module's settings.",
+  "error.security.clamav_off": "ClamAV isn't in use. Turn on malware scanning in a scan first.",
+  "error.security.clamav_updater": "ClamAV's signature updater is {state}, so its signatures go out of date.",
+  "error.security.deploy_check_slow": "Reading the new files of {site} for web shells took longer than the {seconds} seconds a change may wait, so they didn't go live. The server reads files faster once it has read them, so trying again may fit; if it doesn't, leave out what the site doesn't need, or have an admin turn off blocking deploys in the security scanning settings while it deploys.",
+  "error.security.deploy_too_large": "The new files of {site} hold more PHP than one check reads before they go live, more than {files} files or 1 GiB, so they didn't go live. Leave out what the site doesn't need, or have an admin turn off blocking deploys in the security scanning settings while it deploys.",
+  "error.security.deploy_unchecked": "The new files of {site} couldn't be checked for web shells, so they didn't go live: {reason}. Try again in a moment.",
+  "error.security.file_moved": "{path} isn't there as it was found: it was moved, deleted or changed since. Scan it again to see what is there now.",
+  "error.security.finding_state": "The finding is {state} already.",
+  "error.security.in_archive": "{file} is inside the upload {path}, which can't be quarantined file by file. Delete the upload instead.",
+  "error.security.no_engine": "A scan looks for web shells, malware or both. Choose at least one.",
+  "error.security.no_files": "Scans read accounts' files through Files and terminal, which is off. Turn it on to scan.",
+  "error.security.not_found": "{what} isn't there any more.",
+  "error.security.restore_taken": "There is a file at {path} now. Move it away first, or put the quarantined file back under another name.",
+  "error.security.scan_name_taken": "There is already a scan named {name}.",
+  "error.security.web_shell": "The deploy holds a known web shell: {file} matches \"{rule}\". Remove it and deploy again, or mark its finding as safe if you know it is."
+}

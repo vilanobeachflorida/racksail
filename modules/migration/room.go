@@ -59,10 +59,17 @@ func (r room) fits(size int64, err *i18n.Def) error {
 // toCopy is about how much copying transfers adds to the staging
 // directory: what the scan measured of their data, less what earlier
 // copies of it brought already, since a copy again only brings what
-// changed.
+// changed, and the archives archive transfers take out of others, which
+// are taken out anew every time.
 func toCopy(items map[string]int64, transfers []hooks.ImportTransfer, staged []TransferState) int64 {
 	var total int64
 	for _, t := range transfers {
+		if t.KeepsArchive() {
+			if t.Method == hooks.TransferArchive {
+				total += t.SizeBytes
+			}
+			continue
+		}
 		size := items[t.Item+" "+t.Data]
 		for _, s := range staged {
 			if s.Item == t.Item && s.Data == t.Data && s.Error == "" {

@@ -113,6 +113,7 @@ Each capability's interface, the methods it has and what they take, belongs to t
 | `description` | What its resources are |
 | `schema` | The JSON Schema of their settings |
 | `status` | The JSON Schema of the status fields the add-on reports when it applies them |
+| `secrets` | The fields of the settings that hold [secrets](../hooks/#secret-fields), such as an API token, as dotted paths of string properties of `schema`, such as `url` or `auth.token`. The panel keeps their values as the resource's secrets, and the settings hold references to them. It takes the `secrets` permission |
 | `actions` | Actions beyond creating, changing and deleting, each with a `name`, a `summary`, a `risk` of `low`, `medium`, `high` or `critical`, and the JSON Schema of its `input` if it takes one |
 
 ## The checks
@@ -123,7 +124,9 @@ The panel refuses a manifest, with the reason, when:
 - it doesn't speak the panel's hook API version;
 - a hook's kind isn't among the levels `permissions.hooks` asks for, or its deadline is longer than ten seconds;
 - a scope under `permissions.read` asks to delete resources or run actions, which takes `write`;
+- two hooks of the same level cover the same points, such as `web.site.*.validate` and `web.*.deploy.validate`, since the panel calls the add-on once for each without saying which;
 - it adds kinds without the `system` level, kinds of more than one group or of a group the panel keeps for itself, two kinds with the same name, prefix or plural, a kind without a title or a description, or an action without a risk;
+- a kind's secret field isn't a string property of its schema or is listed twice, or the add-on has secret fields without the `secrets` permission;
 - a tab or a column names no `kind`, or a column's `path` isn't one of its `GET` routes;
 - a route's path starts with `/ui/` or `/frames/`, where the panel serves the add-on's [screens](../ui-extensions/#screens);
 - its `id` isn't the id the add-on is installed under.

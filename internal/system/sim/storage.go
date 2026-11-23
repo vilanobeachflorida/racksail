@@ -1104,7 +1104,11 @@ func (m *Machine) setDeviceFS(dev, fstype, label, uuid string) {
 }
 
 // deviceFree checks that nothing uses a device. The caller holds m.mu.
-func (m *Machine) deviceFree(dev string) error {
+func (m *Machine) deviceFree(dev string) error { return m.deviceUnused(dev, false) }
+
+// deviceUnused is deviceFree, except that wiping may erase a member of a
+// Btrfs filesystem that isn't mounted, as wipefs does. The caller holds m.mu.
+func (m *Machine) deviceUnused(dev string, wiping bool) error {
 	d, p := m.findDevice(dev)
 	if d == nil {
 		return notFound("device " + dev)
@@ -1127,7 +1131,7 @@ func (m *Machine) deviceFree(dev string) error {
 		}
 	}
 	for _, fsys := range m.btrfsFS {
-		if slices.Contains(fsys.devices, path) {
+		if slices.Contains(fsys.devices, path) && !wiping {
 			return invalid("%s belongs to a Btrfs filesystem", path)
 		}
 	}
@@ -1199,19 +1203,24 @@ func (s simDisks) Wipe(ctx context.Context, device string) error {
 	if err := m.record("disks", "wipe", device); err != nil {
 		return err
 	}
-	if err := m.deviceFree(device); err != nil {
+	if err := m.deviceUnused(device, true); err != nil {
 		return err
 	}
 	d, p := m.findDevice(device)
 	if p != nil {
 		p.FSType, p.Label, p.UUID = "", "", ""
 		delete(m.luks, p.Path)
+		m.dropBtrfsDevice(p.Path)
 		return nil
 	}
 	for _, part := range d.Partitions {
-		if err := m.deviceFree(part.Path); err != nil {
+		if err := m.deviceUnused(part.Path, true); err != nil {
 			return err
 		}
+	}
+	m.dropBtrfsDevice(d.Path)
+	for _, part := range d.Partitions {
+		m.dropBtrfsDevice(part.Path)
 	}
 	// What a LUKS container held can't be read once its header is gone.
 	delete(m.luks, d.Path)
@@ -1220,6 +1229,28 @@ func (s simDisks) Wipe(ctx context.Context, device string) error {
 	}
 	d.FSType, d.Label, d.UUID, d.Partitions = "", "", "", nil
 	return nil
+}
+
+// dropBtrfsDevice forgets a wiped device as a member of its Btrfs
+// filesystem, and the filesystem once it has no device left. The caller
+// holds m.mu.
+func (m *Machine) dropBtrfsDevice(dev string) {
+	for key, fsys := range m.btrfsFS {
+		i := slices.Index(fsys.devices, dev)
+		if i < 0 {
+			continue
+		}
+		fsys.devices = slices.Delete(fsys.devices, i, i+1)
+		delete(m.btrfsFS, key)
+		if len(fsys.devices) > 0 {
+			next := key
+			if key == dev {
+				next = fsys.devices[0]
+			}
+			m.btrfsFS[next] = fsys
+		}
+		return
+	}
 }
 
 func (s simDisks) Partition(ctx context.Context, disk string, parts []system.PartitionSpec) error {
@@ -1249,7 +1280,7 @@ func (s simDisks) Partition(ctx context.Context, disk string, parts []system.Par
 	var out []system.Partition
 	for i, ps := range parts {
 		switch ps.Type {
-		case "efi", "linux", "raid", "swap":
+		case "bios", "efi", "linux", "raid", "swap":
 		default:
 			return invalid("partition type %q", ps.Type)
 		}

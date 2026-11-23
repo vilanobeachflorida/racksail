@@ -1,9 +1,13 @@
 ---
 title: "The setup wizard"
-description: "What the first visit to the panel asks: profile, hostname, backups, notifications and the assistant."
+description: "What the first visit to the panel asks: profile, names, network checks, the assistant, backups and notifications."
 ---
 
-The first time you open the panel after installing, the setup wizard walks you through what a new server needs. Every step previews what it changes, and you can come back to any of it later in **Settings**.
+The first time you sign in to the panel after installing, the setup wizard walks you through what a new server needs. It has seven steps, shown down its side. Every change previews what it does before it's made, and you can change any of it later in **Settings** and on the modules' own screens.
+
+The wizard keeps its progress on the server, so you can leave it with **Continue later** and pick it up on another computer. **Skip this step** moves on without changing anything. Until the wizard is finished, the home screen offers it with how many steps are done. It's for the server's admins: people without the `core.setup.read` permission don't see it.
+
+Each step marked done or skipped, and finishing the wizard, is kept in the audit log with who did it. Skipping a step and finishing the wizard also show on the **Events** screen, as `core.setup.step_skipped` and `core.setup.finished`, so a notification channel or an automation can follow them: a skipped backups step, say.
 
 ## Profile
 
@@ -21,28 +25,42 @@ Choose what the server is for. A profile is a set of modules to turn on; you can
 
 The assistant, migration, multi-server, builder, security scanning and home extras are offered on their own. Turning a module on installs nothing yet: software comes the first time something needs it.
 
-## Hostname and nameservers
+## Names
 
-Give the server its name, such as `panel.example.com`. The wizard checks, live, that the name resolves to this server, and shows the records to create if it doesn't. If the server will host DNS, it also sets up the nameservers, such as `ns1.example.com` and `ns2.example.com`, and tells you the glue records to add at your registrar.
+Give the server its fully qualified name, such as `panel.example.com`. The mail it sends and its own certificate use it. As you type, the wizard looks the name up and says whether it points at this server, partly elsewhere, somewhere else or nowhere yet, with the record to create where the domain's DNS is hosted: such as an `A` record for `panel.example.com` with the server's address.
 
-The wizard also detects:
+When the DNS module is on, the wizard also sets the name servers the server's domains delegate to, `ns1` and `ns2` of the domain to begin with, and looks each one up the same way. Each should point at this server: at your registrar, give them host records, also called glue records, with its address.
 
-- the server's addresses, IPv4 and IPv6, and whether it sits behind NAT, as cloud and home servers often do
-- whether outgoing connections to port 25 work, which sending mail needs
-- the reverse DNS of the main address, which mail deliverability needs
+## Network
 
-## Backups and the recovery key
+How the internet sees the server:
 
-Choose where backups go: a local disk, S3-compatible storage, SFTP, a rest-server or Backblaze B2. Backups are encrypted, and the wizard shows their **recovery key** once. Save it somewhere off the server; you need it to restore if the server is lost. The wizard asks you to confirm you saved it before it goes on.
+- **Its public address.** When the address is on the server itself, there's nothing to do. Behind NAT, as many home and some cloud servers are, the wizard shows the public address it found and the ports to forward to the server, each with what serves it, as the server's firewall opens them for what is on: the panel's own port (8443 unless `racksail.toml` names another), 80 and 443 for the web, 25, 465, 587, 143, 993 and 4190 for mail, 53 for DNS, and so on. SSH's port isn't among them: forward it too only if you mean to reach SSH from the internet. Behind a provider's shared address (carrier-grade NAT), nothing outside can reach the server, and the wizard says so.
+- **Its IPv6 address**, if it has one. A server works without one.
+- **Outgoing mail on port 25.** Many providers block it until asked; the wizard says when it's blocked, and what happened when it tried.
+- **Reverse DNS** of each public address, compared with the server's name. Mail servers check it before they take mail, and only the provider of the address can set it.
+
+**Check again** runs the checks afresh, such as after you've changed a record or your provider opened port 25.
+
+## Assistant
+
+The assistant is a module of its own: turn it on here, or skip the step. The wizard lists the local models the catalogs offer, with how much memory each needs, and picks to begin with the largest one that needs at most half the server's memory. Models that need more memory than the server has can't be chosen. Accept the model's license, and the wizard downloads it.
+
+A server with too little memory for any local model can connect a provider in the assistant's settings instead.
+
+## Backups
+
+Turn the backups module on, then:
+
+1. **Choose where backups go**: another disk, an SFTP server, a rest-server, or object storage such as S3 or Backblaze B2.
+2. **Make the backup key.** Backups are encrypted with it, and restoring a server whose panel is gone needs it. The wizard shows it **once**: write it down or keep it in a password manager, away from the server. Then type it back, so nobody keeps a key they never saved. Making the key may ask you to confirm your password first.
+
+If the server was installed with **Restore a server from its backup**, the wizard says so at its top. The restore starts once the backups module is on, from a profile that has it or in this step, and the wizard shows whether it's still waiting or why it didn't start.
 
 ## Notifications
 
-Choose where alerts go: email, a webhook, Matrix, ntfy, Telegram, Discord or Slack. The wizard sends a test message so you know it works.
+Choose where alerts go, such as failed backups, expiring certificates and full disks: email, a webhook, Matrix, ntfy, Telegram, Discord or Slack, with the same form as the notification settings. Then send a test through each channel, so a mistyped address shows now rather than at the first alert.
 
-## The assistant
+## Get started
 
-If you want the assistant, choose a provider or a local model. For a local model, the wizard suggests one that fits the server's memory and shows its download size first. You can skip this and turn the assistant on later, or never.
-
-## What next
-
-The wizard ends with three choices: create a site, install an app from the marketplace, or start a migration from another panel or server.
+The wizard ends with three choices: create a site, install an app from the marketplace, or start a migration from another panel or server. Each shows when its module is on. **Finish setup** closes the wizard and takes you home.
