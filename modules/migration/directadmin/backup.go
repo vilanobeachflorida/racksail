@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/modules/migration/htaccess"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
@@ -25,6 +26,10 @@ const (
 	userConf     = "backup/user.conf"
 	resellerConf = "backup/reseller.conf"
 	crontabConf  = "backup/crontab.conf"
+	// A reseller's backup lists the packages it sells in packages.list,
+	// each one's settings in packages/<name>.pkg.
+	packagesList = "backup/packages.list"
+	packagesDir  = "backup/packages"
 )
 
 // Limits of what is read of a backup.
@@ -34,6 +39,7 @@ const (
 	maxConfig    = 1 << 20
 	htaccessDeep = 4
 	maxWarnings  = 500
+	maxPackages  = 200
 )
 
 // The files of a domain's directory of backup/ the importer reads, below
@@ -66,9 +72,20 @@ type backup struct {
 	engine    string
 	// home is the archive of the account's home, which keeps the
 	// account's own mailbox in its Maildir.
-	home     string
-	php      []string
-	warnings []hooks.ImportWarning
+	home string
+	// packages are those a reseller sells, in the order packages.list
+	// gives, and morePackages says it sells more than are read.
+	packages     []*packageConf
+	morePackages bool
+	php          []string
+	warnings     []hooks.ImportWarning
+}
+
+// packageConf is a package a reseller sells, with the settings its .pkg
+// gives, which are none when the backup has no .pkg of it.
+type packageConf struct {
+	name string
+	conf map[string]string
 }
 
 // domain is a domain of the account, as its directory of backup/ says.
@@ -93,13 +110,23 @@ type database struct {
 	conf       DatabaseConf
 }
 
+// warn adds a warning about an item, or about the account when item is
+// none or isn't a key. What a warning quotes comes from the backup, so it
+// is made one line of plain text, as a warning has to be.
 func (b *backup) warn(item, format string, args ...any) {
-	msg := fmt.Sprintf(format, args...)
-	msg = strings.ReplaceAll(strings.ReplaceAll(msg, "\n", " "), "\r", " ")
+	msg := strings.TrimSpace(plain(fmt.Sprintf(format, args...)))
 	if r := []rune(msg); len(r) > 900 {
-		msg = string(r[:900]) + "…"
+		msg = strings.TrimSpace(string(r[:900])) + "…"
+	}
+	if !capabilities.ValidItemKey(item) {
+		item = ""
 	}
 	b.warnings = append(b.warnings, hooks.ImportWarning{Item: item, Message: msg})
+}
+
+// isReseller reports whether the account was a reseller.
+func (b *backup) isReseller() bool {
+	return b.reseller != nil || strings.EqualFold(b.user["usertype"], "reseller")
 }
 
 // at is a path below the backup's top within the archive.
@@ -251,6 +278,7 @@ func (b *backup) readSettings(ctx context.Context, a *remote.Archive) error {
 // discover finds the account's domains, databases and home archive in the
 // listing, and returns the settings files to read.
 func (b *backup) discover() []string {
+	dumps := map[string]bool{}
 	for _, n := range b.names {
 		rest, ok := strings.CutPrefix(n, "backup/")
 		if !ok {
@@ -272,12 +300,18 @@ func (b *backup) discover() []string {
 			}
 		case strings.HasSuffix(rest, ".sql") || strings.HasSuffix(rest, ".sql.gz") || strings.HasSuffix(rest, ".sql.zst"):
 			name := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(rest, ".gz"), ".zst"), ".sql")
-			if b.file(n) && databaseName.MatchString(name) && !slices.ContainsFunc(b.databases, func(db *database) bool { return db.name == name }) {
+			if b.file(n) && !dumps[name] && databaseName.MatchString(name) {
+				dumps[name] = true
 				b.databases = append(b.databases, &database{name: name, dump: n, size: b.entries[n].Size})
 			}
 		}
 	}
-	want := []string{userConf, resellerConf, crontabConf}
+	want := []string{userConf, resellerConf, crontabConf, packagesList}
+	b.below(packagesDir, func(rel string, e remote.ArchiveEntry) {
+		if e.Type == remote.EntryFile && strings.HasSuffix(rel, ".pkg") && !strings.Contains(rel, "/") {
+			want = append(want, packagesDir+"/"+rel)
+		}
+	})
 	for _, d := range b.domains {
 		dir := "backup/" + d.name + "/"
 		for _, f := range domainFiles {
@@ -319,6 +353,7 @@ func (b *backup) parse() {
 	if _, ok := b.files[resellerConf]; ok {
 		b.reseller = ParseConf(b.files[resellerConf])
 	}
+	b.parsePackages()
 	for _, d := range b.domains {
 		dir := "backup/" + d.name + "/"
 		d.conf = ParseConf(b.files[dir+"domain.conf"])
@@ -346,6 +381,32 @@ func (b *backup) parse() {
 		collations = append(collations, db.conf.Collation)
 	}
 	b.engine = EngineOf(collations)
+}
+
+// parsePackages reads the packages a reseller sells: those packages.list
+// names, then those it doesn't that have a .pkg, by name.
+func (b *backup) parsePackages() {
+	names := ParsePackages(b.files[packagesList], maxPackages+1)
+	seen := map[string]bool{}
+	for _, n := range names {
+		seen[n] = true
+	}
+	b.below(packagesDir, func(rel string, e remote.ArchiveEntry) {
+		name, ok := strings.CutSuffix(rel, ".pkg")
+		if ok && len(names) <= maxPackages && e.Type == remote.EntryFile && name != "" && !strings.Contains(name, "/") && !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+	})
+	b.morePackages = len(names) > maxPackages
+	b.packages = nil
+	for _, name := range names[:min(len(names), maxPackages)] {
+		p := &packageConf{name: name}
+		if data, ok := b.files[packagesDir+"/"+name+".pkg"]; ok {
+			p.conf = ParseConf(data)
+		}
+		b.packages = append(b.packages, p)
+	}
 }
 
 // databaseName is a database's name as engines take it.

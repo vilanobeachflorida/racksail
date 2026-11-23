@@ -8,8 +8,10 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -154,7 +156,7 @@ func checkSites(t *testing.T, inv *hooks.ImportInventory, items []capabilities.A
 	if !warned(inv, "site:example.com", "example.org redirected to example.com") {
 		t.Errorf("no warning of the redirecting pointer: %+v", inv.Warnings)
 	}
-	if !warned(inv, "site:example.com", "sets upload_max_filesize 64M for PHP") {
+	if !warned(inv, "site:example.com", `sets "upload_max_filesize 64M" for PHP`) {
 		t.Errorf("no warning of the PHP setting: %+v", inv.Warnings)
 	}
 	shop := find(items, "site:shop.example.com")
@@ -300,13 +302,28 @@ func checkRest(t *testing.T, inv *hooks.ImportInventory, items []capabilities.Ar
 	if !warned(inv, "cron_job:acme-3", "/home/acme/") || !warned(inv, "", "sets MAILTO") {
 		t.Errorf("no warnings of the crontab: %+v", inv.Warnings)
 	}
-	if u := find(items, "sftp_user:designer@example.com"); u == nil || u.SFTPUser.Home != "domains/example.com/public_html" {
-		t.Errorf("the designer = %+v", u)
+	// FTP users are kept to the folders the files they were kept to are
+	// in here: the site's, by the name the site gets, the blog's through
+	// the home's public_html, and an empty one for files that stay behind.
+	for key, home := range map[string]string{
+		"sftp_user:designer@example.com": "sites/example/files/public_html",
+		"sftp_user:blogger@example.com":  "sites/blog/files",
+		"sftp_user:archive@example.com":  "backups",
+	} {
+		if u := find(items, key); u == nil || u.SFTPUser.Home != home {
+			t.Errorf("%s = %+v", key, u)
+		}
+	}
+	if !warned(inv, "sftp_user:designer@example.com", "with the same password, kept to sites/example/files/public_html, where example.com's files go when the site is imported under the name example") ||
+		!warned(inv, "sftp_user:blogger@example.com", "kept to sites/blog/files, where blog.example.com's files go") ||
+		!warned(inv, "sftp_user:archive@example.com", "without a password until one is set") ||
+		!warned(inv, "sftp_user:archive@example.com", "kept to backups in the account's folder, which starts empty") {
+		t.Errorf("no warnings of where the FTP users are kept: %+v", inv.Warnings)
 	}
 	if find(items, "sftp_user:acme@example.com") != nil || find(items, "sftp_user:stray@example.com") != nil {
 		t.Error("the account's own FTP login, or a user kept outside its files, came over")
 	}
-	if !warned(inv, "", "stray@example.com is kept to /var/www/elsewhere") {
+	if !warned(inv, "", `"stray@example.com" is kept to "/var/www/elsewhere"`) {
 		t.Errorf("no warning of the stray FTP user: %+v", inv.Warnings)
 	}
 }
@@ -334,6 +351,9 @@ func TestTransfersAndSecrets(t *testing.T) {
 	for _, tr := range transfers {
 		if tr.Method != hooks.TransferArchive {
 			t.Errorf("%s is copied by %s", tr.Item, tr.Method)
+		}
+		if own := tr.Item == "mailbox:acme@example.com"; s.imp.Copies(tr) != own {
+			t.Errorf("the importer copies %s %s itself: %v", tr.Item, tr.ID, !own)
 		}
 		byItem[tr.Item+" "+tr.Data+" "+tr.ID] = tr
 	}
@@ -403,13 +423,16 @@ func TestTransfersAndSecrets(t *testing.T) {
 	if h := got["database_user:acme_wp passwordHash"]; h != "*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19" {
 		t.Errorf("acme_wp's hash = %q", h)
 	}
-	if h := got["sftp_user:designer@example.com passwordHash"]; h != "{MD5-CRYPT}$1$saltsalt$0123456789abcdefghijkl" {
-		t.Errorf("the designer's hash = %q", h)
+	for _, u := range []string{"designer", "blogger"} {
+		if h := got["sftp_user:"+u+"@example.com passwordHash"]; h != "{MD5-CRYPT}$1$saltsalt$0123456789abcdefghijkl" {
+			t.Errorf("%s's hash = %q", u, h)
+		}
 	}
 	if k := got["certificate:example.com key"]; !strings.Contains(k, "PRIVATE KEY") {
 		t.Errorf("the certificate's key = %q", k)
 	}
-	for _, missing := range []string{"mailbox:legacy@example.com passwordHash", "database_user:acme_shop passwordHash", "mailbox:acme@example.com passwordHash"} {
+	for _, missing := range []string{"mailbox:legacy@example.com passwordHash", "database_user:acme_shop passwordHash", "mailbox:acme@example.com passwordHash",
+		"sftp_user:archive@example.com passwordHash"} {
 		if _, ok := got[missing]; ok {
 			t.Errorf("%s came over", missing)
 		}
@@ -417,7 +440,8 @@ func TestTransfersAndSecrets(t *testing.T) {
 }
 
 // A reseller's backup comes to the reseller's own account on its package,
-// saying that what it sold comes over otherwise.
+// with the packages it sold listed as plans, saying that what it sold
+// comes over otherwise.
 func TestScanResellerBackup(t *testing.T) {
 	s := stage(t, "reseller.admin.resell.tar.gz", fixtures.ResellerBackup(), nil)
 	inv, err := s.imp.Scan(context.Background())
@@ -435,6 +459,29 @@ func TestScanResellerBackup(t *testing.T) {
 	}
 	if !warned(inv, "", "resell was a reseller on the old server") || !warned(inv, "", "20 accounts, 50000 MB of disk, 500000 MB of bandwidth a month") {
 		t.Errorf("no warning of the reseller: %+v", inv.Warnings)
+	}
+	// Bronze is listed as the plan its accounts' own backups bring, by the
+	// same code, which a migration of each under the reseller here reuses.
+	bronze := find(inv.Items, "plan:bronze")
+	user := stage(t, "user.resell.acme.tar.gz", fixtures.UserBackup(false), nil)
+	userInv, err := user.imp.Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if theirs := find(userInv.Items, "plan:bronze"); bronze == nil || theirs == nil || bronze.Plan.Name != "bronze" ||
+		!maps.Equal(bronze.Plan.Limits, theirs.Plan.Limits) || !slices.Equal(bronze.Plan.Features, theirs.Plan.Features) {
+		t.Errorf("bronze = %+v, as its accounts' backups have it %+v", bronze, theirs)
+	}
+	silver := find(inv.Items, "plan:silver")
+	if silver == nil || silver.Plan.Limits["hosting.disk"] != 10000<<20 || silver.Plan.Limits["mail.mailboxes"] != 200 || len(silver.Plan.Features) != 0 {
+		t.Fatalf("silver = %+v", silver)
+	}
+	if _, capped := silver.Plan.Limits["web.sites"]; capped {
+		t.Errorf("silver's unlimited subdomains cap its sites: %+v", silver.Plan.Limits)
+	}
+	if !warned(inv, "", "The packages resell sold, bronze and silver, are listed as plans, which come over with the accounts on them") ||
+		!warned(inv, "plan:silver", "without anonymous FTP") {
+		t.Errorf("no warnings of the packages: %+v", inv.Warnings)
 	}
 	if site := find(inv.Accounts[0].Items, "site:resell.example"); site == nil || site.Site.Runtime != "static" || site.Site.RuntimeVersion != "" {
 		t.Errorf("the site = %+v", site)
@@ -554,5 +601,186 @@ func TestValidatePHPVersions(t *testing.T) {
 	bad.Options = map[string]string{OptionPHPVersions: "eight"}
 	if errs := src.Check(bad); len(errs) != 1 {
 		t.Errorf("eight: %v", errs)
+	}
+}
+
+// A reseller's packages are those packages.list names, then the others
+// that have a .pkg: one without settings isn't listed, and one named as
+// the reseller's own package is listed under the reseller's name. A user
+// sold none.
+func TestResellerPackages(t *testing.T) {
+	files := map[string]string{
+		"backup/user.conf":             "username=resell\nusertype=reseller\npackage=gold\nquota=10000\n",
+		"backup/packages.list":         "gold\nbronze\nlost\n../x\n\nbronze\n",
+		"backup/packages/gold.pkg":     "quota=500\n",
+		"backup/packages/bronze.pkg":   "quota=100\nssh=ON\n",
+		"backup/packages/archived.pkg": "quota=50\n",
+		"backup/packages/notes.txt":    "not a package\n",
+		"backup/packages/old/x.pkg":    "quota=1\n",
+	}
+	inv, _ := fromFiles(files).inventory()
+	if err := inv.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	var plans []string
+	for _, it := range inv.Items {
+		plans = append(plans, it.Key+" "+it.Plan.Name)
+	}
+	if want := []string{"plan:gold gold", "plan:resell-gold resell's gold", "plan:bronze bronze", "plan:archived archived"}; !slices.Equal(plans, want) {
+		t.Errorf("plans = %q", plans)
+	}
+	if own, sold := find(inv.Items, "plan:gold"), find(inv.Items, "plan:resell-gold"); own.Plan.Limits["hosting.disk"] != 10000<<20 || sold.Plan.Limits["hosting.disk"] != 500<<20 {
+		t.Errorf("the reseller's own plan = %+v, the package of its name = %+v", own.Plan, sold.Plan)
+	}
+	if bronze := find(inv.Items, "plan:bronze"); !slices.Equal(bronze.Plan.Features, []string{"hosting.shell"}) {
+		t.Errorf("bronze = %+v", bronze.Plan)
+	}
+	if !warned(inv, "", "The backup has no settings of the package lost") || !warned(inv, "", "resell's gold, bronze and archived, are listed as plans") {
+		t.Errorf("warnings = %+v", inv.Warnings)
+	}
+
+	files["backup/user.conf"] = "username=acme\nusertype=user\npackage=bronze\n"
+	inv, _ = fromFiles(files).inventory()
+	if len(inv.Items) != 1 || inv.Items[0].Key != "plan:bronze" || inv.Items[0].Plan.Limits["hosting.disk"] != 0 {
+		t.Errorf("a user's plans = %+v", inv.Items)
+	}
+
+	// A reseller selling more packages than are listed says so.
+	many := map[string]string{"backup/user.conf": "username=resell\nusertype=reseller\npackage=gold\n"}
+	var list strings.Builder
+	for i := range maxPackages + 5 {
+		name := "p" + strconv.Itoa(i)
+		list.WriteString(name + "\n")
+		many["backup/packages/"+name+".pkg"] = "quota=1\n"
+	}
+	many["backup/packages.list"] = list.String()
+	inv, _ = fromFiles(many).inventory()
+	if err := inv.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.Items) != maxPackages+1 || find(inv.Items, "plan:p199") == nil || !warned(inv, "", "resell sold more than 200 packages; the first 200 are listed") {
+		t.Errorf("%d plans, warnings %+v", len(inv.Items), inv.Warnings)
+	}
+}
+
+// The account's own mailbox is taken out of the archive of its home by the
+// importer itself, which leaves it empty when that archive has no Maildir
+// rather than failing the copy.
+func TestCopyOwnMailbox(t *testing.T) {
+	for name, c := range map[string]struct {
+		backup []byte
+		files  int64
+	}{
+		"with mail":    {fixtures.UserBackup(false), 1},
+		"without mail": {fixtures.UserBackupWithoutOwnMail(), 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			s := stage(t, "user.resell.acme.tar.gz", c.backup, nil)
+			inv, err := s.imp.Scan(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			transfers, err := s.imp.Transfers(ctx, inv.Accounts[0].Items)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var home, own hooks.ImportTransfer
+			for _, tr := range transfers {
+				switch {
+				case tr.ID == homeArchive:
+					home = tr
+				case tr.Item == "mailbox:acme@example.com":
+					own = tr
+				}
+			}
+			if !s.imp.Copies(own) || s.imp.Copies(home) {
+				t.Fatalf("the importer copies the home %v, the mailbox %v", s.imp.Copies(home), s.imp.Copies(own))
+			}
+			// The migration keeps the archive of the home before the
+			// mailbox is taken out of it.
+			kept := remote.StagingDir(s.id) + "/.nested/home"
+			if stats, err := s.archive.Extract(ctx, []remote.ExtractMember{{Path: home.Path, Dest: kept}}, 1<<30); err != nil || !stats[0].Found {
+				t.Fatalf("keeping the home's archive: %+v %v", stats, err)
+			}
+			ar, err := remote.OpenArchive(ctx, s.env.Agent, s.id, kept)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dest := remote.StagingDir(s.id) + "/acme/mailbox"
+			stats, err := s.imp.Copy(ctx, own, source.CopyTarget{Dest: dest, Directory: true, MaxBytes: 1 << 30,
+				Archive: func(id string) (*remote.Archive, error) {
+					if id != homeArchive {
+						return nil, errors.New("no archive " + id)
+					}
+					return ar, nil
+				}})
+			if err != nil || stats.Files != c.files {
+				t.Fatalf("copying = %+v, %v", stats, err)
+			}
+			files := s.env.Machine.Backend().Files
+			if info, err := files.Stat(ctx, dest); err != nil || !info.Mode.IsDir() {
+				t.Fatalf("the mailbox's directory = %+v, %v", info, err)
+			}
+			data, err := files.ReadFile(ctx, dest+"/cur/1700000300.M4P1.da:2,S", 1<<20)
+			if c.files == 1 && (err != nil || string(data) != fixtures.OwnMessage) {
+				t.Errorf("the message = %q, %v", data, err)
+			}
+		})
+	}
+}
+
+// What a backup says goes into warnings, names and titles as one line of
+// text, so that odd characters in it cost what holds them, never the
+// scan: tabs, control characters and bytes that aren't UTF-8 among them.
+func TestScanOddText(t *testing.T) {
+	files := fixtureFiles(t)
+	files["backup/user.conf"] = strings.Replace(strings.Replace(files["backup/user.conf"], "name=Acme Inc", "name=Acme\u0085Inc\x01", 1),
+		"package=bronze", "package=bro\u0085nze\xe9", 1)
+	files["domains/example.com/public_html/.htaccess"] += "php_value error_prepend_string \"<!--\tdebug -->\"\n"
+	files["backup/example.com/ftp.passwd"] += "de\x01signer=passwd=x&path=/home/acme&type=custom\n" +
+		"odd=passwd=x&path=/var/%01www&type=custom\nodder=passwd=x&path=/var/%FFwww&type=custom\n"
+	files["backup/acme_wp.conf"] += "ac\x01me=select_priv=Y&passwd=%2A0D3CED9BEC10A777AEC23CCC353A8C08A633045E\n"
+	files["backup/acme_shop.conf"] = strings.Replace(files["backup/acme_shop.conf"], "accesshosts=0=localhost&1=192.0.2.%25", "accesshosts=0=localhost&1=%01", 1)
+	files["backup/example.com/email/reply/info.msg"] = "Subject: Away\x07 \xff\n\nBack\x00 soon.\tThanks.\n"
+	b := fromFiles(files)
+	inv, _ := b.inventory()
+	if err := inv.Validate(); err != nil {
+		t.Fatalf("the inventory isn't valid: %v", err)
+	}
+	if len(inv.Accounts) != 1 || inv.Accounts[0].Account.Name != "Acme Inc" || inv.Accounts[0].Account.Plan != "plan:bro-nze" {
+		t.Fatalf("accounts = %+v", inv.Accounts)
+	}
+	if plan := find(inv.Items, "plan:bro-nze"); plan == nil || plan.Plan.Name != "bro nzeé" {
+		t.Errorf("the plan = %+v", plan)
+	}
+	items := inv.Accounts[0].Items
+	if ar := find(items, "autoresponder:info@example.com"); ar == nil || ar.Autoresponder.Subject != "Away ÿ" || ar.Autoresponder.Body != "Back soon.\tThanks." {
+		t.Errorf("the autoresponder = %+v", ar)
+	}
+	if u := find(items, "database_user:acme_ro"); u == nil || !slices.Equal(u.DatabaseUser.Hosts, []string{"localhost"}) {
+		t.Errorf("acme_ro = %+v", u)
+	}
+	for _, part := range []string{
+		`sets "error_prepend_string <!--\tdebug -->" for PHP`, `"odd@example.com" is kept to "/var/\x01www"`, `"odder@example.com" is kept to "/var/\xffwww"`,
+		`"de\x01signer@example.com" doesn't come over`, `"ac\x01me" doesn't come over`, `users connected from "\x01"`,
+	} {
+		if !slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool { return strings.Contains(w.Message, part) }) {
+			t.Errorf("no warning with %s: %+v", part, inv.Warnings)
+		}
+	}
+}
+
+// Sites' folders are named as the web module names the sites it imports.
+func TestSiteName(t *testing.T) {
+	taken := map[string]bool{}
+	for _, c := range []struct{ domain, want string }{
+		{"example.com", "example"}, {"www.Example.net", "example-2"}, {"blog.example.com", "blog"}, {"1shop.example", "site-1shop"},
+		{"a-rather-long-subdomain-name-x.example", "a-rather-long-subdomain-name"}, {"abcdefghijklmnopqrstuvwxyz0-123.example", "abcdefghijklmnopqrstuvwxyz0"},
+		{"example.org", "example-3"},
+	} {
+		if got := siteName(c.domain, taken); got != c.want {
+			t.Errorf("siteName(%s) = %s, want %s", c.domain, got, c.want)
+		}
 	}
 }

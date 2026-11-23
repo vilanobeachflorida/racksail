@@ -7,11 +7,12 @@ import (
 	"net/url"
 	"path"
 	"regexp"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 )
@@ -24,6 +25,57 @@ func lines(data []byte) []string {
 		out[i] = strings.TrimSuffix(l, "\r")
 	}
 	return out
+}
+
+// text is s as valid UTF-8: as it is when it is, and otherwise with each
+// byte that isn't part of a character read as Latin-1, which older
+// servers wrote names and messages in.
+func text(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	var b strings.Builder
+	for len(s) > 0 {
+		r, n := utf8.DecodeRuneInString(s)
+		if r == utf8.RuneError && n == 1 {
+			r = rune(s[0])
+		}
+		b.WriteRune(r)
+		s = s[n:]
+	}
+	return b.String()
+}
+
+// plain is s as text with each control character, tabs and line breaks
+// among them, a space.
+func plain(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, text(s))
+}
+
+// oneLine is s as one line of up to n characters, its runs of spaces one
+// space.
+func oneLine(s string, n int) string {
+	s = strings.Join(strings.Fields(plain(s)), " ")
+	if r := []rune(s); len(r) > n {
+		s = strings.TrimSpace(string(r[:n]))
+	}
+	return s
+}
+
+// prose is s as text whose only control characters are line breaks and
+// tabs, as an automatic reply's message is kept.
+func prose(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' {
+			return -1
+		}
+		return r
+	}, text(s))
 }
 
 // ParseConf reads one of the key=value files DirectAdmin keeps its
@@ -118,16 +170,37 @@ func ParsePointers(data []byte) []Pointer {
 	return out
 }
 
+// ParsePackages reads a reseller's packages.list: the name of a package
+// it sells on each line, whose settings are in packages/<name>.pkg beside
+// it, up to max of them. A name that couldn't be a file's is left out.
+func ParsePackages(data []byte, max int) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, line := range lines(data) {
+		if len(out) >= max {
+			break
+		}
+		name := strings.TrimSpace(line)
+		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") || seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	return out
+}
+
 // ParseSubdomains reads a domain's subdomain.list: a subdomain's name
 // below the domain on each line, such as blog for blog.example.com.
 func ParseSubdomains(data []byte, domain string) []string {
 	var out []string
+	seen := map[string]bool{}
 	for _, line := range lines(data) {
 		label := strings.ToLower(strings.TrimSpace(line))
-		if label == "" || strings.ContainsAny(label, "/*") || strings.HasPrefix(label, ".") ||
-			!validDomain(label+"."+domain) || slices.Contains(out, label) {
+		if label == "" || seen[label] || strings.ContainsAny(label, "/*") || strings.HasPrefix(label, ".") || !validDomain(label+"."+domain) {
 			continue
 		}
+		seen[label] = true
 		out = append(out, label)
 	}
 	return out
@@ -380,8 +453,13 @@ func ParseDatabaseConf(data []byte) DatabaseConf {
 				b, _ := strconv.Atoi(nums[j])
 				return a < b
 			})
+			seen := map[string]bool{}
+			for _, h := range c.Hosts {
+				seen[h] = true
+			}
 			for _, k := range nums {
-				if h := strings.TrimSpace(v[k]); h != "" && !slices.Contains(c.Hosts, h) {
+				if h := strings.TrimSpace(v[k]); h != "" && !seen[h] {
+					seen[h] = true
 					c.Hosts = append(c.Hosts, h)
 				}
 			}
@@ -511,8 +589,10 @@ func ParseCertificate(data []byte) (Certificate, bool) {
 			return Certificate{}, false
 		}
 		var hosts []string
+		seen := map[string]bool{}
 		for _, h := range c.DNSNames {
-			if h = strings.ToLower(h); capabilities.ValidDNSName(h) && !slices.Contains(hosts, h) {
+			if h = strings.ToLower(h); !seen[h] && capabilities.ValidDNSName(h) {
+				seen[h] = true
 				hosts = append(hosts, h)
 			}
 		}

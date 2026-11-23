@@ -47,24 +47,34 @@ const (
 // WordPress site whose .htaccess sets a PHP setting, a shop whose
 // .htaccess needs Apache, a certificate for it and its subdomains, three
 // mailboxes, one of them with a hash Racksail can't take, forwarders, a
-// catch-all, an autoresponder, a vacation message, and two FTP users, one
-// kept outside the account's files. Its other domain, acme.example, is a
-// static site whose certificate expired. It has two databases, one dumped
-// compressed and one plain, three cron jobs and its own mailbox in its
-// home.
-func UserBackup(zst bool) []byte {
+// catch-all, an autoresponder, a vacation message, and four FTP users:
+// one kept to the site's files, one to the blog's through the home's
+// public_html, one to a folder of the home with a hash Racksail can't
+// take, and one kept outside the account's files. Its other domain,
+// acme.example, is a static site whose certificate expired. It has two
+// databases, one dumped compressed and one plain, three cron jobs and its
+// own mailbox in its home.
+func UserBackup(zst bool) []byte { return userBackup(zst, true) }
+
+// UserBackupWithoutOwnMail is UserBackup, compressed with gzip, with no
+// Maildir in the archive of the account's home.
+func UserBackupWithoutOwnMail() []byte { return userBackup(false, false) }
+
+func userBackup(zst, ownMail bool) []byte {
 	ext := ".gz"
 	if zst {
 		ext = ".zst"
 	}
 	cert, key := Certificate(time.Now().AddDate(1, 0, 0), "example.com", "www.example.com", "*.example.com")
 	oldCert, oldKey := Certificate(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), "acme.example", "www.acme.example")
-	home := pack([]file{
-		{name: "Maildir/cur/1700000300.M4P1.da:2,S", body: OwnMessage},
-		{name: "Maildir/new/", body: ""},
-		{name: "Maildir/tmp/", body: ""},
-		{name: ".bashrc", body: "alias ll='ls -l'\n"},
-	})
+	homeFiles := []file{{name: ".bashrc", body: "alias ll='ls -l'\n"}}
+	if ownMail {
+		homeFiles = append(homeFiles,
+			file{name: "Maildir/cur/1700000300.M4P1.da:2,S", body: OwnMessage},
+			file{name: "Maildir/new/", body: ""},
+			file{name: "Maildir/tmp/", body: ""})
+	}
+	home := pack(homeFiles)
 	files := []file{
 		{name: "backup/user.conf", body: strings.Join([]string{
 			"account=ON", "aftp=OFF", "bandwidth=20000", "catchall=ON", "cgi=ON", "creator=resell", "cron=ON",
@@ -88,6 +98,8 @@ func UserBackup(zst bool) []byte {
 		{name: "backup/example.com/subdomain.list", body: "blog\nshop\n"},
 		{name: "backup/example.com/ftp.passwd", body: "acme=passwd=$1$abcdefgh$ABCDEFGHIJKLMNOPQRSTUV&path=/home/acme&type=system\n" +
 			"designer=passwd=%241%24saltsalt%240123456789abcdefghijkl&path=/home/acme/domains/example.com/public_html&type=custom\n" +
+			"blogger=passwd=%241%24saltsalt%240123456789abcdefghijkl&path=/home/acme/public_html/blog&type=custom\n" +
+			"archive=passwd=plain&path=/home/acme/backups&type=custom\n" +
 			"stray=passwd=$1$saltsalt$0123456789abcdefghijkl&path=/var/www/elsewhere&type=custom\n"},
 		{name: "backup/example.com/example.com.db", body: "$TTL 3600\n" +
 			"example.com.\t3600\tIN\tSOA\tns1.example.net. hostmaster.example.com. 2026100101 3600 3600 1209600 86400\n" +
@@ -169,14 +181,27 @@ func UserBackup(zst bool) []byte {
 
 // ResellerBackup is the backup of the reseller resell, created by the
 // administrator on the reseller package gold with what it may sell in
-// reseller.conf and its address in ip.list, compressed with gzip. Its
-// one domain, resell.example, has a static site and nothing more.
+// reseller.conf and its address in ip.list, compressed with gzip. It
+// sells the packages bronze, as UserBackup's account is on, and silver,
+// listed in packages.list with their settings in packages/. Its one
+// domain, resell.example, has a static site and nothing more.
 func ResellerBackup() []byte {
 	files := []file{
 		{name: "backup/user.conf", body: "bandwidth=unlimited\ncreator=admin\ndomain=resell.example\nemail=sales@example.net\nmysql=unlimited\n" +
 			"nemails=unlimited\npackage=gold\nquota=10000\nssh=OFF\nsuspended=no\nusername=resell\nusertype=reseller\nvdomains=unlimited\n"},
 		{name: "backup/reseller.conf", body: "bandwidth=500000\nnusers=20\nquota=50000\nvdomains=unlimited\noversell=OFF\n"},
 		{name: "backup/ip.list", body: "192.0.2.20\n"},
+		{name: "backup/packages.list", body: "bronze\nsilver\n"},
+		{name: "backup/packages/bronze.pkg", body: strings.Join([]string{
+			"aftp=OFF", "bandwidth=20000", "catchall=ON", "cgi=ON", "cron=ON", "dnscontrol=ON", "domainptr=5", "ftp=3", "inode=150000",
+			"language=en", "mysql=5", "nemailf=20", "nemailml=0", "nemailr=unlimited", "nemails=50", "nsubdomains=10", "php=ON",
+			"quota=2000", "skin=evolution", "spam=ON", "ssh=ON", "ssl=ON", "suspend_at_limit=ON", "sysinfo=ON", "vdomains=5", "",
+		}, "\n")},
+		{name: "backup/packages/silver.pkg", body: strings.Join([]string{
+			"aftp=ON", "bandwidth=50000", "cgi=ON", "cron=ON", "dnscontrol=ON", "domainptr=unlimited", "ftp=unlimited", "inode=unlimited",
+			"mysql=20", "nemailf=unlimited", "nemailml=unlimited", "nemailr=unlimited", "nemails=200", "nsubdomains=unlimited", "php=ON",
+			"quota=10000", "spam=ON", "ssh=OFF", "ssl=ON", "vdomains=20", "",
+		}, "\n")},
 		{name: "backup/resell.example/domain.conf", body: "domain=resell.example\nphp=ON\nphp1_select=1\nsuspended=no\nusername=resell\n"},
 		{name: "domains/resell.example/public_html/index.html", body: "<h1>Hosting by Resell</h1>\n"},
 	}

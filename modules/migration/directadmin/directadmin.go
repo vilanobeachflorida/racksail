@@ -22,6 +22,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/modules/migration/htaccess"
+	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 )
 
@@ -75,6 +76,7 @@ var (
 	_ hooks.Importer          = (*Importer)(nil)
 	_ source.SecretReader     = (*Importer)(nil)
 	_ source.HtaccessReporter = (*Importer)(nil)
+	_ source.Copier           = (*Importer)(nil)
 )
 
 // Htaccess implements source.HtaccessReporter. A backup holds the password
@@ -181,6 +183,32 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 		}
 	}
 	return out, nil
+}
+
+// Copies implements source.Copier: the importer takes the account's own
+// mailbox out of the archive of its home itself, since that archive may
+// have no Maildir, and the mailbox then comes over empty rather than
+// failing the copy.
+func (im *Importer) Copies(t hooks.ImportTransfer) bool {
+	return t.Method == hooks.TransferArchive && t.ID == "" && t.Archive == homeArchive && t.Data == "mail"
+}
+
+// Copy implements source.Copier.
+func (im *Importer) Copy(ctx context.Context, t hooks.ImportTransfer, to source.CopyTarget) (source.CopyStats, error) {
+	if !im.Copies(t) || !to.Directory {
+		return source.CopyStats{}, fmt.Errorf("the DirectAdmin importer copies only the account's own mailbox, into a directory")
+	}
+	home, err := to.Archive(t.Archive)
+	if err != nil {
+		return source.CopyStats{}, err
+	}
+	// Extracting makes the directory before it looks for the Maildir, so
+	// a home without one leaves the mailbox empty.
+	stats, err := home.Extract(ctx, []remote.ExtractMember{{Path: t.Path, Dest: to.Dest, Directory: true, Exclude: t.Exclude}}, to.MaxBytes)
+	if err != nil {
+		return source.CopyStats{}, err
+	}
+	return source.CopyStats{Files: stats[0].Files, Bytes: stats[0].Bytes}, nil
 }
 
 func sizeOf(it capabilities.ArchiveItem, name string) int64 {

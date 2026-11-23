@@ -20,20 +20,28 @@ import (
 // A DirectAdmin backup, uploaded, comes over whole: scanned into the
 // account on its package's plan, every item's data taken out of the
 // backup, the dumps decompressed, the account's own mailbox out of the
-// archive of its home within, the sites without their logs or the
-// subdomains within them, imported with previews, and finished without a
-// trace in the staging directory.
+// archive of its home within, or empty when that has no Maildir, the
+// sites without their logs or the subdomains within them, imported with
+// previews, and finished without a trace in the staging directory.
 func TestMigrationFromDirectAdminBackup(t *testing.T) {
-	for i, zst := range []bool{false, true} {
-		t.Run(map[bool]string{false: "gzip", true: "zstd"}[zst], func(t *testing.T) {
-			f := newFlow(t, []string{"192.0.2.170", "192.0.2.171"}[i])
+	for _, c := range []struct {
+		name, addr, file string
+		backup           []byte
+		ownMail          bool
+	}{
+		{"gzip", "192.0.2.170", "user.resell.acme.tar.gz", dafixtures.UserBackup(false), true},
+		{"zstd", "192.0.2.171", "user.resell.acme.tar.zst", dafixtures.UserBackup(true), true},
+		{"home without mail", "192.0.2.172", "user.resell.acme.tar.gz", dafixtures.UserBackupWithoutOwnMail(), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFlow(t, c.addr)
 			srv := f.server(t, f.Admin)
 			base := srv.URL + "/api/v1/migration"
 			ctx := context.Background()
-			backup := dafixtures.UserBackup(zst)
+			backup := c.backup
 			sum := sha256.Sum256(backup)
 			id := store.NewID("mig")
-			name := map[bool]string{false: "user.resell.acme.tar.gz", true: "user.resell.acme.tar.zst"}[zst]
+			name := c.file
 			spec := MigrationSpec{Name: "Acme from DirectAdmin", Source: directadmin.Name, Settings: source.Settings{
 				Reach:   source.ReachUpload,
 				Upload:  &source.UploadSettings{Name: name, SizeBytes: int64(len(backup)), SHA256: hex.EncodeToString(sum[:])},
@@ -103,8 +111,20 @@ func TestMigrationFromDirectAdminBackup(t *testing.T) {
 			if got := read(stagedPath(t, mig, "mailbox:info@example.com", "mail") + "/cur/1700000000.M1P1.da:2,S"); got != dafixtures.InfoMessage {
 				t.Errorf("info's message = %q", got)
 			}
-			if got := read(stagedPath(t, mig, "mailbox:acme@example.com", "mail") + "/cur/1700000300.M4P1.da:2,S"); got != dafixtures.OwnMessage {
-				t.Errorf("the account's own message = %q", got)
+			own := stagedPath(t, mig, "mailbox:acme@example.com", "mail")
+			switch {
+			case c.ownMail:
+				if got := read(own + "/cur/1700000300.M4P1.da:2,S"); got != dafixtures.OwnMessage {
+					t.Errorf("the account's own message = %q", got)
+				}
+			case !f.exists(t, own):
+				t.Error("the account's own mailbox wasn't made empty")
+			default:
+				for _, tr := range mig.Status.Transfers {
+					if tr.Item == "mailbox:acme@example.com" && tr.Files != 0 {
+						t.Errorf("the account's own mailbox brought %d files", tr.Files)
+					}
+				}
 			}
 			if got := read(stagedPath(t, mig, "certificate:example.com", "pem")); !strings.HasPrefix(got, "-----BEGIN CERTIFICATE-----") {
 				t.Errorf("the certificate = %q", got)

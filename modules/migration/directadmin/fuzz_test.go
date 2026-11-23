@@ -8,9 +8,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
+	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 	fixtures "github.com/vilanobeachflorida/racksail/test/fixtures/migration/directadmin"
 )
 
@@ -58,33 +61,63 @@ func fixtureFiles(t testing.TB) map[string]string {
 var fuzzed = []string{
 	"backup/user.conf", "backup/example.com/domain.conf", "backup/example.com/domain.pointers", "backup/example.com/subdomain.list",
 	"backup/example.com/email/aliases", "backup/example.com/email/passwd", "backup/acme_wp.conf", "backup/crontab.conf",
-	"backup/example.com/ftp.passwd", "backup/example.com/email/vacation.conf",
+	"backup/example.com/ftp.passwd", "backup/example.com/email/vacation.conf", "domains/example.com/public_html/.htaccess",
+	"backup/example.com/email/reply/info.msg", "backup/packages.list", "backup/packages/bronze.pkg",
 }
 
-// Whatever a backup's settings say, the inventory made of them is valid:
-// what can't come over is left out with a warning, and nothing panics.
+// Whatever a backup's settings say, the inventory made of them is valid
+// and has the account: what can't come over is left out with a warning,
+// and nothing panics.
 func FuzzInventory(f *testing.F) {
 	base := fixtureFiles(f)
-	at := func(i int) string { return base[fuzzed[i]] }
-	f.Add(at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7), at(8), at(9))
-	f.Add("username=a b\ndomain=..\npackage=\x00\nquota=-1\nvdomains=1e400\n", "php=OFF\nphp1_select=99", "*.example.com=type=alias\n=\n",
-		"*\n..\nwww\n", "*: *\n: x\n\tlonely", "x:", "accesshosts=0=%zz&x=\x01\nu=passwd=&select_priv=Y", "1=@reboot x\n2=* * *\n",
-		"=passwd=x&path=/home/acme/../../etc", "x:startyear=99999")
-	f.Fuzz(func(t *testing.T, user, domainConf, pointers, subs, aliases, passwd, dbConf, crontab, ftp, vacation string) {
+	seed := func(change func(v []string)) {
+		v := make([]string, len(fuzzed))
+		for i, name := range fuzzed {
+			v[i] = base[name]
+		}
+		change(v)
+		f.Add(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11], v[12], v[13])
+	}
+	seed(func([]string) {})
+	seed(func(v []string) {
+		copy(v, []string{"username=a b\ndomain=..\npackage=\x00\nquota=-1\nvdomains=1e400\n", "php=OFF\nphp1_select=99", "*.example.com=type=alias\n=\n",
+			"*\n..\nwww\n", "*: *\n: x\n\tlonely", "x:", "accesshosts=0=%zz&x=\x01\nu=passwd=&select_priv=Y", "1=@reboot x\n2=* * *\n",
+			"=passwd=x&path=/home/acme/../../etc", "x:startyear=99999", "php_value\nphp_flag x\n<IfModule", "Subject:\n\n", "\n/\n..\n", "quota=x\n"})
+	})
+	// Text that isn't one line of UTF-8, wherever a backup has text.
+	seed(func(v []string) { v[0] = strings.Replace(v[0], "name=Acme Inc", "name=Acme\u009cInc", 1) })
+	seed(func(v []string) { v[0] = strings.Replace(v[0], "package=bronze", "package=bro\u0085nze\xe9", 1) })
+	seed(func(v []string) { v[0] = "username=\x00\n" })
+	seed(func(v []string) { v[10] += "php_value error_prepend_string \"<!--\tdebug -->\"\n" })
+	seed(func(v []string) {
+		v[8] += "odd=passwd=x&path=/var/%01www&type=custom\nodder=passwd=x&path=/var/%FFwww&type=custom\nde\x01signer=passwd=x&path=/home/acme&type=custom\n"
+	})
+	seed(func(v []string) { v[6] += "ac\x01me=select_priv=Y&passwd=x\n" })
+	seed(func(v []string) { v[11] = "Subject: Away\x07 \xff\n\nBack\x00 soon.\tThanks.\n" })
+	// A reseller and the packages it sold.
+	seed(func(v []string) {
+		v[0] = strings.Replace(v[0], "usertype=user", "usertype=reseller", 1)
+		v[12], v[13] = "bronze\nsilver\n\xff\n../x\n", "quota=5\nssh=ON\naftp=ON\ninode=9\n"
+	})
+	f.Fuzz(func(t *testing.T, user, domainConf, pointers, subs, aliases, passwd, dbConf, crontab, ftp, vacation, htaccess, reply, packages, pkg string) {
 		files := maps.Clone(base)
-		for i, body := range []string{user, domainConf, pointers, subs, aliases, passwd, dbConf, crontab, ftp, vacation} {
+		for i, body := range []string{user, domainConf, pointers, subs, aliases, passwd, dbConf, crontab, ftp, vacation, htaccess, reply, packages, pkg} {
 			files[fuzzed[i]] = body
 		}
 		b := fromFiles(files)
-		if !strings.Contains(user, "username=") {
+		// The importer goes no further with a user.conf that names no user.
+		if !source.ValidUser(b.username()) {
 			return
 		}
 		inv, _ := b.inventory()
 		if err := inv.Validate(); err != nil {
 			t.Fatalf("the inventory isn't valid: %v", err)
 		}
+		if len(inv.Accounts) != 1 || inv.Accounts[0].Account.Slug != b.username() {
+			t.Fatalf("the account didn't come over: %+v", inv.Warnings)
+		}
 		for _, w := range inv.Warnings {
-			if w.Message == "" || len([]rune(w.Message)) > 1000 || strings.ContainsAny(w.Message, "\r\n") {
+			if strings.TrimSpace(w.Message) == "" || len([]rune(w.Message)) > 1000 || !utf8.ValidString(w.Message) || strings.ContainsFunc(w.Message, unicode.IsControl) {
 				t.Fatalf("a warning that isn't one line of up to 1000 characters: %q", w.Message)
 			}
 		}
@@ -107,6 +140,7 @@ func FuzzParsers(f *testing.F) {
 	}
 	f.Add([]byte("Subject: x\n\nbody"))
 	f.Add([]byte("a=%\nb=%%\n\xff\xfe=1&2"))
+	f.Add([]byte("bronze\n\n../x\nsilver\x85\xe9\n\t\x01\n"))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		ParseConf(data)
 		ParseValues(string(data))
@@ -152,9 +186,25 @@ func FuzzParsers(f *testing.F) {
 				t.Fatal("a database user without a name")
 			}
 		}
-		source := string(Crontab(data))
-		if strings.Count(source, "\n") < strings.Count(string(data), "\n") {
+		tab := string(Crontab(data))
+		if strings.Count(tab, "\n") < strings.Count(string(data), "\n") {
 			t.Fatalf("Crontab lost lines of %q", data)
+		}
+		for _, name := range ParsePackages(data, 1000) {
+			if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
+				t.Fatalf("package %q couldn't be a file's name", name)
+			}
+		}
+		s := string(data)
+		if txt := text(s); !utf8.ValidString(txt) || utf8.ValidString(s) && txt != s {
+			t.Fatalf("text(%q) = %q", s, txt)
+		}
+		if line := oneLine(s, 50); !utf8.ValidString(line) || utf8.RuneCountInString(line) > 50 || strings.ContainsFunc(line, unicode.IsControl) ||
+			line != strings.TrimSpace(line) {
+			t.Fatalf("oneLine(%q) = %q", s, line)
+		}
+		if p := prose(s); !utf8.ValidString(p) || strings.ContainsFunc(p, func(r rune) bool { return unicode.IsControl(r) && !strings.ContainsRune("\n\r\t", r) }) {
+			t.Fatalf("prose(%q) = %q", s, p)
 		}
 		ParsePHPVersions(string(data))
 		ParseCertificate(data)

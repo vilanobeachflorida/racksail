@@ -48,6 +48,16 @@ func TestParsePointers(t *testing.T) {
 	}
 }
 
+func TestParsePackages(t *testing.T) {
+	data := []byte("bronze\r\n silver \n\n../x\n.\n..\nbronze\na/b\nnul\x00x\ngold\n")
+	if got := ParsePackages(data, 10); !slices.Equal(got, []string{"bronze", "silver", "gold"}) {
+		t.Errorf("ParsePackages = %q", got)
+	}
+	if got := ParsePackages(data, 2); !slices.Equal(got, []string{"bronze", "silver"}) {
+		t.Errorf("ParsePackages up to 2 = %q", got)
+	}
+}
+
 func TestParseSubdomains(t *testing.T) {
 	got := ParseSubdomains([]byte("blog\nShop\n\nblog\n*\n../x\nbad label\ndev.api\n"), "example.com")
 	if want := []string{"blog", "shop", "dev.api"}; !slices.Equal(got, want) {
