@@ -13,11 +13,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/modules/migration/cpanel"
+	"github.com/vilanobeachflorida/racksail/modules/migration/cwp"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 	fixtures "github.com/vilanobeachflorida/racksail/test/fixtures/migration"
@@ -60,25 +63,8 @@ func TestMigrationFromCPanelArchive(t *testing.T) {
 	} {
 		t.Run(form.name, func(t *testing.T) {
 			f := newFlow(t, fmt.Sprintf("192.0.2.%d", 160+i))
-			srv := f.server(t, f.Admin)
-			base := srv.URL + "/api/v1/migration"
 			ctx := context.Background()
-			archive := fixtures.CPanelBackup(form.top, form.homeTar)
-			sum := sha256.Sum256(archive)
-			id := store.NewID("mig")
-			spec := MigrationSpec{Name: "Acme's cPanel account", Source: cpanel.Name, Settings: source.Settings{
-				Upload: &source.UploadSettings{Name: form.top + ".tar.gz", SizeBytes: int64(len(archive)), SHA256: hex.EncodeToString(sum[:])},
-			}}
-			f.MustApply(t, changeset.Request{Changes: []changeset.Change{{
-				Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),
-			}}})
-			parts := make([]int, remote.PartsOf(int64(len(archive))))
-			for i := range parts {
-				parts[i] = i
-			}
-			if st := upload(t, base, id, archive, parts...); !st.Complete {
-				t.Fatalf("the upload = %+v", st)
-			}
+			id := uploadCPanel(t, f, fixtures.CPanelBackup(form.top, form.homeTar), form.top+".tar.gz")
 
 			f.act(t, id, ActionScan, nil)
 			mig := f.get(t, id)
@@ -154,6 +140,75 @@ func TestMigrationFromCPanelArchive(t *testing.T) {
 				t.Error("finishing left the copies or the upload")
 			}
 		})
+	}
+}
+
+// uploadCPanel makes a migration from a cPanel archive and uploads the
+// archive, as the migration's screen does.
+func uploadCPanel(t *testing.T, f *flow, archive []byte, name string) store.ID {
+	t.Helper()
+	srv := f.server(t, f.Admin)
+	sum := sha256.Sum256(archive)
+	id := store.NewID("mig")
+	spec := MigrationSpec{Name: "Acme's cPanel account", Source: cpanel.Name, Settings: source.Settings{
+		Upload: &source.UploadSettings{Name: name, SizeBytes: int64(len(archive)), SHA256: hex.EncodeToString(sum[:])},
+	}}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),
+	}}})
+	parts := make([]int, remote.PartsOf(int64(len(archive))))
+	for i := range parts {
+		parts[i] = i
+	}
+	if st := upload(t, srv.URL+"/api/v1/migration", id, archive, parts...); !st.Complete {
+		t.Fatalf("the upload = %+v", st)
+	}
+	return id
+}
+
+// The password files of the directories cPanel's Directory Privacy
+// protects come over out of homedir.tar into the account's .htpasswds
+// directory, and the site's copied .htaccess names them there.
+func TestCPanelDirectoryPrivacy(t *testing.T) {
+	files := capabilitiestest.NewFiles()
+	f := newFlowWith(t, "192.0.2.163", fixtures.CWP(), cwp.Queries, modulestest.StandIn("files", capabilities.Files.Provide(files)))
+	f.TurnOn(t, "files")
+	ctx := context.Background()
+	id := uploadCPanel(t, f, fixtures.CPanelBackup("cpmove-acme", true), "cpmove-acme.tar.gz")
+	f.act(t, id, ActionScan, nil)
+	mig := f.get(t, id)
+	if !slices.ContainsFunc(mig.Status.Plan.Warnings, func(w Warning) bool {
+		return w.Code == "htaccess_passwords" && w.Params["files"] == "/home/acme/.htpasswds/public_html/designer/passwd"
+	}) {
+		t.Errorf("the plan doesn't say the designer directory's password file comes over: %+v", mig.Status.Plan.Warnings)
+	}
+	f.act(t, id, ActionSync, nil)
+	mig = f.get(t, id)
+	if staged := stagedPath(t, mig, "site:example.com", "htpasswd-1"); !f.exists(t, staged) {
+		t.Fatalf("the password file wasn't copied to %s", staged)
+	}
+	f.importAll(t, id)
+	mig = f.get(t, id)
+	if len(mig.Status.Imports) != 1 {
+		t.Fatalf("imports = %+v", mig.Status.Imports)
+	}
+	acct := mig.Status.Imports[0].Accounts["acme"]
+	r, err := files.Open(ctx, acct, ".htpasswds/example.com/htpasswd-1")
+	if err != nil {
+		t.Fatalf("the password file isn't in the account's files: %v", err)
+	}
+	data, _ := io.ReadAll(r)
+	_ = r.Close()
+	if !strings.HasPrefix(string(data), "designer:$apr1$") {
+		t.Errorf("the password file holds %q", data)
+	}
+	root, _ := files.Root(ctx, f.Store, acct)
+	ht, err := f.Machine.Backend().Files.ReadFile(ctx, stagedPath(t, mig, "site:example.com", "files")+"/designer/.htaccess", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := root + "/.htpasswds/example.com/htpasswd-1"; !strings.Contains(string(ht), want) || strings.Contains(string(ht), "/home/acme/.htpasswds") {
+		t.Errorf("the designer directory's copied .htaccess doesn't name %s:\n%s", want, ht)
 	}
 }
 
