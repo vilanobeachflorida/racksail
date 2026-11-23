@@ -7,16 +7,19 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/modules/migration/cwp"
 	"github.com/vilanobeachflorida/racksail/modules/migration/generic"
+	"github.com/vilanobeachflorida/racksail/modules/migration/plesk"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 )
 
-// A simulated server has no network, so racksail dev reaches two small
+// A simulated server has no network, so racksail dev reaches three small
 // simulated servers to migrate from, made here: a CWP server at
-// 192.0.2.10, whose root signs in with demo-cwp-password, and a plain
-// Debian web server at 192.0.2.20, whose root signs in with
-// demo-ssh-password and whose IMAP server has sam@example.org. Their
-// mailboxes take demo-mail-password and their database users
-// demo-db-password and demo-app-password. Both addresses are for
+// 192.0.2.10, whose root signs in with demo-cwp-password; a plain Debian
+// web server at 192.0.2.20, whose root signs in with demo-ssh-password and
+// whose IMAP server has sam@example.org; and a Plesk server at 192.0.2.30,
+// whose root signs in with demo-plesk-password. Their mailboxes take
+// demo-mail-password, their database users demo-db-password,
+// demo-app-password and, PostgreSQL's on Plesk, demo-pg-password, and
+// Plesk's system and FTP users demo-sftp-password. The addresses are for
 // documentation, which no real server has, and only simulated machines
 // reach them.
 var (
@@ -24,6 +27,8 @@ var (
 	DemoCWP = netip.MustParseAddr("192.0.2.10")
 	// DemoSSH is the simulated plain server's address.
 	DemoSSH = netip.MustParseAddr("192.0.2.20")
+	// DemoPlesk is the simulated Plesk server's address.
+	DemoPlesk = netip.MustParseAddr("192.0.2.30")
 )
 
 func init() {
@@ -32,6 +37,9 @@ func init() {
 	}
 	if src, _, err := remote.LoadSimSource(demoSSH(), generic.Queries); err == nil {
 		remote.SimulateSource(DemoSSH, src)
+	}
+	if src, _, err := plesk.LoadSim(demoPlesk()); err == nil {
+		remote.SimulateSource(DemoPlesk, src)
 	}
 }
 
@@ -158,4 +166,91 @@ func demoSSH() remote.MemFS {
 	}, map[string]string{
 		"app": "-- MariaDB dump of the demo app\nCREATE TABLE `notes` (`id` int NOT NULL, `body` text);\n",
 	})
+}
+
+// demoPlesk is a Plesk server with one subscription, studio.example.com,
+// Robin Roe's on the Business plan: a WordPress site with a subdomain, a
+// MySQL and a PostgreSQL database with their users, a mailbox with a
+// forwarder and an automatic reply, a zone, a certificate, a scheduled
+// task and an FTP user. The passwords Plesk keeps encrypted are encrypted
+// with its secret key as it loads.
+func demoPlesk() remote.MemFS {
+	const (
+		ip   = "192.0.2.30"
+		home = "/var/www/vhosts/studio.example.com"
+		// The system and FTP users' hash of demo-sftp-password.
+		sftpHash = "$6$demosftpsalt$sbgS44Cn2nBpFON/FaQ1a1GmPrtqxCZuFqJyVrAJ2B7wckQbjdePlf8XY5.yREiybqz6dACGwv2qTuS9Ix.Eq/"
+	)
+	key := []byte("plesk-demo-key16")
+	encrypt := func(password string) string {
+		v, err := plesk.Encrypt(password, key, []byte("racksail-demo-iv"))
+		if err != nil {
+			panic(err)
+		}
+		return v
+	}
+	yes := func(n int) []string { return strings.Split(strings.Repeat("Y", n), "") }
+	tree := demoTree(remote.SimFixture{
+		Hostname:    "obsidian.example.net",
+		HostKeySeed: "demo Plesk server",
+		Passwords:   map[string]string{"root": "demo-plesk-password"},
+		Owners:      map[string]string{home: "studio", "/var/qmail/mailnames": "popuser"},
+		Modes:       map[string]string{home: "710", home + "/httpdocs": "750", "/var/qmail/mailnames": "750", "/etc/psa/private/secret_key": "600"},
+	}, map[string]string{
+		"etc/hostname":               "obsidian.example.net\n",
+		"etc/os-release":             "PRETTY_NAME=\"Ubuntu 22.04.4 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"22.04\"\nID=ubuntu\n",
+		"etc/psa/private/secret_key": string(key),
+		"etc/shadow":                 "root:!:19700:0:99999:7:::\nstudio:" + sftpHash + ":19700:0:99999:7:::\ndesigner:" + sftpHash + ":19700:0:99999:7:::\n",
+		"var/www/vhosts/studio.example.com/httpdocs/index.php": "<?php\ndefine('WP_USE_THEMES', true);\necho 'The demo studio, moved from Plesk.';\n",
+		"var/www/vhosts/studio.example.com/httpdocs/wp-config.php": "<?php\ndefine( 'DB_NAME', 'studio_wp' );\ndefine( 'DB_USER', 'studio_wp' );\n" +
+			"define( 'DB_HOST', 'localhost:3306' );\n$table_prefix = 'wp_';\n",
+		"var/www/vhosts/studio.example.com/httpdocs/wp-cron.php": "<?php\nignore_user_abort(true);\n",
+		"var/www/vhosts/studio.example.com/httpdocs/.htaccess": "# BEGIN WordPress\n<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteBase /\n" +
+			"RewriteRule ^index\\.php$ - [L]\nRewriteCond %{REQUEST_FILENAME} !-f\nRewriteCond %{REQUEST_FILENAME} !-d\nRewriteRule . /index.php [L]\n</IfModule>\n# END WordPress\n",
+		"var/www/vhosts/studio.example.com/shop.studio.example.com/index.html": "<!doctype html>\n<title>Studio shop</title>\n<p>The demo shop.</p>\n",
+		"var/qmail/mailnames/studio.example.com/hello/Maildir/cur/1767261600.M1P20.obsidian,S=160": "From: friend@outside.example\n" +
+			"To: hello@studio.example.com\nSubject: Hello\nDate: Thu, 01 Jan 2026 10:00:00 +0000\nMessage-ID: <studio1@outside.example>\n\nHello there.\n",
+		"var/qmail/mailnames/studio.example.com/hello/Maildir/new/1767348000.M2P21.obsidian,S=160": "From: client@outside.example\n" +
+			"To: hello@studio.example.com\nSubject: A quote\nDate: Fri, 02 Jan 2026 10:00:00 +0000\nMessage-ID: <studio2@outside.example>\n\nHow much for a logo?\n",
+		"var/spool/cron/crontabs/studio": "*/15 * * * * /opt/plesk/php/8.2/bin/php -q " + home + "/httpdocs/wp-cron.php >/dev/null 2>&1\n",
+	}, map[string]string{
+		"version":       tsv([]string{"10.6.18-MariaDB-0ubuntu0.22.04.1"}),
+		"subscriptions": tsv([]string{"1", "studio.example.com", "vrt_hst", "studio", home, "robin", "Robin Roe", "robin@example.net"}),
+		"plans":         tsv([]string{"1", "Business"}),
+		"planLimits": tsv([]string{"Business", "disk_space", "10737418240"}, []string{"Business", "max_box", "50"}, []string{"Business", "max_db", "10"},
+			[]string{"Business", "max_site", "5"}, []string{"Business", "max_subdom", "20"}),
+		"domains": tsv([]string{"2", "shop.studio.example.com", "1", "1", "vrt_hst", home + "/shop.studio.example.com", "false", "NULL", "NULL"},
+			[]string{"1", "studio.example.com", "0", "0", "vrt_hst", home + "/httpdocs", "true", "plesk-php82-fpm", "1"}),
+		"mail": tsv([]string{"1", "hello", "1", "true", "1073741824", "sym", encrypt("demo-mail-password"), "false", "NULL", "false"},
+			[]string{"2", "sales", "1", "false", "0", "NULL", "NULL", "true", "hello@studio.example.com", "false"}),
+		"autoresponders": tsv([]string{"1", "Thanks for writing", "We answer within a day.\\nRobin", "2027-01-31"}),
+		"databases":      tsv([]string{"2", "studio_stats", "postgresql", "1", "2", "localhost"}, []string{"1", "studio_wp", "mysql", "1", "1", "localhost"}),
+		"databaseSizes":  tsv([]string{"studio_wp", "1048576"}),
+		"databaseUsers": tsv([]string{"studio_stats", "2", "sym", encrypt("demo-pg-password"), "1", "2", "postgresql"},
+			[]string{"studio_wp", "1", "sym", encrypt("demo-db-password"), "1", "1", "mysql"}),
+		"mysqlUsers": tsv([]string{"studio_wp", "localhost", plesk.NativeHash("demo-db-password")}),
+		"grants":     tsv(append([]string{"studio_wp", "localhost", "studio\\\\_wp"}, append(yes(6), append([]string{"N"}, yes(12)...)...)...)),
+		"zones":      tsv([]string{"1", "studio.example.com", "1", "86400", "master", "0"}),
+		"records": tsv([]string{"1", "1", "A", "studio.example.com.", ip, "NULL"}, []string{"2", "1", "CNAME", "www.studio.example.com.", "studio.example.com.", "NULL"},
+			[]string{"3", "1", "A", "shop.studio.example.com.", ip, "NULL"}, []string{"4", "1", "A", "mail.studio.example.com.", ip, "NULL"},
+			[]string{"5", "1", "MX", "studio.example.com.", "mail.studio.example.com.", "10"},
+			[]string{"6", "1", "TXT", "studio.example.com.", "v=spf1 +a +mx +ip4:" + ip + " -all", "NULL"}),
+		"certificates": tsv([]string{"1", "Let's Encrypt studio.example.com", "studio.example.com,www.studio.example.com"}),
+		"ftpUsers":     tsv([]string{"designer", home + "/httpdocs", "1"}),
+		"pgVersion":    tsv([]string{"15.8 (Ubuntu 15.8-1.pgdg22.04+1)"}),
+		"pgDatabases":  tsv([]string{"postgres", "7537167"}, []string{"studio_stats", "7954963"}),
+		"pgPasswords":  tsv([]string{"studio_stats"}),
+		"pgRoleHashes": tsv([]string{"studio_stats", plesk.PostgresMD5("studio_stats", "demo-pg-password")}),
+	}, map[string]string{
+		"studio_wp": "-- MariaDB dump of the demo studio\nCREATE TABLE `wp_options` (`option_id` bigint NOT NULL, `option_name` varchar(191), `option_value` longtext);\n" +
+			"INSERT INTO `wp_options` VALUES (1,'siteurl','https://studio.example.com'),(2,'blogname','Studio');\n",
+		"studio_stats": "-- PostgreSQL dump of the demo studio's statistics\nCREATE TABLE public.visits (id integer NOT NULL, path text NOT NULL);\n" +
+			"INSERT INTO public.visits VALUES (1, '/');\n",
+	})
+	tree["commands/version.txt"] = []byte("Product version: Plesk Obsidian 18.0.63.4\n    OS version: Ubuntu 22.04 x86_64\n" +
+		"    Build date: 2024/09/10 10:00\n      Revision: 4f5e6d7c\n")
+	tree["commands/php_handler.txt"] = []byte("                 id:          display name:  full version:  version:    type:\n" +
+		"    plesk-php82-fpm        8.2.24 by Plesk         8.2.24       8.2      fpm\n" +
+		"    plesk-php83-fpm        8.3.12 by Plesk         8.3.12       8.3      fpm\n")
+	return tree
 }

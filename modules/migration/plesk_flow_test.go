@@ -2,6 +2,7 @@ package migration
 
 import (
 	"context"
+	"encoding/base64"
 	"net/netip"
 	"slices"
 	"strings"
@@ -138,5 +139,102 @@ func TestMigrationFromPlesk(t *testing.T) {
 		case "/usr/bin/tee", "/usr/bin/cp", "/usr/bin/mv", "/usr/bin/rm", "/usr/sbin/rndc":
 			t.Errorf("the migration wrote on the Plesk server: %v", argv)
 		}
+	}
+}
+
+// The simulated Plesk server racksail dev reaches scans and copies whole,
+// with the passwords the documentation gives.
+func TestDemoPlesk(t *testing.T) {
+	ctx := context.Background()
+	f := newFlowOf(t, "192.0.2.142", fixtures.Generic(), nil)
+	sim, info, err := plesk.LoadSim(demoPlesk())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Passwords["root"] != "demo-plesk-password" {
+		t.Errorf("root signs in with %q", info.Passwords["root"])
+	}
+	addr := netip.MustParseAddr("192.0.2.143")
+	t.Cleanup(remote.SimulateSource(addr, sim))
+	key, fp := remote.HostKeyFor(info.HostKeySeed)
+	f.src = &remotetest.Source{Addr: addr, Sim: sim, Info: info, HostKey: key, Fingerprint: fp}
+
+	id := store.NewID("mig")
+	spec := MigrationSpec{Name: "Demo Plesk", Source: plesk.Name,
+		Settings: source.Settings{SSH: &source.SSHSettings{Host: addr.String(), User: "root", HostKey: fp}}}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),
+		Secrets: map[string]string{"settings.ssh.password": "demo-plesk-password"},
+	}}})
+	f.act(t, id, ActionScan, nil)
+	mig := f.get(t, id)
+	inv := mig.Status.Inventory
+	if mig.Status.Stage != StageScanned || inv == nil || len(inv.Accounts) != 1 || inv.Accounts[0].Account.Slug != "studio" ||
+		inv.Accounts[0].Account.Plan != "plan:business" || mig.Status.Plan == nil || mig.Status.Plan.Blocked {
+		t.Fatalf("after the scan: %+v", mig.Status)
+	}
+	var keys []string
+	for _, it := range inv.Accounts[0].Items {
+		keys = append(keys, it.Key)
+	}
+	for _, want := range []string{"site:studio.example.com", "site:shop.studio.example.com", "database:studio_wp", "database:studio_stats",
+		"database_user:studio_wp", "database_user:studio_stats", "mailbox:hello@studio.example.com", "mail_alias:sales@studio.example.com",
+		"autoresponder:hello@studio.example.com", "dns_zone:studio.example.com", "certificate:studio.example.com", "cron_job:studio-1",
+		"sftp_user:studio", "sftp_user:designer"} {
+		if !slices.Contains(keys, want) {
+			t.Errorf("no %s among %v", want, keys)
+		}
+	}
+
+	f.act(t, id, ActionSync, nil)
+	mig = f.get(t, id)
+	if mig.Status.Stage != StageSynced {
+		t.Fatalf("after the copy: %s, transfers %+v", mig.Status.Stage, mig.Status.Transfers)
+	}
+	for _, tr := range mig.Status.Transfers {
+		if tr.Error != "" {
+			t.Errorf("%s %s: %s", tr.Item, tr.Data, tr.Error)
+		}
+	}
+	secrets := map[string]string{}
+	for _, s := range f.m.sourceSecrets(ctx, id) {
+		secrets[s.Item+" "+s.Name] = s.Value
+	}
+	if h := secrets["mailbox:hello@studio.example.com passwordHash"]; !strings.HasPrefix(h, "{ARGON2ID}") {
+		t.Errorf("the mailbox's hash = %q", h)
+	}
+	if h := secrets["database_user:studio_wp passwordHash"]; h != plesk.NativeHash("demo-db-password") {
+		t.Errorf("the MySQL user's hash = %q", h)
+	}
+	rest, _ := strings.CutPrefix(secrets["database_user:studio_stats passwordHash"], "SCRAM-SHA-256$4096:")
+	salt64, _, _ := strings.Cut(rest, "$")
+	salt, _ := base64.StdEncoding.DecodeString(salt64)
+	if want, _ := plesk.ScramHash("demo-pg-password", salt, 4096); want != secrets["database_user:studio_stats passwordHash"] {
+		t.Errorf("the PostgreSQL user's hash = %q", secrets["database_user:studio_stats passwordHash"])
+	}
+	// What no module of the flow imports is read all the same: the system
+	// and FTP users' hashes and the certificate's key.
+	env := remotetest.New(t)
+	sid := store.NewID("mig")
+	src, _ := source.Lookup(plesk.Name)
+	imp, err := src.Open(ctx, source.Env{Migration: sid, Session: env.Dial(t, f.src, sid),
+		Settings: source.Settings{SSH: &source.SSHSettings{Host: addr.String(), User: "root", HostKey: fp}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := imp.(source.SecretReader).Secrets(ctx, inv.Accounts[0].Items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range list {
+		secrets[s.Item+" "+s.Name] = s.Value
+	}
+	for _, user := range []string{"studio", "designer"} {
+		if h := secrets["sftp_user:"+user+" passwordHash"]; !strings.HasPrefix(h, "{SHA512-CRYPT}$6$demosftpsalt$") {
+			t.Errorf("%s's hash = %q", user, h)
+		}
+	}
+	if k := secrets["certificate:studio.example.com key"]; !strings.Contains(k, "PRIVATE KEY") {
+		t.Errorf("the certificate's key = %q", k)
 	}
 }
