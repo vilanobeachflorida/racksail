@@ -2,6 +2,7 @@ package performance
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -66,6 +67,39 @@ type AutoTune struct {
 // cooldown is how long auto-tune waits after a change it made.
 func (a AutoTune) cooldown() time.Duration {
 	return time.Duration(orDefault(a.CooldownHours, 24)) * time.Hour
+}
+
+// The bounds auto-tune keeps to where a profile leaves them out, besides
+// those measured for the server.
+const (
+	autoTuneOPcacheMB   = 512
+	autoTuneConnections = 1000
+)
+
+// widens says whether auto-tune as a may change more of its target than
+// it could as was: turned on, let apply more rules, given a higher bound
+// or a shorter cooldown. was is nil for a profile being made. A bound left
+// out is its default, and a change to or from a bound whose default is
+// measured, which can be anything, counts as a higher one.
+func (a AutoTune) widens(was *AutoTune) bool {
+	if !a.Enabled {
+		return false
+	}
+	if was == nil || !was.Enabled {
+		return true
+	}
+	if len(was.Rules) > 0 && (len(a.Rules) == 0 || slices.ContainsFunc(a.Rules, func(r string) bool { return !slices.Contains(was.Rules, r) })) {
+		return true
+	}
+	higher := func(now, before, def int) bool {
+		if def == 0 && (now == 0) != (before == 0) {
+			return true
+		}
+		return orDefault(now, def) > orDefault(before, def)
+	}
+	return higher(a.MaxWorkers, was.MaxWorkers, 0) || higher(a.MaxOPcacheMB, was.MaxOPcacheMB, autoTuneOPcacheMB) ||
+		higher(a.MaxMemoryMB, was.MaxMemoryMB, 0) || higher(a.MaxConnections, was.MaxConnections, autoTuneConnections) ||
+		a.cooldown() < was.cooldown()
 }
 
 // RollbackPolicy says what happens to a change once it is compared.

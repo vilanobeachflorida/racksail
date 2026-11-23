@@ -20,5 +20,6 @@
   "error.performance.not_maker": "Racksail records who made a change from the change itself, so it can't name someone else.",
   "error.performance.not_removable": "{what} isn't an object cache or an app preset of {target}, the only things rolling a change of it back removes.",
   "error.performance.not_changeable": "Only someone who may change {target} can record a change of its settings.",
-  "error.performance.load_test_running": "A capacity test is running on this server already. Try again once it finishes."
+  "error.performance.load_test_running": "A capacity test is running on this server already. Try again once it finishes.",
+  "error.performance.auto_tune_not_allowed": "Auto-tune changes the settings of {target} on its own, so only someone who may change them can turn it on or let it change more."
 }

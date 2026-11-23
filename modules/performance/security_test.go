@@ -391,6 +391,96 @@ func TestOnlyWhoMayChangeATargetRecordsItsChange(t *testing.T) {
 	refusedWith(t, err, i18n.ErrImmutable.Code)
 }
 
+// Auto-tune changes its target's settings on its own, as Racksail, so only
+// someone who may change them can turn it on or let it change more: a
+// token that may manage performance alone can make a profile, narrow
+// auto-tune, turn it off or change the rest of the profile, but not turn
+// it on, let it apply more rules, raise its bounds or shorten its
+// cooldown.
+func TestOnlyWhoMayChangeATargetLetsAutoTuneChangeIt(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	s := e.site(t, "shop", nil)
+	tokenOf := func(limit ...string) *auth.Actor {
+		return &auth.Actor{Type: auth.ActorToken, ID: store.NewID("tok"), Name: "deploy", User: e.owner.ID, Source: auth.SourceAPI,
+			Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: e.scope, Limit: limit}}, Limit: limit, Accounts: []store.ID{e.scope.ID}}
+	}
+	measures, changer := tokenOf("performance.*"), tokenOf("web.*", "performance.*")
+	id := store.NewID(Profile.Info().Prefix)
+	create := func(actor *auth.Actor, at AutoTune) error {
+		_, err := e.Submit(t, changeset.Request{Actor: actor, Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Profile.Name(), ID: id, Scope: e.scope,
+			Spec: modulestest.JSON(t, ProfileSpec{Target: s.ID, AutoTune: at})}}})
+		return err
+	}
+	update := func(actor *auth.Actor, change func(*ProfileSpec)) error {
+		t.Helper()
+		cur, err := Profile.Get(ctx, e.Store, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := cur.Spec
+		spec.AutoTune.Rules = slices.Clone(spec.AutoTune.Rules)
+		change(&spec)
+		_, err = e.Submit(t, changeset.Request{Actor: actor, Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Profile.Name(), ID: id, Spec: modulestest.JSON(t, spec)}}})
+		return err
+	}
+	tune := func(at AutoTune) func(*ProfileSpec) { return func(p *ProfileSpec) { p.AutoTune = at } }
+	denied := func(err error) bool {
+		e := i18n.From(err)
+		return e.Code == ErrAutoTuneDenied.Code || slices.ContainsFunc(e.Fields, func(f i18n.FieldError) bool { return f.Code == ErrAutoTuneDenied.Code })
+	}
+
+	refusedWith(t, create(measures, AutoTune{Enabled: true}), ErrAutoTuneDenied.Code)
+	narrow := AutoTune{Rules: []string{"opcache-off"}, MaxWorkers: 6, MaxOPcacheMB: 256, CooldownHours: 48}
+	if err := create(measures, narrow); err != nil {
+		t.Fatalf("a profile with auto-tune off: %v", err)
+	}
+	on := narrow
+	on.Enabled = true
+	refusedWith(t, update(measures, tune(on)), ErrAutoTuneDenied.Code)
+	if err := update(changer, tune(on)); err != nil {
+		t.Fatalf("turning auto-tune on with leave to change the site: %v", err)
+	}
+
+	for name, mutate := range map[string]func(*AutoTune){
+		"every rule":                  func(a *AutoTune) { a.Rules = nil },
+		"another rule":                func(a *AutoTune) { a.Rules = append(a.Rules, "php-workers-saturated") },
+		"more workers":                func(a *AutoTune) { a.MaxWorkers = 8 },
+		"the measured workers":        func(a *AutoTune) { a.MaxWorkers = 0 },
+		"OPcache's default of 512":    func(a *AutoTune) { a.MaxOPcacheMB = 0 },
+		"more connections":            func(a *AutoTune) { a.MaxConnections = 2000 },
+		"the measured server memory":  func(a *AutoTune) { a.MaxMemoryMB = 4096 },
+		"a shorter cooldown":          func(a *AutoTune) { a.CooldownHours = 12 },
+		"the default cooldown of 24h": func(a *AutoTune) { a.CooldownHours = 0 },
+	} {
+		at := on
+		at.Rules = slices.Clone(on.Rules)
+		mutate(&at)
+		if err := update(measures, tune(at)); !denied(err) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+
+	// What does no more is anyone's who may change the profile.
+	for _, step := range []struct {
+		name   string
+		change func(*ProfileSpec)
+	}{
+		{"leaving a rule out", func(p *ProfileSpec) { p.Ignore = []string{"db-tmp-disk"} }},
+		{"fewer workers", func(p *ProfileSpec) { p.AutoTune.MaxWorkers = 4 }},
+		{"a longer cooldown", func(p *ProfileSpec) { p.AutoTune.CooldownHours = 72 }},
+		{"fewer rules", func(p *ProfileSpec) { p.AutoTune.Rules = []string{"opcache-off"} }},
+		{"turning it off", func(p *ProfileSpec) { p.AutoTune.Enabled = false }},
+	} {
+		if err := update(measures, step.change); err != nil {
+			t.Errorf("%s: %v", step.name, err)
+		}
+	}
+	// The server's admin turns it on again, letting it apply every rule.
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Profile.Name(), ID: id,
+		Spec: modulestest.JSON(t, ProfileSpec{Target: s.ID, AutoTune: AutoTune{Enabled: true}})}}})
+}
+
 // Seeing a site isn't seeing its performance: the suggestions of every
 // target the actor may see leave out the accounts where they may see sites
 // but not performance, and with nothing else to show, are refused.
