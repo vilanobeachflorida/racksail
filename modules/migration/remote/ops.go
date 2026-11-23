@@ -422,6 +422,12 @@ var dumpPrograms = map[string]bool{
 // read a configuration other than the user's own.
 var dumpRefused = []string{"-r", "--result-file", "-T", "--tab", "-f", "--file", "--defaults-file", "--defaults-extra-file", "--plugin-dir", "-o"}
 
+// pleskDumpOptions are the options plesk db dump may pass on to mysqldump:
+// those that dump in one transaction rather than with the tables locked,
+// with the routines, triggers and events, and nothing but to the output.
+var pleskDumpOptions = []string{"--single-transaction", "--quick", "--routines", "--triggers", "--events", "--hex-blob",
+	"--default-character-set=utf8mb4", "--no-tablespaces"}
+
 // checkDump holds a dump to mysqldump and pg_dump writing to their output.
 func checkDump(argv []string) error {
 	if len(argv) == 0 || len(argv) > maxArgs {
@@ -433,8 +439,18 @@ func checkDump(argv []string) error {
 	args := argv[1:]
 	if path.Base(argv[0]) == "plesk" {
 		// plesk db dump runs mysqldump as Plesk's own admin, of one
-		// database and to its output.
-		if len(args) != 3 || args[0] != "db" || args[1] != "dump" || !dbNamePattern.MatchString(args[2]) || strings.HasPrefix(args[2], "-") {
+		// database, the last argument, and to its output, passing on the
+		// options before it: only those of pleskDumpOptions, each once.
+		if len(args) < 3 || args[0] != "db" || args[1] != "dump" {
+			return errors.New("plesk only runs plesk db dump of one database in a dump")
+		}
+		opts, db := args[2:len(args)-1], args[len(args)-1]
+		for i, o := range opts {
+			if !slices.Contains(pleskDumpOptions, o) || slices.Contains(opts[:i], o) {
+				return fmt.Errorf("plesk db dump with %q isn't how a source's database is dumped", o)
+			}
+		}
+		if !dbNamePattern.MatchString(db) || strings.HasPrefix(db, "-") {
 			return errors.New("plesk only runs plesk db dump of one database in a dump")
 		}
 		return nil

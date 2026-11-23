@@ -30,11 +30,29 @@ func TestPleskReadsOnly(t *testing.T) {
 			t.Errorf("%q was let through", argv)
 		}
 	}
-	if err := checkDump([]string{"/usr/sbin/plesk", "db", "dump", "wp_example"}); err != nil {
-		t.Error(err)
+	// A dump takes mysqldump's options that keep it to one transaction and
+	// to its output, before the database.
+	for _, argv := range [][]string{
+		{"/usr/sbin/plesk", "db", "dump", "wp_example"},
+		append(append([]string{"/usr/sbin/plesk", "db", "dump"}, pleskDumpOptions...), "wp_example"),
+		{"/usr/sbin/plesk", "db", "dump", "--routines", "--single-transaction", "blog_example"},
+	} {
+		if err := checkDump(argv); err != nil {
+			t.Errorf("%q: %v", argv, err)
+		}
 	}
 	for _, argv := range [][]string{
 		{"/usr/sbin/plesk", "db", "dump", "--result-file=/etc/passwd"},
+		{"/usr/sbin/plesk", "db", "dump", "--result-file=/etc/passwd", "wp_example"},
+		{"/usr/sbin/plesk", "db", "dump", "-r", "/etc/passwd", "wp_example"},
+		{"/usr/sbin/plesk", "db", "dump", "--tab=/tmp", "wp_example"},
+		{"/usr/sbin/plesk", "db", "dump", "--defaults-extra-file=/root/.my.cnf", "wp_example"},
+		{"/usr/sbin/plesk", "db", "dump", "--all-databases", "wp_example"},
+		{"/usr/sbin/plesk", "db", "dump", "--databases", "psa", "wp_example"},
+		{"/usr/sbin/plesk", "db", "dump", "--routines", "--routines", "wp_example"},
+		{"/usr/sbin/plesk", "db", "dump", "wp_example", "--routines"},
+		{"/usr/sbin/plesk", "db", "dump", "--quick"},
+		{"/usr/sbin/plesk", "db", "dump"},
 		{"/usr/sbin/plesk", "db", "dump", "a", "b"},
 		{"/usr/sbin/plesk", "db", "-B", "-N", "-e", "SELECT pvt_key FROM certificates"},
 		{"/usr/sbin/plesk", "bin", "certificate", "--remove", "x"},
