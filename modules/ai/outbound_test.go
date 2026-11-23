@@ -27,6 +27,7 @@ var sendsToItsOwn = map[string]string{
 	"syncDnsZone":             "the zone's records go to the DNS service its provider names",
 	"putFilesUploadPiece":     "the caller sends a piece of a file to the server; nothing leaves it",
 	"putMigrationUploadChunk": "the caller sends a piece of a migration's archive to the server; nothing leaves it",
+	"shipClusterPanelStandby": "the panel's replica goes to the server its standby panel already names, a server of the cluster",
 }
 
 // generatedOperations reads every operation of the whole API from the
@@ -140,6 +141,8 @@ var reachesNothing = map[string]string{
 	"backups.replication to":                "a server of the cluster, which only joins with a certificate",
 	"backups.restore to":                    "a directory on this server",
 	"backups.schedule target":               "what is snapshotted, on this server",
+	"cluster.move to":                       "a server of the cluster, which only joins with a certificate",
+	"cluster.standby failover.address":      "a failover address the panel keeps, which its provider routes to the standby",
 	"containers.app hostname":               "the container's own host name",
 	"containers.app ports[].address":        "the server's own address a port listens on",
 	"containers.app ports[].host":           "a port of the server",

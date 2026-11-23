@@ -65,6 +65,7 @@ var reachRules = []reachRule{
 	{on: "backups.destination", reach: reachAsks},
 	{on: "backups.archive", fields: []string{"recipients"}, reach: reachAsks},
 	{on: "backups.key", fields: []string{"recipient"}, reach: reachAsks},
+	{on: "cluster.server", fields: []string{"address"}, reach: reachAsks},
 	{on: "monitoring.check", fields: []string{"target"}, reach: reachAsks},
 	{on: "monitoring.settings", fields: []string{"export"}, reach: reachAsks},
 	{on: "vms.iso", fields: []string{"source.url"}, reach: reachAsks},
