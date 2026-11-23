@@ -179,6 +179,15 @@ func edgeRules(r SiteRules, c ruleContext) (*edge.Rules, error) {
 	for _, a := range r.Access {
 		out.Access = append(out.Access, edge.AccessRule{Path: a.Path, Allow: a.Allow, Deny: a.Deny})
 	}
+	// The framework's private paths stay closed whatever the site's own
+	// rules say; one the site already closes to everyone isn't closed twice.
+	if c.Preset != nil {
+		for _, p := range c.Preset.Deny {
+			if !slices.ContainsFunc(out.Access, func(a edge.AccessRule) bool { return a.Path == p && closedToEveryone(a) }) {
+				out.Access = append(out.Access, edge.AccessRule{Path: p, Deny: everyone()})
+			}
+		}
+	}
 	switch {
 	case c.Legacy:
 		out.WAF = edge.WAFBlock
@@ -223,7 +232,7 @@ func edgeRules(r SiteRules, c ruleContext) (*edge.Rules, error) {
 		}
 		if len(users) == 0 {
 			// Nobody may open it until someone has a password.
-			out.Access = append(out.Access, edge.AccessRule{Path: p.Path, Deny: []string{"0.0.0.0/0", "::/0"}})
+			out.Access = append(out.Access, edge.AccessRule{Path: p.Path, Deny: everyone()})
 			continue
 		}
 		out.Protected = append(out.Protected, edge.ProtectedPath{Path: p.Path, Realm: p.Realm, Users: users})
@@ -261,6 +270,14 @@ func edgeRules(r SiteRules, c ruleContext) (*edge.Rules, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// everyone are the networks of every address.
+func everyone() []string { return []string{"0.0.0.0/0", "::/0"} }
+
+// closedToEveryone reports whether an access rule keeps every address out.
+func closedToEveryone(a edge.AccessRule) bool {
+	return len(a.Allow) == 0 && slices.Contains(a.Deny, "0.0.0.0/0") && slices.Contains(a.Deny, "::/0")
 }
 
 // mergeStrings adds to a list what it doesn't have yet, keeping the order.

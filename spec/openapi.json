@@ -68849,6 +68849,16 @@
               "null"
             ]
           },
+          "deny": {
+            "description": "Paths no one may open, whatever the site's own rules say, such as where the framework keeps files it hands only to those allowed through its own pages",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "env": {
             "additionalProperties": {
               "type": "string"

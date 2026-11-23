@@ -50184,6 +50184,8 @@ export interface components {
             cacheExclude?: string[] | null;
             /** @description Files copied into place after the build */
             copies?: components["schemas"]["WebCopyRule"][] | null;
+            /** @description Paths no one may open, whatever the site's own rules say, such as where the framework keeps files it hands only to those allowed through its own pages */
+            deny?: string[] | null;
             /** @description Environment variables */
             env?: {
                 [key: string]: string;

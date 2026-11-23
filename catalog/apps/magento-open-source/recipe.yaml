@@ -154,8 +154,21 @@ resources:
       rules:
         # Cron runs from the site's schedules. Its web entry point, which
         # anyone could call, is closed, as Magento's own server settings
-        # close it.
-        access: [{path: /cron.php, deny: [0.0.0.0/0, "::/0"]}]
+        # close it, and so are the media folders they keep everyone out of:
+        # customers' uploads, downloadable products, imports and custom
+        # options' files, which Magento hands only to those allowed through
+        # its own pages, and the XML of theme customizations, matched to
+        # four folders down. The Magento preset keeps them closed too.
+        access:
+          - {path: /cron.php, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /media/customer, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /media/downloadable, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /media/import, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /media/custom_options, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /media/theme_customization/*.xml, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /media/theme_customization/*/*.xml, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /media/theme_customization/*/*/*.xml, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /media/theme_customization/*/*/*/*.xml, deny: [0.0.0.0/0, "::/0"]}
       env:
         MAGENTO_DOMAIN: "${inputs.domain}"
         MAGENTO_ADMIN_USER: "${inputs.adminUser}"
