@@ -64,4 +64,4 @@ The module reports `racksail_migration_migrations` by stage, `racksail_migration
 
 ## Trying it in development
 
-`racksail dev` runs against a simulated server, which reaches two simulated servers to migrate from: a CWP server at `192.0.2.10`, whose root signs in with `demo-cwp-password`, and a plain Debian web server at `192.0.2.20`, whose root signs in with `demo-ssh-password` and whose IMAP server has `sam@example.org` with `demo-mail-password`. Neither exists outside development.
+`racksail dev` runs against a simulated server, which reaches three simulated servers to migrate from: a CWP server at `192.0.2.10`, whose root signs in with `demo-cwp-password`; a plain Debian web server at `192.0.2.20`, whose root signs in with `demo-ssh-password` and whose IMAP server has `sam@example.org` with `demo-mail-password`; and an Unraid server at `192.0.2.30`, read over SSH, whose root signs in with `demo-unraid-password`. None of them exists outside development.

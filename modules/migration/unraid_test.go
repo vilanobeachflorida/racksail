@@ -393,3 +393,51 @@ func TestMigrationFromUnraidOverSSH(t *testing.T) {
 		}
 	}
 }
+
+// The Unraid server racksail dev reaches is read over SSH and copied from
+// as a real one is, so the migration can be tried there.
+func TestDemoUnraidServer(t *testing.T) {
+	storage := newUnraidStorage()
+	f := newFlowWith(t, "192.0.2.153", demoUnraid(), nil, modulestest.StandIn("storage", capabilities.Storage.Provide(storage)))
+	f.TurnOn(t, "storage")
+	_, keys, err := remote.LookupHostKeys(context.Background(), f.Agent, f.src.Addr.String(), 0, nil)
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("host keys %+v: %v", keys, err)
+	}
+	id := createUnraidMigration(t, f, source.Settings{Reach: source.ReachSSH,
+		SSH: &source.SSHSettings{Host: f.src.Addr.String(), User: "root", HostKey: keys[0].Fingerprint}},
+		map[string]string{"settings.ssh.password": "demo-unraid-password"})
+	f.act(t, id, ActionScan, nil)
+	inv := f.get(t, id).Status.Inventory
+	if inv == nil || inv.Source.Hostname != "Tower" || inv.Source.Version != "6.12.13" {
+		t.Fatalf("the inventory is %+v", inv)
+	}
+	for _, key := range []string{"app:uptime-kuma", "vm:Debian", "share:photos", "share:appdata", "share:domains", source.Key(capabilities.ItemShareUser, "sam")} {
+		if !slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Key == key }) {
+			t.Errorf("the demo server brings no %s: %+v", key, inv.Items)
+		}
+	}
+	for _, it := range inv.Items {
+		if it.Key == "app:uptime-kuma" && (it.App.Template == "" || len(it.Data) != 1) {
+			t.Errorf("the app comes over as %+v", it.App)
+		}
+	}
+
+	f.act(t, id, ActionSync, nil)
+	mig := f.get(t, id)
+	for _, tr := range mig.Status.Transfers {
+		if tr.Error != "" {
+			t.Errorf("copying %s failed: %s", tr.Item, tr.Error)
+		}
+	}
+	files := f.Machine.Backend().Files
+	for p, want := range map[string]string{
+		serverStagedPath(t, mig, "app:uptime-kuma", "data") + "/kuma.db":      "the demo monitors\n",
+		serverStagedPath(t, mig, "share:photos", "files") + "/2026/beach.jpg": "a demo photo\n",
+		serverStagedPath(t, mig, "vm:Debian", "disk0"):                        "the demo VM's disk\n",
+	} {
+		if got, err := files.ReadFile(context.Background(), p, 1<<20); err != nil || string(got) != want {
+			t.Errorf("the copy at %s is %q: %v", p, got, err)
+		}
+	}
+}
