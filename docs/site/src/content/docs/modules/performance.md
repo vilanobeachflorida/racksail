@@ -126,6 +126,8 @@ A capacity test finds how many requests a second one of your sites answers well.
 
 A test loads only a site of its own account, at one of the names the edge serves the site at, and the requests never leave the server. The site's visitors share it with the test while it runs, so run it when the site can take the load. The load generator, [oha](https://github.com/hatoo/oha), is downloaded on the first test and checked against the size and checksum Racksail pins for it.
 
+Each step runs the load generator as `nobody`, sandboxed, in a unit of its own within the slice of the site's account. The account's limits bound the test as they bound the site, and the unit has its own on top of them: 512 MB of memory, two CPUs' time and 256 tasks. The load generator shares what the account may use with the site's PHP workers, so on an account with tight limits the capacity found is lower than visitors from elsewhere would get. It reaches the server's own loopback addresses and no others, so a page that redirects to another name can't take the load off the server either. One test runs on a server at a time. A test asked for while another runs, of any site, is refused and says so. So is one asked for while a step started before the agent last restarted still runs, which systemd ends after the step's time and a minute.
+
 ## Settings
 
 Under **Settings → Performance**:

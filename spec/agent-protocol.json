@@ -16074,6 +16074,10 @@
       "PerformanceLoadTestInput": {
         "additionalProperties": false,
         "properties": {
+          "account": {
+            "description": "The slug of the site's account, within whose slice and limits the test runs",
+            "type": "string"
+          },
           "address": {
             "description": "The loopback address and port the edge serves HTTPS on, which every request goes to",
             "type": "string"
@@ -16115,6 +16119,7 @@
         },
         "required": [
           "version",
+          "account",
           "url",
           "address",
           "steps",
@@ -65300,7 +65305,7 @@
     },
     "/v1/ops/performance.RunLoadTest": {
       "post": {
-        "description": "Runs oha against one page of a site, sending every request to the edge on this machine's loopback address, at growing numbers of requests in flight, a step at a time, and stops at the first step whose 95th percentile response time or share of errors passes its threshold. It runs as nobody, with no access to anything of the server's.",
+        "description": "Runs oha against one page of a site, sending every request to the edge on this machine's loopback address, at growing numbers of requests in flight, a step at a time, and stops at the first step whose 95th percentile response time or share of errors passes its threshold. Each step runs as nobody in a sandboxed unit of its own within the slice of the site's account, with limits of its own, reaching no address but the machine's loopback ones. A test runs alone: one asked for while another runs on the machine is refused.",
         "operationId": "performance.RunLoadTest",
         "parameters": [
           {
