@@ -98,6 +98,19 @@ func TestBridgeAllocation(t *testing.T) {
 	if !strings.Contains(string(files["50-racksail-rsbr0.network"]), "DHCPServer=yes") {
 		t.Errorf("networkd files = %v", files)
 	}
+	// The bridge says which addresses its DHCP server hands out, as its
+	// file has it: the upper half, the lower one is for fixed addresses.
+	if !strings.Contains(string(files["50-racksail-rsbr0.network"]), "PoolOffset=128\nPoolSize=127\n") {
+		t.Errorf("the bridge's pool:\n%s", files["50-racksail-rsbr0.network"])
+	}
+	want := []capabilities.AddressRange{{First: netip.MustParseAddr("10.64.0.128"), Last: netip.MustParseAddr("10.64.0.254")}}
+	if !slices.Equal(plan.Bridge.Leases, want) {
+		t.Errorf("the planned bridge's leases = %v", plan.Bridge.Leases)
+	}
+	if list, _ := bridges.Bridges(ctx, e.Store); len(list) != 1 || !slices.Equal(list[0].Leases, want) ||
+		!list[0].Leased(netip.MustParseAddr("10.64.0.200")) || list[0].Leased(netip.MustParseAddr("10.64.0.127")) || list[0].Leased(netip.MustParseAddr("10.64.0.255")) {
+		t.Errorf("the bridges = %+v", list)
+	}
 	ruleset, _ := e.Machine.Backend().Firewall.Ruleset(ctx)
 	if !strings.Contains(string(ruleset), "ip saddr 10.64.0.0/24 ip daddr != 10.64.0.0/24 masquerade") || !strings.Contains(string(ruleset), `iifname "rsbr0" accept`) {
 		t.Errorf("the firewall doesn't masquerade for the bridge:\n%s", ruleset)
