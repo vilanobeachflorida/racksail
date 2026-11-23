@@ -3,9 +3,11 @@ package vms
 import (
 	"net/netip"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -58,5 +60,40 @@ func TestReservedOn(t *testing.T) {
 	}
 	if reservedOn(netip.MustParsePrefix("192.0.2.7/32"), netip.MustParseAddr("192.0.2.7")) != "" {
 		t.Error("a single address is no network with a gateway")
+	}
+}
+
+// An address a card is given is never one its bridge's DHCP server hands
+// out: the next free one is past the gateway and short of the leases, the
+// one a card had before goes once the server hands it out, and a network
+// whose addresses for fixed ones are all taken is full.
+func TestAssignedAddressesStayOutOfTheLeases(t *testing.T) {
+	sub := netip.MustParsePrefix("10.64.1.0/24")
+	b := capabilities.NetworkBridge{Name: "rsbr1", Mode: capabilities.BridgeNAT, Subnets: []netip.Prefix{sub},
+		Leases: []capabilities.AddressRange{{First: netip.MustParseAddr("10.64.1.128"), Last: netip.MustParseAddr("10.64.1.254")}}}
+	taken := map[netip.Addr]bool{}
+	if a, ok := freeAddress(b, sub, taken); !ok || a != netip.MustParseAddr("10.64.1.2") {
+		t.Errorf("the first free address = %v, %v", a, ok)
+	}
+	for a := netip.MustParseAddr("10.64.1.2"); a != netip.MustParseAddr("10.64.1.128"); a = a.Next() {
+		taken[a] = true
+	}
+	if a, ok := freeAddress(b, sub, taken); ok {
+		t.Errorf("with every address short of the leases taken, %v is free", a)
+	}
+	before := MachineSpec{Networks: []NIC{{Name: "eth0", Mode: "nat", Address: "10.64.1.200/24"}, {Name: "eth1", Mode: "nat", Address: "10.64.1.20/24"}}}
+	if a, ok := previousAddress(before, "eth0", b, sub, map[netip.Addr]bool{}); ok {
+		t.Errorf("a card keeps %v, which the DHCP server hands out", a)
+	}
+	if a, ok := previousAddress(before, "eth1", b, sub, map[netip.Addr]bool{}); !ok || a != netip.MustParseAddr("10.64.1.20") {
+		t.Errorf("a card's address before = %v, %v", a, ok)
+	}
+	if why := leasedOn(b, netip.MustParseAddr("10.64.1.128")); !strings.Contains(why, "10.64.1.128 to 10.64.1.254") {
+		t.Errorf("why the first lease can't be fixed: %q", why)
+	}
+	for _, addr := range []string{"10.64.1.127", "10.64.1.255", "10.64.2.130"} {
+		if why := leasedOn(b, netip.MustParseAddr(addr)); why != "" {
+			t.Errorf("%s is leased: %q", addr, why)
+		}
 	}
 }

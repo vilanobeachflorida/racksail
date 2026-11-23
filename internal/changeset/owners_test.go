@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,6 +29,11 @@ var slotKind = store.Define[slotSpec, pageStatus](store.KindInfo{
 		return nil, false
 	}
 	return []store.ID{obj.Spec.For}, true
+}).WithValidator(func(ctx context.Context, obj, old *store.Object[slotSpec, pageStatus]) error {
+	if obj.Spec.Port < 1 || obj.Spec.Port > 65535 {
+		return i18n.Invalid(i18n.Field("spec.port", i18n.ErrBadValue, "reason", "use a port from 1 to 65535"))
+	}
+	return nil
 })
 
 func slotsOf(t *testing.T, e *env) []*store.Object[slotSpec, pageStatus] {
@@ -254,5 +260,236 @@ func TestChangesMadeForOwnersReachNothingElse(t *testing.T) {
 	}
 	if _, err := e.engine.Undo(ctx, UndoRequest{Actor: admin, ChangeSet: undo.ID}); err != nil {
 		t.Errorf("the admin bringing it back: %v", err)
+	}
+}
+
+// validatedPoints returns the validate points the hooks were asked about
+// since the last call, and forgets them.
+func validatedPoints(e *env) []string {
+	e.hooks.mu.Lock()
+	defer e.hooks.mu.Unlock()
+	out := e.hooks.validate
+	e.hooks.validate = nil
+	return out
+}
+
+// denied reports whether the audit log has a refusal of an action to the
+// actor, of the resource when subject isn't empty.
+func denied(t *testing.T, e *env, actor *auth.Actor, action string, subject store.ID) bool {
+	t.Helper()
+	records, _, err := e.bus.QueryAudit(context.Background(), events.Query{Types: []string{action}, Actor: actor.ID, Outcome: events.OutcomeDenied, Subject: subject})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(records) > 0
+}
+
+// A change made for owners the actor doesn't change with their own grants
+// is refused where the authorizer refused it, as every change the actor's
+// grants don't allow is: nothing else runs for it first, not its kind's
+// validation, not the validate hooks, not the changes after it, so what
+// it would have run into never answers in place of the refusal, and the
+// refusal is what the audit log keeps.
+func TestChangesForOthersAreRefusedOnTheSpot(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, Retention{}, nil)
+	if err := e.kinds.Register(slotKind); err != nil {
+		t.Fatal(err)
+	}
+	module := Source{Type: "module", Name: "slots", Hook: "test.page.create.plan"}
+	other := e.account(t)
+	theirs := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(other)}}}
+	e.hooks.rewrite = func(cs *ChangeSet, changes []int) {
+		raw, _ := json.Marshal(slotSpec{For: cs.Changes[changes[0]].ID, Port: 3000})
+		cs.Changes = append(cs.Changes, ResourceChange{Op: OpCreate, Kind: slotKind.Name(), Scope: store.ServerScope(), After: raw, Source: module})
+	}
+	raw, _ := json.Marshal(pageSpec{Path: "theirs.html", Content: "x"})
+	made := e.wait(t, mustSubmit(t, e.engine, Request{Actor: theirs, Changes: []Change{{Op: OpCreate, Kind: "test.page", Scope: store.AccountScope(other), Spec: raw}}}))
+	if made.State != StateApplied || len(made.Changes) != 2 {
+		t.Fatalf("the other account's page and its slot = %+v", made)
+	}
+	theirPage, theirSlot := made.Changes[0].ID, made.Changes[1].ID
+	slotFor := func(owner store.ID, port int) ResourceChange {
+		raw, _ := json.Marshal(slotSpec{For: owner, Port: port})
+		return ResourceChange{Op: OpCreate, Kind: slotKind.Name(), Scope: store.ServerScope(), After: raw, Source: module}
+	}
+	ownPage := func(path string) Request {
+		return Request{Actor: e.owner, Changes: []Change{e.createPage(pageSpec{Path: path, Content: "x"})}}
+	}
+
+	for name, added := range map[string][]ResourceChange{
+		// Its own settings aren't valid, which validation would say.
+		"a slot that isn't valid": {slotFor(theirPage, 0)},
+		// The validate hooks would be asked about it.
+		"a slot": {slotFor(theirPage, 3001)},
+		// A change after it isn't valid, which would answer first.
+		"a slot before a page that isn't valid": {slotFor(theirPage, 3002), {Op: OpCreate, Kind: "test.page", Scope: store.AccountScope(e.acct), After: json.RawMessage(`{"content":"no path"}`), Source: module}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e.hooks.rewrite = func(cs *ChangeSet, _ []int) { cs.Changes = append(cs.Changes, added...) }
+			validatedPoints(e)
+			_, err := e.engine.Submit(ctx, ownPage(strings.ReplaceAll(name, " ", "-")+".html"))
+			if !errors.Is(err, ErrContributionDenied) || !errors.Is(err, i18n.ErrForbidden) {
+				t.Fatalf("answer = %v, want the slot refused", err)
+			}
+			if points := validatedPoints(e); slices.Contains(points, "test.slot.create.validate") {
+				t.Errorf("the validate hooks were asked about the refused slot: %v", points)
+			}
+			if !denied(t, e, e.owner, "test.slot.create", "") {
+				t.Error("the audit log doesn't have the refusal")
+			}
+		})
+	}
+
+	// Undoing the other account's change set reverts the slot first, which
+	// was made for a page the undo can't change: the slot's revert is
+	// refused, as the page's would be.
+	e.hooks.rewrite = func(*ChangeSet, []int) {}
+	validatedPoints(e)
+	_, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: made.ID})
+	var refusal *i18n.Error
+	if !errors.As(err, &refusal) || !store.ErrNotFound.Is(err) || refusal.Params["what"] != string(theirSlot) {
+		t.Fatalf("undoing the other account's change set = %v, want its slot refused as not found", err)
+	}
+	if points := validatedPoints(e); len(points) != 0 {
+		t.Errorf("the validate hooks were asked about the refused undo: %v", points)
+	}
+	if !denied(t, e, e.owner, "test.slot.delete", theirSlot) {
+		t.Error("the audit log doesn't have the undo's refusal")
+	}
+	if slots := slotsOf(t, e); len(slots) != 1 || slots[0].ID != theirSlot {
+		t.Errorf("slots = %+v", slots)
+	}
+}
+
+// A change made for owners stands whichever change of the change set
+// changes them, before it or after it: what a hook adds for a resource it
+// adds too, and what an undo reverts before the resources it was made for.
+func TestChangesForOthersLookAhead(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, Retention{}, nil)
+	if err := e.kinds.Register(slotKind); err != nil {
+		t.Fatal(err)
+	}
+	module := Source{Type: "module", Name: "slots", Hook: "test.page.create.plan"}
+	page := store.NewID("page")
+	e.hooks.rewrite = func(cs *ChangeSet, _ []int) {
+		slot, _ := json.Marshal(slotSpec{For: page, Port: 4000})
+		cs.Changes = append(cs.Changes,
+			ResourceChange{Op: OpCreate, Kind: slotKind.Name(), Scope: store.ServerScope(), After: slot, Source: module},
+			ResourceChange{Op: OpCreate, Kind: "test.page", ID: page, Scope: store.AccountScope(e.acct), After: json.RawMessage(`{"path":"made.html","content":"x"}`), Source: module},
+		)
+	}
+	made := e.wait(t, mustSubmit(t, e.engine, Request{Actor: e.owner, Changes: []Change{e.createPage(pageSpec{Path: "asked.html", Content: "x"})}}))
+	if made.State != StateApplied || len(made.Changes) != 3 {
+		t.Fatalf("the slot for the page added after it = %+v", made)
+	}
+	if slots := slotsOf(t, e); len(slots) != 1 || slots[0].Spec.For != page {
+		t.Fatalf("slots = %+v", slots)
+	}
+	e.hooks.rewrite = func(*ChangeSet, []int) {}
+	undo, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: made.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if undo = e.wait(t, undo); undo.State != StateApplied || len(slotsOf(t, e)) != 0 {
+		t.Fatalf("the undo = %+v, slots %+v", undo, slotsOf(t, e))
+	}
+}
+
+// Every change the actor's own grants don't allow that isn't made for
+// others is refused where it was before changes could be: in the request,
+// added by a hook, in an undo or in applying a preview, nothing runs for
+// it after the authorizer refused it, and the audit log keeps the refusal.
+func TestRefusalsStayWhereTheyWere(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, Retention{}, nil)
+	for _, k := range []store.Kind{slotKind, hostKind} {
+		if err := e.kinds.Register(k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	admin := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
+	module := Source{Type: "module", Name: "slots", Hook: "test.page.create.plan"}
+	e.hooks.rewrite = func(*ChangeSet, []int) {}
+	ownPage := e.wait(t, mustSubmit(t, e.engine, Request{Actor: e.owner, Changes: []Change{e.createPage(pageSpec{Path: "own.html", Content: "x"})}})).Changes[0].ID
+	other := e.account(t)
+	raw, _ := json.Marshal(pageSpec{Path: "theirs.html", Content: "x"})
+	theirPage := e.wait(t, mustSubmit(t, e.engine, Request{Actor: admin, Changes: []Change{{Op: OpCreate, Kind: "test.page", Scope: store.AccountScope(other), Spec: raw}}})).Changes[0].ID
+	host := e.wait(t, mustSubmit(t, e.engine, Request{Actor: admin, Changes: []Change{{Op: OpCreate, Kind: hostKind.Name(), Scope: store.ServerScope(), Spec: json.RawMessage(`{"name":"edge"}`)}}})).Changes[0].ID
+	slot := func(owner store.ID, port int) json.RawMessage {
+		raw, _ := json.Marshal(slotSpec{For: owner, Port: port})
+		return raw
+	}
+	// A slot an admin made by hand for the account's page, which the
+	// account can neither take back by undoing nor move.
+	byHand := e.wait(t, mustSubmit(t, e.engine, Request{Actor: admin, Changes: []Change{{Op: OpCreate, Kind: slotKind.Name(), Scope: store.ServerScope(), Spec: slot(ownPage, 5000)}}}))
+	preview, err := e.engine.Submit(ctx, Request{Actor: e.owner, DryRun: true, Changes: []Change{e.createPage(pageSpec{Path: "previewed.html", Content: "x"})}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stranger := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(other)}}}
+	adding := func(source Source, c ResourceChange) func() error {
+		return func() error {
+			c.Source = source
+			e.hooks.rewrite = func(cs *ChangeSet, _ []int) { cs.Changes = append(cs.Changes, c) }
+			defer func() { e.hooks.rewrite = func(*ChangeSet, []int) {} }()
+			_, err := e.engine.Submit(ctx, Request{Actor: e.owner, Changes: []Change{e.createPage(pageSpec{Path: string(store.NewID("page")) + ".html", Content: "x"})}})
+			return err
+		}
+	}
+	asking := func(c Change) func() error {
+		return func() error {
+			_, err := e.engine.Submit(ctx, Request{Actor: e.owner, Changes: []Change{c}})
+			return err
+		}
+	}
+	newSlot := func(owner store.ID, port int) ResourceChange {
+		return ResourceChange{Op: OpCreate, Kind: slotKind.Name(), Scope: store.ServerScope(), After: slot(owner, port)}
+	}
+	for _, tc := range []struct {
+		name   string
+		try    func() error
+		actor  *auth.Actor
+		action string
+		answer *i18n.Def
+	}{
+		{"a slot asked for", asking(Change{Op: OpCreate, Kind: slotKind.Name(), Scope: store.ServerScope(), Spec: slot(ownPage, 6000)}), e.owner, "test.slot.create", i18n.ErrForbidden},
+		{"the server's host changed", asking(Change{Op: OpUpdate, Kind: hostKind.Name(), ID: host, Spec: json.RawMessage(`{"name":"mine"}`)}), e.owner, "test.host.update", store.ErrNotFound},
+		{"another account's page changed", asking(Change{Op: OpUpdate, Kind: "test.page", ID: theirPage, Spec: json.RawMessage(`{"path":"mine.html","content":"x"}`)}), e.owner, "test.page.update", store.ErrNotFound},
+		{"an add-on's slot", adding(Source{Type: "addon", Name: "mirror"}, newSlot(ownPage, 6001)), e.owner, "test.slot.create", ErrContributionDenied},
+		{"a rule's slot", adding(Source{Type: "rule", Name: "rule_1"}, newSlot(ownPage, 6002)), e.owner, "test.slot.create", ErrContributionDenied},
+		{"a module's host", adding(module, ResourceChange{Op: OpCreate, Kind: hostKind.Name(), Scope: store.ServerScope(), After: json.RawMessage(`{"name":"made"}`)}), e.owner, "test.host.create", ErrContributionDenied},
+		{"a module's slot for the server's host", adding(module, newSlot(host, 6003)), e.owner, "test.slot.create", ErrContributionDenied},
+		{"a module's slot for another account's page", adding(module, newSlot(theirPage, 6004)), e.owner, "test.slot.create", ErrContributionDenied},
+		{"a module's slot moved to another page", adding(module, ResourceChange{Op: OpUpdate, Kind: slotKind.Name(), ID: byHand.Changes[0].ID, After: slot(theirPage, 5000)}), e.owner, "test.slot.update", ErrContributionDenied},
+		{"an admin's slot undone", func() error {
+			_, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: byHand.ID})
+			return err
+		}, e.owner, "test.slot.delete", store.ErrNotFound},
+		{"someone else's preview applied", func() error {
+			_, err := e.engine.Apply(ctx, ApplyRequest{Actor: stranger, ChangeSet: preview.ID})
+			return err
+		}, stranger, "test.page.create", i18n.ErrForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			validatedPoints(e)
+			err := tc.try()
+			if !tc.answer.Is(err) {
+				t.Fatalf("answer = %v, want %s", err, tc.answer.Code)
+			}
+			kind := strings.Join(strings.Split(tc.action, ".")[:2], ".")
+			for _, p := range validatedPoints(e) {
+				if strings.HasPrefix(p, kind+".") {
+					t.Errorf("the validate hooks were asked about the refused change: %s", p)
+				}
+			}
+			if !denied(t, e, tc.actor, tc.action, "") {
+				t.Errorf("the audit log doesn't have the refusal of %s", tc.action)
+			}
+		})
+	}
+	if slots := slotsOf(t, e); len(slots) != 1 || slots[0].ID != byHand.Changes[0].ID || slots[0].Spec.For != ownPage {
+		t.Errorf("slots = %+v", slots)
 	}
 }

@@ -134,8 +134,8 @@ DHCPServer=yes
 IPv6SendRA=yes
 
 [DHCPServer]
-PoolOffset=10
-PoolSize=245
+PoolOffset=128
+PoolSize=127
 EmitDNS=yes
 
 [IPv6Prefix]
@@ -163,8 +163,8 @@ ConfigureWithoutCarrier=yes
 DHCPServer=yes
 
 [DHCPServer]
-PoolOffset=10
-PoolSize=245
+PoolOffset=128
+PoolSize=127
 EmitDNS=yes
 
 ### 50-racksail-vlan20.netdev
