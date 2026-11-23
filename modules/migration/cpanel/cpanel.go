@@ -215,13 +215,23 @@ func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 	inv := &hooks.ImportInventory{Source: capabilities.ArchiveSource{Product: Name}}
 	w := &warnings{list: slices.Clone(im.notes.list)}
 	var accounts []*account
+	var failed error
 	for _, p := range im.packs {
 		a, err := im.account(ctx, p)
-		if err != nil {
-			return nil, err
+		if err == nil {
+			err = a.scan(ctx)
 		}
-		if err := a.scan(ctx); err != nil {
-			return nil, fmt.Errorf("reading %s's archive: %w", p.user, err)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			// An account whose archive can't be read is left out, as
+			// one pkgacct couldn't make is.
+			w.add("", "%s doesn't come over, as its archive can't be read: %v; scan again once that is seen to", p.user, err)
+			if failed == nil {
+				failed = fmt.Errorf("reading %s's archive: %w", p.user, err)
+			}
+			continue
 		}
 		accounts = append(accounts, a)
 		w.list = append(w.list, a.w.list...)
@@ -231,6 +241,9 @@ func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 		if inv.Source.Hostname == "" {
 			inv.Source.Hostname = a.hostname
 		}
+	}
+	if len(accounts) == 0 {
+		return nil, failed
 	}
 	if versionText.MatchString(im.server.version) {
 		inv.Source.Version = im.server.version
@@ -301,25 +314,54 @@ func (w *warnings) add(item, format string, args ...any) {
 
 // owners says which account each item that has data is of: sites,
 // databases and certificates by their keys, mailboxes by their domains.
+// failed is why the first archive that can't be read can't, whose
+// account the scan left out.
 type owners struct {
 	items   map[string]*account
 	domains map[string]*account
+	failed  error
+}
+
+// readable are the accounts whose archives can be read, and why the
+// first that can't be read can't: the scan left its account out, so
+// nothing of it is copied, but whatever is chosen and in no account read
+// may be in it.
+func (im *Importer) readable(ctx context.Context) ([]*account, error) {
+	var out []*account
+	var failed error
+	for _, p := range im.packs {
+		a, err := im.account(ctx, p)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if failed == nil {
+				failed = fmt.Errorf("%s's archive can't be read: %w", p.user, err)
+			}
+			continue
+		}
+		out = append(out, a)
+	}
+	return out, failed
 }
 
 // ownersOf reads the accounts' settings for whose each item is, the
-// first account that has one taking it, as the inventory does.
-func (im *Importer) ownersOf(ctx context.Context) (owners, error) {
+// first account that has one taking it, as the inventory does. A mailbox
+// of a domain no account has any more, whose mail its home still keeps
+// in etc/<domain>/, is that account's, which takes listing the home.
+func (im *Importer) ownersOf(ctx context.Context, items []capabilities.ArchiveItem) (owners, error) {
 	o := owners{items: map[string]*account{}, domains: map[string]*account{}}
 	take := func(m map[string]*account, key string, a *account) {
 		if _, ok := m[key]; !ok {
 			m[key] = a
 		}
 	}
-	for _, p := range im.packs {
-		a, err := im.account(ctx, p)
-		if err != nil {
-			return o, err
-		}
+	accounts, failed := im.readable(ctx)
+	if err := ctx.Err(); err != nil {
+		return o, err
+	}
+	o.failed = failed
+	for _, a := range accounts {
 		for _, s := range a.sites {
 			take(o.items, s.key, a)
 		}
@@ -333,7 +375,40 @@ func (im *Importer) ownersOf(ctx context.Context) (owners, error) {
 			take(o.domains, d, a)
 		}
 	}
+	for _, it := range items {
+		if it.Type != capabilities.ItemMailbox || it.Mailbox == nil {
+			continue
+		}
+		_, d, _ := strings.Cut(it.Mailbox.Address, "@")
+		if _, ok := o.domains[d]; ok {
+			continue
+		}
+		for _, a := range accounts {
+			if err := a.pack.listHome(ctx); err != nil {
+				if ctx.Err() != nil {
+					return o, ctx.Err()
+				}
+				if o.failed == nil {
+					o.failed = fmt.Errorf("%s's home can't be read: %w", a.user, err)
+				}
+				continue
+			}
+			if slices.ContainsFunc(a.mailDirs(), func(m string) bool { return strings.ToLower(m) == d }) {
+				take(o.domains, d, a)
+				break
+			}
+		}
+	}
 	return o, nil
+}
+
+// missing says why an item with data is in no account's archive: one
+// that can't be read, or a plan older than the archives the scan read.
+func (o owners) missing(it capabilities.ArchiveItem) error {
+	if o.failed != nil {
+		return fmt.Errorf("%s is in no account's archive that could be read: %w", it.Title, o.failed)
+	}
+	return fmt.Errorf("%s is in no account's archive the scan read; scan again", it.Title)
 }
 
 // of is the account an item is of.
@@ -354,7 +429,7 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 	if err := im.load(ctx, false); err != nil {
 		return nil, err
 	}
-	own, err := im.ownersOf(ctx)
+	own, err := im.ownersOf(ctx, items)
 	if err != nil {
 		return nil, err
 	}
@@ -367,9 +442,12 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 		}
 	}
 	for _, it := range items {
-		a := own.of(it)
-		if a == nil || len(it.Data) == 0 {
+		if len(it.Data) == 0 {
 			continue
+		}
+		a := own.of(it)
+		if a == nil {
+			return nil, own.missing(it)
 		}
 		ts, err := im.itemTransfers(ctx, a, it)
 		if err != nil {
@@ -464,6 +542,10 @@ func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveIte
 	if err := im.load(ctx, false); err != nil {
 		return nil, err
 	}
+	own, err := im.ownersOf(ctx, items)
+	if err != nil {
+		return nil, err
+	}
 	want := map[string]bool{}
 	boxes := map[string][]string{}
 	for _, it := range items {
@@ -481,20 +563,25 @@ func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveIte
 			want[key] = false
 		}
 	}
+	var read []*account
 	for _, p := range im.packs {
-		a, ok := im.fresh[p.user]
+		// An archive that can't be read is in own.failed.
+		light, ok := im.accounts[p]
 		if !ok {
-			var err error
-			if a, err = im.account(ctx, p); err != nil {
-				return nil, err
-			}
+			continue
 		}
+		a := light
+		if f, ok := im.fresh[p.user]; ok {
+			a = f
+		}
+		read = append(read, a)
 		var domains []string
-		for _, d := range a.domains() {
-			if len(boxes[d]) > 0 {
+		for d := range boxes {
+			if own.domains[d] == light {
 				domains = append(domains, d)
 			}
 		}
+		slices.Sort(domains)
 		if err := a.readShadows(ctx, domains); err != nil {
 			return nil, fmt.Errorf("reading %s's mail passwords: %w", p.user, err)
 		}
@@ -519,7 +606,36 @@ func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveIte
 			add(source.Key(capabilities.ItemCertificate, c.Hosts[0]), "key", string(c.Key))
 		}
 	}
+	// What is chosen is in the accounts the scan read, unless an archive
+	// read then can't be now.
+	if own.failed != nil {
+		for _, it := range items {
+			if !own.holds(read, it) {
+				return nil, own.failed
+			}
+		}
+	}
 	return out, nil
+}
+
+// holds reports whether an item with secrets is in one of the accounts
+// read: a mailbox of a domain of one, or one's database user, FTP
+// account or certificate. Every other item is taken to be in any.
+func (o owners) holds(accounts []*account, it capabilities.ArchiveItem) bool {
+	if it.Type == capabilities.ItemMailbox {
+		return o.of(it) != nil
+	}
+	return slices.ContainsFunc(accounts, func(a *account) bool {
+		switch it.Type {
+		case capabilities.ItemDatabaseUser:
+			return slices.ContainsFunc(a.dbUsers, func(u MySQLUser) bool { return source.Key(it.Type, u.User) == it.Key })
+		case capabilities.ItemSFTPUser:
+			return slices.ContainsFunc(a.ftp, func(f FTPAccount) bool { return source.Key(it.Type, f.Login) == it.Key })
+		case capabilities.ItemCertificate:
+			return slices.ContainsFunc(a.certs, func(c namedCert) bool { return source.Key(it.Type, c.Hosts[0]) == it.Key })
+		}
+		return true
+	})
 }
 
 // Copies implements source.Copier: live, the importer has each account's

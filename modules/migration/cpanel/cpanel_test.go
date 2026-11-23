@@ -1,10 +1,15 @@
 package cpanel
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -458,5 +463,109 @@ func TestCatalogWords(t *testing.T) {
 		if got := catalog[id]; got != want {
 			t.Errorf("the screens' catalog says %q as %s, which the source says as %q", got, id, want)
 		}
+	}
+}
+
+// repack is an archive with files added beside those it has, by their
+// paths in it; with no archive, one of those files alone.
+func repack(t *testing.T, archive []byte, extra map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	if archive != nil {
+		zr, err := gzip.NewReader(bytes.NewReader(archive))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr := tar.NewReader(zr)
+		for {
+			h, err := tr.Next()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tw.WriteHeader(h); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.Copy(tw, tr); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(extra)) {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(extra[name])), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(tw, extra[name]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// An account whose archive can't be read is left out of the plan with
+// why, and the others come over all the same; an archive whose only
+// account can't be read fails the scan.
+func TestUnreadableAccount(t *testing.T) {
+	ctx := context.Background()
+	bad := map[string]string{"cpmove-bad/cp/bad": "USER=bad\nDNS=bad.example\n", "cpmove-bad/homedir.tar": "this isn't a tar"}
+	env := remotetest.New(t)
+	id := store.NewID("mig")
+	u := &upload{t: t, env: env, id: id, p: stage(t, env, id, "upload/two.tar.gz", repack(t, fixtures.CPanelBackup("cpmove-acme", true), bad))}
+	inv := u.scan()
+	if len(inv.Accounts) != 1 || inv.Accounts[0].Account.Slug != "acme" {
+		t.Fatalf("accounts: %+v", inv.Accounts)
+	}
+	if !warned(inv, "bad doesn't come over, as its archive can't be read") {
+		t.Errorf("nothing says why bad doesn't come over: %+v", inv.Warnings)
+	}
+	items := inv.Accounts[0].Items
+	if tr := transfersOf(t, u.open(), items)["mailbox:jo@example.com mail"]; tr.Archive != homeID("acme") {
+		t.Errorf("jo's mail: %+v", tr)
+	}
+	if h := secretsOf(t, u.open(), items)["mailbox:jo@example.com passwordHash"]; !strings.HasPrefix(h, "{SHA512-CRYPT}$6$saltsalt$") {
+		t.Errorf("jo's hash: %q", h)
+	}
+
+	only := &upload{t: t, env: env, id: id, p: stage(t, env, id, "upload/bad.tar.gz", repack(t, nil, bad))}
+	if _, err := only.open().Scan(ctx); err == nil || !strings.Contains(err.Error(), "reading bad's archive") {
+		t.Errorf("a scan of an archive whose only account can't be read: %v", err)
+	}
+}
+
+// A mailbox of a domain the account no longer has, whose mail its home
+// keeps, comes over with its mail and hash; and what is chosen that no
+// archive has, as from a plan older than the archive, isn't copied.
+func TestMailOfDomainGone(t *testing.T) {
+	u := uploaded(t, "cpmove-acme", false, map[string]string{
+		"homedir/etc/gone.example/passwd":                                   "old:x:1001:1001::/home/acme/mail/gone.example/old:/home/acme\n",
+		"homedir/etc/gone.example/shadow":                                   "old:$6$gonesalt$abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstu:19700::::::\n",
+		"homedir/mail/gone.example/old/cur/1700000400.M5P1.cpanel,S=90:2,S": "Subject: Still here\n\nOld mail.\n",
+	})
+	items := u.scan().Accounts[0].Items
+	box := find(items, "mailbox:old@gone.example")
+	if box == nil {
+		t.Fatal("old@gone.example isn't listed")
+	}
+	if tr := transfersOf(t, u.open(), items)["mailbox:old@gone.example mail"]; tr.Path != "cpmove-acme/homedir/mail/gone.example/old" {
+		t.Errorf("old@gone.example's mail: %+v", tr)
+	}
+	if h := secretsOf(t, u.open(), []capabilities.ArchiveItem{*box})["mailbox:old@gone.example passwordHash"]; !strings.HasPrefix(h, "{SHA512-CRYPT}$6$gonesalt$") {
+		t.Errorf("old@gone.example's hash: %q", h)
+	}
+
+	stale := capabilities.ArchiveItem{Type: capabilities.ItemSite, Key: "site:elsewhere.example", Title: "elsewhere.example",
+		Site: &capabilities.SiteItem{Domain: "elsewhere.example"}, Data: []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}}}
+	if _, err := u.open().Transfers(context.Background(), append(items, stale)); err == nil || !strings.Contains(err.Error(), "scan again") {
+		t.Errorf("a site no archive has: %v", err)
 	}
 }

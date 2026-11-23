@@ -285,7 +285,12 @@ func (im *Importer) loadLive(ctx context.Context, scan bool) error {
 		}
 		p, err := livePack(ctx, ar, user)
 		if err != nil {
-			// An account the scan didn't read has nothing to copy.
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			// An account the scan left out has no archive to copy, and
+			// what is chosen of one whose archive can't be read now is
+			// refused by the copies.
 			if scan {
 				im.notes.add("", "%s doesn't come over: %v; scan again once that is seen to", user, err)
 			}
