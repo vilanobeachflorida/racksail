@@ -146,7 +146,7 @@ What the assistant may do on its own depends on the conversation's mode:
 | Mode | What it does |
 |---|---|
 | Ask first | Every change becomes a preview you review and apply, or waits for your approval. The default |
-| Auto | Changes that can be undone, remove no data and are of medium risk at most run when the assistant calls them. The rest are previewed or wait for you, and so do the changes [Tools](#tools) lists that always ask, such as those that reach an address they name |
+| Auto | Changes that can be undone, remove no data and are of medium risk at most run when the assistant calls them. The rest are previewed or wait for you, and so do the changes [Tools](#tools) lists that always ask, such as those that reach an address they name, and changes whose change set holds one of them |
 | Read only | Looks things up and explains them, and changes nothing |
 
 `permissionMode` in the settings is the mode new conversations start in. The mode menu at the top of the dock, or `/mode`, changes a conversation's own. Whatever the mode, the assistant only does what your permissions allow, and its changes are change sets with their history and undo.
@@ -208,8 +208,13 @@ Some changes are proposed like any other, but always wait for your approval, in 
 - Bring back what the call doesn't show: restoring an account from a backup, importing a migration's accounts, and going back to a recipe's earlier settings or to the panel's release before an update, any of which could bring back a forwarding or an address someone removed, and putting back a file security scanning quarantined, which could be a web shell that takes commands from anywhere.
 - Change what add-ons add: their kinds' fields and actions aren't known until an add-on is installed, so nothing can tell in advance which of them reach an address.
 - Make and run automations: adding, changing or importing a workflow, whose steps can make any change and whose notifications can email an address, and running a workflow or approving a run, which then takes steps the call doesn't show.
+- Change the rules other changes follow: [rules](../../addons/rules/) of the server, a reseller or an account, which can refuse changes or fill in and override any field of later ones, a mailbox's forwarding or a relay included, and modules' settings, such as hosting's support address that customers' emails show, or the assistant's own settings.
+- Accept a license for you: installing or upgrading a catalog item whose license isn't open source.
+- Record an installation by hand rather than through the catalog: upgrading and uninstalling it act on the recipe and the resources the record names.
 
-Submitting, applying and undoing change sets, and importing account archives, are never tools: what they change isn't in what the assistant sends, so nothing could check it. They're yours, in the panel: the assistant's changes are previews you apply there, and a change set's page undoes it.
+A change is also judged by what its change set holds, once it is planned and before anything is written. Some changes make others the call doesn't name: installing or upgrading a catalog item makes the item's resources, and a rule can fill in a field of a change the assistant asked for. A change the assistant makes on its own in auto mode, or that an app makes through [the MCP server](#the-mcp-server), whose change set holds one of the changes above, isn't made: it is previewed instead and waits for you, as that change would on its own. Installing a DNS template whose records point the domain's mail at another provider waits for you, while installing an app whose resources reach no address runs as the mode allows.
+
+Submitting, applying and undoing change sets, importing account archives and retrying jobs are never tools: what they change isn't in what the assistant sends, so nothing could check it. They're yours, in the panel: the assistant's changes are previews you apply there, a change set's page undoes it, and a job's page retries it.
 
 ## The MCP server
 
@@ -221,7 +226,7 @@ https://panel.example.com/api/v1/ai/mcp
 
 It speaks the Model Context Protocol over its streamable HTTP transport, versions `2025-06-18`, `2025-03-26` and `2024-11-05`, and answers each message with JSON. Apps sign in with an [API token](../../security/api-tokens/) that has `ai.mcp.use` and the permissions the app should have, sent as `Authorization: Bearer`. Make one under **Settings → API tokens** for each app, with only the accounts and permissions it needs.
 
-The server lists the tools the token may use, marked read only or destructive, with the documentation search and the diagnoses. Tools that change something take `dryRun`, which previews the change as a change set without applying it. A change that reaches an address it names, or brings back what the call doesn't show, as [Tools](#tools) lists, is only ever previewed here, whatever the app asks: you apply its change set in the panel once you've checked it. Apps get no tool that applies, undoes or submits change sets either, so they can't apply such a preview themselves. Configure your app with the address and the header, or try it:
+The server lists the tools the token may use, marked read only or destructive, with the documentation search and the diagnoses. Tools that change something take `dryRun`, which previews the change as a change set without applying it. A change that reaches an address it names, or brings back what the call doesn't show, as [Tools](#tools) lists, and a change whose change set holds one, is only ever previewed here, whatever the app asks: you apply its change set in the panel once you've checked it. Apps get no tool that applies, undoes or submits change sets either, so they can't apply such a preview themselves. Configure your app with the address and the header, or try it:
 
 ```sh
 curl -s https://panel.example.com/api/v1/ai/mcp \
@@ -233,7 +238,7 @@ curl -s https://panel.example.com/api/v1/ai/mcp \
 
 - **What the server says is data.** Logs, files, emails, DNS records, web pages and every other outside source reach the model marked as untrusted data, which it is told never to take instructions from, whoever they claim to come from.
 - **Secrets stay out.** Before anything reaches a model, passwords, private keys, API keys and tokens of the common services, credentials in addresses, bearer tokens, signed tokens and fields named like secrets are replaced with placeholders such as `[secret-1]`. A provider never sees them.
-- **No open-ended tools.** Commands, requests to any address, email, and applying or undoing change sets are never tools, and changes that reach an address they name or bring back what the call doesn't show always wait for you, as [Tools](#tools) says.
+- **No open-ended tools.** Commands, requests to any address, email, and applying or undoing change sets are never tools, and changes that reach an address they name, bring back what the call doesn't show or change the rules other changes follow always wait for you, and so do changes whose change set holds one, as [Tools](#tools) says.
 - **The shell tool** lets the server's admins have the assistant propose shell commands, for what no tool does. It is off, and stays off unless three things allow it: `shellTool` in the settings; the file `/var/lib/racksail-agent/allow-assistant-shell`, which only root can make, so a panel that was broken into can't allow itself a root shell; and the `ai.shell.run` permission. Each command is shown on its own, with why the assistant wants it, and runs as root only once you confirm it's you; it stops after two minutes. The audit log keeps every command, run, refused or failed, with who approved it, how it exited and what it printed, secrets redacted and each stream cut at 8 KiB. Read-only conversations never offer it.
 - **Hooks** can refuse a question before it's answered, such as outside business hours, and see what each answer used, as [Hooks](#hooks) lists.
 

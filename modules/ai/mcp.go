@@ -321,13 +321,32 @@ func (m *Module) mcpCall(ctx context.Context, svc *modules.Services, actor *auth
 	if asks && !tool.DryRun {
 		return text("This change routes mail to or reaches an address it names, or brings back what the call doesn't show, so it needs your approval in the panel; it didn't run.", true), nil
 	}
-	status, body, err := m.chat.dispatch(ctx, tool, args, (dryRun || asks) && tool.DryRun)
+	// A change that runs is judged by what its change set holds once
+	// planned, before anything is written, as composite operations make
+	// changes of other kinds than their own: one that holds a change that
+	// asks is only previewed too.
+	preview := (dryRun || asks) && tool.DryRun
+	call := ctx
+	guard := &reachGuard{}
+	if !preview {
+		call = api.WithPlanCheck(ctx, guard.check)
+	}
+	status, body, err := m.chat.dispatch(call, tool, args, preview)
+	why := "This change routes mail to or reaches an address it names, or brings back what the call doesn't show"
+	if what, refused := guard.refusal(); refused && err == nil {
+		why = "This change holds " + what + ", which needs your approval"
+		if !tool.DryRun {
+			return text(why+" in the panel; it didn't run.", true), nil
+		}
+		asks = true
+		status, body, err = m.chat.dispatch(ctx, tool, args, true)
+	}
 	if err != nil {
-		return text("The tool failed: "+err.Error(), true), nil
+		return text("The tool failed: "+wrapData("error", err.Error()), true), nil
 	}
 	out := wrapData("tool "+tool.Name+" answered "+itoa(status), truncate(string(red.JSON(body)), maxBody))
 	if asks && !dryRun && status < 400 {
-		out += "\nThis change routes mail to or reaches an address it names, or brings back what the call doesn't show, so it was only previewed: apply its change set in the panel once you have checked it."
+		out += "\n" + why + ", so it was only previewed: apply its change set in the panel once you have checked it."
 	}
 	return text(out, status >= 400), nil
 }

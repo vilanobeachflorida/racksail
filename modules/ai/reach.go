@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
 )
 
 // reach is what a change does with an address or host its input names.
@@ -12,9 +14,10 @@ type reach int
 const (
 	// reachAsks: setting the field routes mail to an address the call
 	// names, has the server send data to, fetch from or connect to an
-	// address or host it names, or rewords what the panel emails
-	// customers. Such a call waits for the person's approval whatever the
-	// conversation's mode, as a prompt injection could have chosen the
+	// address or host it names, rewords what the panel emails customers,
+	// changes the rules or settings other changes follow, or accepts terms
+	// for the person. Such a call waits for the person's approval whatever
+	// the conversation's mode, as a prompt injection could have chosen the
 	// address.
 	reachAsks reach = iota + 1
 	// reachDenied: the field says where the panel sends notifications,
@@ -123,6 +126,30 @@ var reachRules = []reachRule{
 	{on: "importAutomationsWorkflow", reach: reachAsks},
 	{on: "runAutomationsWorkflow", reach: reachAsks},
 	{on: "approveAutomationsWorkflow", reach: reachAsks},
+
+	// The rules other changes follow: a policy's rules can fill in or
+	// override any field of every later change, a forwarding or a relay
+	// included, the assistant's own changes too, and a module's settings are
+	// free-form, holding hosting's support address, which customers' emails
+	// and pages show, and the assistant's own settings.
+	{on: "core.policy", reach: reachAsks},
+	{on: "core.account_policy", reach: reachAsks},
+	{on: "core.reseller_policy", reach: reachAsks},
+	{on: "core.module", fields: []string{"settings"}, reach: reachAsks},
+
+	// Accepting a license that isn't open source is the person's to do.
+	{on: "installCatalogItem", fields: []string{"acceptLicense"}, reach: reachAsks},
+	{on: "upgradeInstallation", fields: []string{"acceptLicense"}, reach: reachAsks},
+
+	// An installation's record written by hand rather than through the
+	// catalog: upgrading and uninstalling it act on the recipe and the
+	// resources it names, which the call carries but doesn't show as
+	// changes. Installing, upgrading and uninstalling through the catalog
+	// are judged by what their change sets hold (planReaches).
+	{on: "createCoreInstallation", reach: reachAsks},
+	{on: "updateCoreInstallation", reach: reachAsks},
+	{on: "createCoreServerInstallation", reach: reachAsks},
+	{on: "updateCoreServerInstallation", reach: reachAsks},
 }
 
 // rulesFor are the rules about an operation: its kind's, or its own.
@@ -197,6 +224,102 @@ func (t Tool) asks(args map[string]json.RawMessage) bool {
 		}
 	}
 	return false
+}
+
+// planReaches finds a change of a planned change set that the reach rules
+// guard, which the call's arguments alone don't show: a composite
+// operation, such as installing a catalog item, asks for changes of other
+// kinds than its own, and hooks fill in what a request leaves out, as a
+// policy's rules can. It reads the changes the call asked for, as they
+// were planned, and finds one of a kind every change of which asks, or one
+// that gives a field a rule names a value the field didn't hold, whether
+// the rule asks or denies. Removing a resource or a value reaches nothing.
+// What hooks add for the changes asked for, such as the records of a new
+// site's domain, is the panel's own doing from what the call shows. It
+// returns the change's kind and the field, which is empty for a kind every
+// change of which asks.
+func planReaches(cs *changeset.ChangeSet) (kind, field string, found bool) {
+	for _, c := range cs.Changes {
+		if c.Op == changeset.OpDelete || c.Source.Type != "" && c.Source != changeset.RequestSource {
+			continue
+		}
+		var before, after map[string][]string
+		for _, r := range rulesFor(c.Kind, "") {
+			if len(r.fields) == 0 {
+				return c.Kind, "", true
+			}
+			if after == nil {
+				before, after = fieldValues(c.Before), fieldValues(c.After)
+			}
+			for _, f := range r.fields {
+				if gains(before, after, f) {
+					return c.Kind, f, true
+				}
+			}
+		}
+	}
+	return "", "", false
+}
+
+// gains reports whether a document's fields ending with field hold a value
+// after a change that none of them held before.
+func gains(before, after map[string][]string, field string) bool {
+	for p, values := range after {
+		if !endsWith(p, field) {
+			continue
+		}
+		for _, v := range values {
+			if !slices.Contains(before[p], v) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// fieldValues lists the values of a document's fields that hold something,
+// by path, as setPaths reads a call's arguments: elements of arrays share
+// their array's path, and whatever is nested deeper than maxArgDepth
+// counts as a value of its own.
+func fieldValues(raw json.RawMessage) map[string][]string {
+	out := map[string][]string{}
+	var doc any
+	if len(raw) == 0 || json.Unmarshal(raw, &doc) != nil {
+		return out
+	}
+	var walk func(v any, path string, depth int) bool
+	walk = func(v any, path string, depth int) bool {
+		set := false
+		switch t := v.(type) {
+		case nil:
+			return false
+		case bool:
+			set = t
+		case float64:
+			set = t != 0
+		case string:
+			set = t != ""
+		case []any:
+			for _, e := range t {
+				set = (depth >= maxArgDepth || walk(e, path, depth+1)) || set
+			}
+		case map[string]any:
+			for k, e := range t {
+				p := k
+				if path != "" {
+					p = path + "." + k
+				}
+				set = (depth >= maxArgDepth || walk(e, p, depth+1)) || set
+			}
+		}
+		if set && path != "" {
+			b, _ := json.Marshal(v)
+			out[path] = append(out[path], string(b))
+		}
+		return set
+	}
+	walk(doc, "", 0)
+	return out
 }
 
 // maxArgDepth bounds how deep a call's arguments are read.

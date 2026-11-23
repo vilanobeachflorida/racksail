@@ -354,10 +354,10 @@ func TestReachRulesMatchFields(t *testing.T) {
 }
 
 // replaysPattern finds the operations whose names say they apply, undo,
-// submit, import, restore or roll back: what they change comes from a
-// change set, a backup, an archive or an earlier version, which the reach
-// rules can't read in their arguments.
-var replaysPattern = regexp.MustCompile(`(?i)^(apply|undo|submit|import|restore|rollback|revert|replay|redo)`)
+// submit, import, restore, roll back or retry: what they change comes from
+// a change set, a backup, an archive, an earlier version or a job, which
+// the reach rules can't read in their arguments.
+var replaysPattern = regexp.MustCompile(`(?i)^(apply|undo|submit|import|restore|rollback|revert|replay|redo|retry)`)
 
 // replaysNothingElsewhere are such operations that bring back or bring in
 // only what reaches no address a call or an injection could choose, with

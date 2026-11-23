@@ -18,7 +18,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -712,8 +714,10 @@ func (e *engine) call(ctx context.Context, t *turn, set settings, all, offered [
 		tr.CallID, tr.Name = call.ID, call.Name
 		return callOutcome{message: Message{Role: RoleTool, Tool: &tr, Text: text, Cards: cards, Created: e.m.clock()}}
 	}
+	// Why a tool failed can echo what came from outside, such as a
+	// resource's name or a server's answer, so it reaches the model as data.
 	failed := func(err string) callOutcome {
-		return result(ToolResult{Risk: store.RiskRead, State: CallFailed, Error: err}, "The tool failed: "+err)
+		return result(ToolResult{Risk: store.RiskRead, State: CallFailed, Error: err}, "The tool failed: "+wrapData("error", err))
 	}
 	var args map[string]json.RawMessage
 	if err := json.Unmarshal(argumentsOrEmpty(call.Arguments), &args); err != nil {
@@ -790,7 +794,22 @@ func (e *engine) call(ctx context.Context, t *turn, set settings, all, offered [
 	case t.conv.Mode == ModeReadOnly:
 		return result(ToolResult{Risk: tool.Risk, State: CallDenied}, "This conversation is read-only, so the tool didn't run.")
 	case t.conv.Mode == ModeAuto && tool.Reversible && !tool.Destructive && !tool.asks(args) && riskAtMost(tool.Risk, store.RiskMedium):
-		return e.dispatchResult(ctx, tool, args, false, red, result)
+		// What the change set holds is judged once it is planned, before
+		// anything is written: one that also makes a change that asks
+		// waits for the person, as that change would on its own.
+		guard := &reachGuard{}
+		out := e.dispatchResult(api.WithPlanCheck(ctx, guard.check), tool, args, false, red, result)
+		what, refused := guard.refusal()
+		if !refused {
+			return out
+		}
+		if tool.DryRun {
+			out = e.dispatchResult(ctx, tool, args, true, red, result)
+			if out.message.Tool != nil && out.message.Tool.State == CallPreviewed {
+				out.message.Text += "\nIt holds " + what + ", which waits for the person's approval whatever the mode, so it was only previewed."
+			}
+			return out
+		}
 	case tool.DryRun:
 		return e.dispatchResult(ctx, tool, args, true, red, result)
 	}
@@ -820,7 +839,7 @@ func (e *engine) dispatchResult(ctx context.Context, tool Tool, args map[string]
 	result func(ToolResult, string, ...Card) callOutcome) callOutcome {
 	status, body, err := e.dispatch(ctx, tool, args, dryRun)
 	if err != nil {
-		return result(ToolResult{Risk: tool.Risk, State: CallFailed, Error: err.Error()}, "The tool failed: "+err.Error())
+		return result(ToolResult{Risk: tool.Risk, State: CallFailed, Error: err.Error()}, "The tool failed: "+wrapData("error", err.Error()))
 	}
 	clean := red.JSON(body)
 	tr := ToolResult{Risk: tool.Risk, Status: status, State: CallDone}
@@ -854,6 +873,39 @@ func (e *engine) dispatchResult(ctx context.Context, tool Tool, args map[string]
 		}
 	}
 	return result(tr, text, cards...)
+}
+
+// reachGuard is the check the assistant adds to a change it makes on its
+// own, without the person's approval: it refuses a change set planReaches
+// finds a change in, before anything is written, and remembers what it
+// found, so the call can wait for the person instead.
+type reachGuard struct {
+	mu   sync.Mutex
+	what string
+}
+
+// check implements changeset.Confirm.
+func (g *reachGuard) check(ctx context.Context, cs *changeset.ChangeSet) error {
+	kind, field, found := planReaches(cs)
+	if !found {
+		return nil
+	}
+	what := "a change of " + kind
+	if field != "" {
+		what = "a change of " + kind + " that sets " + field
+	}
+	g.mu.Lock()
+	g.what = what
+	g.mu.Unlock()
+	return ErrPlanAsks.New("what", what)
+}
+
+// refusal returns what the guard refused a change set for, and whether it
+// refused one.
+func (g *reachGuard) refusal() (string, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.what, g.what != ""
 }
 
 // wrapData marks what came from outside the model's instructions as data.

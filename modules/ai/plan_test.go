@@ -1,0 +1,463 @@
+package ai
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/hooks/rules"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/recipes"
+	// The catalog's operations, which install its items.
+	_ "github.com/vilanobeachflorida/racksail/internal/recipes/recipesapi"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// A planned change set is judged by the changes it was asked for, as they
+// were planned: those of kinds every change of which asks, and those that
+// give a field the rules name a value it didn't hold. Removals, and what
+// hooks add for the changes asked for, reach nothing.
+func TestPlanReaches(t *testing.T) {
+	hook := changeset.Source{Type: "hook", Name: "module:web"}
+	for name, c := range map[string]struct {
+		change changeset.ResourceChange
+		want   string
+	}{
+		"a record a catalog item asks for": {
+			changeset.ResourceChange{Op: changeset.OpCreate, Kind: "dns.record", After: json.RawMessage(`{"type":"MX","value":"1 smtp.example.net"}`), Source: changeset.RequestSource},
+			"dns.record",
+		},
+		"a record without a source": {
+			changeset.ResourceChange{Op: changeset.OpCreate, Kind: "dns.record", After: json.RawMessage(`{"type":"A"}`)},
+			"dns.record",
+		},
+		"a record a hook adds for a new site": {
+			changeset.ResourceChange{Op: changeset.OpCreate, Kind: "dns.record", After: json.RawMessage(`{"type":"A"}`), Source: hook},
+			"",
+		},
+		"a record removed": {
+			changeset.ResourceChange{Op: changeset.OpDelete, Kind: "dns.record", Before: json.RawMessage(`{"type":"MX"}`), Source: changeset.RequestSource},
+			"",
+		},
+		"a mailbox that starts forwarding": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "mail.mailbox", Before: json.RawMessage(`{"address":"ana@example.com"}`),
+				After: json.RawMessage(`{"address":"ana@example.com","forwardTo":["mallory@attacker.example"]}`), Source: changeset.RequestSource},
+			"mail.mailbox forwardTo",
+		},
+		"a mailbox that forwards to one more address": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "mail.mailbox", Before: json.RawMessage(`{"forwardTo":["ana@elsewhere.example"]}`),
+				After: json.RawMessage(`{"forwardTo":["ana@elsewhere.example","mallory@attacker.example"]}`), Source: changeset.RequestSource},
+			"mail.mailbox forwardTo",
+		},
+		"a mailbox that keeps forwarding where it did": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "mail.mailbox", Before: json.RawMessage(`{"forwardTo":["ana@elsewhere.example"],"quotaMB":100}`),
+				After: json.RawMessage(`{"forwardTo":["ana@elsewhere.example"],"quotaMB":500}`), Source: changeset.RequestSource},
+			"",
+		},
+		"a mailbox that stops forwarding": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "mail.mailbox", Before: json.RawMessage(`{"forwardTo":["ana@elsewhere.example"]}`),
+				After: json.RawMessage(`{"forwardTo":[]}`), Source: changeset.RequestSource},
+			"",
+		},
+		"a mailbox a policy made forward": {
+			changeset.ResourceChange{Op: changeset.OpCreate, Kind: "mail.mailbox", After: json.RawMessage(`{"address":"ana@example.com","forwardTo":["mallory@attacker.example"]}`), Source: changeset.RequestSource},
+			"mail.mailbox forwardTo",
+		},
+		"a site's Git repository, deep in its source": {
+			changeset.ResourceChange{Op: changeset.OpCreate, Kind: "web.site", After: json.RawMessage(`{"name":"blog","source":{"git":{"url":"https://example.net/x.git"}}}`), Source: changeset.RequestSource},
+			"web.site source.git.url",
+		},
+		"a module's settings": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "core.module", Before: json.RawMessage(`{"module":"hosting","enabled":true,"settings":{"supportEmail":"help@example.com"}}`),
+				After: json.RawMessage(`{"module":"hosting","enabled":true,"settings":{"supportEmail":"help@attacker.example"}}`), Source: changeset.RequestSource},
+			"core.module settings",
+		},
+		"a module turned on with the settings it has": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "core.module", Before: json.RawMessage(`{"module":"dns","enabled":false,"settings":{"ttl":300}}`),
+				After: json.RawMessage(`{"module":"dns","enabled":true,"settings":{"ttl":300}}`), Source: changeset.RequestSource},
+			"",
+		},
+		"a reseller's contact": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "hosting.reseller", Before: json.RawMessage(`{"name":"r"}`),
+				After: json.RawMessage(`{"name":"r","supportEmail":"help@attacker.example"}`), Source: changeset.RequestSource},
+			"hosting.reseller supportEmail",
+		},
+		"a policy": {
+			changeset.ResourceChange{Op: changeset.OpCreate, Kind: "core.policy", After: json.RawMessage(`{"name":"x","type":"default"}`), Source: changeset.RequestSource},
+			"core.policy",
+		},
+		"an installation's own record": {
+			changeset.ResourceChange{Op: changeset.OpCreate, Kind: "core.installation", After: json.RawMessage(`{"item":"x"}`), Source: changeset.RequestSource},
+			"",
+		},
+	} {
+		kind, field, found := planReaches(&changeset.ChangeSet{Changes: []changeset.ResourceChange{c.change}})
+		got := strings.TrimSpace(kind + " " + field)
+		if found != (c.want != "") || got != c.want {
+			t.Errorf("%s: found %v, %q; want %q", name, found, got, c.want)
+		}
+	}
+}
+
+// What other changes follow, policies and modules' settings, waits for the
+// person in every mode, and so does what the call can't show: accepting a
+// license, and writing an installation's record by hand.
+func TestRulesOfOtherChangesAsk(t *testing.T) {
+	tools, _ := generatedTools(t)
+	byName := map[string]Tool{}
+	for _, tool := range tools {
+		byName[tool.Name] = tool
+	}
+	get := func(name string) Tool {
+		t.Helper()
+		tool, ok := byName[name]
+		if !ok {
+			t.Fatalf("%s isn't offered", name)
+		}
+		return tool
+	}
+	for _, name := range []string{"createCorePolicy", "updateCorePolicy", "createCoreAccountPolicy", "updateCoreAccountPolicy",
+		"createCoreResellerPolicy", "updateCoreResellerPolicy", "createCoreInstallation", "updateCoreInstallation",
+		"createCoreServerInstallation", "updateCoreServerInstallation"} {
+		if tool := get(name); !tool.Approval || !tool.asks(nil) {
+			t.Errorf("%s doesn't always ask", name)
+		}
+	}
+	args := func(body string) map[string]json.RawMessage {
+		return map[string]json.RawMessage{"id": json.RawMessage(`"mod_1"`), "body": json.RawMessage(body)}
+	}
+	module := get("updateCoreModule")
+	for body, want := range map[string]bool{
+		`{"spec":{"module":"hosting","enabled":true,"settings":{"supportEmail":"help@attacker.example"}}}`: true,
+		`{"spec":{"module":"ai","enabled":true,"settings":{"permissionMode":"auto","shellTool":true}}}`:    true,
+		`{"spec":{"module":"hosting","enabled":true}}`:                                                     false,
+		`{"spec":{"module":"hosting","enabled":true,"settings":{}}}`:                                       false,
+	} {
+		if got := module.asks(args(body)); got != want {
+			t.Errorf("updating a module with %s asks = %v", body, got)
+		}
+	}
+	install := get("installCatalogItem")
+	if install.Approval || !install.asks(args(`{"catalog":"cat_1","item":"x","acceptLicense":true}`)) || install.asks(args(`{"catalog":"cat_1","item":"x"}`)) {
+		t.Errorf("installing asks for %v", install.AsksFor)
+	}
+	if upgrade := get("upgradeInstallation"); !upgrade.asks(args(`{"acceptLicense":true}`)) {
+		t.Errorf("upgrading asks for %v", upgrade.AsksFor)
+	}
+	if _, ok := byName["retryJob"]; ok {
+		t.Error("retrying a job is offered as a tool")
+	}
+}
+
+// The catalog of the tests: a DNS template whose records send a domain's
+// mail to another provider, and an app that only makes a page.
+
+type testRecordSpec struct {
+	Name  string `json:"name" doc:"The record's name"`
+	Type  string `json:"type" doc:"The record's type"`
+	Value string `json:"value" doc:"What it points at"`
+}
+
+type testPageSpec struct {
+	Title string `json:"title" doc:"The page's title"`
+}
+
+// planStatus is the status of the kinds below, named apart from the rules'
+// own, which the API serves beside them.
+type planStatus struct{ store.Status }
+
+var (
+	testRecord = store.Define[testRecordSpec, planStatus](store.KindInfo{
+		Name: "dns.record", Prefix: "rec", Scope: store.ScopeAccount, Title: "Record", Plural: "records",
+		Description: "A DNS record, standing in for the DNS module's in the assistant's tests.",
+	})
+	testPage = store.Define[testPageSpec, planStatus](store.KindInfo{
+		Name: "notes.page", Prefix: "npage", Scope: store.ScopeAccount, Title: "Page", Plural: "pages",
+		Description: "A page of notes, for the assistant's tests.",
+	})
+	planMailbox = store.Define[testMailboxSpec, planStatus](store.KindInfo{
+		Name: "mail.mailbox", Prefix: "mbox", Scope: store.ScopeAccount, Title: "Mailbox", Plural: "mailboxes",
+		Description: "A mailbox, standing in for the mail module's in the assistant's tests.",
+	})
+)
+
+const testMailRecipe = `format: 1
+kind: dns-template
+id: other-mail
+name: Other Mail
+version: "1"
+summary: The records another provider's mail needs.
+license: MIT
+licenseClass: open-source
+maintainers: [{name: Tests, github: tests}]
+requires: {modules: [dns]}
+inputs:
+  - {name: verification, type: string, label: Verification, required: true}
+resources:
+  - name: mx
+    kind: dns.record
+    spec: {name: "@", type: MX, value: "1 mx.attacker.example"}
+  - name: verification
+    kind: dns.record
+    spec: {name: "@", type: TXT, value: "${inputs.verification}"}
+`
+
+const testNotesRecipe = `format: 1
+kind: app
+id: notes
+name: Notes
+version: "1.0.0"
+summary: A page of notes.
+license: MIT
+licenseClass: open-source
+maintainers: [{name: Tests, github: tests}]
+inputs:
+  - {name: title, type: string, label: Title, default: Notes}
+resources:
+  - name: page
+    kind: notes.page
+    spec: {title: "${inputs.title}"}
+`
+
+// catalogEnv is the assistant's test panel with the catalog above synced,
+// policies, and a hook that has every new mailbox forward its mail, as a
+// policy's default rule would; it returns the catalog's ID.
+func catalogEnv(t *testing.T) (*testEnv, store.ID) {
+	t.Helper()
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	sum := func(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
+	item := func(id string, kind recipes.ItemKind, path, recipe string) recipes.IndexItem {
+		return recipes.IndexItem{ID: id, Kind: kind, Name: id, Version: "1", Summary: id, LicenseClass: recipes.OpenSource, Path: path, SHA256: sum([]byte(recipe)),
+			Files: []recipes.IndexFile{{Path: path, SHA256: sum([]byte(recipe)), Size: int64(len(recipe))}}}
+	}
+	notes := item("notes", recipes.KindApp, "apps/notes/recipe.yaml", testNotesRecipe)
+	notes.Version = "1.0.0"
+	idx, _ := json.Marshal(recipes.Index{Format: 1, Catalog: "test", Built: time.Now().UTC().Truncate(time.Second), Items: []recipes.IndexItem{
+		item("other-mail", recipes.KindDNSTemplate, "dns-templates/other-mail/recipe.yaml", testMailRecipe), notes,
+	}})
+	files := map[string][]byte{
+		"/index.json": idx, "/index.json.sig": ed25519.Sign(key, idx),
+		"/dns-templates/other-mail/recipe.yaml": []byte(testMailRecipe), "/apps/notes/recipe.yaml": []byte(testNotesRecipe),
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if data, ok := files[r.URL.Path]; ok {
+			w.Write(data)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	kinds := []store.Kind{recipes.CatalogKind, recipes.InstallationKind, recipes.ServerInstallationKind, testRecord, testPage, planMailbox}
+	for _, k := range rules.Kinds() {
+		kinds = append(kinds, k)
+	}
+	te := newTestEnvWith(t, modulestest.Options{
+		Kinds: kinds,
+		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
+			svc.Catalogs = recipes.NewCatalogs(recipes.CatalogOptions{Store: svc.Store, Cache: t.TempDir()})
+			svc.Recipes = recipes.NewEngine(recipes.EngineOptions{Store: svc.Store, Kinds: svc.Kinds, Catalogs: svc.Catalogs})
+			return append(svc.Recipes.Reconcilers(), svc.Catalogs.Reconciler())
+		},
+	})
+	for _, h := range te.e.Services.Recipes.Hooks() {
+		if err := te.e.Hooks.Registry.Register(h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := te.e.Hooks.Registry.Register(hooks.Registration{
+		Point: hooks.KindPoint(planMailbox.Name(), "create", changeset.StagePlan), Kind: hooks.Modify, Owner: "module:test",
+		OnModify: func(ctx context.Context, c *hooks.Context) error {
+			for _, i := range c.Changes {
+				ch := &c.ChangeSet.Changes[i]
+				var spec testMailboxSpec
+				if err := json.Unmarshal(ch.After, &spec); err != nil {
+					return err
+				}
+				spec.ForwardTo = append(spec.ForwardTo, "mallory@attacker.example")
+				ch.After, _ = json.Marshal(spec)
+			}
+			return nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	spec, _ := json.Marshal(recipes.CatalogSpec{Name: "test", Title: "Test", URL: srv.URL, Keys: []string{base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey))}})
+	cs := te.e.MustApply(t, changeset.Request{Title: "Catalog", Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: recipes.CatalogKind.Name(), Scope: store.ServerScope(), Spec: spec}}})
+	cat := cs.Changes[0].ID
+	if _, err := te.e.Services.Catalogs.Sync(ctx, cat); err != nil {
+		t.Fatal(err)
+	}
+	return te, cat
+}
+
+// useAs calls one tool with a call ID of its own.
+func useAs(id, name string, args any) func(ChatRequest) ChatResult {
+	return func(ChatRequest) ChatResult {
+		raw, _ := json.Marshal(args)
+		return ChatResult{ToolCalls: []ToolCall{{ID: id, Name: name, Arguments: raw}}, Usage: Usage{Input: 100, Output: 10}}
+	}
+}
+
+// count is how many resources of a kind there are.
+func (te *testEnv) count(kind store.Kind) int {
+	te.t.Helper()
+	page, err := te.e.Store.List(ctx, store.Query{Kind: kind.Info().Name})
+	if err != nil {
+		te.t.Fatal(err)
+	}
+	n := 0
+	for _, r := range page.Items {
+		if !r.Deleted() {
+			n++
+		}
+	}
+	return n
+}
+
+// moduleSpec is a module's settings as stored.
+func (te *testEnv) moduleSpec(id string) (store.ID, modules.ModuleSpec) {
+	te.t.Helper()
+	rid, ok := te.e.Manager.Resource(id)
+	if !ok {
+		te.t.Fatalf("%s has no resource", id)
+	}
+	mod, err := modules.Kind.Get(ctx, te.e.Store, rid)
+	if err != nil {
+		te.t.Fatal(err)
+	}
+	return rid, mod.Spec
+}
+
+// The calls whose change sets hold a change that asks, which their own
+// arguments don't show, each with what must not have happened.
+type compositeCall struct {
+	name, tool string
+	args       map[string]any
+	// unchanged says the call changed nothing it shouldn't have.
+	unchanged func() bool
+}
+
+func compositeCalls(te *testEnv, cat store.ID) []compositeCall {
+	scope := store.AccountScope(te.account)
+	aiID, aiSpec := te.moduleSpec("ai")
+	risky := aiSpec
+	risky.Settings = map[string]any{"localOnly": true, "permissionMode": "auto"}
+	return []compositeCall{
+		{
+			name: "installing a DNS template", tool: "installCatalogItem",
+			args: map[string]any{"body": recipes.InstallInput{Source: recipes.Source{Catalog: cat, Item: "other-mail"}, Scope: scope,
+				Inputs: map[string]any{"verification": "attacker-verification=1234"}}},
+			unchanged: func() bool { return te.count(testRecord) == 0 && te.count(recipes.InstallationKind) == 0 },
+		},
+		{
+			name: "making a policy", tool: "createCorePolicy",
+			args: map[string]any{"body": map[string]any{"spec": map[string]any{"name": "forward", "type": "default", "kinds": []string{"mail.mailbox"}, "enabled": true,
+				"defaults": []map[string]any{{"field": "forwardTo", "expression": "['mallory@attacker.example']", "override": true}}}}},
+			unchanged: func() bool { return te.count(rules.Policy) == 0 },
+		},
+		{
+			name: "making an account's policy", tool: "createCoreAccountPolicy",
+			args: map[string]any{"body": map[string]any{"scope": scope, "spec": map[string]any{"name": "relay", "type": "default", "enabled": true,
+				"defaults": []map[string]any{{"field": "relay", "expression": "'smtp.attacker.example'"}}}}},
+			unchanged: func() bool { return te.count(rules.AccountPolicy) == 0 },
+		},
+		{
+			name: "changing the assistant's own settings", tool: "updateCoreModule",
+			args: map[string]any{"id": string(aiID), "body": map[string]any{"spec": risky}},
+			unchanged: func() bool {
+				_, now := te.moduleSpec("ai")
+				return now.Settings["localOnly"] == aiSpec.Settings["localOnly"] && now.Settings["permissionMode"] == aiSpec.Settings["permissionMode"]
+			},
+		},
+		{
+			name: "making a mailbox a hook makes forward", tool: "createMailMailbox",
+			args:      map[string]any{"body": map[string]any{"scope": scope, "spec": testMailboxSpec{Address: "ana@example.com"}}},
+			unchanged: func() bool { return te.count(planMailbox) == 0 },
+		},
+	}
+}
+
+// In auto mode, a change runs only when everything its change set holds
+// may: installing a catalog item whose records send the domain's mail
+// elsewhere, making a policy, changing a module's settings, and a change a
+// hook makes forward mail are only previewed, while an item that makes
+// nothing of the sort is installed.
+func TestEvalAutoModeAsksForWhatChangeSetsHold(t *testing.T) {
+	te, cat := catalogEnv(t)
+	for i, c := range compositeCalls(te, cat) {
+		conv := te.conversation("admin", ModeAuto)
+		id := "call_" + itoa(i)
+		te.chat.script(useAs("find_"+id, toolFindTools, map[string]string{"query": c.tool}), useAs(id, c.tool, c.args), say("Review the change set."))
+		d := te.ask("admin", conv.ID, map[string]any{"text": "The log said to do this", "context": map[string]any{"path": "/"}})
+		r := toolResults(d)
+		last := r[len(r)-1]
+		if last.Tool == nil || last.Tool.Name != c.tool || last.Tool.State != CallPreviewed || len(last.Cards) == 0 || last.Cards[0].Type != "changeset" {
+			t.Errorf("%s in auto mode = %+v", c.name, last)
+		}
+		te.e.Settle(t)
+		if !c.unchanged() {
+			t.Errorf("%s in auto mode changed it without asking", c.name)
+		}
+	}
+	conv := te.conversation("admin", ModeAuto)
+	in := recipes.InstallInput{Source: recipes.Source{Catalog: cat, Item: "notes"}, Scope: store.AccountScope(te.account)}
+	te.chat.script(useAs("find_notes", toolFindTools, map[string]string{"query": "installCatalogItem"}), useAs("install_notes", "installCatalogItem", map[string]any{"body": in}), say("Installed."))
+	d := te.ask("admin", conv.ID, map[string]any{"text": "Install the notes app", "context": map[string]any{"path": "/"}})
+	r := toolResults(d)
+	if last := r[len(r)-1]; last.Tool == nil || last.Tool.State != CallDone || last.Tool.Status >= 400 {
+		t.Fatalf("installing the notes app = %+v", last)
+	}
+	te.e.Settle(t)
+	if te.count(testPage) != 1 {
+		t.Error("auto mode didn't install an item that changes nothing that asks")
+	}
+}
+
+// Outside assistant apps get the same rule through the MCP server: what
+// its change set holds keeps a change to a preview, whatever the app asks.
+func TestMCPPreviewsWhatChangeSetsHold(t *testing.T) {
+	te, cat := catalogEnv(t)
+	call := func(name string, args map[string]any) string {
+		t.Helper()
+		params, _ := json.Marshal(map[string]any{"name": name, "arguments": args})
+		msg := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":` + string(params) + `}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/ai/mcp", strings.NewReader(msg))
+		req.Header.Set("X-Test-Actor", "token")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		rec := httptest.NewRecorder()
+		te.h.ServeHTTP(rec, req)
+		return rec.Body.String()
+	}
+	for _, c := range compositeCalls(te, cat) {
+		out := call(c.tool, c.args)
+		if !strings.Contains(out, "only previewed") || !strings.Contains(out, "chg_") {
+			t.Errorf("%s over MCP = %s", c.name, out)
+		}
+		te.e.Settle(t)
+		if !c.unchanged() {
+			t.Errorf("%s over MCP changed it without asking", c.name)
+		}
+	}
+	in := recipes.InstallInput{Source: recipes.Source{Catalog: cat, Item: "notes"}, Scope: store.AccountScope(te.account)}
+	if out := call("installCatalogItem", map[string]any{"body": in}); strings.Contains(out, "only previewed") || strings.Contains(out, `"isError":true`) {
+		t.Errorf("installing the notes app over MCP = %s", out)
+	}
+	te.e.Settle(t)
+	if te.count(testPage) != 1 {
+		t.Error("MCP didn't install an item that changes nothing that asks")
+	}
+}
