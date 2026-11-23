@@ -3,7 +3,7 @@ title: "From Plesk"
 description: "Import Plesk subscriptions with their sites, mail, databases and DNS."
 ---
 
-Racksail reads a Plesk server live over SSH: every subscription with everything it has, from Plesk's own database, through the `plesk` command, and from the files Plesk keeps. Nothing changes on the Plesk server while it is read. See [Moving to Racksail](../overview/) for the steps every migration goes through.
+Racksail reads a Plesk server live over SSH: every subscription with everything it has, from Plesk's own database, through the `plesk` command, from PostgreSQL's catalog when Plesk keeps PostgreSQL databases, and from the files Plesk keeps. Nothing changes on the Plesk server while it is read. See [Moving to Racksail](../overview/) for the steps every migration goes through.
 
 ## Connect as root
 
@@ -11,40 +11,56 @@ Choose **Plesk** when you start the migration, and sign in as `root`, with its p
 
 Plesk Obsidian and Onyx on Linux are read, with Debian's, Ubuntu's and Red Hat's layouts. Windows servers aren't.
 
+PostgreSQL is read as its `postgres` system user, through `runuser`, which signs in over PostgreSQL's local socket without a password. When PostgreSQL asks `postgres` for a password there, which `pg_hba.conf` decides, the plan says its databases can't be read and they stay behind: let `postgres` sign in by its system user (`local all postgres peer`) while the migration runs, or copy them yourself.
+
 ## What comes over
 
 | On Plesk | Here |
 |---|---|
-| Subscriptions | Accounts, one for each subscription with hosting, named after its system user when that is a valid account name, which you can change in the plan, each with a user for its owner who gets the panel's emails at its customer's email |
+| Subscriptions | Accounts, one for each subscription, named after its system user when that is a valid account name, which you can change in the plan. A subscription without hosting, such as one for mail alone, has no system user: its account is named after its customer's login, or after its domain when the customer is Plesk's administrator or another account has that name. Each account has a user for its owner, called by the customer's name, who gets the panel's emails at the customer's email |
 | Service plans | Plans, with their limits on sites, mailboxes, databases and disk space; a plan's sites are its domains and its subdomains together |
 | Domains, additional domains and subdomains | Sites, with their document roots and the domain aliases that serve the same site |
 | PHP handlers | Each site's PHP version, from the handler Plesk runs it with, as `plesk bin php_handler --list` says |
 | `.htaccess` files | The native stack, or the Apache-compatible stack when they need Apache |
-| MySQL and MariaDB databases and their users | Databases, and users with their hosts, grants and passwords |
+| MySQL, MariaDB and PostgreSQL databases on the Plesk server, and their users | Databases, and users with their hosts, grants and passwords. A user of one database gets that one; a user Plesk lets use every database of its subscription gets each of them that comes over |
 | Mail accounts, forwarders, aliases and catch-all addresses | Mail domains, mailboxes with their mail, forwarders and aliases |
 | Automatic replies | Automatic replies, with their subjects, text and end dates |
 | DNS zones | Zones with their records while the [DNS](../../modules/dns/) module is on, the records that pointed at the Plesk server pointing here; the SOA and the apex's name servers are this server's own |
 | Scheduled tasks | Scheduled jobs of the sites whose files they run, from each subscription's system user's crontab |
+| System users and FTP users | SFTP users while the [Files](../../modules/files/) module is on, with the passwords the Plesk server keeps for them, since Racksail doesn't serve FTP: the system user reaches all of the account's files, and an FTP user the folder it was kept to |
 
-Passwords keep working. Plesk keeps most of them encrypted with its secret key, `/etc/psa/private/secret_key`, which Racksail reads only when it copies, never while it scans. No password comes over as it was typed: a mailbox's comes over as an Argon2id hash, and a database user's as MySQL's own hash, the one MySQL keeps when it is of that kind, or one made from the password otherwise. A password Racksail can't read or use is listed in the plan, and its owner sets a new one.
+Certificates are the only things the scan lists that stay behind: Racksail issues certificates for the sites itself once their domains point here. A certificate is listed with its names and expiry; Plesk keeps it in one file with its key, so nothing of it is copied.
 
-The scan reads certificates, the subscriptions' system users and FTP users too, and the plan lists them, but they stay behind: no module here imports them yet, and the plan says so. A certificate is listed with its names and expiry; Plesk keeps it in one file with its key, so nothing of it is copied. Racksail issues certificates for the sites itself once their domains point here. System and FTP users are read as SFTP users with the password hashes the server keeps for them, since Racksail doesn't serve FTP.
+Passwords keep working. Plesk keeps most of them encrypted with its secret key, `/etc/psa/private/secret_key`, which Racksail reads only when it copies, never while it scans. No password comes over as it was typed:
+
+- A mailbox's comes over as an Argon2id hash, or as the crypt hash Plesk keeps.
+- A MySQL user's comes over as MySQL's own hash, the one MySQL keeps when it is of that kind, or one made from the password otherwise.
+- A PostgreSQL user's comes over as the SCRAM-SHA-256 verifier PostgreSQL keeps, or one made from the password Plesk keeps, which works whatever the user is called here. A password of characters beyond ASCII, which PostgreSQL normalizes before it hashes one, comes over as PostgreSQL's MD5 hash instead, which works only while the user keeps its name.
+- A system or FTP user's comes over as the crypt hash in `/etc/shadow`.
+
+A password Racksail can't read or use is listed in the plan, and its owner sets a new one: a database user's that neither Plesk nor its database server keeps in a form Racksail reads, a mailbox's hash of a kind Racksail doesn't know, and a system or FTP user's that is locked, or missing. The scan finds the locked system and FTP users from the start of their lines in `/etc/shadow`, never reading a hash. When copying can't read a password the plan expected, such as when the secret key is missing or a password doesn't decrypt with it, the panel's log says which item it was, and its owner sets a new one.
 
 ## What the plan tells you
 
 - **Sites that need Apache.** WordPress's rules, Laravel's, a redirect to HTTPS, caching and compression are what the native stack does anyway. A rewrite of its own, a password-protected directory, `<Files>` rules or headers put the site on the Apache-compatible stack, and the plan shows the line that did it.
-- **Databases that stay behind.** PostgreSQL databases, and databases on a database server other than the Plesk server, are listed: copy those yourself.
+- **Databases that stay behind.** Databases on a database server other than the Plesk server, Microsoft SQL Server's, and PostgreSQL's when PostgreSQL can't be read as `postgres`, are listed: copy those yourself. Databases and users come over by name, so a PostgreSQL database or user with the name of a MySQL one is listed and stays behind too.
+- **Mailboxes that forward.** An address here is a mailbox or a forwarder, so a Plesk mailbox that also forwards its mail comes over as a mailbox, and the plan lists where it forwarded to: set its forwarding again in the mailbox's settings here.
 - **Forwarding domains.** A domain that only forwards visitors elsewhere is listed; publish a redirect for it here.
 - **Mail of domain aliases.** An alias that receives its domain's mail is listed; add it as a mail domain here.
 - **Zones.** Zones Plesk is a secondary server for, switched-off zones, records outside a zone and record types the archive doesn't carry are listed and left out.
-- **Scheduled tasks.** Tasks that name paths under the subscription's directory, `/var/www/vhosts/<domain>`, run in the account's own directory here, so check their commands. Variables such as `MAILTO` don't come over.
-
-A site whose document root is inside another's is copied as a site of its own and left out of the other's copy. A site whose document root isn't within its subscription's directory, once every link on the way is followed, comes over without its files, and the plan says so.
+- **Scheduled tasks.** A task comes over with the site whose files it runs. One that runs no site's files is listed and stays behind. Only the sites' own directories are copied of a subscription's directory, `/var/www/vhosts/<domain>`, so the plan names each path a task runs there that isn't copied, such as a script in `bin` or a backup in `private`: copy what it needs yourself. Tasks that name paths there run where the account's files are here, so check their commands. Variables such as `MAILTO` don't come over.
+- **FTP users.** Each FTP user is listed with the folder it is kept to. The sites' files are in folders of their own here, so check that the folder still holds what the user should reach.
 
 ## Where the data comes from
 
-- Site files from each document root, such as `/var/www/vhosts/<domain>/httpdocs`, with rsync. They are read as the subscription's own system user, never as root, so a link the subscription makes leads nowhere it couldn't read anyway. A file only root reads stays behind, and the **Copies** tab says how many did.
-- Databases with `plesk db dump`, streamed from the Plesk server.
+- Site files from each document root, such as `/var/www/vhosts/<domain>/httpdocs`, with rsync. When the document root is a `public`, `web` or `htdocs` directory, its parent comes over with it, as Laravel's does. They are read as the subscription's own system user, never as root, so a link the subscription makes leads nowhere it couldn't read anyway. A file only root reads stays behind, and the **Copies** tab says how many did.
+- Nothing else of a subscription's directory is copied: files beside the document roots, such as `/var/www/vhosts/<domain>/private`, `bin` or `logs`, stay on the Plesk server. Copy what you need of them yourself.
+- MySQL and MariaDB databases with `plesk db dump`, in one transaction rather than with the tables locked, with their routines, triggers and events, streamed from the Plesk server.
+- PostgreSQL databases with `pg_dump` as `postgres`, without their owners and grants, which come over as the database users'.
 - Mail from `/var/qmail/mailnames/<domain>/<mailbox>/Maildir`, as Maildir, with rsync.
+
+A site whose document root is inside another's is copied as a site of its own and left out of the other's copy. A site whose document root isn't within its subscription's directory, once every link on the way is followed, comes over without its files, and the plan says so.
+
+Plesk's database is read a page at a time where an answer could be large, such as every zone's records, and an answer that still fills what a read keeps, 32 MiB, fails the scan rather than coming back without its last rows.
 
 Plesk keeps its zones in its own database, so the switch doesn't change them on the Plesk server: preparing lists the domains whose TTLs to lower where their DNS is hosted, and the switch lists the records to change there. While the domains' name servers are still Plesk's, lower the TTLs in Plesk's DNS settings before you switch.
