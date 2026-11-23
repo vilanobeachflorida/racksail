@@ -21,8 +21,22 @@ import (
 const maxConf = 4 << 20
 
 // maxDump bounds a compressed dump read for the first lines that say what
-// it came from; larger dumps are taken for the panel's usual engine.
+// it came from; larger dumps are taken for the engine the panel's settings
+// name.
 const maxDump = 8 << 20
+
+// maxDumps bounds the dumps one read holds, so a scan keeps only a few in
+// memory at once.
+var maxDumps int64 = 16 << 20
+
+// maxSiteArchive bounds an archive of a web domain's files a scan reads for
+// the .htaccess files of the sites Apache served, and maxSiteArchives what
+// it reads of them in all; the sites of the others run on the native
+// stack, and the plan says to check their .htaccess files.
+var (
+	maxSiteArchive  int64 = 32 << 20
+	maxSiteArchives int64 = 256 << 20
+)
 
 // panels are the directories a backup keeps the panel's settings in, with
 // the product each says the backup is from.
@@ -44,7 +58,11 @@ type backup struct {
 	zones      []*zone
 	crons      []map[string]string
 	userDirs   []string
-	warnings   []hooks.ImportWarning
+	// excludes is what the backup's exclusions kept out of it, and sites
+	// its web domains as sites.
+	excludes exclusions
+	sites    []site
+	warnings []hooks.ImportWarning
 }
 
 // web is a web domain of the backup.
@@ -61,6 +79,11 @@ type web struct {
 	data string
 	// custom are its own additions to the server settings.
 	custom []string
+	// htaccess are the .htaccess files in its archive, by their paths
+	// below its directory, once a scan read them, and unread why it
+	// didn't.
+	htaccess map[string][]byte
+	unread   string
 }
 
 type mailDomain struct {
@@ -182,7 +205,7 @@ func (im *Importer) read(ctx context.Context, full bool) (*backup, error) {
 			want = append(want, name)
 		}
 	}
-	for _, n := range []string{p + "/user.conf", "pam/passwd", "cron/cron.conf", p + "/cron.conf", p + "/web.conf", p + "/mail.conf", p + "/db.conf", p + "/dns.conf"} {
+	for _, n := range []string{p + "/user.conf", p + "/backup-excludes.conf", "pam/passwd", "cron/cron.conf", p + "/cron.conf", p + "/web.conf", p + "/mail.conf", p + "/db.conf", p + "/dns.conf"} {
 		add(n)
 	}
 	for _, d := range sorted(webDirs) {
@@ -360,42 +383,109 @@ func (im *Importer) read(ctx context.Context, full bool) (*backup, error) {
 	if b.home == "" {
 		b.home = "/home/" + b.user
 	}
+	b.excludes = parseExclusions(b.files[p+"/backup-excludes.conf"])
+	b.sites = b.findSites()
 	if full {
 		b.readDumps(ctx, a)
+		b.readSites(ctx, a)
 	}
 	return b, nil
 }
 
 // readDumps reads the first lines of the dumps small enough to read whole,
-// which say the engine and version they came from.
+// which say the engine and version they came from: a few at a time, each
+// let go of once its first lines are read.
 func (b *backup) readDumps(ctx context.Context, a archive) {
-	var names []string
-	for _, db := range b.dbs {
-		if db.dump != "" && b.sizes[db.dump] <= maxDump {
-			names = append(names, db.dump)
+	var batch []*database
+	var held int64
+	read := func() bool {
+		if len(batch) == 0 {
+			return true
 		}
-	}
-	if len(names) == 0 {
-		return
-	}
-	dumps, err := a.ReadFiles(ctx, maxDump, names...)
-	if err != nil {
-		b.warn("", "The dumps' first lines couldn't be read, so the databases are taken for the panel's usual engine: %v", err)
-		return
+		names := make([]string, len(batch))
+		for i, db := range batch {
+			names[i] = db.dump
+		}
+		dumps, err := a.ReadFiles(ctx, maxDump, names...)
+		if err != nil {
+			b.warn("", "The dumps' first lines couldn't be read, so the databases are taken for the engines the panel's settings name: %v", err)
+			return false
+		}
+		for _, db := range batch {
+			if data, ok := dumps[db.dump]; ok {
+				b.dumpEngine(db, data)
+			}
+		}
+		batch, held = nil, 0
+		return true
 	}
 	for _, db := range b.dbs {
-		data, ok := dumps[db.dump]
-		if !ok {
+		size := b.sizes[db.dump]
+		if db.dump == "" || size > maxDump {
 			continue
 		}
-		engine, version, ok := DumpEngine(data)
-		if !ok {
+		if held+size > maxDumps && !read() {
+			return
+		}
+		batch, held = append(batch, db), held+size
+	}
+	read()
+}
+
+// sizeText writes a size in bytes in the largest unit it is a whole number
+// of.
+func sizeText(n int64) string {
+	switch {
+	case n >= 1<<20 && n%(1<<20) == 0:
+		return fmt.Sprintf("%d MiB", n>>20)
+	case n >= 1<<10 && n%(1<<10) == 0:
+		return fmt.Sprintf("%d KiB", n>>10)
+	}
+	return fmt.Sprintf("%d bytes", n)
+}
+
+// dumpEngine takes a database for the engine and version its dump's first
+// lines say it came from.
+func (b *backup) dumpEngine(db *database, data []byte) {
+	engine, version, ok := DumpEngine(data)
+	if !ok {
+		return
+	}
+	if (engine == "postgresql") != (db.engine == "postgresql") {
+		b.warn("", "The dump of %s says it came from %s, which isn't what the panel's settings say, so it is taken for that", db.name, engine)
+	}
+	db.engine, db.version = engine, version
+}
+
+// readSites reads the .htaccess files of the sites Apache served out of
+// the archives of their domains' files, one archive at a time: those
+// within what a scan reads, which says why it didn't read the others.
+func (b *backup) readSites(ctx context.Context, a archive) {
+	budget := maxSiteArchives
+	for _, w := range b.webs {
+		if w.data == "" || !slices.ContainsFunc(b.sites, func(s site) bool { return s.from == w && s.web.apache }) {
 			continue
 		}
-		if (engine == "postgresql") != (db.engine == "postgresql") {
-			b.warn("", "The dump of %s says it came from %s, which isn't what the panel's settings say, so it is taken for that", db.name, engine)
+		size := b.sizes[w.data]
+		switch {
+		case size > maxSiteArchive:
+			w.unread = fmt.Sprintf("the archive of %s's files is larger than the %s a scan reads of one", w.domain, sizeText(maxSiteArchive))
+			continue
+		case size > budget:
+			w.unread = fmt.Sprintf("the scan had read the %s of the backup's archives of sites' files it reads before it came to %s's", sizeText(maxSiteArchives), w.domain)
+			continue
 		}
-		db.engine, db.version = engine, version
+		budget -= size
+		got, err := a.ReadFiles(ctx, maxSiteArchive, w.data)
+		if err == nil && got[w.data] == nil {
+			err = fmt.Errorf("%s isn't in the backup", w.data)
+		}
+		if err == nil {
+			w.htaccess, err = HtaccessFiles(ctx, got[w.data])
+		}
+		if err != nil {
+			w.htaccess, w.unread = nil, fmt.Sprintf("the archive of %s's files couldn't be read: %v", w.domain, err)
+		}
 	}
 }
 
@@ -415,6 +505,83 @@ func (b *backup) domainOf(dir string, conf map[string]string) string {
 		return ""
 	}
 	return d
+}
+
+// exclusions are what the backup's exclusions, backup-excludes.conf in the
+// panel's directory, kept out of it, as v-backup-user reads them: a list a
+// kind, such as WEB or MAIL, split by commas, where * alone is all of the
+// kind, a domain or a database alone is the whole of it, and a web or mail
+// domain followed by paths of its files or accounts of it, split by
+// colons, keeps those out.
+type exclusions map[string][]string
+
+func parseExclusions(data []byte) exclusions {
+	ex := exclusions{}
+	for _, rec := range ParseConf(data) {
+		for k, v := range rec {
+			if _, seen := ex[k]; !seen {
+				ex[k] = List(Text(v), ",")
+			}
+		}
+	}
+	return ex
+}
+
+// all reports whether the backup kept out all of a kind.
+func (ex exclusions) all(kind string) bool {
+	return len(ex[kind]) == 1 && ex[kind][0] == "*"
+}
+
+// whole are the domains or databases of a kind the backup kept out whole.
+func (ex exclusions) whole(kind string) []string {
+	var out []string
+	for _, e := range ex[kind] {
+		if e != "*" && !strings.Contains(e, ":") {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// webPaths are the paths of a web domain's files the backup kept out, below
+// the domain's directory, by the name of its directory in the backup.
+func (ex exclusions) webPaths(dir string) []string {
+	var out []string
+	for _, e := range ex["WEB"] {
+		rest, ok := strings.CutPrefix(e, dir+":")
+		if !ok {
+			continue
+		}
+		for _, p := range strings.Split(rest, ":") {
+			// The panel leaves out what names the domain, as it does the
+			// domain itself.
+			if p = strings.TrimSpace(p); p != "" && !strings.Contains(p, dir) {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+// mailKept reports whether the backup kept an account's mail out of the
+// archive of its domain's mailboxes. The panel matches as grep does: an
+// entry that has the domain and a colon anywhere, any of whose parts is *
+// or begins with the account's name.
+func (ex exclusions) mailKept(dir, account string) bool {
+	if ex.all("MAIL") {
+		return true
+	}
+	for _, e := range ex["MAIL"] {
+		if !strings.Contains(e, dir+":") {
+			continue
+		}
+		for _, p := range strings.Split(e, ":") {
+			if p = strings.TrimSpace(p); strings.Contains(p, "*") || strings.HasPrefix(p, account) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // backupName is how the panels name a backup: user.YYYY-MM-DD_HH-MM-SS.tar.

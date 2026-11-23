@@ -1,11 +1,14 @@
 package hestia
 
 import (
+	"archive/tar"
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net/netip"
@@ -120,6 +123,21 @@ func Domain(d string) string {
 		return ""
 	}
 	return d
+}
+
+// Alias is a web domain's alias as archives carry it: a domain, or a
+// wildcard of one such as *.example.com, or "" when it is neither.
+func Alias(a string) string {
+	a = strings.TrimSpace(a)
+	rest, wild := strings.CutPrefix(a, "*.")
+	d := Domain(rest)
+	if d == "" || !wild {
+		return d
+	}
+	if !capabilities.ValidDNSName("*." + d) {
+		return ""
+	}
+	return "*." + d
 }
 
 func isASCII(s string) bool {
@@ -315,30 +333,118 @@ func DumpEngine(data []byte) (engine, version string, ok bool) {
 }
 
 func dumpHead(data []byte) ([]byte, error) {
-	var r io.Reader = bytes.NewReader(data)
-	switch {
-	case bytes.HasPrefix(data, []byte{0x1f, 0x8b}):
-		z, err := gzip.NewReader(r)
-		if err != nil {
-			return nil, err
-		}
-		defer z.Close()
-		r = z
-	case bytes.HasPrefix(data, []byte{0x28, 0xb5, 0x2f, 0xfd}):
-		// The window is held as the agent holds it, so a crafted frame
-		// can't have it allocate past that.
-		z, err := zstd.NewReader(r, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxWindow(128<<20))
-		if err != nil {
-			return nil, err
-		}
-		defer z.Close()
-		r = z
+	r, done, err := decompressed(data)
+	if err != nil {
+		return nil, err
 	}
+	defer done()
 	head, err := io.ReadAll(io.LimitReader(r, maxDumpHead))
 	if err != nil && len(head) == 0 {
 		return nil, err
 	}
 	return head, nil
+}
+
+// decompressed reads data decompressed when it is gzip or zstd, as the
+// panels compress their archives and dumps, and as it is otherwise; done
+// lets go of the decoder.
+func decompressed(data []byte) (r io.Reader, done func(), err error) {
+	r = bytes.NewReader(data)
+	switch {
+	case bytes.HasPrefix(data, []byte{0x1f, 0x8b}):
+		z, err := gzip.NewReader(r)
+		if err != nil {
+			return nil, nil, err
+		}
+		return z, func() { _ = z.Close() }, nil
+	case bytes.HasPrefix(data, []byte{0x28, 0xb5, 0x2f, 0xfd}):
+		// The window is held as the agent holds it, so a crafted frame
+		// can't have it allocate past that.
+		z, err := zstd.NewReader(r, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxWindow(128<<20))
+		if err != nil {
+			return nil, nil, err
+		}
+		return z, z.Close, nil
+	}
+	return r, func() {}, nil
+}
+
+// Limits of what is read of an archive of a web domain's files for its
+// .htaccess files.
+const (
+	maxHtaccess      = 256 << 10
+	maxHtaccessFiles = 500
+	maxHtaccessTotal = 8 << 20
+)
+
+// maxUnpacked bounds what is decompressed of one archive, so one that
+// unpacks to far more than an archive a scan reads holds of a site's files
+// ends the read; fuzzing makes it small.
+var maxUnpacked int64 = 1 << 30
+
+// errTooLarge says an archive unpacks to more than a scan reads of it.
+var errTooLarge = errors.New("it unpacks to more than a scan reads")
+
+// HtaccessFiles reads the .htaccess files out of the archive the panels
+// keep of a web domain's files, a tar compressed with zstd or gzip, by
+// their paths below the domain's directory. It fails when the archive
+// can't be read to its end within what a scan reads of one.
+func HtaccessFiles(ctx context.Context, data []byte) (map[string][]byte, error) {
+	r, done, err := decompressed(data)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	tr := tar.NewReader(&capped{r: r, left: maxUnpacked})
+	out := map[string][]byte{}
+	total := 0
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		h, err := tr.Next()
+		if err == io.EOF {
+			return out, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		name := path.Clean("/" + h.Name)[1:]
+		if h.Typeflag != tar.TypeReg || path.Base(name) != ".htaccess" || h.Size > maxHtaccess ||
+			len(out) == maxHtaccessFiles || total+int(h.Size) > maxHtaccessTotal {
+			continue
+		}
+		data, err := io.ReadAll(io.LimitReader(tr, maxHtaccess))
+		if err != nil {
+			return nil, err
+		}
+		out[name] = data
+		total += len(data)
+	}
+}
+
+// capped reads up to left bytes of r, and fails past them.
+type capped struct {
+	r    io.Reader
+	left int64
+}
+
+func (c *capped) Read(p []byte) (int, error) {
+	if c.left <= 0 {
+		return 0, errTooLarge
+	}
+	if int64(len(p)) > c.left {
+		p = p[:c.left]
+	}
+	n, err := c.r.Read(p)
+	c.left -= int64(n)
+	return n, err
+}
+
+// globEscape writes a path as a pattern of a copy's exclusions that
+// matches it alone, its wildcards escaped.
+func globEscape(p string) string {
+	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(p)
 }
 
 // majorMinor keeps a version's first two numbers, such as 10.11 of

@@ -140,3 +140,76 @@ func TestMigrationFromHestiaBackup(t *testing.T) {
 		})
 	}
 }
+
+// A backup whose exclusions kept a mailbox's mail out of it comes over
+// without that mail, and the copies don't look for it in the archive; a
+// site served from a folder of another site's files that stays behind
+// leaves that folder to the other site's copy.
+func TestMigrationFromHestiaBackupWithExclusions(t *testing.T) {
+	f := newFlow(t, "192.0.2.170")
+	files := fixture.Files(false)
+	files["hestia/backup-excludes.conf"] = []byte("WEB=''\nMAIL='example.com:sales'\nDB=''\nUSER=''\n")
+	files["mail/example.com/accounts.tar.zst"] = fixture.Compress(fixture.Pack(map[string][]byte{
+		"info/cur/1700000000.M1P1.mail:2,S": []byte("From: jo@example.net\r\nSubject: Hello\r\n\r\nHi.\r\n"),
+		"info/new/":                         nil,
+		"info/tmp/":                         nil,
+	}), false)
+	files["web/example.com/hestia/web.conf"] = []byte(strings.Replace(string(files["web/example.com/hestia/web.conf"]), "CUSTOM_DOCROOT=''",
+		"CUSTOM_DOCROOT='/home/acme/web/blog.example.net/public_html/shop'", 1))
+	files["web/blog.example.net/domain_data.tar.zst"] = fixture.Compress(fixture.Pack(map[string][]byte{
+		"public_html/public/index.php": []byte("<?php require __DIR__.'/../bootstrap.php';\n"),
+		"public_html/bootstrap.php":    []byte("<?php\n"),
+		"public_html/shop/index.html":  []byte("<h1>Shop</h1>\n"),
+	}), false)
+	backup := fixture.Pack(files)
+	sum := sha256.Sum256(backup)
+	id := store.NewID("mig")
+	spec := MigrationSpec{Name: "Acme's backup", Source: hestia.Name,
+		Settings: source.Settings{Upload: &source.UploadSettings{Name: fixture.Name, SizeBytes: int64(len(backup)), SHA256: hex.EncodeToString(sum[:])}}}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),
+	}}})
+	srv := f.server(t, f.Admin)
+	parts := make([]int, remote.PartsOf(int64(len(backup))))
+	for i := range parts {
+		parts[i] = i
+	}
+	if st := upload(t, srv.URL+"/api/v1/migration", id, backup, parts...); !st.Complete {
+		t.Fatalf("the upload = %+v", st)
+	}
+	f.act(t, id, ActionScan, nil)
+	mig := f.get(t, id)
+	if mig.Status.Plan == nil || mig.Status.Plan.Blocked {
+		t.Fatalf("the plan = %+v (%s)", mig.Status.Plan, mig.Status.Failed)
+	}
+
+	// example.com, its job and its FTP user stay behind.
+	mig.Spec.Selection.Skip = []string{"site:example.com", "certificate:example.com", "cron_job:acme-1", "sftp_user:acme_deploy"}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: KindMigration, ID: id, Spec: modulestest.JSON(t, mig.Spec)}}})
+	f.act(t, id, ActionSync, nil)
+	mig = f.get(t, id)
+	if mig.Status.Stage != StageSynced {
+		t.Fatalf("after the copy: %s, %+v", mig.Status.Stage, mig.Status.Transfers)
+	}
+	for _, tr := range mig.Status.Transfers {
+		if tr.Error != "" {
+			t.Errorf("%s %s: %s", tr.Item, tr.Data, tr.Error)
+		}
+		if tr.Item == "mailbox:sales@example.com" {
+			t.Errorf("sales's mail is copied: %+v", tr)
+		}
+	}
+	blog := stagedPath(t, mig, "site:blog.example.net", "files")
+	for _, p := range []string{blog + "/shop/index.html", blog + "/public/index.php", blog + "/bootstrap.php"} {
+		if !f.exists(t, p) {
+			t.Errorf("%s didn't come over", p)
+		}
+	}
+	if !f.exists(t, stagedPath(t, mig, "mailbox:info@example.com", "mail")+"/cur/1700000000.M1P1.mail:2,S") {
+		t.Error("info's mail didn't come over")
+	}
+	f.importAll(t, id)
+	if mig = f.get(t, id); mig.Status.Stage != StageImported {
+		t.Fatalf("after the import: %s %+v", mig.Status.Stage, mig.Status.Imports)
+	}
+}

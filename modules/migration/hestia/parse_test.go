@@ -2,6 +2,7 @@ package hestia
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -184,8 +185,13 @@ func FuzzScan(f *testing.F) {
 	f.Add("dns/example.com/hestia/example.com.conf", "RECORD='@' TYPE='SOA' VALUE='x'\nRECORD='*' TYPE='A' VALUE='::1'\nRECORD='z' TYPE='TXT' VALUE='\\'")
 	f.Add("cron/cron.conf", "JOB='x' MIN='99' HOUR='*' DAY='*' MONTH='*' WDAY='*' CMD='%dots%%quote%'\nJOB='2' MIN='@reboot' CMD='x'")
 	f.Add("pam/passwd", "-x:x:1:1::relative:/bin/sh\n")
+	f.Add("hestia/backup-excludes.conf", "WEB='example.com:public_html/*:*,x'\nMAIL='example.com:*:info,*'\nDB='acme_shop'\nDNS='*'")
+	f.Add("web/example.com/domain_data.tar.zst", "\x28\xb5\x2f\xfd")
+	smallUnpacked(f)
 	f.Fuzz(func(t *testing.T, name, data string) {
-		files := fixture.Files(false)
+		// The backup is built once: making its keys and certificates and
+		// compressing its archives again would be most of each run.
+		files := maps.Clone(base)
 		if !strings.Contains(name, "..") && name != "" && !strings.HasPrefix(name, "/") {
 			files[name] = []byte(data)
 		}
@@ -209,4 +215,38 @@ func FuzzScan(f *testing.F) {
 			t.Fatal(err)
 		}
 	})
+}
+
+// Whatever an archive of a web domain's files holds, reading its .htaccess
+// files ends, within what a scan reads of one.
+func FuzzHtaccessFiles(f *testing.F) {
+	site := fixture.Pack(map[string][]byte{"public_html/.htaccess": []byte("RewriteEngine On\n"), "public_html/index.php": []byte("<?php\n")})
+	f.Add(fixture.Compress(site, false))
+	f.Add(fixture.Compress(site, true))
+	f.Add(site)
+	smallUnpacked(f)
+	f.Fuzz(func(t *testing.T, data []byte) {
+		files, err := HtaccessFiles(context.Background(), data)
+		if err != nil {
+			return
+		}
+		total := 0
+		for name, content := range files {
+			if !strings.HasSuffix(name, ".htaccess") || strings.HasPrefix(name, "/") || strings.Contains(name, "../") || len(content) > maxHtaccess {
+				t.Fatalf("%q, %d bytes", name, len(content))
+			}
+			total += len(content)
+		}
+		if len(files) > maxHtaccessFiles || total > maxHtaccessTotal {
+			t.Fatalf("%d files, %d bytes", len(files), total)
+		}
+	})
+}
+
+// smallUnpacked has a fuzz target decompress little of an archive: one
+// that unpacks to more makes each run slow without reaching more code.
+func smallUnpacked(f *testing.F) {
+	n := maxUnpacked
+	maxUnpacked = 4 << 20
+	f.Cleanup(func() { maxUnpacked = n })
 }

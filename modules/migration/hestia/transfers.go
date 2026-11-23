@@ -20,12 +20,18 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 	if err != nil {
 		return nil, err
 	}
-	sites := map[string]site{}
-	for _, s := range b.sites() {
+	sites, chosen := map[string]*site{}, map[string]bool{}
+	for i := range b.sites {
+		s := &b.sites[i]
 		if member, _, problem := b.certificate(s.web); problem == "" {
 			s.cert = member
 		}
 		sites[s.key] = s
+	}
+	for _, it := range items {
+		if it.Type == capabilities.ItemSite {
+			chosen[it.Key] = true
+		}
 	}
 	mails := map[string]*mailDomain{}
 	for _, m := range b.mails {
@@ -61,14 +67,14 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 			}
 			from := keepArchive("web", s.from.dir, s.from.data)
 			out = append(out, hooks.ImportTransfer{Item: it.Key, Data: "files", Method: hooks.TransferArchive, Archive: from, Path: s.dir,
-				Exclude: s.exclude, SizeBytes: sizeOf(it, "files")})
+				Exclude: excludeOf(s, b.sites, chosen), SizeBytes: sizeOf(it, "files")})
 		case capabilities.ItemMailbox:
 			if it.Mailbox == nil {
 				continue
 			}
 			local, domain, _ := strings.Cut(it.Mailbox.Address, "@")
 			m := mails[domain]
-			if m == nil || m.data == "" {
+			if m == nil || m.data == "" || b.excludes.mailKept(m.dir, local) {
 				continue
 			}
 			from := keepArchive("mail", m.dir, m.data)
@@ -146,14 +152,8 @@ func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveIte
 		}
 	}
 	for _, w := range b.webs {
-		hashes := strings.Split(w.conf["FTP_MD5"], ":")
-		for i, login := range List(w.conf["FTP_USER"], ":") {
-			if i >= len(hashes) {
-				break
-			}
-			if h, err := source.PasswordHash(hashes[i]); err == nil {
-				add(source.Key(capabilities.ItemSFTPUser, login), "passwordHash", h)
-			}
+		for _, u := range ftpUsers(w) {
+			add(source.Key(capabilities.ItemSFTPUser, u.login), "passwordHash", u.hash)
 		}
 	}
 	if len(keyFiles) > 0 {

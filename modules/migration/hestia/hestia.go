@@ -7,7 +7,9 @@
 // users. It reads the settings the backup keeps, lines of KEY='value'
 // pairs, and has the migration take the data out of the archives the
 // backup holds: each web domain's files, each mail domain's mailboxes and
-// each database's compressed dump.
+// each database's compressed dump. A scan reads the first lines of the
+// dumps, and the .htaccess files of the sites Apache served out of the
+// archives of their files, as far as it reads them.
 package hestia
 
 import (
@@ -24,6 +26,8 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/modules/migration/htaccess"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 )
@@ -54,6 +58,9 @@ func init() {
 type Importer struct {
 	env source.Env
 	arc archive
+	// htaccess is what the .htaccess files of the sites Apache served came
+	// to, by the site's key, once Scan read them.
+	htaccess map[string]htaccess.Result
 }
 
 // archive is what the importer reads of the backup's archive: what it
@@ -64,8 +71,9 @@ type archive interface {
 }
 
 var (
-	_ hooks.Importer      = (*Importer)(nil)
-	_ source.SecretReader = (*Importer)(nil)
+	_ hooks.Importer          = (*Importer)(nil)
+	_ source.SecretReader     = (*Importer)(nil)
+	_ source.HtaccessReporter = (*Importer)(nil)
 )
 
 // Scan implements hooks.Importer.
@@ -74,8 +82,18 @@ func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 	if err != nil {
 		return nil, err
 	}
-	return b.inventory()
+	inv, reports, err := b.inventory()
+	if err != nil {
+		return nil, err
+	}
+	im.htaccess = reports
+	return inv, nil
 }
+
+// Htaccess implements source.HtaccessReporter. The reports name no home on
+// the old server, which a backup doesn't reach, so the password files of
+// protected directories are set by hand.
+func (im *Importer) Htaccess() map[string]htaccess.Result { return im.htaccess }
 
 type keeper func(*[]capabilities.ArchiveItem, capabilities.ArchiveItem) bool
 
@@ -88,20 +106,28 @@ type site struct {
 	// what is copied of it and root the document root within that.
 	from      *web
 	dir, root string
-	exclude   []string
 	// docroot is the document root within the domain's directory on the
 	// panel, and cert the certificate the backup keeps of it.
 	docroot string
 	cert    string
+	// notes are what the plan says of the site's names and files.
+	notes []string
+}
+
+func (s *site) note(format string, args ...any) {
+	s.notes = append(s.notes, fmt.Sprintf(format, args...))
 }
 
 // webRootNames are document roots whose parent holds the rest of an app,
 // such as Laravel's public, so the parent is copied.
 var webRootNames = []string{"public", "web", "htdocs", "www", "html", "webroot"}
 
-// sites lists the backup's web domains as sites, with where their files
-// are in it.
-func (b *backup) sites() []site {
+// maxAliases is the most names a site answers on besides its domain.
+const maxAliases = 100
+
+// findSites lists the backup's web domains as sites, with where their
+// files are in it.
+func (b *backup) findSites() []site {
 	byDir := map[string]*web{}
 	for _, w := range b.webs {
 		byDir[w.dir] = w
@@ -110,9 +136,15 @@ func (b *backup) sites() []site {
 	var out []site
 	for _, w := range b.webs {
 		s := site{key: source.Key(capabilities.ItemSite, w.domain), domain: w.domain, web: w, from: w, docroot: "public_html"}
-		for _, a := range List(w.conf["ALIAS"], ",") {
-			if a = Domain(a); a != "" && a != w.domain && !slices.Contains(s.aliases, a) {
-				s.aliases = append(s.aliases, a)
+		for _, a := range List(Text(w.conf["ALIAS"]), ",") {
+			switch name := Alias(a); {
+			case name == "":
+				s.note("%s's alias %q isn't a domain name, so the site doesn't answer on it here", w.domain, oneLine(a, 255))
+			case name == w.domain || slices.Contains(s.aliases, name):
+			case len(s.aliases) == maxAliases:
+				s.note("%s answered on more than %d other names, so %s and those after it don't come over", w.domain, maxAliases, name)
+			default:
+				s.aliases = append(s.aliases, name)
 			}
 		}
 		root := absolute(strings.TrimSpace(w.conf["CUSTOM_DOCROOT"]))
@@ -123,15 +155,18 @@ func (b *backup) sites() []site {
 			dir, rel, _ := strings.Cut(rest, "/")
 			switch other := byDir[dir]; {
 			case other == nil:
-				b.warn(s.key, "%s's document root was %s, in the files of a domain the backup doesn't have, so the site comes over with its own public_html", w.domain, root)
+				s.note("%s's document root was %s, in the files of a domain the backup doesn't have, so the site comes over with its own public_html", w.domain, root)
 			case rel == "":
-				b.warn(s.key, "%s's document root was the whole of %s, so the site comes over with its public_html", w.domain, root)
+				s.note("%s's document root was the whole of %s, so the site comes over with its public_html", w.domain, root)
 				s.from = other
 			default:
 				s.from, s.docroot = other, rel
+				if other != w {
+					s.note("%s's document root was %s, in %s's files, so its files come out of the backup's archive of those", w.domain, root, other.domain)
+				}
 			}
 		} else if root != "" {
-			b.warn(s.key, "%s's document root was %s, outside the user's web domains, so the site comes over with its own public_html", w.domain, root)
+			s.note("%s's document root was %s, outside the user's web domains, so the site comes over with its own public_html", w.domain, root)
 		}
 		out = append(out, s)
 	}
@@ -145,15 +180,39 @@ func (b *backup) sites() []site {
 		if parent != "." && slices.Contains(webRootNames, name) && !isRoot(s.from, parent) {
 			s.dir, s.root = parent, name
 		}
+	}
+	for i := range out {
+		s := &out[i]
 		for _, o := range out {
-			if o.key != s.key && o.from == s.from && strings.HasPrefix(o.docroot, s.dir+"/") {
-				s.exclude = append(s.exclude, "/"+strings.TrimPrefix(o.docroot, s.dir+"/")+"/")
+			if rel, ok := nested(s, o); ok {
+				s.note("%s's files hold %s, which %s served: it comes over with %s, or with %s when %s isn't chosen", s.domain, path.Join(s.dir, rel), o.domain, o.domain, s.domain, o.domain)
 			}
 		}
-		slices.Sort(s.exclude)
-		s.exclude = slices.Compact(s.exclude)
 	}
 	return out
+}
+
+// nested reports whether the folder another site's files are copied from
+// is within a site's, and where in it.
+func nested(s *site, o site) (string, bool) {
+	if o.key == s.key || o.from != s.from {
+		return "", false
+	}
+	return strings.CutPrefix(o.dir, s.dir+"/")
+}
+
+// excludeOf are the patterns a site's copy leaves out: the folders of the
+// sites chosen to come over whose files are within its own, which come
+// over with them instead.
+func excludeOf(s *site, sites []site, chosen map[string]bool) []string {
+	var out []string
+	for _, o := range sites {
+		if rel, ok := nested(s, o); ok && chosen[o.key] {
+			out = append(out, "/"+globEscape(rel)+"/")
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // planKey is the key of a package's plan.
@@ -161,8 +220,9 @@ func planKey(name string) string {
 	return source.Key(capabilities.ItemPlan, strings.Join(strings.Fields(strings.ToLower(name)), "-"))
 }
 
-// inventory turns what was read into the inventory's account and items.
-func (b *backup) inventory() (*hooks.ImportInventory, error) {
+// inventory turns what was read into the inventory's account and items,
+// with what the .htaccess files of the sites Apache served came to.
+func (b *backup) inventory() (*hooks.ImportInventory, map[string]htaccess.Result, error) {
 	inv := &hooks.ImportInventory{Source: capabilities.ArchiveSource{Product: b.product}}
 	keys := map[string]bool{}
 	keep := func(list *[]capabilities.ArchiveItem, it capabilities.ArchiveItem) bool {
@@ -185,21 +245,22 @@ func (b *backup) inventory() (*hooks.ImportInventory, error) {
 		acct.Account.Plan = it.Key
 	}
 	if err := acct.Account.ValidateSource(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if strings.EqualFold(b.conf["SUSPENDED"], "yes") {
 		b.warn("", "%s was suspended on the panel; the account comes over active", b.user)
 	}
+	b.excluded()
 	items := &acct.Items
+	reports := map[string]htaccess.Result{}
 	b.databaseItems(items, keep)
-	sites := b.sites()
-	for i := range sites {
-		b.siteItem(&sites[i], items, keep)
+	for i := range b.sites {
+		b.siteItem(&b.sites[i], items, keep, reports)
 	}
-	b.ftpItems(sites, items, keep)
+	b.ftpItems(b.sites, items, keep)
 	b.mailItems(items, keep)
 	b.zoneItems(items, keep)
-	b.cronItems(sites, items, keep)
+	b.cronItems(b.sites, items, keep)
 	if len(b.webs) > 0 {
 		b.warn("", "Each site comes over with its document root's folder; what the backup keeps beside it, such as private, cgi-bin and document_errors, stays in the backup")
 	}
@@ -217,7 +278,58 @@ func (b *backup) inventory() (*hooks.ImportInventory, error) {
 	if len(inv.Warnings) > 500 {
 		inv.Warnings = inv.Warnings[:500]
 	}
-	return inv, nil
+	return inv, reports, nil
+}
+
+// excludedKinds are the kinds of the backup's exclusions that keep whole
+// domains or databases out of it, with what the plan says of them.
+var excludedKinds = []struct{ kind, all, one string }{
+	{"WEB", "The backup's exclusions kept all of %s's web domains out of it, so no site comes over",
+		"The backup's exclusions kept the web domain %s out of it, so its site doesn't come over"},
+	{"MAIL", "The backup's exclusions kept all of %s's mail out of it, so no mail domain comes over",
+		"The backup's exclusions kept the mail domain %s out of it, so its mail doesn't come over"},
+	{"DB", "The backup's exclusions kept all of %s's databases out of it, so no database comes over",
+		"The backup's exclusions kept the database %s out of it, so it doesn't come over"},
+	{"DNS", "The backup's exclusions kept all of %s's DNS zones out of it, so no zone comes over",
+		"The backup's exclusions kept the zone of %s out of it, so it doesn't come over"},
+	{"CRON", "The backup's exclusions kept all of %s's cron jobs out of it, so no job comes over", ""},
+}
+
+// excluded says what the backup's exclusions kept out of it whole, which
+// is missing from it.
+func (b *backup) excluded() {
+	for _, k := range excludedKinds {
+		if b.excludes.all(k.kind) {
+			b.warn("", k.all, b.user)
+			continue
+		}
+		if k.one == "" {
+			continue
+		}
+		said := 0
+		for _, n := range b.excludes.whole(k.kind) {
+			// What the backup has all the same wasn't kept out of it.
+			if !b.holds(k.kind, n) && said < 20 {
+				said++
+				b.warn("", k.one, oneLine(n, 255))
+			}
+		}
+	}
+}
+
+// holds reports whether the backup has a domain of a kind of its
+// exclusions, by its directory's name or its name, or a database.
+func (b *backup) holds(kind, name string) bool {
+	d := Domain(name)
+	switch kind {
+	case "WEB":
+		return slices.ContainsFunc(b.webs, func(w *web) bool { return w.dir == name || w.domain == d })
+	case "MAIL":
+		return slices.ContainsFunc(b.mails, func(m *mailDomain) bool { return m.dir == name || m.domain == d })
+	case "DNS":
+		return slices.ContainsFunc(b.zones, func(z *zone) bool { return z.dir == name || z.domain == d })
+	}
+	return slices.ContainsFunc(b.dbs, func(db *database) bool { return db.name == name })
 }
 
 // displayName is the user's name as people know it: NAME, or the first
@@ -330,7 +442,7 @@ func databaseHash(engine, h string) (string, bool) {
 	return source.DatabaseHash(h)
 }
 
-func (b *backup) siteItem(s *site, items *[]capabilities.ArchiveItem, keep keeper) {
+func (b *backup) siteItem(s *site, items *[]capabilities.ArchiveItem, keep keeper, reports map[string]htaccess.Result) {
 	w := s.web
 	runtime, php := "php", BackendPHP(w.conf["BACKEND"])
 	if php == "" {
@@ -343,21 +455,21 @@ func (b *backup) siteItem(s *site, items *[]capabilities.ArchiveItem, keep keepe
 		Type: capabilities.ItemSite, Key: s.key, Title: s.domain,
 		Site: &capabilities.SiteItem{Domain: s.domain, Aliases: s.aliases, Root: s.root, Runtime: runtime, RuntimeVersion: php},
 	}
+	for _, n := range s.notes {
+		b.warn(s.key, "%s", n)
+	}
 	if s.from.data != "" {
 		size := mebibytes(s.from.conf["U_DISK"])
 		if size == 0 {
 			size = b.sizes[s.from.data]
 		}
 		it.Data = []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar, SizeBytes: size}}
+		b.keptPaths(s)
 	} else {
 		b.warn(s.key, "The backup has no archive of %s's files, so the site comes over without them", s.from.domain)
 	}
-	if w.apache {
-		// The .htaccess files are in the archive of the domain's files,
-		// which a scan doesn't take apart, so a site Apache served stays
-		// on the stack that reads them.
-		source.ReadsHtaccess(it.Site, php)
-		b.warn(s.key, "%s ran on Apache, whose .htaccess files it may rely on, so it runs on the Apache-compatible stack; move it to the native stack once you've checked them", s.domain)
+	if w.apache && s.from.data != "" {
+		b.htaccessOf(s, it.Site, php, reports)
 	}
 	if strings.EqualFold(w.conf["SUSPENDED"], "yes") {
 		b.warn(s.key, "%s was suspended on the panel; the site comes over serving", s.domain)
@@ -376,6 +488,80 @@ func (b *backup) siteItem(s *site, items *[]capabilities.ArchiveItem, keep keepe
 	}
 	b.certificateItem(s, it.Site, items, keep)
 	keep(items, it)
+}
+
+// keptPaths says which paths of a site's folder the backup's exclusions
+// kept out of the archive of its files: those within the folder, or
+// patterns that may match in it.
+func (b *backup) keptPaths(s *site) {
+	var kept []string
+	for _, p := range b.excludes.webPaths(s.from.dir) {
+		rel := strings.TrimSuffix(path.Clean("/" + p)[1:], "/*")
+		if rel == "" || rel == s.dir || strings.HasPrefix(rel, s.dir+"/") || strings.HasPrefix(s.dir, rel+"/") || strings.ContainsAny(rel, "*?[") {
+			kept = append(kept, oneLine(p, 255))
+		}
+	}
+	if len(kept) > 10 {
+		kept = append(kept[:10], "…")
+	}
+	if len(kept) > 0 {
+		b.warn(s.key, "The backup's exclusions kept %s of %s's files out of it, so they don't come over", strings.Join(kept, ", "), s.from.domain)
+	}
+}
+
+// htaccessOf has a site Apache served run on the Apache-compatible stack
+// when its .htaccess files say things only Apache does, as the scan read
+// them out of the archive of its files, and says when it couldn't.
+func (b *backup) htaccessOf(s *site, it *capabilities.SiteItem, php string, reports map[string]htaccess.Result) {
+	if s.from.htaccess == nil {
+		why := s.from.unread
+		if why == "" {
+			why = "the scan didn't read the archive of its files"
+		}
+		b.warn(s.key, "%s ran on Apache, but %s, so its .htaccess files weren't read and it runs on the native stack: check them once its files are copied, and move it to the Apache-compatible stack if they say things only Apache does",
+			s.domain, why)
+		return
+	}
+	var files []htaccess.File
+	for name, data := range s.from.htaccess {
+		if rel, ok := b.htaccessPath(s, name); ok {
+			files = append(files, htaccess.File{Path: rel, Data: data})
+		}
+	}
+	if len(files) == 0 {
+		return
+	}
+	res := htaccess.Translate(files)
+	reports[s.key] = res
+	if res.Apache {
+		source.ReadsHtaccess(it, php)
+	}
+	apache := 0
+	for _, l := range res.Lines {
+		switch {
+		case l.Outcome == htaccess.Apache && apache < 3:
+			apache++
+			b.warn(s.key, "%s: line %d of %s, %q, is something only Apache does, so the site runs on the Apache-compatible stack", s.domain, l.Line, l.File, l.Text)
+		case l.Outcome == htaccess.Setting:
+			b.warn(s.key, "%s: %s sets %s for PHP, which PHP-FPM doesn't read there; set it in the site's PHP settings", s.domain, l.File, l.Value)
+		}
+	}
+}
+
+// htaccessPath is where a .htaccess file of a domain's archive is within a
+// site's document root, when it is the site's: those within another
+// site's document root inside it are that site's.
+func (b *backup) htaccessPath(s *site, name string) (string, bool) {
+	rel, ok := strings.CutPrefix(name, s.docroot+"/")
+	if !ok {
+		return "", false
+	}
+	for _, o := range b.sites {
+		if o.key != s.key && o.from == s.from && len(o.docroot) > len(s.docroot) && strings.HasPrefix(name, o.docroot+"/") {
+			return "", false
+		}
+	}
+	return rel, true
 }
 
 // certificate finds the certificate the backup keeps of a web domain: the
@@ -459,12 +645,8 @@ func (b *backup) ftpItems(sites []site, items *[]capabilities.ArchiveItem, keep 
 	}
 	for _, s := range sites {
 		w := s.web
-		logins, paths := List(w.conf["FTP_USER"], ":"), strings.Split(w.conf["FTP_PATH"], ":")
-		for i, login := range logins {
-			rel := ""
-			if i < len(paths) {
-				rel = strings.Trim(path.Clean("/"+strings.TrimSpace(paths[i])), "/")
-			}
+		for _, u := range ftpUsers(w) {
+			rel := strings.Trim(path.Clean("/"+u.path), "/")
 			home, note := folders[s.key], ""
 			switch {
 			case s.from != w:
@@ -475,14 +657,65 @@ func (b *backup) ftpItems(sites []site, items *[]capabilities.ArchiveItem, keep 
 			default:
 				note = fmt.Sprintf("; it was kept to %s, which doesn't come over, so it is kept to the site's files", rel)
 			}
-			key := source.Key(capabilities.ItemSFTPUser, login)
-			if keep(items, capabilities.ArchiveItem{Type: capabilities.ItemSFTPUser, Key: key, Title: login,
-				SFTPUser: &capabilities.SFTPUserItem{Username: login, Home: home}}) {
-				b.warn(key, "%s was an FTP user of %s, which Racksail doesn't serve; it comes over as an SFTP user with the same password, kept to %s, the folder the site's files go in while its name is free%s",
-					login, s.domain, home, note)
+			password := " with the same password"
+			if u.hash == "" {
+				password = ""
+			}
+			key := source.Key(capabilities.ItemSFTPUser, u.login)
+			if !keep(items, capabilities.ArchiveItem{Type: capabilities.ItemSFTPUser, Key: key, Title: u.login,
+				SFTPUser: &capabilities.SFTPUserItem{Username: u.login, Home: home}}) {
+				continue
+			}
+			b.warn(key, "%s was an FTP user of %s, which Racksail doesn't serve; it comes over as an SFTP user%s, kept to %s, the folder the site's files go in while its name is free%s",
+				u.login, s.domain, password, home, note)
+			if u.hash == "" {
+				b.warn(key, "%s's password hash isn't one this server's logins read, so it comes over without a password; set one once it is imported", u.login)
 			}
 		}
 	}
+}
+
+// ftpUser is an FTP user of a web domain: its login, the path below the
+// domain's directory it was kept to, and its password hash as archives
+// carry it, when it is one the system reads.
+type ftpUser struct{ login, path, hash string }
+
+// ftpUsers are a web domain's FTP users, whose logins, paths and password
+// hashes the panels keep in lists split by colons, one place each. The
+// hash is the one /etc/shadow has of the user, which chpasswd writes with
+// yescrypt on Debian 11 and Ubuntu 22.04 onwards, so every crypt hash the
+// system reads comes over: in Dovecot's form, as archives keep hashes,
+// and yescrypt as {CRYPT}, which the files module reads as it is.
+func ftpUsers(w *web) []ftpUser {
+	logins, paths, hashes := strings.Split(w.conf["FTP_USER"], ":"), strings.Split(w.conf["FTP_PATH"], ":"), strings.Split(w.conf["FTP_MD5"], ":")
+	var out []ftpUser
+	for i, login := range logins {
+		if login = strings.TrimSpace(login); login == "" {
+			continue
+		}
+		u := ftpUser{login: login}
+		if i < len(paths) {
+			u.path = strings.TrimSpace(paths[i])
+		}
+		if i < len(hashes) {
+			u.hash = shadowHash(hashes[i])
+		}
+		out = append(out, u)
+	}
+	return out
+}
+
+// shadowHash is a hash /etc/shadow keeps as archives carry it, or "" when
+// the system's logins can't read it.
+func shadowHash(h string) string {
+	h = strings.TrimSpace(h)
+	if !system.ValidCryptHash(h) {
+		return ""
+	}
+	if dovecot, err := source.PasswordHash(h); err == nil {
+		return dovecot
+	}
+	return "{CRYPT}" + h
 }
 
 func (b *backup) mailItems(items *[]capabilities.ArchiveItem, keep keeper) {
@@ -517,7 +750,8 @@ func (b *backup) mailItems(items *[]capabilities.ArchiveItem, keep keeper) {
 			}
 			it := capabilities.ArchiveItem{Type: capabilities.ItemMailbox, Key: key, Title: addr,
 				Mailbox: &capabilities.MailboxItem{Address: addr, QuotaBytes: quota << 20}}
-			if m.data != "" {
+			kept := b.excludes.mailKept(m.dir, local)
+			if m.data != "" && !kept {
 				it.Data = []capabilities.ItemData{{Name: "mail", Type: capabilities.ContentMailbox, Format: capabilities.FormatMaildir, SizeBytes: mebibytes(a["U_DISK"])}}
 			}
 			if !capabilities.ValidEmail(addr) {
@@ -526,6 +760,12 @@ func (b *backup) mailItems(items *[]capabilities.ArchiveItem, keep keeper) {
 			}
 			if !keep(items, it) {
 				continue
+			}
+			switch {
+			case kept:
+				b.warn(key, "The backup's exclusions kept %s's mail out of it, so the mailbox comes over without its mail", addr)
+			case m.data == "":
+				b.warn(key, "The backup has no archive of %s's mailboxes, so %s comes over without its mail", m.domain, addr)
 			}
 			if _, err := source.PasswordHash(a["MD5"]); err != nil {
 				b.warn(key, "%s's password hash isn't one Racksail knows, so its owner sets a new password", addr)

@@ -16,6 +16,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/modules/migration/htaccess"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote/remotetest"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
@@ -87,13 +88,14 @@ func warned(inv *hooks.ImportInventory, item, text string) bool {
 }
 
 // A HestiaCP backup comes over whole: the user with its package as a plan,
-// its sites with their aliases, document roots, PHP versions and the
-// certificate still valid, its databases with their engines read from
-// their dumps and their users, its mail with aliases, the catch-all and
-// the automatic reply, its zone without what archives don't carry, its
-// cron jobs but the suspended and the panel's own, and its FTP user as an
-// SFTP user; the plan warns of everything that doesn't come over as it
-// was.
+// its sites with their aliases, a wildcard among them, document roots, PHP
+// versions and the certificate still valid, the one whose .htaccess file
+// says what only Apache does on the Apache-compatible stack, its databases
+// with their engines read from their dumps and their users, its mail with
+// aliases, the catch-all and the automatic reply, its zone without what
+// archives don't carry, its cron jobs but the suspended and the panel's
+// own, and its FTP user as an SFTP user with its password; the plan warns
+// of everything that doesn't come over as it was.
 func TestScanHestiaBackup(t *testing.T) {
 	ctx := context.Background()
 	im := importer(fixture.Files(false), fixture.Name)
@@ -120,13 +122,22 @@ func TestScanHestiaBackup(t *testing.T) {
 	}
 
 	site := items["site:example.com"].Site
-	if site == nil || !slices.Equal(site.Aliases, []string{"www.example.com"}) || site.Root != "" || site.Runtime != "php" ||
+	if site == nil || !slices.Equal(site.Aliases, []string{"www.example.com", "*.example.com"}) || site.Root != "" || site.Runtime != "php" ||
 		site.RuntimeVersion != "8.2" || !site.Htaccess || site.Certificate != "certificate:example.com" {
 		t.Errorf("example.com = %+v", site)
 	}
+	// Apache served the blog too, but its files have no .htaccess file, so
+	// it runs on the native stack.
 	blog := items["site:blog.example.net"].Site
-	if blog == nil || blog.Root != "public" || blog.RuntimeVersion != "7.4" || blog.Certificate != "" {
+	if blog == nil || blog.Root != "public" || blog.RuntimeVersion != "7.4" || blog.Certificate != "" || blog.Htaccess {
 		t.Errorf("blog.example.net = %+v", blog)
+	}
+	reports := im.Htaccess()
+	if rep := reports["site:example.com"]; !rep.Apache || len(rep.Lines) != 2 || rep.Lines[1].Outcome != htaccess.Apache || rep.Lines[1].File != ".htaccess" {
+		t.Errorf("example.com's .htaccess files came to %+v", rep)
+	}
+	if _, ok := reports["site:blog.example.net"]; ok || len(reports) != 1 {
+		t.Errorf("the reports = %+v", reports)
 	}
 	if c := items["certificate:example.com"].Certificate; c == nil || !slices.Equal(c.Hosts, []string{"example.com", "www.example.com"}) {
 		t.Errorf("the certificate = %+v", c)
@@ -192,11 +203,15 @@ func TestScanHestiaBackup(t *testing.T) {
 	if u := items["sftp_user:acme_deploy"].SFTPUser; u == nil || u.Home != "sites/example/assets" {
 		t.Errorf("the FTP user = %+v", u)
 	}
+	if warned(inv, "site:blog.example.net", "Apache") {
+		t.Error("the blog is said to need Apache")
+	}
 	for _, w := range []struct{ item, text string }{
 		{"dns_zone:example.com", "HINFO"},
 		{"site:blog.example.net", "expired"},
-		{"site:example.com", "Apache"},
+		{"site:example.com", `line 2 of .htaccess, "RewriteRule ^old$ /new [R=301,L]", is something only Apache does`},
 		{"site:example.com", "nginx.conf_redirects"},
+		{"sftp_user:acme_deploy", "with the same password"},
 		{"mail_domain:example.com", "DKIM"},
 		{"mailbox:sales@example.com", "boss@example.net"},
 		{"sftp_user:acme_deploy", "SFTP"},
@@ -474,5 +489,346 @@ func TestArchivesOfLikeNames(t *testing.T) {
 		if i < 0 || members[transfers[i].Archive] != "web/"+d+"/domain_data.tar.zst" {
 			t.Errorf("%s's files don't come out of its own archive: %+v", d, transfers)
 		}
+	}
+}
+
+// transfersOf are the transfers of the items with the keys given, by the
+// item and data each copies, or by the archive one keeps.
+func transfersOf(t *testing.T, im *Importer, inv *hooks.ImportInventory, keys ...string) map[string]hooks.ImportTransfer {
+	t.Helper()
+	var picked []capabilities.ArchiveItem
+	for _, it := range inv.Accounts[0].Items {
+		if slices.Contains(keys, it.Key) {
+			picked = append(picked, it)
+		}
+	}
+	transfers, err := im.Transfers(context.Background(), picked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := hooks.ValidateTransfers(transfers); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]hooks.ImportTransfer{}
+	for _, tr := range transfers {
+		k := tr.ID
+		if k == "" {
+			k = tr.Item + "/" + tr.Data
+		}
+		out[k] = tr
+	}
+	return out
+}
+
+// A site whose document root is in another site's files comes over with
+// that folder, which the other site's copy leaves out while both come
+// over, and keeps when the site isn't chosen, so the folder comes over
+// with one of them either way; the plan says so on both.
+func TestTransfersOfChosenSites(t *testing.T) {
+	ctx := context.Background()
+	files := fixture.Files(false)
+	files["web/example.com/hestia/web.conf"] = []byte(strings.Replace(string(files["web/example.com/hestia/web.conf"]), "CUSTOM_DOCROOT=''",
+		"CUSTOM_DOCROOT='/home/acme/web/blog.example.net/public_html/shop[1]'", 1))
+	im := importer(files, fixture.Name)
+	inv, err := im.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []struct{ item, text string }{
+		{"site:blog.example.net", "blog.example.net's files hold public_html/shop[1], which example.com served"},
+		{"site:example.com", "in blog.example.net's files, so its files come out of the backup's archive of those"},
+	} {
+		if !warned(inv, w.item, w.text) {
+			t.Errorf("no warning of %q on %s: %+v", w.text, w.item, inv.Warnings)
+		}
+	}
+	both := transfersOf(t, im, inv, "site:example.com", "site:blog.example.net")
+	if tr := both["site:blog.example.net/files"]; !slices.Equal(tr.Exclude, []string{`/shop\[1]/`}) || tr.Path != "public_html" {
+		t.Errorf("the blog's copy with example.com's = %+v", tr)
+	}
+	if tr := both["site:example.com/files"]; tr.Archive != "web-blog-example-net" || tr.Path != "public_html/shop[1]" || len(tr.Exclude) != 0 {
+		t.Errorf("example.com's copy = %+v", tr)
+	}
+	alone := transfersOf(t, im, inv, "site:blog.example.net")
+	if tr := alone["site:blog.example.net/files"]; tr.Path != "public_html" || len(tr.Exclude) != 0 {
+		t.Errorf("the blog's copy alone = %+v", tr)
+	}
+	if len(alone) != 2 {
+		t.Errorf("the blog alone takes %+v", alone)
+	}
+}
+
+// FTP users keep their passwords when the panel kept a hash the system's
+// logins read, yescrypt among them, as chpasswd writes them on Debian 11
+// and later; one whose hash can't be read comes over without a password,
+// and the plan says so.
+func TestFTPPasswordHashes(t *testing.T) {
+	ctx := context.Background()
+	const yescrypt = "$y$j9T$F5Jx5fExrKuPp53xLKQ..1$X3DX6M94c7o.9agCG9G317fhZg9SqC.5i5rd.RhAtQ7"
+	files := fixture.Files(false)
+	conf := string(files["web/example.com/hestia/web.conf"])
+	conf = strings.Replace(conf, "FTP_USER='acme_deploy'", "FTP_USER='acme_deploy:acme_new:acme_old:acme_bare'", 1)
+	conf = strings.Replace(conf, "FTP_MD5='$6$saltsalt$Jb0K7Sz9Bt0jsYhUgVFwUY1E0'", "FTP_MD5='$6$saltsalt$Jb0K7Sz9Bt0jsYhUgVFwUY1E0:"+yescrypt+":abJnggxhB/yWI'", 1)
+	conf = strings.Replace(conf, "FTP_PATH='public_html/assets'", "FTP_PATH='public_html/assets::public_html/shop'", 1)
+	files["web/example.com/hestia/web.conf"] = []byte(conf)
+	im := importer(files, fixture.Name)
+	inv, err := im.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := byKey(t, inv)
+	for login, home := range map[string]string{"acme_deploy": "sites/example/assets", "acme_new": "sites/example", "acme_old": "sites/example/shop", "acme_bare": "sites/example"} {
+		if u := items["sftp_user:"+login].SFTPUser; u == nil || u.Home != home {
+			t.Errorf("%s = %+v", login, u)
+		}
+	}
+	for login, same := range map[string]bool{"acme_deploy": true, "acme_new": true, "acme_old": false, "acme_bare": false} {
+		if warned(inv, "sftp_user:"+login, "with the same password") != same || warned(inv, "sftp_user:"+login, "without a password") == same {
+			t.Errorf("%s's warnings: %+v", login, inv.Warnings)
+		}
+	}
+	secrets, err := im.Secrets(ctx, inv.Accounts[0].Items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]string{}
+	for _, s := range secrets {
+		have[s.Item] = s.Value
+	}
+	if v := have["sftp_user:acme_new"]; v != "{CRYPT}"+yescrypt || !system.ValidCryptHash(strings.TrimPrefix(v, "{CRYPT}")) {
+		t.Errorf("acme_new's hash = %q", v)
+	}
+	if !strings.HasPrefix(have["sftp_user:acme_deploy"], "{SHA512-CRYPT}$6$") {
+		t.Errorf("acme_deploy's hash = %q", have["sftp_user:acme_deploy"])
+	}
+	for _, login := range []string{"acme_old", "acme_bare"} {
+		if v, ok := have["sftp_user:"+login]; ok {
+			t.Errorf("%s has the hash %q", login, v)
+		}
+	}
+}
+
+// What the backup's exclusions kept out of it doesn't come over, and the
+// plan says what: whole domains and databases the backup doesn't have,
+// paths of a site's files, and mailboxes' mail, which a copy would find
+// missing from the archive, so those mailboxes come over without it.
+func TestBackupExclusions(t *testing.T) {
+	ctx := context.Background()
+	files := fixture.Files(false)
+	files["hestia/backup-excludes.conf"] = []byte("WEB='example.com:public_html/cache:private/tmp:example.com,old.example.org'\n" +
+		"MAIL='example.com:sales,gone.example.org'\nDB='acme_old,acme_shop'\nUSER='.cache'\n")
+	im := importer(files, fixture.Name)
+	inv, err := im.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := byKey(t, inv)
+	if m := items["mailbox:sales@example.com"]; m.Mailbox == nil || len(m.Data) != 0 {
+		t.Errorf("sales = %+v", m)
+	}
+	if m := items["mailbox:info@example.com"]; len(m.Data) != 1 {
+		t.Errorf("info = %+v", m)
+	}
+	for _, w := range []struct{ item, text string }{
+		{"mailbox:sales@example.com", "The backup's exclusions kept sales@example.com's mail out of it"},
+		{"site:example.com", "kept public_html/cache of example.com's files out of it"},
+		{"", "kept the web domain old.example.org out of it"},
+		{"", "kept the mail domain gone.example.org out of it"},
+		{"", "kept the database acme_old out of it"},
+	} {
+		if !warned(inv, w.item, w.text) {
+			t.Errorf("no warning of %q on %q: %+v", w.text, w.item, inv.Warnings)
+		}
+	}
+	// What is outside the site's folder stays behind anyway, and what the
+	// backup has all the same wasn't kept out.
+	for _, text := range []string{"private/tmp", "acme_shop out of it", "web domain example.com"} {
+		if warned(inv, "*", text) {
+			t.Errorf("a warning of %q: %+v", text, inv.Warnings)
+		}
+	}
+	transfers := transfersOf(t, im, inv, "mailbox:sales@example.com", "mailbox:info@example.com")
+	if _, ok := transfers["mailbox:sales@example.com/mail"]; ok {
+		t.Errorf("sales's mail is copied: %+v", transfers)
+	}
+	if tr := transfers["mailbox:info@example.com/mail"]; tr.Path != "info" {
+		t.Errorf("info's mail = %+v", tr)
+	}
+
+	// The whole of a kind, and every account of a mail domain.
+	files["hestia/backup-excludes.conf"] = []byte("WEB='*'\nMAIL='example.com:*'\nDB='*'\n")
+	inv, err = importer(files, fixture.Name).Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"kept all of acme's web domains out of it", "kept all of acme's databases out of it"} {
+		if !warned(inv, "", text) {
+			t.Errorf("no warning of %q: %+v", text, inv.Warnings)
+		}
+	}
+	for _, box := range []string{"info", "sales"} {
+		if it := byKey(t, inv)["mailbox:"+box+"@example.com"]; len(it.Data) != 0 || !warned(inv, it.Key, "exclusions kept") {
+			t.Errorf("%s = %+v", box, it)
+		}
+	}
+}
+
+// A mail domain whose mailboxes have no archive in the backup still comes
+// over, its mailboxes without their mail, and the plan says so.
+func TestMailWithoutArchive(t *testing.T) {
+	ctx := context.Background()
+	files := fixture.Files(false)
+	delete(files, "mail/example.com/accounts.tar.zst")
+	im := importer(files, fixture.Name)
+	inv, err := im.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, box := range []string{"info@example.com", "sales@example.com"} {
+		it := byKey(t, inv)["mailbox:"+box]
+		if it.Mailbox == nil || len(it.Data) != 0 || !warned(inv, it.Key, "The backup has no archive of example.com's mailboxes, so "+box+" comes over without its mail") {
+			t.Errorf("%s = %+v: %+v", box, it, inv.Warnings)
+		}
+	}
+	if transfers := transfersOf(t, im, inv, "mailbox:info@example.com"); len(transfers) != 0 {
+		t.Errorf("transfers = %+v", transfers)
+	}
+}
+
+// recording is a backup that records the files each read of it reads.
+type recording struct {
+	memArchive
+	reads [][]string
+}
+
+func (r *recording) ReadFiles(ctx context.Context, limit int64, names ...string) (map[string][]byte, error) {
+	r.reads = append(r.reads, names)
+	return r.memArchive.ReadFiles(ctx, limit, names...)
+}
+
+// The dumps' first lines are read a few dumps at a time, so a backup of
+// many databases never has them all in memory at once.
+func TestDumpsReadAFewAtATime(t *testing.T) {
+	defer func(n int64) { maxDumps = n }(maxDumps)
+	maxDumps = 300 << 10
+	ctx := context.Background()
+	files := fixture.Files(false)
+	pad := "-- " + strings.Repeat("x", 1000) + "\n"
+	for i := range 7 {
+		name := fmt.Sprintf("acme_db%d", i)
+		files["db/"+name+"/hestia/db.conf"] = []byte("DB='" + name + "' DBUSER='" + name + "' MD5='*6BB4837EB74329105EE4568DDA7DC67ED2CA2AD9' TYPE='mysql' CHARSET='utf8mb4'\n")
+		files["db/"+name+"/"+name+".mysql.sql"] = []byte(fixture.MariaDBDump + strings.Repeat(pad, 120))
+	}
+	rec := &recording{memArchive: files}
+	im := &Importer{env: importer(nil, fixture.Name).env, arc: rec}
+	inv, err := im.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := byKey(t, inv)
+	for i := range 7 {
+		if d := items[fmt.Sprintf("database:acme_db%d", i)].Database; d == nil || d.Engine != "mariadb" || d.Version != "10.11" {
+			t.Errorf("acme_db%d = %+v", i, d)
+		}
+	}
+	dumps := 0
+	for _, names := range rec.reads {
+		var held int64
+		for _, n := range names {
+			if strings.HasPrefix(n, "db/") {
+				held += int64(len(files[n]))
+			}
+		}
+		if held > 0 {
+			dumps++
+		}
+		if held > maxDumps {
+			t.Errorf("one read held %d bytes of dumps: %q", held, names)
+		}
+	}
+	if dumps < 4 {
+		t.Errorf("the dumps were read in %d reads", dumps)
+	}
+}
+
+// Aliases come over as the site's other names, a wildcard among them; one
+// that is no name, and those past the most a site has, don't, and the
+// plan says so.
+func TestAliases(t *testing.T) {
+	ctx := context.Background()
+	files := fixture.Files(false)
+	aliases := []string{"www.example.com", "*.example.com", "Shop.Example.com", "bad alias", "*.", "example.com", "www.example.com"}
+	for i := range 100 {
+		aliases = append(aliases, fmt.Sprintf("a%d.example.com", i))
+	}
+	files["web/example.com/hestia/web.conf"] = []byte(strings.Replace(string(files["web/example.com/hestia/web.conf"]), "ALIAS='www.example.com,*.example.com'",
+		"ALIAS='"+strings.Join(aliases, ",")+"'", 1))
+	inv, err := importer(files, fixture.Name).Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := byKey(t, inv)["site:example.com"].Site
+	if s == nil || len(s.Aliases) != maxAliases || !slices.Equal(s.Aliases[:4], []string{"www.example.com", "*.example.com", "shop.example.com", "a0.example.com"}) {
+		t.Fatalf("the site = %+v", s)
+	}
+	for _, text := range []string{`alias "bad alias" isn't a domain name`, `alias "*." isn't a domain name`, "more than 100 other names, so a97.example.com and those after it don't come over"} {
+		if !warned(inv, "site:example.com", text) {
+			t.Errorf("no warning of %q: %+v", text, inv.Warnings)
+		}
+	}
+}
+
+// The .htaccess files of a site Apache served are read out of the archive
+// of its files when the scan reads it: a front controller's alone keeps it
+// on the native stack. A site whose archive is larger than a scan reads
+// runs on the native stack too, and the plan says to check its .htaccess
+// files; so does one past what a scan reads of all of them.
+func TestHtaccessOfSites(t *testing.T) {
+	ctx := context.Background()
+	files := fixture.Files(false)
+	wordpress := "# BEGIN WordPress\n<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteBase /\nRewriteRule ^index\\.php$ - [L]\n" +
+		"RewriteCond %{REQUEST_FILENAME} !-f\nRewriteCond %{REQUEST_FILENAME} !-d\nRewriteRule . /index.php [L]\n</IfModule>\n# END WordPress\n"
+	files["web/blog.example.net/domain_data.tar.zst"] = fixture.Compress(fixture.Pack(map[string][]byte{
+		"public_html/public/index.php": []byte("<?php\n"),
+		"public_html/public/.htaccess": []byte(wordpress),
+		"public_html/.htaccess":        []byte("Deny from all\n"),
+	}), false)
+	im := importer(files, fixture.Name)
+	inv, err := im.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := byKey(t, inv)["site:blog.example.net"].Site; s == nil || s.Htaccess {
+		t.Errorf("the blog = %+v", s)
+	}
+	rep, ok := im.Htaccess()["site:blog.example.net"]
+	if !ok || rep.Apache || len(rep.Lines) == 0 || rep.Lines[0].File != ".htaccess" {
+		t.Errorf("the blog's .htaccess files came to %+v", rep)
+	}
+
+	defer func(one, all int64) { maxSiteArchive, maxSiteArchives = one, all }(maxSiteArchive, maxSiteArchives)
+	maxSiteArchive = int64(len(files["web/blog.example.net/domain_data.tar.zst"]))
+	im = importer(files, fixture.Name)
+	if inv, err = im.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if s := byKey(t, inv)["site:example.com"].Site; s == nil || s.Htaccess || s.Runtime != "php" {
+		t.Errorf("example.com = %+v", s)
+	}
+	if !warned(inv, "site:example.com", fmt.Sprintf("example.com ran on Apache, but the archive of example.com's files is larger than the %d bytes a scan reads of one, so its .htaccess files weren't read and it runs on the native stack", maxSiteArchive)) {
+		t.Errorf("no warning of the unread .htaccess files: %+v", inv.Warnings)
+	}
+	if _, ok := im.Htaccess()["site:example.com"]; ok {
+		t.Error("example.com's .htaccess files are reported")
+	}
+
+	// The blog's archive comes first, and takes all a scan reads.
+	maxSiteArchive, maxSiteArchives = 32<<20, int64(len(files["web/blog.example.net/domain_data.tar.zst"]))
+	if inv, err = importer(files, fixture.Name).Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !warned(inv, "site:example.com", fmt.Sprintf("the scan had read the %d bytes of the backup's archives of sites' files it reads before it came to example.com's", maxSiteArchives)) ||
+		warned(inv, "site:blog.example.net", "weren't read") {
+		t.Errorf("no warning of what the scan read: %+v", inv.Warnings)
 	}
 }
