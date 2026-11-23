@@ -54,9 +54,13 @@ export interface ShellState {
   /** The dock's width as a share of the window. */
   dockWidth: number;
   setDockWidth: (share: number) => void;
-  /** A question from the command bar for the assistant, and a counter that changes with each ask. */
-  question: { text: string; id: number } | null;
-  ask: (text: string) => void;
+  /**
+   * A question from the command bar for the assistant, and a counter that
+   * changes with each ask, with what it is about when that was copied from
+   * the panel, such as log lines.
+   */
+  question: { text: string; id: number; excerpt?: string } | null;
+  ask: (text: string, excerpt?: string) => void;
 }
 
 const ShellContext = createContext<ShellState | null>(null);
@@ -91,7 +95,9 @@ export function ShellStateProvider({
   // The sheet covers most of a phone's screen, so it opens only when asked
   // for and isn't remembered; the dock stays as it was left.
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [question, setQuestion] = useState<{ text: string; id: number } | null>(null);
+  const [question, setQuestion] = useState<{ text: string; id: number; excerpt?: string } | null>(
+    null,
+  );
 
   const saveDock = useCallback((next: DockState) => {
     setDock(next);
@@ -129,8 +135,8 @@ export function ShellStateProvider({
       setDockWidth: (share) =>
         saveDock({ ...dock, width: Math.min(dockLimits.max, Math.max(dockLimits.min, share)) }),
       question,
-      ask: (text) => {
-        setQuestion((q) => ({ text, id: (q?.id ?? 0) + 1 }));
+      ask: (text, excerpt) => {
+        setQuestion((q) => ({ text, id: (q?.id ?? 0) + 1, ...(excerpt ? { excerpt } : {}) }));
         setAssistantOpen(true);
       },
     };

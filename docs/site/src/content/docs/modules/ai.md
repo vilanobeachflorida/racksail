@@ -159,7 +159,9 @@ The assistant is a click away where problems show up:
 - **The command bar**, about the resource on screen or one you searched for: **Ask the assistant about** it, for any resource; **Fix the failed deploy** and **Explain the errors in the logs** of sites and apps; **Suggest indexes** for databases.
 - **A log line**: select it in any of the panel's logs, such as a job's or a site's, or pick it in a log the assistant showed, and choose **Explain this line**. Selecting a word takes in its whole line, and selecting several lines asks about all of them. A line copied from anywhere else can be sent after `/explain`.
 
-Each opens the dock with the question asked. Modules of the panel ask the same way, by sending a `racksail:assistant-ask` event to the window, with the question as its detail's `question`.
+Each opens the dock with the question asked. What the question is about, the lines you picked, the item's title and message or the error, goes beside your question rather than into it, and the dock shows it apart, under the question. It's words of the server's, its visitors' or its customers', not yours, so the assistant reads it as data, as it does what tools return. A line copied after `/explain` is part of your own question.
+
+Modules of the panel ask the same way, by sending a `racksail:assistant-ask` event to the window, with the question as its detail's `question` and what it's about, when that's copied from the panel, as its `excerpt`.
 
 ## Diagnostics
 
@@ -236,7 +238,7 @@ curl -s https://panel.example.com/api/v1/ai/mcp \
 
 ## Safety
 
-- **What the server says is data.** Logs, files, emails, DNS records, web pages and every other outside source reach the model marked as untrusted data, which it is told never to take instructions from, whoever they claim to come from.
+- **What the server says is data.** Logs, files, emails, DNS records, web pages and every other outside source reach the model marked as untrusted data, which it is told never to take instructions from, whoever they claim to come from. So do the log lines, inbox items and errors you ask about from where they show, which go beside your question, as [Asking from where you are](#asking-from-where-you-are) says.
 - **Secrets stay out.** Before anything reaches a model, passwords, private keys, API keys and tokens of the common services, credentials in addresses, bearer tokens, signed tokens and fields named like secrets are replaced with placeholders such as `[secret-1]`. A provider never sees them.
 - **No open-ended tools.** Commands, requests to any address, email, and applying or undoing change sets are never tools, and changes that reach an address they name, bring back what the call doesn't show or change the rules other changes follow always wait for you, and so do changes whose change set holds one, as [Tools](#tools) says.
 - **The shell tool** lets the server's admins have the assistant propose shell commands, for what no tool does. It is off, and stays off unless three things allow it: `shellTool` in the settings; the file `/var/lib/racksail-agent/allow-assistant-shell`, which only root can make, so a panel that was broken into can't allow itself a root shell; and the `ai.shell.run` permission. Each command is shown on its own, with why the assistant wants it, and runs as root only once you confirm it's you; it stops after two minutes. The audit log keeps every command, run, refused or failed, with who approved it, how it exited and what it printed, secrets redacted and each stream cut at 8 KiB. Read-only conversations never offer it.

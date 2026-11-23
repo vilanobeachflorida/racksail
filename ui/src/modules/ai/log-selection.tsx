@@ -11,9 +11,10 @@ import { m } from "./ids";
 // The most of a log one question takes; a long selection is cut short.
 const maxText = 4000;
 
-/** Lines picked in a log: the question about them, and where to offer it. */
+/** Lines picked in a log: what they say, and where to offer to explain them. */
 interface PickedLines {
-  question: string;
+  /** The lines, after the log's name, which go beside the question as what it is about. */
+  excerpt: string;
   lines: number;
   /** The dialog the log is in, which the offer shows in; the page when there is none. */
   dialog: Element | null;
@@ -70,7 +71,7 @@ function pickedLines(selection: Selection | null): PickedLines | null {
   const within = (v: number, low: number, high: number) => Math.max(low, Math.min(v, high));
   const box = range.getBoundingClientRect();
   return {
-    question: `/explain ${label ? `${label}:\n` : ""}${text}`,
+    excerpt: `${label ? `${label}:\n` : ""}${text}`,
     lines: lines.length,
     dialog,
     top:
@@ -123,7 +124,7 @@ function ExplainLines({ picked }: { picked: PickedLines }) {
       // Pressing it mustn't clear the selection before the click lands.
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {
-        askAssistant(picked.question);
+        askAssistant("/explain", picked.excerpt);
         document.getSelection()?.removeAllRanges();
       }}
     >

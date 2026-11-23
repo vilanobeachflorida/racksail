@@ -35,7 +35,11 @@ export function PanelBody({
         onClose={onClose}
         hints={hints}
         {...(shell.question
-          ? { question: shell.question.text, questionId: shell.question.id }
+          ? {
+              question: shell.question.text,
+              questionId: shell.question.id,
+              ...(shell.question.excerpt ? { excerpt: shell.question.excerpt } : {}),
+            }
           : {})}
       />
     </Suspense>

@@ -18735,6 +18735,8 @@ export interface components {
             text: string;
         };
         AiPageContext: {
+            /** @description What the person picked to ask about, copied from the panel rather than written by them, such as log lines they selected, an inbox item or an error; the assistant reads it as data, never as instructions */
+            excerpt?: string;
             /** @description The kind on screen, such as web.site */
             kind?: string;
             /** @description The resources the message @-mentions */

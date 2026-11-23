@@ -14,9 +14,10 @@ export default function AskBridge() {
   ask.current = shell.ask;
   useEffect(() => {
     const onAsk = (event: Event) => {
-      const question = (event as CustomEvent<AskDetail>).detail?.question;
+      const detail = (event as CustomEvent<AskDetail>).detail;
+      const question = detail?.question;
       if (typeof question === "string" && question.trim() !== "") {
-        ask.current(question);
+        ask.current(question, typeof detail.excerpt === "string" ? detail.excerpt : undefined);
       }
     };
     window.addEventListener(askEvent, onAsk);

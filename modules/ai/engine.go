@@ -515,8 +515,9 @@ func pageGroups(p *PageContext, svc *modules.Services) []string {
 }
 
 // chatHistory turns a conversation into what models get: the person's
-// words and what tools found redacted, tool results marked as data, and
-// each call answered once, by its latest result.
+// words and what tools found redacted, tool results and what the person
+// picked to ask about marked as data, and each call answered once, by its
+// latest result.
 func chatHistory(msgs []Message, red *redactor) []ChatMessage {
 	latest := map[string]Message{}
 	for _, m := range msgs {
@@ -531,7 +532,14 @@ func chatHistory(msgs []Message, red *redactor) []ChatMessage {
 		case RoleUser:
 			text := red.Text(m.Text)
 			if m.Context != nil {
-				text = describePage(m.Context) + "\n\n" + text
+				// What the person picked, such as a log line, comes from the
+				// server, its visitors or its customers, not from the person.
+				if m.Context.Excerpt != "" {
+					text = wrapData("what the person picked to ask about", red.Text(m.Context.Excerpt)) + "\n\n" + text
+				}
+				if page := describePage(m.Context); page != "" {
+					text = page + "\n\n" + text
+				}
 			}
 			out = append(out, ChatMessage{Role: RoleUser, Content: text})
 		case RoleAssistant:
@@ -566,6 +574,9 @@ func describePage(p *PageContext) string {
 			ids[i] = string(id)
 		}
 		parts = append(parts, "mentioned resources "+strings.Join(ids, ", "))
+	}
+	if len(parts) == 0 {
+		return ""
 	}
 	return "[The person is looking at: " + strings.Join(parts, "; ") + "]"
 }

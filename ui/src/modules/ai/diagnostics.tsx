@@ -26,7 +26,7 @@ const reportActions = {
   busy: false,
   onApprove: () => {},
   onDeny: () => {},
-  onExplain: (line: string) => askAssistant(`/explain ${line}`),
+  onExplain: (line: string) => askAssistant("/explain", line),
 };
 
 /**
@@ -109,7 +109,7 @@ function Diagnostics() {
               variant="outline"
               className="w-fit"
               onClick={() =>
-                askAssistant(`/explain ${words.title(report)}: ${words.summary(report)}`)
+                askAssistant("/explain", `${words.title(report)}: ${words.summary(report)}`)
               }
             >
               {intl.formatMessage(m("ai.diag.ask"))}
