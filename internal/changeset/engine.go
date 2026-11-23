@@ -187,11 +187,9 @@ type draft struct {
 	// planned is what was planned for each requested change, in order, so
 	// a change whose spec a modify hook rewrote can be planned again.
 	planned []plannedChange
-	// allowed are the resources the change set changes with the actor's
-	// own grants, and forOwners the changes that stand only as made for
-	// some of those (settleOwners).
-	allowed   map[store.ID]bool
-	forOwners []ownersChange
+	// requested are the request's changes, which a change made for others
+	// looks ahead to (madeForOwners).
+	requested []Change
 	// madeFor are the resources of the change set an undo reverts that were
 	// changed for others, as modules' hooks change them.
 	madeFor map[store.ID]bool
@@ -231,11 +229,11 @@ func (e *Engine) plan(ctx context.Context, req Request, id, undoOf store.ID) (*d
 			ID: id, Actor: req.Actor, Risk: store.RiskRead,
 			State: StatePlanned, CreatedAt: now, Effects: []system.Effect{},
 		},
-		view:    store.NewOverlay(e.opts.Store, e.opts.Kinds),
-		secrets: map[secrets.Ref][]byte{},
-		undoOf:  undoOf,
-		dryRun:  req.DryRun,
-		allowed: map[store.ID]bool{},
+		view:      store.NewOverlay(e.opts.Store, e.opts.Kinds),
+		secrets:   map[secrets.Ref][]byte{},
+		undoOf:    undoOf,
+		dryRun:    req.DryRun,
+		requested: req.Changes,
 	}
 	p.cs.UndoOf = undoOf
 	if undoOf != "" {
@@ -271,11 +269,6 @@ func (e *Engine) plan(ctx context.Context, req Request, id, undoOf store.ID) (*d
 			e.failed(ctx, p, requested, err)
 			return nil, err
 		}
-	}
-	// What stands only as made for others is settled once the hooks added
-	// what they add, which may be what it is for.
-	if err := e.settleOwners(ctx, p, req.Actor, len(req.Changes)); err != nil {
-		return nil, err
 	}
 	// Only what a filesystem holds can be kept by a snapshot: a disk that is
 	// formatted or wiped whole can't, so a change that destroys nothing else
@@ -402,22 +395,15 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 	}
 	perm := auth.KindPermission(info.Name, operation)
 	if e.opts.Authorizer != nil {
-		if err := e.opts.Authorizer.Authorize(ctx, actor, perm, target); err != nil {
-			answer := err
+		if err := e.opts.Authorizer.Authorize(ctx, actor, perm, target); err != nil && !e.madeForOwners(ctx, p, actor, kind, RequestSource, next, old) {
+			p.recorded = true
+			e.audit(ctx, actor, string(perm), next, "", events.OutcomeDenied, err, title)
 			if old != nil && i18n.ErrForbidden.Is(err) && e.opts.Authorizer.Authorize(ctx, actor, auth.KindPermission(info.Name, "read"), target) != nil {
 				// As with reads, a resource the actor may not see answers
 				// as if it didn't exist.
-				answer = store.ErrNotFound.New("what", string(ch.ID))
+				return store.ErrNotFound.New("what", string(ch.ID))
 			}
-			owners, ok := p.ownersOf(kind, RequestSource, next, old)
-			if !ok {
-				p.recorded = true
-				e.audit(ctx, actor, string(perm), next, "", events.OutcomeDenied, err, title)
-				return answer
-			}
-			p.holdForOwners(ownersChange{index: len(p.cs.Changes), owners: owners, perm: perm, r: next.Clone(), title: title, cause: err, answer: answer})
-		} else {
-			p.allowed[next.ID] = true
+			return err
 		}
 	}
 	// From here on the change is allowed, so whatever stops it is recorded.
