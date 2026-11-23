@@ -660,3 +660,28 @@ func TestLockedPattern(t *testing.T) {
 		}
 	}
 }
+
+// A query Plesk's database can't answer, such as of a table an older
+// Plesk doesn't have, leaves out what it reads, and the plan says so;
+// without the domains nothing can be told apart, so the scan fails.
+func TestQueryFails(t *testing.T) {
+	ctx := context.Background()
+	imp, _ := open(t, "192.0.2.37")
+	saved := maps.Clone(Queries)
+	t.Cleanup(func() { Queries = saved })
+	Queries = maps.Clone(saved)
+	Queries["autoresponders"] = "SELECT r.mn_id, r.subject, r.text, r.end_date FROM mail_resp_old r"
+	inv, err := imp.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if find(inv.Accounts[0].Items, "autoresponder:info@example.com") != nil || !slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
+		return strings.HasPrefix(w.Message, "Plesk's automatic replies couldn't be read, and what depends on that may not come over: ")
+	}) {
+		t.Errorf("warnings = %+v", inv.Warnings)
+	}
+	Queries["domains"] = "SELECT d.id FROM domains_old d"
+	if _, err := imp.Scan(ctx); err == nil || !strings.Contains(err.Error(), "reading Plesk's domains") {
+		t.Errorf("a scan without the domains = %v", err)
+	}
+}

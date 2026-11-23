@@ -433,7 +433,7 @@ func (im *Importer) read(ctx context.Context, full bool) (*server, error) {
 			// Everything else hangs on the subscriptions and their domains.
 			return nil, fmt.Errorf("reading Plesk's %s: %w", name, err)
 		default:
-			srv.warn("", "Plesk's %s couldn't be read, so what depends on them may not come over: %v", queryWhat[name], err)
+			srv.warn("", "Plesk's %s couldn't be read, and what depends on that may not come over: %v", queryWhat[name], err)
 		}
 	}
 	// Plesk's own database server is MySQL's or MariaDB's, which says
