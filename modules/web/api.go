@@ -233,7 +233,11 @@ func (m *Module) readLogs(ctx context.Context, svc *modules.Services, site *stor
 			out = append(out, line)
 		}
 	case LogAccess:
-		reader, ok := m.edge().(edge.AccessLogReader)
+		router, err := m.edgeOf(ctx, site.Server)
+		if err != nil {
+			return nil, err
+		}
+		reader, ok := router.(edge.AccessLogReader)
 		if !ok {
 			return out, nil
 		}

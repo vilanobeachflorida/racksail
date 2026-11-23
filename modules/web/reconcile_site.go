@@ -676,7 +676,7 @@ func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan 
 	results, runErr := ex.Run(ctx, plan.Steps)
 	if obj.Deleted() {
 		if runErr == nil {
-			r.dropRoutes(ctx, obj.ID)
+			r.dropRoutes(ctx, obj.Server, obj.ID)
 		}
 		err := reconcile.ApplySteps(ctx, obj.Generation, reconcile.Plan{}, failedRun{runErr}, &st.Status, now)
 		return st, err
@@ -897,7 +897,7 @@ func (r *siteReconciler) finish(ctx context.Context, obj *store.Object[SiteSpec,
 	if err != nil {
 		return err
 	}
-	if err := r.setRoutes(ctx, obj.ID, out.Routes); err != nil {
+	if err := r.setRoutes(ctx, obj.Server, obj.ID, out.Routes); err != nil {
 		return err
 	}
 	st.URL = "https://" + c.Temp
@@ -937,9 +937,14 @@ func (r *siteReconciler) wantedUnits(c *siteConfig, out *rendered) []string {
 	return slices.Compact(units)
 }
 
-// setRoutes gives the edge a site's routes, when the panel runs one.
-func (r *siteReconciler) setRoutes(ctx context.Context, owner store.ID, routes []edge.Route) error {
-	router := r.m.edge()
+// setRoutes gives the edge of the server a site runs on its routes, when
+// the panel runs one: the site's services are on that server, which only
+// its own edge reaches.
+func (r *siteReconciler) setRoutes(ctx context.Context, server, owner store.ID, routes []edge.Route) error {
+	router, err := r.m.edgeOf(ctx, server)
+	if err != nil {
+		return fmt.Errorf("giving the edge the site's routes: %w", err)
+	}
 	if router == nil {
 		return nil
 	}
@@ -949,12 +954,14 @@ func (r *siteReconciler) setRoutes(ctx context.Context, owner store.ID, routes [
 	return nil
 }
 
-// dropRoutes takes a site off the edge.
-func (r *siteReconciler) dropRoutes(ctx context.Context, owner store.ID) {
-	if router := r.m.edge(); router != nil {
-		if err := router.DeleteRoutes(ctx, owner); err != nil {
-			r.m.log().Warn("taking a site off the edge", "site", owner, "error", err)
-		}
+// dropRoutes takes a site off the edge of the server it runs on.
+func (r *siteReconciler) dropRoutes(ctx context.Context, server, owner store.ID) {
+	router, err := r.m.edgeOf(ctx, server)
+	if err == nil && router != nil {
+		err = router.DeleteRoutes(ctx, owner)
+	}
+	if err != nil {
+		r.m.log().Warn("taking a site off the edge", "site", owner, "error", err)
 	}
 }
 

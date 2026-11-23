@@ -64,19 +64,21 @@ The placement settings, under **Settings → Placement** or **Placement settings
 
 The panel's own server takes no accounts unless the settings let it, as on a small cluster. Placing something on a server by hand is held to the same rules. What an account owns, such as its sites and apps, goes on the account's server, and a database goes on its database server's. Anything placed on a server reconciles through that server's agent from then on. With the DNS module, a new zone of an account on another server gets its default records pointing at that server's public addresses, or at its address when it has none.
 
+Each server's own web server, its edge, serves the websites and published apps that run there, since a site's PHP or an app's port is on its own server, which only that server's edge reaches. The panel sets the routes of a joined server's edge through its agent, which starts the edge the first time it has something to serve and has it start at boot from then on, and answers the questions that edge asks, such as whether a name may have a certificate, as it does for its own. A joined server that serves sites needs ports 80 and 443 open to visitors, as the panel's own does. An app published behind the panel's sign-in runs only on the panel's own server, whose edge can ask the panel about each request; publish it for everyone if it has a sign-in of its own.
+
 ## Moving an account
 
 A move takes an account to another server while it keeps running. Start one from the account's **Server** tab, which says where the account runs, or from **Multi-server → Moves → Move an account**:
 
-1. Choose the account and the server it goes to, which must have joined, run the panel's release and have the web role. The panel's own server is offered too. An account with websites or apps published on the web moves only to the panel's own server for now, since that server's web server is the one that serves them.
+1. Choose the account and the server it goes to, which must have joined, run the panel's release and have the web role. The panel's own server is offered too. An account with an app published behind the panel's sign-in moves only to the panel's own server.
 2. Choose how short its DNS records are kept while it moves, 300 seconds unless you change it, from 30 to 3600, and whether the cutover waits for you.
 3. Check the preview and apply it.
 
 The move then copies the account's files to the new server and with the DNS module keeps the TTLs of the account's records short, so resolvers soon learn the new address. Nothing changes for the account's visitors yet. **Copy again** copies the files once more, as often as you like. Directories that are Btrfs subvolumes of their own, as the files of an account with a disk quota are, go as snapshots: after the first copy, each sends only what changed since the one before, so copying again shortly before the cutover keeps the cutover short. Other directories go as archives, whole each time.
 
-**Cut over** makes a last copy, runs the account and everything it owns on the new server, puts the files in place there and points the account's records that held the old server's addresses at the new server's, giving back their TTLs. Records follow a server's public addresses to the new server's public ones, and private to private; give a server its public addresses with **Edit** on its screen for its records to follow it. A move set to cut over by itself does this as soon as the first copy is done.
+**Cut over** makes a last copy, runs the account and everything it owns on the new server, whose edge serves its websites and published apps from then on, puts the files in place there and points the account's records that held the old server's addresses at the new server's, giving back their TTLs. Records follow a server's public addresses to the new server's public ones, and private to private; give a server its public addresses with **Edit** on its screen for its records to follow it. A move set to cut over by itself does this as soon as the first copy is done.
 
-Once nobody reaches the old server any more, **Finish** removes the account's old copy from it and the copies the move kept on the new one. Until then the old copy is still there, should you need it.
+Once nobody reaches the old server any more, **Finish** removes the account's old copy from it, takes its sites and apps off the old server's edge and removes the copies the move kept on the new one. Until then the old copy is still there, and the old server's edge still serves it to whoever has the old addresses.
 
 A move that fails says why on its row and can be copied again or cut over again, as can one the panel stopped in the middle of when it restarted. An account moves one move at a time, and a move can't take an account to the server it is on.
 
@@ -91,9 +93,9 @@ The pair also says how visitors reach the standby once it takes over:
 - **Point the accounts' DNS records at the standby**, through the DNS module, as a move does.
 - **Move a failover address to the standby**, through the Network module's failover addresses and the provider that routes the address.
 
-**Fail over** runs the server's accounts and database servers on the standby from the last copy: it puts the copy's files in place, loads the databases' dumps and sends the traffic there. What changed on the server after the last copy isn't on the standby. Tick **Fail over on its own when the server stops answering** to have the cluster do it once the server hasn't answered for 5 minutes, or the time you choose.
+**Fail over** runs the server's accounts and database servers on the standby from the last copy: it puts the copy's files in place, loads the databases' dumps and sends the traffic there, where the standby's edge serves the accounts' websites and published apps. What changed on the server after the last copy isn't on the standby. Tick **Fail over on its own when the server stops answering** to have the cluster do it once the server hasn't answered for 5 minutes, or the time you choose.
 
-**Fail back**, once the server answers again, dumps the databases on the standby, copies the accounts' files back in place of what the server still had from before, runs them on the server again with their databases and sends the traffic back. Copies start again from then on.
+**Fail back**, once the server answers again, dumps the databases on the standby, copies the accounts' files back in place of what the server still had from before, runs them on the server again with their databases, sends the traffic back and takes the accounts' sites and apps off the standby's edge. Copies start again from then on.
 
 A failover or failback that fails says why on the pair's card and can be tried again, as can one the panel stopped in the middle of when it restarted. Trying a failover again takes along what the first try already ran on the standby.
 
@@ -129,7 +131,7 @@ The module's own records, its servers, placement settings, moves, standby pairs 
 
 - Moves copy directories that aren't subvolumes of their own, such as the files of an account without a disk quota, in full each time.
 - Standby pairs copy databases as dumps made with each copy, not as replicas that follow every change.
-- Websites and apps published on the web are served through the panel's own server, which reaches only what runs there, so they are served only while their account runs on the panel's server: a move to another server refuses an account with any, and a failover to another server leaves them unserved until it fails back.
+- An app published behind the panel's sign-in is served only while it runs on the panel's own server: a move to another server refuses its account, and a failover to another server leaves it unserved until it fails back.
 - Sites and apps reach their databases on their own server only. Keep an account's database servers on the server the account runs on: one on a server with the databases role, apart from the account's, can't be reached from it yet, and a move leaves an account's databases where they are.
 - A standby panel is up to a minute behind the panel: what changed after the replica last arrived isn't there once the standby is promoted.
 - A promoted standby sets up again what ran on the lost panel's own server, its accounts and the rest, as the panel's database describes them, but without their files or the contents of their databases: bring those back from backups.

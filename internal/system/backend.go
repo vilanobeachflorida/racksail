@@ -45,6 +45,9 @@ type Backend struct {
 	// the panel's web terminal.
 	Logins    Logins
 	Terminals Terminals
+	// Edge is the edge's admin API, which the panel of a cluster reaches
+	// through the agents of its other servers.
+	Edge Edge
 }
 
 // Check reports areas the backend doesn't provide. The agent refuses to start

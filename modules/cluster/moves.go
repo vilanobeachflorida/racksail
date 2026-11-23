@@ -92,8 +92,8 @@ var Move = store.Define[MoveSpec, MoveStatus](store.KindInfo{
 	Title: "Account move", Plural: "moves",
 	Description: "Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, " +
 		"with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. " +
-		"The old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. " +
-		"An account with websites or apps published on the web moves only to the panel's own server, whose web server serves them.",
+		"The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. " +
+		"Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request.",
 	Risks: store.Risks{Create: store.RiskMedium, Update: store.RiskLow, Delete: store.RiskMedium},
 	Actions: []store.Action{
 		{
@@ -210,42 +210,45 @@ func (m *Module) checkMove(ctx context.Context, c *hooks.Context) error {
 	if cands[i].Skew == SkewBehind {
 		return ErrNotPlaceable.New("server", srv.Spec.Name, "reason", "it runs an older Racksail release than the panel, which can't put a moving account's files in place; upgrade it first")
 	}
-	// Websites and published apps are served through the panel's own
-	// server, which reaches only what runs there, so a cutover elsewhere
-	// would take them offline.
-	if kind, err := m.servedOnWeb(ctx, rd, spec.Account); err != nil {
+	// The panel's sign-in in front of a published app needs an edge that
+	// reaches the panel to ask about requests, which only the panel's own
+	// server's does.
+	if host, err := m.signedInPublication(ctx, rd, spec.Account); err != nil {
 		return err
-	} else if kind != "" {
-		return ErrMoveServed.New("account", string(spec.Account), "server", srv.Spec.Name)
+	} else if host != "" {
+		return ErrMoveServed.New("account", string(spec.Account), "server", srv.Spec.Name, "host", host)
 	}
 	return nil
 }
 
-// servedKinds are the kinds of an account's that the web reaches through
-// the panel's own server: its websites and its published apps.
-var servedKinds = []string{"web.site", "core.publication"}
-
-// servedOnWeb returns the kind of one of an account's resources served on
-// the web through the panel's own server, or "" when it has none. Kinds
-// of modules that aren't there have none.
-func (m *Module) servedOnWeb(ctx context.Context, rd store.Reader, account store.ID) (string, error) {
+// signedInPublication returns the host of one of an account's
+// publications with the panel's sign-in in front, or "" when it has none.
+func (m *Module) signedInPublication(ctx context.Context, rd store.Reader, account store.ID) (string, error) {
 	svc := m.services()
+	if _, ok := svc.Kinds.Get(publicationKind); !ok {
+		return "", nil
+	}
 	scope := store.AccountScope(account)
-	for _, kind := range servedKinds {
-		if _, ok := svc.Kinds.Get(kind); !ok {
-			continue
-		}
-		page, err := rd.List(ctx, store.Query{Kind: kind, Scope: &scope, Limit: 1})
+	q := store.Query{Kind: publicationKind, Scope: &scope, Limit: store.MaxLimit}
+	for {
+		page, err := rd.List(ctx, q)
 		if err != nil {
 			return "", err
 		}
 		for _, r := range page.Items {
-			if !r.Deleted() {
-				return kind, nil
+			var spec struct {
+				Host   string                  `json:"host"`
+				Access capabilities.EdgeAccess `json:"access"`
+			}
+			if !r.Deleted() && json.Unmarshal(r.Spec, &spec) == nil && spec.Access == capabilities.EdgePanel {
+				return spec.Host, nil
 			}
 		}
+		if page.Next == "" {
+			return "", nil
+		}
+		q.Cursor = page.Next
 	}
-	return "", nil
 }
 
 // moveReconciler starts a new move's first copy and clears what a removed
@@ -566,6 +569,8 @@ func (m *Module) finishMove(ctx context.Context, id store.ID) error {
 			return err
 		}
 	}
+	// The old server's edge served the old copy until now.
+	m.dropRoutes(ctx, mv.Status.From, ids)
 	m.dropMoveCopies(ctx, mv, mv.Status)
 	if err := m.writeMove(ctx, id, func(st *MoveStatus) { st.Stage, st.Error = StageFinished, "" }); err != nil {
 		return err
@@ -617,6 +622,19 @@ func (m *Module) movable(ctx context.Context, account, from store.ID) ([]*store.
 				break
 			}
 			cursor = page.Next
+		}
+	}
+	// What the edge publishes for them goes along, served by the edge of
+	// the server they run on.
+	for _, r := range slices.Clone(out) {
+		pubs, err := m.publicationsOf(ctx, svc.Store, r)
+		if err != nil {
+			return nil, err
+		}
+		for _, pub := range pubs {
+			if pub.Server == from && !slices.ContainsFunc(out, func(o *store.Resource) bool { return o.ID == pub.ID }) {
+				out = append(out, pub)
+			}
 		}
 	}
 	return out, nil

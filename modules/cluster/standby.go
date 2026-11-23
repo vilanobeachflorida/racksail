@@ -971,12 +971,14 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 	if _, err := m.sendTraffic(ctx, pair, resources, pair.Spec.Standby, pair.Spec.Primary, pair.Status.Provider); err != nil {
 		return err
 	}
-	// The standby keeps copies again, not a running second set.
+	// The standby keeps copies again, not a running second set, and its
+	// edge no longer serves them.
 	for _, rid := range ids {
 		if err := svc.Modules.Unplace(ctx, rid, pair.Spec.Standby); err != nil && !errors.Is(err, store.ErrNotFound) && svc.Log != nil {
 			svc.Log.Warn("removing a failed-back resource from the standby", "resource", rid, "error", err)
 		}
 	}
+	m.dropRoutes(ctx, pair.Spec.Standby, ids)
 	_, _ = agent.RemovePath.Call(ctx, primary, agent.RemovePathInput{Path: back, Recursive: true}, agent.CallOptions{Owner: id})
 	now := time.Now().UTC()
 	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) {

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -280,6 +281,34 @@ func followsAccount(kind string) bool {
 	return kind == "monitoring.site_analytics"
 }
 
+// publicationKind is the edge's publications of web interfaces, such as an
+// app's, which the edge of the server their owner runs on serves, since
+// only that edge reaches the owner's port.
+const publicationKind = "core.publication"
+
+// publishedOn is the server a publication's owner runs on: "" for the
+// panel's own, or when the owner can't be read.
+func publishedOn(ctx context.Context, rd store.Reader, r *store.Resource) store.ID {
+	owner := r.Labels[capabilities.OwnerLabel]
+	if owner == "" {
+		var spec struct {
+			Owner string `json:"owner"`
+		}
+		if json.Unmarshal(r.Spec, &spec) != nil {
+			return ""
+		}
+		owner = spec.Owner
+	}
+	if owner == "" {
+		return ""
+	}
+	res, err := rd.Get(ctx, store.ID(owner))
+	if err != nil {
+		return ""
+	}
+	return res.Server
+}
+
 // checkPlacement refuses placing a new resource on a server of the cluster
 // that can't run it: one that isn't in the cluster or doesn't answer, one
 // without the role its kind needs, and for an account, one the placement
@@ -333,10 +362,10 @@ func (m *Module) checkPlacement(ctx context.Context, c *hooks.Context) error {
 // place chooses the server a new resource goes on when its change names
 // none: an account by the placement settings among the servers with the
 // web role, a database server or a virtual machine on a server with its
-// role, what runs beside an account's files on the account's server, and
-// a database or its user on its database server's. Everything else, and
-// everything while no other server has the role, stays on the panel's own
-// server.
+// role, what runs beside an account's files on the account's server, a
+// database or its user on its database server's, and a publication on its
+// owner's, whose edge serves it. Everything else, and everything while no
+// other server has the role, stays on the panel's own server.
 func (m *Module) place(ctx context.Context, rd store.Reader, r *store.Resource) (store.ID, error) {
 	servers, err := listServers(ctx, rd)
 	if err != nil {
@@ -364,6 +393,8 @@ func (m *Module) place(ctx context.Context, rd store.Reader, r *store.Resource) 
 			return "", nil
 		}
 		return host.Server, nil
+	case r.Kind == publicationKind:
+		return publishedOn(ctx, rd, r), nil
 	case r.Scope.Level == store.ScopeAccount && followsAccount(r.Kind):
 		account, err := rd.Get(ctx, r.Scope.ID)
 		if err != nil {

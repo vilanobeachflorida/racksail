@@ -245,6 +245,13 @@ func DialAdmin(socket string) *AdminClient {
 	}}}
 }
 
+// NewAdminClient returns a client that reaches the edge's admin API
+// through transport, such as the panel of a cluster does for the edge of
+// another server, through that server's agent.
+func NewAdminClient(transport http.RoundTripper) *AdminClient {
+	return &AdminClient{base: "http://edge", http: &http.Client{Transport: transport}}
+}
+
 // AdminError is an error the edge answered with.
 type AdminError struct {
 	Status  int

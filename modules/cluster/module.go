@@ -134,6 +134,9 @@ type Module struct {
 	// panel run, and runLitestream how it runs, when tests replace it.
 	litestream    litestreamProc
 	runLitestream litestreamRunner
+	// edges are the links to the joined servers' edges, which serve what
+	// runs on those servers.
+	edges edgeLinks
 }
 
 // refreshEvery is how often each server's health and capacity are read.
@@ -669,6 +672,7 @@ func (m *Module) Stop(ctx context.Context) error {
 	}
 	m.stopHub()
 	m.stopLitestream()
+	m.closeEdges()
 	return nil
 }
 
@@ -760,7 +764,7 @@ func (m *Module) Hints() []modules.Hint {
 			Examples: []string{"Upgrade web-2 to the panel's release"}},
 		{Kind: Move.Name(), Description: "Moves an account to another server while it keeps running: its files are copied as often as asked with its DNS TTLs kept short, " +
 			"the cutover action copies them a last time, runs it on the new server and points its records there, and finish removes the old copy once nobody reaches it. " +
-			"An account with websites or apps published on the web moves only to the panel's own server, whose web server serves them.",
+			"The new server's edge serves its websites and apps from the cutover on; one with an app behind the panel's sign-in moves only to the panel's own server.",
 			Examples: []string{"Move the account acme to web-2", "Cut the acme move over", "Which account moves are waiting for their cutover?"}},
 		{Kind: Standby.Name(), Description: "Keeps a warm copy of a server on another with Btrfs send and receive and database dumps every few minutes. " +
 			"failover runs the primary's accounts on the standby from the last copy and moves their traffic by DNS or a failover address; failback returns them.",

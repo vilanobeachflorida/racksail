@@ -217,6 +217,7 @@ func (r *serverReconciler) Apply(ctx context.Context, obj *store.Object[ServerSp
 			h.Remove(string(obj.ID))
 			m.forget(obj.ID)
 		}
+		m.closeEdges(obj.ID)
 		if svc != nil && obj.Spec.JoinToken != "" {
 			ref := secrets.Ref(obj.Spec.JoinToken)
 			if id, _, err := ref.Parse(); err == nil && id == obj.ID {
@@ -664,5 +665,55 @@ func (c *servers) Moved(ctx context.Context, resource, server store.ID) error {
 			Actor: auth.System("cluster"), Message: "A resource runs on another server of the cluster now.", Data: raw,
 		})
 	}
+	// What the edge publishes for it goes along, since only the edge of
+	// the server it runs on now reaches it.
+	if moved.Kind == publicationKind {
+		return nil
+	}
+	pubs, err := m.publicationsOf(ctx, svc.Store, moved)
+	if err != nil {
+		return err
+	}
+	for _, pub := range pubs {
+		if pub.Server == server {
+			continue
+		}
+		if err := c.Moved(ctx, pub.ID, server); err != nil {
+			return err
+		}
+		if svc.Modules != nil {
+			svc.Modules.Enqueue(pub.ID, "what it publishes moved to another server of the cluster")
+		}
+	}
 	return nil
+}
+
+// publicationsOf lists what the edge publishes for a resource, such as an
+// app's web interface; none while the core's publishing isn't there.
+func (m *Module) publicationsOf(ctx context.Context, rd store.Reader, owner *store.Resource) ([]*store.Resource, error) {
+	svc := m.services()
+	if svc == nil || svc.Kinds == nil {
+		return nil, nil
+	}
+	if _, ok := svc.Kinds.Get(publicationKind); !ok {
+		return nil, nil
+	}
+	var out []*store.Resource
+	scope := owner.Scope
+	q := store.Query{Kind: publicationKind, Scope: &scope, Labels: map[string]string{capabilities.OwnerLabel: string(owner.ID)}, Limit: store.MaxLimit}
+	for {
+		page, err := rd.List(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range page.Items {
+			if !r.Deleted() {
+				out = append(out, r)
+			}
+		}
+		if page.Next == "" {
+			return out, nil
+		}
+		q.Cursor = page.Next
+	}
 }

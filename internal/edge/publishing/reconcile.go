@@ -48,6 +48,11 @@ func (s *Service) route(obj *publication) (edge.Route, error) {
 		},
 	}
 	if p.Access == capabilities.EdgePanel {
+		// The edge of another server of a cluster can't reach the panel's
+		// edge-facing socket to ask about requests.
+		if obj.Server != "" {
+			return edge.Route{}, ErrNoForwardAuth.New("host", p.Host)
+		}
 		panel, err := s.panelUpstream()
 		if err != nil {
 			return edge.Route{}, ErrNoForwardAuth.Wrap(err, "host", p.Host)
@@ -109,15 +114,25 @@ func (r publicationReconciler) Apply(ctx context.Context, obj *publication, plan
 	st := obj.Status
 	now := s.opts.Now()
 	s.seen.forget(obj.ID)
+	// The edge of the server the publication's owner runs on serves it,
+	// since only that edge reaches the owner's upstream.
+	router, err := capabilities.EdgeOf(ctx, s.opts.Capabilities, s.opts.Router, obj.Server)
+	if err != nil {
+		err = edgeError(err)
+		if !obj.Deleted() {
+			failed(&st.Status, obj.Generation, err, now)
+		}
+		return st, err
+	}
 	if obj.Deleted() {
-		if err := s.opts.Router.DeleteRoutes(ctx, obj.ID); err != nil {
+		if err := router.DeleteRoutes(ctx, obj.ID); err != nil {
 			return st, edgeError(err)
 		}
 		return st, s.opts.Sessions.DeletePublication(ctx, obj.ID)
 	}
 	route, err := s.route(obj)
 	if err == nil {
-		if err = s.opts.Router.SetRoutes(ctx, obj.ID, []edge.Route{route}); err != nil {
+		if err = router.SetRoutes(ctx, obj.ID, []edge.Route{route}); err != nil {
 			err = edgeError(err)
 		}
 	}

@@ -2,9 +2,11 @@ package capabilities
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -68,6 +70,30 @@ type ClusterPlacement interface {
 	// Place chooses the server a new resource goes on when its change
 	// names none: "" for the panel's own.
 	Place(ctx context.Context, rd store.Reader, r *store.Resource) (store.ID, error)
+}
+
+// ClusterEdges is what cluster.servers also does when the cluster module
+// provides it: reach the edge of a joined server. An edge reaches only what
+// runs on its own server, so the routes of a site or an app placed on a
+// joined server go to that server's edge.
+type ClusterEdges interface {
+	// Edge returns the router of a joined server's edge.
+	Edge(ctx context.Context, server store.ID) (edge.Router, error)
+}
+
+// EdgeOf returns the router of the edge that serves what runs on server:
+// own, the panel's, for the panel's own server, and the joined server's
+// through the cluster otherwise.
+func EdgeOf(ctx context.Context, reg *Registry, own edge.Router, server store.ID) (edge.Router, error) {
+	if server == "" {
+		return own, nil
+	}
+	if servers, err := Servers.Get(reg); err == nil {
+		if e, ok := servers.(ClusterEdges); ok {
+			return e.Edge(ctx, server)
+		}
+	}
+	return nil, fmt.Errorf("it runs on the server %s, whose edge no module reaches", server)
 }
 
 // Placer is the change pipeline's Place for a registry: the cluster's

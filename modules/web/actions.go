@@ -555,7 +555,11 @@ func (r *siteReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRe
 		if err := decodeInput(req.Input, &in); err != nil {
 			return nil, err
 		}
-		purger, ok := r.m.edge().(edge.CachePurger)
+		router, err := r.m.edgeOf(ctx, obj.Server)
+		if err != nil {
+			return nil, err
+		}
+		purger, ok := router.(edge.CachePurger)
 		if !ok {
 			return PurgeOutput{}, nil
 		}

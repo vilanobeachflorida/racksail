@@ -92,6 +92,12 @@ func (m *Module) edge() edge.Router {
 	return nil
 }
 
+// edgeOf returns the router of the edge that serves what runs on server:
+// the panel's own, or a joined server's through the cluster.
+func (m *Module) edgeOf(ctx context.Context, server store.ID) (edge.Router, error) {
+	return capabilities.EdgeOf(ctx, m.caps(), m.edge(), server)
+}
+
 func (m *Module) log() *slog.Logger {
 	if svc := m.svc(); svc != nil && svc.Log != nil {
 		return svc.Log

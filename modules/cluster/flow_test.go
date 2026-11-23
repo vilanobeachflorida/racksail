@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
@@ -114,7 +116,9 @@ func clusterOfTwoWith(t *testing.T, network, dns []capabilities.Provision, more 
 	m := testModule()
 	network = append([]capabilities.Provision{capabilities.Firewall.Provide(capabilitiestest.NewFirewall())}, network...)
 	e := modulestest.New(t, modulestest.Options{
-		Reconcilers: func(*modules.Services) []reconcile.Reconciler {
+		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
+			// The panel's own server's edge.
+			svc.Edge = edge.NewTable()
 			return []reconcile.Reconciler{reconcile.Typed(account.Kind, readyAccount{})}
 		},
 	}, append([]modules.Module{modulestest.StandIn("network", network...), modulestest.StandIn("dns", dns...), newPagesModule(), m}, more...)...)
@@ -704,23 +708,57 @@ func TestMoveStoresWhereItComesFrom(t *testing.T) {
 	}
 }
 
-// siteKind stands in for web hosting's websites, which the panel's own
-// server serves.
+// siteKind stands in for web hosting's websites, which the edge of the
+// server they run on serves.
 var siteKind = store.Define[pageSpec, store.Status](store.KindInfo{
 	Name: "web.site", Prefix: "site", Scope: store.ScopeAccount,
 	Title: "Website", Plural: "websites", Description: "A website, for the cluster's tests.",
 })
 
-type sitesModule struct{ modules.Base }
+type sitesModule struct {
+	modules.Base
+	svc *modules.Services
+}
 
 func (sitesModule) Kinds() []store.Kind { return []store.Kind{siteKind} }
 
-func (sitesModule) Reconcilers() []reconcile.Reconciler {
-	return []reconcile.Reconciler{reconcile.Typed(siteKind, readyPage{})}
+func (s *sitesModule) Reconcilers() []reconcile.Reconciler {
+	return []reconcile.Reconciler{reconcile.Typed(siteKind, servedSite{s})}
 }
 
-func newSitesModule() sitesModule {
-	return sitesModule{modules.NewBase([]byte(`id: web
+func (s *sitesModule) Start(ctx context.Context, svc *modules.Services) error {
+	s.svc = svc
+	return nil
+}
+
+// servedSite gives the edge of the server a site runs on its route, as web
+// hosting does.
+type servedSite struct{ m *sitesModule }
+
+func (servedSite) Plan(ctx context.Context, obj *store.Object[pageSpec, store.Status], req reconcile.Request) (reconcile.Plan, error) {
+	return reconcile.Plan{}, nil
+}
+
+func (s servedSite) Apply(ctx context.Context, obj *store.Object[pageSpec, store.Status], plan reconcile.Plan, ex reconcile.Executor) (store.Status, error) {
+	st := obj.Status
+	svc := s.m.svc
+	router, err := capabilities.EdgeOf(ctx, svc.Capabilities, svc.Edge, obj.Server)
+	if err == nil {
+		if obj.Deleted() {
+			err = router.DeleteRoutes(ctx, obj.ID)
+		} else {
+			err = router.SetRoutes(ctx, obj.ID, []edge.Route{{ID: "web", Hosts: []string{obj.Spec.Name},
+				Handler: edge.Handler{Type: edge.HandleRespond, Code: 200, Body: "served on " + string(obj.Server)}}})
+		}
+	}
+	if err != nil {
+		return st, err
+	}
+	return st, reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st, time.Now())
+}
+
+func newSitesModule() *sitesModule {
+	return &sitesModule{Base: modules.NewBase([]byte(`id: web
 name: Web hosting
 description: Websites, for the cluster's tests.
 version: 0.1.0
@@ -734,13 +772,62 @@ upstream: []
 `))}
 }
 
-// An account with a website, which only the panel's own server serves,
-// can't move to another server, where nothing would serve it; one without
-// any can, and one with a website can move to the panel's server.
-func TestMoveRefusesServedAccount(t *testing.T) {
+// publicationKindForTests stands in for the edge's publications, such as
+// an app's web interface.
+var publicationKindForTests = store.Define[publicationSpec, store.Status](store.KindInfo{
+	Name: publicationKind, Prefix: "pub", Scope: store.ScopeAccount,
+	Title: "Publication", Plural: "publications", Description: "A web interface the edge serves, for the cluster's tests.",
+})
+
+type publicationSpec struct {
+	Owner  store.ID                `json:"owner"`
+	Host   string                  `json:"host"`
+	Access capabilities.EdgeAccess `json:"access"`
+}
+
+type publicationsModule struct{ modules.Base }
+
+func (publicationsModule) Kinds() []store.Kind { return []store.Kind{publicationKindForTests} }
+
+func (publicationsModule) Reconcilers() []reconcile.Reconciler {
+	return []reconcile.Reconciler{reconcile.Typed(publicationKindForTests, readyPublication{})}
+}
+
+type readyPublication struct{}
+
+func (readyPublication) Plan(ctx context.Context, obj *store.Object[publicationSpec, store.Status], req reconcile.Request) (reconcile.Plan, error) {
+	return reconcile.Plan{}, nil
+}
+
+func (readyPublication) Apply(ctx context.Context, obj *store.Object[publicationSpec, store.Status], plan reconcile.Plan, ex reconcile.Executor) (store.Status, error) {
+	st := obj.Status
+	return st, reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st, time.Now())
+}
+
+func newPublicationsModule() publicationsModule {
+	return publicationsModule{modules.NewBase([]byte(`id: core
+name: Publishing
+description: The edge's publications, for the cluster's tests.
+version: 0.1.0
+license: AGPL-3.0-or-later
+category: hosting
+dependencies: {}
+profiles: [all-in-one]
+hardware: {arch: [amd64, arm64]}
+cost: {idleMemoryMB: 1, activeMemoryMB: 4, diskMB: 1}
+upstream: []
+`))}
+}
+
+// An account with websites moves to another server, whose edge serves
+// them from then on; one with an app behind the panel's sign-in, which
+// only the panel's own server's edge can put in front, moves only to the
+// panel's server.
+func TestMoveRefusesSignedInPublication(t *testing.T) {
 	ctx := t.Context()
-	e, m, web2, _ := clusterOfTwoWith(t, nil, nil, newSitesModule())
+	e, m, web2, _ := clusterOfTwoWith(t, nil, nil, newSitesModule(), newPublicationsModule())
 	e.TurnOn(t, "web")
+	e.TurnOn(t, "core")
 	move := func(acct, to store.ID) error {
 		_, err := e.Submit(t, changeset.Request{Title: "Move the account", DryRun: true, Changes: []changeset.Change{{
 			Op: changeset.OpCreate, Kind: Move.Name(), Scope: store.ServerScope(),
@@ -748,26 +835,180 @@ func TestMoveRefusesServedAccount(t *testing.T) {
 		}}})
 		return err
 	}
-	quiet := e.Account(t)
-	if err := move(quiet.ID, web2); err != nil {
-		t.Fatalf("moving an account without websites: %v", err)
+	create := func(r *store.Resource) {
+		t.Helper()
+		if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error { return tx.Create(ctx, r) }); err != nil {
+			t.Fatal(err)
+		}
 	}
 	served := e.Account(t)
+	create(&store.Resource{
+		Meta: store.Meta{ID: store.NewID(siteKind.Info().Prefix), Kind: siteKind.Name(), Scope: served},
+		Spec: modulestest.JSON(t, pageSpec{Name: "example.com"}),
+	})
+	app := store.NewID(pageKind.Info().Prefix)
+	create(&store.Resource{Meta: store.Meta{ID: app, Kind: pageKind.Name(), Scope: served}, Spec: modulestest.JSON(t, pageSpec{Name: "app"})})
+	create(&store.Resource{
+		Meta: store.Meta{ID: store.NewID("pub"), Kind: publicationKind, Scope: served, Labels: map[string]string{capabilities.OwnerLabel: string(app)}},
+		Spec: modulestest.JSON(t, publicationSpec{Owner: app, Host: "app.example.com", Access: capabilities.EdgePublic}),
+	})
+	if err := move(served.ID, web2); err != nil {
+		t.Fatalf("moving an account with a website and an app open to everyone: %v", err)
+	}
+	signedIn := e.Account(t)
+	create(&store.Resource{
+		Meta: store.Meta{ID: store.NewID("pub"), Kind: publicationKind, Scope: signedIn, Labels: map[string]string{capabilities.OwnerLabel: string(app)}},
+		Spec: modulestest.JSON(t, publicationSpec{Owner: app, Host: "media.example.com", Access: capabilities.EdgePanel}),
+	})
+	if err := move(signedIn.ID, web2); !ErrMoveServed.Is(err) {
+		t.Errorf("moving an account with an app behind the panel's sign-in to web2: %v", err)
+	}
+	if err := (&servers{m: m}).Moved(ctx, signedIn.ID, web2); err != nil {
+		t.Fatal(err)
+	}
+	if err := move(signedIn.ID, ""); err != nil {
+		t.Errorf("moving it back to the panel's server: %v", err)
+	}
+}
+
+// edgeOwners lists the owners of the routes an edge serves.
+func edgeOwners(t *testing.T, router edge.Router) []store.ID {
+	t.Helper()
+	routes, err := router.Routes(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []store.ID
+	for _, r := range routes {
+		if !slices.Contains(out, r.Owner) {
+			out = append(out, r.Owner)
+		}
+	}
+	return out
+}
+
+// simOwners lists the owners of the routes a simulated server's edge
+// serves.
+func simOwners(machine *sim.Machine) []store.ID {
+	var out []store.ID
+	for owner := range machine.EdgeRoutes() {
+		out = append(out, store.ID(owner))
+	}
+	slices.Sort(out)
+	return out
+}
+
+// A website follows its account: the panel's own edge serves it until the
+// cutover, web2's edge from then on, and finishing takes it off the
+// panel's.
+func TestSiteServedByTheEdgeOfItsServer(t *testing.T) {
+	ctx := t.Context()
+	e, _, web2, machine := clusterOfTwoWith(t, nil, nil, newSitesModule())
+	e.TurnOn(t, "web")
+	panelEdge := e.Services.Edge
+	scope, site := siteOnThePanel(t, e)
+
+	e.MustApply(t, changeset.Request{Title: "Move the account to web2", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Move.Name(), Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, MoveSpec{Account: scope.ID, To: web2}),
+	}}})
+	e.Settle(t)
+	moves, _, err := Move.List(ctx, e.Store, store.Query{Limit: 1})
+	if err != nil || len(moves) != 1 {
+		t.Fatalf("moves = %v, %v", moves, err)
+	}
+	mv := moves[0]
+	e.MustApply(t, changeset.Request{Title: "Cut the move over", Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: Move.Name(), ID: mv.ID, Action: "cutover",
+	}}})
+	if r, err := e.Store.Get(ctx, site); err != nil || r.Server != web2 {
+		t.Fatalf("the site runs on %q after the cutover, %v", r.Server, err)
+	}
+	if got := simOwners(machine); !slices.Equal(got, []store.ID{site}) {
+		t.Errorf("web2's edge serves %v after the cutover", got)
+	}
+	var route struct {
+		Hosts   []string `json:"hosts"`
+		Handler struct {
+			Body string `json:"body"`
+		} `json:"handler"`
+	}
+	if raw := machine.EdgeRoutes()[string(site)]; len(raw) != 1 || json.Unmarshal(raw[0], &route) != nil ||
+		!slices.Equal(route.Hosts, []string{"blog.example.com"}) || route.Handler.Body != "served on "+string(web2) {
+		t.Errorf("web2's edge has the site's route as %s", raw)
+	}
+	// Until the move finishes, the old copy still answers whoever reaches
+	// the panel's server.
+	if got := edgeOwners(t, panelEdge); !slices.Equal(got, []store.ID{site}) {
+		t.Errorf("the panel's edge serves %v before the move finishes", got)
+	}
+	e.MustApply(t, changeset.Request{Title: "Finish the move", Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: Move.Name(), ID: mv.ID, Action: "finish",
+	}}})
+	if got := edgeOwners(t, panelEdge); len(got) != 0 {
+		t.Errorf("the panel's edge still serves %v once the move finished", got)
+	}
+	if got := simOwners(machine); !slices.Equal(got, []store.ID{site}) {
+		t.Errorf("web2's edge serves %v once the move finished", got)
+	}
+
+}
+
+// siteOnThePanel makes an account with a page and a website on the panel's
+// own server, reconciled, which the panel's edge serves.
+func siteOnThePanel(t *testing.T, e *modulestest.Env) (store.Scope, store.ID) {
+	t.Helper()
+	ctx := t.Context()
+	scope, _ := accountWithPage(t, e, "# v1\n")
+	site := store.NewID(siteKind.Info().Prefix)
 	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
-		return tx.Create(ctx, &store.Resource{
-			Meta: store.Meta{ID: store.NewID(siteKind.Info().Prefix), Kind: siteKind.Name(), Scope: served},
-			Spec: modulestest.JSON(t, pageSpec{Name: "example.com"}),
-		})
+		return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: site, Kind: siteKind.Name(), Scope: scope}, Spec: modulestest.JSON(t, pageSpec{Name: "blog.example.com"})})
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := move(served.ID, web2); !ErrMoveServed.Is(err) {
-		t.Errorf("moving an account with a website to web2: %v", err)
-	}
-	if err := (&servers{m: m}).Moved(ctx, served.ID, web2); err != nil {
+	if err := e.Runner.Reconcile(ctx, site, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := move(served.ID, ""); err != nil {
-		t.Errorf("moving an account with a website back to the panel's server: %v", err)
+	if got := edgeOwners(t, e.Services.Edge); !slices.Equal(got, []store.ID{site}) {
+		t.Fatalf("the panel's edge serves %v", got)
+	}
+	return scope, site
+}
+
+// Failing the panel's server over to web2 has web2's edge serve its
+// website, and failing back the panel's again, with web2's left without
+// it.
+func TestSiteServedByTheStandbyAfterFailover(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, machine := clusterOfTwoWith(t, nil, nil, newSitesModule())
+	e.TurnOn(t, "web")
+	panelEdge := e.Services.Edge
+	_, site := siteOnThePanel(t, e)
+	e.MustApply(t, changeset.Request{Title: "Pair the panel's server with web2", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Standby.Name(), Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, StandbySpec{Name: "panel-standby", Standby: web2, Paused: true}),
+	}}})
+	pairs, _, err := Standby.List(ctx, e.Store, store.Query{Limit: 1})
+	if err != nil || len(pairs) != 1 {
+		t.Fatalf("pairs = %v, %v", pairs, err)
+	}
+	pair := pairs[0].ID
+	if err := m.copyStandby(ctx, pair, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.failover(ctx, pair, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := simOwners(machine); !slices.Equal(got, []store.ID{site}) {
+		t.Errorf("web2's edge serves %v after failing over", got)
+	}
+	if err := m.failback(ctx, pair, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := simOwners(machine); len(got) != 0 {
+		t.Errorf("web2's edge serves %v after failing back", got)
+	}
+	if got := edgeOwners(t, panelEdge); !slices.Equal(got, []store.ID{site}) {
+		t.Errorf("the panel's edge serves %v after failing back", got)
 	}
 }

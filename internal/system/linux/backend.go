@@ -111,6 +111,7 @@ func NewWith(opts Options) *system.Backend {
 		Containers: newContainers(h, unitsAdapter),
 		Logins:     &logins{h: h, units: unitsAdapter},
 		Terminals:  &terminals{h: h, start: startConsole},
+		Edge:       newEdgeAdmin(h),
 	}
 }
 
