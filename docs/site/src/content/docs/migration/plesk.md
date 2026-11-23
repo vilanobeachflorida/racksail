@@ -29,7 +29,7 @@ PostgreSQL is read as its `postgres` system user, through `runuser`, which signs
 | Scheduled tasks | Scheduled jobs of the sites whose files they run, from each subscription's system user's crontab |
 | System users and FTP users | SFTP users while the [Files](../../modules/files/) module is on, with the passwords the Plesk server keeps for them, since Racksail doesn't serve FTP: the system user reaches all of the account's files, and an FTP user the folder it was kept to |
 
-Certificates are the only things the scan lists that stay behind: Racksail issues certificates for the sites itself once their domains point here. A certificate is listed with its names and expiry; Plesk keeps it in one file with its key, so nothing of it is copied.
+Of the items the scan lists, only certificates have no module here to import them, so they stay behind: Racksail issues certificates for the sites itself once their domains point here. A certificate is listed with its names and expiry; Plesk keeps it in one file with its key, so nothing of it is copied.
 
 Passwords keep working. Plesk keeps most of them encrypted with its secret key, `/etc/psa/private/secret_key`, which Racksail reads only when it copies, never while it scans. No password comes over as it was typed:
 
@@ -61,6 +61,6 @@ A password Racksail can't read or use is listed in the plan, and its owner sets 
 
 A site whose document root is inside another's is copied as a site of its own and left out of the other's copy. A site whose document root isn't within its subscription's directory, once every link on the way is followed, comes over without its files, and the plan says so.
 
-Plesk's database is read a page at a time where an answer could be large, such as every zone's records, and an answer that still fills what a read keeps, 32 MiB, fails the scan rather than coming back without its last rows.
+Plesk's database is read a page at a time where an answer could be large, such as every zone's records, and an answer that still fills what a read keeps, 32 MiB, is never taken without its last rows: the scan fails when that is the subscriptions or their domains, and otherwise the plan lists what couldn't be read, which stays behind.
 
 Plesk keeps its zones in its own database, so the switch doesn't change them on the Plesk server: preparing lists the domains whose TTLs to lower where their DNS is hosted, and the switch lists the records to change there. While the domains' name servers are still Plesk's, lower the TTLs in Plesk's DNS settings before you switch.
