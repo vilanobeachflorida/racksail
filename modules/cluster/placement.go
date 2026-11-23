@@ -396,9 +396,10 @@ func (m *Module) checkPlacement(ctx context.Context, c *hooks.Context) error {
 // web role, a database server or a virtual machine on a server with its
 // role, what runs beside an account's files on the account's server, an
 // account's own database servers and caches among them, a database or its
-// user on its database server's, and a publication or a cache on its
-// owner's, whose edge serves it or which alone reaches it. Everything else, and everything while no other server
-// has the role, stays on the panel's own server.
+// user on its database server's, a publication on its owner's, whose edge
+// serves it, and a cache on its owner's, which alone reaches it.
+// Everything else, and everything while no other server has the role,
+// stays on the panel's own server.
 func (m *Module) place(ctx context.Context, rd store.Reader, r *store.Resource) (store.ID, error) {
 	servers, err := listServers(ctx, rd)
 	if err != nil {

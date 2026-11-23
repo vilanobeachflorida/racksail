@@ -69,19 +69,18 @@ func clientServer(ctx context.Context, rd store.Reader, meta store.Meta) (store.
 	return "", false
 }
 
-// remoteClient is the server a database's clients connect from when that
-// isn't the server it is on, with the address they connect from, which is
-// invalid while the cluster doesn't know it; remote is false when they run
-// beside it.
-func (v clusterView) remoteClient(ctx context.Context, rd store.Reader, meta store.Meta, on store.ID) (from store.ID, addr netip.Addr, remote bool) {
+// remoteClient is the address a database's clients connect from when they
+// run on another server than the one it is on, which is invalid while the
+// cluster doesn't know it; remote is false when they run beside it.
+func (v clusterView) remoteClient(ctx context.Context, rd store.Reader, meta store.Meta, on store.ID) (addr netip.Addr, remote bool) {
 	if !v.joined() {
-		return "", netip.Addr{}, false
+		return netip.Addr{}, false
 	}
 	from, ok := clientServer(ctx, rd, meta)
 	if !ok || from == on {
-		return "", netip.Addr{}, false
+		return netip.Addr{}, false
 	}
-	return from, v.addrs[from], true
+	return v.addrs[from], true
 }
 
 // clients are the addresses of the servers whose sites and apps use an SQL
@@ -100,7 +99,7 @@ func (v clusterView) clients(ctx context.Context, rd store.Reader, srv *store.Ob
 		if db.Deleted() {
 			continue
 		}
-		if _, addr, ok := v.remoteClient(ctx, rd, db.Meta, srv.Server); ok && addr.IsValid() {
+		if addr, ok := v.remoteClient(ctx, rd, db.Meta, srv.Server); ok && addr.IsValid() {
 			out[db.ID] = addr
 		}
 	}
@@ -119,7 +118,7 @@ func (v clusterView) hosts(ctx context.Context, rd store.Reader, u *store.Object
 		if err != nil || db.Deleted() {
 			continue
 		}
-		if _, addr, ok := v.remoteClient(ctx, rd, db.Meta, on); ok && addr.IsValid() && !slices.Contains(out, addr.String()) {
+		if addr, ok := v.remoteClient(ctx, rd, db.Meta, on); ok && addr.IsValid() && !slices.Contains(out, addr.String()) {
 			out = append(out, addr.String())
 		}
 	}
@@ -134,15 +133,21 @@ func (m *Module) userInput(ctx context.Context, rd store.Reader, sec secrets.Rea
 	if err != nil {
 		return in, err
 	}
-	for _, h := range m.cluster(ctx, rd).hosts(ctx, rd, u, srv.Server) {
+	hosts := m.cluster(ctx, rd).hosts(ctx, rd, u, srv.Server)
+	if len(hosts) == 0 {
+		return in, nil
+	}
+	// The user's own remote hosts stay as its spec has them.
+	in.RemoteHosts = slices.Clone(in.RemoteHosts)
+	for _, h := range hosts {
 		if !slices.Contains(in.RemoteHosts, h) {
-			in.RemoteHosts = append(slices.Clone(in.RemoteHosts), h)
+			in.RemoteHosts = append(in.RemoteHosts, h)
 		}
 	}
 	return in, nil
 }
 
-// clusterRules are the PostgreSQL host rules that let each user in from
+// rules are the PostgreSQL host rules that let each user in from
 // the servers whose sites and apps use its databases.
 func (v clusterView) rules(ctx context.Context, rd store.Reader, srv *store.Object[ServerSpec, ServerStatus]) ([]RemoteRule, error) {
 	if !v.joined() {
@@ -162,7 +167,7 @@ func (v clusterView) rules(ctx context.Context, rd store.Reader, srv *store.Obje
 			if err != nil || db.Deleted() {
 				continue
 			}
-			if _, addr, ok := v.remoteClient(ctx, rd, db.Meta, srv.Server); ok && addr.IsValid() {
+			if addr, ok := v.remoteClient(ctx, rd, db.Meta, srv.Server); ok && addr.IsValid() {
 				rules = append(rules, RemoteRule{Database: db.Spec.Name, User: u.Spec.Username, Network: netip.PrefixFrom(addr, addr.BitLen()).String()})
 			}
 		}
@@ -236,7 +241,7 @@ var _ capabilities.ClusterPorts = (*provisioning)(nil)
 // server of a cluster over the network, with TLS. A cache is reached beside
 // what uses it alone.
 func (v clusterView) reach(ctx context.Context, rd store.Reader, conn capabilities.DatabaseConnection, srv *store.Object[ServerSpec, ServerStatus], meta store.Meta) (capabilities.DatabaseConnection, error) {
-	_, _, remote := v.remoteClient(ctx, rd, meta, srv.Server)
+	_, remote := v.remoteClient(ctx, rd, meta, srv.Server)
 	if !remote {
 		return conn, nil
 	}
