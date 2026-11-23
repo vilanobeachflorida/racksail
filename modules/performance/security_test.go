@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -479,6 +480,90 @@ func TestOnlyWhoMayChangeATargetLetsAutoTuneChangeIt(t *testing.T) {
 	// The server's admin turns it on again, letting it apply every rule.
 	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Profile.Name(), ID: id,
 		Spec: modulestest.JSON(t, ProfileSpec{Target: s.ID, AutoTune: AutoTune{Enabled: true}})}}})
+}
+
+// What an object cache records of its site's settings, which removing it
+// puts back, is Racksail's alone: a change of the cache that says
+// otherwise keeps what the cache recorded, as does one that leaves it out.
+// Removing a cache puts back only what a cache sets, whatever a record
+// written before this was checked holds.
+func TestObjectCacheKeepsWhatItRecorded(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	s := e.site(t, "app", map[string]any{"framework": "laravel", "env": map[string]any{"APP_ENV": "production", "CACHE_STORE": "file"},
+		"php": map[string]any{"extensions": []string{"intl"}}})
+	req, err := objectCacheRequest(ctx, e.Store, s.ID, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, req)
+	caches, err := listIndexed(ctx, e.Store, ObjectCache, "site", string(s.ID))
+	if err != nil || len(caches) != 1 {
+		t.Fatalf("caches: %v, %v", caches, err)
+	}
+	id := caches[0].ID
+	recordOf := func() map[string]json.RawMessage {
+		t.Helper()
+		c, err := ObjectCache.Get(ctx, e.Store, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Spec.Previous
+	}
+	recorded := recordOf()
+	if string(recorded["env.CACHE_STORE"]) != `"file"` || len(recorded["php.extensions"]) == 0 {
+		t.Fatalf("recorded %v", recorded)
+	}
+	same := func(a, b json.RawMessage) bool { return string(a) == string(b) }
+	planted := map[string]json.RawMessage{
+		"env.CACHE_STORE": json.RawMessage(`"planted"`), "env.APP_KEY": json.RawMessage(`"base64:planted"`),
+		"env.APP_DEBUG": json.RawMessage(`"true"`),
+	}
+	change := func(memoryMB int, previous map[string]json.RawMessage) {
+		t.Helper()
+		c, err := ObjectCache.Get(ctx, e.Store, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := c.Spec
+		spec.MemoryMB, spec.Previous = memoryMB, previous
+		e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: ObjectCache.Name(), ID: id, Spec: modulestest.JSON(t, spec)}}})
+	}
+	change(128, planted)
+	if got := recordOf(); !maps.EqualFunc(got, recorded, same) {
+		t.Errorf("a change that says what the site had: %v; want %v", got, recorded)
+	}
+	change(96, nil)
+	if got := recordOf(); !maps.EqualFunc(got, recorded, same) {
+		t.Errorf("a change that leaves it out: %v; want %v", got, recorded)
+	}
+
+	// A record written before this was checked.
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		r, err := tx.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		c, err := ObjectCache.Decode(r)
+		if err != nil {
+			return err
+		}
+		spec := c.Spec
+		spec.Previous = maps.Clone(recorded)
+		spec.Previous["env.APP_KEY"], spec.Previous["env.APP_DEBUG"] = planted["env.APP_KEY"], planted["env.APP_DEBUG"]
+		r.Spec = modulestest.JSON(t, spec)
+		return tx.Update(ctx, r)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: ObjectCache.Name(), ID: id}}})
+	doc := siteDoc(t, e, s.ID)
+	if valueAt(doc, "env.CACHE_STORE") != `"file"` || valueAt(doc, "env.REDIS_HOST") != "" || valueAt(doc, "php.extensions") != `["intl"]` {
+		t.Errorf("the site wasn't put back: %v", doc)
+	}
+	if valueAt(doc, "env.APP_KEY") != "" || valueAt(doc, "env.APP_DEBUG") != "" {
+		t.Errorf("removing the cache gave the site what its record was planted with: %v", doc)
+	}
 }
 
 // Seeing a site isn't seeing its performance: the suggestions of every
