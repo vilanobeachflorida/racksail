@@ -29,8 +29,13 @@ var cpanelTree embed.FS
 // homedir.tar, as pkgacct packs it; otherwise it is under homedir/, as
 // the backups cPanel makes for an account lay it out.
 func CPanelBackup(top string, homeTar bool) []byte {
-	files := map[string]string{}
-	home := map[string]string{}
+	return CPanelBackupWith(top, homeTar, nil)
+}
+
+// CPanelBackupWith is CPanelBackup with files added or replaced, by their
+// paths below the top directory, those of the home below homedir/.
+func CPanelBackupWith(top string, homeTar bool, changes map[string]string) []byte {
+	tree := map[string]string{}
 	err := fs.WalkDir(cpanelTree, "cpanel/cpmove-acme", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -45,22 +50,29 @@ func CPanelBackup(top string, homeTar bool) []byte {
 		}
 		// Go can't embed names with colons, so the tree spells the
 		// colons of mail files' flags as exclamation marks.
-		rel = strings.ReplaceAll(rel, "!2,", ":2,")
-		if h, ok := strings.CutPrefix(rel, "homedir/"); ok && homeTar {
-			home[h] = string(body)
-			return nil
-		}
-		files[top+"/"+rel] = string(body)
+		tree[strings.ReplaceAll(rel, "!2,", ":2,")] = string(body)
 		return nil
 	})
 	if err != nil {
 		panic(err)
 	}
-	cert, key := cpanelCertificate("example.com", []string{"example.com", "www.example.com"}, time.Date(2036, 1, 1, 0, 0, 0, 0, time.UTC), 1)
-	files[top+"/sslcerts/example_com_a1b2c_d3e4f_1798761599_0123456789abcdef.crt"] = cert
-	files[top+"/sslkeys/a1b2c_d3e4f_0123456789abcdef.key"] = key
-	expired, _ := cpanelCertificate("old.example.org", []string{"old.example.org"}, time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), 2)
-	files[top+"/sslcerts/old_example_org_f00ba_r1234_1577836800_fedcba9876543210.crt"] = expired
+	cert, key := CPanelCertificate("example.com", []string{"example.com", "www.example.com"}, time.Date(2036, 1, 1, 0, 0, 0, 0, time.UTC), 1)
+	tree["sslcerts/example_com_a1b2c_d3e4f_1798761599_0123456789abcdef.crt"] = cert
+	tree["sslkeys/a1b2c_d3e4f_0123456789abcdef.key"] = key
+	expired, _ := CPanelCertificate("old.example.org", []string{"old.example.org"}, time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), 2)
+	tree["sslcerts/old_example_org_f00ba_r1234_1577836800_fedcba9876543210.crt"] = expired
+	for rel, body := range changes {
+		tree[rel] = body
+	}
+	files := map[string]string{}
+	home := map[string]string{}
+	for rel, body := range tree {
+		if h, ok := strings.CutPrefix(rel, "homedir/"); ok && homeTar {
+			home[h] = body
+			continue
+		}
+		files[top+"/"+rel] = body
+	}
 	if homeTar {
 		files[top+"/homedir.tar"] = string(packTar(home))
 	}
@@ -75,10 +87,10 @@ func CPanelBackup(top string, homeTar bool) []byte {
 	return buf.Bytes()
 }
 
-// cpanelCertificate is a self-signed certificate for names, valid until
+// CPanelCertificate is a self-signed certificate for names, valid until
 // notAfter, and its key, both PEM encoded, made from seed so that they
 // are the same every time.
-func cpanelCertificate(name string, names []string, notAfter time.Time, seed byte) (string, string) {
+func CPanelCertificate(name string, names []string, notAfter time.Time, seed byte) (string, string) {
 	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{seed}, ed25519.SeedSize))
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(int64(seed)),

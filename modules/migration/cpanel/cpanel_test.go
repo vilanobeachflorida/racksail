@@ -46,23 +46,90 @@ func stage(t *testing.T, env *remotetest.Env, id store.ID, rel string, data []by
 // uploaded to a migration.
 func openUploaded(t *testing.T, top string, homeTar bool) *Importer {
 	t.Helper()
-	ctx := context.Background()
+	return uploaded(t, top, homeTar, nil).open()
+}
+
+// upload is an archive uploaded to a migration, which each job opens an
+// importer on anew.
+type upload struct {
+	t   *testing.T
+	env *remotetest.Env
+	id  store.ID
+	p   string
+}
+
+// uploaded uploads the synthetic account's archive, with the files
+// changes gives, to a migration.
+func uploaded(t *testing.T, top string, homeTar bool, changes map[string]string) *upload {
+	t.Helper()
 	env := remotetest.New(t)
 	id := store.NewID("mig")
-	p := stage(t, env, id, "upload/"+top+".tar.gz", fixtures.CPanelBackup(top, homeTar))
-	ar, err := remote.OpenArchive(ctx, env.Agent, id, p)
+	return &upload{t: t, env: env, id: id, p: stage(t, env, id, "upload/"+top+".tar.gz", fixtures.CPanelBackupWith(top, homeTar, changes))}
+}
+
+func (u *upload) open() *Importer {
+	u.t.Helper()
+	ctx := context.Background()
+	ar, err := remote.OpenArchive(ctx, u.env.Agent, u.id, u.p)
 	if err != nil {
-		t.Fatal(err)
+		u.t.Fatal(err)
 	}
 	s, ok := source.Lookup(Name)
 	if !ok {
-		t.Fatal("the cPanel source isn't registered")
+		u.t.Fatal("the cPanel source isn't registered")
 	}
-	imp, err := s.Open(ctx, source.Env{Migration: id, Reach: source.ReachUpload, Archive: ar})
+	imp, err := s.Open(ctx, source.Env{Migration: u.id, Reach: source.ReachUpload, Archive: ar})
+	if err != nil {
+		u.t.Fatal(err)
+	}
+	return imp.(*Importer)
+}
+
+// scan scans the archive with an importer of its own, as the scan job
+// does.
+func (u *upload) scan() *hooks.ImportInventory {
+	u.t.Helper()
+	inv, err := u.open().Scan(context.Background())
+	if err != nil {
+		u.t.Fatal(err)
+	}
+	if err := inv.Validate(); err != nil {
+		u.t.Fatal(err)
+	}
+	return inv
+}
+
+func secretsOf(t *testing.T, imp *Importer, items []capabilities.ArchiveItem) map[string]string {
+	t.Helper()
+	secrets, err := imp.Secrets(context.Background(), items)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return imp.(*Importer)
+	got := map[string]string{}
+	for _, s := range secrets {
+		got[s.Item+" "+s.Name] = s.Value
+	}
+	return got
+}
+
+func transfersOf(t *testing.T, imp *Importer, items []capabilities.ArchiveItem) map[string]hooks.ImportTransfer {
+	t.Helper()
+	ts, err := imp.Transfers(context.Background(), items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := hooks.ValidateTransfers(ts); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]hooks.ImportTransfer{}
+	for _, tr := range ts {
+		if tr.KeepsArchive() {
+			out["#"+tr.ID] = tr
+			continue
+		}
+		out[tr.Item+" "+tr.Data] = tr
+	}
+	return out
 }
 
 func find(items []capabilities.ArchiveItem, key string) *capabilities.ArchiveItem {
@@ -200,5 +267,169 @@ func TestNotCPanel(t *testing.T) {
 	}
 	if _, err := imp.Scan(ctx); !errors.Is(err, ErrNotCPanel) {
 		t.Fatalf("scan of another panel's backup: %v", err)
+	}
+}
+
+// A copy reads the archive with an importer opened for it, as the sync
+// job does: where each item's data is and the secrets kept come from the
+// account's settings and the home, read within homedir.tar, whatever was
+// read before, and the scan takes nothing out of the archive to read it.
+func TestCopyOnItsOwn(t *testing.T) {
+	for _, form := range []struct {
+		name, top string
+		homeTar   bool
+	}{
+		{"pkgacct", "cpmove-acme", true},
+		{"cPanel backup", "backup-11.17.2026_01-00-00_acme", false},
+	} {
+		t.Run(form.name, func(t *testing.T) {
+			u := uploaded(t, form.top, form.homeTar, nil)
+			inv := u.scan()
+			if inv.Source.Version != "pkgacct 10" || inv.Source.Hostname != "cpanel.example.net" {
+				t.Errorf("the source: %+v", inv.Source)
+			}
+			if _, err := u.env.Machine.Backend().Files.Stat(context.Background(), remote.StagingDir(u.id)+"/.cpanel"); err == nil {
+				t.Error("the scan took something out of the archive to read it")
+			}
+			items := inv.Accounts[0].Items
+			if db := find(items, "database:acme_shop"); db == nil || db.Database.Engine != "mariadb" || db.Database.Version != "10.6" {
+				t.Errorf("acme_shop, whose dump is larger than its start: %+v", db)
+			}
+			imp := u.open()
+			ts := transfersOf(t, imp, items)
+			home := form.top + "/homedir/"
+			if form.homeTar {
+				home = ""
+				if tr := ts["#"+homeID("acme")]; tr.Path != "cpmove-acme/homedir.tar" || tr.SizeBytes == 0 {
+					t.Errorf("homedir.tar's transfer: %+v", tr)
+				}
+			}
+			if tr := ts["mailbox:jo@example.com mail"]; tr.Path != home+"mail/example.com/jo" {
+				t.Errorf("jo's transfer: %+v", tr)
+			}
+			got := secretsOf(t, imp, items)
+			if h := got["mailbox:jo@example.com passwordHash"]; !strings.HasPrefix(h, "{SHA512-CRYPT}$6$saltsalt$") {
+				t.Errorf("jo's hash, read for a copy: %q", h)
+			}
+			// Secrets alone, with nothing read before them.
+			if h := secretsOf(t, u.open(), items)["mailbox:jo@example.com passwordHash"]; !strings.HasPrefix(h, "{SHA512-CRYPT}$6$saltsalt$") {
+				t.Errorf("jo's hash, read alone: %q", h)
+			}
+		})
+	}
+}
+
+// A renewal leaves the certificate it replaces beside it, with a key of
+// its own: the inventory, the copy and the key kept are all the newer
+// one's.
+func TestRenewedCertificate(t *testing.T) {
+	defer func(old func() time.Time) { now = old }(now)
+	now = func() time.Time { return time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC) }
+	cert, key := fixtures.CPanelCertificate("example.com", []string{"example.com", "www.example.com"}, time.Date(2037, 1, 1, 0, 0, 0, 0, time.UTC), 3)
+	u := uploaded(t, "cpmove-acme", true, map[string]string{
+		"sslcerts/example_com_99999_88888_1830297599_fedcba9876543210.crt": cert,
+		"sslkeys/99999_88888_fedcba9876543210.key":                         key,
+	})
+	inv := u.scan()
+	items := inv.Accounts[0].Items
+	c := find(items, "certificate:example.com")
+	if c == nil || !c.Certificate.NotAfter.Equal(time.Date(2037, 1, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("the certificate: %+v", c)
+	}
+	if warned(inv, "more than one account") {
+		t.Errorf("the renewal reads as a certificate of another account: %+v", inv.Warnings)
+	}
+	imp := u.open()
+	if tr := transfersOf(t, imp, items)["certificate:example.com pem"]; tr.Path != "cpmove-acme/sslcerts/example_com_99999_88888_1830297599_fedcba9876543210.crt" {
+		t.Errorf("the certificate's transfer: %+v", tr)
+	}
+	if k := secretsOf(t, imp, items)["certificate:example.com key"]; k != key {
+		t.Errorf("the key kept isn't the renewal's: %q", k)
+	}
+}
+
+// A directory protected with cPanel's Directory Privacy has the site run
+// where .htaccess files are read, and its password file come over from
+// the home, as the site's data the migration places.
+func TestDirectoryPrivacy(t *testing.T) {
+	for _, form := range []struct {
+		name, top string
+		homeTar   bool
+	}{
+		{"pkgacct", "cpmove-acme", true},
+		{"cPanel backup", "backup-11.17.2026_01-00-00_acme", false},
+	} {
+		t.Run(form.name, func(t *testing.T) {
+			u := uploaded(t, form.top, form.homeTar, nil)
+			imp := u.open()
+			inv, err := imp.Scan(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			res := imp.Htaccess()["site:example.com"]
+			if !res.Apache || res.Home != "/home/acme" || res.User != "acme" || !slices.Equal(res.PasswordFiles, []string{"/home/acme/.htpasswds/public_html/designer/passwd"}) {
+				t.Fatalf("example.com's .htaccess files: %+v", res)
+			}
+			if _, ok := imp.Htaccess()["site:shop.example.com"]; ok {
+				t.Error("the shop has the .htaccess files of the site it is inside")
+			}
+			items := inv.Accounts[0].Items
+			site := find(items, "site:example.com")
+			if site == nil || !site.Site.Htaccess {
+				t.Fatalf("example.com doesn't read its .htaccess files: %+v", site)
+			}
+			// The migration adds the password file to the site's data, as
+			// it does after every scan.
+			site.Data = append(site.Data, capabilities.ItemData{Name: "htpasswd-1", Type: capabilities.ContentFiles, Format: capabilities.FormatRaw})
+			home := form.top + "/homedir/"
+			if form.homeTar {
+				home = ""
+			}
+			for name, imp := range map[string]*Importer{"after the scan": imp, "on its own": u.open()} {
+				tr := transfersOf(t, imp, []capabilities.ArchiveItem{*site})["site:example.com htpasswd-1"]
+				if tr.Path != home+".htpasswds/public_html/designer/passwd" || tr.SizeBytes == 0 {
+					t.Errorf("%s, the password file's transfer: %+v", name, tr)
+				}
+			}
+		})
+	}
+}
+
+// What cPanel's mail does that doesn't come over is in the plan: domain
+// forwarders, filters, copies a mailbox forwards, mail to the account's
+// own mailbox and what that mailbox holds, and pipes; the pipe of an
+// automatic reply that comes over isn't.
+func TestMailLeftBehind(t *testing.T) {
+	inv := uploaded(t, "cpmove-acme", true, map[string]string{
+		"vad/example.com":               "example.com: example.org\n",
+		"vf/example.com":                "# Exim filter - auto-generated by cPanel.\nif $header_subject: contains \"SPAM\" then save \"/dev/null\" endif\n",
+		"homedir/etc/example.com/jo/filter": "# Exim filter\nif $header_from: contains \"boss\" then deliver \"jo@outside.example\" endif\n",
+		"va/example.com": "jo@example.com: jo@example.com, boss@outside.example\nowner@example.com: acme\n" +
+			"sales@example.com: sales@example.com,\"|/usr/local/cpanel/bin/autorespond sales@example.com /home/acme/.autorespond\"\n" +
+			"pipe@example.com: \"|/home/acme/bin/handler.php\"\n*: acme\n",
+	}).scan()
+	items := inv.Accounts[0].Items
+	for _, w := range []string{
+		"forwards all its mail to the same addresses at example.org",
+		"example.com has mail filters",
+		"jo@example.com has mail filters of its own",
+		"forwards a copy to boss@outside.example",
+		"Mail to owner@example.com goes to acme's own mailbox",
+		"Mail to addresses example.com doesn't have goes to acme's own mailbox",
+		"own mailbox, mail/ in its home, holds",
+		"piped to the program |/home/acme/bin/handler.php",
+	} {
+		if !warned(inv, w) {
+			t.Errorf("no warning that %s among %+v", w, inv.Warnings)
+		}
+	}
+	if warned(inv, "autorespond") {
+		t.Errorf("the automatic reply's pipe is warned of: %+v", inv.Warnings)
+	}
+	if find(items, "mail_alias:jo@example.com") != nil {
+		t.Error("a mailbox's forward came over as an alias of its address")
+	}
+	if find(items, "autoresponder:sales@example.com") == nil {
+		t.Error("sales's automatic reply didn't come over")
 	}
 }

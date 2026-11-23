@@ -1,6 +1,7 @@
 package cpanel
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/modules/migration/htaccess"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 )
 
@@ -250,6 +252,21 @@ func (a *account) siteItem(s site, certs map[string]string, items *[]capabilitie
 	if key, ok := certs[s.domain]; ok {
 		it.Site.Certificate = key
 	}
+	if res, ok := a.htaccess[s.key]; ok {
+		if res.Apache {
+			source.ReadsHtaccess(it.Site, s.php)
+		}
+		apache := 0
+		for _, l := range res.Lines {
+			switch {
+			case l.Outcome == htaccess.Apache && apache < 3:
+				apache++
+				w.add(s.key, "%s: line %d of %s, %q, is something only Apache does, so the site runs on the Apache-compatible stack", s.domain, l.Line, l.File, l.Text)
+			case l.Outcome == htaccess.Setting:
+				w.add(s.key, "%s: %s sets %s for PHP, which PHP-FPM doesn't read there; set it in the site's PHP settings", s.domain, l.File, l.Value)
+			}
+		}
+	}
 	keep(items, it)
 }
 
@@ -279,18 +296,70 @@ func (a *account) mailItems(items *[]capabilities.ArchiveItem, keep keeper, w *w
 			}
 		}
 		for _, f := range va.Forwarders {
+			// Mail to a mailbox that also forwards stays in the mailbox and
+			// goes on as a copy, which a mailbox here doesn't do.
+			if box, _, _ := strings.Cut(f.Address, "@"); slices.Contains(a.mailboxes[d], box) {
+				w.add(source.Key(capabilities.ItemMailbox, f.Address), "%s keeps its mail and forwards a copy to %s on the old server; the copies don't come over, as it is a mailbox here, so set the forward up again once it is imported",
+					f.Address, strings.Join(f.Destinations, ", "))
+				continue
+			}
 			keep(items, capabilities.ArchiveItem{Type: capabilities.ItemMailAlias, Key: source.Key(capabilities.ItemMailAlias, f.Address), Title: f.Address,
 				MailAlias: &capabilities.MailAliasItem{Address: f.Address, Destinations: f.Destinations}})
 		}
 	}
-	for _, skipped := range a.valiasesSkipped {
-		w.add("", "%s's forwarder %s goes to a program or a file, which doesn't come over", a.user, skipped)
+	domains := slices.Sorted(maps.Keys(a.valiases))
+	for _, d := range domains {
+		for _, s := range a.valiases[d].Skipped {
+			a.skippedDestination(d, s, w)
+		}
 	}
 	for addr := range a.autoresponders {
 		box, d, _ := strings.Cut(addr, "@")
 		if !slices.Contains(a.mailboxes[d], box) {
 			w.add("", "%s has an automatic reply for %s, which isn't one of its mailboxes, so it doesn't come over", a.user, addr)
 		}
+	}
+	for _, d := range slices.Sorted(maps.Keys(a.domainForwards)) {
+		w.add(source.Key(capabilities.ItemMailDomain, d), "%s forwards all its mail to the same addresses at %s on the old server, which doesn't come over; add forwarders or a catch-all for it here",
+			d, strings.Join(a.domainForwards[d], ", "))
+	}
+	for _, d := range a.filtered {
+		w.add(source.Key(capabilities.ItemMailDomain, d), "%s has mail filters on the old server, which don't come over; set them up again here", d)
+	}
+	for _, addr := range a.boxFilters {
+		w.add(source.Key(capabilities.ItemMailbox, addr), "%s has mail filters of its own on the old server, which don't come over; set them up again here", addr)
+	}
+	if a.ownMail > 0 {
+		w.add("", "%s's own mailbox, mail/ in its home, holds %s of mail, which doesn't come over; move what should stay into a mailbox that does before the switch",
+			a.user, sizeText(a.ownMail))
+	}
+}
+
+// skippedDestination says what becomes of mail a forwarder or a
+// catch-all sends somewhere other than an address.
+func (a *account) skippedDestination(domain string, s Skipped, w *warnings) {
+	what := "Mail to " + s.Address
+	if s.Address == "*" {
+		what = "Mail to addresses " + domain + " doesn't have"
+	}
+	switch s.Kind {
+	case DestAutoreply:
+		// The reply comes over as an item of its own, with its mailbox.
+		if _, ok := a.autoresponders[s.Address]; !ok {
+			w.add("", "%s gets an automatic reply whose settings aren't in the archive, so it doesn't come over", what)
+		}
+	case DestProgram:
+		w.add("", "%s is piped to the program %s on the old server, which doesn't come over", what, s.Destination)
+	case DestFile:
+		w.add("", "%s is written to the file %s on the old server, which doesn't come over", what, s.Destination)
+	case DestUser:
+		if s.Destination == a.user {
+			w.add("", "%s goes to %s's own mailbox on the old server, which doesn't come over; forward it to a mailbox that does", what, a.user)
+			return
+		}
+		w.add("", "%s goes to the old server's user %s, which doesn't come over", what, s.Destination)
+	default:
+		w.add("", "%s goes to %s on the old server, which doesn't come over", what, s.Destination)
 	}
 }
 

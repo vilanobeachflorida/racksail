@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,13 +16,22 @@ import (
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 )
 
-// A live transfer asks WHM's API, signed in with an API token, for the
-// server's accounts and packages and has pkgacct package each account,
-// through cPanel's own full backup of it into its home. SSH then copies
-// each archive into the staging directory, read as the account's own
-// user, so a link the account made there leads nowhere it couldn't read
-// anyway; nothing else is run there, and the server changes no more than
-// the backup each copy makes in the account's home.
+// A live transfer asks WHM's API, signed in with root's API token, for
+// the server's accounts and packages, and has pkgacct package each
+// account as WHM's own transfers do: start_background_pkgacct writes
+// /home/cpmove-<user>.tar.gz at a low priority, outside the account's
+// home and its quota, and the session's log says when it is done. SSH
+// then copies the archive into the staging directory, as the user signed
+// in as: the archive is root's, in a directory only root writes, so no
+// link of an account's is on the way. Nothing else is run there but what
+// reads, so the archive stays in /home, replaced by the next pkgacct of
+// the account, and the plan says so.
+
+// tarRoot is where pkgacct writes the archives.
+const tarRoot = "/home"
+
+// archivePath is where pkgacct writes an account's archive.
+func archivePath(user string) string { return tarRoot + "/cpmove-" + user + ".tar.gz" }
 
 // connect opens the WHM API and, for the copies, SSH to the same host,
 // with the host key and secret the settings give.
@@ -35,14 +42,8 @@ func connect(ctx context.Context, env *source.Env, r source.Reacher) error {
 	if env.Settings.API == nil {
 		return fmt.Errorf("the source has no API settings")
 	}
-	api := *env.Settings.API
-	// WHM takes its tokens as "whm <user>:<token>"; a prefix left as the
-	// default signs in as root.
-	if strings.EqualFold(api.Header, "Authorization") && (api.Prefix == "" || api.Prefix == "Bearer ") {
-		api.Prefix = "whm root:"
-	}
 	var err error
-	if env.API, err = r.API(ctx, api); err != nil {
+	if env.API, err = r.API(ctx, whmSettings(*env.Settings.API)); err != nil {
 		return err
 	}
 	ep, err := sshEndpoint(env.Settings)
@@ -51,6 +52,23 @@ func connect(ctx context.Context, env *source.Env, r source.Reacher) error {
 	}
 	env.Session, err = r.SSH(ctx, ep)
 	return err
+}
+
+// whmSettings are the API settings WHM is asked with: WHM takes its
+// tokens as "whm <user>:<token>", root's when the settings leave the
+// header as it comes, and has its functions below json-api/, which the
+// URL may name already, as cPanel's own examples do.
+func whmSettings(s source.APISettings) source.APISettings {
+	if (s.Header == "" || strings.EqualFold(s.Header, "Authorization")) && (s.Prefix == "" || strings.EqualFold(strings.TrimSpace(s.Prefix), "Bearer")) {
+		s.Header, s.Prefix = "Authorization", "whm root:"
+	}
+	if u, err := url.Parse(s.URL); err == nil {
+		if p := strings.TrimRight(u.Path, "/"); p == "/json-api" || strings.HasSuffix(p, "/json-api") {
+			u.Path = strings.TrimSuffix(p, "json-api")
+			s.URL = u.String()
+		}
+	}
+	return s
 }
 
 // sshEndpoint is how the archives are copied: SSH to the API's host, as
@@ -82,24 +100,23 @@ func sshEndpoint(s source.Settings) (*hooks.SSHEndpoint, error) {
 type live struct {
 	api     *source.APIClient
 	session *remote.Session
-	staging string
-	// homes are the accounts' homes, by name, as WHM lists them.
-	homes map[string]string
 }
 
 func newLive(env source.Env) *live {
-	return &live{api: env.API, session: env.Session, staging: remote.StagingDir(env.Migration), homes: map[string]string{}}
+	return &live{api: env.API, session: env.Session}
 }
 
-// Waiting on pkgacct: how often the backups are looked at, and for how
-// long at most. Tests shorten them.
+// Waiting on pkgacct: how often its log is read, for how long at most,
+// and how long it may print and write nothing before it is taken to have
+// stopped. Tests shorten them.
 var (
-	pollEvery = 5 * time.Second
-	pollFor   = 6 * time.Hour
+	pollEvery  = 5 * time.Second
+	pollFor    = 12 * time.Hour
+	stallAfter = 30 * time.Minute
 )
 
 // ErrBackup says pkgacct couldn't make an account's archive.
-var ErrBackup = errors.New("cPanel didn't make the account's backup")
+var ErrBackup = errors.New("pkgacct didn't make the account's archive")
 
 // whmMeta is the part of every WHM API 1 answer that says how it went.
 type whmMeta struct {
@@ -120,6 +137,11 @@ func (l *live) whm(ctx context.Context, fn string, query url.Values, v any) erro
 	if err != nil {
 		return err
 	}
+	return decodeWHM(fn, raw, v)
+}
+
+// decodeWHM reads a WHM API 1 answer, its data into v.
+func decodeWHM(fn string, raw []byte, v any) error {
 	var meta whmMeta
 	if err := json.Unmarshal(raw, &meta); err != nil {
 		return fmt.Errorf("WHM answered %s with what isn't its JSON: %w", fn, err)
@@ -139,44 +161,9 @@ func (l *live) whm(ctx context.Context, fn string, query url.Values, v any) erro
 	return nil
 }
 
-// uapi calls a cPanel UAPI function as an account, through WHM's cpanel
-// function, and decodes its data into v.
-func (l *live) uapi(ctx context.Context, user, module, fn string, v any) error {
-	q := url.Values{
-		"cpanel_jsonapi_user": {user}, "cpanel_jsonapi_apiversion": {"3"},
-		"cpanel_jsonapi_module": {module}, "cpanel_jsonapi_func": {fn},
-	}
-	raw, err := l.api.Get(ctx, "json-api/cpanel", q, 0)
-	if err != nil {
-		return err
-	}
-	var res struct {
-		Result struct {
-			Status int             `json:"status"`
-			Errors []string        `json:"errors"`
-			Data   json.RawMessage `json:"data"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal(raw, &res); err != nil {
-		return fmt.Errorf("cPanel answered %s::%s with what isn't its JSON: %w", module, fn, err)
-	}
-	if res.Result.Status != 1 {
-		return fmt.Errorf("cPanel refused %s::%s for %s: %s", module, fn, user, oneLine(strings.Join(res.Result.Errors, "; "), 300))
-	}
-	if v == nil || len(res.Result.Data) == 0 {
-		return nil
-	}
-	return json.Unmarshal(res.Result.Data, v)
-}
-
 // whmAccount is an account as listaccts lists it.
 type whmAccount struct {
-	User      string          `json:"user"`
-	Domain    string          `json:"domain"`
-	Email     string          `json:"email"`
-	Plan      string          `json:"plan"`
-	Partition string          `json:"partition"`
-	Suspended json.RawMessage `json:"suspended"`
+	User string `json:"user"`
 }
 
 // whmPackage is a package as listpkgs lists it.
@@ -194,17 +181,22 @@ type whmPackage struct {
 func limit(v any) int64 {
 	switch x := v.(type) {
 	case float64:
-		return int64(x)
+		if x >= 0 && x < 1<<53 {
+			return int64(x)
+		}
 	case string:
 		n, _ := strconv.ParseInt(strings.TrimSpace(x), 10, 64)
-		return n
+		return max(n, 0)
 	}
 	return 0
 }
 
-// loadLive lists the server's accounts and packages and has each
-// account's archive made and copied, for the scan; Transfers reads them
-// as the scan left them.
+// loadLive lists the server's accounts and packages. A scan has pkgacct
+// make each account's archive and copies it into the staging directory
+// to read, where it stays for the copies to read where their data is in
+// the archives they make; an account whose archive can't be had is left
+// out, and the plan says why. Otherwise the archives are read as the scan
+// left them.
 func (im *Importer) loadLive(ctx context.Context, scan bool) error {
 	l := newLive(im.env)
 	im.live = l
@@ -230,6 +222,7 @@ func (im *Importer) loadLive(ctx context.Context, scan bool) error {
 	var pkgs struct {
 		Pkg []whmPackage `json:"pkg"`
 	}
+	im.server.plans = nil
 	if err := l.whm(ctx, "listpkgs", nil, &pkgs); err == nil {
 		for _, p := range pkgs.Pkg {
 			if strings.TrimSpace(p.Name) == "" {
@@ -239,165 +232,157 @@ func (im *Importer) loadLive(ctx context.Context, scan bool) error {
 			im.server.plans = append(im.server.plans, planInfo{name: p.Name, limits: planLimits(limits, limit(p.Quota)<<20)})
 		}
 	}
-	slices.SortFunc(accts.Acct, func(a, b whmAccount) int { return strings.Compare(a.User, b.User) })
+	var users []string
 	for _, a := range accts.Acct {
-		if !validUser(a.User) {
-			continue
+		if validUser(a.User) && !slices.Contains(users, a.User) {
+			users = append(users, a.User)
 		}
-		part := strings.Trim(a.Partition, "/")
-		if part == "" || strings.Contains(part, "..") {
-			part = "home"
-		}
-		l.homes[a.User] = "/" + part + "/" + a.User
-		p := &pack{user: a.User, from: liveID(a.User)}
-		im.packs = append(im.packs, p)
 	}
-	if len(im.packs) == 0 {
+	slices.Sort(users)
+	if len(users) == 0 {
 		return fmt.Errorf("WHM lists no accounts this token may see")
 	}
-	for _, p := range im.packs {
-		dest := im.scratch() + "/" + p.user + ".tar.gz"
+	var kept int64
+	for _, user := range users {
+		dest := im.scratch() + "/" + user + ".tar.gz"
+		var size int64
+		if scan {
+			var err error
+			if size, err = im.copyForScan(ctx, user, dest); err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				im.notes.add("", "%s doesn't come over: %v; scan again once that is seen to", user, err)
+				continue
+			}
+		} else {
+			// The last archive pkgacct made of the account is about what
+			// the next copy takes.
+			size, _ = l.size(ctx, archivePath(user))
+		}
 		ar, err := l.session.Archive(dest)
 		if err != nil {
 			return err
 		}
-		// What comes over, and from where in each archive, is what the
-		// scan read, so Transfers reads the archives the scan copied; a
-		// scan copies them anew.
-		entries, truncated, err := ar.List(ctx)
-		if scan || err != nil {
-			file, err := l.backup(ctx, p.user)
-			if err != nil {
-				return err
+		p, err := livePack(ctx, ar, user)
+		if err != nil {
+			// An account the scan didn't read has nothing to copy.
+			if scan {
+				im.notes.add("", "%s doesn't come over: %v; scan again once that is seen to", user, err)
 			}
-			if _, err := l.fetch(ctx, p.user, file, dest); err != nil {
-				return err
-			}
-			if entries, truncated, err = ar.List(ctx); err != nil {
-				return fmt.Errorf("reading %s's backup: %w", p.user, err)
-			}
+			continue
 		}
-		found := findPacks(entries)
-		if len(found) != 1 || found[0].user != p.user {
-			return fmt.Errorf("%s's backup isn't the account's cpmove archive", p.user)
+		p.size = size
+		kept += size
+		im.packs = append(im.packs, p)
+	}
+	if len(im.packs) == 0 {
+		if scan {
+			return fmt.Errorf("no account's archive could be had: %s", im.notes.list[0].Message)
 		}
-		p.top, p.entries, p.homeTar, p.ar, p.truncated, p.listed = found[0].top, found[0].entries, found[0].homeTar, ar, truncated, true
+		return fmt.Errorf("the scan read no account's archive; scan again")
+	}
+	if scan {
+		im.notes.add("", "The scan copied the accounts' archives, %s in all, into the migration's staging directory, where they stay until the migration is finished or deleted; each copy of the data has pkgacct make them anew and copies those beside them", sizeText(kept))
+		im.notes.add("", "pkgacct leaves each account's archive on the old server as /home/cpmove-<account>.tar.gz, %s in all, and each copy of the data replaces them; delete them there once the migration is finished", sizeText(kept))
 	}
 	return nil
 }
 
-// backupName is the name of a full backup cPanel writes into an
-// account's home: backup-<month>.<day>.<year>_<hour>-<minute>-<second>_<user>.tar.gz.
-var backupName = regexp.MustCompile(`^backup-([0-9]{1,2})\.([0-9]{1,2})\.([0-9]{4})_([0-9]{2})-([0-9]{2})-([0-9]{2})_([a-z][a-z0-9_-]{0,31})\.tar\.gz$`)
-
-// backupTime is when a backup's name says it was made.
-func backupTime(name string) (time.Time, string, bool) {
-	m := backupName.FindStringSubmatch(name)
-	if m == nil {
-		return time.Time{}, "", false
+// copyForScan has pkgacct make an account's archive and copies it to
+// dest, when the staging directory's disk has room for it, and says how
+// large it is.
+func (im *Importer) copyForScan(ctx context.Context, user, dest string) (int64, error) {
+	size, err := im.live.pkgacct(ctx, user)
+	if err != nil {
+		return 0, err
 	}
-	n := make([]int, 6)
-	for i := range n {
-		n[i], _ = strconv.Atoi(m[i+1])
+	if im.env.Room != nil {
+		if room := im.env.Room(ctx); size > room {
+			return size, fmt.Errorf("its archive takes %s, and the staging directory's disk has room for %s", sizeText(size), sizeText(room))
+		}
 	}
-	t := time.Date(n[2], time.Month(n[0]), n[1], n[3], n[4], n[5], 0, time.UTC)
-	return t, m[7], true
+	if _, err := im.live.fetch(ctx, user, dest, im.env.BandwidthKiB); err != nil {
+		return size, err
+	}
+	return size, nil
 }
 
-// backup has pkgacct make the account's archive, through cPanel's full
-// backup into its home, and waits until it is whole: listed by cPanel,
-// and the same size twice in a row. It returns the archive's path.
-func (l *live) backup(ctx context.Context, user string) (string, error) {
-	before, err := l.backups(ctx, user)
+// livePack is the account's archive pkgacct made, as it lays it out:
+// below cpmove-<user>/.
+func livePack(ctx context.Context, ar *remote.Archive, user string) (*pack, error) {
+	entries, truncated, err := ar.List(ctx)
 	if err != nil {
-		return "", err
+		return nil, fmt.Errorf("its archive can't be read: %w", err)
 	}
-	if err := l.uapi(ctx, user, "Backup", "fullbackup_to_homedir", nil); err != nil {
-		return "", fmt.Errorf("%w: %v", ErrBackup, err)
+	found := findPacks(entries)
+	if len(found) != 1 || found[0].user != user || found[0].top != liveID(user) {
+		return nil, fmt.Errorf("its archive isn't the %s archive pkgacct makes", liveID(user))
+	}
+	p := found[0]
+	p.ar, p.truncated, p.from = ar, truncated, liveID(user)
+	return p, nil
+}
+
+// pkgacct has pkgacct make an account's archive, waits until its log says
+// it is done, and says how large the archive is.
+func (l *live) pkgacct(ctx context.Context, user string) (int64, error) {
+	var started struct {
+		SessionID string `json:"session_id"`
+	}
+	q := url.Values{"user": {user}, "tarroot": {tarRoot}, "compressionsetting": {"compress"}, "low_priority": {"1"},
+		"serialized_output": {"1"}, "skiplogs": {"1"}, "skipbwdata": {"1"}}
+	if err := l.whm(ctx, "start_background_pkgacct", q, &started); err != nil {
+		return 0, fmt.Errorf("%w: %v", ErrBackup, err)
+	}
+	if started.SessionID == "" || len(started.SessionID) > 256 {
+		return 0, fmt.Errorf("%w: WHM didn't say which session makes it", ErrBackup)
 	}
 	deadline := time.Now().Add(pollFor)
-	last := int64(-1)
+	quiet, lastLen, lastSize := time.Now(), -1, int64(-1)
 	for {
-		names, err := l.backups(ctx, user)
-		if err != nil {
-			return "", err
+		var res struct {
+			Log string `json:"log"`
 		}
-		if name := newest(names, before); name != "" {
-			p := path.Join(l.home(user), name)
-			size, err := l.size(ctx, p)
+		if err := l.whm(ctx, "fetch_pkgacct_master_log", url.Values{"session_id": {started.SessionID}}, &res); err != nil {
+			return 0, fmt.Errorf("%w: %v", ErrBackup, err)
+		}
+		st := ParsePkgacctLog(res.Log)
+		if st.Done {
+			size, err := l.size(ctx, archivePath(user))
 			if err != nil {
-				return "", err
+				return 0, err
 			}
-			if size > 0 && size == last {
-				return p, nil
+			if size <= 0 {
+				return 0, fmt.Errorf("%w: pkgacct finished without leaving %s", ErrBackup, archivePath(user))
 			}
-			last = size
+			return size, nil
+		}
+		switch {
+		case len(res.Log) != lastLen:
+			lastLen, quiet = len(res.Log), time.Now()
+		case time.Since(quiet) > stallAfter:
+			// pkgacct prints nothing while it packs a large home; what it
+			// writes says it is still at it.
+			size := l.written(ctx, user)
+			if size == lastSize {
+				return 0, fmt.Errorf("%w: pkgacct stopped after %q", ErrBackup, st.Last)
+			}
+			lastSize, quiet = size, time.Now()
 		}
 		if time.Now().After(deadline) {
-			return "", fmt.Errorf("%w: %s's backup wasn't done after %s", ErrBackup, user, pollFor)
+			return 0, fmt.Errorf("%w: pkgacct wasn't done after %s", ErrBackup, pollFor)
 		}
 		select {
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return 0, ctx.Err()
 		case <-time.After(pollEvery):
 		}
 	}
 }
 
-// home is an account's home directory on the server.
-func (l *live) home(user string) string {
-	if h, ok := l.homes[user]; ok {
-		return h
-	}
-	return "/home/" + user
-}
-
-// backups lists the full backups in an account's home, as cPanel lists
-// them: their names, or objects that name them.
-func (l *live) backups(ctx context.Context, user string) ([]string, error) {
-	var raw []json.RawMessage
-	if err := l.uapi(ctx, user, "Backup", "list_backups", &raw); err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, r := range raw {
-		var name string
-		if json.Unmarshal(r, &name) != nil {
-			var obj struct {
-				File string `json:"file"`
-				Name string `json:"name"`
-			}
-			if json.Unmarshal(r, &obj) != nil {
-				continue
-			}
-			name = obj.File
-			if name == "" {
-				name = obj.Name
-			}
-		}
-		name = path.Base(name)
-		if _, owner, ok := backupTime(name); ok && owner == user {
-			out = append(out, name)
-		}
-	}
-	return out, nil
-}
-
-// newest is the newest backup of names that wasn't there before.
-func newest(names, before []string) string {
-	best, bestAt := "", time.Time{}
-	for _, n := range names {
-		if slices.Contains(before, n) {
-			continue
-		}
-		if at, _, ok := backupTime(n); ok && !at.Before(bestAt) {
-			best, bestAt = n, at
-		}
-	}
-	return best
-}
-
-// size is a file's size on the server, as du prints it.
+// size is a file's size on the server, as du prints it; 0 for one that
+// isn't there.
 func (l *live) size(ctx context.Context, p string) (int64, error) {
 	out, err := l.session.Output(ctx, "/usr/bin/du", "-sb", p)
 	if err != nil {
@@ -410,16 +395,27 @@ func (l *live) size(ctx context.Context, p string) (int64, error) {
 	return source.ParseDu(out)[p], nil
 }
 
-// fetch copies an account's archive over SSH into dest, read as the
-// account's user when the session signs in as root.
-func (l *live) fetch(ctx context.Context, user, file, dest string) (remote.PullStats, error) {
-	as := ""
-	if l.session.User() == "root" {
-		as = user
-	}
-	stats, err := l.session.PullFile(ctx, as, file, dest, 0)
+// written is how much pkgacct has written of an account's archive: its
+// working directory and the archive itself.
+func (l *live) written(ctx context.Context, user string) int64 {
+	work := tarRoot + "/cpmove-" + user
+	res, err := l.session.Run(ctx, "/usr/bin/du", "-sb", work, archivePath(user))
 	if err != nil {
-		return stats, fmt.Errorf("copying %s's backup over SSH: %w", user, err)
+		return -1
+	}
+	var n int64
+	for _, size := range source.ParseDu(res.Stdout) {
+		n += size
+	}
+	return n
+}
+
+// fetch copies an account's archive over SSH into dest, at no more than
+// bandwidthKiB a second when it isn't zero.
+func (l *live) fetch(ctx context.Context, user, dest string, bandwidthKiB int) (remote.PullStats, error) {
+	stats, err := l.session.PullFile(ctx, "", archivePath(user), dest, bandwidthKiB)
+	if err != nil {
+		return stats, fmt.Errorf("copying %s's archive over SSH: %w", user, err)
 	}
 	return stats, nil
 }

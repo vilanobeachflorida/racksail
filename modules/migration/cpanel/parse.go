@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
@@ -232,7 +233,50 @@ type Valiases struct {
 	CatchAll string
 	// Skipped are the destinations that aren't addresses, such as pipes
 	// to programs and files, which don't come over.
-	Skipped []string
+	Skipped []Skipped
+}
+
+// Skipped is a destination of a valiases line that isn't an address.
+type Skipped struct {
+	// Address is the forwarder's address, or * for the catch-all.
+	Address, Destination string
+	Kind                 DestinationKind
+}
+
+// DestinationKind is what a destination that isn't an address is.
+type DestinationKind string
+
+// Kinds of destinations that aren't addresses.
+const (
+	// DestAutoreply is the pipe cPanel adds for an automatic reply, which
+	// comes over as the reply itself.
+	DestAutoreply DestinationKind = "autoreply"
+	DestProgram   DestinationKind = "program"
+	DestFile      DestinationKind = "file"
+	// DestUser is a user of the server, such as the account's own, whose
+	// mail is its default mailbox.
+	DestUser  DestinationKind = "user"
+	DestOther DestinationKind = "other"
+)
+
+// autorespond is the program cPanel pipes mail to for automatic replies.
+const autorespond = "|/usr/local/cpanel/bin/autorespond"
+
+// localUser is a user of the server, as a destination names one.
+var localUser = regexp.MustCompile(`^[a-z_][a-z0-9_.-]{0,31}$`)
+
+func destinationKind(d string) DestinationKind {
+	switch {
+	case strings.HasPrefix(d, autorespond+" ") || d == autorespond:
+		return DestAutoreply
+	case strings.HasPrefix(d, "|"):
+		return DestProgram
+	case strings.HasPrefix(d, "/"):
+		return DestFile
+	case localUser.MatchString(d):
+		return DestUser
+	}
+	return DestOther
 }
 
 // ParseValiases reads a domain's valiases: lines of address: destinations,
@@ -259,9 +303,13 @@ func ParseValiases(domain string, data []byte) Valiases {
 				// discarding it, which Racksail does when no catch-all is
 				// set.
 			case capabilities.ValidEmail(low):
-				dests = append(dests, low)
+				// An address that names itself keeps a copy, which its
+				// mailbox does anyway.
+				if low != addr {
+					dests = append(dests, low)
+				}
 			default:
-				v.Skipped = append(v.Skipped, addr+": "+d)
+				v.Skipped = append(v.Skipped, Skipped{Address: addr, Destination: d, Kind: destinationKind(d)})
 			}
 		}
 		switch {
@@ -762,15 +810,111 @@ func ParseArchiveVersion(data []byte) string {
 
 var versionText = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_~-]{0,63}$`)
 
-// ParseQuotaFile reads the account's disk quota, in MiB as pkgacct's
-// quota file keeps it, in bytes; 0 for none.
+// ParseQuotaFile reads the account's disk quota from pkgacct's quota
+// file, in bytes; 0 for none. cPanel keeps it in bytes, and older servers
+// wrote MiB, which a number too small to be a quota in bytes, below 16
+// MiB, tells.
 func ParseQuotaFile(data []byte) int64 {
 	for _, line := range lines(data) {
-		if n, err := strconv.ParseInt(strings.TrimSpace(line), 10, 64); err == nil && n > 0 && n < 1<<40 {
+		n, err := strconv.ParseInt(strings.TrimSpace(line), 10, 64)
+		switch {
+		case err != nil || n <= 0:
+		case n < 1<<24:
 			return n << 20
+		default:
+			return n
 		}
 	}
 	return 0
+}
+
+// ParseHomedirPaths reads the account's home directory from the
+// archive's homedir_paths: its first line that is a clean absolute path.
+func ParseHomedirPaths(data []byte) string {
+	for _, line := range lines(data) {
+		p := strings.TrimSpace(line)
+		if path.IsAbs(p) && path.Clean(p) == p && p != "/" && !strings.ContainsFunc(p, unicode.IsControl) {
+			return p
+		}
+	}
+	return ""
+}
+
+// ParseDomainForwards reads a domain's domain forwarders, as
+// /etc/vdomainaliases/<domain> keeps them and vad/<domain> in a cpmove
+// archive: the domains its mail goes on to, the local part kept.
+func ParseDomainForwards(data []byte) []string {
+	var out []string
+	for _, line := range lines(data) {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if _, rest, ok := strings.Cut(line, ":"); ok {
+			line = strings.TrimSpace(rest)
+		}
+		if d := strings.ToLower(line); capabilities.ValidDNSName(d) && !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// HasFilters reports whether an Exim filter file, as cPanel keeps a
+// domain's in /etc/vfilters/<domain> and a mailbox's in its home's
+// etc/<domain>/<mailbox>/filter, has a rule rather than only the comments
+// cPanel writes in an empty one.
+func HasFilters(data []byte) bool {
+	for _, line := range lines(data) {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			return true
+		}
+	}
+	return false
+}
+
+// PkgacctLog is what the log of a pkgacct session says so far.
+type PkgacctLog struct {
+	// Done says pkgacct finished.
+	Done bool
+	// Last is the last line it printed, for when it stops short.
+	Last string
+}
+
+// ParsePkgacctLog reads the master log of a pkgacct session, as WHM's
+// fetch_pkgacct_master_log gives it: a line of JSON for each line pkgacct
+// printed, with what it printed in contents, or the lines themselves for
+// a session that didn't have them serialized.
+func ParsePkgacctLog(log string) PkgacctLog {
+	var out PkgacctLog
+	var partial strings.Builder
+	for _, line := range lines([]byte(log)) {
+		text := line
+		var entry struct {
+			Contents string `json:"contents"`
+			Partial  int    `json:"partial"`
+		}
+		if strings.HasPrefix(strings.TrimSpace(line), "{") && json.Unmarshal([]byte(line), &entry) == nil {
+			// A line printed in parts comes as one entry for each part.
+			partial.WriteString(entry.Contents)
+			if entry.Partial != 0 && !strings.HasSuffix(entry.Contents, "\n") {
+				continue
+			}
+			text = partial.String()
+			partial.Reset()
+		}
+		for _, l := range strings.Split(text, "\n") {
+			l = strings.TrimSpace(l)
+			if l == "" {
+				continue
+			}
+			out.Last = oneLine(l, 300)
+			if strings.EqualFold(l, "pkgacct completed") {
+				out.Done = true
+			}
+		}
+	}
+	return out
 }
 
 // CreateCharset reads the default character set of a database from
