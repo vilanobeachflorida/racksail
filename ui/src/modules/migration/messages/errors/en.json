@@ -28,7 +28,7 @@
   "error.migration.upload_finished": "The migration is finished, and its staging directory with the upload is gone.",
   "error.migration.upload_incomplete": "The archive isn't all uploaded yet: {bytes} of {size} are there. Carry on uploading it first.",
   "error.migration.upload_mismatch": "The uploaded archive isn't the one described: {reason}. Upload it again.",
-  "error.migration.unraid_no_assignments": "The Unraid server's disk assignments can't be read. Read the server over SSH while it runs, or copy /var/local/emhttp/disks.ini to racksail/disks.ini on its flash drive before shutting it down.",
+  "error.migration.unraid_no_assignments": "The Unraid server's disk assignments can't be read. Read the server over SSH while it runs, or copy /var/local/emhttp/disks.ini to racksail/disks.ini on its flash drive before shutting it down; for a server that no longer starts, write that file by hand, as the guide to migrating from Unraid shows.",
   "error.migration.unraid_emulated_disk": "{slot} of the Unraid array is {status}, so its files are only in the old parity, which doesn't come over. Rebuild or replace the disk on the Unraid server, then scan again.",
   "error.migration.unraid_parity_disk": "The disk {serial} chosen for the new parity is the old server's {slot}. Choose an empty disk: the old disks are left as they are until the new parity checks out."
 }

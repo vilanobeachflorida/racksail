@@ -21,7 +21,7 @@ var (
 	// ErrNoAssignments says the scan found no disks in the array or the
 	// pools.
 	ErrNoAssignments = i18n.Define("migration.unraid_no_assignments", http.StatusUnprocessableEntity,
-		"The Unraid server's disk assignments can't be read. Read the server over SSH while it runs, or copy /var/local/emhttp/disks.ini to racksail/disks.ini on its flash drive before shutting it down.")
+		"The Unraid server's disk assignments can't be read. Read the server over SSH while it runs, or copy /var/local/emhttp/disks.ini to racksail/disks.ini on its flash drive before shutting it down; for a server that no longer starts, write that file by hand, as the guide to migrating from Unraid shows.")
 	// ErrEmulatedDisk says a data disk's files are only in the array's
 	// parity, which doesn't come over.
 	ErrEmulatedDisk = i18n.Define("migration.unraid_emulated_disk", http.StatusConflict,

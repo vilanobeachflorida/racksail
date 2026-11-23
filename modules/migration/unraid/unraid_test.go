@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io/fs"
 	"path"
 	"slices"
@@ -803,6 +804,58 @@ func TestDiskFileSystemsFromDiskCfg(t *testing.T) {
 	}
 	if fs["disk1"] != "xfs" || fs["disk2"] != "btrfs" || fs["disk3"] != "" {
 		t.Errorf("the file systems are %v", fs)
+	}
+}
+
+// A server that no longer starts has its assignments written by hand, as
+// the guide shows: slots, types, IDs ending in serial numbers and sizes,
+// with file systems from the flash drive where they are left out.
+func TestHandWrittenAssignments(t *testing.T) {
+	f := fixtureFiles(t)
+	f.Disks = []byte(`["parity"]
+name="parity"
+type="Parity"
+id="WDC_WD80EFAX-68KNBN0_VAJPAR01"
+size="7814026532"
+["disk1"]
+name="disk1"
+type="Data"
+id="WDC_WD80EFAX-68KNBN0_VAJDAT01"
+size="7814026532"
+fsType="xfs"
+["disk2"]
+name="disk2"
+type="Data"
+id="ST4000VN008-2DR166_ZGY0DAT2"
+size="3907018532"
+["cache"]
+name="cache"
+type="Cache"
+id="Samsung_SSD_970_EVO_Plus_1TB_S4EWNX0CACHE1"
+size="976762552"
+["cache2"]
+name="cache2"
+type="Cache"
+id="Samsung_SSD_970_EVO_Plus_1TB_S4EWNX0CACHE2"
+size="976762552"
+`)
+	f.Config["disk.cfg"] = []byte("diskFsType.2=\"btrfs\"\n")
+	c, err := Parse(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var array []string
+	for _, d := range c.Array {
+		array = append(array, fmt.Sprintf("%s %s %s %s %d", d.Slot, d.Kind, d.Serial, d.FileSystem, d.SizeBytes))
+	}
+	if want := []string{"parity parity VAJPAR01  8001563168768", "disk1 data VAJDAT01 xfs 8001563168768", "disk2 data ZGY0DAT2 btrfs 4000786976768"}; !slices.Equal(array, want) {
+		t.Errorf("the array is %q, want %q", array, want)
+	}
+	if len(c.Pools) != 1 || c.Pools[0].Name != "cache" || c.Pools[0].FileSystem != "btrfs" || len(c.Pools[0].Devices) != 2 {
+		t.Errorf("the pools are %+v", c.Pools)
+	}
+	if _, err := buildPlan(c, Options{Parity: []string{"NEWPAR01"}}); err != nil {
+		t.Errorf("the plan: %v", err)
 	}
 }
 

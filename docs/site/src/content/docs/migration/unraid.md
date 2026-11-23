@@ -11,24 +11,63 @@ Turn on [Storage](../../modules/storage/) for the disks, [Shares](../../modules/
 
 Choose **Unraid** when you start the migration, then how Racksail reads the server:
 
-- **Over SSH, while it runs, its disks staying in it.** Give its address and sign in as `root`, with root's password or a key in root's `authorized_keys`. Racksail reads the flash drive under `/boot/config`, the disk assignments Unraid keeps in `/var/local/emhttp/disks.ini`, the VM definitions in `/etc/libvirt/qemu` and the sizes of the VMs' disk images, with programs that only read. Copying the data then reads the files over the network with rsync, from where Unraid serves them: each share from `/mnt/user`, with whatever of it is still on a cache pool, and the containers' and VMs' files from the paths they use. The old server keeps running until you switch; stop its containers and VMs before the last copy, so their files don't change while they are read. **The old disks**, **Disks for the new parity** and **Encryption key** don't apply.
+- **Over SSH, while it runs, its disks staying in it.** Give its address and sign in as `root`, with root's password or a key in root's `authorized_keys`. Racksail reads the flash drive under `/boot/config`, the disk assignments Unraid keeps in `/var/local/emhttp/disks.ini`, the VM definitions in `/etc/libvirt/qemu`, the sizes of the VMs' disk images and which containers Docker has in `/var/lib/docker/containers`, with programs that only read. Copying the data then reads the files over the network with rsync, from where Unraid serves them: each share from `/mnt/user`, with whatever of it is still on a cache pool, and the containers' and VMs' files from the paths they use. Files that come over as an app's data or a VM's disk aren't copied again with their share. The old server keeps running until you switch; stop its containers and VMs before the last copy, so their files don't change while they are read. The form doesn't ask about the old disks, the new parity or an encryption key, which only matter when the disks move.
 - **From its flash drive, its disks moved into this server.** Plug the flash drive into this server and mount it read-only below `/mnt` or `/media`, or copy what is on it into a directory there, and give that directory. The flash drive holds the shares, users, network settings, Docker templates and plugins, but Unraid keeps the disk assignments in a file of its own format, so copy what the migration needs onto the flash drive first, on the old server while it still runs:
 
 ```sh
 mkdir -p /boot/racksail/qemu
 cp /var/local/emhttp/disks.ini /boot/racksail/disks.ini
 cp /etc/libvirt/qemu/*.xml /boot/racksail/qemu/
-du -ab /mnt/user/domains > /boot/racksail/vdisks.txt
+du -ab /mnt/*/domains > /boot/racksail/vdisks.txt
 ```
 
-`disks.ini` says which disk is in which slot; without it the scan stops and says so. The VM definitions are only in `/etc/libvirt/qemu` while the VM service runs. `vdisks.txt` gives the sizes of the VMs' disk images: add a `du -ab` line for every other directory a VM keeps a disk in, such as a pool's own `domains` directory. A VM whose disk images have no size there is left out, and the plan says which.
+`disks.ini` says which disk is in which slot; without it the scan stops and says so. The VM definitions are only in `/etc/libvirt/qemu` while the VM service runs. `vdisks.txt` gives the sizes of the VMs' disk images and which disk or pool each one is on, as `/mnt/*/domains` lists the `domains` share on each of them. If a VM keeps a disk in another share, add that share the same way, such as `du -ab /mnt/*/vms >> /boot/racksail/vdisks.txt`. A VM whose disk images have no size there stays behind, and the plan says which.
+
+A plan read over SSH copies the files, and says so. To move the disks instead, shut the server down once you have copied those files onto its flash drive, move the disks and the flash drive into this server, and start a migration that reads the flash drive.
+
+### A server that no longer starts
+
+A server that doesn't start has no `disks.ini` to copy, so write `racksail/disks.ini` on its flash drive yourself, with a section for each disk of the array and the cache pools:
+
+```ini
+["parity"]
+name="parity"
+type="Parity"
+id="WDC_WD80EFAX-68KNBN0_VAJPAR01"
+size="7814026532"
+["disk1"]
+name="disk1"
+type="Data"
+id="WDC_WD80EFAX-68KNBN0_VAJDAT01"
+size="7814026532"
+fsType="xfs"
+["cache"]
+name="cache"
+type="Cache"
+id="Samsung_SSD_970_EVO_Plus_1TB_S4EWNX0CACHE1"
+size="976762552"
+```
+
+- `name` is the disk's slot: `parity` or `parity2`, `disk1` and on, or the pool's name for a pool's first disk, such as `cache`, with a number after it for each further disk, such as `cache2`.
+- `type` is `Parity`, `Data`, or `Cache` for a disk of any pool.
+- `id` ends with the disk's serial number after the last underscore, and the serial number is how the disk is found here; the model before it is only for you. Once the disks are plugged into this server, `ls /dev/disk/by-id` lists both.
+- `size` is the disk's size in KiB: `lsblk -b` gives it in bytes, so divide by 1024. A data disk without a size stays behind.
+- `fsType` is `xfs`, `btrfs` or `zfs`, with `luks:` in front for an encrypted disk, such as `luks:xfs`, and `lsblk -f` shows each disk's. Without it, a data disk's comes from `config/disk.cfg` on the flash drive and a pool's from its file in `config/pools`.
+
+The slots of the data disks only matter for paths that name a disk, such as `/mnt/disk2/backups`, and for the file systems `config/disk.cfg` gives by slot. If you no longer know which data disk was which, give each its `fsType`; the files reached through shares come over whatever order you choose. A parity disk is the one with no file system. Such a server's VM definitions are gone with its libvirt image, so make its VMs again here, from the [Virtual machines](../../modules/vms/) module's import of their XML if you kept a copy.
 
 ## The old disks
 
 When the migration reads the flash drive, **The old disks** says what becomes of the disks moved in:
 
-- **keep**, the default: the array and each cache pool become pools of this server's, taken in by the storage module as [Take in disks](../../modules/storage/) does. Each disk is found by its serial number and mounted read-only with the filesystem it has, XFS, Btrfs or ZFS, and the array's data disks are pooled into one place, as `/mnt/user` was. The shares', containers' and VMs' files stay where they are and are used there, without being copied. The pools stay read-only until the migration finishes.
-- **copy**: the disks are mounted read-only for the migration alone, everything is copied onto this server's own pools, and the disks are let go when the migration finishes, as they were.
+- **Keep them, with their files**, the default: the array and each cache pool become pools of this server's, taken in by the storage module as [Take in disks](../../modules/storage/) does. Each disk is found by its serial number and mounted read-only with the file system it has, XFS, Btrfs or ZFS, and the array's data disks are pooled into one place, as `/mnt/user` was. The shares' and containers' files stay where they are and are used there, without being copied. The VMs' disk images are copied into the VMs.
+- **Copy their files onto this server's pools**: the disks are mounted read-only for the migration alone, everything is copied onto this server's own pools, and the disks are let go when the migration finishes, as they were. No new parity is built, so the disks named for it aren't used.
+
+Kept, the pools stay read-only until you make each one writable on its page in **Storage** once the migration has finished, which builds the new parity. Until then:
+
+- The shares taken in place are read-only, with **Read-only** on in their settings. Turn it off for each share people write to once its pool is writable.
+- The apps whose data stays on the old disks come over stopped, since they can't write their settings there. Start them once their pool is writable.
+- A share Macs back up to with Time Machine can't be read-only, so Time Machine stays off until you turn **Read-only** off. Then turn Time Machine on.
 
 Disks Unraid encrypted are opened with **Encryption key**: the passphrase the old server asked for when the array started, or the key file it was given. The key is kept as the migration's secret, then as the pool's.
 
@@ -38,35 +77,49 @@ The old parity disks never join the pool: Racksail builds new parity with SnapRA
 
 Parity is built when you make the pool writable on its page in **Storage**, once the migration has finished, and it takes hours. Leave the old parity disk as it is, unplugged or unused, until the new parity has been built and a check of it passes: until then it still protects the old array, which you can put back into the Unraid server as it was. Once the check passes, the old parity disk is yours to wipe or add to a pool.
 
-The scan refuses an array whose data disk is disabled, missing or emulated: its files are only in the old parity, which doesn't come over. Rebuild or replace the disk on the Unraid server first, then scan again.
+The scan refuses to move an array whose data disk is disabled, missing or emulated: its files are only in the old parity, which doesn't come over. Rebuild or replace the disk on the Unraid server first, then scan again. Read over SSH, the running server serves such a disk's files from parity, so they are copied like the rest.
 
 ## Before you move the disks
 
-- **Run the mover.** A share that uses a cache pool keeps its new files there until the mover moves them to the array. The plan lists the shares that do: run the mover on the old server and wait for it to finish, or what is still on the cache stays behind when you keep only the array.
-- **Stop the array**, then shut the server down, and move the disks, those of the cache pools too, into this server. Their slots don't matter: each disk is found by its serial number.
+- **Run the mover.** A share whose new files go to a cache pool first, set to **Yes**, keeps them there until the mover moves them to the array. A share set to **Prefer** is kept on its pool, and what didn't fit there is on the array until the mover moves it back. Only one place's files come over for each such share, so the plan lists them: run the mover on the old server and wait for it to finish, or what it would have moved stays behind, with any app's data or VM disk among it.
+- **Stop the array**, then shut the server down, and move the disks, the cache pools' too, and the flash drive into this server. Their slots don't matter: each disk is found by its serial number.
 
 ## What comes over
 
 | On Unraid | Here |
 |---|---|
 | The array's data disks | A parity pool of the same disks, with their files, and SnapRAID parity on the disks you chose |
-| Cache pools | Pools of the same disks and filesystem, Btrfs, ZFS or XFS |
-| Shares | Shares on the pool they lived on, exported over SMB as they were, over NFS when Unraid exported them so, and for Time Machine when Unraid did; a public share lets guests in, and a secure one lets them read |
+| Cache pools | Pools of the same disks and file system, Btrfs, ZFS or XFS |
+| Shares | Shares on the pool they lived on, reached over SMB when Unraid exported them. A public or secure share lets guests read, a secure share lets its write list write, and a private share lets in only the users it names |
 | Users | Share users, with read or write access to each share as its secure or private settings gave them |
-| Docker containers | Apps from the templates in `/boot/config/plugins/dockerMan/templates-user`: the image, ports, paths and variables, with the appdata folders as the apps' data and masked variables as secret ones |
-| Virtual machines | Machines from their libvirt definitions, read by the [Virtual machines](../../modules/vms/) module's import: CPUs, memory, firmware with Secure Boot and the TPM, network cards and disk images |
+| Docker containers | Apps from their templates in `/boot/config/plugins/dockerMan/templates-user`, each read whole by the [Containers](../../modules/containers/) module: the image, ports, paths, variables, labels, devices, privileges, network and the extra `docker run` parameters apps here have settings for, with the appdata folders as the apps' data and masked variables as secret ones |
+| Virtual machines | Machines from their libvirt definitions, read by the [Virtual machines](../../modules/vms/) module's import: CPUs, memory, firmware with Secure Boot and the TPM, network cards and disk images. They come over stopped |
 
-With the disks moved in and kept, each share's folder becomes the share's volume where it is on the pool, and stays read-only while the pool does: turn **Read-only** off in each share's settings once you made the pool writable. Copied, from the disks or over the network, the shares' files go on this server's own pools instead, and the array and cache pools don't come over as pools. An app's path that is a whole share becomes that share, and one below `appdata` the app's data; a path in part of another share is listed for you to map on the app's page. A VM's disk images come with it when they are in a share or on a pool or array disk.
+With the disks moved in and kept, each share's folder becomes the share's volume where it is on the pool. Copied, from the disks or over the network, the shares' files go on this server's own pools instead, and the array and cache pools don't come over as pools. An app's path that is a whole share becomes that share, and one below `appdata` the app's data; a path in part of another share is listed for you to map on the app's page. A VM's disk images come with it when they are in a share or on a pool or array disk.
+
+### Containers
+
+- **Ports.** An app's ports are published for this server alone at first, where the old server published them on its network: open the ports others reach on each app's page. An app that publishes a port this server's own services may use, such as 53, 80 or 443, may not start until you give it another one.
+- **Addresses on the LAN.** A container Unraid gave an address of its own on `br0` or another LAN interface joins a container network with addresses on the LAN here, at the same address when it is in that network's subnet. Make that network in **Containers** before the import: a macvlan network on this server's LAN interface, for which the plan gives the old network's subnet and gateway. Without one, the app comes over stopped and reached by no port until you put it on one.
+- **Networks of their own.** Containers on a Docker network made on the old server, such as one for a reverse proxy and the apps behind it, come over on a bridge network of that name, made for them, where they reach each other by their old names. A container that ran in another container's network comes over stopped, until you give it a network of its own.
+- **Privileges.** A container that runs privileged, has capabilities that give it much of the server, uses the server's own network or controls Docker through its socket comes over the same way, and the plan names each one, with that risk accepted for it. The socket is this server's container engine's, through which it reaches every container.
+- **Removed containers.** The flash drive also keeps the templates of containers removed from the old server, among the previous apps of Community Applications. Read over SSH, the templates of containers Docker no longer has stay behind. Read from the flash drive, they come over too, so leave out those the old server no longer ran.
 
 ## What stays behind
 
 The plan lists each of these, with what to do instead:
 
 - **Passwords.** Unraid keeps users' passwords only as Samba's hashes, so share users come over turned off: set a password for each on its page in Shares.
+- **NFS.** An NFS export names the machines it lets in by their addresses, so shares are reached over SMB alone at first: turn NFS on on a share's page, naming this network's machines.
+- **Write access for guests.** Guests could change a public share's files on Unraid, and here they only read them, until you give its users write access or let guests write on its page.
 - **Plugins.** They change Unraid itself, so none comes over. Look in the catalog for an app that does what a plugin did.
 - **PCIe ACS override and vfio-pci bindings.** This server doesn't override ACS, so a VM gets only devices that are in an IOMMU group of their own here. Pass devices through from the VM's page.
-- **Devices.** Devices, GPUs and USB devices passed to containers and VMs belong to the old server: give them this server's on their pages. So are a container's extra `docker run` parameters and privileges, and the images in a VM's CD drives.
-- **Network settings.** The old server's address, bridge and bonding stay behind, and so do the addresses of their own containers had on its LAN: set them in Network and on each app's page.
+- **The old server's devices.** GPUs and USB devices passed through to VMs belong to the old server, and so do the images in a VM's CD drives: give the VMs this server's on their pages. A container given a device such as `/dev/dri` gets this server's device of that name, where apps here may have it. A container given an NVIDIA GPU gets none, since GPUs here are Intel's and AMD's.
+- **Extra `docker run` parameters** that apps here have no setting for, such as `--log-opt`, `--mac-address`, `--sysctl` or `--security-opt`. The plan lists them for each app: set what they did on its page.
+- **A VM's TPM and UEFI settings.** Unraid keeps them in its libvirt image, so a VM comes over with new ones. A Windows disk BitLocker encrypts asks for its recovery key when it first starts here, so have the key at hand, and a system that boots from a UEFI entry of its own needs that entry made again.
+- **A VM's console password.** The password of a VM's graphical console stays with the old server: here the VM's screen opens from its page.
+- **Network settings.** The old server's address, bridge and bonding stay behind: set this server's in Network.
+- **Disk shares.** Each disk Unraid shared on its own stays behind; the user shares come over.
 - **The system share.** It holds Unraid's `docker.img` and `libvirt.img`, which nothing here uses.
 
 Paths that are neither in a share nor on a pool or array disk, such as an Unassigned Devices disk below `/mnt/disks`, stay behind too, with the container or VM that uses them in the plan.
