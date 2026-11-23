@@ -2,8 +2,11 @@ package unraid
 
 import (
 	"context"
+	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"io/fs"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -47,6 +50,21 @@ func fixtureFiles(t *testing.T) Files {
 	}
 	for _, e := range entries {
 		f.Domains[e.Name()] = read("etc/libvirt/qemu/" + e.Name())
+	}
+	// Docker's containers, as the SSH reach lists them.
+	err = fs.WalkDir(root, strings.TrimPrefix(dockerContainers, "/"), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || path.Base(p) != "config.v2.json" {
+			return err
+		}
+		var c struct{ Name string }
+		if err := json.Unmarshal(read(p), &c); err != nil {
+			return err
+		}
+		f.Containers, f.ContainersKnown = append(f.Containers, strings.TrimPrefix(c.Name, "/")), true
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	err = fs.WalkDir(root, "mnt", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -115,8 +133,17 @@ func TestParseServer(t *testing.T) {
 	if n.DHCP || n.Address != "192.0.2.20" || n.Gateway != "192.0.2.1" || n.Bridge != "br0" || len(n.DNS) != 1 {
 		t.Errorf("the network is %+v", n)
 	}
-	if len(c.Templates) != 2 || len(c.Domains) != 2 || !slices.Equal(c.Plugins, []string{"unassigned.devices"}) {
+	if len(c.Templates) != 3 || len(c.Domains) != 2 || !slices.Equal(c.Plugins, []string{"unassigned.devices"}) {
 		t.Errorf("templates %+v, domains %d, plugins %v", c.Templates, len(c.Domains), c.Plugins)
+	}
+	if !c.ContainersKnown || len(c.Containers) != 2 || !c.Containers["pihole"] || c.Containers["jellyfin"] {
+		t.Errorf("Docker's containers are %v", c.Containers)
+	}
+	if lan := c.LANNetworks["br0"]; lan.Subnet != "192.0.2.0/24" || lan.Gateway != "192.0.2.1" || lan.Range != "192.0.2.128/25" {
+		t.Errorf("the LAN networks are %+v", c.LANNetworks)
+	}
+	if s := c.ShareSettings; !s.UserShares || s.DiskShares || !s.CacheEnabled || !s.NFS {
+		t.Errorf("the shares' settings are %+v", s)
 	}
 	if c.ACSOverride != "downstream,multifunction" || !slices.Equal(c.VFIO, []string{"10de:1c82", "10de:0fb9"}) {
 		t.Errorf("ACS %q, vfio %v", c.ACSOverride, c.VFIO)
@@ -204,13 +231,43 @@ func TestPlanOfServer(t *testing.T) {
 	if p.secretEnv["app:plex-media-server"]["PLEX_CLAIM"] != "claim-synthetic-token" {
 		t.Errorf("Plex's masked variables are %v", p.secretEnv["app:plex-media-server"])
 	}
-	if !hasWarning(p, "/tmp", "/transcode") || !hasWarning(p, "/dev/dri") || !hasWarning(p, "pihole", "br0") || !hasWarning(p, "--cap-add=NET_ADMIN") {
+	if !hasWarning(p, "/tmp", "/transcode") || !hasWarning(p, "pihole", "192.0.2.53", "br0", "192.0.2.0/24", "192.0.2.1") {
 		t.Errorf("the apps' warnings are %+v", p.inv.Warnings)
+	}
+	// The template travels with the app, for the containers module to
+	// read devices, labels and extra parameters from, its masked
+	// variable's value left out; what apps here have settings for isn't
+	// warned of.
+	if !strings.Contains(plex.App.Template, "<Name>Plex-Media-Server</Name>") || !strings.Contains(plex.App.Template, `Mask="true"></Config>`) ||
+		strings.Contains(plex.App.Template, "claim-synthetic-token") || !strings.Contains(plex.App.Template, `Type="Device"`) {
+		t.Errorf("Plex's template travels as %s", plex.App.Template)
+	}
+	if hasWarning(p, "/dev/dri") || hasWarning(p, "NET_ADMIN") || hasWarning(p, "--dns") {
+		t.Errorf("the plan warns of settings that come over: %+v", p.inv.Warnings)
+	}
+	// Pi-hole had its own address on the LAN: it publishes no ports here,
+	// where they would take the server's own.
+	pihole := itemOf(t, p, "app:pihole").App
+	if pihole.Network != "br0" || len(pihole.Ports) != 0 || pihole.Template == "" {
+		t.Errorf("Pi-hole is %+v", pihole)
+	}
+	// The template of a container the server no longer has stays behind.
+	if slices.ContainsFunc(p.inv.Items, func(it capabilities.ArchiveItem) bool { return it.Key == "app:jellyfin" }) || !hasWarning(p, "jellyfin", "no longer has") {
+		t.Errorf("a removed container's template came over: %+v", p.inv.Warnings)
 	}
 
 	win := itemOf(t, p, "vm:Windows-11").VM
 	if win.Firmware != "uefi" || !win.TPM || win.MemoryMB != 8192 || len(win.Disks) != 1 || win.Disks[0].Bus != "virtio" || !slices.Equal(win.Networks, []string{"lan"}) || !strings.Contains(win.Definition, "<domain") {
 		t.Errorf("Windows 11 is %+v", win)
+	}
+	// Its console's password stays behind; the rest of its definition is
+	// as it was.
+	if strings.Contains(win.Definition, "synthetic-vnc-password") || !strings.Contains(win.Definition, `<graphics type="vnc" port="-1" autoport="yes" websocket="-1" listen="0.0.0.0" keymap="en-us">`) ||
+		!strings.Contains(win.Definition, "<listen type='address' address='0.0.0.0'/>") || !strings.Contains(win.Definition, "<tpm model='tpm-tis'>") {
+		t.Errorf("Windows 11's definition travels as %s", win.Definition)
+	}
+	if !hasWarning(p, "Windows 11", "password") || !hasWarning(p, "Windows 11", "BitLocker", "recovery key") || !hasWarning(p, "HomeAssistant", "UEFI") {
+		t.Errorf("the VMs' warnings are %+v", p.inv.Warnings)
 	}
 	ha := itemOf(t, p, "vm:HomeAssistant").VM
 	if ha.MemoryMB != 2048 || !slices.Equal(ha.Networks, []string{"nat"}) || ha.Disks[0].Bus != "sata" {
@@ -517,7 +574,7 @@ func TestResolve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := &builder{c: c, array: arrayName, pools: map[string]bool{"array": true, "cache": true}, shares: map[string]Share{}}
+	b := &builder{c: c, array: arrayName, pools: map[string]bool{"array": true, "cache": true}, shares: map[string]Share{}, slots: map[string]bool{"disk1": true, "disk2": true, "disk3": true}}
 	for _, s := range c.Shares {
 		b.shares[s.Name] = s
 	}
@@ -542,5 +599,292 @@ func TestResolve(t *testing.T) {
 		if got != want {
 			t.Errorf("%s resolves to %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestTemplatesTravelWithoutSecrets(t *testing.T) {
+	raw := []byte(`<?xml version="1.0"?>
+<Container version="2">
+  <Name>Vault &amp; Co</Name>
+  <Repository>vaultwarden/server:1.32.0</Repository>
+  <Config Name="Token" Target="ADMIN_TOKEN" Default="default-secret" Mode="" Type="Variable" Mask="true">kept-secret</Config>
+  <Config Name="Other" Target="OTHER" Default="" Mode="" Type="Variable" Mask="true"><![CDATA[cdata-secret]]></Config>
+  <Config Name="Empty" Target="EMPTY" Default="x &lt; y" Type="Variable" Mask="true"/>
+  <Config Name="Shown" Target="SHOWN" Default="d" Mode="" Type="Variable" Mask="false">visible</Config>
+  <!-- a comment the template keeps -->
+</Container>`)
+	got, ok := carriedTemplate(raw)
+	if !ok {
+		t.Fatal("the template can't be carried")
+	}
+	for _, secret := range []string{"kept-secret", "default-secret", "cdata-secret"} {
+		if strings.Contains(got, secret) {
+			t.Errorf("the carried template holds %s: %s", secret, got)
+		}
+	}
+	for _, kept := range []string{
+		`<Name>Vault &amp; Co</Name>`,
+		`<Config Name="Token" Target="ADMIN_TOKEN" Default="" Mode="" Type="Variable" Mask="true"></Config>`,
+		`<Config Name="Other" Target="OTHER" Default="" Mode="" Type="Variable" Mask="true"></Config>`,
+		`<Config Name="Empty" Target="EMPTY" Default="" Type="Variable" Mask="true"/>`,
+		`<Config Name="Shown" Target="SHOWN" Default="d" Mode="" Type="Variable" Mask="false">visible</Config>`,
+		"<!-- a comment the template keeps -->",
+	} {
+		if !strings.Contains(got, kept) {
+			t.Errorf("the carried template lost %s: %s", kept, got)
+		}
+	}
+	// What it carries reads as the template did, but for the secrets.
+	tmpl, err := parseTemplate([]byte(got))
+	if err != nil || tmpl.Name != "Vault & Co" || len(tmpl.Configs) != 4 || tmpl.Configs[3].Value != "visible" {
+		t.Errorf("the carried template reads as %+v: %v", tmpl, err)
+	}
+	// A document rewritten without changes is as it was, byte for byte.
+	same, err := rewriteXML(raw, func(xml.StartElement) ([]xml.Attr, bool, bool) { return nil, false, false })
+	if err != nil || string(same) != string(raw) {
+		t.Errorf("an unchanged rewrite gave %s: %v", same, err)
+	}
+	if _, ok := carriedTemplate([]byte(`<Container><Config Mask="true">secret</Config`)); ok {
+		t.Error("a template that isn't XML was carried")
+	}
+}
+
+// Two VMs whose names differ only by a space, and a user passwd names
+// twice, come over as items of their own and once.
+func TestKeysAreUnique(t *testing.T) {
+	f := fixtureFiles(t)
+	f.Domains["Windows-11.xml"] = []byte(strings.Replace(string(f.Domains["Windows11.xml"]), "<name>Windows 11</name>", "<name>Windows-11</name>", 1))
+	f.Config["passwd"] = append(f.Config["passwd"], []byte("jo:x:1002:100:Jo again:/:/bin/false\n")...)
+	c, err := Parse(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := buildPlan(c, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.inv.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	// The definitions are read in the order of their files' names.
+	if itemOf(t, p, "vm:Windows-11").VM.Name != "Windows-11" || itemOf(t, p, "vm:Windows-11-2").VM.Name != "Windows 11" {
+		t.Errorf("the VMs are %+v", p.inv.Items)
+	}
+	if p.places[dataKey("vm:Windows-11-2", "disk0")] == "" {
+		t.Errorf("the second VM's disk has no place: %v", p.places)
+	}
+	users := 0
+	for _, it := range p.inv.Items {
+		if it.Type == capabilities.ItemShareUser && it.ShareUser.Username == "jo" {
+			users++
+		}
+	}
+	if users != 1 || !hasWarning(p, "jo", "twice") {
+		t.Errorf("jo comes over %d times: %+v", users, p.inv.Warnings)
+	}
+}
+
+// Two templates whose names make one app's here come over under names of
+// their own.
+func TestAppNamesHereAreUnique(t *testing.T) {
+	f := fixtureFiles(t)
+	f.ContainersKnown = false
+	twin := strings.NewReplacer("<Name>Plex-Media-Server</Name>", "<Name>plex_media.server</Name>", "<Config Name=\"Web port\" Target=\"32400\" Default=\"32400\" Mode=\"tcp\" Description=\"\" Type=\"Port\" Display=\"always\" Required=\"true\" Mask=\"false\">32400</Config>", "").
+		Replace(string(f.Config[templateDir+"/my-Plex-Media-Server.xml"]))
+	f.Config[templateDir+"/my-plex_media.server.xml"] = []byte(twin)
+	c, err := Parse(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := buildPlan(c, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.inv.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	first, second := itemOf(t, p, "app:plex-media-server"), itemOf(t, p, "app:plex-media-server-2")
+	if first.App.Name != "Plex-Media-Server" || second.App.Name != "plex-media-server-2" || second.Title != "plex_media.server" {
+		t.Errorf("the apps are %+v and %+v", first.App, second.App)
+	}
+	if !hasWarning(p, "Plex-Media-Server and plex_media.server would both be called plex-media-server here") {
+		t.Errorf("warnings %+v", p.inv.Warnings)
+	}
+	// Read from the flash drive, which containers the server still has
+	// isn't known, and the plan says so.
+	if !hasWarning(p, "previous apps", "leave out") || !slices.ContainsFunc(p.inv.Items, func(it capabilities.ArchiveItem) bool { return it.Key == "app:jellyfin" }) {
+		t.Errorf("the templates of removed containers: %+v", p.inv.Warnings)
+	}
+}
+
+// Copied off, the old disks take no new parity, and the plan says nothing
+// of the old one.
+func TestCopyingBuildsNoParity(t *testing.T) {
+	c, err := Parse(fixtureFiles(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The old parity disk can't be chosen to stay either, but copying
+	// leaves the choice unused rather than refused.
+	p, err := buildPlan(c, Options{Copy: true, Parity: []string{"VAJPAR01"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(itemOf(t, p, "pool:array").Pool.Disks, func(d capabilities.PoolDisk) bool { return d.Role == "parity" }) {
+		t.Error("the copied array takes a parity disk")
+	}
+	if hasWarning(p, "VAJPAR01") || hasWarning(p, "without parity") || !hasWarning(p, "new parity aren't used") {
+		t.Errorf("warnings %+v", p.inv.Warnings)
+	}
+	if hasWarning(p, "Time Machine") || hasWarning(p, "become this server's pools read-only") {
+		t.Errorf("copying warns of what keeping the disks does: %+v", p.inv.Warnings)
+	}
+}
+
+// A share that prefers a pool may have files on the array too; listed
+// where they are, the VMs' disks are read from the disk that has them.
+func TestSharesOnTwoPlaces(t *testing.T) {
+	f := fixtureFiles(t)
+	size := f.Sizes["/mnt/user/domains/Windows11/vdisk1.img"]
+	f.Sizes["/mnt/disk1/domains/Windows11/vdisk1.img"] = size
+	c, err := Parse(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := buildPlan(c, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.places[dataKey("vm:Windows-11", "disk0")]; got != "disk1/domains/Windows11/vdisk1.img" {
+		t.Errorf("Windows 11's disk is read from %s", got)
+	}
+	if !hasWarning(p, "share domains", "prefer", "run the mover") && !hasWarning(p, "share domains is kept on the pool cache", "run the mover") {
+		t.Errorf("warnings %+v", p.inv.Warnings)
+	}
+	if hasWarning(p, "the disks of the VM Windows 11") {
+		t.Error("the plan says a disk found where it is may be on another")
+	}
+	if !hasWarning(p, "share appdata is kept on the pool cache", "the appdata of Plex-Media-Server") {
+		t.Errorf("the appdata share's warning doesn't name Plex: %+v", p.inv.Warnings)
+	}
+	// Without pools for shares, every share's files are on the array, and
+	// without NFS no share is exported over it.
+	f.Config["share.cfg"] = []byte("shareCacheEnabled=\"no\"\nshareNFSEnabled=\"no\"\nshareDisk=\"e\"\n")
+	if c, err = Parse(f); err != nil {
+		t.Fatal(err)
+	}
+	if p, err = buildPlan(c, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.places[dataKey("share:appdata", "files")]; got != "array/appdata" {
+		t.Errorf("appdata is read from %s", got)
+	}
+	if slices.Contains(itemOf(t, p, "share:media").Share.Protocols, "nfs") || hasWarning(p, "NFS") || hasWarning(p, "mover") || !hasWarning(p, "each of its disks") {
+		t.Errorf("warnings %+v", p.inv.Warnings)
+	}
+}
+
+// A data disk a hand-written disks.ini gives no file system has the one
+// disk.cfg sets for its slot.
+func TestDiskFileSystemsFromDiskCfg(t *testing.T) {
+	f := fixtureFiles(t)
+	f.Disks = []byte(strings.ReplaceAll(string(f.Disks), "fsType=\"xfs\"\n", ""))
+	f.Config["disk.cfg"] = []byte("diskFsType.1=\"luks:xfs\"\n")
+	c, err := Parse(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs := map[string]string{}
+	for _, d := range c.Array {
+		fs[d.Slot] = d.FileSystem
+		if d.Slot == "disk1" && !d.Encrypted {
+			t.Error("disk1 isn't encrypted")
+		}
+	}
+	if fs["disk1"] != "xfs" || fs["disk2"] != "btrfs" || fs["disk3"] != "" {
+		t.Errorf("the file systems are %v", fs)
+	}
+}
+
+func TestExtraParams(t *testing.T) {
+	got := parseExtraParams(`--cap-add=SYS_ADMIN --device /dev/ttyUSB0:/dev/ttyUSB0 --log-opt max-size=10m --runtime=nvidia --mac-address 02:42:ac:11:00:02 -e 'A=b c' --init --read-only --restart unless-stopped stray`)
+	if !got.ok || !got.nvidia || got.privileged || !slices.Equal(got.caps, []string{"SYS_ADMIN"}) || !slices.Equal(got.devices, []string{"/dev/ttyUSB0"}) {
+		t.Errorf("the parameters read as %+v", got)
+	}
+	if want := []string{"--log-opt max-size=10m", "--mac-address 02:42:ac:11:00:02", "--init", "--read-only", "stray"}; !slices.Equal(got.leftOut, want) {
+		t.Errorf("left out %q, want %q", got.leftOut, want)
+	}
+	if got := parseExtraParams(`--privileged --gpus all`); !got.privileged || !got.nvidia || len(got.leftOut) != 0 {
+		t.Errorf("the parameters read as %+v", got)
+	}
+	if got := parseExtraParams(`-e "open`); got.ok {
+		t.Error("a quote left open was read")
+	}
+	words, ok := splitWords(`a "b c" 'd "e"' f\ g "h\"i"`)
+	if want := []string{"a", "b c", `d "e"`, "f g", `h"i`}; !ok || !slices.Equal(words, want) {
+		t.Errorf("words %q, want %q", words, want)
+	}
+}
+
+// Copied, a share leaves out what its apps and VMs bring on their own;
+// taken in place, nothing is copied at all.
+func TestCopiesLeaveOutWhatComesOverTwice(t *testing.T) {
+	f := fixtureFiles(t)
+	for _, c := range []struct {
+		reach source.Reach
+		disks string
+		want  map[string][]string
+	}{
+		{source.ReachMounted, "copy", map[string][]string{
+			"share:appdata": {"/pihole/etc", "/plex"},
+			"share:domains": {"/Windows11/vdisk1.img", "/haos/haos_ova.qcow2"},
+		}},
+		{source.ReachSSH, "", map[string][]string{
+			"share:appdata": {"/pihole/etc", "/plex"},
+			"share:domains": {"/Windows11/vdisk1.img", "/haos/haos_ova.qcow2"},
+		}},
+		{source.ReachMounted, "keep", map[string][]string{}},
+	} {
+		settings := source.Settings{Reach: c.reach, Options: map[string]string{OptionDisks: c.disks}}
+		if c.reach == source.ReachSSH {
+			settings.SSH = &source.SSHSettings{Host: "192.0.2.20", User: "root", HostKey: "SHA256:" + strings.Repeat("A", 43)}
+		}
+		im := &Importer{env: source.Env{Reach: c.reach, Settings: settings}, files: fixedReader{f}}
+		inv, err := im.Scan(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ts, err := im.Transfers(context.Background(), inv.Items)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := hooks.ValidateTransfers(ts); err != nil {
+			t.Fatal(err)
+		}
+		for _, tr := range ts {
+			want := c.want[tr.Item]
+			slices.Sort(want)
+			if !slices.Equal(tr.Exclude, want) {
+				t.Errorf("%s %s: %s leaves out %q, want %q", c.reach, c.disks, tr.Item, tr.Exclude, want)
+			}
+		}
+		// An app left out of the migration leaves its data in the share.
+		var some []capabilities.ArchiveItem
+		for _, it := range inv.Items {
+			if it.Key != "app:plex-media-server" {
+				some = append(some, it)
+			}
+		}
+		if ts, err = im.Transfers(context.Background(), some); err != nil {
+			t.Fatal(err)
+		}
+		for _, tr := range ts {
+			if tr.Item == "share:appdata" && slices.Contains(tr.Exclude, "/plex") {
+				t.Errorf("%s %s: the share leaves out the data of an app that doesn't come over", c.reach, c.disks)
+			}
+		}
+	}
+	if got := excludes("cache/appdata", map[string][]string{"appdata": {"cache/appdata/we*ird[1]?", "disk1/appdata/elsewhere", "cache/appdata"}}, false); !slices.Equal(got, []string{`/we\*ird\[1]\?`}) {
+		t.Errorf("excludes %q", got)
 	}
 }

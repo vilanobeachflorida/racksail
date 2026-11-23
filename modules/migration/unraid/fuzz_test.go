@@ -1,7 +1,13 @@
 package unraid
 
 import (
+	"bytes"
+	"context"
+	"encoding/xml"
+	"path"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
@@ -40,12 +46,46 @@ func FuzzParseCfg(f *testing.F) {
 func FuzzParseXML(f *testing.F) {
 	f.Add([]byte(`<Container><Name>x</Name><Repository>nginx</Repository><Config Type="Path" Target="/c">/mnt/user/appdata/x</Config></Container>`))
 	f.Add([]byte(`<domain><name>vm</name><memory unit='GiB'>2</memory><vcpu>2</vcpu><devices><disk type='file' device='disk'><source file='/mnt/user/domains/vm/vdisk1.img'/><target bus='virtio'/></disk><hostdev type='pci'><source><address domain='0x0' bus='0x1' slot='0x0' function='0x0'/></source></hostdev></devices></domain>`))
+	f.Add([]byte(`<Container><Config Name="p" Type="Variable" Mask="true" Default="d">secret<![CDATA[more]]></Config><Config Mask="true"/></Container>`))
+	f.Add([]byte(`<domain><devices><graphics type='vnc' passwd='secret'><listen type='address'/></graphics></devices></domain>`))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if _, err := parseTemplate(data); err == nil && len(data) > maxXML {
 			t.Fatal("a template larger than the limit was read")
 		}
 		if d, err := parseDomain(data); err == nil && d.Name == "" {
 			t.Fatal("a VM without a name was read")
+		}
+		// Rewriting nothing leaves a document as it was.
+		if out, err := rewriteXML(data, func(xml.StartElement) ([]xml.Attr, bool, bool) { return nil, false, false }); err == nil && !bytes.Equal(out, data) {
+			t.Fatalf("an unchanged rewrite of %q gave %q", data, out)
+		}
+		// What an item carries is text it may hold, and keeps no masked
+		// variable's value nor a console's password.
+		if out, ok := carriedTemplate(data); ok {
+			if !utf8.ValidString(out) || len(out) > maxXML {
+				t.Fatalf("the carried template %q isn't text an item holds", out)
+			}
+			if tmpl, err := parseTemplate([]byte(out)); err == nil {
+				for _, c := range tmpl.Configs {
+					if yes(c.Mask) && (strings.TrimSpace(c.Value) != "" || c.Default != "") {
+						t.Fatalf("the carried template %q keeps the masked value %q", out, c.value())
+					}
+				}
+			}
+		}
+		if out, _, ok := carriedDefinition(data); ok && strings.Contains(out, "passwd=") {
+			if _, err := parseDomain([]byte(out)); err == nil && strings.Contains(out, "<graphics") {
+				dec := newDecoder([]byte(out))
+				for {
+					tok, err := dec.RawToken()
+					if err != nil {
+						break
+					}
+					if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "graphics" && attrOf(se, "passwd") != "" {
+						t.Fatalf("the carried definition %q keeps a console's password", out)
+					}
+				}
+			}
 		}
 	})
 }
@@ -83,17 +123,32 @@ func FuzzPlan(f *testing.F) {
 		if err := p.inv.Validate(); err != nil {
 			t.Fatalf("the inventory isn't valid: %v", err)
 		}
-		for _, method := range []hooks.TransferMethod{hooks.TransferAdopt, hooks.TransferMounted} {
-			var ts []hooks.ImportTransfer
-			for _, it := range p.inv.Items {
-				for _, d := range it.Data {
-					if place, ok := p.places[dataKey(it.Key, d.Name)]; ok {
-						ts = append(ts, hooks.ImportTransfer{Item: it.Key, Data: d.Name, Method: method, Path: place})
-					}
-				}
+		// The transfers the importer makes of it, of each way the disks
+		// may come over, are ones the migration takes.
+		settings := source.Settings{Reach: source.ReachMounted}
+		modes := []string{"keep", "copy"}
+		if opts.Network {
+			settings = source.Settings{Reach: source.ReachSSH, SSH: &source.SSHSettings{Host: "192.0.2.20", User: "root", HostKey: "SHA256:" + strings.Repeat("A", 43)}}
+			modes = []string{""}
+		}
+		for _, d := range modes {
+			settings.Options = map[string]string{OptionParity: parity, OptionDisks: d}
+			im := &Importer{env: source.Env{Reach: settings.Reach, Settings: settings}, files: fixedReader{files}}
+			inv, err := im.Scan(context.Background())
+			if err != nil {
+				t.Fatalf("%s: the scan fails where the plan didn't: %v", d, err)
+			}
+			ts, err := im.Transfers(context.Background(), inv.Items)
+			if err != nil {
+				t.Fatal(err)
 			}
 			if err := hooks.ValidateTransfers(ts); err != nil {
-				t.Fatalf("the transfers aren't valid: %v", err)
+				t.Fatalf("%s: the transfers aren't valid: %v", d, err)
+			}
+			for _, tr := range ts {
+				if tr.Method == hooks.TransferRsync && (path.Clean(tr.Path) != tr.Path || !strings.HasPrefix(tr.Path, "/mnt/")) {
+					t.Fatalf("a copy over the network reads %q", tr.Path)
+				}
 			}
 		}
 	})

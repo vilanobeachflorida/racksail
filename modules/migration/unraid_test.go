@@ -195,7 +195,9 @@ func TestMigrationFromUnraid(t *testing.T) {
 	for _, it := range inv.Items {
 		count[it.Type]++
 	}
-	if count[capabilities.ItemPool] != 2 || count[capabilities.ItemShareUser] != 2 || count[capabilities.ItemShare] != 5 || count[capabilities.ItemApp] != 2 || count[capabilities.ItemVM] != 2 {
+	// The flash drive keeps the templates of removed containers too,
+	// which come over for people to leave out.
+	if count[capabilities.ItemPool] != 2 || count[capabilities.ItemShareUser] != 2 || count[capabilities.ItemShare] != 5 || count[capabilities.ItemApp] != 3 || count[capabilities.ItemVM] != 2 {
 		t.Fatalf("the inventory holds %v", count)
 	}
 	plan := mig.Status.Plan
@@ -205,7 +207,7 @@ func TestMigrationFromUnraid(t *testing.T) {
 	if slices.ContainsFunc(plan.Warnings, func(w Warning) bool { return w.Code == "transfer_unsupported" }) {
 		t.Errorf("the plan says data can't come over: %+v", plan.Warnings)
 	}
-	for _, words := range []string{"parity (VAJPAR01)", "unassigned.devices", "pcie_acs_override"} {
+	for _, words := range []string{"parity (VAJPAR01)", "unassigned.devices", "pcie_acs_override", "previous apps", "made writable"} {
 		if !slices.ContainsFunc(plan.Warnings, func(w Warning) bool { return strings.Contains(w.Message, words) }) {
 			t.Errorf("no warning says %q: %+v", words, plan.Warnings)
 		}
@@ -351,6 +353,15 @@ func TestMigrationFromUnraidOverSSH(t *testing.T) {
 	}
 	if vms != 2 {
 		t.Errorf("the scan found %d VMs: %+v", vms, inv.Warnings)
+	}
+	// The running server's Docker says which templates are of containers
+	// it still has: the removed one's stays behind.
+	if slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Key == "app:jellyfin" }) ||
+		!slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Key == "app:pihole" && it.App.Template != "" }) ||
+		!slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
+			return strings.Contains(w.Message, "jellyfin") && strings.Contains(w.Message, "no longer has")
+		}) {
+		t.Errorf("the apps are %+v, warned of as %+v", inv.Items, inv.Warnings)
 	}
 	if slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Type == capabilities.ItemPool }) {
 		t.Errorf("the old server's pools are in the inventory: %+v", inv.Items)

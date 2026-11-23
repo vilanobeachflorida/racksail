@@ -36,6 +36,12 @@ type Files struct {
 	Sizes map[string]int64
 	// Version is the Unraid version the server runs, when it says.
 	Version string
+	// Containers are the names of the containers the server's Docker has,
+	// which tell the templates of containers it still runs from those
+	// dockerMan keeps of removed ones; ContainersKnown says the scan could
+	// list them, as only a running server's Docker has them to list.
+	Containers      []string
+	ContainersKnown bool
 }
 
 // Device is a disk in a slot of the array or of a pool.
@@ -72,8 +78,11 @@ type Share struct {
 	// written to a pool first, kept there, or kept on the array.
 	UseCache  string
 	CachePool string
-	// Export is -, e, eh or es: not over SMB, exported, hidden or shown.
+	// Export is -, e, eh or es: not over SMB, exported, hidden or shown,
+	// with a t after it for Time Machine.
 	Export string
+	// Hidden says the share was left out of the shares a client browses.
+	Hidden bool
 	// Security is public, secure or private.
 	Security  string
 	ReadList  []string
@@ -90,6 +99,30 @@ type User struct {
 	Description string
 }
 
+// LANNetwork is one of the networks Docker gives containers addresses on
+// the LAN with, on one of the server's interfaces, as docker.cfg keeps its
+// settings.
+type LANNetwork struct {
+	Subnet  string
+	Gateway string
+	Range   string
+}
+
+// ShareSettings are the server's settings of every share, from
+// config/share.cfg.
+type ShareSettings struct {
+	// UserShares says user shares are turned on; DiskShares that each disk
+	// is shared on its own as well.
+	UserShares bool
+	DiskShares bool
+	// CacheEnabled says shares may keep files on a pool; without it every
+	// share's files are on the array.
+	CacheEnabled bool
+	// NFS says NFS is turned on, without which no share is exported over
+	// it whatever its own settings say.
+	NFS bool
+}
+
 // Network is the server's own network settings, which stay behind.
 type Network struct {
 	DHCP    bool
@@ -103,19 +136,28 @@ type Network struct {
 
 // Config is an Unraid server's configuration as a scan reads it.
 type Config struct {
-	Hostname  string
-	Version   string
-	Array     []Device
-	Pools     []Pool
-	Shares    []Share
-	Users     []User
-	Network   Network
-	AppData   string
-	Docker    bool
-	VMs       bool
-	Templates []Template
-	Domains   []Domain
-	Plugins   []string
+	Hostname string
+	Version  string
+	Array    []Device
+	Pools    []Pool
+	Shares   []Share
+	Users    []User
+	Network  Network
+	AppData  string
+	// Docker and VMs say the services were turned on.
+	Docker bool
+	VMs    bool
+	// LANNetworks are Docker's networks on the LAN, by the interface they
+	// are on, such as br0.
+	LANNetworks   map[string]LANNetwork
+	ShareSettings ShareSettings
+	Templates     []Template
+	// Containers are the containers Docker has, by name, when
+	// ContainersKnown.
+	Containers      map[string]bool
+	ContainersKnown bool
+	Domains         []Domain
+	Plugins         []string
 	// ACSOverride is the pcie_acs_override the boot loader passes the
 	// kernel, and VFIO the devices bound to vfio-pci for passthrough.
 	ACSOverride string
@@ -131,13 +173,14 @@ func Parse(f Files) (*Config, error) {
 	if len(f.Disks) == 0 {
 		return nil, ErrNoAssignments.New()
 	}
-	c := &Config{Version: f.Version, Sizes: f.Sizes}
+	c := &Config{Version: f.Version, Sizes: f.Sizes, ContainersKnown: f.ContainersKnown}
 	ident := parseCfg(f.Config["ident.cfg"])
 	c.Hostname = ident["NAME"]
-	c.readDisks(f.Disks, poolNames(f.Config))
+	c.readDisks(f.Disks, poolNames(f.Config), parseCfg(f.Config["disk.cfg"]))
 	if len(c.Array) == 0 && len(c.Pools) == 0 {
 		return nil, ErrNoAssignments.New()
 	}
+	c.ShareSettings = parseShareSettings(parseCfg(f.Config["share.cfg"]))
 	c.readShares(f.Config)
 	c.Users = parseUsers(f.Config["passwd"])
 	c.Network = parseNetwork(parseCfg(f.Config["network.cfg"]))
@@ -147,7 +190,14 @@ func Parse(f Files) (*Config, error) {
 	if c.AppData == "" {
 		c.AppData = "/mnt/user/appdata"
 	}
+	c.LANNetworks = lanNetworks(docker)
 	c.VMs = parseCfg(f.Config["domain.cfg"])["SERVICE"] == "enable"
+	if c.ContainersKnown {
+		c.Containers = map[string]bool{}
+		for _, name := range f.Containers {
+			c.Containers[name] = true
+		}
+	}
 	for _, name := range sortedKeys(f.Config) {
 		switch {
 		case strings.HasPrefix(name, templateDir+"/") && strings.HasSuffix(name, ".xml") && strings.HasPrefix(path.Base(name), "my-"):
@@ -157,6 +207,7 @@ func Parse(f Files) (*Config, error) {
 				continue
 			}
 			t.File = path.Base(name)
+			t.Raw = f.Config[name]
 			c.Templates = append(c.Templates, t)
 		case path.Dir(name) == "plugins" && strings.HasSuffix(name, ".plg"):
 			c.Plugins = append(c.Plugins, strings.TrimSuffix(path.Base(name), ".plg"))
@@ -215,8 +266,10 @@ var (
 
 // readDisks reads emhttp's disks.ini into the array's slots and the
 // pools': every section is a slot, with the disk in it by its ID, model
-// and serial joined with an underscore. Empty slots are left out.
-func (c *Config) readDisks(data []byte, pools map[string]map[string]string) {
+// and serial joined with an underscore. Empty slots are left out. A data
+// disk the file gives no file system, as one written by hand for a server
+// that no longer starts may not, has the one disk.cfg sets for its slot.
+func (c *Config) readDisks(data []byte, pools map[string]map[string]string, disks map[string]string) {
 	byPool := map[string]*Pool{}
 	var order []string
 	for _, sec := range parseIni(data) {
@@ -247,6 +300,10 @@ func (c *Config) readDisks(data []byte, pools map[string]map[string]string) {
 			c.Array = append(c.Array, d)
 		case kind == "data" || dataSlot.MatchString(name) && kind == "":
 			d.Kind = "data"
+			if d.FileSystem == "" && v["fsType"] == "" {
+				fs, enc := fileSystem(disks["diskFsType."+strings.TrimPrefix(name, "disk")])
+				d.FileSystem, d.Encrypted = fs, d.Encrypted || enc
+			}
 			c.Array = append(c.Array, d)
 		case kind == "cache" || kind == "pool":
 			d.Kind = "pool"
@@ -336,6 +393,42 @@ func kib(s string) int64 {
 	return n << 10
 }
 
+// parseShareSettings reads config/share.cfg. What it leaves out is as a
+// new server has it: user shares on, disks not shared on their own, pools
+// allowed, NFS as the shares' own settings say.
+func parseShareSettings(v map[string]string) ShareSettings {
+	s := ShareSettings{UserShares: true, CacheEnabled: true, NFS: true}
+	if u, ok := v["shareUser"]; ok {
+		s.UserShares = strings.HasPrefix(u, "e") || yes(u)
+	}
+	if d, ok := v["shareDisk"]; ok {
+		s.DiskShares = strings.HasPrefix(d, "e") || yes(d)
+	}
+	if cache, ok := v["shareCacheEnabled"]; ok {
+		s.CacheEnabled = yes(cache)
+	}
+	if nfs, ok := v["shareNFSEnabled"]; ok {
+		s.NFS = yes(nfs)
+	}
+	return s
+}
+
+// lanNetworks reads the networks docker.cfg gives containers addresses on
+// the LAN with: DOCKER_SUBNET_BR0 for br0, and DOCKER_SUBNET_BR0_20 for its
+// VLAN br0.20, with the gateway and range of each.
+func lanNetworks(docker map[string]string) map[string]LANNetwork {
+	out := map[string]LANNetwork{}
+	for key, subnet := range docker {
+		iface, ok := strings.CutPrefix(key, "DOCKER_SUBNET_")
+		if !ok || subnet == "" || iface == "" {
+			continue
+		}
+		name := strings.ReplaceAll(strings.ToLower(iface), "_", ".")
+		out[name] = LANNetwork{Subnet: subnet, Gateway: docker["DOCKER_GATEWAY_"+iface], Range: docker["DOCKER_RANGE_"+iface]}
+	}
+	return out
+}
+
 // readShares reads config/shares/<name>.cfg, one file a share.
 func (c *Config) readShares(config map[string][]byte) {
 	for _, name := range sortedKeys(config) {
@@ -351,10 +444,14 @@ func (c *Config) readShares(config map[string][]byte) {
 			NFS: strings.HasPrefix(v["shareExportNFS"], "e"),
 			// Unraid exports a share for Time Machine as et, or eht hidden.
 			TimeMachine: strings.HasPrefix(v["shareExport"], "e") && strings.HasSuffix(v["shareExport"], "t"),
+			Hidden:      strings.HasPrefix(v["shareExport"], "eh"),
 		}
-		if s.UseCache == "" {
+		if s.UseCache == "" || !c.ShareSettings.CacheEnabled {
+			// Without pools for shares every share's files are on the
+			// array, whatever its own setting says.
 			s.UseCache = "no"
 		}
+		s.NFS = s.NFS && c.ShareSettings.NFS
 		if s.CachePool == "" && s.UseCache != "no" {
 			s.CachePool = "cache"
 		}

@@ -87,11 +87,16 @@ type builder struct {
 	// shares are the shares in the inventory by name.
 	shares map[string]Share
 	users  map[string]bool
+	// slots are the array's data disks that come over, by slot.
+	slots map[string]bool
+	// inShare names what of the apps and VMs is in each share, by its
+	// name, found there by the share's path rather than a disk's.
+	inShare map[string][]string
 }
 
 // buildPlan makes the inventory of a server's configuration.
 func buildPlan(c *Config, opts Options) (*plan, error) {
-	b := &builder{c: c, opts: opts, pools: map[string]bool{}, shares: map[string]Share{}, users: map[string]bool{}, p: &plan{
+	b := &builder{c: c, opts: opts, pools: map[string]bool{}, shares: map[string]Share{}, users: map[string]bool{}, slots: map[string]bool{}, inShare: map[string][]string{}, p: &plan{
 		inv:       &hooks.ImportInventory{Source: capabilities.ArchiveSource{Product: Name, Version: lineOrEmpty(c.Version, 64), Hostname: hostnameOrEmpty(c.Hostname)}, Accounts: []hooks.ImportAccount{}},
 		places:    map[string]string{},
 		paths:     map[string]string{},
@@ -107,6 +112,7 @@ func buildPlan(c *Config, opts Options) (*plan, error) {
 	b.shareItems()
 	b.apps()
 	b.vms()
+	b.splitShares()
 	b.notes()
 	return b.p, nil
 }
@@ -167,7 +173,8 @@ func (b *builder) arrayPool() error {
 		every = append(every, p.Devices...)
 	}
 	for i, serial := range b.opts.Parity {
-		if b.opts.Network {
+		// Only disks that stay take a new parity.
+		if b.opts.Network || b.opts.Copy {
 			break
 		}
 		if j := slices.IndexFunc(every, func(d Device) bool { return strings.EqualFold(d.Serial, serial) || strings.EqualFold(d.ID, serial) }); j >= 0 {
@@ -198,6 +205,7 @@ func (b *builder) arrayPool() error {
 		if b.opts.Network {
 			// The old server reads its own file systems, whichever they are.
 			pool.Disks = append(pool.Disks, capabilities.PoolDisk{Slot: d.Slot, Role: "data", Serial: d.Serial})
+			b.slots[d.Slot] = true
 			continue
 		}
 		if d.FileSystem == "" {
@@ -213,9 +221,11 @@ func (b *builder) arrayPool() error {
 			encrypted++
 		}
 		pool.Disks = append(pool.Disks, capabilities.PoolDisk{Slot: d.Slot, Role: "data", Serial: d.Serial, SizeBytes: d.SizeBytes, FileSystem: d.FileSystem, Encrypted: d.Encrypted})
+		b.slots[d.Slot] = true
 	}
 	if len(pool.Disks) == 0 {
 		b.array = ""
+		b.slots = map[string]bool{}
 		return nil
 	}
 	if encrypted == len(pool.Disks) {
@@ -228,7 +238,16 @@ func (b *builder) arrayPool() error {
 		b.pools[b.array] = true
 		return nil
 	}
-	for i, serial := range b.opts.Parity {
+	parity := b.opts.Parity
+	if b.opts.Copy {
+		// Copied off, the disks are let go when the migration finishes,
+		// and the copies are on this server's own pools.
+		parity, oldParity = nil, nil
+		if len(b.opts.Parity) > 0 {
+			b.warn("", "The disks chosen for the new parity aren't used: the files are copied onto this server's pools, and the old disks are let go when the migration finishes.")
+		}
+	}
+	for i, serial := range parity {
 		slot := "parity"
 		if i > 0 {
 			slot = "parity" + strconv.Itoa(i+1)
@@ -251,6 +270,7 @@ func (b *builder) arrayPool() error {
 		old = append(old, d.Slot+" ("+d.Serial+")")
 	}
 	switch {
+	case b.opts.Copy:
 	case len(b.opts.Parity) == 0 && len(old) > 0:
 		b.warn(key, "The array comes over without parity: its data disks are pooled as they are. Choose an empty disk for the new parity in the migration's settings, or add one to the pool once it is writable. The old parity disk %s is left as it is.", strings.Join(old, ", "))
 	case len(b.opts.Parity) == 0:
@@ -369,6 +389,10 @@ func (b *builder) shareUsers() {
 			b.warn("", "The user %s has a name a share user here can't have, so it stays behind.", u.Name)
 			continue
 		}
+		if b.users[u.Name] {
+			b.warn("", "The old server's config/passwd has the user %s twice; the first comes over.", u.Name)
+			continue
+		}
 		title := u.Name
 		if d := lineOrEmpty(u.Description, 200); d != "" {
 			title = d
@@ -445,19 +469,39 @@ func (b *builder) shareItems() {
 			b.p.places[dataKey(key, "files")] = place + "/" + s.Name
 			// /mnt/user has the share's files on every disk and pool.
 			b.p.paths[dataKey(key, "files")] = "/mnt/user/" + s.Name
-			if s.UseCache == "yes" && b.pools[s.CachePool] && place != s.CachePool && !b.opts.Network {
-				b.warn(key, "New files of the share %s land on the pool %s and the mover moves them to the array: run the mover on the old server before moving the disks, or what is still on %s stays behind.", s.Name, s.CachePool, s.CachePool)
-			}
 		} else {
 			b.warn(key, "The share %s is kept on disks that don't come over, so it comes over empty.", s.Name)
 		}
-		if s.Name == "system" {
-			b.warn(key, "The share system holds Unraid's Docker and libvirt images, which nothing here uses: leave it behind unless it keeps other files.")
-		}
+		b.shareWarnings(key, s, si)
 		b.add(it)
 		if slices.ContainsFunc(b.p.inv.Items, func(x capabilities.ArchiveItem) bool { return x.Key == key }) {
 			b.shares[s.Name] = s
 		}
+	}
+}
+
+// shareWarnings warns of what a share did on the old server that it does
+// otherwise here.
+func (b *builder) shareWarnings(key string, s Share, si *capabilities.ShareItem) {
+	smb := slices.Contains(si.Protocols, "smb")
+	if s.Name == "system" {
+		b.warn(key, "The share system holds Unraid's Docker and libvirt images, which nothing here uses: leave it behind unless it keeps other files.")
+	}
+	if s.NFS {
+		b.warn(key, "The share %s was exported over NFS, which names the machines it lets in by their addresses: it is reached over SMB here until you turn NFS on on its page, naming this network's machines.", s.Name)
+	}
+	if s.Security == "public" && smb {
+		b.warn(key, "Guests could change the files of the share %s on the old server; here they only read them, until you give its users write access or let guests write on its page.", s.Name)
+	}
+	if s.Hidden {
+		b.warn(key, "The share %s was hidden from the shares people browse; here it is shown, until you hide it on its page.", s.Name)
+	}
+	switch {
+	case !s.TimeMachine:
+	case si.Guest:
+		b.warn(key, "Macs backed up to the share %s with Time Machine, which a share guests reach can't take here: turn guests off on its page and Time Machine on.", s.Name)
+	case !b.opts.Copy && !b.opts.Network:
+		b.warn(key, "Macs backed up to the share %s with Time Machine. Taken in place, it is read-only until its pool is made writable, and a share Macs back up to can't be: turn Time Machine on on its page once read-only is off.", s.Name)
 	}
 }
 
@@ -489,7 +533,7 @@ func (b *builder) resolve(p string) (place, rest, share string, ok bool) {
 		if top == "user0" {
 			place = b.array
 		}
-	case dataSlot.MatchString(top) && b.array != "" && slices.ContainsFunc(b.c.Array, func(d Device) bool { return d.Slot == top && d.Kind == "data" }):
+	case dataSlot.MatchString(top) && b.array != "" && b.slots[top]:
 		place = top
 	case b.pools[top] && top != b.array:
 		place = top
@@ -508,40 +552,114 @@ var (
 	envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,255}$`)
 	dataCleaner    = regexp.MustCompile(`[^a-z0-9_-]+`)
 	webPortPattern = regexp.MustCompile(`\[PORT:(\d{1,5})\]`)
+	// itemNetworkPattern is a network's name as an app item names it.
+	itemNetworkPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+	// containerCleaner and lanNetworkName are as the containers module
+	// names apps and tells the networks Unraid gives containers addresses
+	// on the LAN with: after the interface they are on, such as br0 or its
+	// VLAN br0.20.
+	containerCleaner = regexp.MustCompile(`[^a-z0-9-]+`)
+	lanNetworkName   = regexp.MustCompile(`^(br|bond|eth)[0-9]+(\.[0-9]+)?$`)
 )
 
-// apps are the containers dockerMan added, from their templates: the
-// containers module makes an app of each, with its appdata where it is.
+// containerName is the name the containers module gives the app of a
+// template: lower case letters, digits and dashes, up to 40 of them.
+func containerName(name string) string {
+	n := strings.Trim(containerCleaner.ReplaceAllString(strings.ToLower(strings.TrimSpace(name)), "-"), "-")
+	if len(n) > 40 {
+		n = strings.Trim(n[:40], "-")
+	}
+	if n == "" {
+		n = "app"
+	}
+	return n
+}
+
+// serverPorts are ports this server's own services may listen on: SSH,
+// mail, DNS, the web, the panel's and the cluster's.
+var serverPorts = []int{22, 25, 53, 80, 110, 143, 443, 465, 587, 993, 995, 4190, 8443, 8444, 8446}
+
+// riskyCapabilities are the capabilities that give a container much of
+// the server, which the containers module accepts as running privileged.
+var riskyCapabilities = []string{"ALL", "SYS_ADMIN", "SYS_MODULE", "SYS_RAWIO", "SYS_PTRACE", "SYS_BOOT", "DAC_READ_SEARCH", "MAC_ADMIN", "MAC_OVERRIDE", "SYS_TIME", "BPF", "PERFMON"}
+
+// apps are the containers dockerMan added, from their templates, which
+// travel with them: the containers module makes each app of its template,
+// with its appdata where it is. The plan warns of what a template asks for
+// that apps here do otherwise, or not at all.
 func (b *builder) apps() {
+	taken := map[string]string{}
 	seen := map[string]bool{}
+	shared := map[string][]string{}
+	var stale []string
+	published := false
 	for _, t := range b.c.Templates {
+		if b.c.ContainersKnown && !b.c.Containers[t.Name] {
+			stale = append(stale, t.Name)
+			continue
+		}
 		name := strings.Trim(appNameCleaner.ReplaceAllString(t.Name, "-"), "-.")
 		if name == "" {
 			name = strings.TrimSuffix(strings.TrimPrefix(t.File, "my-"), ".xml")
 		}
-		key := source.Key(capabilities.ItemApp, strings.ToLower(name))
-		if !appNamePattern.MatchString(name) || seen[key] {
+		if !appNamePattern.MatchString(name) {
 			b.warn("", "The container %s from %s can't come over under its name, so it stays behind.", t.Name, t.File)
 			continue
 		}
-		seen[key] = true
+		// Apps here are called by their names in lower case, so two
+		// templates' names may make one.
+		here := containerName(name)
+		if other, clash := taken[here]; clash {
+			base := here
+			for i := 2; taken[here] != ""; i++ {
+				suffix := "-" + strconv.Itoa(i)
+				here = strings.Trim(base[:min(len(base), 40-len(suffix))], "-") + suffix
+			}
+			b.warn("", "%s and %s would both be called %s here, so %s comes over as %s.", other, t.Name, base, t.Name, here)
+			name = here
+		}
+		key := source.Key(capabilities.ItemApp, strings.ToLower(name))
+		if seen[key] {
+			b.warn("", "The container %s from %s can't come over under its name, so it stays behind.", t.Name, t.File)
+			continue
+		}
+		seen[key], taken[here] = true, t.Name
 		app := &capabilities.AppItem{Name: name, Image: t.Repository}
 		it := capabilities.ArchiveItem{Type: capabilities.ItemApp, Key: key, Title: t.Name, App: app}
+		if tmpl, ok := carriedTemplate(t.Raw); ok {
+			app.Template = tmpl
+		} else {
+			b.warn(key, "The template of %s can't be read whole, so %s comes over with its image, ports, paths and variables alone.", t.Name, t.Name)
+		}
+		// mapped says its ports are mapped on this server: on the bridge,
+		// or on a bridge network of its own.
+		mapped := true
 		switch n := strings.ToLower(t.Network); {
 		case n == "" || n == "bridge":
 			app.Network = "bridge"
-		case n == "host" || n == "none":
-			app.Network = n
+		case n == "host":
+			app.Network, mapped = "host", false
+			b.warn(key, "%s uses the old server's own network, with every address and port of the server, and comes over the same way here, with that risk accepted for it.", t.Name)
+		case n == "none":
+			app.Network, mapped = "none", false
 		case strings.HasPrefix(n, "container:"):
-			app.Network = "bridge"
-			b.warn(key, "%s runs in the network of the container %s, which apps here don't; it gets the bridge and its own ports instead.", t.Name, strings.TrimPrefix(t.Network, "container:"))
+			app.Network, mapped = "bridge", false
+			b.warn(key, "%s runs in the network of the container %s, which an app here can't: it comes over stopped and reached by no port, until you give it a network of its own on its page.", t.Name, strings.TrimPrefix(t.Network, "container:"))
+		case lanNetworkName.MatchString(n):
+			app.Network, mapped = t.Network, false
+			b.warn(key, "%s", b.lanWords(t))
 		default:
 			app.Network = "bridge"
-			b.warn(key, "%s has an address of its own on the old server's network %s. It gets the bridge here; give it a container network with addresses on the LAN on its page if it needs one.", t.Name, t.Network)
+			if itemNetworkPattern.MatchString(t.Network) {
+				app.Network = t.Network
+			}
+			shared[t.Network] = append(shared[t.Network], t.Name)
 		}
 		secret := map[string]string{}
 		env := map[string]string{}
 		dataNames := map[string]bool{}
+		var ownPorts []string
+		var devices []string
 		for _, c := range t.Configs {
 			value := c.value()
 			switch strings.ToLower(c.Type) {
@@ -559,8 +677,12 @@ func (b *builder) apps() {
 				if strings.EqualFold(strings.TrimSpace(c.Mode), "udp") {
 					proto = "udp"
 				}
-				if app.Network == "bridge" && !slices.ContainsFunc(app.Ports, func(p capabilities.AppPort) bool { return int(p.Host) == hp && p.Protocol == proto }) {
-					app.Ports = append(app.Ports, capabilities.AppPort{Host: uint16(hp), Container: uint16(cp), Protocol: proto})
+				if !mapped || slices.ContainsFunc(app.Ports, func(p capabilities.AppPort) bool { return int(p.Host) == hp && p.Protocol == proto }) {
+					continue
+				}
+				app.Ports = append(app.Ports, capabilities.AppPort{Host: uint16(hp), Container: uint16(cp), Protocol: proto})
+				if slices.Contains(serverPorts, hp) {
+					ownPorts = append(ownPorts, strconv.Itoa(hp)+"/"+proto)
 				}
 			case "path":
 				b.appVolume(&it, t, c, value, dataNames)
@@ -576,9 +698,12 @@ func (b *builder) apps() {
 				}
 				env[name] = value
 			case "device":
-				b.warn(key, "%s is given the device %s on the old server. Give it the device, or the GPU for /dev/dri, on its page here.", t.Name, value)
+				if host, _, _ := strings.Cut(value, ":"); host != "" && host != "/dev/dri" && !strings.HasPrefix(host, "/dev/dri/") {
+					devices = append(devices, host)
+				}
 			}
 		}
+		published = published || len(app.Ports) > 0
 		if len(env) > 0 {
 			app.Env = env
 		}
@@ -590,15 +715,219 @@ func (b *builder) apps() {
 				app.WebPort = uint16(port)
 			}
 		}
-		if t.Privileged {
-			b.warn(key, "%s runs privileged on the old server, with every privilege of the server. It comes over without; turn it on on its page if it needs it.", t.Name)
+		if len(ownPorts) > 0 {
+			b.warn(key, "%s publishes %s, which this server's own services may listen on: if it doesn't start, give it another port on its page.", t.Name, joinWords(ownPorts))
 		}
-		if t.ExtraParams != "" {
-			b.warn(key, "%s has extra docker run parameters (%s), which don't come over: set what they did on its page.", t.Name, t.ExtraParams)
+		params := parseExtraParams(t.ExtraParams)
+		devices = append(devices, params.devices...)
+		if len(devices) > 0 {
+			b.warn(key, "%s is given the old server's device %s, and gets this server's device of that name where apps here may have it: check it on its page.", t.Name, joinWords(devices))
+		}
+		var risky []string
+		for _, c := range params.caps {
+			if slices.Contains(riskyCapabilities, c) && !slices.Contains(risky, c) {
+				risky = append(risky, c)
+			}
+		}
+		switch {
+		case t.Privileged || params.privileged:
+			b.warn(key, "%s runs privileged on the old server, with every privilege of the server, and comes over privileged, with that risk accepted for it.", t.Name)
+		case len(risky) > 0:
+			b.warn(key, "%s has the capability %s on the old server, which gives it much of the server, and comes over with it, with that risk accepted for it.", t.Name, joinWords(risky))
+		}
+		if params.nvidia || env["NVIDIA_VISIBLE_DEVICES"] != "" {
+			b.warn(key, "%s is given an NVIDIA GPU on the old server, which apps here aren't: GPUs here are Intel's and AMD's, through /dev/dri.", t.Name)
+		}
+		switch {
+		case !params.ok:
+			b.warn(key, "The extra parameters of %s (%s) can't be read, so they are left out: set what they did on its page.", t.Name, t.ExtraParams)
+		case len(params.leftOut) > 0:
+			b.warn(key, "%s of the extra parameters of %s doesn't come over: set what it did on its page if it still needs it.", joinWords(params.leftOut), t.Name)
 		}
 		b.add(it)
 	}
+	if published {
+		b.warn("", "Apps' ports are published for this server alone at first, where the old server published them on its network: open the ports others reach on each app's page.")
+	}
+	for _, network := range sortedKeys(shared) {
+		apps := shared[network]
+		if len(apps) == 1 {
+			b.warn("", "%s was on the old server's own network %s: a bridge network of that name is made for it here, on which it is reached by its old name.", apps[0], network)
+			continue
+		}
+		b.warn("", "%s were on the old server's own network %s: a bridge network of that name is made for them here, on which they reach each other by their old names.", joinWords(apps), network)
+	}
+	switch {
+	case len(stale) > 0:
+		b.warn("", "The templates of %s are of containers the old server no longer has, kept among its previous apps, so they stay behind.", joinWords(stale))
+	case !b.c.ContainersKnown && len(b.c.Templates) > 0 && b.opts.Network:
+		b.warn("", "Docker isn't running on the old server, so which templates are of containers it still has can't be told: templates of containers removed from it come over too, so leave those out.")
+	case !b.c.ContainersKnown && len(b.c.Templates) > 0:
+		b.warn("", "The flash drive keeps the templates of containers removed from the old server as well, among its previous apps, and they come over too: leave out those it no longer ran.")
+	}
+	if !b.c.Docker && len(b.c.Templates) > 0 {
+		b.warn("", "Docker was turned off on the old server, so its containers weren't running there; here they start like the others, so leave out those you don't want running.")
+	}
 }
+
+// lanWords says how an app with an address of its own on the old server's
+// LAN gets one here.
+func (b *builder) lanWords(t Template) string {
+	addr := "an address of its own"
+	if t.MyIP != "" {
+		addr = "its own address " + t.MyIP
+	}
+	network := "a macvlan network on this server's LAN interface"
+	if n, ok := b.c.LANNetworks[strings.ToLower(t.Network)]; ok {
+		network += " with the subnet " + n.Subnet
+		if n.Gateway != "" {
+			network += " and the gateway " + n.Gateway
+		}
+	}
+	return fmt.Sprintf("%s has %s on the old server's network %s. Make a container network with addresses on the LAN in Containers before the import, %s, and it joins it at that address; without one it comes over stopped and reached by no port, until you put it on one.", t.Name, addr, t.Network, network)
+}
+
+// extraParams is what the plan makes of a template's extra docker run
+// parameters, which the containers module reads from the template itself.
+type extraParams struct {
+	// ok says they could be read; leftOut are the flags apps here have no
+	// setting for.
+	ok      bool
+	leftOut []string
+	caps    []string
+	devices []string
+	// privileged and nvidia say it runs privileged, and with an NVIDIA
+	// GPU.
+	privileged bool
+	nvidia     bool
+}
+
+// carriedFlags are the docker run flags apps here have settings for, as
+// the containers module reads them, by whether they take a value.
+var carriedFlags = map[string]bool{
+	"--device": true, "--restart": true, "-m": true, "--memory": true, "--memory-reservation": true, "--cpus": true,
+	"--pids-limit": true, "--shm-size": true, "--cap-add": true, "-h": true, "--hostname": true, "-u": true,
+	"--user": true, "-w": true, "--workdir": true, "-e": true, "--env": true, "-l": true, "--label": true,
+	"--ip": true, "--ip6": true, "--dns": true, "--add-host": true, "--tmpfs": true, "--health-cmd": true,
+	"--health-interval": true, "--health-timeout": true, "--health-start-period": true, "--health-retries": true,
+	"--privileged": false, "--no-healthcheck": false, "--rm": false, "-t": false, "-i": false, "-it": false,
+	"--tty": false, "--interactive": false,
+}
+
+// valueFlags are flags apps here have no setting for that take a value,
+// which is left out with them.
+var valueFlags = []string{"--log-opt", "--log-driver", "--mac-address", "--security-opt", "--ulimit", "--sysctl", "--network", "--net", "--memory-swap", "--cpuset-cpus", "--cpu-shares"}
+
+// parseExtraParams reads a template's extra parameters.
+func parseExtraParams(params string) extraParams {
+	words, ok := splitWords(params)
+	out := extraParams{ok: ok}
+	for i := 0; ok && i < len(words); i++ {
+		flag := words[i]
+		name, value, hasValue := strings.Cut(flag, "=")
+		next := func() string {
+			if hasValue {
+				return value
+			}
+			if i+1 < len(words) {
+				i++
+				return words[i]
+			}
+			return ""
+		}
+		takesValue, carried := carriedFlags[name]
+		switch {
+		case !strings.HasPrefix(flag, "-"):
+			out.leftOut = append(out.leftOut, flag)
+		case name == "--cap-add":
+			out.caps = append(out.caps, strings.TrimPrefix(strings.ToUpper(next()), "CAP_"))
+		case name == "--device":
+			if host, _, _ := strings.Cut(next(), ":"); host != "" && host != "/dev/dri" && !strings.HasPrefix(host, "/dev/dri/") {
+				out.devices = append(out.devices, host)
+			}
+		case name == "--privileged":
+			out.privileged = true
+		case name == "--gpus":
+			next()
+			out.nvidia = true
+		case name == "--runtime":
+			if v := next(); v == "nvidia" {
+				out.nvidia = true
+			} else {
+				out.leftOut = append(out.leftOut, name+" "+v)
+			}
+		case slices.Contains(valueFlags, name):
+			out.leftOut = append(out.leftOut, name+" "+next())
+		case carried && takesValue:
+			next()
+		case carried:
+		default:
+			out.leftOut = append(out.leftOut, name)
+		}
+	}
+	return out
+}
+
+// splitWords splits a line into words as a shell would: quotes keep
+// spaces in a word, and a backslash takes the next character as it is,
+// but inside single quotes. ok is false for a quote left open.
+func splitWords(s string) ([]string, bool) {
+	var out []string
+	var word strings.Builder
+	inWord := false
+	quote := rune(0)
+	escaped := false
+	for _, r := range s {
+		switch {
+		case escaped:
+			word.WriteRune(r)
+			escaped = false
+		case r == '\\' && quote != '\'':
+			escaped, inWord = true, true
+		case quote != 0 && r == quote:
+			quote = 0
+		case quote != 0:
+			word.WriteRune(r)
+		case r == '\'' || r == '"':
+			quote, inWord = r, true
+		case unicode.IsSpace(r):
+			if inWord {
+				out = append(out, word.String())
+				word.Reset()
+				inWord = false
+			}
+		default:
+			word.WriteRune(r)
+			inWord = true
+		}
+	}
+	if quote != 0 || escaped {
+		return nil, false
+	}
+	if inWord {
+		out = append(out, word.String())
+	}
+	return out, true
+}
+
+// joinWords joins a list as a sentence names it: a, b and c.
+func joinWords(words []string) string {
+	switch len(words) {
+	case 0:
+		return ""
+	case 1:
+		return words[0]
+	}
+	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
+}
+
+// hostFiles are the server's files any app may mount read-only, as many
+// images expect the server's time zone that way, which this server has
+// too.
+var hostFiles = []string{"/etc/localtime", "/etc/timezone"}
+
+// engineSockets are where the old server's Docker was reached.
+var engineSockets = []string{"/var/run/docker.sock", "/run/docker.sock"}
 
 // appVolume adds what a template's path mounts: its appdata, which comes
 // over as the app's data, or a share, which the app mounts here too.
@@ -610,6 +939,17 @@ func (b *builder) appVolume(it *capabilities.ArchiveItem, t Template, c Template
 	}
 	ro := strings.HasPrefix(strings.ToLower(strings.TrimSpace(c.Mode)), "ro")
 	if host == "" {
+		return
+	}
+	switch clean := path.Clean(host); {
+	case slices.Contains(hostFiles, clean) && ro:
+		return
+	case slices.Contains(engineSockets, clean):
+		if target == "/var/run/docker.sock" {
+			b.warn(it.Key, "%s controls the old server's Docker through its socket, and comes over controlling this server's container engine, with every container and the server through them, with that risk accepted for it.", t.Name)
+		} else {
+			b.warn(it.Key, "%s mounts the old server's Docker socket at %s, which apps here get at /var/run/docker.sock alone, so it is left out: give it the engine's socket on its page if it needs it.", t.Name, target)
+		}
 		return
 	}
 	place, rest, share, ok := b.resolve(host)
@@ -642,6 +982,9 @@ func (b *builder) appVolume(it *capabilities.ArchiveItem, t Template, c Template
 	it.App.Volumes = append(it.App.Volumes, capabilities.AppVolume{Data: name, Path: target, ReadOnly: ro})
 	b.p.places[dataKey(it.Key, name)] = place + "/" + rest
 	b.p.paths[dataKey(it.Key, name)] = path.Clean(host)
+	if strings.HasPrefix(path.Clean(host), "/mnt/user/") {
+		b.inShare[share] = append(b.inShare[share], "the appdata of "+t.Name)
+	}
 }
 
 // vmNetwork is how a VM's card reaches the network here: the old server's
@@ -656,12 +999,49 @@ func vmNetwork(n string) string {
 	return "isolated"
 }
 
+// placed finds which of the old disks or pools that come over holds a
+// file named by its share's path, as people list the VMs' disks of each
+// with du -ab /mnt/*/domains: Unraid keeps a file on one of them,
+// whichever its share prefers.
+func (b *builder) placed(p string) (string, int64, bool) {
+	rest, ok := strings.CutPrefix(path.Clean(p), "/mnt/user/")
+	if !ok {
+		if rest, ok = strings.CutPrefix(path.Clean(p), "/mnt/user0/"); !ok {
+			return "", 0, false
+		}
+	}
+	var places []string
+	for _, d := range b.c.Array {
+		if b.slots[d.Slot] {
+			places = append(places, d.Slot)
+		}
+	}
+	for _, pool := range b.c.Pools {
+		if b.pools[pool.Name] && pool.Name != b.array {
+			places = append(places, pool.Name)
+		}
+	}
+	for _, place := range places {
+		if n := b.c.Sizes["/mnt/"+place+"/"+rest]; n > 0 {
+			return place, n, true
+		}
+	}
+	return "", 0, false
+}
+
 // vms are the VMs libvirt defines, with their disk images: the VMs module
 // reads each definition, and its disks come over where they are.
 func (b *builder) vms() {
+	seen := map[string]bool{}
 	for _, d := range b.c.Domains {
-		key := source.Key(capabilities.ItemVM, strings.ReplaceAll(d.Name, " ", "-"))
-		vm := &capabilities.VMItem{Name: d.Name, CPUs: max(d.CPUs, 1), MemoryMB: d.MemoryMB, Firmware: "bios", SecureBoot: d.SecureBoot, TPM: d.TPM, Definition: d.Definition}
+		base := strings.Join(strings.Fields(d.Name), "-")
+		key := source.Key(capabilities.ItemVM, base)
+		for i := 2; seen[strings.ToLower(key)]; i++ {
+			key = source.Key(capabilities.ItemVM, base+"-"+strconv.Itoa(i))
+		}
+		seen[strings.ToLower(key)] = true
+		def, passworded, readable := carriedDefinition([]byte(d.Definition))
+		vm := &capabilities.VMItem{Name: d.Name, CPUs: max(d.CPUs, 1), MemoryMB: d.MemoryMB, Firmware: "bios", SecureBoot: d.SecureBoot, TPM: d.TPM, Definition: def}
 		if d.UEFI {
 			vm.Firmware = "uefi"
 		} else {
@@ -669,13 +1049,19 @@ func (b *builder) vms() {
 		}
 		it := capabilities.ArchiveItem{Type: capabilities.ItemVM, Key: key, Title: d.Name, VM: vm}
 		skip := ""
+		var shares []string
 		for i, disk := range d.Disks {
-			place, rest, _, ok := b.resolve(disk.File)
+			place, rest, share, ok := b.resolve(disk.File)
 			if !ok {
 				skip = fmt.Sprintf("its disk %s isn't a file on the array or a pool that comes over", disk.File)
 				break
 			}
 			size := b.c.Sizes[disk.File]
+			if exact, n, found := b.placed(disk.File); found {
+				place, size = exact, n
+			} else if strings.HasPrefix(path.Clean(disk.File), "/mnt/user/") {
+				shares = append(shares, share)
+			}
 			if size <= 0 {
 				skip = fmt.Sprintf("the size of its disk %s isn't known; read the server over SSH, or list it in racksail/vdisks.txt on the flash drive", disk.File)
 				break
@@ -707,11 +1093,32 @@ func (b *builder) vms() {
 			b.warn("", "The VM %s stays behind: %s.", d.Name, skip)
 			continue
 		}
+		for _, share := range shares {
+			if !slices.Contains(b.inShare[share], "the disks of the VM "+d.Name) {
+				b.inShare[share] = append(b.inShare[share], "the disks of the VM "+d.Name)
+			}
+		}
 		for _, n := range d.Networks {
 			vm.Networks = append(vm.Networks, vmNetwork(n))
 		}
-		if len(d.Passthrough) > 0 {
-			b.warn(key, "The VM %s is given %s of the old server, which don't come with it: pass this server's devices through on its page.", d.Name, strings.Join(d.Passthrough, ", "))
+		if !readable {
+			b.warn(key, "The definition of the VM %s can't be read whole, so it comes over with its CPUs, memory, firmware, disks and networks alone.", d.Name)
+		}
+		if passworded {
+			b.warn(key, "The password of the VM %s's graphical console stays behind with the old server.", d.Name)
+		}
+		switch {
+		case vm.TPM:
+			b.warn(key, "The VM %s comes over with a new TPM and new UEFI settings, as the old server keeps their state in its libvirt image. A disk BitLocker encrypts asks for its recovery key when it first starts here, so have the key at hand, and a system that boots from a UEFI entry of its own rather than the default one needs that entry made again.", d.Name)
+		case vm.Firmware == "uefi":
+			b.warn(key, "The VM %s comes over with new UEFI settings, as the old server keeps them in its libvirt image: a system that boots from a UEFI entry of its own rather than the default one needs that entry made again.", d.Name)
+		}
+		switch len(d.Passthrough) {
+		case 0:
+		case 1:
+			b.warn(key, "The VM %s is given the old server's %s, which doesn't come with it: pass this server's devices through on its page.", d.Name, d.Passthrough[0])
+		default:
+			b.warn(key, "The VM %s is given the old server's %s, which don't come with it: pass this server's devices through on its page.", d.Name, joinWords(d.Passthrough))
 		}
 		if len(d.CDROMs) > 0 {
 			b.warn(key, "The VM %s mounts %s, which doesn't come with it: attach an image from this server on its page if it still needs one.", d.Name, strings.Join(d.CDROMs, ", "))
@@ -720,7 +1127,34 @@ func (b *builder) vms() {
 	}
 }
 
-// notes warns of what the server did that doesn't come over at all.
+// splitShares warns of the shares whose files may be on the array and a
+// pool both, of which only one place's come over when the disks move.
+func (b *builder) splitShares() {
+	if b.opts.Network || b.array == "" {
+		return
+	}
+	for _, s := range b.c.Shares {
+		if _, ok := b.shares[s.Name]; !ok || !b.pools[s.CachePool] {
+			continue
+		}
+		var msg string
+		switch s.UseCache {
+		case "yes":
+			msg = fmt.Sprintf("New files of the share %s land on the pool %s and the mover moves them to the array: run the mover on the old server before moving the disks, or what is still on %s stays behind.", s.Name, s.CachePool, s.CachePool)
+		case "prefer":
+			msg = fmt.Sprintf("The share %s is kept on the pool %s, and files that didn't fit there are on the array: run the mover on the old server before moving the disks, which moves them to %s, or what is on the array stays behind.", s.Name, s.CachePool, s.CachePool)
+		default:
+			continue
+		}
+		if deps := b.inShare[s.Name]; len(deps) > 0 {
+			msg += " That holds " + joinWords(deps) + "."
+		}
+		b.warn(source.Key(capabilities.ItemShare, s.Name), "%s", msg)
+	}
+}
+
+// notes warns of what the server did that doesn't come over at all, and
+// of what moving or copying its disks asks of people.
 func (b *builder) notes() {
 	for _, p := range b.c.Plugins {
 		b.warn("", "The plugin %s doesn't come over: plugins change Unraid itself. Look in the catalog for an app that does what it did.", p)
@@ -748,6 +1182,24 @@ func (b *builder) notes() {
 			bridge = " on the bridge " + n.Bridge + ", which its containers and VMs had LAN addresses on"
 		}
 		b.warn("", "The old server's network settings stay behind: it had %s%s. Set this server's in Network.", addr, bridge)
+	}
+	if b.c.ShareSettings.DiskShares {
+		b.warn("", "The old server also shared each of its disks on its own, which doesn't come over: its user shares do.")
+	}
+	if !b.c.ShareSettings.UserShares && len(b.c.Shares) > 0 {
+		b.warn("", "User shares were turned off on the old server, so its shares weren't in use: they come over as their settings describe them, so leave out those you don't want.")
+	}
+	switch {
+	case b.opts.Network:
+		b.warn("", "Read over SSH, the files are copied over the network and the disks stay in the old server. To move the disks into this server instead, with the files where they are, copy /var/local/emhttp/disks.ini to racksail/disks.ini on the flash drive, shut the server down, move its disks and flash drive here and migrate from the flash drive.")
+	case !b.opts.Copy && len(b.p.places) > 0:
+		b.warn("", "The old disks become this server's pools read-only, and stay so until you make each writable on its page in Storage once the migration finishes, which builds the new parity. Until then the shares taken in place are read-only, and the apps whose data stays on them come over stopped: start them once their pool is writable, and turn off read-only on each share people write to.")
+	}
+	if !b.opts.Network && len(b.c.Domains) == 0 && b.c.VMs {
+		b.warn("", "The old server's VMs come over only from their definitions copied to racksail/qemu on the flash drive, as it keeps them in its libvirt image: copy /etc/libvirt/qemu there while it runs to bring them.")
+	}
+	if b.opts.Network && len(b.c.Domains) == 0 && b.c.VMs {
+		b.warn("", "No VM definitions were found in /etc/libvirt/qemu on the old server: start its VM service to bring its VMs.")
 	}
 	for _, p := range b.c.Problems {
 		b.warn("", "%s, so what it describes stays behind.", p)

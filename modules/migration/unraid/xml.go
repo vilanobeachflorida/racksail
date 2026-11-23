@@ -1,10 +1,15 @@
 package unraid
 
 import (
+	"bytes"
+	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // maxXML bounds a Docker template or a libvirt definition.
@@ -13,14 +18,19 @@ const maxXML = 1 << 20
 // Template is a container dockerMan added, as its template in
 // config/plugins/dockerMan/templates-user keeps it.
 type Template struct {
-	File        string
-	Name        string
-	Repository  string
-	Network     string
+	File       string
+	Name       string
+	Repository string
+	Network    string
+	// MyIP is the address it has on a network with addresses on the LAN.
+	MyIP        string
 	Privileged  bool
 	WebUI       string
 	ExtraParams string
 	Configs     []TemplateConfig
+	// Raw is the template as the file keeps it, which travels with the
+	// app, its secrets left out.
+	Raw []byte
 }
 
 // TemplateConfig is one of a template's settings: a port, a path, a
@@ -50,6 +60,7 @@ type templateXML struct {
 	Name        string           `xml:"Name"`
 	Repository  string           `xml:"Repository"`
 	Network     string           `xml:"Network"`
+	MyIP        string           `xml:"MyIP"`
 	Privileged  string           `xml:"Privileged"`
 	WebUI       string           `xml:"WebUI"`
 	ExtraParams string           `xml:"ExtraParams"`
@@ -78,9 +89,140 @@ func parseTemplate(data []byte) (Template, error) {
 	}
 	priv, _ := strconv.ParseBool(strings.TrimSpace(t.Privileged))
 	return Template{
-		Name: strings.TrimSpace(t.Name), Repository: strings.TrimSpace(t.Repository), Network: network, Privileged: priv,
-		WebUI: strings.TrimSpace(t.WebUI), ExtraParams: strings.TrimSpace(t.ExtraParams), Configs: t.Configs,
+		Name: strings.TrimSpace(t.Name), Repository: strings.TrimSpace(t.Repository), Network: network, MyIP: strings.TrimSpace(t.MyIP),
+		Privileged: priv, WebUI: strings.TrimSpace(t.WebUI), ExtraParams: strings.TrimSpace(t.ExtraParams), Configs: t.Configs,
 	}, nil
+}
+
+// rewriteXML copies an XML document, rewriting the start tags edit picks
+// and leaving the rest byte for byte as it is, so nothing else of the
+// document changes. edit gets each start tag as it is written, prefixes
+// as they are, and returns the attributes to write in its place, whether
+// to write it again with them, and whether to leave out the text inside
+// the element.
+func rewriteXML(data []byte, edit func(xml.StartElement) (attrs []xml.Attr, rewrite, blank bool)) ([]byte, error) {
+	dec := newDecoder(data)
+	var out bytes.Buffer
+	copied, depth, blankAt := 0, 0, 0
+	for {
+		start := int(dec.InputOffset())
+		tok, err := dec.RawToken()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		end := int(dec.InputOffset())
+		switch t := tok.(type) {
+		case xml.StartElement:
+			depth++
+			attrs, rewrite, blank := edit(t)
+			empty := bytes.HasSuffix(data[start:end], []byte("/>"))
+			if rewrite {
+				out.Write(data[copied:start])
+				writeStartTag(&out, t.Name, attrs, empty)
+				copied = end
+			}
+			if blank && blankAt == 0 && !empty {
+				blankAt = depth
+			}
+		case xml.EndElement:
+			if blankAt == depth {
+				blankAt = 0
+			}
+			depth--
+		case xml.CharData:
+			if blankAt > 0 {
+				out.Write(data[copied:start])
+				copied = end
+			}
+		}
+	}
+	out.Write(data[copied:])
+	return out.Bytes(), nil
+}
+
+// writeStartTag writes a start tag, empty when the element has no content.
+func writeStartTag(out *bytes.Buffer, name xml.Name, attrs []xml.Attr, empty bool) {
+	qualified := func(n xml.Name) string {
+		if n.Space != "" {
+			return n.Space + ":" + n.Local
+		}
+		return n.Local
+	}
+	out.WriteString("<" + qualified(name))
+	for _, a := range attrs {
+		out.WriteString(" " + qualified(a.Name) + `="`)
+		_ = xml.EscapeText(out, []byte(a.Value))
+		out.WriteString(`"`)
+	}
+	if empty {
+		out.WriteString("/>")
+		return
+	}
+	out.WriteString(">")
+}
+
+func attrOf(t xml.StartElement, name string) string {
+	for _, a := range t.Attr {
+		if a.Name.Local == name {
+			return a.Value
+		}
+	}
+	return ""
+}
+
+// carriedText is a document as an archive item carries it: valid UTF-8 and
+// no control characters but line breaks and tabs, which XML doesn't allow
+// anyway.
+func carriedText(data []byte) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' {
+			return ' '
+		}
+		return r
+	}, strings.ToValidUTF8(string(data), "?"))
+}
+
+// carriedTemplate is a template as its app item carries it, the values of
+// its masked variables left out, which travel as the app's secrets; ok is
+// false when it can't be read to leave them out.
+func carriedTemplate(raw []byte) (string, bool) {
+	out, err := rewriteXML(raw, func(t xml.StartElement) ([]xml.Attr, bool, bool) {
+		if t.Name.Local != "Config" || !yes(attrOf(t, "Mask")) {
+			return nil, false, false
+		}
+		attrs := slices.Clone(t.Attr)
+		changed := false
+		for i := range attrs {
+			if attrs[i].Name.Local == "Default" && attrs[i].Value != "" {
+				attrs[i].Value, changed = "", true
+			}
+		}
+		return attrs, changed, true
+	})
+	if err != nil || len(out) > maxXML {
+		return "", false
+	}
+	return carriedText(out), true
+}
+
+// carriedDefinition is a VM's libvirt definition as its item carries it,
+// without the password of its graphical console; passworded says it had
+// one.
+func carriedDefinition(raw []byte) (def string, passworded bool, ok bool) {
+	out, err := rewriteXML(raw, func(t xml.StartElement) ([]xml.Attr, bool, bool) {
+		if t.Name.Local != "graphics" || !slices.ContainsFunc(t.Attr, func(a xml.Attr) bool { return a.Name.Local == "passwd" }) {
+			return nil, false, false
+		}
+		passworded = true
+		return slices.DeleteFunc(slices.Clone(t.Attr), func(a xml.Attr) bool { return a.Name.Local == "passwd" }), true, false
+	})
+	if err != nil || len(out) > maxXML {
+		return "", false, false
+	}
+	return carriedText(out), passworded, true
 }
 
 // Domain is a VM as its libvirt definition describes it.

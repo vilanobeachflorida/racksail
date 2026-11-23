@@ -12,6 +12,8 @@ package unraid
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -64,11 +66,11 @@ func init() {
 		Description: "The array, pools, shares and their users, Docker containers and VMs of an Unraid server, read from its flash drive mounted here or over SSH while it runs. The disks move into this server and keep their files.",
 		Reaches:     []source.Reach{source.ReachMounted, source.ReachSSH},
 		Fields: []source.Field{
-			{Name: OptionDisks, Title: "The old disks", Choices: []string{"keep", "copy"},
-				Description: "keep: the array's and pools' disks become this server's pools, read-only until you make them writable, with the files where they are. copy: their files are copied onto this server's pools, and the disks are let go when the migration finishes. keep when left out. Read over SSH, the disks stay in the old server and the files are copied over the network."},
-			{Name: OptionParity, Title: "Disks for the new parity",
-				Description: "The serial numbers of this server's empty disks the array's SnapRAID parity is built on, separated by commas, each at least as large as the largest data disk. The old parity disks are left as they are."},
-			{Name: OptionKey, Title: "Encryption key", Secret: true, Multiline: true,
+			{Name: OptionDisks, Title: "The old disks", Choices: []string{"keep", "copy"}, Reaches: []source.Reach{source.ReachMounted},
+				Description: "keep: the array's and pools' disks become this server's pools, read-only until you make them writable, with the files where they are. copy: their files are copied onto this server's pools, and the disks are let go when the migration finishes. keep when left out."},
+			{Name: OptionParity, Title: "Disks for the new parity", Reaches: []source.Reach{source.ReachMounted},
+				Description: "The serial numbers of this server's empty disks the array's SnapRAID parity is built on when the old disks are kept, separated by commas, each at least as large as the largest data disk. The old parity disks are left as they are."},
+			{Name: OptionKey, Title: "Encryption key", Secret: true, Multiline: true, Reaches: []source.Reach{source.ReachMounted},
 				Description: "The passphrase or key file the old server unlocks its encrypted disks with, if they are encrypted."},
 		},
 		Validate: validate,
@@ -171,7 +173,9 @@ func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 // is on the old disks, taken in place when they stay as pools of this
 // server's, and copied from them otherwise; read over SSH, the server
 // keeps its disks, and the data is copied over the network from where it
-// serves it.
+// serves it. A copy of a share leaves out the apps' data and the VMs'
+// disks in it that come over with their apps and VMs, so nothing is
+// copied twice.
 func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveItem) ([]hooks.ImportTransfer, error) {
 	p, err := im.load(ctx)
 	if err != nil {
@@ -185,6 +189,23 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 	case opts.Copy:
 		method = hooks.TransferMounted
 	}
+	// owned are the places of the data of the apps and VMs that come
+	// over, by the share they are in.
+	owned := map[string][]string{}
+	if method != hooks.TransferAdopt {
+		for _, it := range items {
+			if it.Type == capabilities.ItemShare {
+				continue
+			}
+			for _, d := range it.Data {
+				if place, ok := p.places[dataKey(it.Key, d.Name)]; ok {
+					_, rest, _ := strings.Cut(place, "/")
+					share, _, _ := strings.Cut(rest, "/")
+					owned[share] = append(owned[share], place)
+				}
+			}
+		}
+	}
 	var out []hooks.ImportTransfer
 	for _, it := range items {
 		for _, d := range it.Data {
@@ -197,11 +218,44 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 			if opts.Network {
 				t.Path, t.SSH = p.paths[k], im.env.Settings.Endpoint()
 			}
+			if it.Type == capabilities.ItemShare {
+				t.Exclude = excludes(place, owned, opts.Network)
+			}
 			out = append(out, t)
 		}
 	}
 	return out, nil
 }
+
+// excludes are the patterns a copy of a share, at a place, leaves out: the
+// data of the apps and VMs in it that come over on their own. Copied from
+// a place of the old disks, those elsewhere aren't in the copy anyway;
+// copied over the network from where the server serves the share, every
+// place's are.
+func excludes(share string, owned map[string][]string, network bool) []string {
+	sharePlace, name, _ := strings.Cut(share, "/")
+	var out []string
+	for _, place := range owned[name] {
+		at, rest, _ := strings.Cut(place, "/")
+		rel := strings.TrimPrefix(rest, name+"/")
+		if rel == rest || rel == "" || at != sharePlace && !network || strings.Contains(rel, `\`) {
+			continue
+		}
+		pattern := "/" + globEscaper.Replace(rel)
+		if !slices.Contains(out, pattern) && len(out) < maxExcludes {
+			out = append(out, pattern)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// maxExcludes is how many patterns one copy leaves out.
+const maxExcludes = 256
+
+// globEscaper escapes what rsync's and the copies' patterns read as
+// wildcards, so a path is left out as it is named.
+var globEscaper = strings.NewReplacer("*", `\*`, "?", `\?`, "[", `\[`)
 
 // Secrets implements source.SecretReader: the key encrypted pools open
 // with, from the migration's settings, and apps' masked variables, which
@@ -387,7 +441,53 @@ func (r sshFiles) read(ctx context.Context) (Files, error) {
 			f.Sizes[p] = n
 		}
 	}
+	if f.Containers, f.ContainersKnown, err = r.containers(ctx); err != nil {
+		return Files{}, err
+	}
 	return f, nil
+}
+
+// dockerContainers is where Docker keeps each container's settings, in
+// its image, which is mounted there while Docker runs.
+const dockerContainers = "/var/lib/docker/containers"
+
+// containers lists the names of the containers the server's Docker has;
+// ok is false when they can't be listed, as while Docker is stopped.
+func (r sshFiles) containers(ctx context.Context) ([]string, bool, error) {
+	res, err := r.s.Run(ctx, findBin, dockerContainers, "-mindepth", "2", "-maxdepth", "2", "-type", "f", "-name", "config.v2.json", "-print0")
+	if err != nil {
+		return nil, false, err
+	}
+	if res.ExitCode != 0 {
+		return nil, false, nil
+	}
+	var files []string
+	for name := range strings.SplitSeq(string(res.Stdout), "\x00") {
+		if name != "" && path.Dir(path.Dir(name)) == dockerContainers {
+			files = append(files, name)
+		}
+	}
+	data, err := r.s.ReadFiles(ctx, files)
+	if errors.Is(err, remote.ErrFileTooLarge) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	var out []string
+	for _, f := range files {
+		var c struct {
+			Name string `json:"Name"`
+		}
+		if err := json.Unmarshal(data[f], &c); err != nil || !strings.HasPrefix(c.Name, "/") {
+			// One container that can't be read leaves which templates
+			// are in use unknown, rather than its template left out.
+			return nil, false, nil
+		}
+		out = append(out, strings.TrimPrefix(c.Name, "/"))
+	}
+	slices.Sort(out)
+	return out, true, nil
 }
 
 // find lists the files of a directory of the server whose names match a
