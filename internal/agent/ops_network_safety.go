@@ -147,7 +147,7 @@ var PersistFirewall = Register(Def[Empty, Result]{
 				// don't exist yet when the file loads at boot.
 				var kept []system.SetElement
 				for _, e := range elems {
-					if e.Timeout <= 0 && system.ValidSetElement(e.Value) {
+					if e.Timeout <= 0 && (system.ValidSetElement(e.Value) || system.ValidPortElement(e.Value)) {
 						kept = append(kept, e)
 					}
 				}

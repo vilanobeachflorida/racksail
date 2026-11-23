@@ -126,8 +126,10 @@ func (f *firewall) cgroupExists(p string) bool {
 // parseKeptSets returns Racksail's sets whose elements are added outside
 // the ruleset, which a new ruleset would otherwise empty until they are
 // added again: those with the timeout flag, such as bans, the block sets
-// blocked countries fill, and the cgroup sets systemd puts accounts'
-// services in. The ruleset declares none of them with elements of its own.
+// blocked countries fill, the cluster sets the cluster module fills with
+// its servers and the ports they reach, and the cgroup sets systemd puts
+// accounts' services in. The ruleset declares none of them with elements
+// of its own.
 func parseKeptSets(out []byte) []keptSet {
 	var doc struct {
 		Nftables []struct {
@@ -152,7 +154,7 @@ func parseKeptSets(out []byte) []keptSet {
 		// Dynamic sets are rate-limit meters; starting them over is fine.
 		dynamic, timeout := slices.Contains(s.Flags, "dynamic"), slices.Contains(s.Flags, "timeout")
 		cgroups := s.Type == "cgroupsv2"
-		if (timeout && !dynamic) || strings.HasPrefix(s.Name, "block_") || cgroups {
+		if (timeout && !dynamic) || strings.HasPrefix(s.Name, "block_") || strings.HasPrefix(s.Name, "cluster_") || cgroups {
 			sets = append(sets, keptSet{ref: system.SetRef{Family: s.Family, Table: s.Table, Set: s.Name}, cgroups: cgroups})
 		}
 	}
@@ -256,7 +258,7 @@ func elementList(elems []system.SetElement, withTimeout bool) (string, error) {
 func elementPart(e system.SetElement, withTimeout bool) (string, error) {
 	part := e.Value
 	switch {
-	case system.ValidSetElement(e.Value):
+	case system.ValidSetElement(e.Value), system.ValidPortElement(e.Value):
 	case system.ValidCgroupPath(e.Value):
 		// A set of cgroups takes them by their path, which nft reads as a
 		// string.
@@ -305,7 +307,8 @@ func (f *firewall) Elements(ctx context.Context, set system.SetRef) ([]system.Se
 }
 
 // parseNftSet reads the elements of a set from nft's JSON output. Elements
-// are plain addresses, prefixes, or objects carrying a timeout.
+// are plain addresses, prefixes, networks and ports, or objects carrying a
+// timeout.
 func parseNftSet(out []byte) ([]system.SetElement, error) {
 	var doc struct {
 		Nftables []struct {
@@ -350,6 +353,9 @@ func parseNftElement(raw json.RawMessage) (system.SetElement, bool) {
 		// Range is what a set that merges intervals lists for addresses
 		// that aren't one network.
 		Range []string `json:"range"`
+		// Concat is an element of a set of networks and ports: the
+		// network, then the port.
+		Concat []json.RawMessage `json:"concat"`
 	}
 	if json.Unmarshal(raw, &obj) != nil {
 		return system.SetElement{}, false
@@ -366,6 +372,31 @@ func parseNftElement(raw json.RawMessage) (system.SetElement, bool) {
 			e.Timeout = time.Duration(obj.Elem.Expires) * time.Second
 		}
 		return e, ok
+	case len(obj.Concat) == 2:
+		network, ok := parseNftElement(obj.Concat[0])
+		if from, to, isRange := strings.Cut(network.Value, "-"); isRange && from == to {
+			// An interval set lists one address as a range of it.
+			network.Value = from
+		}
+		port, portOK := nftPort(obj.Concat[1])
+		v := network.Value + " . " + port
+		return system.SetElement{Value: v}, ok && portOK && system.ValidPortElement(v)
 	}
 	return system.SetElement{}, false
+}
+
+// nftPort reads the port of an element of a set of networks and ports: a
+// number, or a range of one port, as an interval set lists it.
+func nftPort(raw json.RawMessage) (string, bool) {
+	var n int
+	if json.Unmarshal(raw, &n) == nil {
+		return strconv.Itoa(n), true
+	}
+	var r struct {
+		Range []int `json:"range"`
+	}
+	if json.Unmarshal(raw, &r) == nil && len(r.Range) == 2 && r.Range[0] == r.Range[1] {
+		return strconv.Itoa(r.Range[0]), true
+	}
+	return "", false
 }

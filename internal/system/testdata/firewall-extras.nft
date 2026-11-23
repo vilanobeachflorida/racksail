@@ -31,6 +31,14 @@ table inet racksail {
 		flags interval
 		auto-merge
 	}
+	set cluster_tcp_v4 {
+		type ipv4_addr . inet_service
+		flags interval
+	}
+	set cluster_tcp_v6 {
+		type ipv6_addr . inet_service
+		flags interval
+	}
 	set ban_manual_v4 {
 		type ipv4_addr
 		flags interval,timeout
@@ -72,6 +80,8 @@ table inet racksail {
 		ip6 saddr @cluster_v6 tcp dport { 53, 8446 } accept
 		ip saddr @cluster_v4 udp dport 53 accept
 		ip6 saddr @cluster_v6 udp dport 53 accept
+		ip saddr . tcp dport @cluster_tcp_v4 accept
+		ip6 saddr . tcp dport @cluster_tcp_v6 accept
 		ip saddr @ban_manual_v4 drop
 		ip6 saddr @ban_manual_v6 drop
 		ip saddr @block_countries_v4 drop

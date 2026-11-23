@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -333,6 +334,25 @@ func ValidSetElement(v string) bool {
 	a, errA := netip.ParseAddr(first)
 	b, errB := netip.ParseAddr(last)
 	return errA == nil && errB == nil && a.Zone() == "" && b.Zone() == "" && a.Is4() == b.Is4() && a.Compare(b) <= 0
+}
+
+// ValidPortElement reports whether v is something a set of networks and
+// ports holds, such as ClusterTCPSet's: an address or a network, a dot and
+// a port, as nft writes them, such as 10.0.0.12 . 3306.
+func ValidPortElement(v string) bool {
+	addr, port, ok := strings.Cut(v, " . ")
+	if !ok || strings.Contains(port, " ") {
+		return false
+	}
+	if a, err := netip.ParseAddr(addr); err == nil {
+		if a.Zone() != "" {
+			return false
+		}
+	} else if _, err := netip.ParsePrefix(addr); err != nil {
+		return false
+	}
+	n, err := strconv.Atoi(port)
+	return err == nil && n > 0 && n <= 65535 && strconv.Itoa(n) == port
 }
 
 // cgroupNamePattern is one control group of a path, as systemd names

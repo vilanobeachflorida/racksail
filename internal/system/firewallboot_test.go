@@ -161,6 +161,18 @@ func TestValidCgroupPath(t *testing.T) {
 	}
 }
 
+func TestValidPortElement(t *testing.T) {
+	for v, want := range map[string]bool{
+		"10.0.0.12 . 3306": true, "10.0.1.0/24 . 5432": true, "2001:db8::12 . 3306": true, "2001:db8::/64 . 1": true, "10.0.0.12 . 65535": true,
+		"10.0.0.12": false, "10.0.0.12 . 0": false, "10.0.0.12 . 65536": false, "10.0.0.12 . 03306": false, "10.0.0.12 . 3306 }": false,
+		"10.0.0.12 .3306": false, "10.0.0.1-10.0.0.9 . 3306": false, "fe80::1%eth0 . 3306": false, "example.com . 3306": false, " . 3306": false,
+	} {
+		if got := ValidPortElement(v); got != want {
+			t.Errorf("ValidPortElement(%q) = %v", v, got)
+		}
+	}
+}
+
 func TestValidSetElement(t *testing.T) {
 	for v, want := range map[string]bool{
 		"192.0.2.1": true, "192.0.2.0/24": true, "2001:db8::/32": true, "192.0.2.1-192.0.2.9": true, "2001:db8::1-2001:db8::9": true,

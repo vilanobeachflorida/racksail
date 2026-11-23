@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -93,8 +94,12 @@ func (in SetElementsInput) Validate() error {
 	if len(in.Elements) == 0 || len(in.Elements) > 10000 {
 		return fmt.Errorf("give between 1 and 10000 elements")
 	}
+	ports := strings.HasPrefix(in.Set.Set, system.ClusterTCPSet+"_")
 	for _, e := range in.Elements {
-		if !system.ValidSetElement(e.Value) {
+		switch {
+		case ports && !system.ValidPortElement(e.Value):
+			return fmt.Errorf("%q isn't an address or a network and a port, such as 10.0.0.12 . 3306", e.Value)
+		case !ports && !system.ValidSetElement(e.Value):
 			return fmt.Errorf("%q isn't an address, prefix or range", e.Value)
 		}
 		if e.Timeout < 0 {
