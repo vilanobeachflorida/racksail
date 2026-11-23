@@ -530,7 +530,8 @@
           "additionalProperties": { "$ref": "#/$defs/line", "maxLength": 32768 }
         },
         "network": { "description": "bridge, host, none or the name of a custom network.", "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$" },
-        "webPort": { "type": "integer", "minimum": 0, "maximum": 65535 }
+        "webPort": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "template": { "description": "The source's own description of the app, such as an Unraid Docker template's XML, its secret values left out.", "$ref": "#/$defs/prose", "maxLength": 1048576 }
       }
     },
     "vm": {

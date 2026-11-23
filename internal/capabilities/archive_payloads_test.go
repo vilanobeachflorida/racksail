@@ -61,9 +61,10 @@ func fullItems() []ArchiveItem {
 		}, Data: files},
 		{Type: ItemApp, Key: "app:jellyfin", Title: "jellyfin", App: &AppItem{
 			Name: "jellyfin", Image: "docker.io/jellyfin/jellyfin:10.10", Network: "bridge", WebPort: 8096,
-			Ports:   []AppPort{{Host: 8096, Container: 8096}, {Host: 7359, Container: 7359, Protocol: "udp"}},
-			Volumes: []AppVolume{{Data: "config", Path: "/config"}, {Share: "share:media", Path: "/media", ReadOnly: true}},
-			Env:     map[string]string{"TZ": "Europe/Lisbon", "JELLYFIN_PublishedServerUrl": "https://media.example.com"},
+			Ports:    []AppPort{{Host: 8096, Container: 8096}, {Host: 7359, Container: 7359, Protocol: "udp"}},
+			Volumes:  []AppVolume{{Data: "config", Path: "/config"}, {Share: "share:media", Path: "/media", ReadOnly: true}},
+			Env:      map[string]string{"TZ": "Europe/Lisbon", "JELLYFIN_PublishedServerUrl": "https://media.example.com"},
+			Template: "<?xml version=\"1.0\"?>\n<Container version=\"2\">\n  <Name>jellyfin</Name>\n  <Repository>jellyfin/jellyfin:10.10</Repository>\n</Container>\n",
 		}, Data: []ItemData{{Name: "config", Type: ContentAppData, Format: FormatTar}}},
 		{Type: ItemVM, Key: "vm:windows11", Title: "Windows 11", VM: &VMItem{
 			Name: "Windows 11", CPUs: 4, MemoryMB: 8192, Firmware: "uefi", SecureBoot: true, TPM: true,
@@ -297,6 +298,7 @@ func TestArchiveItemPayloadsRefuse(t *testing.T) {
 		"an app's variable of two lines":         at(ItemApp, func(it *ArchiveItem) { it.App.Env = map[string]string{"A": "x\ny"} }),
 		"an app on a network named with a slash": at(ItemApp, func(it *ArchiveItem) { it.App.Network = "a/b" }),
 		"an app publishing a port twice":         goOnly(at(ItemApp, func(it *ArchiveItem) { it.App.Ports[1] = it.App.Ports[0] })),
+		"an app's template with an escape":       at(ItemApp, func(it *ArchiveItem) { it.App.Template = "<Container>\x1b[2J</Container>" }),
 		"a VM without CPUs":                      at(ItemVM, func(it *ArchiveItem) { it.VM.CPUs = 0 }),
 		"a VM without memory":                    at(ItemVM, func(it *ArchiveItem) { it.VM.MemoryMB = 0 }),
 		"a VM booting from a floppy":             at(ItemVM, func(it *ArchiveItem) { it.VM.Firmware = "floppy" }),

@@ -3019,6 +3019,10 @@
               "null"
             ]
           },
+          "template": {
+            "description": "The source's own description of the app, such as an Unraid Docker template's XML, its secret values left out",
+            "type": "string"
+          },
           "volumes": {
             "description": "What it mounts",
             "items": {

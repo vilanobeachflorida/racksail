@@ -76,6 +76,14 @@ type ImportedApp struct {
 	Spec     AppSpec           `json:"spec" doc:"The app's settings, to review before creating it"`
 	Secrets  map[string]string `json:"secrets,omitempty" doc:"The values of its secret variables, by name, which go in the change's secrets as secretEnv"`
 	Warnings []Warning         `json:"warnings,omitempty" doc:"What the template asks for that the app does differently, or that needs a look before it is created"`
+
+	// name is the container's name the template gives; network the
+	// network it names, such as br0; and ports the ports it maps whatever
+	// the network, which apply once the app joins a bridge network of its
+	// own here.
+	name    string
+	network string
+	ports   []AppPort
 }
 
 // maxTemplate bounds an Unraid template.
@@ -137,7 +145,11 @@ func ParseUnraidTemplate(data []byte) (*ImportedApp, error) {
 	s := &out.Spec
 	s.Name = appName(t.Name)
 	s.Image = image
-	s.Source = "Unraid template " + strings.TrimSpace(t.Name)
+	out.name = strings.TrimSpace(t.Name)
+	s.Source = "Unraid template " + out.name
+	if r := []rune(s.Source); len(r) > 200 {
+		s.Source = string(r[:200])
+	}
 	desc := strings.TrimSpace(t.Overview)
 	if desc == "" {
 		desc = strings.TrimSpace(t.Description)
@@ -157,6 +169,7 @@ func ParseUnraidTemplate(data []byte) (*ImportedApp, error) {
 	if mode == "" {
 		mode = strings.TrimSpace(t.Networking.Mode)
 	}
+	out.network = mode
 	switch {
 	case mode == "" || mode == "bridge":
 		s.Network.Mode = NetworkBridge
@@ -221,9 +234,7 @@ func ParseUnraidTemplate(data []byte) (*ImportedApp, error) {
 			if proto != "udp" {
 				proto = "tcp"
 			}
-			if s.Network.Mode == NetworkBridge {
-				s.Ports = append(s.Ports, AppPort{Name: portName(c.Name), Container: uint16(cp), Host: uint16(hp), Protocol: proto})
-			}
+			out.ports = append(out.ports, AppPort{Name: portName(c.Name), Container: uint16(cp), Host: uint16(hp), Protocol: proto})
 		case "path":
 			addVolume(value, c.Target, c.Mode, c.Name)
 		case "variable":
@@ -264,9 +275,12 @@ func ParseUnraidTemplate(data []byte) (*ImportedApp, error) {
 		if strings.EqualFold(strings.TrimSpace(p.Protocol), "udp") {
 			proto = "udp"
 		}
-		if s.Network.Mode == NetworkBridge {
-			s.Ports = append(s.Ports, AppPort{Container: uint16(cp), Host: uint16(hp), Protocol: proto})
-		}
+		out.ports = append(out.ports, AppPort{Container: uint16(cp), Host: uint16(hp), Protocol: proto})
+	}
+	// Ports are mapped on the default bridge alone: an app with an address
+	// of its own on the LAN is reached there on its own ports.
+	if s.Network.Mode == NetworkBridge {
+		s.Ports = slices.Clone(out.ports)
 	}
 	for _, v := range t.Data.Volumes {
 		addVolume(v.HostDir, v.ContainerDir, v.Mode, "")

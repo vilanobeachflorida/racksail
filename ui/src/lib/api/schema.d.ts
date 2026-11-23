@@ -19295,6 +19295,8 @@ export interface components {
             network?: string;
             /** @description The ports it publishes */
             ports?: components["schemas"]["AppPort"][] | null;
+            /** @description The source's own description of the app, such as an Unraid Docker template's XML, its secret values left out */
+            template?: string;
             /** @description What it mounts */
             volumes?: components["schemas"]["AppVolume"][] | null;
             /**
