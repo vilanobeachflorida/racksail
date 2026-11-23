@@ -86,6 +86,14 @@ type Env struct {
 	// Secret resolves one of the migration's secret settings to its
 	// value, such as a secret field's, OptionSecret(name).
 	Secret func(ctx context.Context, setting hooks.SecretSetting) (string, error)
+	// Room is how much may still be written to the staging directory's
+	// disk before it cuts into what the server keeps free, for a source
+	// that stages data of its own while it scans; nil reads as no limit
+	// known.
+	Room func(ctx context.Context) int64
+	// BandwidthKiB is what the migration's copies are kept to, in KiB a
+	// second, 0 for no limit, for a source that fetches data itself.
+	BandwidthKiB int
 }
 
 // Discoverer is implemented by importers whose sources people map by

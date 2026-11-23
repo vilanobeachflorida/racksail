@@ -619,6 +619,9 @@ type CopyTarget struct {
 	// MaxBytes is the most the copy may write: the room the staging
 	// directory's disk has.
 	MaxBytes int64
+	// BandwidthKiB is what the migration's copies are kept to, in KiB a
+	// second, 0 for no limit.
+	BandwidthKiB int
 	// Archive opens what archive transfers take data out of: the archive
 	// the source was reached by for "", and the one a download or archive
 	// transfer with that ID keeps, once it is had.
