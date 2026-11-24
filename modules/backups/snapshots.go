@@ -395,6 +395,7 @@ func (m *Module) runSnapshot(ctx context.Context, job *jobs.Job, raw json.RawMes
 	if err != nil {
 		return fail(err)
 	}
+	logLeftOut(r, leaveOut(ctx, svc, work))
 	var paths []string
 	for _, w := range work {
 		paths = append(paths, w.allPaths(false)...)

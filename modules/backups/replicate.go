@@ -148,6 +148,7 @@ func (m *Module) replicate(ctx context.Context, svc *modules.Services, rp *store
 	if err != nil {
 		return 0, nil, err
 	}
+	logLeftOut(r, leaveOut(ctx, svc, work))
 	prev, _, err := factsOf[replicationFacts](ctx, m.records(), rp.ID)
 	if err != nil {
 		return 0, nil, err

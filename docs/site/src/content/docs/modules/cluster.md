@@ -133,7 +133,7 @@ For a rolling upgrade, **Upgrade servers in turn** on the servers list upgrades 
 
 ## Backups
 
-The module's own records, its servers, placement settings, moves, standby pairs and standby panel, are in the panel's database and so in its backups. The copies a move or a standby pair keeps on a server are made again from the server they copy, so there is no need to restore them.
+The module's own records, its servers, placement settings, moves, standby pairs and standby panel, are in the panel's database and so in its backups. The copies a move or a standby pair keeps on a server are made again from the server they copy, so there is no need to restore them. An account's archives and restores stay on the panel's own server, where backups make and run them, when the account moves.
 
 ## Limits
 
@@ -144,6 +144,7 @@ The module's own records, its servers, placement settings, moves, standby pairs 
 - Sites and apps reach a database server on another server over TLS alone. PHP's MySQL clients ask for TLS only when told to, WordPress with `MYSQL_CLIENT_FLAGS` set to `MYSQLI_CLIENT_SSL`, PDO with its SSL options, so keep the shared MySQL-family server of PHP sites that don't on the servers they run on.
 - The Network module keeps the firewall of the panel's own server alone. A port opened for something that runs on another server, such as one an account's app publishes or a virtual machine forwards, is opened on the panel's own server rather than on the one it runs on, so open it in that server's own firewall. The cluster opens only its own ports there, and those of the database servers that sites on other servers use.
 - An account's bandwidth counts what the panel's own server's edge serves for it: what the edge of another server serves isn't counted.
+- [Backups](../backups/#on-a-cluster) run on the panel's own server and reach only what is there. What an account runs on another server, and the databases of a database server there, are left out of backups, snapshot schedules, replications and archives, and restores and imports of them are refused. A backup that leaves something out ends partial and names it.
 - A standby panel is up to a minute behind the panel: what changed after the replica last arrived isn't there once the standby is promoted.
 - A promoted standby sets up again what ran on the lost panel's own server, its accounts and the rest, as the panel's database describes them, but without their files or the contents of their databases: bring those back from backups.
 

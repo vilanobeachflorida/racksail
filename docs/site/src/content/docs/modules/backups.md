@@ -114,6 +114,10 @@ A backup is only as good as its restore. Once a month, at a quiet time of its ow
 
 With the [multi-server module](../cluster/), a replication copies the subvolumes that hold what it targets to another server of the cluster every 15 minutes, or as often as you say, with Btrfs send and receive over the agents' mutual TLS. Each copy sends only what changed since the last, and the standby keeps the last three of each subvolume, so it can take over with data as fresh as the last copy. Deleting a replication, or removing the backups module without keeping its data, deletes the snapshots it sent from and the copies the standby keeps. Find replications under **Backups → More → Replication to a standby**.
 
+## On a cluster
+
+Backups run on the panel's own server, and policies, snapshot schedules, replications, restores and account archives work with what is there. With the [multi-server module](../cluster/), what an account runs on another server of the cluster, such as its sites and its SFTP users' folders, is on that server instead, as are the databases of a database server there. A backup leaves those out and says so: the run ends partial, and its problems name each one and the server it runs on. The account's settings are still in its backup, so what it runs can be made again from it. Snapshot schedules and replications leave those out too, an account's archive keeps what they are without their data and lists them among what it couldn't take, and a restore or an import of what runs on another server is refused rather than put on the panel's own server.
+
 ## Restore the whole server
 
 To bring a server back after reinstalling it, or onto new hardware, install Racksail, then open **Backups → More → Restore this server**. Say where the backups are, as the old server's destination had it, with its credentials and the backup key as you saved it. Nothing you give is kept. Choose a backup taken by a policy that backs up the server itself, and type the confirmation word.
