@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -91,6 +92,59 @@ func TestMagentoPresetClosesMagentosPrivateFiles(t *testing.T) {
 	} {
 		if got := status(p); got != http.StatusOK {
 			t.Errorf("%s answered %d", p, got)
+		}
+	}
+}
+
+// The paths a framework closes count toward the edge's limits as the
+// site's own rules do, so a site's own rules leave room for them: rules a
+// Magento site couldn't be served with are refused when it is checked, as
+// are those of a site whose framework is detected, which may turn out to
+// be Magento, while a site of no framework has the whole limit.
+func TestSiteRulesLeaveRoomForWhatTheFrameworkCloses(t *testing.T) {
+	access := func(n int) []AccessRule {
+		out := make([]AccessRule, n)
+		for i := range out {
+			out[i] = AccessRule{Path: fmt.Sprintf("/area%d", i), Allow: []string{"203.0.113.0/24"}}
+		}
+		return out
+	}
+	// The most address rules the edge takes.
+	most := 0
+	for n := 1; n <= 1000; n++ {
+		if _, err := edgeRules(SiteRules{Access: access(n)}, ruleContext{SiteName: "site", Now: time.Now()}); err != nil {
+			break
+		}
+		most = n
+	}
+	if most == 0 || most == 1000 {
+		t.Fatalf("the edge takes %d address rules", most)
+	}
+	check := func(framework string, n int) error {
+		spec := SiteSpec{Name: "shop", Domains: []SiteDomain{{Name: "shop.example.com"}}, Stack: StackPHP, Framework: framework,
+			Rules: SiteRules{Access: access(n)}}
+		obj := &store.Object[SiteSpec, SiteStatus]{Spec: spec}
+		if err := defaultSite(context.Background(), obj); err != nil {
+			return err
+		}
+		return validateSite(context.Background(), obj, nil)
+	}
+	room := most - len(magentoPrivate)
+	for _, c := range []struct {
+		framework string
+		rules     int
+		ok        bool
+	}{
+		{"magento", room, true}, {"magento", room + 1, false},
+		{"auto", room, true}, {"auto", room + 1, false},
+		{"", most, true}, {"wordpress", most, true}, {"", most + 1, false},
+	} {
+		err := check(c.framework, c.rules)
+		switch {
+		case err != nil && c.ok:
+			t.Errorf("a site of framework %q with %d rules of its own is refused: %v %+v", c.framework, c.rules, err, i18n.From(err).Fields)
+		case err == nil && !c.ok:
+			t.Errorf("a site of framework %q with %d rules of its own is accepted", c.framework, c.rules)
 		}
 	}
 }
