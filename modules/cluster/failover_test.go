@@ -428,3 +428,33 @@ func TestStandbyRemovalWaitsForItsWork(t *testing.T) {
 		t.Errorf("removing a pair once it is done: %v", err)
 	}
 }
+
+// An account doesn't move while a standby pair of the server it is on, or
+// of the one it would go to, fails over or back, which moves the accounts
+// between the pair's servers itself; once that stops, it does.
+func TestMoveWaitsForAFailover(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, _ := clusterOfTwo(t)
+	scope, _ := accountWithPage(t, e, "# v1\n")
+	id := pairOf(t, e, m, web2, FailoverSpec{})
+	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) { st.State = StateFailingOver }); err != nil {
+		t.Fatal(err)
+	}
+	move := func() error {
+		_, err := e.Submit(t, changeset.Request{Title: "Move the account to web2", DryRun: true, Changes: []changeset.Change{{
+			Op: changeset.OpCreate, Kind: Move.Name(), Scope: store.ServerScope(),
+			Spec: modulestest.JSON(t, MoveSpec{Account: scope.ID, To: web2}),
+		}}})
+		return err
+	}
+	if err := move(); !ErrMoveFailover.Is(err) {
+		t.Errorf("moving an account while its server fails over: %v", err)
+	}
+	// A failover that failed waits to be tried again.
+	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) { st.Error = "web2 didn't answer" }); err != nil {
+		t.Fatal(err)
+	}
+	if err := move(); err != nil {
+		t.Errorf("moving an account once the failover failed: %v", err)
+	}
+}

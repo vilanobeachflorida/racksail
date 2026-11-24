@@ -15,6 +15,7 @@
   "error.cluster.move_account": "{account} isn't an account here, so it can't move.",
   "error.cluster.move_same": "The account {account} already runs on that server.",
   "error.cluster.move_busy": "The account {account} is moving already; finish or remove that move first.",
+  "error.cluster.move_failover": "The standby pair {name} is failing over or back, which moves the accounts between its servers itself; move the account {account} once it is done.",
   "error.cluster.move_stage": "The move can't do that while it is {stage}.",
   "error.cluster.move_resource": "{resource} doesn't run on its new server: {reason}.",
   "error.cluster.move_database_server": "The account {account} has a database server of its own, {server}, which runs beside its files and doesn't move between servers. Move its databases to a shared server first, or keep the account where it is.",

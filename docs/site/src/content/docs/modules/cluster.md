@@ -88,7 +88,7 @@ With the [Hosting](../hosting/) module, an account's hosting goes along: its pla
 
 Once nobody reaches the old server any more, **Finish** removes the account's old copy from it, takes its sites and apps off the old server's edge and removes the copies the move kept on the new one. Until then the old copy is still there, and the old server's edge still serves it to whoever has the old addresses.
 
-A move that fails says why on its row and can be copied again or cut over again, as can one the panel stopped in the middle of when it restarted. An account moves one move at a time, and a move can't take an account to the server it is on.
+A move that fails says why on its row and can be copied again or cut over again, as can one the panel stopped in the middle of when it restarted. An account moves one move at a time, and a move can't take an account to the server it is on, nor start while a standby pair of the server the account is on, or of the one it would go to, fails over or fails back.
 
 ## Standby and failover
 

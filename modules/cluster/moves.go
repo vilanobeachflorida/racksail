@@ -187,6 +187,13 @@ func (m *Module) checkMove(ctx context.Context, c *hooks.Context) error {
 			return ErrMoveBusy.New("account", string(spec.Account))
 		}
 	}
+	// A pair failing over or back moves the accounts between its servers
+	// itself.
+	if name, err := pairInMotion(ctx, rd, account.Server, spec.To); err != nil {
+		return err
+	} else if name != "" {
+		return ErrMoveFailover.New("account", string(spec.Account), "name", name)
+	}
 	if spec.To == "" {
 		return nil
 	}
@@ -233,6 +240,26 @@ func (m *Module) checkMove(ctx context.Context, c *hooks.Context) error {
 		return ErrMoveBuilt.New("account", string(spec.Account), "server", srv.Spec.Name, "site", site)
 	}
 	return nil
+}
+
+// pairInMotion names a standby pair of one of servers, the panel's own for
+// "", that is failing over or failing back now; one whose failover or
+// failback failed waits to be tried again and moves nothing meanwhile.
+func pairInMotion(ctx context.Context, rd store.Reader, servers ...store.ID) (string, error) {
+	pairs, _, err := Standby.List(ctx, rd, store.Query{Limit: store.MaxLimit})
+	if err != nil {
+		return "", err
+	}
+	for _, p := range pairs {
+		moving := p.Status.State == StateFailingOver || p.Status.State == StateFailingBack
+		if p.Deleted() || !moving || p.Status.Error != "" {
+			continue
+		}
+		if slices.Contains(servers, p.Spec.Primary) || slices.Contains(servers, p.Spec.Standby) {
+			return p.Spec.Name, nil
+		}
+	}
+	return "", nil
 }
 
 // webSiteKind is web hosting's websites.

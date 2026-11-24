@@ -25,6 +25,7 @@ var (
 	ErrMoveAccount        = i18n.Define("cluster.move_account", http.StatusUnprocessableEntity, "{account} isn't an account here, so it can't move.")
 	ErrMoveSame           = i18n.Define("cluster.move_same", http.StatusUnprocessableEntity, "The account {account} already runs on that server.")
 	ErrMoveBusy           = i18n.Define("cluster.move_busy", http.StatusConflict, "The account {account} is moving already; finish or remove that move first.")
+	ErrMoveFailover       = i18n.Define("cluster.move_failover", http.StatusConflict, "The standby pair {name} is failing over or back, which moves the accounts between its servers itself; move the account {account} once it is done.")
 	ErrMoveStage          = i18n.Define("cluster.move_stage", http.StatusConflict, "The move can't do that while it is {stage}.")
 	ErrMoveResource       = i18n.Define("cluster.move_resource", http.StatusConflict, "{resource} doesn't run on its new server: {reason}.")
 	ErrMoveDatabaseServer = i18n.Define("cluster.move_database_server", http.StatusConflict, "The account {account} has a database server of its own, {server}, which runs beside its files and doesn't move between servers. Move its databases to a shared server first, or keep the account where it is.")
