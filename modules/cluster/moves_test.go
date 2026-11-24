@@ -118,8 +118,8 @@ func TestOwnSubvolumes(t *testing.T) {
 func TestFollowsAccount(t *testing.T) {
 	for kind, want := range map[string]bool{
 		"web.site": true, "apps.app": true, "containers.app": true, "hosting.customer": true, "monitoring.site_analytics": true,
-		"files.sftp_user": true, "files.shell": true,
-		"hosting.plan": false, "dns.zone": false, "mail.domain": false, "databases.database": false, "core.account": false,
+		"files.sftp_user": true, "files.shell": true, "core.installation": true,
+		"core.server_installation": false, "hosting.plan": false, "dns.zone": false, "mail.domain": false, "databases.database": false, "core.account": false,
 		"backups.archive": false, "backups.restore": false,
 	} {
 		if got := followsAccount(kind); got != want {

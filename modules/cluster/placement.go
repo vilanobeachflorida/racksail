@@ -301,20 +301,24 @@ func accountDatabaseServer(r *store.Resource) (own, cache bool) {
 
 // followsAccount reports whether a kind's resources run beside their
 // account's files, on the server the account is placed on: its sites and
-// apps, their previews, caches and analytics, its SFTP users and shell
-// access, which reach its files there, and its hosting, whose limits,
-// throttle and suspension apply where it runs. Databases follow their
-// database server instead, and what the panel serves for every account,
-// such as zones and mail, stays there, as do its archives and restores,
-// which backups make and run on the panel's own server.
+// apps, their previews, caches and analytics, what it installed from the
+// marketplace, whose upgrades snapshot those files, its SFTP users and
+// shell access, which reach its files there, and its hosting, whose
+// limits, throttle and suspension apply where it runs. Databases follow
+// their database server instead, and what the panel serves for every
+// account, such as zones and mail, stays there, as do its archives and
+// restores, which backups make and run on the panel's own server.
 func followsAccount(kind string) bool {
 	for _, prefix := range []string{"web.", "apps.", "containers.", "shop.", "notes.", "performance.", "files."} {
 		if strings.HasPrefix(kind, prefix) {
 			return true
 		}
 	}
-	return kind == "monitoring.site_analytics" || kind == hostingCustomerKind
+	return kind == "monitoring.site_analytics" || kind == hostingCustomerKind || kind == installationKind
 }
+
+// installationKind is an account's installations from the marketplace.
+const installationKind = "core.installation"
 
 // hostingCustomerKind is the hosting module's customers: an account's
 // plan and state, which limit and freeze its slice and put the suspension
