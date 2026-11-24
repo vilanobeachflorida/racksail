@@ -301,8 +301,19 @@ func TestMigrationFromUnraidCopy(t *testing.T) {
 	f := newFlowWith(t, "192.0.2.152", fixtures.CWP(), nil, modulestest.StandIn("storage", capabilities.Storage.Provide(storage)))
 	f.TurnOn(t, "storage")
 	seedUnraid(t, f)
+	// The containers the old server has, listed on its flash drive as the
+	// guide shows, leave the template of the removed one behind.
+	ctx := context.Background()
+	if err := f.Machine.Backend().Files.WriteFile(ctx, "/mnt/flash/racksail/containers.txt", []byte("Plex-Media-Server\npihole\n"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
 	id := createUnraidMigration(t, f, source.Settings{Mounted: &source.MountedSettings{Path: "/mnt/flash"}, Options: map[string]string{unraid.OptionDisks: "copy"}}, nil)
 	f.act(t, id, ActionScan, nil)
+	inv := f.get(t, id).Status.Inventory
+	if inv == nil || slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Key == "app:jellyfin" }) ||
+		!slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Key == "app:pihole" }) {
+		t.Fatalf("the inventory is %+v", inv)
+	}
 	f.act(t, id, ActionSync, nil)
 	mig := f.get(t, id)
 	if len(storage.adopted) != 2 || storage.adopted[0].Keep || storage.adopted[1].Keep || len(mig.Status.Adopted) != 0 {
@@ -312,7 +323,6 @@ func TestMigrationFromUnraidCopy(t *testing.T) {
 	if plex.Error != "" || plex.Method != string(hooks.TransferMounted) || plex.InPlace != "" {
 		t.Errorf("Plex's data comes over as %+v", plex)
 	}
-	ctx := context.Background()
 	if got, err := f.Machine.Backend().Files.ReadFile(ctx, serverStagedPath(t, mig, "app:plex-media-server", "config")+"/Preferences.xml", 1<<20); err != nil || string(got) != "<Preferences/>" {
 		t.Errorf("the copy of Plex's data = %q %v", got, err)
 	}
@@ -365,6 +375,20 @@ func TestMigrationFromUnraidOverSSH(t *testing.T) {
 	}
 	if slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Type == capabilities.ItemPool }) {
 		t.Errorf("the old server's pools are in the inventory: %+v", inv.Items)
+	}
+	// What the copies bring is measured on the server, for the plan and
+	// the room the copies need here.
+	sizes := map[string]int64{}
+	for _, it := range inv.Items {
+		for _, d := range it.Data {
+			sizes[it.Key+" "+d.Name] = d.SizeBytes
+		}
+	}
+	if sizes["share:media files"] != int64(len("a film\n")) || sizes["app:plex-media-server config"] != int64(len("<Preferences/>\n")) {
+		t.Errorf("the data's sizes are %v", sizes)
+	}
+	if slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool { return strings.Contains(w.Message, "couldn't be measured") }) {
+		t.Errorf("the plan says sizes couldn't be measured: %+v", inv.Warnings)
 	}
 
 	f.act(t, id, ActionSync, nil)

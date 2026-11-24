@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -66,12 +67,70 @@ type templateXML struct {
 	ExtraParams string           `xml:"ExtraParams"`
 	Configs     []TemplateConfig `xml:"Config"`
 	Networking  struct {
-		Mode string `xml:"Mode"`
+		Mode    string `xml:"Mode"`
+		Publish struct {
+			Ports []struct {
+				HostPort      string `xml:"HostPort"`
+				ContainerPort string `xml:"ContainerPort"`
+				Protocol      string `xml:"Protocol"`
+			} `xml:"Port"`
+		} `xml:"Publish"`
 	} `xml:"Networking"`
+	Data struct {
+		Volumes []struct {
+			HostDir      string `xml:"HostDir"`
+			ContainerDir string `xml:"ContainerDir"`
+			Mode         string `xml:"Mode"`
+		} `xml:"Volume"`
+	} `xml:"Data"`
+	Environment struct {
+		Variables []struct {
+			Name  string `xml:"Name"`
+			Value string `xml:"Value"`
+		} `xml:"Variable"`
+	} `xml:"Environment"`
+}
+
+// legacyConfigs are the ports, paths and variables older templates keep in
+// Networking, Data and Environment, as the Config elements newer ones have
+// would say them, but for those the template's Config elements say
+// already, as some templates keep both.
+func (t templateXML) legacyConfigs() []TemplateConfig {
+	var out []TemplateConfig
+	has := func(typ string, same func(TemplateConfig) bool) bool {
+		return slices.ContainsFunc(slices.Concat(t.Configs, out), func(c TemplateConfig) bool { return strings.EqualFold(c.Type, typ) && same(c) })
+	}
+	proto := func(mode string) string {
+		if strings.EqualFold(strings.TrimSpace(mode), "udp") {
+			return "udp"
+		}
+		return "tcp"
+	}
+	for _, p := range t.Networking.Publish.Ports {
+		target := strings.TrimSpace(p.ContainerPort)
+		if target != "" && !has("Port", func(c TemplateConfig) bool {
+			return strings.TrimSpace(c.Target) == target && proto(c.Mode) == proto(p.Protocol)
+		}) {
+			out = append(out, TemplateConfig{Type: "Port", Target: target, Mode: proto(p.Protocol), Value: strings.TrimSpace(p.HostPort)})
+		}
+	}
+	for _, v := range t.Data.Volumes {
+		target := strings.TrimSpace(v.ContainerDir)
+		if target != "" && !has("Path", func(c TemplateConfig) bool { return path.Clean(strings.TrimSpace(c.Target)) == path.Clean(target) }) {
+			out = append(out, TemplateConfig{Type: "Path", Target: target, Mode: strings.TrimSpace(v.Mode), Value: strings.TrimSpace(v.HostDir)})
+		}
+	}
+	for _, v := range t.Environment.Variables {
+		if name := strings.TrimSpace(v.Name); name != "" && !has("Variable", func(c TemplateConfig) bool { return strings.TrimSpace(c.Target) == name }) {
+			out = append(out, TemplateConfig{Type: "Variable", Target: name, Value: v.Value})
+		}
+	}
+	return out
 }
 
 // parseTemplate reads a Docker template. Older templates name their
-// network in Networking; their other settings come over as they are.
+// network in Networking, and keep their ports, paths and variables in
+// Networking, Data and Environment, which are read as Config elements.
 func parseTemplate(data []byte) (Template, error) {
 	if len(data) > maxXML {
 		return Template{}, errors.New("it is larger than 1 MiB")
@@ -90,7 +149,7 @@ func parseTemplate(data []byte) (Template, error) {
 	priv, _ := strconv.ParseBool(strings.TrimSpace(t.Privileged))
 	return Template{
 		Name: strings.TrimSpace(t.Name), Repository: strings.TrimSpace(t.Repository), Network: network, MyIP: strings.TrimSpace(t.MyIP),
-		Privileged: priv, WebUI: strings.TrimSpace(t.WebUI), ExtraParams: strings.TrimSpace(t.ExtraParams), Configs: t.Configs,
+		Privileged: priv, WebUI: strings.TrimSpace(t.WebUI), ExtraParams: strings.TrimSpace(t.ExtraParams), Configs: slices.Concat(t.Configs, t.legacyConfigs()),
 	}, nil
 }
 

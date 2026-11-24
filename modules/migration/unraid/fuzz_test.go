@@ -90,20 +90,24 @@ func FuzzParseXML(f *testing.F) {
 	})
 }
 
-// FuzzPlan builds a server out of the fuzzer's disks.ini, a share, a
-// template and a definition, and holds what the scan makes of it to what
-// the migration accepts.
+// FuzzPlan builds a server out of the fuzzer's disks.ini, a share and its
+// name, a template and a definition, and holds what the scan makes of it
+// to what the migration accepts.
 func FuzzPlan(f *testing.F) {
 	f.Add([]byte("[\"disk1\"]\nid=\"M_S1\"\nsize=\"100\"\ntype=\"Data\"\nfsType=\"xfs\"\n[\"cache\"]\nid=\"M_C1\"\nsize=\"100\"\ntype=\"Cache\"\nfsType=\"btrfs\"\n"),
 		[]byte("shareUseCache=\"prefer\"\nshareCachePool=\"cache\"\nshareExport=\"e\"\nshareSecurity=\"private\"\nshareWriteList=\"jo\"\n"),
 		[]byte(`<Container><Name>Plex</Name><Repository>plexinc/pms-docker</Repository><Config Type="Path" Target="/config">/mnt/user/appdata/plex</Config><Config Type="Port" Target="32400">32400</Config></Container>`),
 		[]byte(`<domain><name>vm one</name><memory>1048576</memory><vcpu>1</vcpu><devices><disk type='file' device='disk'><source file='/mnt/user/media/vm.img'/></disk></devices></domain>`),
-		"NEW1")
-	f.Add([]byte("[\"parity\"]\nid=\"M_P\"\nsize=\"9\"\ntype=\"Parity\"\n[\"disk1\"]\nid=\"M_P\"\nsize=\"9\"\ntype=\"Data\"\nfsType=\"luks:zfs\"\n"), []byte("shareUseCache=\"only\"\n"), []byte("<Container/>"), []byte("<domain/>"), "")
-	f.Fuzz(func(t *testing.T, disks, share, template, domain []byte, parity string) {
+		"NEW1", "media")
+	f.Add([]byte("[\"parity\"]\nid=\"M_P\"\nsize=\"9\"\ntype=\"Parity\"\n[\"disk1\"]\nid=\"M_P\"\nsize=\"9\"\ntype=\"Data\"\nfsType=\"luks:zfs\"\n"), []byte("shareUseCache=\"only\"\n"), []byte("<Container/>"), []byte("<domain/>"), "", "TV Shows")
+	f.Add([]byte("[\"disk1\"]\nid=\"M_S1\"\nsize=\"100\"\ntype=\"Data\"\nfsType=\"xfs\"\n"), []byte("shareExport=\"e\"\nshareExportNFS=\"e\"\nshareSecurity=\"secure\"\n"),
+		[]byte(`<Container><Name>a</Name><Repository>a</Repository><Network>wg0</Network><Config Type="Path" Target="/m">/mnt/user/My Media</Config></Container>`),
+		[]byte(`<domain><name>`+strings.Repeat("虚", 100)+`</name><memory>1048576</memory><vcpu>1</vcpu><devices><disk type='file' device='disk'><source file='/mnt/user/media/vm.img'/></disk></devices></domain>`),
+		"N", "My Media")
+	f.Fuzz(func(t *testing.T, disks, share, template, domain []byte, parity, shareName string) {
 		files := Files{
 			Disks:   disks,
-			Config:  map[string][]byte{"shares/media.cfg": share, "pools/cache.cfg": []byte(`diskFsType="btrfs"`), templateDir + "/my-app.xml": template, "passwd": []byte("jo:x:1000:100:Jo:/:/bin/false\n")},
+			Config:  map[string][]byte{"shares/" + shareName + ".cfg": share, "pools/cache.cfg": []byte(`diskFsType="btrfs"`), templateDir + "/my-app.xml": template, "passwd": []byte("jo:x:1000:100:Jo:/:/bin/false\n")},
 			Domains: map[string][]byte{"vm.xml": domain},
 			Sizes:   map[string]int64{"/mnt/user/media/vm.img": 1 << 30},
 		}

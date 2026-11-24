@@ -1,6 +1,8 @@
 package unraid
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"path"
@@ -9,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -25,7 +28,7 @@ var (
 	// ErrEmulatedDisk says a data disk's files are only in the array's
 	// parity, which doesn't come over.
 	ErrEmulatedDisk = i18n.Define("migration.unraid_emulated_disk", http.StatusConflict,
-		"{slot} of the Unraid array is {status}, so its files are only in the old parity, which doesn't come over. Rebuild or replace the disk on the Unraid server, then scan again.")
+		"{slot} of the Unraid array is {status, select, disabled {disabled and emulated from parity} missing {missing} invalid {invalid} wrong {a different disk than the one assigned} other {in the state {state}}}, so its files are only in the old parity, which doesn't come over. Rebuild or replace the disk on the Unraid server, then scan again.")
 	// ErrParityDisk says a disk chosen for the new parity is one of the
 	// old server's.
 	ErrParityDisk = i18n.Define("migration.unraid_parity_disk", http.StatusUnprocessableEntity,
@@ -72,6 +75,9 @@ type plan struct {
 	secretEnv map[string]map[string]string
 	// encrypted are the pools whose disks are encrypted, by item key.
 	encrypted map[string]bool
+	// within are the places of the array's disks, by their slots, and the
+	// array's own place, whose files are theirs.
+	within map[string]string
 }
 
 func dataKey(item, data string) string { return item + " " + data }
@@ -92,29 +98,91 @@ type builder struct {
 	// inShare names what of the apps and VMs is in each share, by its
 	// name, found there by the share's path rather than a disk's.
 	inShare map[string][]string
+	// shareKeys are the keys of the shares' items, by the shares' names.
+	shareKeys map[string]string
 }
 
 // buildPlan makes the inventory of a server's configuration.
 func buildPlan(c *Config, opts Options) (*plan, error) {
-	b := &builder{c: c, opts: opts, pools: map[string]bool{}, shares: map[string]Share{}, users: map[string]bool{}, slots: map[string]bool{}, inShare: map[string][]string{}, p: &plan{
+	b := &builder{c: c, opts: opts, pools: map[string]bool{}, shares: map[string]Share{}, users: map[string]bool{}, slots: map[string]bool{}, inShare: map[string][]string{}, shareKeys: map[string]string{}, p: &plan{
 		inv:       &hooks.ImportInventory{Source: capabilities.ArchiveSource{Product: Name, Version: lineOrEmpty(c.Version, 64), Hostname: hostnameOrEmpty(c.Hostname)}, Accounts: []hooks.ImportAccount{}},
 		places:    map[string]string{},
 		paths:     map[string]string{},
 		sizes:     map[string]int64{},
 		secretEnv: map[string]map[string]string{},
 		encrypted: map[string]bool{},
+		within:    map[string]string{},
 	}}
 	if err := b.arrayPool(); err != nil {
 		return nil, err
+	}
+	for slot := range b.slots {
+		b.p.within[slot] = b.array
 	}
 	b.cachePools()
 	b.shareUsers()
 	b.shareItems()
 	b.apps()
 	b.vms()
+	b.shareSizes()
 	b.splitShares()
 	b.notes()
+	b.settle()
 	return b.p, nil
+}
+
+// settle makes the warnings about items that didn't come over, such as a
+// pool none of whose disks can, warnings about the server, so each names
+// an item of the inventory or none.
+func (b *builder) settle() {
+	in := map[string]bool{}
+	for _, it := range b.p.inv.Items {
+		in[it.Key] = true
+	}
+	for i := range b.p.inv.Warnings {
+		if w := &b.p.inv.Warnings[i]; w.Item != "" && !in[w.Item] {
+			w.Item = ""
+		}
+	}
+}
+
+// maxKey is how long an item's key is at most, in bytes.
+const maxKey = 255
+
+// keyOf is the key of an item called name: the name as it is, but for its
+// spaces and control characters, which keys don't have, made dashes, and
+// cut short past the longest key with a hash of the whole name, so long
+// names that start alike still differ.
+func keyOf(t capabilities.ItemType, name string) string {
+	clean := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, strings.ToValidUTF8(name, "?"))
+	key := source.Key(t, strings.Join(strings.Fields(clean), "-"))
+	if len(key) <= maxKey {
+		return key
+	}
+	sum := sha256.Sum256([]byte(name))
+	return cutKey(key, maxKey-9) + "-" + hex.EncodeToString(sum[:4])
+}
+
+// cutKey cuts a key to n bytes at most, where a character starts.
+func cutKey(key string, n int) string {
+	if len(key) <= n {
+		return key
+	}
+	for n > 0 && !utf8.RuneStart(key[n]) {
+		n--
+	}
+	return key[:n]
+}
+
+// numbered is a key with a number after it, within the longest key.
+func numbered(key string, i int) string {
+	suffix := "-" + strconv.Itoa(i)
+	return cutKey(key, maxKey-len(suffix)) + suffix
 }
 
 var hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,62}$`)
@@ -200,7 +268,7 @@ func (b *builder) arrayPool() error {
 		// A running server serves an emulated disk's files from parity,
 		// so only moving the disks needs every one of them whole.
 		if !slices.Contains(readableStatus, d.Status) && !b.opts.Network {
-			return ErrEmulatedDisk.New("slot", d.Slot, "status", statusWords(d.Status))
+			return ErrEmulatedDisk.New("slot", d.Slot, "status", statusCode(d.Status), "state", d.Status)
 		}
 		if b.opts.Network {
 			// The old server reads its own file systems, whichever they are.
@@ -286,19 +354,36 @@ func (b *builder) arrayPool() error {
 	return nil
 }
 
-// statusWords says what an emhttp disk status means.
-func statusWords(s string) string {
+// statusCode names an emhttp disk status for the messages that say it in
+// words: disabled, missing, invalid, wrong or other.
+func statusCode(s string) string {
 	switch s {
 	case "DISK_DSBL", "DISK_DSBL_NEW":
-		return "disabled and emulated from parity"
+		return "disabled"
 	case "DISK_NP", "DISK_NP_DSBL", "DISK_NP_MISSING":
 		return "missing"
 	case "DISK_INVALID":
 		return "invalid"
 	case "DISK_WRONG":
+		return "wrong"
+	}
+	return "other"
+}
+
+// statusWords says what an emhttp disk status means, as the plan's
+// warnings say it.
+func statusWords(s string) string {
+	switch statusCode(s) {
+	case "disabled":
+		return "disabled and emulated from parity"
+	case "missing":
+		return "missing"
+	case "invalid":
+		return "invalid"
+	case "wrong":
 		return "a different disk than the one assigned"
 	}
-	return strings.ToLower(strings.TrimPrefix(s, "DISK_"))
+	return "in the state " + s
 }
 
 var poolNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
@@ -407,16 +492,21 @@ func (b *builder) shareUsers() {
 }
 
 // placeOf is the place a share's files are in: the pool it is kept on, or
-// the array.
+// the array. A share kept on a pool alone has none when its pool doesn't
+// come over. Over SSH the server serves a share from all its disks and
+// pools at once, so it is always somewhere, if only in /mnt/user.
 func (b *builder) placeOf(s Share) string {
-	if (s.UseCache == "only" || s.UseCache == "prefer") && b.pools[s.CachePool] {
+	switch {
+	case (s.UseCache == "only" || s.UseCache == "prefer") && b.pools[s.CachePool]:
 		return s.CachePool
-	}
-	if b.array != "" {
+	case s.UseCache == "only" && !b.opts.Network:
+		return ""
+	case b.array != "":
 		return b.array
-	}
-	if b.pools[s.CachePool] {
+	case b.pools[s.CachePool]:
 		return s.CachePool
+	case b.opts.Network:
+		return "user"
 	}
 	return ""
 }
@@ -425,12 +515,27 @@ var shareNamePattern = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9 _.+-]{0,78}[
 
 // shareItems are the user shares, with who may reach them and how.
 func (b *builder) shareItems() {
+	// A share whose name can be its key keeps it; the others, with spaces
+	// in their names, take theirs after them.
+	taken := map[string]bool{}
+	for _, s := range b.c.Shares {
+		if key := source.Key(capabilities.ItemShare, s.Name); keyOf(capabilities.ItemShare, s.Name) == key {
+			taken[key] = true
+		}
+	}
 	for _, s := range b.c.Shares {
 		if !shareNamePattern.MatchString(s.Name) {
 			b.warn("", "The share %s has a name a share here can't have, so it stays behind.", s.Name)
 			continue
 		}
 		key := source.Key(capabilities.ItemShare, s.Name)
+		if base := keyOf(capabilities.ItemShare, s.Name); base != key {
+			key = base
+			for i := 2; taken[key]; i++ {
+				key = numbered(base, i)
+			}
+			taken[key] = true
+		}
 		si := &capabilities.ShareItem{Name: s.Name, TimeMachine: s.TimeMachine}
 		if s.Export != "-" && s.Export != "" {
 			si.Protocols = append(si.Protocols, "smb")
@@ -464,18 +569,34 @@ func (b *builder) shareItems() {
 			}
 		}
 		it := capabilities.ArchiveItem{Type: capabilities.ItemShare, Key: key, Title: s.Name, Share: si}
-		if place := b.placeOf(s); place != "" {
-			it.Data = []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}}
-			b.p.places[dataKey(key, "files")] = place + "/" + s.Name
-			// /mnt/user has the share's files on every disk and pool.
-			b.p.paths[dataKey(key, "files")] = "/mnt/user/" + s.Name
-		} else {
+		place := b.placeOf(s)
+		// Moved, a share's files on a pool that stays behind stay with it.
+		poolGone := !b.opts.Network && s.UseCache != "no" && !b.pools[s.CachePool]
+		switch {
+		case place == "" && poolGone:
+			b.warn(key, "The share %s is kept on the pool %s, which doesn't come over, so it comes over empty.", s.Name, s.CachePool)
+		case place == "":
 			b.warn(key, "The share %s is kept on disks that don't come over, so it comes over empty.", s.Name)
+		case poolGone && s.UseCache == "prefer":
+			b.warn(key, "The share %s is kept on the pool %s, which doesn't come over: only what didn't fit there, on the array, comes over with it.", s.Name, s.CachePool)
+		case poolGone:
+			b.warn(key, "New files of the share %s land on the pool %s, which doesn't come over: run the mover on the old server before moving the disks, or what is still on the pool stays behind.", s.Name, s.CachePool)
+		}
+		if place != "" {
+			k := dataKey(key, "files")
+			it.Data = []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}}
+			b.p.places[k] = place + "/" + s.Name
+			// /mnt/user has the share's files on every disk and pool.
+			b.p.paths[k] = "/mnt/user/" + s.Name
+			if n, ok := b.c.Sizes[b.p.paths[k]]; ok {
+				b.p.sizes[k] = n
+			}
 		}
 		b.shareWarnings(key, s, si)
 		b.add(it)
 		if slices.ContainsFunc(b.p.inv.Items, func(x capabilities.ArchiveItem) bool { return x.Key == key }) {
 			b.shares[s.Name] = s
+			b.shareKeys[s.Name] = key
 		}
 	}
 }
@@ -554,34 +675,11 @@ var (
 	webPortPattern = regexp.MustCompile(`\[PORT:(\d{1,5})\]`)
 	// itemNetworkPattern is a network's name as an app item names it.
 	itemNetworkPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
-	// containerCleaner and lanNetworkName are as the containers module
-	// names apps and tells the networks Unraid gives containers addresses
-	// on the LAN with: after the interface they are on, such as br0 or its
-	// VLAN br0.20.
-	containerCleaner = regexp.MustCompile(`[^a-z0-9-]+`)
-	lanNetworkName   = regexp.MustCompile(`^(br|bond|eth)[0-9]+(\.[0-9]+)?$`)
 )
-
-// containerName is the name the containers module gives the app of a
-// template: lower case letters, digits and dashes, up to 40 of them.
-func containerName(name string) string {
-	n := strings.Trim(containerCleaner.ReplaceAllString(strings.ToLower(strings.TrimSpace(name)), "-"), "-")
-	if len(n) > 40 {
-		n = strings.Trim(n[:40], "-")
-	}
-	if n == "" {
-		n = "app"
-	}
-	return n
-}
 
 // serverPorts are ports this server's own services may listen on: SSH,
 // mail, DNS, the web, the panel's and the cluster's.
 var serverPorts = []int{22, 25, 53, 80, 110, 143, 443, 465, 587, 993, 995, 4190, 8443, 8444, 8446}
-
-// riskyCapabilities are the capabilities that give a container much of
-// the server, which the containers module accepts as running privileged.
-var riskyCapabilities = []string{"ALL", "SYS_ADMIN", "SYS_MODULE", "SYS_RAWIO", "SYS_PTRACE", "SYS_BOOT", "DAC_READ_SEARCH", "MAC_ADMIN", "MAC_OVERRIDE", "SYS_TIME", "BPF", "PERFMON"}
 
 // apps are the containers dockerMan added, from their templates, which
 // travel with them: the containers module makes each app of its template,
@@ -608,7 +706,7 @@ func (b *builder) apps() {
 		}
 		// Apps here are called by their names in lower case, so two
 		// templates' names may make one.
-		here := containerName(name)
+		here := capabilities.ContainerAppName(name)
 		if other, clash := taken[here]; clash {
 			base := here
 			for i := 2; taken[here] != ""; i++ {
@@ -645,7 +743,13 @@ func (b *builder) apps() {
 		case strings.HasPrefix(n, "container:"):
 			app.Network, mapped = "bridge", false
 			b.warn(key, "%s runs in the network of the container %s, which an app here can't: it comes over stopped and reached by no port, until you give it a network of its own on its page.", t.Name, strings.TrimPrefix(t.Network, "container:"))
-		case lanNetworkName.MatchString(n):
+		case capabilities.UnraidVPNNetwork.MatchString(n):
+			// Its traffic went out through the old server's tunnel; on the
+			// bridge here it would leave through this server's own
+			// connection, unseen.
+			app.Network, mapped = "bridge", false
+			b.warn(key, "%s sends its traffic through the old server's WireGuard tunnel %s, which doesn't come over: it comes over stopped and reached by no port, so its traffic doesn't go out through this server's own connection instead, until you give it a network on its page, such as a VPN container's.", t.Name, t.Network)
+		case capabilities.UnraidLANNetwork.MatchString(n):
 			app.Network, mapped = t.Network, false
 			b.warn(key, "%s", b.lanWords(t))
 		default:
@@ -725,7 +829,7 @@ func (b *builder) apps() {
 		}
 		var risky []string
 		for _, c := range params.caps {
-			if slices.Contains(riskyCapabilities, c) && !slices.Contains(risky, c) {
+			if slices.Contains(capabilities.RiskyCapabilities, c) && !slices.Contains(risky, c) {
 				risky = append(risky, c)
 			}
 		}
@@ -763,7 +867,7 @@ func (b *builder) apps() {
 	case !b.c.ContainersKnown && len(b.c.Templates) > 0 && b.opts.Network:
 		b.warn("", "Docker isn't running on the old server, so which templates are of containers it still has can't be told: templates of containers removed from it come over too, so leave those out.")
 	case !b.c.ContainersKnown && len(b.c.Templates) > 0:
-		b.warn("", "The flash drive keeps the templates of containers removed from the old server as well, among its previous apps, and they come over too: leave out those it no longer ran.")
+		b.warn("", "The flash drive keeps the templates of containers removed from the old server as well, among its previous apps, and they come over too: leave out those it no longer ran, or list the containers it has in racksail/containers.txt on the flash drive, as the guide to migrating from Unraid shows, and scan again.")
 	}
 	if !b.c.Docker && len(b.c.Templates) > 0 {
 		b.warn("", "Docker was turned off on the old server, so its containers weren't running there; here they start like the others, so leave out those you don't want running.")
@@ -802,27 +906,13 @@ type extraParams struct {
 	nvidia     bool
 }
 
-// carriedFlags are the docker run flags apps here have settings for, as
-// the containers module reads them, by whether they take a value.
-var carriedFlags = map[string]bool{
-	"--device": true, "--restart": true, "-m": true, "--memory": true, "--memory-reservation": true, "--cpus": true,
-	"--pids-limit": true, "--shm-size": true, "--cap-add": true, "-h": true, "--hostname": true, "-u": true,
-	"--user": true, "-w": true, "--workdir": true, "-e": true, "--env": true, "-l": true, "--label": true,
-	"--ip": true, "--ip6": true, "--dns": true, "--add-host": true, "--tmpfs": true, "--health-cmd": true,
-	"--health-interval": true, "--health-timeout": true, "--health-start-period": true, "--health-retries": true,
-	"--privileged": false, "--no-healthcheck": false, "--rm": false, "-t": false, "-i": false, "-it": false,
-	"--tty": false, "--interactive": false,
-}
-
-// valueFlags are flags apps here have no setting for that take a value,
-// which is left out with them.
-var valueFlags = []string{"--log-opt", "--log-driver", "--mac-address", "--security-opt", "--ulimit", "--sysctl", "--network", "--net", "--memory-swap", "--cpuset-cpus", "--cpu-shares"}
-
-// parseExtraParams reads a template's extra parameters.
+// parseExtraParams reads a template's extra parameters as the containers
+// module does, which splits them and keeps or leaves out each flag as
+// capabilities.DockerRunFlags says.
 func parseExtraParams(params string) extraParams {
-	words, ok := splitWords(params)
-	out := extraParams{ok: ok}
-	for i := 0; ok && i < len(words); i++ {
+	words, err := capabilities.ShellWords(params)
+	out := extraParams{ok: err == nil}
+	for i := 0; out.ok && i < len(words); i++ {
 		flag := words[i]
 		name, value, hasValue := strings.Cut(flag, "=")
 		next := func() string {
@@ -835,7 +925,7 @@ func parseExtraParams(params string) extraParams {
 			}
 			return ""
 		}
-		takesValue, carried := carriedFlags[name]
+		f, known := capabilities.DockerRunFlags[name]
 		switch {
 		case !strings.HasPrefix(flag, "-"):
 			out.leftOut = append(out.leftOut, flag)
@@ -856,58 +946,17 @@ func parseExtraParams(params string) extraParams {
 			} else {
 				out.leftOut = append(out.leftOut, name+" "+v)
 			}
-		case slices.Contains(valueFlags, name):
+		case known && f.Kept:
+			if f.Value {
+				next()
+			}
+		case known && f.Value:
 			out.leftOut = append(out.leftOut, name+" "+next())
-		case carried && takesValue:
-			next()
-		case carried:
 		default:
 			out.leftOut = append(out.leftOut, name)
 		}
 	}
 	return out
-}
-
-// splitWords splits a line into words as a shell would: quotes keep
-// spaces in a word, and a backslash takes the next character as it is,
-// but inside single quotes. ok is false for a quote left open.
-func splitWords(s string) ([]string, bool) {
-	var out []string
-	var word strings.Builder
-	inWord := false
-	quote := rune(0)
-	escaped := false
-	for _, r := range s {
-		switch {
-		case escaped:
-			word.WriteRune(r)
-			escaped = false
-		case r == '\\' && quote != '\'':
-			escaped, inWord = true, true
-		case quote != 0 && r == quote:
-			quote = 0
-		case quote != 0:
-			word.WriteRune(r)
-		case r == '\'' || r == '"':
-			quote, inWord = r, true
-		case unicode.IsSpace(r):
-			if inWord {
-				out = append(out, word.String())
-				word.Reset()
-				inWord = false
-			}
-		default:
-			word.WriteRune(r)
-			inWord = true
-		}
-	}
-	if quote != 0 || escaped {
-		return nil, false
-	}
-	if inWord {
-		out = append(out, word.String())
-	}
-	return out, true
 }
 
 // joinWords joins a list as a sentence names it: a, b and c.
@@ -957,9 +1006,13 @@ func (b *builder) appVolume(it *capabilities.ArchiveItem, t Template, c Template
 		b.warn(it.Key, "%s mounts %s at %s, which doesn't come over: map it to a share or a directory here on its page.", t.Name, host, target)
 		return
 	}
-	appdata := strings.HasPrefix(path.Clean(host)+"/", b.c.AppData+"/") || share == path.Base(b.c.AppData) && rest != share
+	// An app's own data is a folder below the apps' folder, in whichever
+	// of /mnt's views the template names it; the apps' folder itself, as
+	// a backup app mounts it, is the share the other apps' data is in.
+	dir := appDataDir(b.c.AppData)
+	appdata := dir != "" && strings.HasPrefix(rest, dir+"/")
 	if share != "" && rest == share && !appdata {
-		it.App.Volumes = append(it.App.Volumes, capabilities.AppVolume{Share: source.Key(capabilities.ItemShare, share), Path: target, ReadOnly: ro})
+		it.App.Volumes = append(it.App.Volumes, capabilities.AppVolume{Share: b.shareKeys[share], Path: target, ReadOnly: ro})
 		return
 	}
 	if !appdata {
@@ -978,10 +1031,15 @@ func (b *builder) appVolume(it *capabilities.ArchiveItem, t Template, c Template
 		name = fmt.Sprintf("%s-%d", base, i)
 	}
 	names[name] = true
-	it.Data = append(it.Data, capabilities.ItemData{Name: name, Type: capabilities.ContentAppData, Format: capabilities.FormatTar})
+	k := dataKey(it.Key, name)
+	size, sized := b.c.Sizes[path.Clean(host)]
+	it.Data = append(it.Data, capabilities.ItemData{Name: name, Type: capabilities.ContentAppData, Format: capabilities.FormatTar, SizeBytes: size})
 	it.App.Volumes = append(it.App.Volumes, capabilities.AppVolume{Data: name, Path: target, ReadOnly: ro})
-	b.p.places[dataKey(it.Key, name)] = place + "/" + rest
-	b.p.paths[dataKey(it.Key, name)] = path.Clean(host)
+	b.p.places[k] = place + "/" + rest
+	b.p.paths[k] = path.Clean(host)
+	if sized {
+		b.p.sizes[k] = size
+	}
 	if strings.HasPrefix(path.Clean(host), "/mnt/user/") {
 		b.inShare[share] = append(b.inShare[share], "the appdata of "+t.Name)
 	}
@@ -1034,10 +1092,10 @@ func (b *builder) placed(p string) (string, int64, bool) {
 func (b *builder) vms() {
 	seen := map[string]bool{}
 	for _, d := range b.c.Domains {
-		base := strings.Join(strings.Fields(d.Name), "-")
-		key := source.Key(capabilities.ItemVM, base)
+		base := keyOf(capabilities.ItemVM, d.Name)
+		key := base
 		for i := 2; seen[strings.ToLower(key)]; i++ {
-			key = source.Key(capabilities.ItemVM, base+"-"+strconv.Itoa(i))
+			key = numbered(base, i)
 		}
 		seen[strings.ToLower(key)] = true
 		def, passworded, readable := carriedDefinition([]byte(d.Definition))
@@ -1056,14 +1114,20 @@ func (b *builder) vms() {
 				skip = fmt.Sprintf("its disk %s isn't a file on the array or a pool that comes over", disk.File)
 				break
 			}
-			size := b.c.Sizes[disk.File]
+			size := b.c.Sizes[path.Clean(disk.File)]
 			if exact, n, found := b.placed(disk.File); found {
 				place, size = exact, n
 			} else if strings.HasPrefix(path.Clean(disk.File), "/mnt/user/") {
 				shares = append(shares, share)
 			}
-			if size <= 0 {
+			switch {
+			case size > 0:
+			case b.opts.Network:
+				skip = fmt.Sprintf("its disk %s couldn't be measured on the old server; start the array if it is stopped and check the file is there, then scan again", disk.File)
+			default:
 				skip = fmt.Sprintf("the size of its disk %s isn't known; read the server over SSH, or list it in racksail/vdisks.txt on the flash drive", disk.File)
+			}
+			if skip != "" {
 				break
 			}
 			name := "disk" + strconv.Itoa(i)
@@ -1149,7 +1213,32 @@ func (b *builder) splitShares() {
 		if deps := b.inShare[s.Name]; len(deps) > 0 {
 			msg += " That holds " + joinWords(deps) + "."
 		}
-		b.warn(source.Key(capabilities.ItemShare, s.Name), "%s", msg)
+		b.warn(b.shareKeys[s.Name], "%s", msg)
+	}
+}
+
+// shareSizes gives each share's files the size of what the share brings
+// beyond the data of the apps and VMs in it, which come over on their
+// own, so the plan counts every file once. A copy of the share that
+// leaves fewer of them out, as when an app doesn't come over, says how
+// much more it brings itself.
+func (b *builder) shareSizes() {
+	for i, it := range b.p.inv.Items {
+		if it.Type != capabilities.ItemShare || len(it.Data) == 0 {
+			continue
+		}
+		total, ok := b.p.sizes[dataKey(it.Key, "files")]
+		if !ok {
+			continue
+		}
+		var owned []ownedData
+		for k, place := range b.p.places {
+			if item, _, _ := strings.Cut(k, " "); !strings.HasPrefix(item, string(capabilities.ItemShare)+":") {
+				owned = append(owned, ownedData{place: place, size: b.p.sizes[k]})
+			}
+		}
+		_, left := excludes(b.p.places[dataKey(it.Key, "files")], map[string][]ownedData{it.Share.Name: owned}, b.opts.Network, b.p.within)
+		b.p.inv.Items[i].Data[0].SizeBytes = max(total-left, 0)
 	}
 }
 
@@ -1203,5 +1292,43 @@ func (b *builder) notes() {
 	}
 	for _, p := range b.c.Problems {
 		b.warn("", "%s, so what it describes stays behind.", p)
+	}
+	// Copies are written as the migration's own user, so the owners the
+	// files had on the old server, such as Unraid's nobody and users, stay
+	// behind.
+	if b.opts.Network || b.opts.Copy {
+		var copied []string
+		for _, it := range b.p.inv.Items {
+			if it.Type == capabilities.ItemApp && len(it.Data) > 0 {
+				copied = append(copied, it.Title)
+			}
+		}
+		if len(copied) > 0 {
+			msg := fmt.Sprintf("The data of %s is copied, and copies don't keep who owned the files on the old server: they come over owned by this server's migration user. Images that give their files to the user they run as when they start, as linuxserver's do with PUID and PGID, don't mind, but an app that runs as a user of its own may not be able to write its data until its files are given to that user.", joinWords(copied))
+			if !b.opts.Network {
+				msg += " Disks that stay as pools of this server's keep their files as they are, owners and all."
+			}
+			b.warn("", "%s", msg)
+		}
+	}
+	if b.opts.Network {
+		var unsized []string
+		for _, it := range b.p.inv.Items {
+			for _, d := range it.Data {
+				if _, ok := b.p.sizes[dataKey(it.Key, d.Name)]; ok {
+					continue
+				}
+				name := it.Title + "'s data"
+				if it.Type == capabilities.ItemShare {
+					name = "the share " + it.Title
+				}
+				if !slices.Contains(unsized, name) {
+					unsized = append(unsized, name)
+				}
+			}
+		}
+		if len(unsized) > 0 {
+			b.warn("", "The sizes of %s couldn't be measured on the old server, so the copies don't check that this server has room for them: start its array if it is stopped, then scan again.", joinWords(unsized))
+		}
 	}
 }

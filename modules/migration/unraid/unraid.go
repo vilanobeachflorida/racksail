@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -56,8 +57,12 @@ const (
 	flashDisks   = flashExtra + "/disks.ini"
 	flashLibvirt = flashExtra + "/qemu"
 	flashSizes   = flashExtra + "/vdisks.txt"
-	findBin      = "/usr/bin/find"
-	duBin        = "/usr/bin/du"
+	// flashContainers lists the containers Docker had, as docker ps -a
+	// prints their names, which tells the templates of those from the
+	// templates dockerMan keeps of removed ones.
+	flashContainers = flashExtra + "/containers.txt"
+	findBin         = "/usr/bin/find"
+	duBin           = "/usr/bin/du"
 )
 
 func init() {
@@ -189,19 +194,20 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 	case opts.Copy:
 		method = hooks.TransferMounted
 	}
-	// owned are the places of the data of the apps and VMs that come
-	// over, by the share they are in.
-	owned := map[string][]string{}
+	// owned are the data of the apps and VMs that come over, by the share
+	// they are in.
+	owned := map[string][]ownedData{}
 	if method != hooks.TransferAdopt {
 		for _, it := range items {
 			if it.Type == capabilities.ItemShare {
 				continue
 			}
 			for _, d := range it.Data {
-				if place, ok := p.places[dataKey(it.Key, d.Name)]; ok {
+				k := dataKey(it.Key, d.Name)
+				if place, ok := p.places[k]; ok {
 					_, rest, _ := strings.Cut(place, "/")
 					share, _, _ := strings.Cut(rest, "/")
-					owned[share] = append(owned[share], place)
+					owned[share] = append(owned[share], ownedData{place: place, size: p.sizes[k]})
 				}
 			}
 		}
@@ -219,7 +225,14 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 				t.Path, t.SSH = p.paths[k], im.env.Settings.Endpoint()
 			}
 			if it.Type == capabilities.ItemShare {
-				t.Exclude = excludes(place, owned, opts.Network)
+				// The share's copy brings what the scan measured of it but
+				// for what it leaves out, which may be more than its item
+				// says when an app or a VM in it doesn't come over.
+				var left int64
+				t.Exclude, left = excludes(place, owned, opts.Network, p.within)
+				if t.SizeBytes > 0 {
+					t.SizeBytes = max(t.SizeBytes-left, 0)
+				}
 			}
 			out = append(out, t)
 		}
@@ -227,27 +240,50 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 	return out, nil
 }
 
+// ownedData is data of an app or a VM that comes over on its own: where
+// it is, as a transfer's path, and its size when the scan measured it.
+type ownedData struct {
+	place string
+	size  int64
+}
+
 // excludes are the patterns a copy of a share, at a place, leaves out: the
-// data of the apps and VMs in it that come over on their own. Copied from
-// a place of the old disks, those elsewhere aren't in the copy anyway;
+// data of the apps and VMs in it that come over on their own, with how
+// much of the share that is, as far as the scan measured it. Copied from a
+// place of the old disks, those elsewhere aren't in the copy anyway, but
+// for those on one of the array's disks when the share is copied from the
+// array, which has the files of every disk in it, as within says;
 // copied over the network from where the server serves the share, every
 // place's are.
-func excludes(share string, owned map[string][]string, network bool) []string {
+func excludes(share string, owned map[string][]ownedData, network bool, within map[string]string) ([]string, int64) {
 	sharePlace, name, _ := strings.Cut(share, "/")
 	var out []string
-	for _, place := range owned[name] {
-		at, rest, _ := strings.Cut(place, "/")
+	sizes := map[string]int64{}
+	for _, o := range owned[name] {
+		at, rest, _ := strings.Cut(o.place, "/")
 		rel := strings.TrimPrefix(rest, name+"/")
-		if rel == rest || rel == "" || at != sharePlace && !network || strings.Contains(rel, `\`) {
+		if rel == rest || rel == "" || !network && at != sharePlace && within[at] != sharePlace || strings.Contains(rel, `\`) {
 			continue
 		}
 		pattern := "/" + globEscaper.Replace(rel)
-		if !slices.Contains(out, pattern) && len(out) < maxExcludes {
+		if _, seen := sizes[rel]; !seen && len(out) == maxExcludes {
+			continue
+		}
+		if !slices.Contains(out, pattern) {
 			out = append(out, pattern)
 		}
+		sizes[rel] = max(sizes[rel], o.size)
 	}
 	slices.Sort(out)
-	return out
+	// What is left out inside something else left out is counted with it.
+	rels := slices.Collect(maps.Keys(sizes))
+	var left int64
+	for _, rel := range rels {
+		if !slices.ContainsFunc(rels, func(other string) bool { return strings.HasPrefix(rel, other+"/") }) {
+			left += sizes[rel]
+		}
+	}
+	return out, left
 }
 
 // maxExcludes is how many patterns one copy leaves out.
@@ -314,7 +350,7 @@ func (r mountedFiles) read(ctx context.Context) (Files, error) {
 	if has["config"] != remote.EntryDir {
 		return Files{}, fmt.Errorf("%s isn't an Unraid flash drive: it has no config directory", r.m.Root())
 	}
-	names := []string{"syslinux/syslinux.cfg", flashDisks, flashSizes}
+	names := []string{"syslinux/syslinux.cfg", flashDisks, flashSizes, flashContainers}
 	for _, n := range configFiles {
 		names = append(names, "config/"+n)
 	}
@@ -359,7 +395,25 @@ func (r mountedFiles) read(ctx context.Context) (Files, error) {
 		}
 	}
 	f.Sizes = parseSizes(files[flashSizes])
+	// An empty list, as docker ps writes while Docker is stopped, says
+	// nothing of which containers there are.
+	if names := parseNames(files[flashContainers]); len(names) > 0 {
+		f.Containers, f.ContainersKnown = names, true
+	}
 	return f, nil
+}
+
+// parseNames reads the containers' names people list on the flash drive,
+// one a line, as docker ps -a --format '{{.Names}}' prints them.
+func parseNames(data []byte) []string {
+	var out []string
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if name := strings.TrimPrefix(strings.TrimSpace(line), "/"); name != "" && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // parseSizes reads the sizes of the VMs' disk images people list on the
@@ -416,35 +470,72 @@ func (r sshFiles) read(ctx context.Context) (Files, error) {
 			f.Domains[path.Base(name)] = data
 		}
 	}
-	// The VMs' disk images are sized where they are, as the definitions
-	// name them.
-	var images []string
-	for _, data := range f.Domains {
-		d, err := parseDomain(data)
-		if err != nil {
-			continue
-		}
-		for _, disk := range d.Disks {
-			if strings.HasPrefix(disk.File, "/mnt/") && !slices.Contains(images, disk.File) {
-				images = append(images, disk.File)
-			}
-		}
-	}
-	slices.Sort(images)
-	f.Sizes = map[string]int64{}
-	for start := 0; start < len(images); start += 100 {
-		res, err := r.s.Run(ctx, append([]string{duBin, "-sb", "--"}, images[start:min(start+100, len(images))]...)...)
-		if err != nil {
-			return Files{}, err
-		}
-		for p, n := range parseSizes(res.Stdout) {
-			f.Sizes[p] = n
-		}
-	}
 	if f.Containers, f.ContainersKnown, err = r.containers(ctx); err != nil {
 		return Files{}, err
 	}
+	// What the copies bring is measured where it is, for the plan and for
+	// the room the copies need here: the apps' folders and the VMs' disk
+	// images first, then the shares, so a share too large to measure in
+	// time leaves no VM behind unmeasured.
+	shares, others := sizedPaths(f)
+	if f.Sizes, err = r.measure(ctx, others); err != nil {
+		return Files{}, err
+	}
+	sizes, err := r.measure(ctx, shares)
+	if err != nil {
+		return Files{}, err
+	}
+	maps.Copy(f.Sizes, sizes)
 	return f, nil
+}
+
+// duBatch is how many paths one du measures, so a batch that takes too
+// long leaves few of them unmeasured.
+const duBatch = 20
+
+// measure sizes paths of the server with du. A batch du can't finish, as
+// one of a share of millions of files that takes longer than a command
+// may, leaves its paths unsized for the plan to say, rather than failing
+// the scan.
+func (r sshFiles) measure(ctx context.Context, paths []string) (map[string]int64, error) {
+	out := map[string]int64{}
+	for _, batch := range duBatches(paths, duBatch) {
+		res, err := r.s.Run(ctx, append([]string{duBin, "-sb", "--"}, batch...)...)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			continue
+		}
+		for p, n := range source.ParseDu(res.Stdout) {
+			if slices.Contains(batch, p) {
+				out[p] = n
+			}
+		}
+	}
+	return out, nil
+}
+
+// duBatches splits paths into batches of up to n, none of which holds a
+// path inside another of its own: du counts what it saw once, so it
+// wouldn't size the second.
+func duBatches(paths []string, n int) [][]string {
+	paths = slices.Clone(paths)
+	slices.Sort(paths)
+	paths = slices.Compact(paths)
+	inside := func(a, b string) bool { return strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, a+"/") }
+	var out [][]string
+	for _, p := range paths {
+		i := slices.IndexFunc(out, func(batch []string) bool {
+			return len(batch) < n && !slices.ContainsFunc(batch, func(q string) bool { return inside(p, q) })
+		})
+		if i < 0 {
+			out = append(out, nil)
+			i = len(out) - 1
+		}
+		out[i] = append(out[i], p)
+	}
+	return out
 }
 
 // dockerContainers is where Docker keeps each container's settings, in

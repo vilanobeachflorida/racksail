@@ -873,9 +873,9 @@ func TestExtraParams(t *testing.T) {
 	if got := parseExtraParams(`-e "open`); got.ok {
 		t.Error("a quote left open was read")
 	}
-	words, ok := splitWords(`a "b c" 'd "e"' f\ g "h\"i"`)
-	if want := []string{"a", "b c", `d "e"`, "f g", `h"i`}; !ok || !slices.Equal(words, want) {
-		t.Errorf("words %q, want %q", words, want)
+	words, err := capabilities.ShellWords(`a "b c" 'd "e"' f\ g "h\"i"`)
+	if want := []string{"a", "b c", `d "e"`, "f g", `h"i`}; err != nil || !slices.Equal(words, want) {
+		t.Errorf("words %q (%v), want %q", words, err, want)
 	}
 }
 
@@ -937,7 +937,20 @@ func TestCopiesLeaveOutWhatComesOverTwice(t *testing.T) {
 			}
 		}
 	}
-	if got := excludes("cache/appdata", map[string][]string{"appdata": {"cache/appdata/we*ird[1]?", "disk1/appdata/elsewhere", "cache/appdata"}}, false); !slices.Equal(got, []string{`/we\*ird\[1]\?`}) {
-		t.Errorf("excludes %q", got)
+	owned := map[string][]ownedData{"appdata": {
+		{"cache/appdata/we*ird[1]?", 5}, {"disk1/appdata/elsewhere", 7}, {"cache/appdata", 9},
+		{"cache/appdata/plex", 10}, {"cache/appdata/plex/cache", 3}, {"cache/appdata/plex", 10},
+	}}
+	// What is left out inside something else left out counts once.
+	within := map[string]string{"disk1": "array", "disk2": "array"}
+	if got, size := excludes("cache/appdata", owned, false, within); !slices.Equal(got, []string{"/plex", "/plex/cache", `/we\*ird\[1]\?`}) || size != 15 {
+		t.Errorf("excludes %q, %d bytes", got, size)
+	}
+	if got, size := excludes("user/appdata", owned, true, within); !slices.Equal(got, []string{"/elsewhere", "/plex", "/plex/cache", `/we\*ird\[1]\?`}) || size != 22 {
+		t.Errorf("excludes over the network %q, %d bytes", got, size)
+	}
+	// Copied from the array, a share has the files of its disks in it.
+	if got, size := excludes("array/appdata", owned, false, within); !slices.Equal(got, []string{"/elsewhere"}) || size != 7 {
+		t.Errorf("excludes from the array %q, %d bytes", got, size)
 	}
 }

@@ -186,10 +186,7 @@ func Parse(f Files) (*Config, error) {
 	c.Network = parseNetwork(parseCfg(f.Config["network.cfg"]))
 	docker := parseCfg(f.Config["docker.cfg"])
 	c.Docker = yes(docker["DOCKER_ENABLED"])
-	c.AppData = strings.TrimSuffix(docker["DOCKER_APP_CONFIG_PATH"], "/")
-	if c.AppData == "" {
-		c.AppData = "/mnt/user/appdata"
-	}
+	c.AppData = appDataPath(docker)
 	c.LANNetworks = lanNetworks(docker)
 	c.VMs = parseCfg(f.Config["domain.cfg"])["SERVICE"] == "enable"
 	if c.ContainersKnown {
@@ -200,7 +197,7 @@ func Parse(f Files) (*Config, error) {
 	}
 	for _, name := range sortedKeys(f.Config) {
 		switch {
-		case strings.HasPrefix(name, templateDir+"/") && strings.HasSuffix(name, ".xml") && strings.HasPrefix(path.Base(name), "my-"):
+		case isTemplate(name):
 			t, err := parseTemplate(f.Config[name])
 			if err != nil {
 				c.Problems = append(c.Problems, fmt.Sprintf("The template config/%s can't be read: %v", name, err))
@@ -244,6 +241,72 @@ func sortedKeys[V any](m map[string]V) []string {
 // templateDir is where dockerMan keeps the templates of the containers
 // people added, below config/.
 const templateDir = "plugins/dockerMan/templates-user"
+
+// isTemplate says a file of config/ is the template of a container people
+// added, which dockerMan names my-<name>.xml.
+func isTemplate(name string) bool {
+	return path.Dir(name) == templateDir && strings.HasSuffix(name, ".xml") && strings.HasPrefix(path.Base(name), "my-")
+}
+
+// appDataPath is where Docker's settings keep the apps' own folders.
+func appDataPath(docker map[string]string) string {
+	if p := strings.TrimSuffix(docker["DOCKER_APP_CONFIG_PATH"], "/"); p != "" {
+		return path.Clean(p)
+	}
+	return "/mnt/user/appdata"
+}
+
+// appDataDir is the apps' folder by where it is below the shares, such as
+// appdata for /mnt/user/appdata, or none when it isn't in /mnt.
+func appDataDir(appData string) string {
+	p := path.Clean(appData)
+	top, rest, ok := strings.Cut(strings.TrimPrefix(p, "/mnt/"), "/")
+	if !strings.HasPrefix(p, "/mnt/") || !ok || top == "" || rest == "" {
+		return ""
+	}
+	return rest
+}
+
+// sizedPaths are what a scan over SSH measures on the server, so the plan
+// says what the copies bring: each share in /mnt/user, and the folders of
+// the apps the server still has below the apps' folder and the VMs' disk
+// images, apart, as a share may take much longer to measure.
+func sizedPaths(f Files) (shares, others []string) {
+	var out []string
+	dir := appDataDir(appDataPath(parseCfg(f.Config["docker.cfg"])))
+	for name, data := range f.Config {
+		switch {
+		case path.Dir(name) == "shares" && strings.HasSuffix(name, ".cfg"):
+			shares = append(shares, "/mnt/user/"+strings.TrimSuffix(path.Base(name), ".cfg"))
+		case isTemplate(name):
+			t, err := parseTemplate(data)
+			if err != nil || f.ContainersKnown && !slices.Contains(f.Containers, t.Name) {
+				continue
+			}
+			for _, c := range t.Configs {
+				p := path.Clean(c.value())
+				_, rest, ok := strings.Cut(strings.TrimPrefix(p, "/mnt/"), "/")
+				if strings.EqualFold(c.Type, "path") && strings.HasPrefix(p, "/mnt/") && ok && dir != "" && strings.HasPrefix(rest, dir+"/") {
+					out = append(out, p)
+				}
+			}
+		}
+	}
+	for _, data := range f.Domains {
+		d, err := parseDomain(data)
+		if err != nil {
+			continue
+		}
+		for _, disk := range d.Disks {
+			if p := path.Clean(disk.File); strings.HasPrefix(p, "/mnt/") {
+				out = append(out, p)
+			}
+		}
+	}
+	slices.Sort(shares)
+	slices.Sort(out)
+	return slices.Compact(shares), slices.Compact(out)
+}
 
 // poolNames are the pools config/pools/ defines, by the names of their
 // files.
