@@ -37525,7 +37525,7 @@ export interface components {
             /** @description How the source is reached */
             settings: components["schemas"]["MigrationSettings"];
             /**
-             * @description The kind of server it imports from: cwp, ssh, or an add-on's importer
+             * @description The kind of server it imports from, as the sources list names it: one the module comes with, such as cwp, plesk or ssh, or an add-on's importer
              * @example cwp
              */
             source: string;
