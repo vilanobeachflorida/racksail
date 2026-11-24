@@ -64,7 +64,7 @@ The placement settings, under **Settings → Placement** or **Placement settings
 - **Balanced** puts each new account on the server with the most room left.
 - **Packed** fills one server before the next, keeping others free for large accounts.
 
-The panel's own server takes no accounts unless the settings let it, as on a small cluster. Placing something on a server by hand is held to the same rules. What an account owns, such as its sites and apps and its SFTP users, goes on the account's server, as does its hosting, and so do its own database servers, dedicated ones and its sites' caches, which run as the account beside its files. A new shared database server goes on a server with the databases role, and a database goes on its database server's. Anything placed on a server reconciles through that server's agent from then on, and the file manager and the terminal open an account's files on the server it runs on.
+The panel's own server takes no accounts unless the settings let it, as on a small cluster, except the accounts a [migration](../migration/) brings, which start there, where it puts their data, and move from there. Placing something on a server by hand is held to the same rules. What an account owns, such as its sites and apps and its SFTP users, goes on the account's server, as does its hosting, and so do its own database servers, dedicated ones and its sites' caches, which run as the account beside its files. A new shared database server goes on a server with the databases role, and a database goes on its database server's. Anything placed on a server reconciles through that server's agent from then on, and the file manager and the terminal open an account's files on the server it runs on.
 
 ### Databases on another server
 

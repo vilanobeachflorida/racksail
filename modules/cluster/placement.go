@@ -407,7 +407,8 @@ func (m *Module) checkPlacement(ctx context.Context, c *hooks.Context) error {
 // user on its database server's, a publication on its owner's, whose edge
 // serves it, and a cache on its owner's, which alone reaches it.
 // Everything else, and everything while no other server has the role,
-// stays on the panel's own server.
+// stays on the panel's own server, as does an account labelled to, such
+// as one a migration brings.
 func (m *Module) place(ctx context.Context, rd store.Reader, r *store.Resource) (store.ID, error) {
 	servers, err := listServers(ctx, rd)
 	if err != nil {
@@ -423,6 +424,9 @@ func (m *Module) place(ctx context.Context, rd store.Reader, r *store.Resource) 
 		return "", nil
 	}
 	switch {
+	case r.Kind == "core.account" && r.Labels[capabilities.PlaceOnPanelLabel] == "true":
+		// What brought it put its data on the panel's own server.
+		return "", nil
 	case r.Kind == "databases.database" || r.Kind == "databases.user":
 		var spec struct {
 			Server store.ID `json:"server"`

@@ -63,6 +63,12 @@ type ClusterAddresses interface {
 	AccountAddresses(ctx context.Context, rd store.Reader, account store.ID) (addrs []netip.Addr, ok bool, err error)
 }
 
+// PlaceOnPanelLabel on a new account keeps it, and what follows it, on the
+// panel's own server whatever the placement settings say. A migration
+// labels the accounts it brings, since it puts their data on the panel's
+// own server; they move to another server from there.
+const PlaceOnPanelLabel = "racksail.com/place-on-panel"
+
 // ClusterPlacement is what cluster.servers also does when the cluster
 // module provides it: choose the server a new resource goes on, by the
 // cluster's placement settings and the servers' roles.
