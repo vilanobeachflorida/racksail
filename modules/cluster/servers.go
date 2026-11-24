@@ -597,9 +597,9 @@ func (c *servers) Agent(ctx context.Context, server store.ID) (agent.Client, err
 }
 
 // AccountAddresses implements capabilities.ClusterAddresses, for the
-// records of an account that runs on a server of the cluster. While the
-// server holds the failover address of a standby pair that fails over by
-// moving it, the records point at that address, so they follow it to the
+// records of an account that runs on a server of the cluster. The records
+// of a standby pair's primary's accounts point at the pair's failover
+// address when it fails over by moving one, so they follow it to the
 // standby and back.
 func (c *servers) AccountAddresses(ctx context.Context, rd store.Reader, account store.ID) ([]netip.Addr, bool, error) {
 	acct, err := rd.Get(ctx, account)
@@ -609,7 +609,7 @@ func (c *servers) AccountAddresses(ctx context.Context, rd store.Reader, account
 	if err != nil || acct.Server == "" {
 		return nil, false, err
 	}
-	if a, ok, err := c.failoverAddress(ctx, rd, acct.Server); err != nil || ok {
+	if a, ok, err := c.failoverAddress(ctx, rd, account, acct.Server); err != nil || ok {
 		if err != nil {
 			return nil, false, err
 		}
@@ -634,17 +634,22 @@ func (c *servers) AccountAddresses(ctx context.Context, rd store.Reader, account
 	return out, len(out) > 0, nil
 }
 
-// failoverAddress is the failover address of a standby pair of server's
-// that fails over by moving it, while it is placed on server: on the
-// primary until a failover moves it to the standby, and back.
-func (c *servers) failoverAddress(ctx context.Context, rd store.Reader, server store.ID) (netip.Addr, bool, error) {
+// failoverAddress is the failover address of a standby pair that fails
+// over by moving it, for an account on server, while the address is placed
+// there too: on the primary, for each of its accounts, until a failover
+// moves it to the standby with them, and back. The standby's own accounts
+// keep the standby's addresses, which stay theirs once it fails back.
+func (c *servers) failoverAddress(ctx context.Context, rd store.Reader, account, server store.ID) (netip.Addr, bool, error) {
 	pairs, _, err := Standby.List(ctx, rd, store.Query{Limit: store.MaxLimit})
 	if err != nil {
 		return netip.Addr{}, false, err
 	}
 	for _, p := range pairs {
 		f := p.Spec.Failover
-		if p.Deleted() || f.Method != FailoverFloatingIP || f.Address == "" || (p.Spec.Primary != server && p.Spec.Standby != server) {
+		if p.Deleted() || f.Method != FailoverFloatingIP || f.Address == "" {
+			continue
+		}
+		if p.Spec.Primary != server && (p.Spec.Standby != server || !slices.Contains(p.Status.Resources, account)) {
 			continue
 		}
 		r, err := rd.Get(ctx, f.Address)

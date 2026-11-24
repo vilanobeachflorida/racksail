@@ -88,10 +88,9 @@ func TestFailoverByFloatingIP(t *testing.T) {
 	}
 }
 
-// While a pair that fails over by floating IP has its address on a
-// server, the records of the accounts there point at the address, which
-// follows them to the standby and back; otherwise an account's records
-// point at its server's own addresses.
+// The records of the accounts of a pair that fails over by floating IP
+// point at its address, which follows them to the standby and back; the
+// standby's own accounts point at the standby's addresses throughout.
 func TestAccountAddressesFollowTheFailoverAddress(t *testing.T) {
 	ctx := t.Context()
 	floating := store.NewID(floatingKind.Info().Prefix)
@@ -132,10 +131,13 @@ func TestAccountAddressesFollowTheFailoverAddress(t *testing.T) {
 	if err := m.failover(ctx, id, nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, account := range []store.ID{scope.ID, there.ID} {
-		if got := pointsAt(account); got != "203.0.113.40" {
-			t.Errorf("%s points at %q once the standby serves", account, got)
-		}
+	if got := pointsAt(scope.ID); got != "203.0.113.40" {
+		t.Errorf("an account the standby took over points at %q", got)
+	}
+	// The standby's own account keeps its address, which stays the
+	// standby's once the address moves back.
+	if got := pointsAt(there.ID); got != "10.0.0.12" {
+		t.Errorf("an account on the standby points at %q once the standby serves", got)
 	}
 
 	if err := m.failback(ctx, id, nil); err != nil {
