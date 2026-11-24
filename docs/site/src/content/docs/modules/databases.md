@@ -59,7 +59,7 @@ A server listens on this machine alone until **Take clients from other machines*
 
 A server taking clients from other machines accepts them over TLS alone, so what they send never crosses the network in the clear: PostgreSQL's rules for them ask for it, and on MySQL-family servers each user's remote hosts require it, while clients on this machine connect as before. Racksail makes the server a certificate of its own, named for this machine and kept in `/etc/racksail/databases/<server>/tls.crt`; clients that check certificates, with PostgreSQL's `sslmode=verify-full` or MySQL's `--ssl-mode=VERIFY_IDENTITY`, need that file as their root certificate.
 
-On a server of a [multi-server](../cluster/) installation, a shared server that sites and apps on other servers use takes them the same way without the setting: it listens on every address with TLS, their users may connect from those servers' addresses alone, and the cluster opens its port to those servers alone.
+On a server of a [multi-server](../cluster/) installation, a shared server that sites and apps on other servers use takes them the same way without the setting: it listens on every address with TLS, their users may connect from those servers' addresses alone, and the cluster opens its port to those servers alone. A database server that runs on another server of the cluster is measured, has its slow queries read and keeps its dumps there, but Adminer, which runs on the panel's own server, doesn't open its databases. A database is copied between database servers on the same server of the cluster, and imports and exports reach the account's files only while the account runs on the same server as the database's server; the database's dumps stay beside it either way.
 
 ## Databases
 

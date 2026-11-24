@@ -106,13 +106,18 @@ func (r *databaseReconciler) PlanAction(ctx context.Context, req reconcile.Actio
 	if err != nil {
 		return reconcile.ActionPlan{}, err
 	}
-	_, ref, err := serverOf(ctx, req.Read, obj.Spec.Server)
+	srv, ref, err := serverOf(ctx, req.Read, obj.Spec.Server)
 	if err != nil {
 		return reconcile.ActionPlan{}, err
 	}
 	slug, err := accountSlug(ctx, req.Read, obj.Scope)
 	if err != nil {
 		return reconcile.ActionPlan{}, err
+	}
+	if req.Action == "import" || req.Action == "export" {
+		if err := r.m.filesBeside(ctx, req.Read, obj, srv); err != nil {
+			return reconcile.ActionPlan{}, err
+		}
 	}
 	name := obj.Spec.Name
 	// Loads would write past the quota that locked the database.
@@ -226,13 +231,19 @@ func (r *databaseReconciler) ApplyAction(ctx context.Context, req reconcile.Acti
 	if err != nil {
 		return nil, err
 	}
-	_, ref, err := serverOf(ctx, req.Read, obj.Spec.Server)
+	srv, ref, err := serverOf(ctx, req.Read, obj.Spec.Server)
+	if err != nil {
+		return nil, err
+	}
+	// What the action's steps left is on the server the database server
+	// runs on.
+	client, err := r.m.agentOn(ctx, srv.Server)
 	if err != nil {
 		return nil, err
 	}
 	switch req.Action {
 	case "measure", "import", "restore", "optimize":
-		m, err := MeasureServer.Call(ctx, svc.Agent, ServerInput{Server: ref}, agent.CallOptions{Owner: obj.ID})
+		m, err := MeasureServer.Call(ctx, client, ServerInput{Server: ref}, agent.CallOptions{Owner: obj.ID})
 		if err != nil {
 			return nil, err
 		}
@@ -251,14 +262,14 @@ func (r *databaseReconciler) ApplyAction(ctx context.Context, req reconcile.Acti
 			if err := decodeInput(req.Input, &in); err != nil {
 				return nil, err
 			}
-			_, err := r.m.refreshDumps(ctx, obj, ref, "Before restoring "+in.Dump)
+			_, err := r.m.refreshDumps(ctx, client, obj, ref, "Before restoring "+in.Dump)
 			return nil, err
 		case "import":
 			var in ImportInput
 			if err := decodeInput(req.Input, &in); err != nil || !in.Replace {
 				return nil, err
 			}
-			_, err := r.m.refreshDumps(ctx, obj, ref, "Before importing "+path.Base(in.Path))
+			_, err := r.m.refreshDumps(ctx, client, obj, ref, "Before importing "+path.Base(in.Path))
 			return nil, err
 		}
 		if req.Action == "measure" {
@@ -270,7 +281,7 @@ func (r *databaseReconciler) ApplyAction(ctx context.Context, req reconcile.Acti
 		if err := decodeInput(req.Input, &in); err != nil {
 			return nil, err
 		}
-		dumps, err := r.m.refreshDumps(ctx, obj, ref, in.Label)
+		dumps, err := r.m.refreshDumps(ctx, client, obj, ref, in.Label)
 		if err != nil || len(dumps) == 0 {
 			return nil, err
 		}
@@ -284,18 +295,18 @@ func (r *databaseReconciler) ApplyAction(ctx context.Context, req reconcile.Acti
 		if err != nil {
 			return nil, err
 		}
-		return newestExport(ctx, svc.Agent, slug, obj.Spec.Name, in.Path)
+		return newestExport(ctx, client, slug, obj.Spec.Name, in.Path)
 	}
 	return nil, nil
 }
 
-// refreshDumps reads a database's dumps from its server into its status,
-// keeping the newest ones and removing the rest. Dumps the status didn't
-// know yet, the ones an action just made, get the label saying why.
-func (m *Module) refreshDumps(ctx context.Context, obj *store.Object[DatabaseSpec, DatabaseStatus], ref ServerRef, label string) ([]DumpInfo, error) {
-	svc := m.services()
+// refreshDumps reads a database's dumps from its server, through the agent
+// of the server that runs on, into its status, keeping the newest ones and
+// removing the rest. Dumps the status didn't know yet, the ones an action
+// just made, get the label saying why.
+func (m *Module) refreshDumps(ctx context.Context, client agent.Client, obj *store.Object[DatabaseSpec, DatabaseStatus], ref ServerRef, label string) ([]DumpInfo, error) {
 	dir := ref.DumpDir() + "/" + obj.Spec.Name
-	list, err := agent.ListDir.Call(ctx, svc.Agent, agent.PathInput{Path: dir}, agent.CallOptions{Owner: obj.ID})
+	list, err := agent.ListDir.Call(ctx, client, agent.PathInput{Path: dir}, agent.CallOptions{Owner: obj.ID})
 	if err != nil {
 		return nil, err
 	}
@@ -315,7 +326,7 @@ func (m *Module) refreshDumps(ctx context.Context, obj *store.Object[DatabaseSpe
 	sort.Slice(dumps, func(i, j int) bool { return dumps[i].Name > dumps[j].Name })
 	for len(dumps) > keptDumps {
 		old := dumps[len(dumps)-1]
-		if _, err := agent.RemovePath.Call(ctx, svc.Agent, agent.RemovePathInput{Path: dir + "/" + old.Name + ".sql.gz"}, agent.CallOptions{Owner: obj.ID}); err != nil {
+		if _, err := agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: dir + "/" + old.Name + ".sql.gz"}, agent.CallOptions{Owner: obj.ID}); err != nil {
 			return nil, err
 		}
 		dumps = dumps[:len(dumps)-1]

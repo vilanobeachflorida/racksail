@@ -5,9 +5,12 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
@@ -236,5 +239,62 @@ func TestTurnOffInACluster(t *testing.T) {
 	te.RequireUnit(t, "racksail-db-main.service", "active")
 	if !running("racksail-db-shared.service") {
 		t.Error("the server on db1 doesn't run after turning the module on")
+	}
+}
+
+// A database server that runs on another server of the cluster is
+// measured, and what its databases' actions leave is read, through that
+// server's agent. Adminer, which runs on the panel's own server, doesn't
+// open its databases; a copy to a server elsewhere is refused, and so are
+// imports and exports of an account whose files are elsewhere.
+func TestServerOnAnotherServerIsReached(t *testing.T) {
+	ctx := context.Background()
+	machine := sim.New(sim.Options{Hostname: "db1"})
+	c := &db1Apart{db1: store.NewID("srv"), agent: agent.NewLocal(machine.Backend(), nil)}
+	te := newEnvWith(t, modulestest.Options{Capabilities: map[string][]capabilities.Provision{"cluster": {capabilities.Servers.Provide(c)}}})
+	c.panel = te.Agent
+	scope, slug := te.account(t)
+
+	srv, db := store.NewID(Server.Info().Prefix), store.NewID(Database.Info().Prefix)
+	server := create(t, Server.Name(), srv, store.ServerScope(), ServerSpec{Name: "shared", Engine: engineMariaDB, Version: "11.8", Port: 3307}, nil)
+	server.Server = c.db1
+	database := create(t, Database.Name(), db, scope, DatabaseSpec{Server: srv, Name: slug + "_app", QuotaBytes: 1 << 30}, nil)
+	database.Server = c.db1
+	here := store.NewID(Server.Info().Prefix)
+	te.apply(t, "A server on db1 with a database, and one here", server, database,
+		create(t, Server.Name(), here, store.ServerScope(), ServerSpec{Name: "main", Engine: engineMariaDB, Version: "11.8", Port: 3306}, nil))
+
+	now := time.Now().UTC()
+	if err := te.m.measureAll(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := te.serverObj(t, srv).Status.MeasuredAt; got.IsZero() {
+		t.Error("the server on db1 wasn't measured")
+	}
+	obj, err := Database.Get(ctx, te.Store, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if obj.Status.MeasuredAt.IsZero() {
+		t.Error("the database on db1 wasn't measured")
+	}
+
+	cs, err := te.Submit(t, changeset.Request{Title: "Dump app", Changes: []changeset.Change{action(db, Database.Name(), "dump", DumpInput{Label: "by hand"})}})
+	if err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("dumping the database on db1 = %+v, %v", cs, err)
+	}
+	if obj, _ := Database.Get(ctx, te.Store, db); len(obj.Status.Dumps) != 1 || obj.Status.Dumps[0].Label != "by hand" {
+		t.Errorf("the dumps of the database on db1 = %+v", obj.Status.Dumps)
+	}
+
+	if _, err := te.m.openAdminer(auth.WithActor(ctx, te.Admin), te.Services, db, "", true); !ErrAdminerElsewhere.Is(err) || !strings.Contains(err.Error(), "db1") {
+		t.Errorf("opening the database on db1 in Adminer = %v", err)
+	}
+	if _, err := te.Submit(t, changeset.Request{Title: "Export app", Changes: []changeset.Change{action(db, Database.Name(), "export", ExportInput{})}}); !ErrFilesElsewhere.Is(err) {
+		t.Errorf("exporting into the files of an account on the panel's own server = %v", err)
+	}
+	copied := create(t, Database.Name(), store.NewID(Database.Info().Prefix), scope, DatabaseSpec{Server: here, Name: slug + "_copy", Source: &DatabaseSource{Database: db}}, nil)
+	if _, err := te.Submit(t, changeset.Request{Title: "Copy app here", Changes: []changeset.Change{copied}}); !ErrCopyElsewhere.Is(err) {
+		t.Errorf("copying the database on db1 to the panel's own server = %v", err)
 	}
 }

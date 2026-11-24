@@ -498,9 +498,14 @@ func (r *databaseReconciler) Plan(ctx context.Context, obj *store.Object[Databas
 		if err != nil {
 			return reconcile.Plan{}, fmt.Errorf("the database copied: %w", err)
 		}
-		_, from, err := serverOf(ctx, req.Read, source.Spec.Server)
+		srcServer, from, err := serverOf(ctx, req.Read, source.Spec.Server)
 		if err != nil {
 			return reconcile.Plan{}, err
+		}
+		// The copy reaches both servers on their sockets.
+		if srcServer.Server != srv.Server {
+			return reconcile.Plan{}, ErrCopyElsewhere.New("source", source.Spec.Name, "database", obj.Spec.Name,
+				"from", r.m.placeName(ctx, req.Read, srcServer.Server), "to", r.m.placeName(ctx, req.Read, srv.Server))
 		}
 		steps = append(steps, CopyDatabase.Titled("Copy "+source.Spec.Name+" into "+obj.Spec.Name,
 			CopyInput{From: from, FromDatabase: source.Spec.Name, To: ref, ToDatabase: obj.Spec.Name}))

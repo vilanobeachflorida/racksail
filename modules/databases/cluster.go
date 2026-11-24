@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"slices"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -50,6 +51,54 @@ func (m *Module) cluster(ctx context.Context, rd store.Reader) clusterView {
 
 // joined reports whether there is a cluster.
 func (v clusterView) joined() bool { return len(v.addrs) > 0 }
+
+// agentOn is the agent of a server: the panel's own for "", and a joined
+// server's through the cluster. What reads or acts on a database server
+// outside its reconcile, such as measuring it, reading its slow queries
+// and what an action left there, reaches the server it runs on.
+func (m *Module) agentOn(ctx context.Context, server store.ID) (agent.Client, error) {
+	svc := m.services()
+	return capabilities.AgentOf(ctx, svc.Capabilities, svc.Agent, server)
+}
+
+// placeName is the name of a server of the cluster, "the panel's own
+// server" for "", or its ID when the cluster can't say.
+func (m *Module) placeName(ctx context.Context, rd store.Reader, server store.ID) string {
+	if server == "" {
+		return "the panel's own server"
+	}
+	svc := m.services()
+	if svc == nil {
+		return string(server)
+	}
+	if servers, err := capabilities.Servers.Get(svc.Capabilities); err == nil {
+		if list, err := servers.Servers(ctx, rd); err == nil {
+			for _, s := range list {
+				if s.ID == server {
+					return s.Name
+				}
+			}
+		}
+	}
+	return string(server)
+}
+
+// filesBeside checks that the account's files a database's import reads
+// or its export writes are on the server its database server runs on,
+// where the import and the export run.
+func (m *Module) filesBeside(ctx context.Context, rd store.Reader, obj *store.Object[DatabaseSpec, DatabaseStatus], srv *store.Object[ServerSpec, ServerStatus]) error {
+	if obj.Scope.Level != store.ScopeAccount {
+		return nil
+	}
+	acct, err := rd.Get(ctx, obj.Scope.ID)
+	if err != nil {
+		return err
+	}
+	if acct.Server == srv.Server {
+		return nil
+	}
+	return ErrFilesElsewhere.New("database", obj.Spec.Name, "server", m.placeName(ctx, rd, srv.Server))
+}
 
 // clientServer is the server the sites and apps that use a database, or a
 // cache of a server's own, run on: its owner's, or its account's, whose

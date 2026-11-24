@@ -152,7 +152,14 @@ func (m *Module) measureAll(ctx context.Context, now time.Time) error {
 	warnAt := m.settingsOf(ctx).QuotaWarningPercent
 	for i, srv := range objs {
 		ref := refs[i]
-		measured, err := MeasureServer.Call(ctx, svc.Agent, ServerInput{Server: ref}, agent.CallOptions{Owner: srv.ID})
+		client, err := m.agentOn(ctx, srv.Server)
+		if err != nil {
+			if svc.Log != nil {
+				svc.Log.Warn("measuring a database server", "server", srv.Spec.Name, "error", err)
+			}
+			continue
+		}
+		measured, err := MeasureServer.Call(ctx, client, ServerInput{Server: ref}, agent.CallOptions{Owner: srv.ID})
 		if err != nil {
 			if svc.Log != nil {
 				svc.Log.Warn("measuring a database server", "server", srv.Spec.Name, "error", err)
@@ -252,17 +259,21 @@ func (m *Module) applyLock(ctx context.Context, db *store.Object[DatabaseSpec, D
 	if err != nil {
 		return err
 	}
+	client, err := m.agentOn(ctx, srv.Server)
+	if err != nil {
+		return err
+	}
 	for _, u := range users {
 		in, err := m.userInput(ctx, svc.Store, svc.Secrets, ref, srv, u, false)
 		if err != nil {
 			return err
 		}
-		if _, err := EnsureUser.Call(ctx, svc.Agent, in, agent.CallOptions{Owner: u.ID}); err != nil {
+		if _, err := EnsureUser.Call(ctx, client, in, agent.CallOptions{Owner: u.ID}); err != nil {
 			return err
 		}
 	}
 	lock := LoaderLockInput{Server: ref, Database: db.Spec.Name, Locked: locked}
-	_, err = LockLoader.Call(ctx, svc.Agent, lock, agent.CallOptions{Owner: db.ID})
+	_, err = LockLoader.Call(ctx, client, lock, agent.CallOptions{Owner: db.ID})
 	return err
 }
 
@@ -280,7 +291,14 @@ func (m *Module) collectSlow(ctx context.Context, now time.Time) error {
 		}
 		ref := refs[i]
 		reset := ref.Engine == enginePostgreSQL && !srv.Status.SlowCheckedAt.IsZero() && now.Sub(srv.Status.SlowResetAt) > digestWindow
-		read, err := ReadSlowQueries.Call(ctx, svc.Agent, SlowReadInput{Server: ref, Offset: srv.Status.SlowLogOffset, Reset: reset}, agent.CallOptions{Owner: srv.ID})
+		client, err := m.agentOn(ctx, srv.Server)
+		if err != nil {
+			if svc.Log != nil {
+				svc.Log.Warn("reading slow queries", "server", srv.Spec.Name, "error", err)
+			}
+			continue
+		}
+		read, err := ReadSlowQueries.Call(ctx, client, SlowReadInput{Server: ref, Offset: srv.Status.SlowLogOffset, Reset: reset}, agent.CallOptions{Owner: srv.ID})
 		if err != nil {
 			if svc.Log != nil {
 				svc.Log.Warn("reading slow queries", "server", srv.Spec.Name, "error", err)
@@ -298,7 +316,7 @@ func (m *Module) collectSlow(ctx context.Context, now time.Time) error {
 				fresh++
 			}
 		}
-		suggestions := m.suggest(ctx, ref, srv.ID, digests, srv.Status.SlowQueries)
+		suggestions := m.suggest(ctx, client, ref, srv.ID, digests, srv.Status.SlowQueries)
 		if err := m.updateStatus(ctx, srv.ID, func(r *store.Resource) error {
 			s, err := Server.Decode(r)
 			if err != nil {
@@ -325,8 +343,7 @@ func (m *Module) collectSlow(ctx context.Context, now time.Time) error {
 // suggest finds indexes for the digests that read many rows and have none
 // suggested yet, keeping what earlier reads suggested, and returns how
 // many were found now.
-func (m *Module) suggest(ctx context.Context, ref ServerRef, server store.ID, digests, before []SlowQueryDigest) int {
-	svc := m.services()
+func (m *Module) suggest(ctx context.Context, client agent.Client, ref ServerRef, server store.ID, digests, before []SlowQueryDigest) int {
 	type want struct {
 		index int
 		shape queryShape
@@ -353,7 +370,7 @@ func (m *Module) suggest(ctx context.Context, ref ServerRef, server store.ID, di
 				tables = append(tables, w.shape.Table)
 			}
 		}
-		schema, err := InspectSchema.Call(ctx, svc.Agent, SchemaInput{Server: ref, Database: db, Tables: tables}, agent.CallOptions{Owner: server})
+		schema, err := InspectSchema.Call(ctx, client, SchemaInput{Server: ref, Database: db, Tables: tables}, agent.CallOptions{Owner: server})
 		if err != nil {
 			continue
 		}
@@ -399,7 +416,11 @@ func (m *Module) watchQueries(ctx context.Context) error {
 		if len(limits) == 0 {
 			continue
 		}
-		if _, err := KillLongQueries.Call(ctx, svc.Agent, LimitInput{Server: ref, Limits: limits}, agent.CallOptions{Owner: srv.ID}); err != nil && svc.Log != nil {
+		client, err := m.agentOn(ctx, srv.Server)
+		if err == nil {
+			_, err = KillLongQueries.Call(ctx, client, LimitInput{Server: ref, Limits: limits}, agent.CallOptions{Owner: srv.ID})
+		}
+		if err != nil && svc.Log != nil {
 			svc.Log.Warn("stopping long queries", "server", srv.Spec.Name, "error", err)
 		}
 	}

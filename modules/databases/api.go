@@ -242,11 +242,15 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		facts, err := InspectServer.Call(ctx, svc.Agent, ServerInput{Server: ref}, agent.CallOptions{Owner: srv.ID})
+		client, err := m.agentOn(ctx, srv.Server)
 		if err != nil {
 			return nil, err
 		}
-		machine, err := agent.GetFacts.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{Owner: srv.ID})
+		facts, err := InspectServer.Call(ctx, client, ServerInput{Server: ref}, agent.CallOptions{Owner: srv.ID})
+		if err != nil {
+			return nil, err
+		}
+		machine, err := agent.GetFacts.Call(ctx, client, agent.Empty{}, agent.CallOptions{Owner: srv.ID})
 		if err != nil {
 			return nil, err
 		}
@@ -384,7 +388,7 @@ func cloneRequest(ctx context.Context, svc *modules.Services, id store.ID, name 
 // preview. The copy's job checks again before it dumps anything; a source
 // that doesn't answer now is left to that.
 func checkCopy(ctx context.Context, svc *modules.Services, src *store.Object[DatabaseSpec, DatabaseStatus], server store.ID) error {
-	_, from, err := serverOf(ctx, svc.Store, src.Spec.Server)
+	srcServer, from, err := serverOf(ctx, svc.Store, src.Spec.Server)
 	if err != nil {
 		return err
 	}
@@ -393,7 +397,11 @@ func checkCopy(ctx context.Context, svc *modules.Services, src *store.Object[Dat
 		// Validating the copy says what is wrong with its server.
 		return nil
 	}
-	facts, err := InspectDatabase.Call(ctx, svc.Agent, DatabaseInput{Server: from, Database: src.Spec.Name}, agent.CallOptions{Owner: src.ID})
+	client, err := capabilities.AgentOf(ctx, svc.Capabilities, svc.Agent, srcServer.Server)
+	if err != nil {
+		return nil
+	}
+	facts, err := InspectDatabase.Call(ctx, client, DatabaseInput{Server: from, Database: src.Spec.Name}, agent.CallOptions{Owner: src.ID})
 	if err != nil {
 		return nil
 	}
@@ -420,6 +428,14 @@ func (m *Module) openAdminer(ctx context.Context, svc *modules.Services, id, use
 	if err != nil {
 		return AdminerLink{}, err
 	}
+	srv, ref, err := serverOf(ctx, svc.Store, db.Spec.Server)
+	if err != nil {
+		return AdminerLink{}, err
+	}
+	// Adminer reaches the servers beside it on their sockets.
+	if srv.Server != "" {
+		return AdminerLink{}, ErrAdminerElsewhere.New("database", db.Spec.Name, "server", m.placeName(ctx, svc.Store, srv.Server))
+	}
 	if !capabilities.Edge.Available(svc.Capabilities) {
 		return AdminerLink{}, ErrAdminerNoEdge.New()
 	}
@@ -433,10 +449,6 @@ func (m *Module) openAdminer(ctx context.Context, svc *modules.Services, id, use
 	base, _ := m.adminerURL(ctx, adminers[0].ID)
 	if base == "" {
 		return AdminerLink{}, ErrAdminerNotReady.New()
-	}
-	_, ref, err := serverOf(ctx, svc.Store, db.Spec.Server)
-	if err != nil {
-		return AdminerLink{}, err
 	}
 	user, password, err := adminerUser(ctx, svc, actor, db, userID)
 	if err != nil {
