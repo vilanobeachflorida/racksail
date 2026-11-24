@@ -187,4 +187,25 @@ func TestVerifyIndex(t *testing.T) {
 	if _, err := VerifyIndex(evilFile, ed25519.Sign(priv, evilFile), pub); err == nil || !strings.Contains(err.Error(), "unsafe path") {
 		t.Errorf("unsafe file paths must be refused: %v", err)
 	}
+	// Format 2 adds the items' revisions; a format this panel doesn't know
+	// is refused.
+	revised := []byte(strings.Replace(strings.Replace(string(data), `"format":1`, `"format":2`, 1), `"version":"6.8.3"`, `"version":"6.8.3","revision":3`, 1))
+	if idx, err := VerifyIndex(revised, ed25519.Sign(priv, revised), pub); err != nil || idx.Format != 2 || idx.Items[0].Revision != 3 {
+		t.Errorf("a format 2 index reads as %+v, %v", idx, err)
+	}
+	for _, format := range []string{"0", "3"} {
+		other := []byte(strings.Replace(string(data), `"format":1`, `"format":`+format, 1))
+		if _, err := VerifyIndex(other, ed25519.Sign(priv, other), pub); err == nil || !strings.Contains(err.Error(), "format "+format+" isn't supported") {
+			t.Errorf("an index of format %s: %v", format, err)
+		}
+	}
+}
+
+func TestIndexFormatOf(t *testing.T) {
+	if f := IndexFormatOf([]IndexItem{{ID: "wordpress"}, {ID: "ghost"}}); f != 1 {
+		t.Errorf("items without revisions need format %d", f)
+	}
+	if f := IndexFormatOf([]IndexItem{{ID: "wordpress"}, {ID: "php-8-4", Revision: 1}}); f != IndexFormat {
+		t.Errorf("an item with a revision needs format %d", f)
+	}
 }

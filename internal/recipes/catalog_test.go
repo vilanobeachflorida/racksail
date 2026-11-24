@@ -134,7 +134,7 @@ func (c *catalogServer) add(recipe string, extra func(*IndexItem)) {
 }
 
 func (c *catalogServer) sign() {
-	data, _ := json.Marshal(Index{Format: 1, Catalog: "test", Built: c.built, Items: c.items})
+	data, _ := json.Marshal(Index{Format: IndexFormatOf(c.items), Catalog: "test", Built: c.built, Items: c.items})
 	c.files[IndexName] = data
 	c.files[SignatureName] = ed25519.Sign(c.key, data)
 }

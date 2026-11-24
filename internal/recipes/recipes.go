@@ -582,6 +582,23 @@ func substitute(v any, values map[string]any, ids map[string]store.ID) (any, err
 	return v, nil
 }
 
+// IndexFormat is the newest format of catalog indexes, which panels read
+// along with the formats before it. Format 2 added the items' revisions.
+const IndexFormat = 2
+
+// IndexFormatOf is the oldest format that holds an index's items, which
+// an index is written in, so that panels from before a format still read
+// the catalogs that need nothing it added: format 1 while no item has a
+// revision.
+func IndexFormatOf(items []IndexItem) int {
+	for _, it := range items {
+		if it.Revision != 0 {
+			return 2
+		}
+	}
+	return 1
+}
+
 // Index is a catalog's index: the items it offers.
 type Index struct {
 	Format  int         `json:"format"`
@@ -637,8 +654,8 @@ func VerifyIndex(data, signature []byte, key ed25519.PublicKey) (*Index, error) 
 	if err := dec.Decode(&idx); err != nil {
 		return nil, fmt.Errorf("reading the catalog index: %w", err)
 	}
-	if idx.Format != 1 {
-		return nil, fmt.Errorf("catalog index format %d isn't supported", idx.Format)
+	if idx.Format < 1 || idx.Format > IndexFormat {
+		return nil, fmt.Errorf("catalog index format %d isn't supported; this Racksail reads formats 1 to %d", idx.Format, IndexFormat)
 	}
 	for _, it := range idx.Items {
 		paths := []string{it.Path}
