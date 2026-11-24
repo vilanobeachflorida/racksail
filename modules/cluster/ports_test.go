@@ -101,9 +101,9 @@ func TestPortsOpenOnceTheirUsersChange(t *testing.T) {
 	if _, err := agent.ApplyFirewall.Call(ctx, remote, agent.ApplyFirewallInput{Ruleset: racksailRuleset(t)}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	changed := func(kind string) {
+	changed := func(typ string) {
 		t.Helper()
-		if err := e.Events.Publish(ctx, events.Event{Type: kind + ".created", Severity: events.SeverityInfo, Message: "Something changed."}); err != nil {
+		if err := e.Events.Publish(ctx, events.Event{Type: typ, Severity: events.SeverityInfo, Message: "Something changed."}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -123,11 +123,15 @@ func TestPortsOpenOnceTheirUsersChange(t *testing.T) {
 	}
 
 	ports.set(capabilities.ClusterPort{Server: web2, Port: 3306, From: []netip.Prefix{single("10.0.0.10")}})
-	changed("databases.user")
+	changed("databases.user.created")
 	opens("10.0.0.10 . 3306")
 	ports.set()
-	changed(webSiteKind)
+	changed(webSiteKind + ".deleted")
 	opens("")
+	// A database server moving to web2, as a failover or a move takes one.
+	ports.set(capabilities.ClusterPort{Server: web2, Port: 5432, From: []netip.Prefix{single("10.0.0.10")}})
+	changed(EventMoved)
+	opens("10.0.0.10 . 5432")
 }
 
 // databaseServerStandIn stands in for the databases module's servers.

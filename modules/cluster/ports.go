@@ -67,9 +67,9 @@ func (m *Module) openPorts(ctx context.Context, servers []*store.Object[ServerSp
 }
 
 // portEvents are the events of what the ports database servers open
-// depend on: the database servers, their databases and users, and the
-// sites and apps that use them.
-var portEvents = []string{databaseServerKind + ".*", "databases.database.*", "databases.user.*", webSiteKind + ".*", "containers.app.*", "containers.stack.*"}
+// depend on: the database servers, their databases and users, the sites
+// and apps that use them, and any of those moving to another server.
+var portEvents = []string{databaseServerKind + ".*", "databases.database.*", "databases.user.*", webSiteKind + ".*", "containers.app.*", "containers.stack.*", EventMoved}
 
 // openChangedPorts syncs the cluster port sets of the servers whose ports
 // changed since they were last synced, as soon as what they depend on
