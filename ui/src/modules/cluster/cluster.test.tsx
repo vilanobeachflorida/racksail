@@ -647,6 +647,30 @@ describe("standby and failover", () => {
     expect(screen.getByRole("button", { name: "Fail back" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Fail over" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Copy now" })).toBeNull();
+    // web2, the primary, answers, and still runs what it ran for them.
+    expect(
+      await screen.findByText(/^The primary answers, and runs what it ran/),
+    ).toBeInTheDocument();
+  });
+
+  it("says to fail back once the primary answers again while it doesn't", async () => {
+    show("/cluster/standby", {
+      "GET /api/v1/cluster/servers": () =>
+        json({ items: [{ ...web2, status: { ...web2.status, online: false } }, web3] }),
+      "GET /api/v1/cluster/standby-pairs": () =>
+        json({
+          items: [
+            {
+              ...pair,
+              status: { ...pair.status, state: "failed-over", failedOver: "2026-11-10T05:00:00Z" },
+            },
+          ],
+        }),
+    });
+    // The card names web2 once the servers are there.
+    await screen.findAllByText("web2");
+    expect(screen.getByText(/Fail back once the primary answers again/)).toBeInTheDocument();
+    expect(screen.queryByText(/^The primary answers, and runs what it ran/)).toBeNull();
   });
 
   it("offers failing over again after a failover failed", async () => {

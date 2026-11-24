@@ -63,6 +63,9 @@ function PairCard({ pair, servers }: { pair: Standby; servers: readonly Server[]
   const changes = useResourceChanges();
   const st = pair.status;
   const panel = t(m("cluster.moves.panel"));
+  // The panel's own server answers whenever this shows.
+  const primaryAnswers =
+    !pair.spec.primary || servers.some((s) => s.id === pair.spec.primary && s.status?.online);
   const run = (action: string) => {
     const a = kind?.actions?.find((x) => x.name === action);
     if (kind && a) {
@@ -88,7 +91,9 @@ function PairCard({ pair, servers }: { pair: Standby; servers: readonly Server[]
       <CardContent className="flex flex-col gap-4">
         {st?.state === "failed-over" ? (
           <Alert tone="warning" title={t(m("cluster.standby.servingTitle"))}>
-            {t(m("cluster.standby.serving"))}
+            {primaryAnswers
+              ? t(m("cluster.standby.servingPrimaryUp"))
+              : t(m("cluster.standby.serving"))}
           </Alert>
         ) : null}
         {st?.error ? <Alert tone="danger">{st.error}</Alert> : null}

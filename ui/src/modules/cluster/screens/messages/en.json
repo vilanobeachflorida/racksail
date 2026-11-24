@@ -203,6 +203,7 @@
   "cluster.standby.changeHelp": "Applying it makes the first copy now and then one every few minutes; nothing moves to the standby until it fails over.",
   "cluster.standby.servingTitle": "The standby serves the accounts",
   "cluster.standby.serving": "What changed on the primary after the last copy isn't on the standby. Fail back once the primary answers again; that copies what changed on the standby back first.",
+  "cluster.standby.servingPrimaryUp": "The primary answers, and runs what it ran for the accounts, such as their scheduled jobs, on what it had when the standby took over. Fail back soon; that copies what changed on the standby back first.",
   "cluster.standby.lastCopy": "Last copy",
   "cluster.standby.noCopy": "None yet",
   "cluster.standby.sent": "{size} sent",
