@@ -204,11 +204,23 @@ func (a *account) scan(ctx context.Context) error {
 	if err := a.pack.listHome(ctx); err != nil {
 		return err
 	}
-	if err := a.readMail(ctx); err != nil {
+	// The mail settings and the .htaccess files come out of the home in
+	// one read, which a large homedir.tar is read through once for.
+	mail := a.mailNames()
+	names := slices.Clone(mail)
+	var found map[string][]string
+	if !a.htaccessRead {
+		var ht []string
+		found, ht = a.htaccessNames()
+		names = append(names, ht...)
+	}
+	files, err := a.pack.readHome(ctx, maxSettings, names...)
+	if err != nil {
 		return err
 	}
-	if err := a.readHtaccess(ctx); err != nil {
-		return err
+	a.applyMail(files)
+	if !a.htaccessRead {
+		a.applyHtaccess(found, files)
 	}
 	a.sizeSites()
 	a.scanned = true
@@ -294,29 +306,31 @@ func (a *account) mailDirs() []string {
 	return out
 }
 
-// readMail reads each mail domain's mailboxes, hashes and quotas from the
-// home's etc/<domain>/, the mailboxes' own filters, the automatic
-// replies of .autorespond/, and the size of each Maildir and of the
-// account's own mail.
-func (a *account) readMail(ctx context.Context) error {
+// mailNames are the files of the listed home the mail comes from: each
+// mail domain's passwd, shadow and quota in etc/<domain>/, the
+// mailboxes' own filters and the automatic replies of .autorespond/.
+func (a *account) mailNames() []string {
 	p := a.pack
-	domains := a.mailDirs()
 	var names []string
-	for _, d := range domains {
+	for _, d := range a.mailDirs() {
 		names = append(names, "etc/"+d+"/passwd", "etc/"+d+"/shadow", "etc/"+d+"/quota")
 		for _, box := range p.homeNames("etc/"+d, remote.EntryDir) {
 			names = append(names, "etc/"+d+"/"+box+"/filter")
 		}
 	}
-	replies := p.homeNames(".autorespond", remote.EntryFile)
-	for _, r := range replies {
+	for _, r := range p.homeNames(".autorespond", remote.EntryFile) {
 		names = append(names, ".autorespond/"+r)
 	}
-	files, err := p.readHome(ctx, maxSettings, names...)
-	if err != nil {
-		return err
-	}
-	for _, d := range domains {
+	return names
+}
+
+// applyMail reads each mail domain's mailboxes, hashes and quotas, the
+// mailboxes' own filters and the automatic replies out of the files
+// mailNames names, and the size of each Maildir and of the account's
+// own mail out of the home's listing.
+func (a *account) applyMail(files map[string][]byte) {
+	p := a.pack
+	for _, d := range a.mailDirs() {
 		domain := strings.ToLower(d)
 		boxes := ParseMailPasswd(files["etc/"+d+"/passwd"])
 		if len(boxes) == 0 {
@@ -332,7 +346,7 @@ func (a *account) readMail(ctx context.Context) error {
 			}
 		}
 	}
-	for _, r := range replies {
+	for _, r := range p.homeNames(".autorespond", remote.EntryFile) {
 		if strings.HasSuffix(r, ".json") || !strings.Contains(r, "@") {
 			continue
 		}
@@ -359,7 +373,6 @@ func (a *account) readMail(ctx context.Context) error {
 		}
 		a.ownMail += e.Size
 	})
-	return nil
 }
 
 // readShadows reads the hashes of the mail domains given that the scan
@@ -397,6 +410,18 @@ func (a *account) readHtaccess(ctx context.Context) error {
 	if err := a.pack.listHome(ctx); err != nil {
 		return err
 	}
+	found, names := a.htaccessNames()
+	files, err := a.pack.readHome(ctx, maxHtaccess, names...)
+	if err != nil {
+		return err
+	}
+	a.applyHtaccess(found, files)
+	return nil
+}
+
+// htaccessNames are the .htaccess files of the listed home that are read,
+// each site's and all of them.
+func (a *account) htaccessNames() (map[string][]string, []string) {
 	found := map[string][]string{}
 	var names []string
 	a.pack.homeEntriesBelow(func(rel string, e remote.ArchiveEntry) {
@@ -419,10 +444,11 @@ func (a *account) readHtaccess(ctx context.Context) error {
 		a.w.add("", "%s's sites have more than 1000 .htaccess files, so the first 1000 are read", a.user)
 		names = names[:1000]
 	}
-	files, err := a.pack.readHome(ctx, maxHtaccess, names...)
-	if err != nil {
-		return err
-	}
+	return found, names
+}
+
+// applyHtaccess translates each site's .htaccess files that were read.
+func (a *account) applyHtaccess(found map[string][]string, files map[string][]byte) {
 	for _, s := range a.sites {
 		root := a.homeRel(s.docroot)
 		var list []htaccess.File
@@ -440,7 +466,6 @@ func (a *account) readHtaccess(ctx context.Context) error {
 		a.htaccess[s.key] = res
 	}
 	a.htaccessRead = true
-	return nil
 }
 
 // homeRel is a path in the home, as an absolute path on the server

@@ -15,9 +15,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -567,5 +569,57 @@ func TestMailOfDomainGone(t *testing.T) {
 		Site: &capabilities.SiteItem{Domain: "elsewhere.example"}, Data: []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}}}
 	if _, err := u.open().Transfers(context.Background(), append(items, stale)); err == nil || !strings.Contains(err.Error(), "scan again") {
 		t.Errorf("a site no archive has: %v", err)
+	}
+}
+
+// counting is an agent that counts the operations it is asked for.
+type counting struct {
+	agent.Client
+	mu  sync.Mutex
+	ops map[string]int
+}
+
+func (c *counting) Call(ctx context.Context, op string, input json.RawMessage, opts agent.CallOptions) (json.RawMessage, error) {
+	c.mu.Lock()
+	c.ops[op]++
+	c.mu.Unlock()
+	return c.Client.Call(ctx, op, input, opts)
+}
+
+// A scan reads an archive the same few times however much the account
+// has: once to list it, once for the settings and once for the dumps'
+// starts, and for the home once more to list homedir.tar and once for the
+// mail settings and the .htaccess files together.
+func TestScanReads(t *testing.T) {
+	ctx := context.Background()
+	for _, form := range []struct {
+		top          string
+		homeTar      bool
+		lists, reads int
+	}{
+		{"cpmove-acme", true, 2, 3},
+		{"backup-11.17.2026_01-00-00_acme", false, 1, 3},
+	} {
+		u := uploaded(t, form.top, form.homeTar, nil)
+		c := &counting{Client: u.env.Agent, ops: map[string]int{}}
+		ar, err := remote.OpenArchive(ctx, c, u.id, u.p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, _ := source.Lookup(Name)
+		imp, err := s.Open(ctx, source.Env{Migration: u.id, Reach: source.ReachUpload, Archive: ar})
+		if err != nil {
+			t.Fatal(err)
+		}
+		inv, err := imp.Scan(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rep := imp.(source.HtaccessReporter).Htaccess()["site:example.com"]; !rep.Apache || len(inv.Accounts) != 1 {
+			t.Fatalf("%s: the scan read %d accounts, example.com's .htaccess %+v", form.top, len(inv.Accounts), rep)
+		}
+		if c.ops["migration.ListArchive"] != form.lists || c.ops["migration.ReadArchive"] != form.reads {
+			t.Errorf("%s: the scan asked for %v", form.top, c.ops)
+		}
 	}
 }
