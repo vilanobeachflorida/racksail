@@ -12,6 +12,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
@@ -209,7 +210,11 @@ func (m *Module) checkApp(ctx context.Context, svc serviceSet, app *store.Object
 			return UpdateCheck{}, err
 		}
 	}
-	out, err := ImageDigests.Call(ctx, svc.agent, in, agent.CallOptions{Owner: app.ID})
+	client, err := svc.agentOn(ctx, app.Server)
+	if err != nil {
+		return UpdateCheck{}, err
+	}
+	out, err := ImageDigests.Call(ctx, client, in, agent.CallOptions{Owner: app.ID})
 	if err != nil {
 		return UpdateCheck{}, err
 	}
@@ -278,7 +283,11 @@ func (m *Module) checkStack(ctx context.Context, svc serviceSet, st *store.Objec
 			return nil, err
 		}
 	}
-	out, err := ImageDigests.Call(ctx, svc.agent, in, agent.CallOptions{Owner: st.ID})
+	client, err := svc.agentOn(ctx, st.Server)
+	if err != nil {
+		return nil, err
+	}
+	out, err := ImageDigests.Call(ctx, client, in, agent.CallOptions{Owner: st.ID})
 	if err != nil {
 		return nil, err
 	}
@@ -313,6 +322,7 @@ func (m *Module) checkStack(ctx context.Context, svc serviceSet, st *store.Objec
 type serviceSet struct {
 	store   store.Store
 	agent   agent.Client
+	caps    *capabilities.Registry
 	secrets secrets.Store
 	bus     events.Bus
 	pipe    changeset.Pipeline
@@ -323,7 +333,7 @@ func (m *Module) serviceSet() (serviceSet, error) {
 	if svc == nil || svc.Store == nil || svc.Agent == nil {
 		return serviceSet{}, errNoServices
 	}
-	return serviceSet{store: svc.Store, agent: svc.Agent, secrets: svc.Secrets, bus: svc.Events, pipe: svc.Pipeline}, nil
+	return serviceSet{store: svc.Store, agent: svc.Agent, caps: svc.Capabilities, secrets: svc.Secrets, bus: svc.Events, pipe: svc.Pipeline}, nil
 }
 
 // publish sends an event with its data.
@@ -585,7 +595,7 @@ func (m *Module) watch(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	engines, err := enginesInUse(ctx, svc.store)
+	engines, err := placedEngines(ctx, svc.store)
 	if err != nil {
 		return err
 	}
@@ -613,9 +623,14 @@ func (m *Module) watch(ctx context.Context) error {
 	m.health.mu.Lock()
 	defer m.health.mu.Unlock()
 	inUse, inspected, current := map[string]bool{}, map[string]bool{}, map[string]bool{}
-	for _, e := range engines {
+	for _, p := range engines {
+		e := p.EngineRef
 		inUse[e.String()] = true
-		out, err := InspectContainers.Call(ctx, svc.agent, InspectInput{Engine: e}, agent.CallOptions{})
+		client, err := svc.agentOn(ctx, p.Server)
+		if err != nil {
+			continue
+		}
+		out, err := InspectContainers.Call(ctx, client, InspectInput{Engine: e}, agent.CallOptions{})
 		if err != nil || !out.Running {
 			continue
 		}
@@ -628,7 +643,7 @@ func (m *Module) watch(ctx context.Context) error {
 				// was deleted while its engine didn't run.
 				if id := store.ID(ownerID); id.Valid() && (id.Prefix() == AppKind.Info().Prefix || id.Prefix() == StackKind.Info().Prefix) {
 					if _, err := svc.store.Get(ctx, id); store.ErrNotFound.Is(err) {
-						_, _ = RemoveContainer.Call(ctx, svc.agent, ContainerInput{Engine: e, Name: c.Name}, agent.CallOptions{Owner: id})
+						_, _ = RemoveContainer.Call(ctx, client, ContainerInput{Engine: e, Name: c.Name}, agent.CallOptions{Owner: id})
 					}
 				}
 				continue

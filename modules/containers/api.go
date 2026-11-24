@@ -23,6 +23,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
@@ -125,13 +126,17 @@ func readLogs(ctx context.Context, svc *modules.Services, w workload, service st
 	if service == "" && w.meta.Kind == StackKind.Name() {
 		services = sortedNames(w.services)
 	}
+	client, err := capabilities.AgentOf(ctx, svc.Capabilities, svc.Agent, w.meta.Server)
+	if err != nil {
+		return nil, err
+	}
 	var out []LogLine
 	for _, s := range services {
 		name, err := w.containerOf(s)
 		if err != nil {
 			return nil, err
 		}
-		res, err := ContainerLogs.Call(ctx, svc.Agent, LogsInput{Engine: w.engine, Name: name, Tail: tail, Since: since}, agent.CallOptions{Owner: w.meta.ID})
+		res, err := ContainerLogs.Call(ctx, client, LogsInput{Engine: w.engine, Name: name, Tail: tail, Since: since}, agent.CallOptions{Owner: w.meta.ID})
 		if err != nil {
 			if strings.Contains(i18n.From(err).Message, "not found") {
 				continue
@@ -181,7 +186,11 @@ func readStats(ctx context.Context, svc *modules.Services, w workload) ([]Contai
 	if len(names) == 0 {
 		return out, nil
 	}
-	res, err := ContainerStats.Call(ctx, svc.Agent, StatsInput{Engine: w.engine, Names: names}, agent.CallOptions{Owner: w.meta.ID})
+	client, err := capabilities.AgentOf(ctx, svc.Capabilities, svc.Agent, w.meta.Server)
+	if err != nil {
+		return nil, err
+	}
+	res, err := ContainerStats.Call(ctx, client, StatsInput{Engine: w.engine, Names: names}, agent.CallOptions{Owner: w.meta.ID})
 	if err != nil {
 		return nil, err
 	}
@@ -779,7 +788,11 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 					return nil, err
 				}
 			}
-			follower, ok := svc.Agent.(agent.ContainerLogFollower)
+			client, err := capabilities.AgentOf(ctx, svc.Capabilities, svc.Agent, w.meta.Server)
+			if err != nil {
+				return nil, err
+			}
+			follower, ok := client.(agent.ContainerLogFollower)
 			if !ok {
 				return nil, ErrFollowUnavailable.New()
 			}
@@ -870,7 +883,11 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			if !strings.EqualFold(in.Upgrade, "websocket") {
 				return nil, ErrWebSocket.New()
 			}
-			execer, ok := svc.Agent.(agent.ContainerExec)
+			client, err := capabilities.AgentOf(ctx, svc.Capabilities, svc.Agent, w.meta.Server)
+			if err != nil {
+				return nil, err
+			}
+			execer, ok := client.(agent.ContainerExec)
 			if !ok {
 				return nil, ErrExecUnavailable.New()
 			}
@@ -1044,7 +1061,7 @@ func (m *Module) workloadUpdates(ctx context.Context, svc *modules.Services, kin
 	if _, err := loadWorkload(ctx, svc, kind, id); err != nil {
 		return nil, err
 	}
-	set := serviceSet{store: svc.Store, agent: svc.Agent, secrets: svc.Secrets, bus: svc.Events}
+	set := serviceSet{store: svc.Store, agent: svc.Agent, caps: svc.Capabilities, secrets: svc.Secrets, bus: svc.Events}
 	out := []UpdateCheck{}
 	if kind == AppKind.Name() {
 		app, err := AppKind.Get(ctx, svc.Store, id)
@@ -1093,7 +1110,11 @@ func (m *Module) listImages(ctx context.Context, svc *modules.Services, scope st
 	if err != nil {
 		return nil, err
 	}
-	res, err := ListImages.Call(ctx, svc.Agent, EngineInput{Engine: e}, agent.CallOptions{})
+	client, err := capabilities.AgentOf(ctx, svc.Capabilities, svc.Agent, engineServer(ctx, svc.Store, scope))
+	if err != nil {
+		return nil, err
+	}
+	res, err := ListImages.Call(ctx, client, EngineInput{Engine: e}, agent.CallOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -1165,9 +1186,10 @@ func (m *Module) listEngines(ctx context.Context, svc *modules.Services) (*engin
 		if scope.Level == store.ScopeAccount {
 			v.Account = scope.ID
 		}
-		res, err := EngineInfo.Call(ctx, svc.Agent, EngineInput{Engine: e}, agent.CallOptions{})
-		if err == nil {
-			v.Running, v.Info = res.Running, res.Info
+		if client, err := capabilities.AgentOf(ctx, svc.Capabilities, svc.Agent, engineServer(ctx, svc.Store, scope)); err == nil {
+			if res, err := EngineInfo.Call(ctx, client, EngineInput{Engine: e}, agent.CallOptions{}); err == nil {
+				v.Running, v.Info = res.Running, res.Info
+			}
 		}
 		out.Body.Engines = append(out.Body.Engines, v)
 		return nil
