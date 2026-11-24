@@ -426,6 +426,15 @@ func TestFailbackTriedAgainTakesWhatItMoved(t *testing.T) {
 	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) { st.State, st.Error = StateFailingBack, "web2 didn't answer" }); err != nil {
 		t.Fatal(err)
 	}
+	// It makes no copies meanwhile.
+	if pair, err = Standby.Get(ctx, e.Store, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Submit(t, changeset.Request{Title: "Copy the pair", DryRun: true, Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: Standby.Name(), ID: id, Action: "copy", Revision: pair.Revision,
+	}}}); !ErrStandbyState.Is(err) {
+		t.Errorf("copying while a failback that stopped waits: %v", err)
+	}
 	if err := m.failback(ctx, id, nil); err != nil {
 		t.Fatal(err)
 	}

@@ -371,7 +371,7 @@ func (r *standbyReconciler) PlanAction(ctx context.Context, req reconcile.Action
 	var effects []system.Effect
 	switch req.Action {
 	case "copy":
-		if obj.Status.State == StateFailedOver {
+		if !canCopy(obj.Status) {
 			return reconcile.ActionPlan{}, ErrStandbyState.New("state", obj.Status.State)
 		}
 		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "receive", Target: copies, Server: string(obj.Spec.Standby)})
@@ -456,6 +456,13 @@ func canFailOver(st StandbyStatus) bool {
 // a failback the panel stopped in the middle of, to try it again.
 func canFailBack(st StandbyStatus) bool {
 	return st.State == StateFailedOver || st.State == StateFailingBack && st.Error != ""
+}
+
+// canCopy reports whether a pair can make a copy: not while its standby
+// serves the primary's accounts, nor while a failover or failback is under
+// way or waits to be tried again.
+func canCopy(st StandbyStatus) bool {
+	return st.State != StateFailedOver && st.State != StateFailingOver && st.State != StateFailingBack
 }
 
 // interruptedStandbys marks the failovers and failbacks the panel stopped
@@ -567,7 +574,7 @@ func (m *Module) copyStandby(ctx context.Context, id store.ID, rep jobs.Reporter
 	if err != nil {
 		return err
 	}
-	if pair.Status.State == StateFailedOver || pair.Status.State == StateFailingOver || pair.Status.State == StateFailingBack {
+	if !canCopy(pair.Status) {
 		return ErrStandbyState.New("state", pair.Status.State)
 	}
 	defer func() {
