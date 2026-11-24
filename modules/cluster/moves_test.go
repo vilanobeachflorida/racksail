@@ -111,3 +111,16 @@ func TestOwnSubvolumes(t *testing.T) {
 		t.Errorf("ownSubvolumes = %q, want only %s", got, accounts+"/own")
 	}
 }
+
+// What runs beside an account's files follows it to its server, its
+// hosting among them; what the panel serves for every account stays.
+func TestFollowsAccount(t *testing.T) {
+	for kind, want := range map[string]bool{
+		"web.site": true, "apps.app": true, "containers.app": true, "hosting.customer": true, "monitoring.site_analytics": true,
+		"hosting.plan": false, "dns.zone": false, "mail.domain": false, "databases.database": false, "core.account": false,
+	} {
+		if got := followsAccount(kind); got != want {
+			t.Errorf("followsAccount(%q) = %v", kind, got)
+		}
+	}
+}

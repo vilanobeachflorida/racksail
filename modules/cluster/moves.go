@@ -538,6 +538,7 @@ func (m *Module) runMove(ctx context.Context, id store.ID, cutover bool, rep job
 			return err
 		}
 	}
+	m.reapplyHosting(resources)
 	if err := placePaths(ctx, from, to, archived, moveStaging(id), id); err != nil {
 		return err
 	}
@@ -975,6 +976,23 @@ func (m *Module) dropMoveCopies(ctx context.Context, mv *store.Object[MoveSpec, 
 	}
 	if from, err := m.agentOf(ctx, st.From); err == nil {
 		dropSnaps(ctx, from, staleSnapshots(st.Subvolumes, nil), mv.ID)
+	}
+}
+
+// reapplyHosting has the hosting of moved accounts applied again once
+// their files are in place on the server they run on now and their sites
+// are served there: the disk quota goes to the subvolumes put in place, and
+// the suspension page in front of the routes their sites have on that
+// server's edge.
+func (m *Module) reapplyHosting(resources []*store.Resource) {
+	svc := m.services()
+	if svc == nil || svc.Modules == nil {
+		return
+	}
+	for _, r := range resources {
+		if r.Kind == hostingCustomerKind {
+			svc.Modules.Enqueue(r.ID, "its account's files and sites are in place on the server it runs on now")
+		}
 	}
 }
 

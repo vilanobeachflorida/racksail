@@ -106,7 +106,7 @@ func (s *servedTable) restarted() {
 // shared is the server's address that isn't anyone's.
 var shared = capabilities.NetworkAddress{ID: store.NewID("ip"), IP: netip.MustParseAddr("203.0.113.10"), Prefix: 24, Interface: "eth0", Role: capabilities.AddressShared}
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T, more ...modules.Module) *env {
 	t.Helper()
 	ctx := context.Background()
 	usage := capabilitiestest.NewUsage(
@@ -120,20 +120,20 @@ func newEnv(t *testing.T) *env {
 		capabilities.NetworkAddress{ID: store.NewID("ip"), IP: netip.MustParseAddr("203.0.113.53"), Prefix: 24, Interface: "eth0", Role: capabilities.AddressNameserver},
 	)
 	m := New()
-	e := modulestest.New(t, modulestest.Options{
-		Kinds: []store.Kind{siteKind, identity.UserKind, themes.Kind},
-		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
-			return []reconcile.Reconciler{account.Reconciler(svc.Kinds)}
-		},
-	},
+	mods := append([]modules.Module{
 		modulestest.StandIn("web", capabilities.Usage.Provide(usage)),
 		modulestest.StandIn("network", capabilities.Addresses.Provide(addrs)),
 		modulestest.StandIn("dns", capabilities.DNS.Provide(dns)),
 		modulestest.StandIn("databases"),
 		modulestest.StandIn("mail"),
 		modulestest.StandIn("ai"),
-		m,
-	)
+	}, more...)
+	e := modulestest.New(t, modulestest.Options{
+		Kinds: []store.Kind{siteKind, identity.UserKind, themes.Kind},
+		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
+			return []reconcile.Reconciler{account.Reconciler(svc.Kinds)}
+		},
+	}, append(mods, m)...)
 	// Resellers' grants reach their customers as the panel wires it.
 	e.Services.Authorizer.(*auth.RoleAuthorizer).SetOwnership(account.NewOwnership(e.Store, m.Ownership(e.Services)))
 	table := edge.NewTable()

@@ -64,7 +64,7 @@ The placement settings, under **Settings → Placement** or **Placement settings
 - **Balanced** puts each new account on the server with the most room left.
 - **Packed** fills one server before the next, keeping others free for large accounts.
 
-The panel's own server takes no accounts unless the settings let it, as on a small cluster. Placing something on a server by hand is held to the same rules. What an account owns, such as its sites and apps, goes on the account's server, and so do its own database servers, dedicated ones and its sites' caches, which run as the account beside its files. A new shared database server goes on a server with the databases role, and a database goes on its database server's. Anything placed on a server reconciles through that server's agent from then on.
+The panel's own server takes no accounts unless the settings let it, as on a small cluster. Placing something on a server by hand is held to the same rules. What an account owns, such as its sites and apps, goes on the account's server, as does its hosting, and so do its own database servers, dedicated ones and its sites' caches, which run as the account beside its files. A new shared database server goes on a server with the databases role, and a database goes on its database server's. Anything placed on a server reconciles through that server's agent from then on.
 
 ### Databases on another server
 
@@ -83,6 +83,8 @@ A move takes an account to another server while it keeps running. Start one from
 The move then copies the account's files to the new server and with the DNS module keeps the TTLs of the account's records short, so resolvers soon learn the new address. Nothing changes for the account's visitors yet. **Copy again** copies the files once more, as often as you like. Directories that are Btrfs subvolumes of their own, as the files of an account with a disk quota are, go as snapshots: after the first copy, each sends only what changed since the one before, so copying again shortly before the cutover keeps the cutover short. Other directories go as archives, whole each time.
 
 **Cut over** makes a last copy, runs the account and everything it owns on the new server, its sites' caches among them, whose edge serves its websites and published apps from then on, puts the files in place there and points the account's records that held the old server's addresses at the new server's, giving back their TTLs. Records follow a server's public addresses to the new server's public ones, and private to private; give a server its public addresses with **Edit** on its screen for its records to follow it. A move set to cut over by itself does this as soon as the first copy is done.
+
+With the [Hosting](../hosting/) module, an account's hosting goes along: its plan's disk quota and any slowdown apply on the server it runs on, a suspended account's slice is frozen there and the suspension page goes in front of its sites on that server's edge, and its disk, memory and CPU use and the domains its sites answer on are read there.
 
 Once nobody reaches the old server any more, **Finish** removes the account's old copy from it, takes its sites and apps off the old server's edge and removes the copies the move kept on the new one. Until then the old copy is still there, and the old server's edge still serves it to whoever has the old addresses.
 
@@ -141,6 +143,7 @@ The module's own records, its servers, placement settings, moves, standby pairs 
 - A move leaves an account's databases on their shared servers, which its sites then reach over the network, and refuses an account with a database server of its own.
 - Sites and apps reach a database server on another server over TLS alone. PHP's MySQL clients ask for TLS only when told to, WordPress with `MYSQL_CLIENT_FLAGS` set to `MYSQLI_CLIENT_SSL`, PDO with its SSL options, so keep the shared MySQL-family server of PHP sites that don't on the servers they run on.
 - The Network module keeps the firewall of the panel's own server alone. A port opened for something that runs on another server, such as one an account's app publishes or a virtual machine forwards, is opened on the panel's own server rather than on the one it runs on, so open it in that server's own firewall. The cluster opens only its own ports there, and those of the database servers that sites on other servers use.
+- An account's bandwidth counts what the panel's own server's edge serves for it: what the edge of another server serves isn't counted.
 - A standby panel is up to a minute behind the panel: what changed after the replica last arrived isn't there once the standby is promoted.
 - A promoted standby sets up again what ran on the lost panel's own server, its accounts and the rest, as the panel's database describes them, but without their files or the contents of their databases: bring those back from backups.
 

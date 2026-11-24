@@ -28,10 +28,14 @@ type edgeView struct {
 	// domains are the registered domains each account's routes answer
 	// on; nil when the routes couldn't be read.
 	domains map[store.ID][]string
+	// unread are the servers of a cluster whose edges couldn't be read,
+	// whose accounts' domains aren't measured this round.
+	unread unreadEdges
 }
 
 // readEdge counts what the edge served since the last round and finds the
-// domains every account's routes answer on.
+// domains every account's routes answer on, those of the edges of a
+// cluster's other servers included.
 func (m *Module) readEdge(ctx context.Context, now time.Time) edgeView {
 	var v edgeView
 	svc := m.services()
@@ -53,7 +57,9 @@ func (m *Module) readEdge(ctx context.Context, now time.Time) edgeView {
 	if err != nil {
 		m.log().Warn("finding the domains accounts answer on", "error", err)
 		v.domains = nil
+		return v
 	}
+	v.unread = m.joinedDomains(ctx, &owners, v.domains)
 	return v
 }
 
@@ -216,12 +222,19 @@ func (m *Module) serverName(ctx context.Context) string {
 	if svc == nil || svc.Agent == nil {
 		return ""
 	}
-	facts, err := agent.GetFacts.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
+	name, _ := nameOf(ctx, svc.Agent)
+	return name
+}
+
+// nameOf is the fully qualified name of the server an agent runs on, or
+// its host name when it has no other.
+func nameOf(ctx context.Context, client agent.Client) (string, error) {
+	facts, err := agent.GetFacts.Call(ctx, client, agent.Empty{}, agent.CallOptions{})
 	if err != nil {
-		return ""
+		return "", err
 	}
 	if facts.FQDN != "" {
-		return facts.FQDN
+		return facts.FQDN, nil
 	}
-	return facts.Hostname
+	return facts.Hostname, nil
 }

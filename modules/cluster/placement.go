@@ -301,8 +301,9 @@ func accountDatabaseServer(r *store.Resource) (own, cache bool) {
 
 // followsAccount reports whether a kind's resources run beside their
 // account's files, on the server the account is placed on: its sites and
-// apps, their previews, caches and analytics, and its archives and
-// restores. Databases follow their database server instead, and what the
+// apps, their previews, caches and analytics, its archives and restores,
+// and its hosting, whose limits, throttle and suspension apply where it
+// runs. Databases follow their database server instead, and what the
 // panel serves for every account, such as zones and mail, stays there.
 func followsAccount(kind string) bool {
 	for _, prefix := range []string{"web.", "apps.", "containers.", "shop.", "notes.", "performance.", "backups."} {
@@ -310,8 +311,13 @@ func followsAccount(kind string) bool {
 			return true
 		}
 	}
-	return kind == "monitoring.site_analytics"
+	return kind == "monitoring.site_analytics" || kind == hostingCustomerKind
 }
+
+// hostingCustomerKind is the hosting module's customers: an account's
+// plan and state, which limit and freeze its slice and put the suspension
+// page in front of its sites, on the server it runs on.
+const hostingCustomerKind = "hosting.customer"
 
 // publicationKind is the edge's publications of web interfaces, such as an
 // app's, which the edge of the server their owner runs on serves, since

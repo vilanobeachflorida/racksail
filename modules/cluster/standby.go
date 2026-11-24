@@ -858,6 +858,7 @@ func (m *Module) failover(ctx context.Context, id store.ID, rep jobs.Reporter) (
 	}); err != nil {
 		return err
 	}
+	m.reapplyHosting(resources)
 	progress(3, 4, "Sending the traffic to the standby")
 	provider, err := m.sendTraffic(ctx, pair, resources, pair.Spec.Primary, pair.Spec.Standby, pair.Spec.Failover.Provider)
 	if err != nil {
@@ -969,6 +970,7 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 	if err := m.restoreDatabases(ctx, primary, id, dumped, func(db store.ID) string { return dumpDir(id, db) }); err != nil {
 		return err
 	}
+	m.reapplyHosting(resources)
 	progress(4, 5, "Sending the traffic back")
 	if _, err := m.sendTraffic(ctx, pair, resources, pair.Spec.Standby, pair.Spec.Primary, pair.Status.Provider); err != nil {
 		return err
