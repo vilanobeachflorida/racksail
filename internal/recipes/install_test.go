@@ -487,7 +487,10 @@ func TestTitlesNameTheVersionOnce(t *testing.T) {
 	for _, c := range []struct{ name, version, want string }{
 		{"WordPress", "6.8.3", "WordPress 6.8.3"},
 		{"PHP 8.4", "8.4", "PHP 8.4"},
-		{"PHP 5.4", "5.4.45", "PHP 5.4 5.4.45"},
+		{"PHP 5.4", "5.4.45", "PHP 5.4.45"},
+		{"Node.js 22", "22.23.3", "Node.js 22.23.3"},
+		{"Ruby 3.4", "3.40.1", "Ruby 3.4 3.40.1"},
+		{"Python 3", "3.12", "Python 3.12"},
 		{"MariaDB 11.8", "11.8", "MariaDB 11.8"},
 		{"Fastmail", "", "Fastmail"},
 	} {
@@ -552,6 +555,9 @@ func TestRevisionUpgradesAreFound(t *testing.T) {
 	up, err := p.recipes.UpgradeRequest(ctx, id, UpgradeInput{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if up.Title != "Upgrade WordPress 6.8.3" {
+		t.Errorf("the upgrade to a new revision is called %q", up.Title)
 	}
 	if cs := p.submit(t, up); cs.State != changeset.StateApplied {
 		t.Fatalf("upgrade: %s %s", cs.State, mustJSON(cs.Error))

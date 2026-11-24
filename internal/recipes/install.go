@@ -470,11 +470,16 @@ func (e *Engine) InstallRequest(ctx context.Context, in InstallInput) (changeset
 }
 
 // named names an item at a version for a change set's title: by its name
-// and the version, or by its name alone when that ends with the version,
-// as the name of an item for one line of a runtime, such as PHP 8.4, does.
+// and the version, by its name alone when that ends with the version, as
+// the name of an item for one line of a runtime, such as PHP 8.4, does,
+// and with the version in place of the line its name ends with, such as
+// PHP 5.4.45 for PHP 5.4.
 func named(name, version string) string {
 	if version == "" || strings.HasSuffix(name, " "+version) {
 		return name
+	}
+	if i := strings.LastIndexByte(name, ' '); i >= 0 && strings.HasPrefix(version, name[i+1:]+".") {
+		return name[:i+1] + version
 	}
 	return name + " " + version
 }
@@ -683,9 +688,9 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 		return changeset.Request{}, err
 	}
 	title := "Upgrade " + r.Name + " to " + r.Version
-	if named(r.Name, r.Version) == r.Name {
-		// A new revision of an item for one line stays on the line.
-		title = "Upgrade " + r.Name
+	if r.Version == inst.Spec.Version {
+		// A new revision of the recipe keeps the version.
+		title = "Upgrade " + named(r.Name, r.Version)
 	}
 	req := changeset.Request{Title: title, Changes: on}
 	req.Changes = append(req.Changes, changeset.Change{Op: changeset.OpUpdate, Kind: kind.Info().Name, ID: inst.ID, Spec: raw})
