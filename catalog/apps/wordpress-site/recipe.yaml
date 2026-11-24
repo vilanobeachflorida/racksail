@@ -119,6 +119,11 @@ resources:
           - >-
             wp config set DB_HOST 'getenv("DB_SOCKET") ? "localhost:" . getenv("DB_SOCKET")
             : getenv("DB_HOST") . (getenv("DB_PORT") ? ":" . getenv("DB_PORT") : "")' --raw
+          # A database server on another server of a cluster takes the site
+          # over TLS alone, which DB_SSLMODE then asks for, and mysqli uses
+          # TLS once told to.
+          - >-
+            wp config set MYSQL_CLIENT_FLAGS 'getenv("DB_SSLMODE") === "require" ? MYSQLI_CLIENT_SSL : 0' --raw
           - wp config set WP_AUTO_UPDATE_CORE false --raw
           - wp config set DISABLE_WP_CRON true --raw
           - wp config set DISALLOW_FILE_EDIT true --raw

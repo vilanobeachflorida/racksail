@@ -85,8 +85,8 @@ var apps = []app{
 		id: "wordpress-site", files: wordpress,
 		keep: "wp-content/uploads/2026/11/photo.jpg",
 		log: []string{
-			"$ wp config create", "$ wp config set DB_NAME", "$ wp config set DB_HOST", "$ wp config set DISALLOW_FILE_EDIT",
-			"$ wp eval --url=https://blog.example.test", "$ wp core update-db",
+			"$ wp config create", "$ wp config set DB_NAME", "$ wp config set DB_HOST", "$ wp config set MYSQL_CLIENT_FLAGS",
+			"$ wp config set DISALLOW_FILE_EDIT", "$ wp eval --url=https://blog.example.test", "$ wp core update-db",
 		},
 		jobs: map[string]job{"wp-cron": {every5Minutes, "3600s"}},
 	},
@@ -97,7 +97,8 @@ var apps = []app{
 		routes: map[string]int{"/wp-json/wc/store/v1/products": 200},
 		keep:   "wp-content/uploads/2026/11/product.jpg",
 		log: []string{
-			"$ wp config create", "$ wp config set DB_HOST", "$ wp eval --url=https://shop.example.test", "$ wp core update-db",
+			"$ wp config create", "$ wp config set DB_HOST", "$ wp config set MYSQL_CLIENT_FLAGS",
+			"$ wp eval --url=https://shop.example.test", "$ wp core update-db",
 			"$ wp eval --url=https://shop.example.test", "$ wp plugin verify-checksums woocommerce", "$ wp wc update",
 		},
 		// Action Scheduler's queue is worked through every minute.
