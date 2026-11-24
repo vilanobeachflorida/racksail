@@ -575,19 +575,31 @@ func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveIte
 			a = f
 		}
 		read = append(read, a)
-		var domains []string
+		var domains, kept []string
 		for d := range boxes {
-			if own.domains[d] == light {
-				domains = append(domains, d)
+			if own.domains[d] != light {
+				continue
+			}
+			domains = append(domains, d)
+			// A copy read its account's domains' hashes while its archive
+			// was there; a domain gone from the account is read from the
+			// archive the scan kept.
+			if _, ok := a.shadows[d]; !ok {
+				kept = append(kept, d)
 			}
 		}
 		slices.Sort(domains)
-		if err := a.readShadows(ctx, domains); err != nil {
+		slices.Sort(kept)
+		if err := light.readShadows(ctx, kept); err != nil {
 			return nil, fmt.Errorf("reading %s's mail passwords: %w", p.user, err)
 		}
 		for _, d := range domains {
+			shadow, ok := a.shadows[d]
+			if !ok {
+				shadow = light.shadows[d]
+			}
 			for _, box := range boxes[d] {
-				if h, err := source.PasswordHash(a.shadows[d][box]); err == nil {
+				if h, err := source.PasswordHash(shadow[box]); err == nil {
 					add(source.Key(capabilities.ItemMailbox, box+"@"+d), "passwordHash", h)
 				}
 			}

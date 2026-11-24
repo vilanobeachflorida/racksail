@@ -316,3 +316,46 @@ func TestPlanOf(t *testing.T) {
 		t.Error("a package with no name came over")
 	}
 }
+
+// A copy's archive goes once its data is out, before the secrets are
+// kept: the hashes of its account's domains are the copy's all the same,
+// and those of a domain gone from the account come from the archive the
+// scan kept.
+func TestLiveSecretsAfterCopy(t *testing.T) {
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	ctx := context.Background()
+	gone := map[string]string{
+		"homedir/etc/gone.example/passwd": "old:x:1001:1001::/home/acme/mail/gone.example/old:/home/acme\n",
+		"homedir/etc/gone.example/shadow": "old:$6$gonesalt$abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstu:19700::::::\n",
+	}
+	renewed := maps.Clone(gone)
+	renewed["homedir/etc/example.com/shadow"] = "jo:$6$renewedsalt$zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA9876543210zyxwvutsrqpon:19700:0:99999:7:::\n"
+	l := newLiveServer(t, fixtures.CPanelBackupWith("cpmove-acme", true, gone), fixtures.CPanelBackupWith("cpmove-acme", true, renewed))
+	inv, err := l.open(t, 1<<30).Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := inv.Accounts[0].Items
+	if find(items, "mailbox:old@gone.example") == nil {
+		t.Fatal("old@gone.example isn't listed")
+	}
+	imp := l.open(t, 1<<30)
+	kept := transfersOf(t, imp, items)["#"+liveID("acme")]
+	dest := remote.StagingDir(l.id) + "/.nested/" + liveID("acme")
+	if _, err := imp.Copy(ctx, kept, source.CopyTarget{Dest: dest, MaxBytes: 1 << 30, Open: func(ctx context.Context, p string) (*remote.Archive, error) {
+		return remote.OpenArchive(ctx, l.env.Agent, l.id, p)
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.env.Machine.Backend().Files.Remove(ctx, dest); err != nil {
+		t.Fatal(err)
+	}
+	secrets := secretsOf(t, imp, items)
+	if h := secrets["mailbox:jo@example.com passwordHash"]; !strings.HasPrefix(h, "{SHA512-CRYPT}$6$renewedsalt$") {
+		t.Errorf("jo's hash isn't the copy's: %q", h)
+	}
+	if h := secrets["mailbox:old@gone.example passwordHash"]; !strings.HasPrefix(h, "{SHA512-CRYPT}$6$gonesalt$") {
+		t.Errorf("old@gone.example's hash: %q", h)
+	}
+}
