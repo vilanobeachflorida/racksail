@@ -23660,7 +23660,7 @@ export interface components {
             /** @description Fail over on its own once the primary hasn't answered for afterMinutes */
             automatic?: boolean;
             /**
-             * @description dns points the accounts' DNS records at the standby; floating-ip moves a failover address to it through its provider. dns when left out
+             * @description dns points the accounts' DNS records at the standby, and keeps their TTLs at 300 seconds at most while the pair stands, so resolvers soon follow; floating-ip moves a failover address to it through its provider. dns when left out
              * @enum {string}
              */
             method?: "dns" | "floating-ip";

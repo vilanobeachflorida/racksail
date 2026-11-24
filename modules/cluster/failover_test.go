@@ -185,6 +185,13 @@ type movingDNS struct {
 	*capabilitiestest.DNS
 	mu        sync.Mutex
 	repointed []repoint
+	// shortened are the accounts whose records were kept short, by TTL.
+	shortened []shortened
+}
+
+type shortened struct {
+	account store.ID
+	ttl     uint32
 }
 
 type repoint struct {
@@ -195,7 +202,23 @@ type repoint struct {
 var _ capabilities.DNSMoves = (*movingDNS)(nil)
 
 func (d *movingDNS) LowerTTLs(ctx context.Context, rd store.Reader, account store.ID, ttl uint32) ([]changeset.Change, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.shortened = append(d.shortened, shortened{account: account, ttl: ttl})
 	return nil, nil
+}
+
+// short returns the accounts whose records were kept short since the last
+// call, each once, and the TTLs they were kept at.
+func (d *movingDNS) short() map[store.ID]uint32 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := map[store.ID]uint32{}
+	for _, s := range d.shortened {
+		out[s.account] = s.ttl
+	}
+	d.shortened = nil
+	return out
 }
 
 func (d *movingDNS) Repoint(ctx context.Context, rd store.Reader, account store.ID, from, to []netip.Addr) ([]changeset.Change, error) {

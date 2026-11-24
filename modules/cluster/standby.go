@@ -64,7 +64,7 @@ type StandbySpec struct {
 
 // FailoverSpec is how a pair fails over.
 type FailoverSpec struct {
-	Method string `json:"method,omitempty" enum:"dns,floating-ip" doc:"dns points the accounts' DNS records at the standby; floating-ip moves a failover address to it through its provider. dns when left out"`
+	Method string `json:"method,omitempty" enum:"dns,floating-ip" doc:"dns points the accounts' DNS records at the standby, and keeps their TTLs at 300 seconds at most while the pair stands, so resolvers soon follow; floating-ip moves a failover address to it through its provider. dns when left out"`
 	// Address and Provider are for floating-ip.
 	Address  store.ID `json:"address,omitempty" doc:"For floating-ip, the failover address that moves to the standby"`
 	Provider store.ID `json:"provider,omitempty" doc:"For floating-ip, the failover provider entry that routes the address to the standby"`
@@ -1213,6 +1213,7 @@ func (m *Module) sendTraffic(ctx context.Context, pair *store.Object[StandbySpec
 		}
 		fromAddrs, toAddrs := m.serverAddrs(ctx, from), m.serverAddrs(ctx, to)
 		var changes []changeset.Change
+		var accounts []store.ID
 		for _, r := range resources {
 			if r.Kind != "core.account" {
 				continue
@@ -1222,12 +1223,18 @@ func (m *Module) sendTraffic(ctx context.Context, pair *store.Object[StandbySpec
 				return "", err
 			}
 			changes = append(changes, c...)
+			accounts = append(accounts, r.ID)
 		}
-		if len(changes) == 0 {
-			return "", nil
+		if len(changes) > 0 {
+			if _, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("cluster"), Title: "Point the accounts' DNS records at " + serverLabel(ctx, svc.Store, to), Changes: changes}); err != nil {
+				return "", err
+			}
 		}
-		_, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("cluster"), Title: "Point the accounts' DNS records at " + serverLabel(ctx, svc.Store, to), Changes: changes})
-		return "", err
+		// Pointing the records elsewhere gave them back their own TTLs;
+		// short again, they move back as soon when the pair fails back,
+		// or over again.
+		m.shortenTTLs(ctx, pair, accounts, time.Now().UTC())
+		return "", nil
 	}
 	fo, err := m.addressFailover()
 	if err != nil {
@@ -1298,6 +1305,7 @@ func serverLabel(ctx context.Context, rd store.Reader, id store.ID) string {
 // snapshots and dumps it kept on the primary. A server that doesn't answer
 // keeps them.
 func (m *Module) dropStandby(ctx context.Context, obj *store.Object[StandbySpec, StandbyStatus], st StandbyStatus) {
+	m.giveBackTTLs(ctx, obj, st)
 	if to, err := m.agentOf(ctx, obj.Spec.Standby); err == nil {
 		_ = pruneCopies(ctx, to, path.Join(DataDir, "standby", string(obj.ID)), 0, obj.ID)
 	}
@@ -1415,6 +1423,7 @@ func (m *Module) watchStandbys(ctx context.Context) {
 			}
 			continue
 		}
+		m.keepTTLsShort(ctx, p, now)
 		up := true
 		if p.Spec.Primary != "" {
 			up, _ = m.online(p.Spec.Primary)

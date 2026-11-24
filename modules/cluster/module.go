@@ -141,6 +141,9 @@ type Module struct {
 	// and opened holds what each server's sets were last synced to.
 	portsMu sync.Mutex
 	opened  map[store.ID][]string
+	// ttlsKept is when the DNS records of each standby pair's accounts
+	// were last kept short.
+	ttlsKept sync.Map
 }
 
 // refreshEvery is how often each server's health and capacity are read.

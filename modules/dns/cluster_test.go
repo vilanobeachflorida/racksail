@@ -90,6 +90,60 @@ func TestMovesKeepRecordsShortAndRepointThem(t *testing.T) {
 	}
 }
 
+// TestLoweredRecordsGoShorterStill lowers records lowered already further
+// when asked for less, as a move that wants them shorter does while a
+// standby pair keeps them short, and gives back the TTLs they had first.
+func TestLoweredRecordsGoShorterStill(t *testing.T) {
+	e, m := newEnv(t, nil)
+	ctx := context.Background()
+	a := e.Account(t)
+	zc := zoneChange(t, a, ZoneSpec{Name: "shop.test"})
+	e.MustApply(t, changeset.Request{Title: "Create the zone", Changes: []changeset.Change{
+		zc,
+		recordChange(t, a, RecordSpec{Zone: zc.ID, Name: "@", Type: TypeA, Value: "203.0.113.10", TTL: 3600}),
+		recordChange(t, a, RecordSpec{Zone: zc.ID, Name: "www", Type: TypeA, Value: "203.0.113.10"}),
+	}})
+	recs := &records{m: m}
+	lower := func(ttl uint32) {
+		t.Helper()
+		changes, err := recs.LowerTTLs(ctx, e.Store, a.ID, ttl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(changes) > 0 {
+			e.MustApply(t, changeset.Request{Title: "Lower", Changes: changes})
+		}
+	}
+	lower(300)
+	lower(60)
+	// Asking for more again leaves them as short as they are.
+	lower(300)
+	list, err := zoneRecords(ctx, e.Store, zc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range list {
+		want := map[string]string{"@": "3600", "www": "0"}[r.Spec.Name]
+		if r.Spec.TTL != 60 || r.Labels[movedTTLLabel] != want {
+			t.Errorf("%s: ttl %d, kept %q; want 60, kept %q", r.Spec.Name, r.Spec.TTL, r.Labels[movedTTLLabel], want)
+		}
+	}
+	changes, err := recs.Repoint(ctx, e.Store, a.ID, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Give back", Changes: changes})
+	if list, err = zoneRecords(ctx, e.Store, zc.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range list {
+		want := map[string]uint32{"@": 3600, "www": 0}[r.Spec.Name]
+		if r.Spec.TTL != want || r.Labels[movedTTLLabel] != "" {
+			t.Errorf("%s given back: ttl %d, kept %q; want %d", r.Spec.Name, r.Spec.TTL, r.Labels[movedTTLLabel], want)
+		}
+	}
+}
+
 // TestClusterSecondaryFollowsItsServer keeps one secondary per owner on
 // the server asked for, and drops it.
 func TestClusterSecondaryFollowsItsServer(t *testing.T) {

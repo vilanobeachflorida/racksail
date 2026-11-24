@@ -115,9 +115,6 @@ func (r *records) LowerTTLs(ctx context.Context, rd store.Reader, account store.
 	}
 	var out []changeset.Change
 	err = r.eachAccountRecord(ctx, rd, account, func(z *store.Object[ZoneSpec, ZoneStatus], rec *store.Object[RecordSpec, RecordStatus]) error {
-		if _, lowered := rec.Labels[movedTTLLabel]; lowered {
-			return nil
-		}
 		effective := rec.Spec.TTL
 		if effective == 0 {
 			effective = z.Spec.TTL
@@ -134,7 +131,11 @@ func (r *records) LowerTTLs(ctx context.Context, rd store.Reader, account store.
 		if labels == nil {
 			labels = map[string]string{}
 		}
-		labels[movedTTLLabel] = strconv.FormatUint(uint64(rec.Spec.TTL), 10)
+		// A record lowered already, and asked to be shorter still, keeps
+		// the TTL it had before it was first lowered, to give back.
+		if _, lowered := labels[movedTTLLabel]; !lowered {
+			labels[movedTTLLabel] = strconv.FormatUint(uint64(rec.Spec.TTL), 10)
+		}
 		c, err := recordUpdate(rec, spec, labels)
 		if err != nil {
 			return err

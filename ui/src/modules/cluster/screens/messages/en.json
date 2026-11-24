@@ -186,7 +186,7 @@
   "cluster.standby.keep": "Copies kept",
   "cluster.standby.keepHelp": "From 1 to 30; 3 by default.",
   "cluster.standby.method": "Failover",
-  "cluster.standby.methodHelp": "How visitors reach the standby once it takes over.",
+  "cluster.standby.methodHelp": "How visitors reach the standby once it takes over. By DNS, the pair keeps the TTLs of the accounts' records at 300 seconds at most, so resolvers soon follow.",
   "cluster.standby.methodDns": "Point the accounts' DNS records at the standby",
   "cluster.standby.methodFloating": "Move a failover address to the standby",
   "cluster.standby.address": "Failover address",
