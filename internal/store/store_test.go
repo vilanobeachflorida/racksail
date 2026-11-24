@@ -241,6 +241,34 @@ func TestUniqueIndexes(t *testing.T) {
 	})
 }
 
+// UniqueValues gives the values a resource would hold in a unique index as
+// the store compares them, so a lookup by each finds the resource that
+// holds it already, as an install that takes it over does.
+func TestUniqueValues(t *testing.T) {
+	forEachStore(t, func(t *testing.T, s Store, k *KindOf[testSiteSpec, testSiteStatus]) {
+		ctx := context.Background()
+		held := createSite(t, s, k, NewID("acct"), "Example.com", "shop.example.com")
+		planned, _ := k.Encode(k.New(AccountScope(NewID("acct")), testSiteSpec{Domains: []string{"EXAMPLE.com", "blog.example.com"}, Runtime: "php"}))
+		values, err := UniqueValues(k.Info(), "domain", planned)
+		if err != nil || !slices.Equal(values, []string{"example.com", "blog.example.com"}) {
+			t.Fatalf("the planned site's domains are %q, %v", values, err)
+		}
+		page, err := s.List(ctx, Query{Kind: k.Name(), Index: map[string]string{"domain": values[0]}})
+		if err != nil || len(page.Items) != 1 || page.Items[0].ID != held.ID {
+			t.Errorf("looking up %s finds %d sites, %v", values[0], len(page.Items), err)
+		}
+		for _, index := range []string{"runtime", "nothing"} {
+			if values, err := UniqueValues(k.Info(), index, planned); err != nil || values != nil {
+				t.Errorf("the %s index, which isn't a unique one, gives %q, %v", index, values, err)
+			}
+		}
+		planned.Spec = json.RawMessage(`{"domains":`)
+		if _, err := UniqueValues(k.Info(), "domain", planned); err == nil {
+			t.Error("a spec that isn't JSON gives values")
+		}
+	})
+}
+
 // A purged resource's ID only comes back through the undo of the change set
 // that deleted it, as the same resource, which carries on from the
 // generations it had. Its history and secrets never pass to anything else.

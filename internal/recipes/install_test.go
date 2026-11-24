@@ -12,6 +12,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,7 +22,9 @@ import (
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
 	"golang.org/x/crypto/blake2b"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/updates/sigstore"
 	"github.com/vilanobeachflorida/racksail/internal/updates/sigstore/sigstoretest"
@@ -475,5 +478,173 @@ func TestVerifyDownloads(t *testing.T) {
 	sg.Signature.Key = "https://github.com/someone/else/.github/workflows/release.yml@refs/tags/v1.0.0"
 	if _, err := v.Verify(ctx, sg); err == nil {
 		t.Error("another identity is refused")
+	}
+}
+
+// A change set's title names an item with its version, once: an item for
+// one line of a runtime has the line in its name already.
+func TestTitlesNameTheVersionOnce(t *testing.T) {
+	for _, c := range []struct{ name, version, want string }{
+		{"WordPress", "6.8.3", "WordPress 6.8.3"},
+		{"PHP 8.4", "8.4", "PHP 8.4"},
+		{"PHP 5.4", "5.4.45", "PHP 5.4.45"},
+		{"Node.js 22", "22.23.3", "Node.js 22.23.3"},
+		{"Ruby 3.4", "3.40.1", "Ruby 3.4 3.40.1"},
+		{"Python 3", "3.12", "Python 3.12"},
+		{"MariaDB 11.8", "11.8", "MariaDB 11.8"},
+		{"Fastmail", "", "Fastmail"},
+	} {
+		if got := named(c.name, c.version); got != c.want {
+			t.Errorf("%s at %s is %q, not %q", c.name, c.version, got, c.want)
+		}
+	}
+}
+
+// An item whose version is a line changes by new revisions of its recipe,
+// which the panel finds as upgrades and forgets once applied. A recipe
+// changed at the same version without a newer revision is no upgrade,
+// since UpgradeRequest wouldn't make one.
+func TestRevisionUpgradesAreFound(t *testing.T) {
+	ctx := context.Background()
+	srv := healthServer(t)
+	recipe := checkedRecipe(srv)
+	c := newCatalogServer(t)
+	c.add(recipe, nil)
+	p := newPanel(t, nil)
+	cat := p.addCatalog(t, c, c.srv.URL)
+	if _, err := p.catalogs.Sync(ctx, cat); err != nil {
+		t.Fatal(err)
+	}
+	req, err := p.recipes.InstallRequest(ctx, InstallInput{Source: Source{Catalog: cat, Item: "wordpress"}, Scope: p.newAccount(t),
+		Inputs: map[string]any{"domain": "blog.example.com", "dbPassword": "correct horse"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cs := p.submit(t, req); cs.State != changeset.StateApplied {
+		t.Fatalf("install: %s %s", cs.State, mustJSON(cs.Error))
+	}
+	id := req.Changes[0].ID
+	status := func() InstallationStatus {
+		t.Helper()
+		p.recipes.findUpgrade(ctx, InstallationKind, id)
+		inst, err := InstallationKind.Get(ctx, p.store, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return inst.Status
+	}
+	if st := status(); st.Upgrade != "" || st.UpgradeRevision != 0 {
+		t.Fatalf("the recipe installed is offered as an upgrade: %+v", st)
+	}
+
+	c.add(strings.Replace(recipe, "summary: The blogging platform and CMS.", "summary: The blogging platform.", 1), nil)
+	if _, err := p.catalogs.Sync(ctx, cat); err != nil {
+		t.Fatal(err)
+	}
+	if st := status(); st.Upgrade != "" {
+		t.Errorf("a recipe changed without a newer revision is offered: %+v", st)
+	}
+
+	c.add(strings.Replace(recipe, `version: "6.8.3"`, "version: \"6.8.3\"\nrevision: 2", 1), nil)
+	if _, err := p.catalogs.Sync(ctx, cat); err != nil {
+		t.Fatal(err)
+	}
+	if st := status(); st.Upgrade != "6.8.3" || st.UpgradeRevision != 2 {
+		t.Fatalf("the newer revision isn't offered: %+v", st)
+	}
+	up, err := p.recipes.UpgradeRequest(ctx, id, UpgradeInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if up.Title != "Upgrade WordPress 6.8.3" {
+		t.Errorf("the upgrade to a new revision is called %q", up.Title)
+	}
+	if cs := p.submit(t, up); cs.State != changeset.StateApplied {
+		t.Fatalf("upgrade: %s %s", cs.State, mustJSON(cs.Error))
+	}
+	inst, err := InstallationKind.Get(ctx, p.store, id)
+	if err != nil || inst.Spec.Revision != 2 || inst.Status.Upgrade != "" || inst.Status.UpgradeRevision != 0 {
+		t.Fatalf("after the upgrade the installation is at revision %d, offered %+v: %v", inst.Spec.Revision, inst.Status, err)
+	}
+	if st := status(); st.Upgrade != "" {
+		t.Errorf("the revision installed is offered again: %+v", st)
+	}
+}
+
+// resourcesReader reads the resources it holds, for a plan that looks at
+// the resources an installation lists.
+type resourcesReader []*store.Resource
+
+func (r resourcesReader) Get(_ context.Context, id store.ID) (*store.Resource, error) {
+	for _, res := range r {
+		if res.ID == id {
+			return res, nil
+		}
+	}
+	return nil, store.ErrNotFound.New("what", string(id))
+}
+
+func (r resourcesReader) List(context.Context, store.Query) (*store.Page, error) {
+	return &store.Page{}, nil
+}
+
+// An upgrade to another version of an item that snapshots its data first
+// snapshots what holds data before its resources change. A new revision
+// at the version installed takes no snapshot, since the data stays as
+// that version keeps it, as the marketplace says before the upgrade.
+func TestOnlyNewVersionsSnapshotTheData(t *testing.T) {
+	db := &store.Resource{Meta: store.Meta{ID: store.NewID("db"), Kind: "databases.database"}}
+	e := NewEngine(EngineOptions{
+		DataKinds: func(kind string) bool { return kind == "databases.database" },
+		DataPaths: func(_ context.Context, r *store.Resource) ([]string, error) {
+			return []string{"/srv/databases/" + string(r.ID)}, nil
+		},
+	})
+	obj := &store.Object[InstallationSpec, InstallationStatus]{Meta: store.Meta{ID: store.NewID("inst"), Kind: InstallationKind.Name()}}
+	obj.Spec = InstallationSpec{Item: "wordpress", Name: "WordPress", Version: "6.8.3", Revision: 2,
+		Recipe:    wordpress + "upgrade: {strategy: snapshot-then-replace}\n",
+		Resources: []InstalledResource{{Name: "db", Kind: db.Kind, ID: db.ID}}}
+	for _, c := range []struct {
+		name, applied string
+		snapshot      bool
+	}{
+		{"an install", "", false},
+		{"an upgrade from 6.8.2", "6.8.2", true},
+		{"a new revision of 6.8.3", "6.8.3", false},
+	} {
+		obj.Status.Applied = c.applied
+		plan, err := installationReconciler{e: e}.Plan(context.Background(), obj, reconcile.Request{Read: resourcesReader{db}})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		i := slices.IndexFunc(plan.Steps, func(s agent.Step) bool { return s.Op == agent.SnapshotPaths.Name() })
+		if (i >= 0) != c.snapshot {
+			t.Errorf("%s snapshots the data: %v, %s", c.name, i >= 0, mustJSON(plan.Steps))
+			continue
+		}
+		if i >= 0 && !strings.Contains(string(mustJSON(plan.Steps[i].Input)), "/srv/databases/"+string(db.ID)) {
+			t.Errorf("%s snapshots %s", c.name, mustJSON(plan.Steps[i].Input))
+		}
+	}
+}
+
+func TestOffered(t *testing.T) {
+	installed := InstallationSpec{Version: "8.4", Revision: 2, RecipeSHA256: "aaa"}
+	for _, c := range []struct {
+		name     string
+		item     IndexItem
+		version  string
+		revision int
+	}{
+		{"the same recipe", IndexItem{Version: "8.4", Revision: 2, SHA256: "aaa"}, "", 0},
+		{"a newer revision", IndexItem{Version: "8.4", Revision: 3, SHA256: "bbb"}, "8.4", 3},
+		{"another recipe at the same revision", IndexItem{Version: "8.4", Revision: 2, SHA256: "bbb"}, "", 0},
+		{"an older revision", IndexItem{Version: "8.4", Revision: 1, SHA256: "bbb"}, "", 0},
+		{"another version", IndexItem{Version: "8.5", SHA256: "ccc"}, "8.5", 0},
+		{"another version at a revision", IndexItem{Version: "8.5", Revision: 4, SHA256: "ccc"}, "8.5", 4},
+	} {
+		if version, revision := offered(installed, c.item); version != c.version || revision != c.revision {
+			t.Errorf("%s offers %q at revision %d, not %q at %d", c.name, version, revision, c.version, c.revision)
+		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -140,6 +141,35 @@ type Backup = capabilities.Backup
 // BackupProvider declares backup coverage of a module's kinds.
 type BackupProvider interface {
 	Backups() []Backup
+}
+
+// UseProvider says whether something besides the installation that made a
+// resource of one of the module's kinds still uses it, as sites use the
+// runtime a runtime item installed. Uninstalling the item, or an upgrade
+// that drops the resource, then leaves it in place for the module to
+// remove once nothing uses it. The recipe engine asks with the reader it
+// plans against in ctx.
+type UseProvider interface {
+	InUse(ctx context.Context, r *store.Resource) (bool, error)
+}
+
+// InUseOf asks the module a resource's kind belongs to whether something
+// besides its installation still uses it, for the recipe engine
+// (recipes.EngineOptions.InUse). Kinds of modules that don't say are used
+// by nothing else.
+func InUseOf(reg *Registry) func(ctx context.Context, r *store.Resource) (bool, error) {
+	return func(ctx context.Context, r *store.Resource) (bool, error) {
+		id, _, _ := strings.Cut(r.Kind, ".")
+		m, ok := reg.Get(id)
+		if !ok {
+			return false, nil
+		}
+		up, ok := m.(UseProvider)
+		if !ok {
+			return false, nil
+		}
+		return up.InUse(ctx, r)
+	}
 }
 
 // CapabilityProvider provides capabilities to other modules: an

@@ -85,8 +85,11 @@ type InstallationStatus struct {
 	Downloads []VerifiedDownload `json:"downloads,omitempty" doc:"Upstream files checked against the recipe"`
 	Health    []HealthResult     `json:"health,omitempty" doc:"How the recipe's health checks went the last time they ran"`
 	CheckedAt *time.Time         `json:"checkedAt,omitempty" doc:"When the health checks last ran"`
-	// Upgrade is a newer version the catalog offers.
-	Upgrade string `json:"upgrade,omitempty" doc:"A newer version the catalog offers"`
+	// Upgrade is a newer version the catalog offers, or the version
+	// installed when the catalog offers a newer revision of its recipe,
+	// UpgradeRevision, as for an item whose version is a runtime's line.
+	Upgrade         string `json:"upgrade,omitempty" doc:"A newer version the catalog offers, or the version installed when it offers a newer revision of the recipe"`
+	UpgradeRevision int    `json:"upgradeRevision,omitempty" doc:"The revision of the recipe the catalog offers at that version"`
 }
 
 // InstallationHealth is how the health checks went.
@@ -211,9 +214,16 @@ type EngineOptions struct {
 	// any worth keeping now, which an app whose volumes are all caches
 	// doesn't; without it, every one does.
 	HoldsData func(ctx context.Context, r *store.Resource) (bool, error)
-	Facts     func(ctx context.Context) (system.MachineFacts, error)
-	Logger    *slog.Logger
-	Now       func() time.Time
+	// InUse says whether something besides the installation uses a
+	// resource it made, as sites use the runtime a runtime item installed.
+	// Uninstalling, or an upgrade that drops the resource, leaves such a
+	// resource in place, detached, for its module to remove once nothing
+	// uses it; without InUse, nothing does. The reader the engine plans
+	// against is in ctx (store.ReaderFrom).
+	InUse  func(ctx context.Context, r *store.Resource) (bool, error)
+	Facts  func(ctx context.Context) (system.MachineFacts, error)
+	Logger *slog.Logger
+	Now    func() time.Time
 }
 
 // Engine installs, upgrades and uninstalls recipes, each as one change set.
@@ -429,6 +439,9 @@ func (e *Engine) InstallRequest(ctx context.Context, in InstallInput) (changeset
 	if err != nil {
 		return changeset.Request{}, err
 	}
+	if err := e.adopt(ctx, req.Changes); err != nil {
+		return changeset.Request{}, err
+	}
 	instID := store.NewID(kind.Info().Prefix)
 	spec := p.spec
 	spec.Item, spec.ItemKind, spec.Name, spec.Version, spec.Revision = r.ID, r.Kind, r.Name, r.Version, r.Revision
@@ -452,8 +465,23 @@ func (e *Engine) InstallRequest(ctx context.Context, in InstallInput) (changeset
 		return changeset.Request{}, err
 	}
 	req.Changes = append(append(append(on, installation), req.Changes...), confirm(kind, instID))
-	req.Title = "Install " + r.Name + " " + r.Version
+	req.Title = "Install " + named(r.Name, r.Version)
 	return req, nil
+}
+
+// named names an item at a version for a change set's title: by its name
+// and the version, by its name alone when that ends with the version, as
+// the name of an item for one line of a runtime, such as PHP 8.4, does,
+// and with the version in place of the line its name ends with, such as
+// PHP 5.4.45 for PHP 5.4.
+func named(name, version string) string {
+	if version == "" || strings.HasSuffix(name, " "+version) {
+		return name
+	}
+	if i := strings.LastIndexByte(name, ' '); i >= 0 && strings.HasPrefix(version, name[i+1:]+".") {
+		return name[:i+1] + version
+	}
+	return name + " " + version
 }
 
 // Installation returns an installation of either kind, for callers that
@@ -489,8 +517,8 @@ type UpgradeInput struct {
 // installation first, which checks the new version's upstream files and
 // snapshots the data when the recipe asks, then updates of the resources
 // both versions have, new ones, the removal of those the new version
-// dropped that hold no data worth keeping and that nothing kept uses, and
-// last the health checks.
+// dropped that hold no data worth keeping and that nothing kept or else
+// uses, and last the health checks.
 func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInput) (changeset.Request, error) {
 	inst, kind, err := e.installation(ctx, id)
 	if err != nil {
@@ -597,10 +625,10 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 		}
 	}
 	// What the new version drops is kept, detached, when it holds data
-	// worth keeping, as uninstalling with the data decides, or when what
-	// stays refers to it, with what it refers to or its entry in the
-	// installed recipe depends on; the rest goes, the resources made last
-	// first.
+	// worth keeping, as uninstalling with the data decides, when something
+	// else uses it, or when what stays refers to it, with what it refers to
+	// or its entry in the installed recipe depends on; the rest goes, the
+	// resources made last first.
 	var gone []InstalledResource
 	specs := map[store.ID][]byte{}
 	kept := map[store.ID]bool{}
@@ -628,6 +656,11 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 		if kept[res.ID], err = e.keeps(ctx, cur, true); err != nil {
 			return changeset.Request{}, err
 		}
+		if !kept[res.ID] {
+			if kept[res.ID], err = e.inUse(ctx, cur); err != nil {
+				return changeset.Request{}, err
+			}
+		}
 		gone = append(gone, res)
 	}
 	keepReferenced(gone, specs, e.needs(before, gone), kept)
@@ -654,7 +687,12 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 	if err != nil {
 		return changeset.Request{}, err
 	}
-	req := changeset.Request{Title: "Upgrade " + r.Name + " to " + r.Version, Changes: on}
+	title := "Upgrade " + r.Name + " to " + r.Version
+	if r.Version == inst.Spec.Version {
+		// A new revision of the recipe keeps the version.
+		title = "Upgrade " + named(r.Name, r.Version)
+	}
+	req := changeset.Request{Title: title, Changes: on}
 	req.Changes = append(req.Changes, changeset.Change{Op: changeset.OpUpdate, Kind: kind.Info().Name, ID: inst.ID, Spec: raw})
 	req.Changes = append(req.Changes, changes...)
 	req.Changes = append(req.Changes, dropped...)
@@ -723,6 +761,118 @@ func (e *Engine) keepFilled(ctx context.Context, changes []changeset.Change, ord
 		changes[i].Spec = next.Spec
 	}
 	return nil
+}
+
+// adopt turns the creates of a recipe's resources into updates of the
+// resources that stand for them already, where their kind's unique index
+// says so (store.Index.Adopt): a runtime item takes over the runtime of
+// its line a site installed first rather than fail on it. What the
+// resource has that the recipe doesn't set stays, as through an upgrade,
+// and references to the resource the recipe would have made point at the
+// one it takes over. The update is made at the revision the resource has
+// now, so of two installs taking it over at once, the second fails with a
+// conflict rather than take it from the first. A resource another
+// installation holds, or one of another owner, isn't taken, so the install
+// fails on its unique value as before.
+func (e *Engine) adopt(ctx context.Context, changes []changeset.Change) error {
+	ctx = store.WithReader(ctx, e.opts.Store)
+	ids := map[store.ID]store.ID{}
+	for i, ch := range changes {
+		if ch.Op != changeset.OpCreate {
+			continue
+		}
+		k, ok := e.opts.Kinds.Get(ch.Kind)
+		if !ok {
+			continue
+		}
+		found, err := e.adoptable(ctx, k, ch)
+		if err != nil {
+			return err
+		}
+		if found == nil {
+			continue
+		}
+		var doc, cur map[string]any
+		if err := json.Unmarshal(ch.Spec, &doc); err != nil || doc == nil {
+			continue
+		}
+		json.Unmarshal(found.Spec, &cur)
+		carry(doc, cur, nil)
+		next := found.Clone()
+		if next.Spec, err = json.Marshal(doc); err != nil {
+			return err
+		}
+		if err := k.Default(ctx, next); err != nil {
+			return err
+		}
+		ids[ch.ID] = found.ID
+		changes[i].ID, changes[i].Op, changes[i].Scope, changes[i].Spec = found.ID, changeset.OpUpdate, store.Scope{}, next.Spec
+		changes[i].Revision = found.Revision
+	}
+	for i := range changes {
+		changes[i].Spec = replaceIDs(changes[i].Spec, ids)
+	}
+	return nil
+}
+
+// adoptable returns the resource a create would take over: one of its
+// kind and owner holding a value of an adopting unique index the created
+// resource would hold, which no installation that is still there holds.
+// An index unique within each owner is looked up in the create's alone.
+func (e *Engine) adoptable(ctx context.Context, k store.Kind, ch changeset.Change) (*store.Resource, error) {
+	info := k.Info()
+	var planned *store.Resource
+	for _, ix := range info.Indexes {
+		if !ix.Unique || !ix.Adopt {
+			continue
+		}
+		if planned == nil {
+			planned = &store.Resource{Meta: store.Meta{ID: ch.ID, Kind: info.Name, Scope: ch.Scope}, Spec: bytes.Clone(ch.Spec)}
+			if err := k.Default(ctx, planned); err != nil {
+				return nil, err
+			}
+		}
+		values, err := store.UniqueValues(info, ix.Name, planned)
+		if err != nil {
+			return nil, err
+		}
+		for _, v := range values {
+			q := store.Query{Kind: info.Name, Index: map[string]string{ix.Name: v}, Limit: 1}
+			if ix.PerScope {
+				q.Scope = &ch.Scope
+			}
+			page, err := e.opts.Store.List(ctx, q)
+			if err != nil {
+				return nil, err
+			}
+			if len(page.Items) == 0 || page.Items[0].Deleted() || page.Items[0].Scope != ch.Scope {
+				continue
+			}
+			held, err := e.held(ctx, page.Items[0])
+			if err != nil || held {
+				return nil, err
+			}
+			return page.Items[0], nil
+		}
+	}
+	return nil, nil
+}
+
+// held reports whether an installation that is still there holds a
+// resource, by the label it put on it.
+func (e *Engine) held(ctx context.Context, r *store.Resource) (bool, error) {
+	id := r.Labels["racksail.com/installation"]
+	if id == "" {
+		return false, nil
+	}
+	inst, err := e.opts.Store.Get(ctx, store.ID(id))
+	if store.ErrNotFound.Is(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return !inst.Deleted(), nil
 }
 
 // carry copies into doc the fields cur has that neither doc nor set, the
@@ -829,7 +979,8 @@ type UninstallInput struct {
 
 // UninstallRequest builds the change set that uninstalls an installation:
 // its resources in reverse order, except those that hold data when they
-// are kept, and the installation itself.
+// are kept and those something else still uses, and the installation
+// itself.
 func (e *Engine) UninstallRequest(ctx context.Context, id store.ID, in UninstallInput) (changeset.Request, error) {
 	inst, kind, err := e.installation(ctx, id)
 	if err != nil {
@@ -859,6 +1010,11 @@ func (e *Engine) UninstallRequest(ctx context.Context, id store.ID, in Uninstall
 		if kept[res.ID], err = e.keeps(ctx, r, keepData); err != nil {
 			return changeset.Request{}, err
 		}
+		if !kept[res.ID] {
+			if kept[res.ID], err = e.inUse(ctx, r); err != nil {
+				return changeset.Request{}, err
+			}
+		}
 	}
 	keepReferenced(inst.Spec.Resources, specs, e.needs(recipe, inst.Spec.Resources), kept)
 	req := changeset.Request{Title: "Uninstall " + inst.Spec.Name}
@@ -875,6 +1031,16 @@ func (e *Engine) UninstallRequest(ctx context.Context, id store.ID, in Uninstall
 	}
 	req.Changes = append(req.Changes, changeset.Change{Op: changeset.OpDelete, Kind: kind.Info().Name, ID: inst.ID})
 	return req, nil
+}
+
+// inUse reports whether something besides the installation uses a
+// resource it made, which uninstalling it, or an upgrade that drops the
+// resource, then leaves to what uses it.
+func (e *Engine) inUse(ctx context.Context, r *store.Resource) (bool, error) {
+	if e.opts.InUse == nil {
+		return false, nil
+	}
+	return e.opts.InUse(store.WithReader(ctx, e.opts.Store), r)
 }
 
 // keeps reports whether uninstalling, or an upgrade that drops a resource,
@@ -1142,7 +1308,8 @@ func (e *Engine) Run(ctx context.Context) {
 	}
 }
 
-// findUpgrade records a newer version the installation's catalog offers.
+// findUpgrade records a newer version the installation's catalog offers,
+// or a newer revision of its recipe at the version installed.
 func (e *Engine) findUpgrade(ctx context.Context, kind store.Kind, id store.ID) {
 	inst, _, err := e.installation(ctx, id)
 	if err != nil || inst.Spec.Catalog == "" || e.opts.Catalogs == nil {
@@ -1152,13 +1319,24 @@ func (e *Engine) findUpgrade(ctx context.Context, kind store.Kind, id store.ID) 
 	if err != nil {
 		return
 	}
-	upgrade := ""
-	if it.Version != inst.Spec.Version {
-		upgrade = it.Version
+	upgrade, revision := offered(inst.Spec, it.IndexItem)
+	if inst.Status.Upgrade != upgrade || inst.Status.UpgradeRevision != revision {
+		e.record(ctx, kind, id, func(st *InstallationStatus) { st.Upgrade, st.UpgradeRevision = upgrade, revision })
 	}
-	if inst.Status.Upgrade != upgrade {
-		e.record(ctx, kind, id, func(st *InstallationStatus) { st.Upgrade = upgrade })
+}
+
+// offered is the upgrade an index item offers an installation, as
+// UpgradeRequest would make it: another version, or a newer revision of
+// another recipe at the same version, which is how items whose version is
+// a line, such as a runtime's, change. Nothing is offered when neither.
+func offered(s InstallationSpec, it IndexItem) (version string, revision int) {
+	switch {
+	case it.Version != s.Version:
+		return it.Version, it.Revision
+	case it.Revision > s.Revision && it.SHA256 != s.RecipeSHA256:
+		return it.Version, it.Revision
 	}
+	return "", 0
 }
 
 // Reconcilers returns the reconcilers of the installation kinds.
@@ -1173,9 +1351,11 @@ type installationReconciler struct {
 	e *Engine
 }
 
-// Plan snapshots the data of an installation that is upgraded with the
-// snapshot-then-replace strategy, before its resources change, and lists
-// the upstream files applying it checks.
+// Plan snapshots the data of an installation upgraded to another version
+// with the snapshot-then-replace strategy, before its resources change,
+// and lists the upstream files applying it checks. A new revision at the
+// version installed takes no snapshot: the data stays as that version
+// keeps it.
 func (r installationReconciler) Plan(ctx context.Context, obj *store.Object[InstallationSpec, InstallationStatus], req reconcile.Request) (reconcile.Plan, error) {
 	if obj.Deleted() {
 		return reconcile.Plan{}, nil
@@ -1280,8 +1460,8 @@ func (r installationReconciler) Apply(ctx context.Context, obj *store.Object[Ins
 		return st, err
 	}
 	st.Applied = obj.Spec.Version
-	if st.Upgrade == obj.Spec.Version {
-		st.Upgrade = ""
+	if st.Upgrade == obj.Spec.Version && st.UpgradeRevision <= obj.Spec.Revision {
+		st.Upgrade, st.UpgradeRevision = "", 0
 	}
 	return st, nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -111,7 +112,7 @@ func inboxItems(ctx context.Context, svc *modules.Services, now time.Time) ([]in
 		view := v.view(ctx, svc.Store, inst)
 		open := []inbox.Action{{Type: inbox.ActionOpenResource, Title: "Open it", Target: string(inst.ID)}}
 		if view.Upgrade != "" {
-			out = append(out, inbox.Item{
+			item := inbox.Item{
 				ID: "marketplace.upgrade." + string(inst.ID), Category: inbox.CategoryUpdate, Severity: events.SeverityInfo,
 				Code:    "upgrade_available",
 				Params:  map[string]string{"name": inst.Spec.Name, "version": inst.Spec.Version, "upgrade": view.Upgrade},
@@ -119,7 +120,15 @@ func inboxItems(ctx context.Context, svc *modules.Services, now time.Time) ([]in
 				Message: inst.Spec.Version + " is installed. The upgrade is previewed before it changes anything, and can be undone.",
 				Time:    now, Subject: inst.ID, Kind: inst.Kind, Scope: inst.Scope, Actions: open,
 				Version: view.Upgrade, Access: inbox.Access{Resource: &meta},
-			})
+			}
+			if view.revisionOnly() {
+				revision := strconv.Itoa(view.UpgradeRevision)
+				item.Code, item.Version = "revision_available", view.Upgrade+" revision "+revision
+				item.Params = map[string]string{"name": inst.Spec.Name, "version": inst.Spec.Version, "revision": revision}
+				item.Title = "A new revision of " + inst.Spec.Name + " is available"
+				item.Message = "Its catalog changed its recipe, which keeps " + inst.Spec.Version + ". The upgrade is previewed before it changes anything, and can be undone."
+			}
+			out = append(out, item)
 		}
 		switch view.flag() {
 		case "broken":

@@ -1,0 +1,35 @@
+# Written from the web module's runtimes by go test ./modules/web -update; edit those instead.
+format: 1
+kind: runtime
+id: deno-2
+name: Deno 2
+version: "2"
+summary: Deno 2, the JavaScript and TypeScript runtime, from its pinned release archive.
+description: >-
+  Deno 2, the JavaScript and TypeScript runtime, from its release archives on GitHub, pinned by checksum: the
+  newest release of the line Racksail knows, and a newer one with a newer Racksail. Sites on Deno 2 run on it
+  as on one the web module installs for them. It stays installed while the item is, whether or not a site uses
+  it. Uninstalling the item removes it when no site runs on it, and otherwise leaves it to the sites, which
+  keep it until the last of them moves to another version. No end of life is published for Deno 2: Deno fixes
+  its newest releases.
+license: MIT
+licenseClass: open-source
+homepage: https://deno.com/
+source: https://github.com/denoland/deno
+icon: icon.svg
+categories: [javascript, typescript]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires:
+  modules: [web]
+resources:
+  - name: deno
+    kind: web.runtime
+    spec:
+      name: deno
+      version: "2"
+health:
+  - {type: resource, target: deno}
+upgrade:
+  strategy: in-place
+tests:
+  timeoutSeconds: 900

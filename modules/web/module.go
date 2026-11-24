@@ -192,7 +192,7 @@ func (m *Module) Hints() []modules.Hint {
 			Examples: []string{"List the plugins of my WordPress site", "Run composer install on my Laravel site"}},
 		{Kind: Site.Name(), Action: actionPush, Description: "Copies a staging site's files, database or both to its production site, after a snapshot of production.",
 			Examples: []string{"Push staging to production, files only"}},
-		{Kind: Runtime.Name(), Description: "Runtimes install themselves the first time a site needs them and go when none does; patch releases follow automatically."},
+		{Kind: Runtime.Name(), Description: "Runtimes install themselves the first time a site needs them and go when none does, unless a runtime item from the catalog installed them, which keeps them while it is installed; patch releases follow automatically."},
 	}
 }
 

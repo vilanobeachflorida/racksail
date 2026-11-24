@@ -53,7 +53,9 @@ func newAddonRuntime(ctx context.Context, cfg config.Config, db *store.DB, st st
 
 // newRecipes builds the catalog client and the recipe engine. Catalogs are
 // fetched only while the marketplace module is on; what holds data, which
-// uninstalls may keep and upgrades snapshot, is what modules back up.
+// uninstalls may keep and upgrades snapshot, is what modules back up, and
+// what else still uses a resource, which uninstalls leave, is what its
+// module says.
 func newRecipes(cfg config.Config, st store.Store, kinds *store.KindRegistry, reg *modules.Registry, manager *modules.Manager,
 	agentClient agent.Client, facts func(ctx context.Context) (system.MachineFacts, error), log *slog.Logger) (*recipes.Catalogs, *recipes.Engine, error) {
 	catalogs := recipes.NewCatalogs(recipes.CatalogOptions{
@@ -99,6 +101,7 @@ func newRecipes(cfg config.Config, st store.Store, kinds *store.KindRegistry, re
 			}
 			return b.Holds(ctx, r)
 		},
+		InUse: modules.InUseOf(reg),
 	})
 	return catalogs, engine, nil
 }

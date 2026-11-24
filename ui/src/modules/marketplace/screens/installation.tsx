@@ -66,12 +66,14 @@ function addonOf(inst: Installation): Made | undefined {
 }
 
 /**
- * Moving an installation to the version its catalog offers: what the new
- * version asks for, the license of one that isn't open source, and an
- * add-on's new permissions, to approve before the preview.
+ * Moving an installation to the version its catalog offers, or to a newer
+ * revision of its recipe that keeps the version: what the new version asks
+ * for, the license of one that isn't open source, and an add-on's new
+ * permissions, to approve before the preview.
  */
 function Upgrade({ inst }: { inst: Installation }) {
   const intl = useIntl();
+  const revision = inst.upgrade === inst.version;
   const api = useApi();
   const latest = useItem(inst.catalog ?? "", inst.item, undefined, Boolean(inst.catalog));
   const change = useChange();
@@ -92,10 +94,14 @@ function Upgrade({ inst }: { inst: Installation }) {
     }
     const license = asksLicense ? { acceptLicense: true } : {};
     change.start(
-      intl.formatMessage(m("marketplace.installation.upgradeTitle"), {
-        name: inst.name,
-        version: inst.upgrade,
-      }),
+      intl.formatMessage(
+        m(
+          revision
+            ? "marketplace.installation.revisionTitle"
+            : "marketplace.installation.upgradeTitle",
+        ),
+        { name: inst.name, version: inst.upgrade },
+      ),
       undefined,
       {
         send: (options) =>
@@ -114,14 +120,24 @@ function Upgrade({ inst }: { inst: Installation }) {
     <Card>
       <CardHeader>
         <CardTitle>
-          {intl.formatMessage(m("marketplace.installation.upgradeHeading"), {
-            version: inst.upgrade,
-          })}
+          {intl.formatMessage(
+            m(
+              revision
+                ? "marketplace.installation.revisionHeading"
+                : "marketplace.installation.upgradeHeading",
+            ),
+            { version: inst.upgrade },
+          )}
         </CardTitle>
         <CardDescription>
-          {intl.formatMessage(m("marketplace.installation.upgradeStrategy"), {
-            strategy: selector(inst.strategy || "in-place"),
-          })}
+          {intl.formatMessage(
+            m(
+              revision
+                ? "marketplace.installation.revisionStrategy"
+                : "marketplace.installation.upgradeStrategy",
+            ),
+            { strategy: selector(inst.strategy || "in-place"), version: inst.version },
+          )}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -185,7 +201,14 @@ function Upgrade({ inst }: { inst: Installation }) {
             busy={latest.isPending && Boolean(inst.catalog)}
           >
             <ArrowUpCircle aria-hidden="true" />
-            {intl.formatMessage(m("marketplace.installation.upgrade"), { version: inst.upgrade })}
+            {intl.formatMessage(
+              m(
+                revision
+                  ? "marketplace.installation.revisionUpgrade"
+                  : "marketplace.installation.upgrade",
+              ),
+              { version: inst.upgrade },
+            )}
           </Button>
         )}
       </CardContent>
