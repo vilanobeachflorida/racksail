@@ -18,6 +18,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -98,6 +99,13 @@ type CopiedSubvolume struct {
 	Copy     string `json:"copy" doc:"Its last copy on the standby"`
 }
 
+// FailoverInput is what failing over may do first.
+type FailoverInput struct {
+	// CopyFirst makes one last copy before the failover, while the primary
+	// still answers, as before taking it down.
+	CopyFirst bool `json:"copyFirst,omitempty" doc:"Make one last copy first, while the primary still answers, so the standby misses only what changes while it fails over. For a failover you plan, such as to take the primary down; not when the primary's data went bad, which the copy would bring along"`
+}
+
 // Standby is the cluster.standby kind.
 var Standby = store.Define[StandbySpec, StandbyStatus](store.KindInfo{
 	Name: "cluster.standby", Prefix: "standby", Scope: store.ScopeServer,
@@ -116,8 +124,9 @@ var Standby = store.Define[StandbySpec, StandbyStatus](store.KindInfo{
 		{
 			Name: "failover", Title: "Fail over", Summary: "Run the primary's accounts on the standby",
 			Description: "Runs the primary's accounts and database servers on the standby from the last copy, loads the databases' dumps, " +
-				"and sends their traffic to the standby. What changed on the primary since the last copy isn't on the standby.",
-			Risk: store.RiskHigh, Long: true, Past: "failed_over", ChangeTitle: "Fail a server over to its standby",
+				"and sends their traffic to the standby. What changed on the primary since the last copy isn't on the standby, " +
+				"unless the failover makes one last copy first, while the primary still answers.",
+			Risk: store.RiskHigh, Long: true, Past: "failed_over", ChangeTitle: "Fail a server over to its standby", Input: FailoverInput{},
 		},
 		{
 			Name: "failback", Title: "Fail back", Summary: "Return the accounts to the primary",
@@ -376,8 +385,18 @@ func (r *standbyReconciler) PlanAction(ctx context.Context, req reconcile.Action
 		}
 		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "receive", Target: copies, Server: string(obj.Spec.Standby)})
 	case "failover":
+		in, err := failoverInput(req.Input)
+		if err != nil {
+			return reconcile.ActionPlan{}, err
+		}
 		if !canFailOver(obj.Status) {
 			return reconcile.ActionPlan{}, ErrStandbyState.New("state", obj.Status.State)
+		}
+		if in.CopyFirst {
+			if obj.Status.State != StateStandingBy {
+				return reconcile.ActionPlan{}, ErrStandbyCopyFirst.New("name", obj.Spec.Name)
+			}
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "receive", Target: copies, Server: string(obj.Spec.Standby)})
 		}
 		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "restore", Target: "the primary's accounts and databases", Server: string(obj.Spec.Standby), Destructive: true})
 	case "failback":
@@ -401,11 +420,27 @@ func (r *standbyReconciler) ApplyAction(ctx context.Context, req reconcile.Actio
 	case "copy":
 		return nil, r.m.copyStandby(ctx, req.Resource.ID, nil)
 	case "failover":
-		return nil, r.m.failover(ctx, req.Resource.ID, nil)
+		in, err := failoverInput(req.Input)
+		if err != nil {
+			return nil, err
+		}
+		return nil, r.m.failoverWith(ctx, req.Resource.ID, in, nil)
 	case "failback":
 		return nil, r.m.failback(ctx, req.Resource.ID, nil)
 	}
 	return nil, fmt.Errorf("unknown action %s", req.Action)
+}
+
+// failoverInput reads the failover action's input, which may be left out.
+func failoverInput(raw json.RawMessage) (FailoverInput, error) {
+	var in FailoverInput
+	if len(raw) == 0 || string(raw) == "null" {
+		return in, nil
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return in, i18n.Invalid(i18n.Field("input", i18n.ErrBadValue, "reason", err.Error()))
+	}
+	return in, nil
 }
 
 // runStandbyCopy is the jobStandbyCopy handler.
@@ -586,6 +621,13 @@ func (m *Module) copyStandby(ctx context.Context, id store.ID, rep jobs.Reporter
 		}
 		_ = m.writeStandby(context.WithoutCancel(ctx), id, func(st *StandbyStatus) { st.Error, st.NextCopy = msg, &next })
 	}()
+	return m.copyOnce(ctx, pair, rep)
+}
+
+// copyOnce makes one copy of a pair's primary on its standby, for a copy
+// or failover that holds the pair.
+func (m *Module) copyOnce(ctx context.Context, pair *store.Object[StandbySpec, StandbyStatus], rep jobs.Reporter) error {
+	id := pair.ID
 	progress := func(done, total int64, msg string) {
 		if rep != nil {
 			rep.Progress(done, total, msg)
@@ -786,7 +828,13 @@ func inCopy(subvolumes []CopiedSubvolume, p string) string {
 
 // failover runs a pair's primary's accounts and database servers on the
 // standby from the last copy and sends their traffic there.
-func (m *Module) failover(ctx context.Context, id store.ID, rep jobs.Reporter) (err error) {
+func (m *Module) failover(ctx context.Context, id store.ID, rep jobs.Reporter) error {
+	return m.failoverWith(ctx, id, FailoverInput{}, rep)
+}
+
+// failoverWith is failover, making one last copy first when asked. A copy
+// that fails leaves the pair standing by.
+func (m *Module) failoverWith(ctx context.Context, id store.ID, in FailoverInput, rep jobs.Reporter) (err error) {
 	svc := m.services()
 	if svc == nil {
 		return ErrHubUnavailable.New("reason", "the cluster module hasn't started")
@@ -802,6 +850,22 @@ func (m *Module) failover(ctx context.Context, id store.ID, rep jobs.Reporter) (
 	}
 	if !canFailOver(pair.Status) {
 		return ErrStandbyState.New("state", pair.Status.State)
+	}
+	if in.CopyFirst {
+		// A failover tried again may run accounts on the standby already,
+		// which a copy of the primary no longer holds.
+		if pair.Status.State != StateStandingBy {
+			return ErrStandbyCopyFirst.New("name", pair.Spec.Name)
+		}
+		if rep != nil {
+			rep.Progress(0, 4, "Making one last copy of the primary")
+		}
+		if err := m.copyOnce(ctx, pair, nil); err != nil {
+			return err
+		}
+		if pair, err = Standby.Get(ctx, svc.Store, id); err != nil {
+			return err
+		}
 	}
 	_ = m.writeStandby(ctx, id, func(st *StandbyStatus) { st.State, st.Error = StateFailingOver, "" })
 	defer func() {

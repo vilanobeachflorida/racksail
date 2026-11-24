@@ -3255,7 +3255,7 @@ export interface paths {
         put?: never;
         /**
          * Run the primary's accounts on the standby
-         * @description Runs the primary's accounts and database servers on the standby from the last copy, loads the databases' dumps, and sends their traffic to the standby. What changed on the primary since the last copy isn't on the standby. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         * @description Runs the primary's accounts and database servers on the standby from the last copy, loads the databases' dumps, and sends their traffic to the standby. What changed on the primary since the last copy isn't on the standby, unless the failover makes one last copy first, while the primary still answers. It runs as a job: the answer is 202 with the change set, whose job reports progress.
          */
         post: operations["failoverClusterStandby"];
         delete?: never;
@@ -23644,6 +23644,10 @@ export interface components {
              * @example /srv/racksail
              */
             source: string;
+        };
+        ClusterFailoverInput: {
+            /** @description Make one last copy first, while the primary still answers, so the standby misses only what changes while it fails over. For a failover you plan, such as to take the primary down; not when the primary's data went bad, which the copy would bring along */
+            copyFirst?: boolean;
         };
         ClusterFailoverSpec: {
             /** @description For floating-ip, the failover address that moves to the standby */
@@ -62089,7 +62093,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterFailoverInput"];
+            };
+        };
         responses: {
             /** @description The change set without applying it, for a dry run */
             200: {

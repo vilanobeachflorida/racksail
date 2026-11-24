@@ -72,9 +72,23 @@ const standbyKind = {
   ...kind("cluster.standby", "Standby pair", "standby-pairs", "standby"),
   actions: [
     { name: "copy", title: "Copy now", summary: "Copy it now", risk: "low" },
-    { name: "failover", title: "Fail over", summary: "Run it on the standby", risk: "high" },
+    {
+      name: "failover",
+      title: "Fail over",
+      summary: "Run it on the standby",
+      risk: "high",
+      hasInput: true,
+    },
     { name: "failback", title: "Fail back", summary: "Return it to the primary", risk: "high" },
   ],
+  inputs: {
+    failover: {
+      type: "object",
+      properties: {
+        copyFirst: { type: "boolean", description: "Make one last copy first" },
+      },
+    },
+  },
 };
 const panelStandbyKind = {
   ...kind("cluster.panel_standby", "Standby panel", "standby-panel", "panelstandby"),
@@ -606,8 +620,9 @@ describe("account moves", () => {
 });
 
 describe("standby and failover", () => {
-  it("shows each pair's copies and fails over through the preview", async () => {
+  it("shows each pair's copies and fails over through the preview, copying first if asked", async () => {
     const { sent } = show("/cluster/standby", {
+      "GET /api/v1/kinds/cluster.standby": () => json(standbyKind),
       "GET /api/v1/cluster/standby-pairs": () => json({ items: [pair] }),
       [`POST /api/v1/cluster/standby-pairs/${pair.id}/actions/failover`]: () =>
         json(changeSet({ id: "chg_failover", title: "Fail over web2-standby" })),
@@ -623,12 +638,17 @@ describe("standby and failover", () => {
     ).toBeInTheDocument();
     expect(within(card).queryByRole("button", { name: "Fail back" })).toBeNull();
     await userEvent.click(within(card).getByRole("button", { name: "Fail over" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(await within(dialog).findByRole("switch", { name: "Copy first" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Preview" }));
     await waitFor(() =>
       expect(posted(sent, `/api/v1/cluster/standby-pairs/${pair.id}/actions/failover`)).not.toEqual(
         [],
       ),
     );
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(
+      posted(sent, `/api/v1/cluster/standby-pairs/${pair.id}/actions/failover`)[0]?.body,
+    ).toEqual({ copyFirst: true });
   });
 
   it("offers only failing back while the standby serves", async () => {

@@ -493,6 +493,53 @@ func TestFailbackStoppedEarlyLeavesThePairFailedOver(t *testing.T) {
 	}
 }
 
+// Failing over can make one last copy first, while the primary still
+// answers, so the standby has what changed since the copy before; a
+// failover tried again can't, since it may run accounts on the standby
+// already.
+func TestFailoverCopiesFirst(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, machine := clusterOfTwo(t)
+	_, page := accountWithPage(t, e, "# v1\n")
+	panelFiles, standbyFiles := e.Machine.Backend().Files, machine.Backend().Files
+	id := pairOf(t, e, m, web2, FailoverSpec{})
+	write(t, panelFiles, pageDir(page)+"/home.md", "# v2\n", 0o644, system.Owner{})
+
+	failover := func(input string) error {
+		pair, err := Standby.Get(ctx, e.Store, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change := changeset.Change{Op: changeset.OpAction, Kind: Standby.Name(), ID: id, Action: "failover", Revision: pair.Revision}
+		if input != "" {
+			change.Input = json.RawMessage(input)
+		}
+		_, err = e.Submit(t, changeset.Request{Title: "Fail over", DryRun: true, Changes: []changeset.Change{change}})
+		return err
+	}
+	for _, input := range []string{"", `{"copyFirst":true}`} {
+		if err := failover(input); err != nil {
+			t.Errorf("previewing a failover with %q: %v", input, err)
+		}
+	}
+	if err := m.failoverWith(ctx, id, FailoverInput{CopyFirst: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, standbyFiles, pageDir(page)+"/home.md"); got != "# v2\n" {
+		t.Errorf("the page holds %q on the standby after a failover that copied first", got)
+	}
+
+	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) { st.State, st.Error = StateFailingOver, "web2 didn't answer" }); err != nil {
+		t.Fatal(err)
+	}
+	if err := failover(`{"copyFirst":true}`); !ErrStandbyCopyFirst.Is(err) {
+		t.Errorf("previewing a failover tried again that copies first: %v", err)
+	}
+	if err := failover(`{}`); err != nil {
+		t.Errorf("previewing a failover tried again: %v", err)
+	}
+}
+
 // A pair can't be removed while it copies, fails over or fails back, which
 // would delete the copies a failover puts in place, and can be once that
 // is done.
