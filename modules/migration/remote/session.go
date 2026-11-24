@@ -195,6 +195,34 @@ func (s *Session) Output(ctx context.Context, argv ...string) ([]byte, error) {
 	return out.Stdout, nil
 }
 
+// MaxOutput is the most of a command's output a read of the source keeps.
+const MaxOutput = maxOutput
+
+// ErrOutputCut says a command on the source printed as much as was kept
+// of its output, so what came back may have been cut short.
+var ErrOutputCut = errors.New("printed as much as is kept of a command's output, so what came back may be cut short")
+
+// OutputUpTo runs a command on the source like Output, keeping up to limit
+// bytes of what it printed, at most MaxOutput, and fails with ErrOutputCut
+// when it printed that much: what was cut short would otherwise read as
+// all there is, without the lines past the cut.
+func (s *Session) OutputUpTo(ctx context.Context, limit int, argv ...string) ([]byte, error) {
+	if limit <= 0 {
+		limit = defaultOutput
+	}
+	res, err := Run.Call(ctx, s.client, RunInput{Conn: s.conn, Argv: argv, MaxOutput: limit}, s.opts())
+	if err != nil {
+		return nil, err
+	}
+	if res.ExitCode != 0 {
+		return res.Stdout, &ExitError{Argv: argv, Code: res.ExitCode, Stderr: res.Stderr}
+	}
+	if len(res.Stdout) >= limit {
+		return nil, fmt.Errorf("%s on the source %w", argv[0], ErrOutputCut)
+	}
+	return res.Stdout, nil
+}
+
 // readBatch is how many files ReadFiles reads with one command.
 const readBatch = 100
 

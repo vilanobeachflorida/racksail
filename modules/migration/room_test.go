@@ -27,6 +27,13 @@ func TestToCopy(t *testing.T) {
 	if n := toCopy(sizes, transfers, staged); n != 1300 {
 		t.Errorf("a copy again brings %d", n)
 	}
+	// A transfer that brings more than its data's size, as a share's copy
+	// keeping what an app left out would have brought, counts that; one
+	// that says less counts the data's size.
+	transfers = []hooks.ImportTransfer{{Item: "share:media", Data: "files", SizeBytes: 7000}, {Item: "site:a.test", Data: "files", SizeBytes: 10}}
+	if n := toCopy(map[string]int64{"share:media files": 1000, "site:a.test files": 5000}, transfers, nil); n != 12000 {
+		t.Errorf("transfers bringing more or less than their data count %d", n)
+	}
 }
 
 func TestRoomFits(t *testing.T) {

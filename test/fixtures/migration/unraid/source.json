@@ -1,0 +1,11 @@
+{
+  "hostname": "tower.example.net",
+  "hostKeySeed": "tower.example.net synthetic host key",
+  "passwords": {
+    "root": "unraid-demo-password"
+  },
+  "modes": {
+    "/boot/config/passwd": "600",
+    "/boot/config/shadow": "600"
+  }
+}

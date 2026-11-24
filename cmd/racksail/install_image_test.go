@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 )
@@ -38,7 +40,7 @@ func TestInstallOnTheSimulatedImage(t *testing.T) {
 		cmd := newInstallCommand()
 		cmd.SetIn(strings.NewReader(in))
 		cmd.SetOut(io.Discard)
-		if got := waitForEnter(cmd, "Press Enter to try again."); got != want {
+		if got := waitForEnter(cmd, io.Discard, "Press Enter to try again."); got != want {
 			t.Errorf("waitForEnter(%q) = %v", in, got)
 		}
 	}
@@ -79,5 +81,53 @@ func TestTheSimulatedConsoleOnlySaysItWouldRestart(t *testing.T) {
 		if c.Area == "exec" {
 			t.Errorf("the simulated console ran %s", c)
 		}
+	}
+}
+
+// What the installing console says reaches the consoles that wait for it:
+// all of it, from the start, and an install started again from its start.
+func TestWaitingConsolesFollowTheInstall(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "installer.out")
+	var screen strings.Builder
+	w, done, err := mirrorOutput(&screen, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintln(w, "Installing Racksail on /dev/vda as web1.")
+	fmt.Fprintln(w, "[1/8] Partition the disks")
+
+	var serial strings.Builder
+	stop, followed := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(followed)
+		followOutput(file, &serial, time.Millisecond, stop)
+	}()
+	fmt.Fprintln(w, "What failed: Install Debian 13: none of the Debian mirrors answered")
+	fmt.Fprintln(w, "Press Enter to try again.")
+	done()
+	time.Sleep(20 * time.Millisecond)
+	close(stop)
+	<-followed
+	if serial.String() != screen.String() || !strings.Contains(serial.String(), "Press Enter to try again.\n") {
+		t.Errorf("the serial console showed %q, the screen %q", serial.String(), screen.String())
+	}
+
+	// A new install starts the copy over, and a follower shows it from its
+	// start; a missing copy shows nothing.
+	_, done, err = mirrorOutput(io.Discard, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done()
+	var again strings.Builder
+	stop = make(chan struct{})
+	close(stop)
+	followOutput(filepath.Join(t.TempDir(), "missing"), &again, time.Millisecond, stop)
+	followOutput(file, &again, time.Millisecond, stop)
+	if again.String() != "" {
+		t.Errorf("an empty copy showed %q", again.String())
+	}
+	if _, _, err := mirrorOutput(io.Discard, filepath.Join(file, "not-a-directory", "out")); err == nil {
+		t.Error("a copy that can't be written is an error")
 	}
 }

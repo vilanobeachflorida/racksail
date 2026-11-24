@@ -336,20 +336,13 @@ func (e *Engine) recheckAccess(ctx context.Context, p *draft, actor *auth.Actor,
 		target.Object = ""
 	}
 	if e.opts.Authorizer != nil {
-		if err := e.opts.Authorizer.Authorize(ctx, actor, perm, target); err != nil {
-			answer := err
-			if c.Source != RequestSource {
-				answer = ErrContributionDenied.Wrap(err, "source", contributor(c.Source), "reason", i18n.From(err).Message)
+		if err := e.opts.Authorizer.Authorize(ctx, actor, perm, target); err != nil && !e.madeForOwners(ctx, p, actor, kind, c.Source, next, old) {
+			p.recorded = true
+			e.audit(ctx, actor, string(perm), next, "", events.OutcomeDenied, err, "")
+			if c.Source == RequestSource {
+				return err
 			}
-			owners, ok := p.ownersOf(kind, c.Source, next, old)
-			if !ok {
-				p.recorded = true
-				e.audit(ctx, actor, string(perm), next, "", events.OutcomeDenied, err, "")
-				return answer
-			}
-			p.holdForOwners(ownersChange{index: p.indexOf(c), owners: owners, perm: perm, r: next.Clone(), cause: err, answer: answer})
-		} else {
-			p.allowed[next.ID] = true
+			return ErrContributionDenied.Wrap(err, "source", contributor(c.Source), "reason", i18n.From(err).Message)
 		}
 	}
 	// From here on the change is allowed, so whatever stops it is recorded.

@@ -230,7 +230,13 @@ func (b *Bridges) Ensure(ctx context.Context, rd store.Reader, req capabilities.
 	}
 	switch req.Mode {
 	case capabilities.BridgeNAT, capabilities.BridgeIsolated:
-		br.Subnets = []netip.Prefix{netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(64 + n/256), byte(n % 256), 0}), 24)}
+		// Its DHCP server hands out the upper half of the network, as the
+		// network module's does, and the lower half is for fixed addresses.
+		network := [4]byte{10, byte(64 + n/256), byte(n % 256), 0}
+		br.Subnets = []netip.Prefix{netip.PrefixFrom(netip.AddrFrom4(network), 24)}
+		first, last := network, network
+		first[3], last[3] = 128, 254
+		br.Leases = []capabilities.AddressRange{{First: netip.AddrFrom4(first), Last: netip.AddrFrom4(last)}}
 		if req.IPv6 {
 			br.Subnets = append(br.Subnets, netip.MustParsePrefix(fmt.Sprintf("fd00:64:%x::/64", n)))
 		}

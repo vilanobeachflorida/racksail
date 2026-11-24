@@ -580,6 +580,54 @@ func TestForwards(t *testing.T) {
 	}
 }
 
+// A card's fixed address is never one its bridge's DHCP server hands out,
+// as network.bridges says, which a machine that leased it or is yet to
+// would share: neither one an account's machine is given or gets on its
+// account's own network, nor one of the server's machines.
+func TestFixedAddressesStayOutOfTheLeases(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	te.bridge(t, "rsbr0")
+	te.bridge(t, "rsbr1")
+	acct := te.Account(t)
+	card := func(name, address string) MachineSpec {
+		s := debian(name)
+		s.Networks = []NIC{{Name: "eth0", Mode: "nat", Address: address}}
+		return s
+	}
+	submit := func(scope store.Scope, s MachineSpec) error {
+		_, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: scope, Spec: spec(t, s)}}})
+		return err
+	}
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: acct, Spec: spec(t, card("shop", ""))}}})
+	shop := accountMachine(t, te, acct, "shop")
+	if got := shop.Spec.Networks[0].Address; got != "10.64.0.2/24" {
+		t.Fatalf("the account's card has %q", got)
+	}
+	list, err := te.bridges.Bridges(ctx, te.Store)
+	if err != nil || len(list) != 1 || !list[0].Leased(netip.MustParseAddr("10.64.0.128")) {
+		t.Fatalf("the account's bridge = %+v, %v", list, err)
+	}
+	for _, addr := range []string{"10.64.0.128/24", "10.64.0.200/24", "10.64.0.254/24"} {
+		err := submit(acct, card("db", addr))
+		if !ErrAddressTaken.Is(err) || !strings.Contains(err.Error(), "DHCP server of rsbr0 hands out 10.64.0.128 to 10.64.0.254") {
+			t.Errorf("an account's card at %s, which the DHCP server hands out: %v", addr, err)
+		}
+	}
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: acct, Spec: spec(t, card("db", "10.64.0.127/24"))}}})
+	if got := accountMachine(t, te, acct, "db").Spec.Networks[0].Address; got != "10.64.0.127/24" {
+		t.Errorf("the last address for fixed ones: %q", got)
+	}
+	// The server's machines are on a bridge of their own, with leases of
+	// its own.
+	if err := submit(store.ServerScope(), card("web", "10.64.1.130/24")); !ErrAddressTaken.Is(err) || !strings.Contains(err.Error(), "DHCP server of rsbr1") {
+		t.Errorf("a server machine's card at an address the DHCP server hands out: %v", err)
+	}
+	web := te.create(t, card("web", "10.64.1.20/24"))
+	if got := web.Spec.Networks[0].Address; got != "10.64.1.20/24" {
+		t.Errorf("the server's machine's card has %q", got)
+	}
+}
+
 // An account's machine forwards only on the addresses its account still
 // has: once the account loses its dedicated address, which may then be
 // another's, the forwards on it go.

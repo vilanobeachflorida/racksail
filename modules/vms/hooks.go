@@ -834,8 +834,10 @@ func keptApart(ctx context.Context, rd store.Reader, o capabilities.Owner, b cap
 }
 
 // onTheirNetworks refuses a card's fixed address outside the networks of
-// the bridge it is on, or that is the network's own, its gateway's or its
-// broadcast address.
+// the bridge it is on, that is the network's own, its gateway's or its
+// broadcast address, or that the bridge's DHCP server hands out, as
+// network.bridges says: a machine that leased it, or is yet to, would
+// share it with the card, which could answer for it and take its traffic.
 func onTheirNetworks(s MachineSpec, bridges map[string]capabilities.NetworkBridge) error {
 	for _, n := range s.Networks {
 		pfx, err := netip.ParsePrefix(n.Address)
@@ -853,8 +855,22 @@ func onTheirNetworks(s MachineSpec, bridges map[string]capabilities.NetworkBridg
 		if why := reservedOn(b.Subnets[i], pfx.Addr()); why != "" {
 			return refuse(why)
 		}
+		if why := leasedOn(b, pfx.Addr()); why != "" {
+			return refuse(why)
+		}
 	}
 	return nil
+}
+
+// leasedOn says why addr can't be a fixed address on a bridge whose DHCP
+// server hands it out, or "" when it can.
+func leasedOn(b capabilities.NetworkBridge, addr netip.Addr) string {
+	for _, r := range b.Leases {
+		if r.Contains(addr) {
+			return fmt.Sprintf("the DHCP server of %s hands out %s to %s to machines without a fixed address", b.Name, r.First, r.Last)
+		}
+	}
+	return ""
 }
 
 // leaveBridges takes a machine off the bridges its cards are no longer on:
@@ -902,10 +918,11 @@ func leaveBridges(ctx context.Context, caps *capabilities.Registry, rd store.Rea
 }
 
 // assignAddresses gives each NAT card of an account's machine without an
-// address one of the account's own network: the one it had before, or
-// else the first one no other machine's card has. It refuses an address
-// outside that network. It returns the machine's spec as the change set
-// then has it, which the preview shows, or nil when it stays as it was.
+// address one of the account's own network that its DHCP server doesn't
+// hand out: the one it had before, or else the first one no other
+// machine's card has. It refuses an address outside that network. It
+// returns the machine's spec as the change set then has it, which the
+// preview shows, or nil when it stays as it was.
 func assignAddresses(ctx context.Context, rd store.Reader, ch changeset.ResourceChange, s MachineSpec, bridges map[string]capabilities.NetworkBridge) (json.RawMessage, error) {
 	var before MachineSpec
 	if len(ch.Before) > 0 {
@@ -946,9 +963,9 @@ func assignAddresses(ctx context.Context, rd store.Reader, ch changeset.Resource
 		if n.Address != "" {
 			continue
 		}
-		addr, ok := previousAddress(before, n.Name, sub, taken)
+		addr, ok := previousAddress(before, n.Name, b, sub, taken)
 		if !ok {
-			addr, ok = freeAddress(sub, taken)
+			addr, ok = freeAddress(b, sub, taken)
 		}
 		if !ok {
 			return nil, ErrNetworkFull.New("network", sub.String(), "card", n.Name)
@@ -963,14 +980,15 @@ func assignAddresses(ctx context.Context, rd store.Reader, ch changeset.Resource
 }
 
 // previousAddress is the address a card of the same name had before, when
-// it is still one of the network's own and nothing else took it since.
-func previousAddress(before MachineSpec, card string, sub netip.Prefix, taken map[netip.Addr]bool) (netip.Addr, bool) {
+// it is still one of the network's own for fixed addresses, which the
+// bridge b's DHCP server doesn't hand out, and nothing else took it since.
+func previousAddress(before MachineSpec, card string, b capabilities.NetworkBridge, sub netip.Prefix, taken map[netip.Addr]bool) (netip.Addr, bool) {
 	for _, n := range before.Networks {
 		if n.Name != card {
 			continue
 		}
 		p, err := netip.ParsePrefix(n.Address)
-		if err == nil && p.Bits() == sub.Bits() && sub.Contains(p.Addr()) && !taken[p.Addr()] && reservedOn(sub, p.Addr()) == "" {
+		if err == nil && p.Bits() == sub.Bits() && sub.Contains(p.Addr()) && fixable(b, sub, p.Addr()) && !taken[p.Addr()] {
 			return p.Addr(), true
 		}
 	}
@@ -978,14 +996,21 @@ func previousAddress(before MachineSpec, card string, sub netip.Prefix, taken ma
 }
 
 // freeAddress is the first address of an IPv4 network that is no host's
-// but the guests', after the gateway, and that nothing has taken.
-func freeAddress(sub netip.Prefix, taken map[netip.Addr]bool) (netip.Addr, bool) {
+// but the guests', after the gateway, that the bridge b's DHCP server
+// doesn't hand out, and that nothing has taken.
+func freeAddress(b capabilities.NetworkBridge, sub netip.Prefix, taken map[netip.Addr]bool) (netip.Addr, bool) {
 	for a := sub.Addr(); sub.Contains(a); a = a.Next() {
-		if reservedOn(sub, a) == "" && !taken[a] {
+		if fixable(b, sub, a) && !taken[a] {
 			return a, true
 		}
 	}
 	return netip.Addr{}, false
+}
+
+// fixable reports whether addr can be a card's fixed address on the bridge
+// b's network sub: a guest's, and not one its DHCP server hands out.
+func fixable(b capabilities.NetworkBridge, sub netip.Prefix, addr netip.Addr) bool {
+	return reservedOn(sub, addr) == "" && leasedOn(b, addr) == ""
 }
 
 // setAddresses writes the addresses chosen for some cards, by their index,

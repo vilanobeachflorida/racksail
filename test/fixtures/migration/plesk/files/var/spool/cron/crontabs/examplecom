@@ -1,0 +1,5 @@
+MAILTO=""
+SHELL="/bin/bash"
+*/15 * * * * /opt/plesk/php/8.2/bin/php -q /var/www/vhosts/example.com/httpdocs/wp-cron.php >/dev/null 2>&1
+0 3 * * * /var/www/vhosts/example.com/bin/backup.sh
+30 4 * * * /var/www/vhosts/example.com/bin/rotate.sh /var/www/vhosts/example.com/logs/app.log

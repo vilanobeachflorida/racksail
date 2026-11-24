@@ -1,0 +1,6 @@
+3	blog.example.com	1	1	vrt_hst	/var/www/vhosts/example.com/blog.example.com	true	plesk-php81-fpm	2
+1	example.com	0	0	vrt_hst	/var/www/vhosts/example.com/httpdocs	true	plesk-php82-fpm	1
+6	example.info	0	0	none	NULL	NULL	NULL	NULL
+4	example.net	0	0	vrt_hst	/var/www/vhosts/example.net/httpdocs	false	NULL	NULL
+2	example.org	1	0	vrt_hst	/var/www/vhosts/example.com/example.org	false	NULL	NULL
+5	go.example.net	4	0	std_fwd	NULL	NULL	NULL	NULL

@@ -3024,6 +3024,10 @@
               "null"
             ]
           },
+          "template": {
+            "description": "The source's own description of the app, such as an Unraid Docker template's XML, its secret values left out",
+            "type": "string"
+          },
           "volumes": {
             "description": "What it mounts",
             "items": {
@@ -41920,7 +41924,7 @@
             "description": "How the source is reached"
           },
           "source": {
-            "description": "The kind of server it imports from: cwp, ssh, or an add-on's importer",
+            "description": "The kind of server it imports from, as the sources list names it: one the module comes with, such as cwp, plesk, ssh or unraid, or an add-on's importer",
             "examples": [
               "cwp"
             ],

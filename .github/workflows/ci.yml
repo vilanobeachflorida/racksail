@@ -159,6 +159,13 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
+      # From Ubuntu's archive rather than whatever the runner image carries,
+      # so the check doesn't change when the image does.
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends shellcheck
+          shellcheck --version
       - run: make ci-lint
 
   docs:

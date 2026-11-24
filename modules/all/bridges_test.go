@@ -2,8 +2,12 @@ package all
 
 import (
 	"context"
+	"encoding/binary"
+	"fmt"
 	"maps"
+	"net/netip"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -279,5 +283,79 @@ func TestMachinesMadeTogetherGetTheirBridges(t *testing.T) {
 		if b.Mode == capabilities.BridgeNAT && !slices.Equal(b.Users, []store.ID{nat}) {
 			t.Errorf("the server's NAT bridge's users = %v, want %v", b.Users, []store.ID{nat})
 		}
+	}
+}
+
+// An account's machine gets its fixed address on its account's own network
+// where the network module's DHCP server never hands one out, as
+// network.bridges says and the bridge's file has it, and one given where
+// the DHCP server hands it out is refused.
+func TestAccountsMachinesStayOutOfTheLeases(t *testing.T) {
+	ctx := context.Background()
+	e := modulestest.New(t, modulestest.Options{},
+		modulestest.StandIn("dns", capabilities.DNS.Provide(capabilitiestest.NewDNS("example.com"))),
+		modulestest.StandIn("storage", capabilities.Storage.Provide(capabilitiestest.NewStorage())),
+		modulestest.StandIn("cluster"),
+		network.New(), vms.New())
+	running(t, e)
+	e.TurnOn(t, "vms")
+	alloc, err := capabilities.Bridges.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acme := e.Account(t)
+	submit := func(name, address string) (store.ID, error) {
+		t.Helper()
+		id := store.NewID("vm")
+		s := vms.MachineSpec{
+			Name: name, Type: vms.TypeVM, OS: "linux", Source: vms.Source{Type: "image", Image: "debian/13/cloud"},
+			CPUs: 1, MemoryMB: 1024, Disks: []vms.Disk{{Name: "root", SizeGB: 10}}, State: vms.StateStopped,
+			Firmware: vms.Firmware{Type: "uefi"}, Networks: []vms.NIC{{Name: "eth0", Mode: "nat", Address: address}},
+		}
+		cs, err := e.Submit(t, changeset.Request{Title: "Create " + name, Changes: []changeset.Change{
+			{Op: changeset.OpCreate, Kind: vms.Machine.Name(), ID: id, Scope: acme, Spec: modulestest.JSON(t, s)},
+		}})
+		if err == nil && cs.State != changeset.StateApplied {
+			t.Fatalf("%s: the change set ended %s: %s", name, cs.State, cs.Error)
+		}
+		e.Settle(t)
+		return id, err
+	}
+	shop, err := submit("shop", "")
+	if err != nil {
+		t.Fatalf("shop: %v %+v", err, i18n.From(err).Fields)
+	}
+	list, err := alloc.Bridges(ctx, e.Store)
+	if err != nil || len(list) != 1 || len(list[0].Subnets) != 1 || len(list[0].Leases) != 1 {
+		t.Fatalf("the account's bridges = %+v, %v", list, err)
+	}
+	b := list[0]
+	sub := b.Subnets[0].Masked()
+	// The bridge's file hands out what network.bridges says it does.
+	at := func(a netip.Addr) int {
+		v := a.As4()
+		return int(binary.BigEndian.Uint32(v[:]))
+	}
+	files, _ := e.Machine.Backend().Network.Config(ctx)
+	pool := fmt.Sprintf("PoolOffset=%d\nPoolSize=%d\n", at(b.Leases[0].First)-at(sub.Addr()), at(b.Leases[0].Last)-at(b.Leases[0].First)+1)
+	if file := string(files["50-racksail-"+b.Name+".network"]); !strings.Contains(file, "DHCPServer=yes") || !strings.Contains(file, pool) {
+		t.Errorf("the leases are %v, and the bridge's file:\n%s", b.Leases, file)
+	}
+	obj, err := vms.Machine.Get(ctx, e.Store, shop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, err := netip.ParsePrefix(obj.Spec.Networks[0].Address)
+	if err != nil || addr.Masked() != sub || b.Leased(addr.Addr()) || addr.Addr() != sub.Addr().Next().Next() {
+		t.Errorf("the account's card has %q on %s, leasing %v", obj.Spec.Networks[0].Address, sub, b.Leases)
+	}
+	for _, a := range []netip.Addr{b.Leases[0].First, b.Leases[0].Last} {
+		if _, err := submit("db", netip.PrefixFrom(a, sub.Bits()).String()); !vms.ErrAddressTaken.Is(err) || !strings.Contains(err.Error(), "DHCP") {
+			t.Errorf("an account's card at %s, which the DHCP server hands out: %v", a, err)
+		}
+	}
+	last := b.Leases[0].First.Prev()
+	if _, err := submit("db", netip.PrefixFrom(last, sub.Bits()).String()); err != nil {
+		t.Errorf("an account's card at %s, short of the leases: %v %+v", last, err, i18n.From(err).Fields)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -320,5 +321,16 @@ func TestScriptsParse(t *testing.T) {
 		if out, err := exec.Command(shell, "-n", file).CombinedOutput(); err != nil {
 			t.Errorf("%s: %v\n%s", file, err, out)
 		}
+	}
+	// make ci-lint runs ShellCheck in CI; this runs it wherever it's
+	// installed, so a mistake shows up before a two-hour image build does.
+	shellcheck, err := exec.LookPath("shellcheck")
+	if err != nil {
+		t.Log("ShellCheck isn't installed; make ci-lint runs it in CI")
+		return
+	}
+	files := slices.Sorted(maps.Keys(scripts))
+	if out, err := exec.Command(shellcheck, files...).CombinedOutput(); err != nil {
+		t.Errorf("ShellCheck: %v\n%s", err, out)
 	}
 }
