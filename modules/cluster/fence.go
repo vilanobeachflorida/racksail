@@ -22,10 +22,14 @@ import (
 // the watch freezes them again once the primary answers after one.
 
 // accountSlices are the slices of the accounts among ids that keep
-// passes.
+// passes. What else a pair runs, such as sites and databases, is left out
+// by its ID before it is read, since the watch looks every minute.
 func accountSlices(ctx context.Context, rd store.Reader, ids []store.ID, keep func(r *store.Resource) bool) []string {
 	var out []string
 	for _, id := range ids {
+		if id.Prefix() != "acct" {
+			continue
+		}
 		r, err := rd.Get(ctx, id)
 		if err != nil || r.Deleted() || r.Kind != "core.account" || !keep(r) {
 			continue
