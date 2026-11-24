@@ -126,8 +126,11 @@ func build(inv *hooks.ImportInventory, accounts []*account, plans []planInfo, w 
 		a.zoneItems(items, keep, w)
 		a.cronItems(items, keep, w)
 		a.ftpItems(items, keep, w)
-		if a.pack.truncated || a.pack.homeTruncated {
-			w.add("", "%s's archive holds more than 100000 files, so sizes and what is listed may be short; everything is copied all the same", a.user)
+		switch {
+		case a.pack.truncated:
+			w.add("", "%s's archive holds more than 100000 files, so its listing stops short: sizes may be short, and what only the listing finds may be missing from the plan: certificates, databases no grant names, .htaccess files below the sites' document roots and mailboxes of domains the account no longer has. Its settings and its domains' mailboxes are read by their names, and what is found comes over whole", a.user)
+		case a.pack.homeTruncated:
+			w.add("", "%s's homedir.tar holds more than 100000 files, so its listing stops short: the sizes of the sites and the mail may be short, and .htaccess files below the sites' document roots and mailboxes of domains the account no longer has may be missing from the plan. Its domains' mailboxes are read by their names, and what is found comes over whole", a.user)
 		}
 		capabilities.SortItems(acct.Items)
 		inv.Accounts = append(inv.Accounts, acct)
@@ -149,7 +152,7 @@ func (a *account) databaseItems(items *[]capabilities.ArchiveItem, keep keeper, 
 		}
 	}
 	for _, pg := range a.postgres {
-		w.add("", "%s's PostgreSQL database %s is in the archive as pkgacct packs it, which doesn't come over; dump it with pg_dump and import it by hand", a.user, pg)
+		w.add("", "%s's PostgreSQL database %s doesn't come over; dump it with pg_dump on the old server and import it by hand", a.user, pg)
 	}
 	return out
 }
@@ -162,7 +165,9 @@ func (a *account) databaseUserItems(dbs []string, items *[]capabilities.ArchiveI
 		engine = a.databases[0].engine
 	}
 	for _, u := range a.dbUsers {
-		if u.User != a.user && !strings.HasPrefix(u.User, a.user+"_") {
+		// Live, WHM says whose users are; an archive's are the account's
+		// by the prefix cPanel gives them.
+		if a.dbUserNames == nil && u.User != a.user && !strings.HasPrefix(u.User, a.user+"_") {
 			continue
 		}
 		it := byUser[u.User]

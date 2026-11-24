@@ -43,10 +43,16 @@ type pack struct {
 	homeEntries map[string]remote.ArchiveEntry
 	homeListed  bool
 	// truncated and homeTruncated say a listing stopped short, so sizes
-	// and what was found may be short too.
+	// and what was found may be short too, and what is read by its name
+	// is asked for whether the listing has it or not.
 	truncated, homeTruncated bool
-	// size is the archive's size, for the room its copy takes.
-	size int64
+	// session reads a live account's home on the server, at root, the
+	// listing having what the scan reads of it, homeSizes what du said
+	// its directories take and ownMail the account's own mail.
+	session   *remote.Session
+	root      string
+	homeSizes map[string]int64
+	ownMail   int64
 }
 
 // Limits of what is read of an archive's files: the settings, of which
@@ -79,30 +85,37 @@ func (p *pack) homeMember(rel string) string {
 
 // findPacks finds the accounts an archive holds by their cp/<user> files:
 // a cpmove archive holds one below its top directory, and an archive of
-// several cpmove directories one below each.
-func findPacks(entries []remote.ArchiveEntry) []*pack {
+// several cpmove directories one below each. A listing that stopped
+// short may not have an account's cp/<user>, so then a top directory
+// named as pkgacct and cPanel's backups name them, cpmove-<user> and
+// backup-<date>_<user>, is taken for one too, its cp/<user> read by its
+// name.
+func findPacks(entries []remote.ArchiveEntry, truncated bool) []*pack {
 	byTop := map[string]*pack{}
 	var tops []string
-	for _, e := range entries {
-		if e.Type != remote.EntryFile {
-			continue
-		}
-		parts := strings.Split(e.Name, "/")
-		var top, user string
-		switch {
-		case len(parts) == 3 && parts[1] == "cp":
-			top, user = parts[0], parts[2]
-		case len(parts) == 2 && parts[0] == "cp":
-			user = parts[1]
-		default:
-			continue
-		}
-		if !validUser(user) {
-			continue
-		}
-		if _, ok := byTop[top]; !ok {
+	found := func(top, user string) {
+		if _, ok := byTop[top]; !ok && validUser(user) {
 			byTop[top] = &pack{user: user, top: top, entries: map[string]remote.ArchiveEntry{}}
 			tops = append(tops, top)
+		}
+	}
+	for _, e := range entries {
+		parts := strings.Split(e.Name, "/")
+		switch {
+		case e.Type != remote.EntryFile:
+		case len(parts) == 3 && parts[1] == "cp":
+			found(parts[0], parts[2])
+		case len(parts) == 2 && parts[0] == "cp":
+			found("", parts[1])
+		}
+	}
+	if truncated {
+		for _, e := range entries {
+			if top, _, ok := strings.Cut(e.Name, "/"); ok && byTop[top] == nil {
+				if user, ok := userOfTop(top); ok {
+					found(top, user)
+				}
+			}
 		}
 	}
 	for _, e := range entries {
@@ -125,6 +138,20 @@ func findPacks(entries []remote.ArchiveEntry) []*pack {
 		_, out[i].homeTar = out[i].file("homedir.tar")
 	}
 	return out
+}
+
+// userOfTop is the account a top directory is named for: cpmove-<user>,
+// as pkgacct names it, or backup-<date>_<user>, as cPanel's backups do.
+func userOfTop(top string) (string, bool) {
+	if user, ok := strings.CutPrefix(top, "cpmove-"); ok {
+		return user, validUser(user)
+	}
+	if rest, ok := strings.CutPrefix(top, "backup-"); ok {
+		if i := strings.LastIndexByte(rest, '_'); i >= 0 {
+			return rest[i+1:], validUser(rest[i+1:])
+		}
+	}
+	return "", false
 }
 
 // validUser is a cPanel account's name: small letters and digits,
@@ -211,8 +238,12 @@ func (p *pack) homeNames(dir string, typ string) []string {
 	return out
 }
 
-// homeSize adds up the sizes of the home's files below dir.
+// homeSize adds up the sizes of the home's files below dir, or, live, is
+// what du said dir takes.
 func (p *pack) homeSize(dir string) int64 {
+	if p.homeSizes != nil {
+		return p.homeSizes[dir]
+	}
 	var n int64
 	prefix := dir + "/"
 	p.homeEntriesBelow(func(rel string, e remote.ArchiveEntry) {
@@ -223,18 +254,19 @@ func (p *pack) homeSize(dir string) int64 {
 	return n
 }
 
-// read reads the files below the top directory the listing has, by their
-// names there, each up to max bytes: a larger one is cut there, which
-// cut says.
+// read reads files below the top directory, by their names there, each
+// up to max bytes: a larger one is cut there, which cut says. Those the
+// listing doesn't have are asked for only when it stopped short.
 func (p *pack) read(ctx context.Context, max int64, names ...string) (files map[string][]byte, cut []string, err error) {
 	files = map[string][]byte{}
 	var members []string
 	for _, n := range names {
-		if e, ok := p.file(n); ok {
+		e, ok := p.file(n)
+		if ok || p.truncated {
 			members = append(members, p.member(n))
-			if e.Size > max {
-				cut = append(cut, n)
-			}
+		}
+		if ok && e.Size > max {
+			cut = append(cut, n)
 		}
 	}
 	if len(members) == 0 {
@@ -290,12 +322,28 @@ func (p *pack) listHome(ctx context.Context) error {
 	return nil
 }
 
+// homeShort reports whether what the home holds was listed short, so
+// files it has may not be in the listing.
+func (p *pack) homeShort() bool {
+	if p.session != nil {
+		return false
+	}
+	if p.homeTar {
+		return p.homeTruncated
+	}
+	return p.truncated
+}
+
 // readHome reads files of the home directory, by their paths in it, each
-// up to max bytes. Once the home is listed, only the files it has are
-// asked for, so a read ends at the last of them.
+// up to max bytes. Once the home is listed whole, only the files it has
+// are asked for, so a read ends at the last of them. A live home is read
+// on the server.
 func (p *pack) readHome(ctx context.Context, max int64, names ...string) (map[string][]byte, error) {
+	if p.session != nil {
+		return p.readLive(ctx, max, names...)
+	}
 	out := map[string][]byte{}
-	listed := !p.homeTar || p.homeListed
+	listed := (!p.homeTar || p.homeListed) && !p.homeShort()
 	var members []string
 	for _, n := range names {
 		if _, ok := p.homeFile(n); ok || !listed {

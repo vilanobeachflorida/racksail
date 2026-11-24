@@ -359,8 +359,10 @@ func splitDestinations(s string) []string {
 	return out
 }
 
-// mailboxName is a mailbox's part before the @, as cPanel allows it.
-var mailboxName = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+/=?^_{|}~-][A-Za-z0-9.!#$%&'*+/=?^_{|}~-]{0,63}$`)
+// mailboxName is a mailbox's part before the @, as cPanel allows it:
+// never with a slash, as the name is a directory below mail/<domain>/ of
+// the home too.
+var mailboxName = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+=?^_{|}~-][A-Za-z0-9.!#$%&'*+=?^_{|}~-]{0,63}$`)
 
 // ParseMailPasswd reads the mailboxes a domain has, as
 // homedir/etc/<domain>/passwd keeps them: one line each, the mailbox's
@@ -582,7 +584,12 @@ func databaseOf(s string) (string, bool) {
 		}
 		return s, s != ""
 	}
-	s = s[1 : len(s)-1]
+	return databaseName(s[1 : len(s)-1])
+}
+
+// databaseName reads a database's name as MySQL's grants keep it, with _
+// and % escaped: a name, never a pattern with % or an unescaped _.
+func databaseName(s string) (string, bool) {
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		switch c := s[i]; {

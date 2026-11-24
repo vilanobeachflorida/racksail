@@ -2,6 +2,8 @@ package cpanel
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -52,6 +54,12 @@ type account struct {
 	ownMail        int64
 	htaccess       map[string]htaccess.Result
 	htaccessRead   bool
+	// dbUserNames are a live account's database users, as WHM says them,
+	// whatever their names.
+	dbUserNames map[string]bool
+	// unlisted are the databases a listing that stopped short didn't
+	// have, found by their settings in mysql/.
+	unlisted []string
 	// w is what the reads found that the plan says.
 	w *warnings
 }
@@ -137,6 +145,11 @@ func readAccount(ctx context.Context, p *pack) (*account, error) {
 	if a.main.MainDomain == "" {
 		a.main.MainDomain = a.file.Domain
 	}
+	if p.truncated {
+		if err := a.readUnlisted(ctx, files, dirs, &userdata); err != nil {
+			return nil, err
+		}
+	}
 	for _, n := range userdata {
 		v, err := ParseVhost(files["userdata/"+n])
 		if err != nil {
@@ -184,6 +197,9 @@ func readAccount(ctx context.Context, p *pack) (*account, error) {
 			a.databases = append(a.databases, database{name: name, charset: CreateCharset(files["mysql/"+name+".create"]), engine: "mysql", size: e.Size})
 		}
 	}
+	for _, name := range a.unlisted {
+		a.databases = append(a.databases, database{name: name, charset: CreateCharset(files["mysql/"+name+".create"]), engine: "mysql"})
+	}
 	for _, n := range p.names("psql") {
 		a.postgres = append(a.postgres, strings.TrimSuffix(strings.TrimSuffix(n, ".tar"), ".sql"))
 	}
@@ -191,18 +207,84 @@ func readAccount(ctx context.Context, p *pack) (*account, error) {
 	return a, nil
 }
 
+// readUnlisted reads, by their names, the settings a listing that
+// stopped short may have left out: the userdata of the main domain and
+// each subdomain, the zone, forwarders, domain forwarders and filters of
+// each domain, and the settings of each database mysql.sql grants on,
+// whose dump is then read by its name too. Certificates and keys are
+// named for what they hold, so those past the listing aren't found.
+func (a *account) readUnlisted(ctx context.Context, files map[string][]byte, dirs map[string][]string, userdata *[]string) error {
+	var names []string
+	want := func(dir, name string, listed []string) {
+		if name != "" && !strings.Contains(name, "/") && !slices.Contains(listed, name) && !slices.Contains(names, dir+"/"+name) {
+			names = append(names, dir+"/"+name)
+		}
+	}
+	for _, v := range slices.Concat([]string{a.main.MainDomain}, a.main.Subdomains) {
+		want("userdata", strings.ToLower(v), *userdata)
+	}
+	for _, d := range a.domains() {
+		want("dnszones", d+".db", dirs["dnszones"])
+		for _, dir := range []string{"va", "vad", "vf"} {
+			want(dir, d, dirs[dir])
+		}
+	}
+	listed := a.pack.names("mysql")
+	_, grants, _ := ParseGrants(files["mysql.sql"])
+	for _, g := range grants {
+		switch db := g.Database; {
+		case slices.Contains(listed, db+".sql") || slices.Contains(a.unlisted, db):
+		case slices.Contains(listed, db+".create"):
+			a.unlisted = append(a.unlisted, db)
+		default:
+			want("mysql", db+".create", listed)
+		}
+	}
+	got, _, err := a.pack.read(ctx, maxSettings, names...)
+	if err != nil {
+		return err
+	}
+	for _, n := range names {
+		data, ok := got[n]
+		if !ok {
+			continue
+		}
+		files[n] = data
+		dir, name := path.Dir(n), path.Base(n)
+		switch dir {
+		case "userdata":
+			*userdata = append(*userdata, name)
+		case "mysql":
+			a.unlisted = append(a.unlisted, strings.TrimSuffix(name, ".create"))
+		default:
+			dirs[dir] = append(dirs[dir], name)
+		}
+	}
+	return nil
+}
+
 // scan reads what the inventory says besides the settings: the start of
 // each dump, for the engine that made it, and the home's listing with
-// the mail settings, automatic replies and .htaccess files in it.
+// the mail settings, automatic replies and .htaccess files in it. A live
+// account's dumps aren't in the archive of its settings, and MySQL said
+// what runs them; its home is read and sized on the server.
 func (a *account) scan(ctx context.Context) error {
 	if a.scanned {
 		return nil
 	}
-	if err := a.readDumps(ctx); err != nil {
+	live := a.pack.session != nil
+	if !live {
+		if err := a.readDumps(ctx); err != nil {
+			return err
+		}
+	}
+	if err := a.listHome(ctx); err != nil {
 		return err
 	}
-	if err := a.pack.listHome(ctx); err != nil {
-		return err
+	if live {
+		if err := a.sizeLiveHome(ctx); err != nil {
+			return err
+		}
 	}
 	// The mail settings and the .htaccess files come out of the home in
 	// one read, which a large homedir.tar is read through once for.
@@ -215,15 +297,57 @@ func (a *account) scan(ctx context.Context) error {
 		names = append(names, ht...)
 	}
 	files, err := a.pack.readHome(ctx, maxSettings, names...)
-	if err != nil {
+	if errors.Is(err, errHomeOutput) {
+		a.w.add("", "%s: %v, so what is past that isn't read, and the plan may be missing some of its mailboxes, their settings or what its .htaccess files say", a.user, err)
+	} else if err != nil {
 		return err
 	}
 	a.applyMail(files)
+	if a.pack.homeShort() {
+		if err := a.readMailUnlisted(ctx, files); err != nil {
+			return err
+		}
+	}
 	if !a.htaccessRead {
 		a.applyHtaccess(found, files)
+		if err := a.livePasswordFiles(ctx); err != nil {
+			return err
+		}
 	}
 	a.sizeSites()
 	a.scanned = true
+	return nil
+}
+
+// readMailUnlisted reads, by their names, what a home listed short may
+// have left out of the mailboxes found: their own filters and their
+// automatic replies.
+func (a *account) readMailUnlisted(ctx context.Context, files map[string][]byte) error {
+	var names []string
+	for d, boxes := range a.mailboxes {
+		for _, b := range boxes {
+			for _, n := range []string{"etc/" + d + "/" + b + "/filter", ".autorespond/" + b + "@" + d, ".autorespond/" + b + "@" + d + ".json"} {
+				if _, read := files[n]; !read {
+					names = append(names, n)
+				}
+			}
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	slices.Sort(names)
+	more, err := a.pack.readHome(ctx, maxSettings, names...)
+	if err != nil {
+		return err
+	}
+	if len(more) == 0 {
+		return nil
+	}
+	for n, data := range more {
+		files[n] = data
+	}
+	a.applyMail(files)
 	return nil
 }
 
@@ -295,13 +419,22 @@ func (a *account) readDumps(ctx context.Context) error {
 }
 
 // mailDirs are the mail domains the home has, by their etc/<domain>/
-// directories.
+// directories, and, for a home listed short, every domain of the
+// account, whose directory is looked for by its name.
 func (a *account) mailDirs() []string {
 	var out []string
 	for _, d := range a.pack.homeNames("etc", remote.EntryDir) {
 		if capabilities.ValidDNSName(strings.ToLower(d)) {
 			out = append(out, d)
 		}
+	}
+	if a.pack.homeShort() {
+		for _, d := range a.domains() {
+			if !slices.ContainsFunc(out, func(o string) bool { return strings.ToLower(o) == d }) {
+				out = append(out, d)
+			}
+		}
+		slices.Sort(out)
 	}
 	return out
 }
@@ -330,6 +463,7 @@ func (a *account) mailNames() []string {
 // own mail out of the home's listing.
 func (a *account) applyMail(files map[string][]byte) {
 	p := a.pack
+	a.boxFilters, a.ownMail = nil, 0
 	for _, d := range a.mailDirs() {
 		domain := strings.ToLower(d)
 		boxes := ParseMailPasswd(files["etc/"+d+"/passwd"])
@@ -346,11 +480,14 @@ func (a *account) applyMail(files map[string][]byte) {
 			}
 		}
 	}
-	for _, r := range p.homeNames(".autorespond", remote.EntryFile) {
-		if strings.HasSuffix(r, ".json") || !strings.Contains(r, "@") {
+	// In order, so of two files of one address in another case the same
+	// one is taken every time.
+	for _, n := range slices.Sorted(maps.Keys(files)) {
+		r, ok := strings.CutPrefix(n, ".autorespond/")
+		if !ok || strings.Contains(r, "/") || strings.HasSuffix(r, ".json") || !strings.Contains(r, "@") {
 			continue
 		}
-		reply, err := ParseAutoresponder(files[".autorespond/"+r], files[".autorespond/"+r+".json"])
+		reply, err := ParseAutoresponder(files[n], files[n+".json"])
 		if err != nil {
 			continue
 		}
@@ -358,7 +495,12 @@ func (a *account) applyMail(files map[string][]byte) {
 	}
 	// The account's own mailbox is mail/ itself, beside the domains'
 	// directories: its messages are in cur/ and new/, and in those of
-	// its folders, which start with a dot.
+	// its folders, which start with a dot. du sized those of a live
+	// home.
+	if p.session != nil {
+		a.ownMail = p.ownMail
+		return
+	}
 	p.homeEntriesBelow(func(rel string, e remote.ArchiveEntry) {
 		rest, ok := strings.CutPrefix(rel, "mail/")
 		if !ok || e.Type != remote.EntryFile {
@@ -387,6 +529,12 @@ func (a *account) readShadows(ctx context.Context, domains []string) error {
 	if len(names) == 0 {
 		return nil
 	}
+	// A live home is read by what its listing has.
+	if a.pack.session != nil {
+		if err := a.listHome(ctx); err != nil {
+			return err
+		}
+	}
 	files, err := a.pack.readHome(ctx, maxSettings, names...)
 	if err != nil {
 		return err
@@ -407,16 +555,18 @@ func (a *account) readHtaccess(ctx context.Context) error {
 	if a.htaccessRead {
 		return nil
 	}
-	if err := a.pack.listHome(ctx); err != nil {
+	if err := a.listHome(ctx); err != nil {
 		return err
 	}
 	found, names := a.htaccessNames()
 	files, err := a.pack.readHome(ctx, maxHtaccess, names...)
-	if err != nil {
+	// A live read cut short leaves out what the scan's left out while the
+	// home stays as it was, which the plan says.
+	if err != nil && !errors.Is(err, errHomeOutput) {
 		return err
 	}
 	a.applyHtaccess(found, files)
-	return nil
+	return a.livePasswordFiles(ctx)
 }
 
 // htaccessNames are the .htaccess files of the listed home that are read,
@@ -438,6 +588,17 @@ func (a *account) htaccessNames() (map[string][]string, []string) {
 			names = append(names, rel)
 		}
 	})
+	// A home listed short has each site's own .htaccess looked for by its
+	// name.
+	if a.pack.homeShort() {
+		for _, s := range a.sites {
+			rel := a.homeRel(s.docroot) + "/.htaccess"
+			if !s.outside && !slices.Contains(found[s.key], rel) {
+				found[s.key] = append(found[s.key], rel)
+				names = append(names, rel)
+			}
+		}
+	}
 	slices.Sort(names)
 	names = slices.Compact(names)
 	if len(names) > 1000 {

@@ -14,10 +14,13 @@ package cpanel
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -38,8 +41,8 @@ const Name = "cpanel"
 var ErrNotCPanel = i18n.Define("migration.not_cpanel", http.StatusUnprocessableEntity,
 	"The archive doesn't look like a cPanel backup: {reason}. Upload the cpmove or backup file pkgacct or WHM made, or choose another kind of source.")
 
-// Fields of the live transfer, which copies the archives pkgacct makes
-// over SSH.
+// Fields of the live transfer, which reads the server and copies the
+// archives pkgacct makes over SSH.
 const (
 	fieldHostKey = "hostKey"
 	fieldPort    = "sshPort"
@@ -56,9 +59,9 @@ func init() {
 		Reaches:     []source.Reach{source.ReachUpload, source.ReachDownload, source.ReachAPI},
 		Fields: []source.Field{
 			{Name: fieldHostKey, Title: "SSH host key", Reaches: api, Required: true,
-				Description: "The SHA256 fingerprint of the server's SSH host key, as ssh-keygen -l prints it: the accounts' archives are copied over SSH."},
+				Description: "The SHA256 fingerprint of the server's SSH host key, as ssh-keygen -l prints it: the accounts' homes and databases are read and their archives copied over SSH."},
 			{Name: fieldPort, Title: "SSH port", Reaches: api, Description: "The server's SSH port; 22 when left out."},
-			{Name: fieldUser, Title: "SSH user", Reaches: api, Description: "The user the archives are copied as, who reads what pkgacct leaves in /home; root when left out."},
+			{Name: fieldUser, Title: "SSH user", Reaches: api, Description: "The user the server is read as over SSH, root when left out: reading the accounts' homes, their databases and what pkgacct leaves in /home takes root."},
 			{Name: fieldPass, Title: "SSH password", Reaches: api, Secret: true, Description: "The password the SSH user signs in with."},
 			{Name: fieldKey, Title: "SSH private key", Reaches: api, Secret: true, Multiline: true, Description: "The private key the SSH user signs in with, without a passphrase."},
 		},
@@ -76,7 +79,7 @@ func init() {
 					return nil, fmt.Errorf("a cPanel archive is read from an upload or a download")
 				}
 			}
-			return &Importer{env: env, accounts: map[*pack]*account{}, fresh: map[string]*account{}}, nil
+			return &Importer{env: env, accounts: map[*pack]*account{}, packing: map[string]packing{}}, nil
 		},
 	})
 }
@@ -129,13 +132,16 @@ type Importer struct {
 	loaded   bool
 	scanned  bool
 	accounts map[*pack]*account
-	// fresh are the accounts read from the archives the copies made, by
-	// name, whose secrets are those of the copy.
-	fresh  map[string]*account
-	server serverInfo
+	server   serverInfo
 	// notes are what finding the archives told the plan, such as the
 	// accounts a live scan couldn't read.
 	notes warnings
+	// db is what a live server's MySQL holds, read once, under dbMu as
+	// the scan reads accounts at once; packing is what each account's
+	// archive is made with, by what the transfers asked for last.
+	db      *mysqlServer
+	dbMu    sync.Mutex
+	packing map[string]packing
 }
 
 var (
@@ -182,7 +188,7 @@ func (im *Importer) load(ctx context.Context, scan bool) error {
 		if err != nil {
 			return ErrNotCPanel.New("reason", "it can't be read as an archive: "+err.Error())
 		}
-		im.packs = findPacks(entries)
+		im.packs = findPacks(entries, truncated)
 		if len(im.packs) == 0 {
 			return ErrNotCPanel.New("reason", "it holds no cp/<user> file of an account")
 		}
@@ -194,17 +200,78 @@ func (im *Importer) load(ctx context.Context, scan bool) error {
 	return nil
 }
 
-// account is what an archive holds, read once.
+// account is what an archive holds, read once (readPack).
 func (im *Importer) account(ctx context.Context, p *pack) (*account, error) {
 	if a, ok := im.accounts[p]; ok {
 		return a, nil
 	}
-	a, err := readAccount(ctx, p)
+	a, err := im.readPack(ctx, p)
 	if err != nil {
 		return nil, err
 	}
 	im.accounts[p] = a
 	return a, nil
+}
+
+// readPack reads what an archive holds, with a live account's databases
+// as the server has them.
+func (im *Importer) readPack(ctx context.Context, p *pack) (*account, error) {
+	a, err := readAccount(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	if p.session != nil {
+		if err := im.liveDatabases(ctx, a); err != nil {
+			return nil, err
+		}
+	}
+	return a, nil
+}
+
+// scanAll reads and scans each account the scan found, keeping those
+// read, with the error that left each out. Live, a few are read at once,
+// each read mostly waiting on the server.
+func (im *Importer) scanAll(ctx context.Context) ([]*account, []error) {
+	read := make([]*account, len(im.packs))
+	errs := make([]error, len(im.packs))
+	scan := func(i int) {
+		a, ok := im.accounts[im.packs[i]]
+		var err error
+		if !ok {
+			a, err = im.readPack(ctx, im.packs[i])
+		}
+		if err == nil {
+			err = a.scan(ctx)
+		}
+		read[i], errs[i] = a, err
+	}
+	if im.env.Reach != source.ReachAPI {
+		for i := range im.packs {
+			scan(i)
+		}
+	} else {
+		var wg sync.WaitGroup
+		slots := make(chan struct{}, scanParallel)
+		for i := range im.packs {
+			wg.Go(func() {
+				select {
+				case slots <- struct{}{}:
+				case <-ctx.Done():
+					errs[i] = ctx.Err()
+					return
+				}
+				defer func() { <-slots }()
+				scan(i)
+			})
+		}
+		wg.Wait()
+	}
+	for i, p := range im.packs {
+		if read[i] != nil {
+			im.accounts[p] = read[i]
+		}
+	}
+	return read, errs
 }
 
 // Scan implements hooks.Importer.
@@ -216,20 +283,23 @@ func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 	w := &warnings{list: slices.Clone(im.notes.list)}
 	var accounts []*account
 	var failed error
-	for _, p := range im.packs {
-		a, err := im.account(ctx, p)
-		if err == nil {
-			err = a.scan(ctx)
-		}
+	read, errs := im.scanAll(ctx)
+	for i, p := range im.packs {
+		a, err := read[i], errs[i]
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
 			// An account whose archive can't be read is left out, as
-			// one pkgacct couldn't make is.
-			w.add("", "%s doesn't come over, as its archive can't be read: %v; scan again once that is seen to", p.user, err)
+			// one pkgacct couldn't make is, and live, one whose home
+			// can't be read on the server.
+			what, of := "its archive", p.user+"'s archive"
+			if p.session != nil {
+				what, of = "it", p.user
+			}
+			w.add("", "%s doesn't come over, as %s can't be read: %v; scan again once that is seen to", p.user, what, err)
 			if failed == nil {
-				failed = fmt.Errorf("reading %s's archive: %w", p.user, err)
+				failed = fmt.Errorf("reading %s: %w", of, err)
 			}
 			continue
 		}
@@ -386,7 +456,7 @@ func (im *Importer) ownersOf(ctx context.Context, items []capabilities.ArchiveIt
 		}
 		looked[d] = true
 		for _, a := range accounts {
-			if err := a.pack.listHome(ctx); err != nil {
+			if err := a.listHome(ctx); err != nil {
 				if ctx.Err() != nil {
 					return o, ctx.Err()
 				}
@@ -426,7 +496,9 @@ func (o owners) of(it capabilities.ArchiveItem) *account {
 // accounts' archives, the home directory out of homedir.tar, which is
 // taken out first, when the archive keeps one. Live, each account's
 // archive is had first, made by pkgacct anew and copied over SSH by the
-// importer itself (Copy).
+// importer itself (Copy), with the home and the databases only when what
+// is chosen of the account needs them; what it takes is worked out from
+// the data, as the archive isn't made yet.
 func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveItem) ([]hooks.ImportTransfer, error) {
 	if err := im.load(ctx, false); err != nil {
 		return nil, err
@@ -436,13 +508,15 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 		return nil, err
 	}
 	var out []hooks.ImportTransfer
-	kept := map[string]bool{}
+	at := map[string]int{}
 	keep := func(t hooks.ImportTransfer) {
-		if !kept[t.ID] {
-			kept[t.ID] = true
+		if _, ok := at[t.ID]; !ok {
+			at[t.ID] = len(out)
 			out = append(out, t)
 		}
 	}
+	needs := map[*account]packing{}
+	homeData, otherData := map[*account]int64{}, map[*account]int64{}
 	for _, it := range items {
 		if len(it.Data) == 0 {
 			continue
@@ -459,14 +533,52 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 			continue
 		}
 		p := a.pack
-		if p.from != "" {
-			keep(hooks.ImportTransfer{ID: p.from, Method: hooks.TransferArchive, Path: p.user + ".tar.gz", SizeBytes: p.size})
+		need := needs[a]
+		for _, t := range ts {
+			switch {
+			case t.Archive == homeID(p.user) || !p.homeTar && strings.HasPrefix(t.Path, p.member("homedir/")):
+				need.home = true
+				homeData[a] += t.SizeBytes
+			case strings.HasPrefix(t.Path, p.member("mysql/")):
+				need.databases = true
+			default:
+				otherData[a] += t.SizeBytes
+			}
 		}
-		if p.homeTar && slices.ContainsFunc(ts, func(t hooks.ImportTransfer) bool { return t.Archive == homeID(p.user) }) {
-			e, _ := p.file("homedir.tar")
-			keep(hooks.ImportTransfer{ID: homeID(p.user), Method: hooks.TransferArchive, Archive: p.from, Path: p.member("homedir.tar"), SizeBytes: e.Size})
+		needs[a] = need
+		if p.from != "" {
+			keep(hooks.ImportTransfer{ID: p.from, Method: hooks.TransferArchive, Path: p.user + ".tar.gz"})
+		}
+		if p.homeTar && need.home {
+			keep(hooks.ImportTransfer{ID: homeID(p.user), Method: hooks.TransferArchive, Archive: p.from, Path: p.member("homedir.tar")})
 		}
 		out = append(out, ts...)
+	}
+	for a, need := range needs {
+		p := a.pack
+		home := homeData[a]
+		if e, ok := p.file("homedir.tar"); ok {
+			home = e.Size
+		}
+		if i, ok := at[homeID(p.user)]; ok {
+			out[i].SizeBytes = home
+		}
+		if i, ok := at[p.from]; ok && p.from != "" {
+			// pkgacct packs every database of the account, or none.
+			size := otherData[a]
+			if need.home {
+				size += home
+			}
+			if need.databases {
+				for _, d := range a.databases {
+					size += d.size
+				}
+			}
+			out[i].SizeBytes = size
+		}
+		if p.session != nil {
+			im.packing[p.user] = need
+		}
 	}
 	return out, nil
 }
@@ -504,7 +616,7 @@ func (im *Importer) itemTransfers(ctx context.Context, a *account, it capabiliti
 			}
 			rel := a.homeRel(files[n-1])
 			e, ok := p.homeFile(rel)
-			if !ok {
+			if !ok && !p.homeShort() {
 				// A file the home doesn't have stays as the plan says, to
 				// be set by hand once its copy isn't there.
 				continue
@@ -512,10 +624,13 @@ func (im *Importer) itemTransfers(ctx context.Context, a *account, it capabiliti
 			t.Archive, t.Path, t.SizeBytes = home, p.homeMember(rel), e.Size
 		case it.Type == capabilities.ItemMailbox && d.Name == "mail" && it.Mailbox != nil:
 			box, domain, _ := strings.Cut(it.Mailbox.Address, "@")
-			if !mailboxName.MatchString(box) || !capabilities.ValidDNSName(domain) {
+			rel := "mail/" + domain + "/" + box
+			if !mailboxName.MatchString(box) || !capabilities.ValidDNSName(domain) || path.Clean(rel) != rel {
+				// Its mail isn't where cPanel keeps a mailbox's, so it stays
+				// behind, as the plan says, rather than stopping the rest.
 				continue
 			}
-			t.Archive, t.Path = home, p.homeMember("mail/"+domain+"/"+box)
+			t.Archive, t.Path = home, p.homeMember(rel)
 		case it.Type == capabilities.ItemDatabase && d.Name == "dump" && it.Database != nil:
 			t.Path = p.member("mysql/" + it.Database.Name + ".sql")
 		case it.Type == capabilities.ItemCertificate && d.Name == "pem" && it.Certificate != nil && len(it.Certificate.Hosts) > 0:
@@ -539,7 +654,9 @@ func homeID(user string) string { return "home-" + user }
 // Secrets implements source.SecretReader: mailboxes' hashes from each
 // mail domain's shadow file in the home, database users' from mysql.sql,
 // FTP accounts' from proftpdpasswd and certificates' keys from sslkeys/.
-// Live, they come from the archives the copies made, when they did.
+// Live, they are read on the server as they are after the copies: the
+// shadow files in the home, the database users' hashes from MySQL and
+// the FTP accounts' from where cPanel keeps them (liveFTP).
 func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveItem) ([]capabilities.ArchiveSecret, error) {
 	if err := im.load(ctx, false); err != nil {
 		return nil, err
@@ -565,53 +682,59 @@ func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveIte
 			want[key] = false
 		}
 	}
+	users := im.liveUsers(ctx)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	ftp, err := im.liveFTP(ctx, want)
+	if err != nil {
+		return nil, err
+	}
 	var read []*account
 	for _, p := range im.packs {
 		// An archive that can't be read is in own.failed.
-		light, ok := im.accounts[p]
+		a, ok := im.accounts[p]
 		if !ok {
 			continue
 		}
-		a := light
-		if f, ok := im.fresh[p.user]; ok {
-			a = f
-		}
 		read = append(read, a)
-		var domains, kept []string
+		var domains []string
 		for d := range boxes {
-			if own.domains[d] != light {
-				continue
-			}
-			domains = append(domains, d)
-			// A copy read its account's domains' hashes while its archive
-			// was there; a domain gone from the account is read from the
-			// archive the scan kept.
-			if _, ok := a.shadows[d]; !ok {
-				kept = append(kept, d)
+			if own.domains[d] == a {
+				domains = append(domains, d)
 			}
 		}
 		slices.Sort(domains)
-		slices.Sort(kept)
-		if err := light.readShadows(ctx, kept); err != nil {
+		if err := a.readShadows(ctx, domains); err != nil {
 			return nil, fmt.Errorf("reading %s's mail passwords: %w", p.user, err)
 		}
 		for _, d := range domains {
-			shadow, ok := a.shadows[d]
-			if !ok {
-				shadow = light.shadows[d]
-			}
+			shadow := a.shadows[d]
 			for _, box := range boxes[d] {
 				if h, err := source.PasswordHash(shadow[box]); err == nil {
 					add(source.Key(capabilities.ItemMailbox, box+"@"+d), "passwordHash", h)
 				}
 			}
 		}
-		for _, u := range a.dbUsers {
+		dbUsers := a.dbUsers
+		if users != nil && a.dbUserNames != nil {
+			dbUsers = nil
+			for _, u := range users {
+				if a.dbUserNames[u.User] {
+					dbUsers = append(dbUsers, u)
+				}
+			}
+		}
+		for _, u := range dbUsers {
 			if h, ok := source.DatabaseHash(u.Hash); ok {
 				add(source.Key(capabilities.ItemDatabaseUser, u.User), "passwordHash", h)
 			}
 		}
-		for _, f := range a.ftp {
+		ftpAccounts := a.ftp
+		if now, ok := ftp[p.user]; ok {
+			ftpAccounts = now
+		}
+		for _, f := range ftpAccounts {
 			if h, err := source.PasswordHash(f.Hash); err == nil {
 				add(source.Key(capabilities.ItemSFTPUser, f.Login), "passwordHash", h)
 			}
@@ -631,6 +754,39 @@ func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveIte
 	}
 	return out, nil
 }
+
+// liveFTP reads the FTP accounts of the live accounts with one of those
+// wanted from /etc/proftpd/<account>, where cPanel keeps them and pkgacct
+// copies them from, by account. An account whose file isn't there has
+// those of the settings the scan read.
+func (im *Importer) liveFTP(ctx context.Context, want map[string]bool) (map[string][]FTPAccount, error) {
+	if im.env.Reach != source.ReachAPI || im.live == nil {
+		return nil, nil
+	}
+	byPath := map[string]string{}
+	for _, p := range im.packs {
+		a, ok := im.accounts[p]
+		if ok && p.session != nil && slices.ContainsFunc(a.ftp, func(f FTPAccount) bool { return want[source.Key(capabilities.ItemSFTPUser, f.Login)] }) {
+			byPath[ftpPasswd(p.user)] = p.user
+		}
+	}
+	if len(byPath) == 0 {
+		return nil, nil
+	}
+	files, err := im.live.session.ReadFiles(ctx, slices.Sorted(maps.Keys(byPath)))
+	if err != nil {
+		return nil, fmt.Errorf("reading the FTP accounts' passwords: %w", err)
+	}
+	out := map[string][]FTPAccount{}
+	for p, data := range files {
+		out[byPath[p]] = ParseFTPPasswd(byPath[p], data)
+	}
+	return out, nil
+}
+
+// ftpPasswd is where cPanel keeps an account's FTP accounts, root's
+// alone to change.
+func ftpPasswd(user string) string { return "/etc/proftpd/" + user }
 
 // holds reports whether an item with secrets is in one of the accounts
 // read: a mailbox of a domain of one, or one's database user, FTP
@@ -659,11 +815,12 @@ func (im *Importer) Copies(t hooks.ImportTransfer) bool {
 }
 
 // Copy implements source.Copier: it has pkgacct make the account's
-// archive anew through the WHM API and copies it over SSH into the
-// staging directory, so each copy, the last before the switch among them,
-// brings what the account has then. What comes out of it is where the
-// scan found it, so an archive laid out otherwise is refused, and the
-// secrets the migration keeps are read from it while it is there.
+// archive anew through the WHM API, with the home and the databases only
+// when what the transfers take of the account needs them, and copies it
+// over SSH into the staging directory, so each copy, the last before the
+// switch among them, brings what the account has then. The data comes
+// out of it where pkgacct puts it, which the scan's transfers name, and
+// the secrets are read on the server, so the archive isn't read here.
 func (im *Importer) Copy(ctx context.Context, t hooks.ImportTransfer, to source.CopyTarget) (source.CopyStats, error) {
 	user := strings.TrimPrefix(t.ID, liveID(""))
 	if !validUser(user) {
@@ -672,7 +829,11 @@ func (im *Importer) Copy(ctx context.Context, t hooks.ImportTransfer, to source.
 	if im.live == nil {
 		im.live = newLive(im.env)
 	}
-	size, err := im.live.pkgacct(ctx, user)
+	what, ok := im.packing[user]
+	if !ok {
+		what = whole
+	}
+	size, err := im.live.pkgacct(ctx, user, what)
 	if err != nil {
 		return source.CopyStats{}, err
 	}
@@ -684,40 +845,7 @@ func (im *Importer) Copy(ctx context.Context, t hooks.ImportTransfer, to source.
 	if err != nil {
 		return source.CopyStats{}, err
 	}
-	if to.Open == nil {
-		return source.CopyStats{Files: 1, Bytes: stats.Bytes}, nil
-	}
-	ar, err := to.Open(ctx, to.Dest)
-	if err != nil {
-		return source.CopyStats{}, err
-	}
-	p, err := livePack(ctx, ar, user)
-	if err != nil {
-		return source.CopyStats{}, err
-	}
-	if scanned := im.packOf(user); scanned != nil && (scanned.top != p.top || scanned.homeTar != p.homeTar) {
-		return source.CopyStats{}, fmt.Errorf("the archive pkgacct made of %s now isn't laid out as the one the scan read, so its data can't be found in it; scan again", user)
-	}
-	p.from = t.ID
-	a, err := readAccount(ctx, p)
-	if err != nil {
-		return source.CopyStats{}, fmt.Errorf("reading %s's archive: %w", user, err)
-	}
-	if err := a.readShadows(ctx, a.domains()); err != nil {
-		return source.CopyStats{}, fmt.Errorf("reading %s's mail passwords: %w", user, err)
-	}
-	im.fresh[user] = a
 	return source.CopyStats{Files: 1, Bytes: stats.Bytes}, nil
-}
-
-// packOf is the archive of an account found, by its name.
-func (im *Importer) packOf(user string) *pack {
-	for _, p := range im.packs {
-		if p.user == user {
-			return p
-		}
-	}
-	return nil
 }
 
 // liveID names the archive transfer of an account's archive made live.

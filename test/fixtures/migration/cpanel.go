@@ -35,6 +35,12 @@ func CPanelBackup(top string, homeTar bool) []byte {
 // CPanelBackupWith is CPanelBackup with files added or replaced, by their
 // paths below the top directory, those of the home below homedir/.
 func CPanelBackupWith(top string, homeTar bool, changes map[string]string) []byte {
+	return cpanelArchive(top, homeTar, cpanelAccount(changes))
+}
+
+// cpanelAccount is the account CPanelBackup lays out with changes, by the
+// paths below its top directory: a path ending in / is a directory.
+func cpanelAccount(changes map[string]string) map[string]string {
 	tree := map[string]string{}
 	err := fs.WalkDir(cpanelTree, "cpanel/cpmove-acme", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -64,6 +70,11 @@ func CPanelBackupWith(top string, homeTar bool, changes map[string]string) []byt
 	for rel, body := range changes {
 		tree[rel] = body
 	}
+	return tree
+}
+
+// cpanelArchive packs an account's tree into its archive, below top.
+func cpanelArchive(top string, homeTar bool, tree map[string]string) []byte {
 	files := map[string]string{}
 	home := map[string]string{}
 	for rel, body := range tree {

@@ -15,14 +15,21 @@ import (
 
 // FuzzFindPacks reads archive listings, one entry a line, "d " before a
 // directory's name, as an archive's listing gives them: cleaned, with
-// nothing that leads outside it.
+// nothing that leads outside it, and "..." on a line of its own for one
+// that stopped short.
 func FuzzFindPacks(f *testing.F) {
+	f.Add("cpmove-acme/homedir/a\ncpmove-acme/homedir/b\nbackup-1.2.2026_00-00-00_jo/homedir/c\nnot-an-account/x\n...")
 	f.Add("cpmove-acme/cp/acme\ncpmove-acme/homedir.tar\ncpmove-acme/mysql/acme_wp.sql\ncpmove-acme/userdata/main")
 	f.Add("cp/acme\nd homedir\nhomedir/public_html/index.php\nhomedir.tar")
 	f.Add("backup-11.17.2026_01-00-00_acme/cp/acme\nd backup-11.17.2026_01-00-00_acme/homedir.tar\nold/cp/Bad\nx/cp/jo\nx/homedir.tar\nd x/homedir.tar")
 	f.Fuzz(func(t *testing.T, list string) {
 		var entries []remote.ArchiveEntry
+		truncated := false
 		for _, line := range strings.Split(list, "\n") {
+			if line == "..." {
+				truncated = true
+				continue
+			}
 			e := remote.ArchiveEntry{Name: line, Type: remote.EntryFile}
 			if dir, ok := strings.CutPrefix(line, "d "); ok {
 				e = remote.ArchiveEntry{Name: dir, Type: remote.EntryDir}
@@ -33,12 +40,16 @@ func FuzzFindPacks(f *testing.F) {
 			entries = append(entries, e)
 		}
 		var tops []string
-		for _, p := range findPacks(entries) {
+		for _, p := range findPacks(entries, truncated) {
 			if !validUser(p.user) || strings.Contains(p.top, "/") {
 				t.Fatalf("a pack %q of %q", p.top, p.user)
 			}
 			if _, ok := p.file("cp/" + p.user); !ok {
-				t.Fatalf("the pack %q has no cp/%s", p.top, p.user)
+				// Only a listing that stopped short has an account by its
+				// top directory's name alone.
+				if user, named := userOfTop(p.top); !truncated || !named || user != p.user {
+					t.Fatalf("the pack %q has no cp/%s", p.top, p.user)
+				}
 			}
 			if _, ok := p.file("homedir.tar"); ok != p.homeTar {
 				t.Fatalf("the pack %q keeps its home in homedir.tar: %v, %+v", p.top, p.homeTar, p.entries["homedir.tar"])
@@ -129,6 +140,64 @@ func FuzzWHMSettings(f *testing.F) {
 		if p, err := url.Parse(once.URL); err == nil {
 			if t2 := strings.TrimRight(p.Path, "/"); t2 == "/json-api" || strings.HasSuffix(t2, "/json-api") {
 				t.Fatalf("%q still names json-api", once.URL)
+			}
+		}
+	})
+}
+
+// FuzzLiveEntries reads what find prints of a live home, which the
+// account names: every entry is a clean path inside the home, a file
+// with its size or a directory.
+func FuzzLiveEntries(f *testing.F) {
+	f.Add("f\t122\t/home/acme/etc/example.com/passwd\x00d\t0\t/home/acme/etc/example.com\x00")
+	f.Add("f\t-1\t/home/acme/a\x00f\t1\t/home/acme/../etc/shadow\x00d\t0\t/home/acme\x00f\t5\t/home/acmeX/y\x00f\t9\t/home/acme/.\x00")
+	f.Add("l\t7\t/home/acme/link\x00f\t99999999999999999999\t/home/acme/big\x00f\t3\t/home/acme/a\tb\x00f\t1\t/home/acme//x\x00")
+	f.Fuzz(func(t *testing.T, out string) {
+		a := &account{home: "/home/acme"}
+		for rel, e := range a.liveEntries([]byte(out)) {
+			if rel == "" || rel == "." || rel == ".." || path.Clean(rel) != rel || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, "../") {
+				t.Fatalf("an entry outside the home: %q", rel)
+			}
+			if e.Name != rel || e.Size < 0 || e.Type != remote.EntryFile && e.Type != remote.EntryDir || e.Type == remote.EntryDir && e.Size != 0 {
+				t.Fatalf("the entry %q: %+v", rel, e)
+			}
+		}
+	})
+}
+
+// FuzzMySQLRows reads what the server's MySQL answers the queries with,
+// each answer apart from the next by a record separator: the grants it
+// takes are on databases by their names, with privileges MySQL has.
+func FuzzMySQLRows(f *testing.F) {
+	f.Add("10.6.16-MariaDB\x1eacme_wp\tutf8mb4\t65536\nacme_shop\tlatin1\tx\x1eacme\tlocalhost\t*6C89\n\x1e" +
+		"acme\tlocalhost\tacme\\\\_wp\tY\tY\tY\tY\tY\tY\tN\tY\tY\tY\tY\tY\tY\tY\tY\tY\tY\tY\tY\n" +
+		"acme_shop\tlocalhost\tacme\\\\_%\tY\tN\tN\tN\tN\tN\tN\tN\tN\tN\tN\tN\tN\tN\tN\tN\tN\tN\tN\x1eacme_shop\tlocalhost\tacme_shop\torders")
+	f.Add("8.0.36\x1e\x1e\x1euser\thost\tdb\tN\tN\x1e")
+	f.Fuzz(func(t *testing.T, answers string) {
+		names := []string{"version", "databases", "users", "grants", "tables"}
+		parts := strings.SplitN(answers, "\x1e", len(names))
+		rows := map[string][][]string{}
+		for i, part := range parts {
+			rows[names[i]] = source.ParseTSV([]byte(part), queryColumns[names[i]])
+		}
+		srv := &mysqlServer{databases: map[string]database{}}
+		srv.read(rows)
+		if srv.engine != "mysql" && srv.engine != "mariadb" {
+			t.Fatalf("the engine: %q", srv.engine)
+		}
+		for name, db := range srv.databases {
+			if db.name != name || db.size < 0 {
+				t.Fatalf("the database %q: %+v", name, db)
+			}
+		}
+		for _, g := range srv.grants {
+			if g.Database == "" || strings.ContainsAny(g.Database, "%`\\/\x00") || len(g.Privileges) == 0 {
+				t.Fatalf("a grant: %+v", g)
+			}
+			for _, p := range g.Privileges {
+				if p == "GRANT OPTION" || p != "ALL" && !slices.Contains(privilegeNames, p) {
+					t.Fatalf("a grant of %q: %+v", p, g)
+				}
 			}
 		}
 	})

@@ -227,19 +227,16 @@ func mailHash(t *testing.T, f *flow, rec ImportRecord, mailbox string) string {
 }
 
 // A cPanel server reached live, through WHM's API with root's token and
-// over SSH as root with its password: the scan has pkgacct make each
-// account's archive and reads it, an account whose archive can't be had
-// left out with why; the sync has the archive made anew and takes each
-// item's data out of it, homedir.tar's only while it is copied from; the
-// import brings the mailboxes' hashes the copy brought.
+// over SSH as root with its password: the scan has pkgacct pack each
+// account's settings and reads the rest on the server, an account whose
+// settings can't be had left out with why; the sync has the account's
+// archive made whole and takes each item's data out of it, homedir.tar's
+// only while it is copied from; the import brings the mailboxes' hashes
+// as the server has them after the copy.
 func TestMigrationFromCPanelLive(t *testing.T) {
-	first := fixtures.CPanelBackup("cpmove-acme", true)
-	second := fixtures.CPanelBackupWith("cpmove-acme", true, map[string]string{
-		"homedir/etc/example.com/shadow": "jo:$6$renewedsalt$zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA9876543210zyxwvutsrqpon:19700:0:99999:7:::\n",
-	})
-	sim := fixtures.NewCPanelServer("whm-token", first, second)
+	sim := fixtures.NewCPanelServer("whm-token", nil)
 	sim.Polls = 1
-	f := newFlowOf(t, "192.0.2.170", sim, nil)
+	f := newFlowOf(t, "192.0.2.170", sim, cpanel.Queries)
 	whm := httptest.NewUnstartedServer(sim)
 	whm.Config.ErrorLog = log.New(io.Discard, "", 0)
 	whm.StartTLS()
@@ -283,6 +280,10 @@ func TestMigrationFromCPanelLive(t *testing.T) {
 		t.Fatalf("the scan had %d archives made", sim.Made())
 	}
 
+	// jo changes the password after the scan.
+	sim.Change(map[string]string{
+		"homedir/etc/example.com/shadow": "jo:$6$renewedsalt$zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA9876543210zyxwvutsrqpon:19700:0:99999:7:::\n",
+	})
 	f.act(t, id, ActionSync, nil)
 	mig = f.get(t, id)
 	if sim.Made() != 2 {
@@ -324,7 +325,7 @@ func TestMigrationFromCPanelLive(t *testing.T) {
 		t.Fatalf("after the import: %s %+v", mig.Status.Stage, mig.Status.Imports)
 	}
 	if h := mailHash(t, f, mig.Status.Imports[0], "mailbox:jo@example.com"); !strings.HasPrefix(h, "{SHA512-CRYPT}$6$renewedsalt$") {
-		t.Errorf("jo's mailbox came without the hash the copy brought: %q", h)
+		t.Errorf("jo's mailbox came without the hash jo has now: %q", h)
 	}
 	for _, a := range sim.Auth() {
 		if a != "whm root:whm-token" {
