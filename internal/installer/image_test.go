@@ -2,9 +2,11 @@ package installer
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -130,6 +132,178 @@ func TestFindAnswersOnAUSBStick(t *testing.T) {
 		if mt.Target == answersMount {
 			t.Error("the stick is still mounted")
 		}
+	}
+}
+
+func TestKernelConsoles(t *testing.T) {
+	cases := map[string][]string{
+		"BOOT_IMAGE=/live/vmlinuz boot=live quiet splash console=ttyS0,115200n8 console=tty0": {"ttyS0,115200n8", "tty0"},
+		"console=tty0 console=ttyAMA0,115200n8":                                               {"tty0", "ttyAMA0,115200n8"},
+		"console=ttyS1,9600 console=tty0 console=ttyS1,9600":                                  {"tty0", "ttyS1,9600"},
+		"console=hvc0":            {"hvc0"},
+		"boot=live quiet":         nil,
+		"console=/dev/sda1":       nil,
+		"console=ttyS0;reboot":    nil,
+		"console=lp0 console=tty": {"tty"},
+	}
+	for cmdline, want := range cases {
+		if got := KernelConsoles(cmdline); !slices.Equal(got, want) {
+			t.Errorf("KernelConsoles(%q) = %q, want %q", cmdline, got, want)
+		}
+	}
+}
+
+// A server installed from the image keeps the consoles the image was
+// started with, GRUB's menu on the serial port among them, so its boot and
+// a login prompt show on its serial console too.
+func TestInstallKeepsTheConsoles(t *testing.T) {
+	m := installerMachine(t)
+	inv := inventory(t, m)
+	a := &Answers{Format: 1, Mode: ModeInstall, Disks: Disks{Layout: "single", Devices: []string{"/dev/vda"}, ConfirmWipe: true}, Account: Account{Username: "admin", SSHKeys: []string{testKey}}}
+	written := func(opts Options) string {
+		steps, err := InstallSteps(a, inv, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range steps {
+			for _, op := range s.Ops {
+				if in, ok := op.Input.(agent.TargetFilesInput); ok {
+					for _, f := range in.Files {
+						if f.Path == grubConsolesPath {
+							return string(f.Content)
+						}
+					}
+				}
+			}
+		}
+		return ""
+	}
+	if got := written(Options{Arch: "amd64", Source: ImageSource}); got != "" {
+		t.Errorf("without consoles the installer wrote %s:\n%s", grubConsolesPath, got)
+	}
+	got := written(Options{Arch: "amd64", Source: ImageSource, Consoles: []string{"ttyS0,115200n8", "tty0"}})
+	for _, want := range []string{
+		`GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX console=ttyS0,115200n8 console=tty0"` + "\n",
+		`GRUB_TERMINAL="console serial"` + "\n",
+		`GRUB_SERIAL_COMMAND="serial --unit=0 --speed=115200"` + "\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s lacks %q:\n%s", grubConsolesPath, want, got)
+		}
+	}
+	got = written(Options{Arch: "arm64", Source: ImageSource, Consoles: []string{"tty0", "ttyAMA0,115200n8"}})
+	if !strings.Contains(got, "console=tty0 console=ttyAMA0,115200n8\"") || strings.Contains(got, "GRUB_TERMINAL") {
+		t.Errorf("on arm64 GRUB keeps the firmware's console:\n%s", got)
+	}
+	if got := string(grubConsoles([]string{"ttyS1,9600e7"})); !strings.Contains(got, "--unit=1 --speed=9600\"") {
+		t.Errorf("a second serial port at 9600:\n%s", got)
+	}
+}
+
+// Right after the image boots, a USB stick may not have shown up when the
+// installer first looks; it keeps looking until the machine has been up for
+// AnswersSettle, and later starts look once.
+func TestFindAnswersAtBoot(t *testing.T) {
+	ctx := context.Background()
+	m := installerMachine(t)
+	b := m.Backend()
+	// No /proc/uptime: look once.
+	if data, _, err := FindAnswersAtBoot(ctx, b, "", BootWait{Every: time.Millisecond}); err != nil || data != nil {
+		t.Fatalf("without an uptime: %q, %v", data, err)
+	}
+	if err := simWrite(ctx, b.Files, "/proc/uptime", []byte("4.25 3.10\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if up, ok := Uptime(ctx, b.Files); !ok || up != 4250*time.Millisecond {
+		t.Fatalf("Uptime = %v, %v", up, ok)
+	}
+	stick := system.Disk{
+		Name: "sdu", Path: "/dev/sdu", Model: "SIM USB", Serial: "SIMUSB3", SizeBytes: 8 * 1000 * 1000 * 1000, Transport: "usb", Removable: true,
+		FSType: "vfat", Label: "RACKSAIL", UUID: "9876-ABCD",
+	}
+	if err := simWrite(ctx, b.Files, answersMount+"/"+AnswersFile, []byte(answersYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plugged := make(chan error, 1)
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		plugged <- m.AddDisk(stick)
+	}()
+	data, source, err := FindAnswersAtBoot(ctx, b, "", BootWait{Every: 5 * time.Millisecond})
+	if err != nil || string(data) != answersYAML || source != "/dev/sdu" {
+		t.Fatalf("a stick that shows up late: %q, %q, %v", data, source, err)
+	}
+	if err := <-plugged; err != nil {
+		t.Fatal(err)
+	}
+
+	// Once the machine has been up long enough, nothing more turns up.
+	other := installerMachine(t)
+	if err := simWrite(ctx, other.Backend().Files, "/proc/uptime", []byte("19.99 3.10\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if data, _, err := FindAnswersAtBoot(ctx, other.Backend(), "", BootWait{Every: time.Hour}); err != nil || data != nil {
+		t.Fatalf("nothing plugged in: %q, %v", data, err)
+	}
+	if waited := time.Since(start); waited > 5*time.Second {
+		t.Errorf("waited %s past the settle time", waited)
+	}
+	if err := simWrite(ctx, other.Backend().Files, "/proc/uptime", []byte("3.00 3.10\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, _, err := FindAnswersAtBoot(cancelled, other.Backend(), "", BootWait{Every: time.Hour}); !errors.Is(err, context.Canceled) {
+		t.Errorf("a cancelled wait: %v", err)
+	}
+	for _, bad := range []string{"", "soon 1.0", "-3 1.0"} {
+		if err := simWrite(ctx, other.Backend().Files, "/proc/uptime", []byte(bad), 0o444); err != nil {
+			t.Fatal(err)
+		}
+		if up, ok := Uptime(ctx, other.Backend().Files); ok {
+			t.Errorf("Uptime(%q) = %v", bad, up)
+		}
+	}
+}
+
+// The image starts the installer before the network is up, so the answers'
+// URL is tried again for a while, and the person at the console is told why
+// it waits.
+func TestFindAnswersAtBootWaitsForTheNetwork(t *testing.T) {
+	ctx := context.Background()
+	m := installerMachine(t)
+	const url = "https://deploy.example.test/web1.yaml"
+	cmdline := "boot=live racksail.answers=" + url
+	var told []string
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		time.Sleep(30 * time.Millisecond)
+		m.SetDownload(url, []byte(answersYAML))
+	}()
+	w := BootWait{Every: 5 * time.Millisecond, Network: 10 * time.Second, Retrying: func(err error) { told = append(told, err.Error()) }}
+	data, source, err := FindAnswersAtBoot(ctx, m.Backend(), cmdline, w)
+	<-answered
+	if err != nil || string(data) != answersYAML || source != url {
+		t.Fatalf("answers once the network is up: %q, %q, %v", data, source, err)
+	}
+	if len(told) != 1 || !strings.Contains(told[0], url) {
+		t.Errorf("the console was told %q", told)
+	}
+
+	// A URL that never answers is an error once the wait is over, and one
+	// that isn't https is refused at once.
+	other := installerMachine(t)
+	start := time.Now()
+	if _, _, err := FindAnswersAtBoot(ctx, other.Backend(), cmdline, BootWait{Every: time.Millisecond, Network: 20 * time.Millisecond}); err == nil {
+		t.Error("a URL that never answers")
+	}
+	if waited := time.Since(start); waited > 5*time.Second {
+		t.Errorf("waited %s for a URL given 20ms", waited)
+	}
+	if _, _, err := FindAnswersAtBoot(ctx, other.Backend(), "racksail.answers=http://deploy.example.test/a.yaml", BootWait{Every: time.Hour, Network: time.Hour}); err == nil {
+		t.Error("a plain http URL")
 	}
 }
 

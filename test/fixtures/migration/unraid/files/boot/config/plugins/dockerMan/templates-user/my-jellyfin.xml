@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>jellyfin</Name>
+  <Repository>jellyfin/jellyfin:10.9</Repository>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <WebUI>http://[IP]:[PORT:8096]</WebUI>
+  <Config Name="Web" Target="8096" Default="8096" Mode="tcp" Type="Port">8096</Config>
+</Container>

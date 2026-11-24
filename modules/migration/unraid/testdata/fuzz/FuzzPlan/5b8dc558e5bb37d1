@@ -1,0 +1,7 @@
+go test fuzz v1
+[]byte("[]\nid=00\ntype= PAritY\n[]\nid=0\nsize=01\ntype= DAtA\nfsType=Xfs")
+[]byte("0")
+[]byte("0")
+[]byte("0")
+string("\x9d")
+string("media")

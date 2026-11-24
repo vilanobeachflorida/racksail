@@ -1,0 +1,4 @@
+Product version: Plesk Obsidian 18.0.61.5
+    OS version: Ubuntu 22.04 x86_64
+    Build date: 2024/05/20 10:00
+      Revision: 9a1b2c3d

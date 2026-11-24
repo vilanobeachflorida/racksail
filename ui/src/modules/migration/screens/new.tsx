@@ -830,15 +830,16 @@ function AddonOptions({
  * A source's field in the person's words: for a source Racksail comes
  * with, from its catalog by the source's and the field's names, when the
  * catalog has them; in the words the source gives otherwise, as only an
- * add-on knows its own.
+ * add-on knows its own. Choices are worded the same way, and shown as
+ * they are when the catalog has no words for them.
  */
 function useFieldWords(): (
   source: SourceInfo | undefined,
   f: SourceField,
-) => { title: string; description: string } {
+) => { title: string; description: string; choice: (c: string) => string } {
   const intl = useIntl();
   return (source, f) => {
-    const words = (part: "title" | "description", fallback: string) => {
+    const words = (part: string, fallback: string) => {
       if (!source || source.owner) {
         return fallback;
       }
@@ -848,6 +849,7 @@ function useFieldWords(): (
     return {
       title: words("title", f.title),
       description: words("description", f.description ?? ""),
+      choice: (c) => words(`choice.${c}`, c),
     };
   };
 }
@@ -885,7 +887,7 @@ function SourceFields({
             <SelectContent>
               {f.choices.map((c) => (
                 <SelectItem key={c} value={c}>
-                  {c}
+                  {words.choice(c)}
                 </SelectItem>
               ))}
             </SelectContent>

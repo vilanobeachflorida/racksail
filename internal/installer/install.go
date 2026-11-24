@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,6 +47,67 @@ type Options struct {
 	// image, so hardware that needed them to install keeps working after
 	// the reboot.
 	Firmware []string
+	// Consoles are the kernel consoles the installer image was started
+	// with, from KernelConsoles, which the new system keeps: a server
+	// installed over its serial console can still be reached there.
+	Consoles []string
+}
+
+// kernelConsole is a console= value the new system may keep: a screen,
+// a serial port with its optional speed, parity, bits and flow control,
+// or a hypervisor's console.
+var kernelConsole = regexp.MustCompile(`^(tty[0-9]{0,2}|ttyS[0-9]{1,2}|ttyAMA[0-9]{1,2}|hvc[0-9]{1,2})(,[0-9]{1,7}[noe]?[5-8]?r?)?$`)
+
+// KernelConsoles returns the console= values of a kernel command line, in
+// their order, which decides where the boot's messages go: the last one.
+// Values that aren't plainly a console are left out.
+func KernelConsoles(cmdline string) []string {
+	var out []string
+	for _, field := range strings.Fields(cmdline) {
+		v, ok := strings.CutPrefix(field, "console=")
+		if !ok || !kernelConsole.MatchString(v) {
+			continue
+		}
+		out = slices.DeleteFunc(out, func(have string) bool { return have == v })
+		out = append(out, v)
+	}
+	return out
+}
+
+// grubConsolesPath is where the new system's GRUB finds the consoles to
+// start the kernel with; update-grub reads it after /etc/default/grub.
+const grubConsolesPath = "/etc/default/grub.d/racksail-consoles.cfg"
+
+// grubConsoles renders the GRUB settings that start the new system's kernel
+// on the consoles the installer image had, with GRUB's own menu on the
+// first serial port among them. Arm servers show the firmware's console on
+// their serial port, which GRUB's console already reaches.
+func grubConsoles(consoles []string) []byte {
+	var b strings.Builder
+	b.WriteString("# Written by the Racksail installer: the consoles the installer image was\n" +
+		"# started with, so the server shows its boot and a login prompt there too.\n")
+	params := make([]string, len(consoles))
+	for i, c := range consoles {
+		params[i] = "console=" + c
+	}
+	fmt.Fprintf(&b, "GRUB_CMDLINE_LINUX=\"$GRUB_CMDLINE_LINUX %s\"\n", strings.Join(params, " "))
+	for _, c := range consoles {
+		port, settings, _ := strings.Cut(c, ",")
+		unit, ok := strings.CutPrefix(port, "ttyS")
+		if !ok {
+			continue
+		}
+		speed := settings
+		if i := strings.IndexFunc(settings, func(r rune) bool { return r < '0' || r > '9' }); i >= 0 {
+			speed = settings[:i]
+		}
+		if speed == "" {
+			speed = "115200"
+		}
+		fmt.Fprintf(&b, "GRUB_TERMINAL=\"console serial\"\nGRUB_SERIAL_COMMAND=\"serial --unit=%s --speed=%s\"\n", unit, speed)
+		break
+	}
+	return []byte(b.String())
 }
 
 // firmwareByDriver names the package of Debian's non-free-firmware area
@@ -305,6 +367,9 @@ func InstallSteps(a *Answers, inv []system.Disk, opts Options) ([]Step, error) {
 	files, err := systemFiles(a)
 	if err != nil {
 		return nil, err
+	}
+	if len(opts.Consoles) > 0 {
+		files = append(files, agent.TargetFile{Path: grubConsolesPath, Content: grubConsoles(opts.Consoles), Mode: 0o644})
 	}
 	steps = append(steps, Step{Title: "Configure the system", Ops: []agent.Step{
 		agent.WriteTargetFstab.Step(agent.TargetFstabInput{Device: layout.Root.Devices[0], ESP: esp, Subvolumes: layout.Subvolumes}),

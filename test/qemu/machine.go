@@ -31,7 +31,8 @@ type Machine struct {
 type Media struct {
 	// ISO is the installer image, as a CD-ROM that boots first.
 	ISO string
-	// Answers is a raw image of a USB stick carrying the answers file.
+	// Answers is a raw image of a USB stick carrying the answers file, where
+	// a failed install writes its log.
 	Answers string
 	// Seed is a raw image of a cloud-init NoCloud seed.
 	Seed string
@@ -173,9 +174,11 @@ func (m Machine) Args(media Media) []string {
 			"-device", "scsi-cd,drive=cd0,bus=scsi0.0,bootindex=0")
 	}
 	if media.Answers != "" {
+		// Writable, as a person's stick is: a failed install leaves its
+		// log there, which the harness keeps.
 		args = append(args,
 			"-device", "qemu-xhci,id=xhci",
-			"-drive", "file="+media.Answers+",if=none,id=answers,format=raw,readonly=on",
+			"-drive", "file="+media.Answers+",if=none,id=answers,format=raw",
 			"-device", "usb-storage,bus=xhci.0,drive=answers,removable=on")
 	}
 	if media.Seed != "" {
