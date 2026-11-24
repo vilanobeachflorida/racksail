@@ -1,5 +1,6 @@
 {
   "error.security.accounts_only": "An account's scan covers its own files. Leave the accounts out.",
+  "error.security.bad_exclude_pattern": "{pattern} isn't a pattern integrity monitoring can match paths with. Use * for any characters within a name, ? for any one and [abc] for one of those listed, with its closing bracket.",
   "error.security.bad_file_path": "{path} isn't a file's path within the account's files.",
   "error.security.bad_path": "{path} isn't a folder within an account's files.",
   "error.security.bad_system_path": "{path} isn't one of the system folders integrity monitoring can watch.",

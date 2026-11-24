@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -126,5 +127,31 @@ func TestPruneKeepsWhatIsOpen(t *testing.T) {
 	rows, _ := rec.list(ctx, recordQuery{Kind: recFinding, All: true})
 	if ids := rowIDs(rows); ids != "c,a,d" && ids != "c,d,a" {
 		t.Fatalf("left %s", ids)
+	}
+}
+
+// Integrity monitoring refuses a folder it can't watch and a pattern it
+// can't match, each with what is wrong with it.
+func TestIntegrityRefusesWhatItCantWatchOrMatch(t *testing.T) {
+	check := func(spec IntegritySpec) []i18n.FieldError {
+		t.Helper()
+		err := validateIntegrity(ctx, &store.Object[IntegritySpec, IntegrityStatus]{Spec: spec}, nil)
+		if err == nil {
+			return nil
+		}
+		return i18n.From(err).Fields
+	}
+	if f := check(IntegritySpec{Paths: []string{"/etc", "/usr/bin"}, Exclude: []string{"*.log", "cache-[0-9]*"}}); f != nil {
+		t.Fatalf("a good spec is refused: %+v", f)
+	}
+	f := check(IntegritySpec{Paths: []string{"/etc", "/home/ana"}, Exclude: []string{"*.log", "cache-[0-9", "a\x00b"}})
+	want := map[string]i18n.Code{"spec.paths[1]": ErrBadSystemPath.Code, "spec.exclude[1]": ErrBadExclude.Code, "spec.exclude[2]": ErrBadExclude.Code}
+	if len(f) != len(want) {
+		t.Fatalf("refused for %+v", f)
+	}
+	for _, e := range f {
+		if want[e.Path] != e.Code {
+			t.Errorf("%s refused with %s", e.Path, e.Code)
+		}
 	}
 }
