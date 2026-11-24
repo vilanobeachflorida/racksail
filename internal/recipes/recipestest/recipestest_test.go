@@ -3,9 +3,11 @@ package recipestest
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 )
@@ -38,12 +40,19 @@ func TestJoinWords(t *testing.T) {
 	}
 }
 
-// What the items say of an end of life depends on ItemsAsOf alone.
+// What the items say of an end of life depends on ItemsAsOf alone: an end
+// before that day came, and one on the day or after it didn't yet. The
+// cases count from ItemsAsOf, which the catalog workflow moves daily.
 func TestEnded(t *testing.T) {
-	for eol, want := range map[string]bool{"2022-11-28": true, "2026-11-22": true, ItemsAsOf: false, "2026-12-31": false} {
+	asOf, err := time.Parse(time.DateOnly, ItemsAsOf)
+	if err != nil {
+		t.Fatalf("ItemsAsOf isn't a date: %v", err)
+	}
+	day := func(days int) string { return asOf.AddDate(0, 0, days).Format(time.DateOnly) }
+	for eol, want := range map[string]bool{"2015-09-03": true, day(-365): true, day(-1): true, ItemsAsOf: false, day(1): false, day(365): false} {
 		got, err := Ended(eol)
 		if err != nil || got != want {
-			t.Errorf("an end of life on %s ended: %v, %v", eol, got, err)
+			t.Errorf("an end of life on %s ended as of %s: %v, %v", eol, ItemsAsOf, got, err)
 		}
 	}
 	if _, err := Ended("31 December 2026"); err == nil {
@@ -112,7 +121,7 @@ func TestWriterSync(t *testing.T) {
 	writeItem(t, dir, "php-5-4", "# Written from the builder's tables.\nid: php-5-4\n")
 	writeItem(t, dir, "rabbitmq-4", "id: rabbitmq-4\n")
 	items := []Item{item("8.4", "PHP 8.4.")}
-	w := Writer{Dir: dir, Header: header, Command: "go test -update", Update: true}
+	w := Writer{Dir: dir, Header: header, Command: "go test -update", Update: true, Base: AsTheyAre(dir)}
 	w.Sync(t, items)
 	for id, there := range map[string]bool{"php-8-4": true, "php-7-4": false, "php-5-4": true, "rabbitmq-4": true} {
 		if _, err := os.Stat(filepath.Join(dir, id)); (err == nil) != there {
@@ -142,18 +151,10 @@ func TestWriterSync(t *testing.T) {
 // unchanged keeps the revision, and a new version starts again.
 func TestWriterRevisions(t *testing.T) {
 	dir := t.TempDir()
-	w := Writer{Dir: dir, Header: header, Command: "go test -update", Update: true}
+	w := Writer{Dir: dir, Header: header, Command: "go test -update", Update: true, Base: AsTheyAre(dir)}
 	revision := func() int {
 		t.Helper()
-		data, err := os.ReadFile(filepath.Join(dir, "php-8-4", "recipe.yaml"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		r, err := recipes.Parse(data)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return r.Revision
+		return revisionOf(t, dir, "php-8-4")
 	}
 	for i, c := range []struct {
 		version, summary string
@@ -190,5 +191,105 @@ func TestNextRevision(t *testing.T) {
 	}
 	if _, err := WithRevision("id: php-8-4\n", 2); err == nil {
 		t.Error("a recipe without a version took a revision")
+	}
+}
+
+// revisionOf reads the revision of an item's recipe as written.
+func revisionOf(t *testing.T, dir, id string) int {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, id, "recipe.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := recipes.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r.Revision
+}
+
+// repo is a git repository of its own in a temporary directory, with
+// nothing of the user's or the system's git configuration.
+type repo struct {
+	t   *testing.T
+	dir string
+}
+
+func newRepo(t *testing.T) repo {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git isn't installed")
+	}
+	// A hook that runs the tests points these at its own repository.
+	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	r := repo{t: t, dir: t.TempDir()}
+	r.git("init", "--quiet", "--initial-branch", "main")
+	return r
+}
+
+func (r repo) git(args ...string) {
+	r.t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", r.dir, "-c", "user.name=Racksail", "-c", "user.email=dev@racksail.test"}, args...)...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		r.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+}
+
+func (r repo) commit(message string) {
+	r.t.Helper()
+	r.git("add", "--all")
+	r.git("commit", "--quiet", "--message", message)
+}
+
+// Revisions count from the recipe as main published it, where the branch
+// left main: writing the items again before a commit keeps the revision,
+// so do more commits on the branch, and an item new on the branch has
+// none. A checkout without main counts from HEAD.
+func TestWriterCountsRevisionsFromMain(t *testing.T) {
+	r := newRepo(t)
+	dir := filepath.Join(r.dir, "catalog", "runtimes")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w := Writer{Dir: dir, Header: header, Command: "go test -update", Update: true}
+	newer := item("8.5", "PHP 8.5.")
+	newer.ID = "php-8-5"
+	newer.Recipe = strings.ReplaceAll(newer.Recipe, "php-8-4", "php-8-5")
+	for i, c := range []struct {
+		step    func()
+		summary string
+		items   []Item
+		want    map[string]int
+	}{
+		{nil, "PHP 8.4.", nil, map[string]int{"php-8-4": 0}},
+		{func() { r.commit("Add PHP 8.4"); r.git("switch", "--quiet", "--create", "words") }, "PHP 8.4.", nil, map[string]int{"php-8-4": 0}},
+		{nil, "PHP 8.4, the default.", nil, map[string]int{"php-8-4": 1}},
+		{nil, "PHP 8.4, the line new sites get.", nil, map[string]int{"php-8-4": 1}},
+		{func() { r.commit("Say which line sites get") }, "PHP 8.4, the default.", []Item{newer}, map[string]int{"php-8-4": 1, "php-8-5": 0}},
+		{func() { r.commit("Add PHP 8.5") }, "PHP 8.4, the default.", []Item{{ID: newer.ID, Icon: newer.Icon, Recipe: strings.Replace(newer.Recipe, "summary: PHP 8.5.", "summary: PHP 8.5, the newest.", 1)}},
+			map[string]int{"php-8-4": 1, "php-8-5": 0}},
+		{func() { r.commit("Say PHP 8.5 is the newest"); r.git("branch", "--move", "main", "trunk") }, "PHP 8.4, the default.", nil, map[string]int{"php-8-4": 1}},
+		{nil, "PHP 8.4.", nil, map[string]int{"php-8-4": 2}},
+	} {
+		if c.step != nil {
+			c.step()
+		}
+		w.Sync(t, append([]Item{item("8.4", c.summary)}, c.items...))
+		for id, want := range c.want {
+			if got := revisionOf(t, dir, id); got != want {
+				t.Errorf("write %d: %s is revision %d, not %d", i, id, got, want)
+			}
+		}
+	}
+	w.Update = false
+	rec := &recorder{TB: t}
+	w.Sync(rec, []Item{item("8.4", "PHP 8.4.")})
+	if len(rec.errs) != 0 {
+		t.Errorf("the items as written don't check: %q", rec.errs)
 	}
 }

@@ -9,7 +9,12 @@ name: Catalog
 # Every day it also writes the items modules' tables write as of that day,
 # and proposes them when a version's end of life came since: the items say
 # whether an end came as of the day recipestest.ItemsAsOf names, not the
-# day their tests run, so that make check never fails on its own.
+# day their tests run, so that make check never fails on its own. Before it
+# proposes them, the catalog's checks and the tests of everything that
+# reads the day or the items pass with them. A line the builder builds whose
+# end came needs its releases marked in the builder's tables too, which its
+# tests ask for, so the job fails until they are rather than propose items
+# the tables disagree with.
 on:
   push:
     branches: [main]
@@ -111,11 +116,19 @@ jobs:
           today=$(date -u +%Y-%m-%d)
           sed -i "s/^const ItemsAsOf = \".*\"$/const ItemsAsOf = \"$today\"/" internal/recipes/recipestest/recipestest.go
           grep -q "^const ItemsAsOf = \"$today\"$" internal/recipes/recipestest/recipestest.go
-          go test ./modules/web ./modules/builder ./modules/databases -run TestTheCatalogHas -update
+          # The builder leaves the lines the web module's items cover to them,
+          # so those are written first.
+          for module in web builder databases; do
+            go test "./modules/$module" -run TestTheCatalogHas -update
+          done
           if git diff --quiet -- catalog/; then
             echo "No version the catalog's items name reached its end of life since they were written."
             exit 0
           fi
+          # What reads the day or the items passes here first, as the pull
+          # request's checks will run it.
+          make catalog-check
+          go test ./internal/recipes/... ./catalog/... ./modules/web/... ./modules/builder/... ./modules/databases/... ./modules/marketplace/...
           branch=catalog/end-of-life
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
