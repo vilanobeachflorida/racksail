@@ -914,6 +914,14 @@ func ParsePkgacctLog(log string) PkgacctLog {
 			}
 		}
 	}
+	// A line pkgacct is still printing, such as "Copying homedir..." while
+	// it packs the home, is the last it printed so far, though never one
+	// that says it is done, as it may go on.
+	for _, l := range strings.Split(partial.String(), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			out.Last = oneLine(l, 300)
+		}
+	}
 	return out
 }
 

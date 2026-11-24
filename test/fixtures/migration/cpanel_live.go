@@ -21,8 +21,13 @@ import (
 // them, and broken's session can't be read.
 type CPanelServer struct {
 	// Polls is how many times a pkgacct session's log is read before it
-	// says the archive is made; set before the server is served.
+	// says the archive is made; set before WHM is asked anything.
 	Polls int
+	// Writes has pkgacct write more to its working directory,
+	// /home/cpmove-acme/, each time its log is read until then, as it
+	// does while it packs a large home and prints nothing; it removes the
+	// directory once the archive is made.
+	Writes bool
 
 	token    string
 	mu       sync.Mutex
@@ -111,11 +116,16 @@ func (s *CPanelServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.polls[id]++
 		lines := `{"contents":"pkgacct started.\n","partial":0}` + "\n" + `{"contents":"Copying homedir...","partial":1}` + "\n"
+		const work = "files/home/cpmove-acme/homedir.tar"
+		if s.Writes && s.polls[id] < s.Polls {
+			s.files[work] = &fstest.MapFile{Data: make([]byte, 1024*s.polls[id]), Mode: 0o600}
+		}
 		if s.polls[id] >= s.Polls {
 			if s.polls[id] == s.Polls && len(s.archives) > 0 {
 				s.files["files/home/cpmove-acme.tar.gz"] = &fstest.MapFile{Data: s.archives[min(s.made, len(s.archives)-1)], Mode: 0o600}
 				s.made++
 			}
+			delete(s.files, work)
 			lines += `{"contents":"Done\n","partial":0}` + "\n" + `{"contents":"pkgacct completed\n","partial":0}` + "\n"
 		}
 		whm(map[string]any{"log": lines})

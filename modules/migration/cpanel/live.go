@@ -388,7 +388,10 @@ func (l *live) pkgacct(ctx context.Context, user string) (int64, error) {
 		case time.Since(quiet) > stallAfter:
 			// pkgacct prints nothing while it packs a large home; what it
 			// writes says it is still at it.
-			size := l.written(ctx, user)
+			size, err := l.written(ctx, user)
+			if err != nil {
+				return 0, fmt.Errorf("checking over SSH what pkgacct wrote of %s's archive: %w", user, err)
+			}
 			if size == lastSize {
 				return 0, fmt.Errorf("%w: pkgacct stopped after %q", ErrBackup, st.Last)
 			}
@@ -420,18 +423,19 @@ func (l *live) size(ctx context.Context, p string) (int64, error) {
 }
 
 // written is how much pkgacct has written of an account's archive: its
-// working directory and the archive itself.
-func (l *live) written(ctx context.Context, user string) int64 {
+// working directory and the archive itself, of which either may not be
+// there yet or any more.
+func (l *live) written(ctx context.Context, user string) (int64, error) {
 	work := tarRoot + "/cpmove-" + user
 	res, err := l.session.Run(ctx, "/usr/bin/du", "-sb", work, archivePath(user))
 	if err != nil {
-		return -1
+		return 0, err
 	}
 	var n int64
 	for _, size := range source.ParseDu(res.Stdout) {
 		n += size
 	}
-	return n
+	return n, nil
 }
 
 // fetch copies an account's archive over SSH into dest, at no more than

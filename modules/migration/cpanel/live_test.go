@@ -257,6 +257,36 @@ func TestLiveNoRoom(t *testing.T) {
 	}
 }
 
+// pkgacct prints nothing while it packs a large home: one that writes
+// nothing either for longer than it may is taken to have stopped, and its
+// account is left out with the last line it printed, while one that
+// writes is waited on until its archive is made.
+func TestLivePkgacctStalls(t *testing.T) {
+	defer func(every, stall time.Duration) { pollEvery, stallAfter = every, stall }(pollEvery, stallAfter)
+	pollEvery, stallAfter = time.Millisecond, time.Nanosecond
+	ctx := context.Background()
+
+	l := newLiveServer(t, fixtures.CPanelBackup("cpmove-acme", true))
+	l.sim.Polls = 6
+	_, err := l.open(t, 1<<30).Scan(ctx)
+	if err == nil || !strings.Contains(err.Error(), `acme doesn't come over: pkgacct didn't make the account's archive: pkgacct stopped after "Copying homedir..."`) {
+		t.Fatalf("a scan of an account whose pkgacct stopped: %v", err)
+	}
+	if l.sim.Made() != 0 {
+		t.Fatalf("pkgacct made %d archives", l.sim.Made())
+	}
+
+	l = newLiveServer(t, fixtures.CPanelBackup("cpmove-acme", true))
+	l.sim.Polls, l.sim.Writes = 6, true
+	inv, err := l.open(t, 1<<30).Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.Accounts) != 1 || l.sim.Made() != 1 {
+		t.Fatalf("a scan of an account whose pkgacct writes: %d accounts, %d archives made", len(inv.Accounts), l.sim.Made())
+	}
+}
+
 // WHM is asked with root's token as "whm root:<token>" when the settings
 // leave the header as it comes, and below its own json-api/ whether the
 // URL names it or not; SSH goes to the API's host.

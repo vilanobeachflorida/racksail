@@ -295,6 +295,12 @@ func TestParsePkgacctLog(t *testing.T) {
 	if st := ParsePkgacctLog(serialized + `{"contents":"pkgacct completed\n","partial":0}` + "\n"); !st.Done {
 		t.Fatalf("a finished session: %+v", st)
 	}
+	if st := ParsePkgacctLog(serialized + `{"contents":"Copying homedir...","partial":1}` + "\n"); st.Done || st.Last != "Copying homedir..." {
+		t.Fatalf("a session packing the home: %+v", st)
+	}
+	if st := ParsePkgacctLog(serialized + `{"contents":"pkgacct completed","partial":1}` + "\n"); st.Done {
+		t.Fatalf("a session still printing a line: %+v", st)
+	}
 	if st := ParsePkgacctLog("pkgacct started.\nCopying homedir...\npkgacct completed\n"); !st.Done {
 		t.Fatalf("a finished session's plain log: %+v", st)
 	}
