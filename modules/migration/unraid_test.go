@@ -1,0 +1,467 @@
+package migration
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"path"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
+	"github.com/vilanobeachflorida/racksail/modules/migration/source"
+	"github.com/vilanobeachflorida/racksail/modules/migration/unraid"
+	fixtures "github.com/vilanobeachflorida/racksail/test/fixtures/migration"
+)
+
+// unraidMounts are where the storage module stand-in mounts the places of
+// the synthetic Unraid server's pools once its disks are moved in.
+var unraidMounts = map[string]string{
+	"array": "/mnt/racksail/array", "disk1": "/mnt/racksail/array-disk1", "disk2": "/mnt/racksail/array-disk2",
+	"disk3": "/mnt/racksail/array-disk3", "cache": "/mnt/racksail/cache",
+}
+
+// unraidData are the files on the old disks, by where they are once
+// mounted here.
+var unraidData = map[string]string{
+	"/mnt/racksail/array/media/Movies/film.mkv":                  "a film",
+	"/mnt/racksail/array/backups/laptop.sparsebundle/Info.plist": "a backup",
+	"/mnt/racksail/cache/appdata/plex/Preferences.xml":           "<Preferences/>",
+	"/mnt/racksail/cache/appdata/pihole/etc/pihole.toml":         "[dns]",
+	"/mnt/racksail/cache/system/docker/docker.img":               "an image",
+	"/mnt/racksail/array-disk1/media/Movies/film.mkv":            "a film",
+}
+
+// seedUnraid puts the synthetic Unraid server's flash drive at /mnt/flash,
+// as it is once racksail/ is prepared on it as the guide says, and the old
+// disks' files where the storage module mounts them.
+func seedUnraid(t *testing.T, f *flow) {
+	t.Helper()
+	ctx := context.Background()
+	files := f.Machine.Backend().Files
+	put := func(p string, body []byte) {
+		for _, dir := range ancestorsOf(path.Dir(p)) {
+			if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !isExist(err) {
+				t.Fatal(err)
+			}
+		}
+		if err := files.WriteFile(ctx, p, body, 0o644, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src, err := fs.Sub(fixtures.Unraid(), "files")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sizes strings.Builder
+	err = fs.WalkDir(src, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		body, err := fs.ReadFile(src, p)
+		if err != nil {
+			return err
+		}
+		switch {
+		case strings.HasPrefix(p, "boot/"):
+			put("/mnt/flash/"+strings.TrimPrefix(p, "boot/"), body)
+		case p == "var/local/emhttp/disks.ini":
+			put("/mnt/flash/racksail/disks.ini", body)
+		case strings.HasPrefix(p, "etc/libvirt/qemu/"):
+			put("/mnt/flash/racksail/qemu/"+path.Base(p), body)
+		case strings.HasPrefix(p, "mnt/") && strings.Contains(p, "/domains/"):
+			fmt.Fprintf(&sizes, "%d\t/%s\n", len(body), p)
+			// The VMs' disks are on the cache pool, as their share keeps
+			// them there.
+			put("/mnt/racksail/cache/"+strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(p, "mnt/"), "user/"), "cache/"), body)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	put("/mnt/flash/racksail/vdisks.txt", []byte(sizes.String()))
+	for p, body := range unraidData {
+		put(p, []byte(body))
+	}
+}
+
+func createUnraidMigration(t *testing.T, f *flow, settings source.Settings, secrets map[string]string) store.ID {
+	t.Helper()
+	id := store.NewID("mig")
+	spec := MigrationSpec{Name: "Tower", Source: unraid.Name, Settings: settings}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec), Secrets: secrets}}})
+	return id
+}
+
+// unraidStorage is fakeStorage taking in each of the server's pools as a
+// pool of its own here.
+type unraidStorage struct {
+	*fakeStorage
+	ids map[string]store.ID
+}
+
+func newUnraidStorage() *unraidStorage {
+	return &unraidStorage{fakeStorage: &fakeStorage{mounts: unraidMounts}, ids: map[string]store.ID{}}
+}
+
+func (s *unraidStorage) Adopt(ctx context.Context, rd store.Reader, req capabilities.AdoptRequest) (capabilities.AdoptPlan, error) {
+	plan, err := s.fakeStorage.Adopt(ctx, rd, req)
+	if err != nil || plan.Pool.ID == "" {
+		return plan, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ids[req.Pool.Name] == "" {
+		s.ids[req.Pool.Name] = store.NewID("pool")
+	}
+	plan.Pool.ID = s.ids[req.Pool.Name]
+	return plan, nil
+}
+
+// shareImporter stands in for the shares module, making a user of each
+// share user, as an import of the server's own items alone has to make
+// something.
+type shareImporter struct{ *importer }
+
+func (s shareImporter) Import(ctx context.Context, rd store.Reader, req capabilities.ArchiveImport) (capabilities.ArchivePlan, error) {
+	plan, err := s.importer.Import(ctx, rd, req)
+	if err != nil {
+		return plan, err
+	}
+	for _, it := range req.Items {
+		if it.ShareUser == nil {
+			continue
+		}
+		id := store.NewID(identity.PrefixUser)
+		spec, err := json.Marshal(identity.UserSpec{Username: it.ShareUser.Username, Name: it.Title})
+		if err != nil {
+			return plan, err
+		}
+		plan.Changes = append(plan.Changes, changeset.Change{Op: changeset.OpCreate, Kind: identity.KindUser, ID: id, Scope: store.ServerScope(), Spec: spec})
+		plan.IDs[it.Key] = id
+	}
+	return plan, nil
+}
+
+// serverStagedPath is where a copy of the data of an item of the server's
+// own, rather than an account's, is staged.
+func serverStagedPath(t *testing.T, mig *store.Object[MigrationSpec, MigrationStatus], key, data string) string {
+	t.Helper()
+	for _, it := range mig.Status.Inventory.Items {
+		if d, ok := it.DataNamed(data); ok && it.Key == key {
+			p, _ := dataPath(mig.ID, "", key, d)
+			return p
+		}
+	}
+	t.Fatalf("no item %s with %s", key, data)
+	return ""
+}
+
+// A migration from an Unraid server's flash drive, its disks moved in:
+// the array and the cache pool are taken in read-only to stay, with the
+// new parity disk in place of the old one, which stays out of them; the
+// shares, apps' data and VMs' disks are taken where they are; and the
+// old disks' files are as they were once the migration finishes.
+func TestMigrationFromUnraid(t *testing.T) {
+	ctx := context.Background()
+	storage := newUnraidStorage()
+	shares := shareImporter{&importer{types: []capabilities.ItemType{capabilities.ItemShareUser, capabilities.ItemShare}}}
+	f := newFlowWith(t, "192.0.2.150", fixtures.CWP(), nil,
+		modulestest.StandIn("storage", capabilities.Storage.Provide(storage)), modulestest.StandIn("shares", capabilities.Archive.Provide(shares)))
+	f.TurnOn(t, "storage")
+	f.TurnOn(t, "shares")
+	seedUnraid(t, f)
+	id := createUnraidMigration(t, f, source.Settings{
+		Mounted: &source.MountedSettings{Path: "/mnt/flash"}, Options: map[string]string{unraid.OptionParity: "NEWPAR01"},
+	}, nil)
+
+	f.act(t, id, ActionScan, nil)
+	mig := f.get(t, id)
+	inv := mig.Status.Inventory
+	if inv == nil || inv.Source.Product != unraid.Name || len(inv.Accounts) != 0 {
+		t.Fatalf("the inventory is %+v", inv)
+	}
+	count := map[capabilities.ItemType]int{}
+	for _, it := range inv.Items {
+		count[it.Type]++
+	}
+	// The flash drive keeps the templates of removed containers too,
+	// which come over for people to leave out.
+	if count[capabilities.ItemPool] != 2 || count[capabilities.ItemShareUser] != 2 || count[capabilities.ItemShare] != 5 || count[capabilities.ItemApp] != 3 || count[capabilities.ItemVM] != 2 {
+		t.Fatalf("the inventory holds %v", count)
+	}
+	plan := mig.Status.Plan
+	if plan == nil || plan.Blocked {
+		t.Fatalf("the plan is %+v", plan)
+	}
+	if slices.ContainsFunc(plan.Warnings, func(w Warning) bool { return w.Code == "transfer_unsupported" }) {
+		t.Errorf("the plan says data can't come over: %+v", plan.Warnings)
+	}
+	for _, words := range []string{"parity (VAJPAR01)", "unassigned.devices", "pcie_acs_override", "previous apps", "made writable"} {
+		if !slices.ContainsFunc(plan.Warnings, func(w Warning) bool { return strings.Contains(w.Message, words) }) {
+			t.Errorf("no warning says %q: %+v", words, plan.Warnings)
+		}
+	}
+
+	f.act(t, id, ActionSync, nil)
+	mig = f.get(t, id)
+	if len(storage.adopted) != 2 {
+		t.Fatalf("the pools were taken in as %+v", storage.adopted)
+	}
+	for _, req := range storage.adopted {
+		if !req.Keep || req.Owner.ID != id {
+			t.Errorf("%s was taken in as %+v", req.Pool.Name, req)
+		}
+		for _, d := range req.Pool.Disks {
+			if d.Serial == "VAJPAR01" {
+				t.Errorf("the old parity disk is in %s", req.Pool.Name)
+			}
+		}
+		if req.Pool.Name == "array" && !slices.ContainsFunc(req.Pool.Disks, func(d capabilities.PoolDisk) bool { return d.Serial == "NEWPAR01" && d.Role == "parity" }) {
+			t.Errorf("the new parity disk isn't the array's: %+v", req.Pool.Disks)
+		}
+	}
+	if len(mig.Status.Adopted) != 2 {
+		t.Errorf("the pools kept are %+v", mig.Status.Adopted)
+	}
+	for item, want := range map[string]string{
+		"share:media":           "/mnt/racksail/array/media",
+		"share:appdata":         "/mnt/racksail/cache/appdata",
+		"app:plex-media-server": "/mnt/racksail/cache/appdata/plex",
+		"vm:Windows-11":         "/mnt/racksail/cache/domains/Windows11/vdisk1.img",
+		"vm:HomeAssistant":      "/mnt/racksail/cache/domains/haos/haos_ova.qcow2",
+	} {
+		if tr := transferOf(mig, item); tr.Error != "" || tr.Method != string(hooks.TransferAdopt) || tr.InPlace != want {
+			t.Errorf("%s comes over as %+v, want in place at %s", item, tr, want)
+		}
+	}
+	// The pools stay read-only while the migration reads them.
+	for _, a := range mig.Status.Adopted {
+		writable := &hooks.Context{Change: &changeset.ResourceChange{Op: changeset.OpAction, Action: "make_writable", Kind: poolKind, ID: a.Pool}}
+		if err := f.m.checkWritable(ctx, writable); err == nil {
+			t.Errorf("%s was made writable while the migration reads it", a.Name)
+		}
+	}
+
+	f.importAll(t, id)
+	var got []string
+	for _, req := range shares.imports() {
+		if req.Scope != store.ServerScope() {
+			t.Errorf("shares were imported for %+v", req.Scope)
+		}
+		for _, it := range req.Items {
+			got = append(got, it.Key)
+		}
+		for _, d := range req.Data {
+			if d.Item == "share:media" && (!d.InPlace || d.Path != "/mnt/racksail/array/media") {
+				t.Errorf("media is imported from %+v", d)
+			}
+		}
+	}
+	if slices.Sort(got); !slices.Contains(got, "share:media") || !slices.Contains(got, "share_user:jo") {
+		t.Errorf("the shares module imported %v", got)
+	}
+
+	f.act(t, id, ActionFinish, nil)
+	files := f.Machine.Backend().Files
+	for p, body := range unraidData {
+		data, err := files.ReadFile(ctx, p, 1<<20)
+		if err != nil || string(data) != body {
+			t.Errorf("%s is %q after the migration: %v", p, data, err)
+		}
+	}
+	// Finishing hands the pools over, and only then may they be made
+	// writable, which builds the new parity.
+	if !slices.Equal(storage.released, []store.ID{id}) {
+		t.Errorf("finishing let go of the disks of %v", storage.released)
+	}
+	for _, a := range mig.Status.Adopted {
+		writable := &hooks.Context{Change: &changeset.ResourceChange{Op: changeset.OpAction, Action: "make_writable", Kind: poolKind, ID: a.Pool}}
+		if err := f.m.checkWritable(ctx, writable); err != nil {
+			t.Errorf("%s can't be made writable once the migration finished: %v", a.Name, err)
+		}
+	}
+}
+
+// Copying rather than keeping the old disks mounts them for the migration
+// alone, copies every item's data off them, and lets them go when the
+// migration finishes.
+func TestMigrationFromUnraidCopy(t *testing.T) {
+	storage := newUnraidStorage()
+	f := newFlowWith(t, "192.0.2.152", fixtures.CWP(), nil, modulestest.StandIn("storage", capabilities.Storage.Provide(storage)))
+	f.TurnOn(t, "storage")
+	seedUnraid(t, f)
+	// The containers the old server has, listed on its flash drive as the
+	// guide shows, leave the template of the removed one behind.
+	ctx := context.Background()
+	if err := f.Machine.Backend().Files.WriteFile(ctx, "/mnt/flash/racksail/containers.txt", []byte("Plex-Media-Server\npihole\n"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	id := createUnraidMigration(t, f, source.Settings{Mounted: &source.MountedSettings{Path: "/mnt/flash"}, Options: map[string]string{unraid.OptionDisks: "copy"}}, nil)
+	f.act(t, id, ActionScan, nil)
+	inv := f.get(t, id).Status.Inventory
+	if inv == nil || slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Key == "app:jellyfin" }) ||
+		!slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Key == "app:pihole" }) {
+		t.Fatalf("the inventory is %+v", inv)
+	}
+	f.act(t, id, ActionSync, nil)
+	mig := f.get(t, id)
+	if len(storage.adopted) != 2 || storage.adopted[0].Keep || storage.adopted[1].Keep || len(mig.Status.Adopted) != 0 {
+		t.Fatalf("the pools were taken in as %+v", storage.adopted)
+	}
+	plex := transferOf(mig, "app:plex-media-server")
+	if plex.Error != "" || plex.Method != string(hooks.TransferMounted) || plex.InPlace != "" {
+		t.Errorf("Plex's data comes over as %+v", plex)
+	}
+	if got, err := f.Machine.Backend().Files.ReadFile(ctx, serverStagedPath(t, mig, "app:plex-media-server", "config")+"/Preferences.xml", 1<<20); err != nil || string(got) != "<Preferences/>" {
+		t.Errorf("the copy of Plex's data = %q %v", got, err)
+	}
+	f.act(t, id, ActionFinish, nil)
+	if !slices.Equal(storage.released, []store.ID{id}) {
+		t.Errorf("finishing let go of the disks of %v", storage.released)
+	}
+}
+
+// A running Unraid server is read over SSH, with the VMs' disk images
+// sized where they are, and keeps its disks: its pools don't come over as
+// pools, and every item's data is copied over the network from where the
+// server serves it.
+func TestMigrationFromUnraidOverSSH(t *testing.T) {
+	storage := newUnraidStorage()
+	f := newFlowWith(t, "192.0.2.151", fixtures.Unraid(), nil, modulestest.StandIn("storage", capabilities.Storage.Provide(storage)))
+	f.TurnOn(t, "storage")
+	_, keys, err := remote.LookupHostKeys(context.Background(), f.Agent, f.src.Addr.String(), 0, nil)
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("host keys %+v: %v", keys, err)
+	}
+	id := createUnraidMigration(t, f, source.Settings{Reach: source.ReachSSH,
+		SSH: &source.SSHSettings{Host: f.src.Addr.String(), User: "root", HostKey: keys[0].Fingerprint}},
+		map[string]string{"settings.ssh.password": f.src.Info.Passwords["root"]})
+	f.act(t, id, ActionScan, nil)
+	inv := f.get(t, id).Status.Inventory
+	if inv == nil || inv.Source.Version != "6.12.13" || inv.Source.Hostname != "Tower" {
+		t.Fatalf("the inventory is %+v", inv)
+	}
+	vms := 0
+	for _, it := range inv.Items {
+		if it.Type == capabilities.ItemVM {
+			vms++
+			if len(it.VM.Disks) != 1 || it.VM.Disks[0].SizeBytes <= 0 {
+				t.Errorf("%s has the disks %+v", it.Key, it.VM.Disks)
+			}
+		}
+	}
+	if vms != 2 {
+		t.Errorf("the scan found %d VMs: %+v", vms, inv.Warnings)
+	}
+	// The running server's Docker says which templates are of containers
+	// it still has: the removed one's stays behind.
+	if slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Key == "app:jellyfin" }) ||
+		!slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Key == "app:pihole" && it.App.Template != "" }) ||
+		!slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
+			return strings.Contains(w.Message, "jellyfin") && strings.Contains(w.Message, "no longer has")
+		}) {
+		t.Errorf("the apps are %+v, warned of as %+v", inv.Items, inv.Warnings)
+	}
+	if slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Type == capabilities.ItemPool }) {
+		t.Errorf("the old server's pools are in the inventory: %+v", inv.Items)
+	}
+	// What the copies bring is measured on the server, for the plan and
+	// the room the copies need here.
+	sizes := map[string]int64{}
+	for _, it := range inv.Items {
+		for _, d := range it.Data {
+			sizes[it.Key+" "+d.Name] = d.SizeBytes
+		}
+	}
+	if sizes["share:media files"] != int64(len("a film\n")) || sizes["app:plex-media-server config"] != int64(len("<Preferences/>\n")) {
+		t.Errorf("the data's sizes are %v", sizes)
+	}
+	if slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool { return strings.Contains(w.Message, "couldn't be measured") }) {
+		t.Errorf("the plan says sizes couldn't be measured: %+v", inv.Warnings)
+	}
+
+	f.act(t, id, ActionSync, nil)
+	mig := f.get(t, id)
+	if len(storage.adopted) != 0 || len(mig.Status.Adopted) != 0 {
+		t.Errorf("disks were taken in: %+v", storage.adopted)
+	}
+	for _, tr := range mig.Status.Transfers {
+		if tr.Method != string(hooks.TransferRsync) || tr.Error != "" || tr.InPlace != "" {
+			t.Errorf("%s comes over as %+v", tr.Item, tr)
+		}
+	}
+	ctx := context.Background()
+	files := f.Machine.Backend().Files
+	disk, err := fs.ReadFile(fixtures.Unraid(), "files/mnt/user/domains/Windows11/vdisk1.img")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]string{
+		serverStagedPath(t, mig, "app:plex-media-server", "config") + "/Preferences.xml": "<Preferences/>\n",
+		serverStagedPath(t, mig, "share:media", "files") + "/Movies/film.mkv":            "a film\n",
+		serverStagedPath(t, mig, "vm:Windows-11", "disk0"):                               string(disk),
+	} {
+		if got, err := files.ReadFile(ctx, p, 1<<20); err != nil || string(got) != want {
+			t.Errorf("the copy at %s is %q: %v", p, got, err)
+		}
+	}
+}
+
+// The Unraid server racksail dev reaches is read over SSH and copied from
+// as a real one is, so the migration can be tried there.
+func TestDemoUnraidServer(t *testing.T) {
+	storage := newUnraidStorage()
+	f := newFlowWith(t, "192.0.2.153", demoUnraid(), nil, modulestest.StandIn("storage", capabilities.Storage.Provide(storage)))
+	f.TurnOn(t, "storage")
+	_, keys, err := remote.LookupHostKeys(context.Background(), f.Agent, f.src.Addr.String(), 0, nil)
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("host keys %+v: %v", keys, err)
+	}
+	id := createUnraidMigration(t, f, source.Settings{Reach: source.ReachSSH,
+		SSH: &source.SSHSettings{Host: f.src.Addr.String(), User: "root", HostKey: keys[0].Fingerprint}},
+		map[string]string{"settings.ssh.password": "demo-unraid-password"})
+	f.act(t, id, ActionScan, nil)
+	inv := f.get(t, id).Status.Inventory
+	if inv == nil || inv.Source.Hostname != "Tower" || inv.Source.Version != "6.12.13" {
+		t.Fatalf("the inventory is %+v", inv)
+	}
+	for _, key := range []string{"app:uptime-kuma", "vm:Debian", "share:photos", "share:appdata", "share:domains", source.Key(capabilities.ItemShareUser, "sam")} {
+		if !slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Key == key }) {
+			t.Errorf("the demo server brings no %s: %+v", key, inv.Items)
+		}
+	}
+	for _, it := range inv.Items {
+		if it.Key == "app:uptime-kuma" && (it.App.Template == "" || len(it.Data) != 1) {
+			t.Errorf("the app comes over as %+v", it.App)
+		}
+	}
+
+	f.act(t, id, ActionSync, nil)
+	mig := f.get(t, id)
+	for _, tr := range mig.Status.Transfers {
+		if tr.Error != "" {
+			t.Errorf("copying %s failed: %s", tr.Item, tr.Error)
+		}
+	}
+	files := f.Machine.Backend().Files
+	for p, want := range map[string]string{
+		serverStagedPath(t, mig, "app:uptime-kuma", "data") + "/kuma.db":      "the demo monitors\n",
+		serverStagedPath(t, mig, "share:photos", "files") + "/2026/beach.jpg": "a demo photo\n",
+		serverStagedPath(t, mig, "vm:Debian", "disk0"):                        "the demo VM's disk\n",
+	} {
+		if got, err := files.ReadFile(context.Background(), p, 1<<20); err != nil || string(got) != want {
+			t.Errorf("the copy at %s is %q: %v", p, got, err)
+		}
+	}
+}

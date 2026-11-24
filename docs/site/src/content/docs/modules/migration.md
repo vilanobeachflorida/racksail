@@ -11,6 +11,7 @@ Racksail reads these servers so far:
 - **DirectAdmin**, from the backup it makes of a user or a reseller, uploaded or fetched over HTTPS: see [From DirectAdmin](../../migration/directadmin/).
 - **HestiaCP and VestaCP**, from the backup the panel makes of a user, uploaded or fetched over HTTPS: see [From HestiaCP and VestaCP](../../migration/hestiacp/).
 - **Plesk**, read over SSH as root: see [From Plesk](../../migration/plesk/).
+- **Unraid**, its shares, containers and virtual machines, read over SSH while it runs or from its flash drive once its disks move into this server: see [From Unraid](../../migration/unraid/).
 - **Any server over SSH**, whose sites, databases and mailboxes you map yourself: see [From any server over SSH](../../migration/ssh/).
 
 Add-ons can add more sources through the `provide.importer` hook point, and they show in the same list; [Importers](../../addons/importers/) says how to write one.
@@ -67,4 +68,4 @@ The module reports `racksail_migration_migrations` by stage, `racksail_migration
 
 ## Trying it in development
 
-`racksail dev` runs against a simulated server, which reaches three simulated servers to migrate from: a CWP server at `192.0.2.10`, whose root signs in with `demo-cwp-password`; a plain Debian web server at `192.0.2.20`, whose root signs in with `demo-ssh-password` and whose IMAP server has `sam@example.org` with `demo-mail-password`; and a Plesk server at `192.0.2.30`, whose root signs in with `demo-plesk-password`, with a subscription that has a WordPress site, MySQL and PostgreSQL databases, a mailbox, a zone and an FTP user. None of them exists outside development.
+`racksail dev` runs against a simulated server, which reaches four simulated servers to migrate from: a CWP server at `192.0.2.10`, whose root signs in with `demo-cwp-password`; a plain Debian web server at `192.0.2.20`, whose root signs in with `demo-ssh-password` and whose IMAP server has `sam@example.org` with `demo-mail-password`; a Plesk server at `192.0.2.30`, whose root signs in with `demo-plesk-password`, with a subscription that has a WordPress site, MySQL and PostgreSQL databases, a mailbox, a zone and an FTP user; and an Unraid server at `192.0.2.40`, read over SSH, whose root signs in with `demo-unraid-password`. None of them exists outside development.

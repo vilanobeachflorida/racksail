@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>Plex-Media-Server</Name>
+  <Repository>plexinc/pms-docker:latest</Repository>
+  <Registry>https://hub.docker.com/r/plexinc/pms-docker/</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Overview>A synthetic template for the migration's tests.</Overview>
+  <WebUI>http://[IP]:[PORT:32400]/web</WebUI>
+  <ExtraParams/>
+  <PostArgs/>
+  <Config Name="Web port" Target="32400" Default="32400" Mode="tcp" Description="" Type="Port" Display="always" Required="true" Mask="false">32400</Config>
+  <Config Name="DLNA" Target="1900" Default="1900" Mode="udp" Description="" Type="Port" Display="advanced" Required="false" Mask="false">1900</Config>
+  <Config Name="Config" Target="/config" Default="/mnt/user/appdata/plex" Mode="rw" Description="" Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/plex</Config>
+  <Config Name="Media" Target="/media" Default="" Mode="ro" Description="" Type="Path" Display="always" Required="false" Mask="false">/mnt/user/media</Config>
+  <Config Name="Transcode" Target="/transcode" Default="/tmp" Mode="rw" Description="" Type="Path" Display="advanced" Required="false" Mask="false">/tmp</Config>
+  <Config Name="Time zone" Target="TZ" Default="" Mode="" Description="" Type="Variable" Display="always" Required="false" Mask="false">Europe/Amsterdam</Config>
+  <Config Name="Claim token" Target="PLEX_CLAIM" Default="" Mode="" Description="" Type="Variable" Display="always" Required="false" Mask="true">claim-synthetic-token</Config>
+  <Config Name="GPU" Target="/dev/dri" Default="" Mode="" Description="" Type="Device" Display="advanced" Required="false" Mask="false">/dev/dri</Config>
+  <Config Name="Icon" Target="net.unraid.docker.icon" Default="" Mode="" Description="" Type="Label" Display="advanced" Required="false" Mask="false">plex.png</Config>
+</Container>

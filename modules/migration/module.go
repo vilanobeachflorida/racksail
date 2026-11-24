@@ -27,6 +27,7 @@ import (
 	_ "github.com/vilanobeachflorida/racksail/modules/migration/generic"
 	_ "github.com/vilanobeachflorida/racksail/modules/migration/hestia"
 	_ "github.com/vilanobeachflorida/racksail/modules/migration/plesk"
+	_ "github.com/vilanobeachflorida/racksail/modules/migration/unraid"
 )
 
 //go:embed manifest.yaml

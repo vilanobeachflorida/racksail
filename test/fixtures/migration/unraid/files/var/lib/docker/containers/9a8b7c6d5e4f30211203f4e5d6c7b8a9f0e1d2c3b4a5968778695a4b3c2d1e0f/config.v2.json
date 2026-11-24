@@ -1,0 +1,1 @@
+{"StreamConfig":{},"State":{"Running":true,"Pid":4242},"ID":"9a8b7c6d5e4f30211203f4e5d6c7b8a9f0e1d2c3b4a5968778695a4b3c2d1e0f","Path":"/init","Config":{"Hostname":"pihole","Labels":{"net.unraid.docker.managed":"dockerman"}},"Name":"/pihole","Driver":"btrfs","MountPoints":{"/config":{"Source":"/mnt/user/appdata","Destination":"/config","RW":true,"Name":"","Driver":""}}}

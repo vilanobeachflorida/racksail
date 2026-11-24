@@ -11,17 +11,18 @@ import (
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 )
 
-// A simulated server has no network, so racksail dev reaches three small
+// A simulated server has no network, so racksail dev reaches four small
 // simulated servers to migrate from, made here: a CWP server at
 // 192.0.2.10, whose root signs in with demo-cwp-password; a plain Debian
 // web server at 192.0.2.20, whose root signs in with demo-ssh-password and
-// whose IMAP server has sam@example.org; and a Plesk server at 192.0.2.30,
-// whose root signs in with demo-plesk-password. Their mailboxes take
-// demo-mail-password, their database users demo-db-password,
-// demo-app-password and, PostgreSQL's on Plesk, demo-pg-password, and
-// Plesk's system and FTP users demo-sftp-password. The addresses are for
-// documentation, which no real server has, and only simulated machines
-// reach them.
+// whose IMAP server has sam@example.org; a Plesk server at 192.0.2.30,
+// whose root signs in with demo-plesk-password; and an Unraid server at
+// 192.0.2.40, read over SSH while it runs, whose root signs in with
+// demo-unraid-password. Their mailboxes take demo-mail-password, their
+// database users demo-db-password, demo-app-password and, PostgreSQL's on
+// Plesk, demo-pg-password, and Plesk's system and FTP users
+// demo-sftp-password. The addresses are for documentation, which no real
+// server has, and only simulated machines reach them.
 var (
 	// DemoCWP is the simulated CWP server's address.
 	DemoCWP = netip.MustParseAddr("192.0.2.10")
@@ -29,6 +30,8 @@ var (
 	DemoSSH = netip.MustParseAddr("192.0.2.20")
 	// DemoPlesk is the simulated Plesk server's address.
 	DemoPlesk = netip.MustParseAddr("192.0.2.30")
+	// DemoUnraid is the simulated Unraid server's address.
+	DemoUnraid = netip.MustParseAddr("192.0.2.40")
 )
 
 func init() {
@@ -40,6 +43,9 @@ func init() {
 	}
 	if src, _, err := plesk.LoadSim(demoPlesk()); err == nil {
 		remote.SimulateSource(DemoPlesk, src)
+	}
+	if src, _, err := remote.LoadSimSource(demoUnraid(), nil); err == nil {
+		remote.SimulateSource(DemoUnraid, src)
 	}
 }
 
@@ -253,4 +259,65 @@ func demoPlesk() remote.MemFS {
 		"    plesk-php82-fpm        8.2.24 by Plesk         8.2.24       8.2      fpm\n" +
 		"    plesk-php83-fpm        8.3.12 by Plesk         8.3.12       8.3      fpm\n")
 	return tree
+}
+
+// demoUnraid is a running Unraid server: an array of two data disks and a
+// parity disk, and a cache pool, with shares for the apps' data, for VMs
+// and for photos, which a share user may change; an Uptime Kuma container
+// added from its template, whose data is on the cache; and a Debian VM.
+func demoUnraid() remote.MemFS {
+	const kuma = "b7e0c3d2a1f4958677a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0"
+	return demoTree(remote.SimFixture{
+		Hostname:    "tower.example.net",
+		HostKeySeed: "demo Unraid server",
+		Passwords:   map[string]string{"root": "demo-unraid-password"},
+		Modes:       map[string]string{"/boot/config/passwd": "600"},
+	}, map[string]string{
+		"etc/unraid-version":    "version=\"6.12.13\"\n",
+		"boot/config/ident.cfg": "NAME=\"Tower\"\ntimeZone=\"UTC\"\nCOMMENT=\"Demo server\"\n",
+		"boot/config/network.cfg": "IFNAME[0]=\"br0\"\nBRIDGING=\"yes\"\nBRNAME=\"br0\"\nUSE_DHCP[0]=\"no\"\n" +
+			"IPADDR[0]=\"192.0.2.40\"\nNETMASK[0]=\"255.255.255.0\"\nGATEWAY[0]=\"192.0.2.1\"\nDNS_SERVER1=\"192.0.2.1\"\n",
+		"boot/config/docker.cfg": "DOCKER_ENABLED=\"yes\"\nDOCKER_IMAGE_FILE=\"/mnt/user/system/docker/docker.img\"\n" +
+			"DOCKER_APP_CONFIG_PATH=\"/mnt/user/appdata/\"\n",
+		"boot/config/domain.cfg": "SERVICE=\"enable\"\nDOMAINDIR=\"/mnt/user/domains/\"\nBRNAME=\"br0\"\n",
+		"boot/config/passwd": "root:x:0:0:Console and webGui login account:/root:/bin/bash\n" +
+			"nobody:x:99:100:nobody:/:/bin/false\nsam:x:1000:100:Sam Example:/:/bin/false\n",
+		"boot/config/disk.cfg":        "startArray=\"yes\"\ndiskFsType.1=\"xfs\"\ndiskFsType.2=\"xfs\"\n",
+		"boot/config/share.cfg":       "shareUser=\"e\"\nshareSMBEnabled=\"yes\"\nshareNFSEnabled=\"no\"\nshareCacheEnabled=\"yes\"\n",
+		"boot/config/pools/cache.cfg": "diskFsType=\"btrfs\"\ndiskSlots=\"1\"\n",
+		"boot/config/shares/appdata.cfg": "shareComment=\"Containers' own data\"\nshareUseCache=\"only\"\nshareCachePool=\"cache\"\n" +
+			"shareExport=\"-\"\nshareSecurity=\"public\"\n",
+		"boot/config/shares/domains.cfg": "shareComment=\"VMs' disks\"\nshareUseCache=\"only\"\nshareCachePool=\"cache\"\n" +
+			"shareExport=\"-\"\nshareSecurity=\"public\"\n",
+		"boot/config/shares/photos.cfg": "shareComment=\"Family photos\"\nshareUseCache=\"no\"\nshareExport=\"e\"\n" +
+			"shareSecurity=\"secure\"\nshareWriteList=\"sam\"\n",
+		"boot/config/plugins/dockerMan/templates-user/my-uptime-kuma.xml": "<?xml version=\"1.0\"?>\n<Container version=\"2\">\n" +
+			"  <Name>uptime-kuma</Name>\n  <Repository>louislam/uptime-kuma:1</Repository>\n  <Network>bridge</Network>\n" +
+			"  <Privileged>false</Privileged>\n  <WebUI>http://[IP]:[PORT:3001]</WebUI>\n" +
+			"  <Config Name=\"Web\" Target=\"3001\" Default=\"3001\" Mode=\"tcp\" Type=\"Port\">3001</Config>\n" +
+			"  <Config Name=\"Data\" Target=\"/app/data\" Default=\"/mnt/user/appdata/uptime-kuma\" Mode=\"rw\" Type=\"Path\">/mnt/user/appdata/uptime-kuma</Config>\n" +
+			"</Container>\n",
+		"var/lib/docker/containers/" + kuma + "/config.v2.json": `{"ID":"` + kuma + `","Name":"/uptime-kuma","State":{"Running":true}}`,
+		"var/local/emhttp/disks.ini": "[\"parity\"]\nidx=\"0\"\nname=\"parity\"\ndevice=\"sdb\"\nid=\"DEMO_HDD_4TB_DEMOPAR1\"\nstatus=\"DISK_OK\"\n" +
+			"size=\"3907018532\"\ntype=\"Parity\"\nfsType=\"\"\n" +
+			"[\"disk1\"]\nidx=\"1\"\nname=\"disk1\"\ndevice=\"sdc\"\nid=\"DEMO_HDD_4TB_DEMODAT1\"\nstatus=\"DISK_OK\"\n" +
+			"size=\"3907018532\"\ntype=\"Data\"\nfsType=\"xfs\"\n" +
+			"[\"disk2\"]\nidx=\"2\"\nname=\"disk2\"\ndevice=\"sdd\"\nid=\"DEMO_HDD_4TB_DEMODAT2\"\nstatus=\"DISK_OK\"\n" +
+			"size=\"3907018532\"\ntype=\"Data\"\nfsType=\"xfs\"\n" +
+			"[\"cache\"]\nidx=\"30\"\nname=\"cache\"\ndevice=\"nvme0n1\"\nid=\"DEMO_SSD_1TB_DEMOCACHE\"\nstatus=\"DISK_OK\"\n" +
+			"size=\"976762552\"\ntype=\"Cache\"\nfsType=\"btrfs\"\n" +
+			"[\"flash\"]\nidx=\"54\"\nname=\"flash\"\ndevice=\"sda\"\nid=\"DEMO_USB_FLASH\"\nstatus=\"DISK_OK\"\n" +
+			"size=\"15000000\"\ntype=\"Flash\"\nfsType=\"vfat\"\n",
+		"boot/syslinux/syslinux.cfg": "default menu.c32\nlabel Unraid OS\n  menu default\n  kernel /bzimage\n  append initrd=/bzroot\n",
+		"etc/libvirt/qemu/Debian.xml": "<domain type='kvm'>\n  <name>Debian</name>\n  <uuid>5f0f1d2e-0000-4000-8000-000000000030</uuid>\n" +
+			"  <memory unit='GiB'>1</memory>\n  <vcpu placement='static'>1</vcpu>\n" +
+			"  <os>\n    <type arch='x86_64' machine='pc-q35-7.2'>hvm</type>\n  </os>\n  <devices>\n" +
+			"    <disk type='file' device='disk'>\n      <driver name='qemu' type='raw' cache='writeback'/>\n" +
+			"      <source file='/mnt/user/domains/Debian/vdisk1.img'/>\n      <target dev='hdc' bus='virtio'/>\n    </disk>\n" +
+			"    <interface type='bridge'>\n      <source bridge='br0'/>\n      <model type='virtio-net'/>\n    </interface>\n" +
+			"  </devices>\n</domain>\n",
+		"mnt/user/appdata/uptime-kuma/kuma.db": "the demo monitors\n",
+		"mnt/user/domains/Debian/vdisk1.img":   "the demo VM's disk\n",
+		"mnt/user/photos/2026/beach.jpg":       "a demo photo\n",
+	}, nil, nil)
 }

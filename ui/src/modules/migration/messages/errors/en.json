@@ -1,7 +1,7 @@
 {
   "error.migration.busy": "The migration is busy with a job already: {job}. Wait for it to finish or cancel it.",
   "error.migration.stage": "The migration can't {action} yet: {reason}.",
-  "error.migration.unknown_source": "There is no migration source called {source}. Choose one the sources list has, such as cwp, plesk or ssh, or an importer an add-on provides.",
+  "error.migration.unknown_source": "There is no migration source called {source}. Choose one the sources list has: one Racksail comes with, such as cwp, plesk, ssh or unraid, or an importer an add-on provides.",
   "error.migration.blocked": "The plan has to change before data is copied: {reason}.",
   "error.migration.modules_off": "Turn on {modules} first: they keep what this migration imports.",
   "error.migration.nothing_to_copy": "Nothing is chosen to come over. Choose accounts or map what comes over first.",
@@ -30,5 +30,8 @@
   "error.migration.upload_chunk": "Piece {index} of the archive has {size} bytes, and it needs {want}: every piece but the last is 8 MiB.",
   "error.migration.upload_finished": "The migration is finished, and its staging directory with the upload is gone.",
   "error.migration.upload_incomplete": "The archive isn't all uploaded yet: {bytes} of {size} are there. Carry on uploading it first.",
-  "error.migration.upload_mismatch": "The uploaded archive isn't the one described: {reason}. Upload it again."
+  "error.migration.upload_mismatch": "The uploaded archive isn't the one described: {reason}. Upload it again.",
+  "error.migration.unraid_no_assignments": "The Unraid server's disk assignments can't be read. Read the server over SSH while it runs, or copy /var/local/emhttp/disks.ini to racksail/disks.ini on its flash drive before shutting it down; for a server that no longer starts, write that file by hand, as the guide to migrating from Unraid shows.",
+  "error.migration.unraid_emulated_disk": "{slot} of the Unraid array is {status, select, disabled {disabled and emulated from parity} missing {missing} invalid {invalid} wrong {a different disk than the one assigned} other {in the state {state}}}, so its files are only in the old parity, which doesn't come over. Rebuild or replace the disk on the Unraid server, then scan again.",
+  "error.migration.unraid_parity_disk": "The disk {serial} chosen for the new parity is the old server's {slot}. Choose an empty disk: the old disks are left as they are until the new parity checks out."
 }
