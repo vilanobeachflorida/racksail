@@ -1,16 +1,20 @@
-# Written from the builder's tables by go test ./modules/builder -update; edit those instead.
+# Written from the web module's runtimes by go test ./modules/web -update; edit those instead.
 format: 1
 kind: runtime
 id: php-8-3
 name: PHP 8.3
-version: "8.3.35"
-summary: PHP 8.3 with the extensions most sites need, prebuilt and signed for amd64 and arm64.
+version: "8.3"
+summary: PHP 8.3 from packages.sury.org, the PHP-FPM the server's sites run on.
 description: >-
-  PHP 8.3.35 with apcu, bcmath, curl, exif, gd, imagick, intl, mbstring, mysqli, opcache, pdo_mysql,
-  pdo_pgsql, redis, soap, sodium and zip, besides the extensions every build has. The builder downloads it
-  prebuilt and signed by Racksail's builds workflow, or compiles it on the server in a Debian 12 build root.
-  Upgrading the item moves its recipe to the line's newest patch release; a site keeps the build its settings
-  name until they name the new one.
+  PHP 8.3 as packages.sury.org builds it for Debian, the repository that carries every PHP line side by side:
+  PHP-FPM and the command line, with mysql, pgsql, sqlite3, curl, gd, mbstring, xml, zip, intl, bcmath,
+  readline and opcache. The server's package updates bring the line's patch releases. Sites on PHP 8.3 run on
+  it as on one the web module installs for them. It stays installed while the item is, whether or not a site
+  uses it. Uninstalling the item removes it when no site runs on it, and otherwise leaves it to the sites,
+  which keep it until the last of them moves to another version. Upstream fixes PHP 8.3 until its end of life
+  on 31 December 2027; past that it stays available for the sites that can't leave it yet, which run in the
+  strictest sandbox, with the web application firewall blocking attacks whatever their own setting, and a
+  warning in the panel.
 license: PHP-3.01
 licenseClass: open-source
 homepage: https://www.php.net/
@@ -19,36 +23,16 @@ icon: icon.svg
 categories: [php]
 maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
 requires:
-  modules: [builder]
+  modules: [web]
 resources:
   - name: php
-    kind: builder.recipe
+    kind: web.runtime
     spec:
-      runtime: php
-      version: "8.3.35"
-      extensions:
-        - {name: apcu, version: "5.1.28"}
-        - {name: bcmath}
-        - {name: curl}
-        - {name: exif}
-        - {name: gd}
-        - {name: imagick, version: "3.8.1"}
-        - {name: intl}
-        - {name: mbstring}
-        - {name: mysqli}
-        - {name: opcache}
-        - {name: pdo_mysql}
-        - {name: pdo_pgsql}
-        - {name: redis, version: "6.3.0"}
-        - {name: soap}
-        - {name: sodium}
-        - {name: zip}
-downloads:
-  - {url: "https://www.php.net/distributions/php-8.3.35.tar.xz", sha256: ff4630fbbbd94359134b7d3c223db59329905bdc4f5a9ef93d257b48e358619a, size: 12623068}
-  - {url: "https://pecl.php.net/get/apcu-5.1.28.tgz", sha256: ca9c1820810a168786f8048a4c3f8c9e3fd941407ad1553259fb2e30b5f057bf, size: 94004}
-  - {url: "https://pecl.php.net/get/imagick-3.8.1.tgz", sha256: 3a3587c0a524c17d0dad9673a160b90cd776e836838474e173b549ed864352ee, size: 364008}
-  - {url: "https://pecl.php.net/get/redis-6.3.0.tgz", sha256: 0d5141f634bd1db6c1ddcda053d25ecf2c4fc1c395430d534fd3f8d51dd7f0b5, size: 399284}
+      name: php
+      version: "8.3"
 health:
   - {type: resource, target: php}
+upgrade:
+  strategy: in-place
 tests:
-  timeoutSeconds: 3600
+  timeoutSeconds: 900

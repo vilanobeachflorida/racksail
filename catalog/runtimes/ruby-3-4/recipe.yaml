@@ -1,0 +1,38 @@
+# Written from the builder's tables by go test ./modules/builder -update; edit those instead.
+format: 1
+kind: runtime
+id: ruby-3-4
+name: Ruby 3.4
+version: "3.4.11"
+summary: Ruby 3.4, a line sites get from the builder, prebuilt and signed for amd64 and arm64.
+description: >-
+  Ruby 3.4.11 with the YJIT just-in-time compiler, from the sources on cache.ruby-lang.org, under the
+  BSD-2-Clause license Ruby is offered under besides its own. The builder downloads it prebuilt and signed by
+  Racksail's builds workflow, or builds it on the server in a Debian 13 build root, into an immutable
+  versioned directory under /opt/racksail/runtimes/. Upgrading the item moves its recipe to the line's newest
+  patch release; a site keeps the build its settings name until they name the new one. Upstream fixes Ruby 3.4
+  until its end of life on 31 March 2028; past that it stays available for the sites that can't leave it yet,
+  which run in the strictest sandbox, with the web application firewall blocking attacks whatever their own
+  setting, and a warning in the panel.
+license: BSD-2-Clause
+licenseClass: open-source
+homepage: https://www.ruby-lang.org/
+source: https://github.com/ruby/ruby
+icon: icon.svg
+categories: [ruby]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires:
+  modules: [builder]
+resources:
+  - name: ruby
+    kind: builder.recipe
+    spec:
+      runtime: ruby
+      version: "3.4.11"
+      flags: [yjit]
+downloads:
+  - {url: "https://cache.ruby-lang.org/pub/ruby/3.4/ruby-3.4.11.tar.gz", sha256: 5c22be44524312b3d433d68739bcc530633b1da5ef8ba0afa0a37680da17d3de, size: 22492449}
+health:
+  - {type: resource, target: ruby}
+tests:
+  timeoutSeconds: 3600

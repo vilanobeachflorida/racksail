@@ -1,0 +1,134 @@
+package capabilities
+
+import (
+	"errors"
+	"regexp"
+	"strings"
+)
+
+// What the containers module makes of an app from elsewhere, such as an
+// Unraid Docker template a migration brings, kept here because the
+// migration's plan says it before the import does it, and modules don't
+// import each other: both read these, so the plan's warnings stay what the
+// import does.
+
+// RiskyCapabilities are the capabilities that give a container much of
+// the server, which an app gets only with that risk accepted, as it runs
+// privileged.
+var RiskyCapabilities = []string{"ALL", "SYS_ADMIN", "SYS_MODULE", "SYS_RAWIO", "SYS_PTRACE", "SYS_BOOT", "DAC_READ_SEARCH", "MAC_ADMIN", "MAC_OVERRIDE", "SYS_TIME", "BPF", "PERFMON"}
+
+// UnraidLANNetwork matches the networks Unraid gives containers addresses
+// on the LAN with, named after the interface they sit on, such as br0 or
+// its VLAN br0.20.
+var UnraidLANNetwork = regexp.MustCompile(`^(br|bond|eth)[0-9]+(\.[0-9]+)?$`)
+
+// UnraidVPNNetwork matches the networks Unraid's WireGuard sends
+// containers' traffic through one of its tunnels with, named after the
+// tunnel, such as wg0. The tunnel stays with the old server, so an app on
+// one comes over stopped rather than sending that traffic out through
+// this server's own connection.
+var UnraidVPNNetwork = regexp.MustCompile(`^wg[0-9]+$`)
+
+var appNameCleaner = regexp.MustCompile(`[^a-z0-9-]+`)
+
+// ContainerAppName is the name an app here gets of a name from elsewhere,
+// such as an Unraid template's: lower case letters, digits and dashes, up
+// to 40 of them.
+func ContainerAppName(name string) string {
+	n := strings.Trim(appNameCleaner.ReplaceAllString(strings.ToLower(strings.TrimSpace(name)), "-"), "-")
+	if len(n) > 40 {
+		n = strings.Trim(n[:40], "-")
+	}
+	if n == "" {
+		n = "app"
+	}
+	return n
+}
+
+// DockerRunFlag is how an app here takes a flag of docker run, as an
+// Unraid template's extra parameters give them.
+type DockerRunFlag struct {
+	// Value says the flag takes a value, given after it or after an =.
+	Value bool
+	// Kept says the app keeps what the flag does, with a setting of its
+	// own or because nothing here needs it; the others are left out, and
+	// the import says so.
+	Kept bool
+}
+
+// DockerRunFlags are the flags of docker run the containers module knows.
+// Any other is left out without a value.
+var DockerRunFlags = map[string]DockerRunFlag{
+	"--device": {Value: true, Kept: true}, "--restart": {Value: true, Kept: true}, "-m": {Value: true, Kept: true},
+	"--memory": {Value: true, Kept: true}, "--memory-reservation": {Value: true, Kept: true}, "--cpus": {Value: true, Kept: true},
+	"--pids-limit": {Value: true, Kept: true}, "--shm-size": {Value: true, Kept: true}, "--cap-add": {Value: true, Kept: true},
+	"-h": {Value: true, Kept: true}, "--hostname": {Value: true, Kept: true}, "-u": {Value: true, Kept: true},
+	"--user": {Value: true, Kept: true}, "-w": {Value: true, Kept: true}, "--workdir": {Value: true, Kept: true},
+	"-e": {Value: true, Kept: true}, "--env": {Value: true, Kept: true}, "-l": {Value: true, Kept: true},
+	"--label": {Value: true, Kept: true}, "--ip": {Value: true, Kept: true}, "--ip6": {Value: true, Kept: true},
+	"--dns": {Value: true, Kept: true}, "--add-host": {Value: true, Kept: true}, "--tmpfs": {Value: true, Kept: true},
+	"--health-cmd": {Value: true, Kept: true}, "--health-interval": {Value: true, Kept: true},
+	"--health-timeout": {Value: true, Kept: true}, "--health-start-period": {Value: true, Kept: true},
+	"--health-retries": {Value: true, Kept: true},
+	"--privileged":     {Kept: true}, "--no-healthcheck": {Kept: true}, "--rm": {Kept: true}, "-t": {Kept: true},
+	"-i": {Kept: true}, "-it": {Kept: true}, "--tty": {Kept: true}, "--interactive": {Kept: true},
+	// An NVIDIA GPU, which apps here don't get: the import says so in
+	// words of its own.
+	"--gpus": {Value: true}, "--runtime": {Value: true},
+	"--log-opt": {Value: true}, "--log-driver": {Value: true}, "--mac-address": {Value: true}, "--security-opt": {Value: true},
+	"--ulimit": {Value: true}, "--sysctl": {Value: true}, "--network": {Value: true}, "--net": {Value: true},
+	"--memory-swap": {Value: true}, "--cpuset-cpus": {Value: true}, "--cpu-shares": {Value: true},
+	"--init": {}, "--read-only": {},
+}
+
+// ShellWords splits a line into words as a shell would, such as a
+// template's extra parameters: quotes keep spaces in a word, a backslash
+// takes the next character as it is, and inside double quotes only before
+// ", \, $ and `. It fails for a quote left open.
+func ShellWords(s string) ([]string, error) {
+	var words []string
+	var cur strings.Builder
+	inWord := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '\\' && i+1 < len(s):
+			i++
+			cur.WriteByte(s[i])
+			inWord = true
+		case c == '\'':
+			end := strings.IndexByte(s[i+1:], '\'')
+			if end < 0 {
+				return nil, errors.New("a quote isn't closed")
+			}
+			cur.WriteString(s[i+1 : i+1+end])
+			i += end + 1
+			inWord = true
+		case c == '"':
+			i++
+			for ; i < len(s) && s[i] != '"'; i++ {
+				if s[i] == '\\' && i+1 < len(s) && strings.IndexByte(`"\$`+"`", s[i+1]) >= 0 {
+					i++
+				}
+				cur.WriteByte(s[i])
+			}
+			if i >= len(s) {
+				return nil, errors.New("a quote isn't closed")
+			}
+			inWord = true
+		case c == ' ' || c == '\t' || c == '\n':
+			if inWord {
+				words = append(words, cur.String())
+				cur.Reset()
+				inWord = false
+			}
+		default:
+			cur.WriteByte(c)
+			inWord = true
+		}
+	}
+	if inWord {
+		words = append(words, cur.String())
+	}
+	return words, nil
+}

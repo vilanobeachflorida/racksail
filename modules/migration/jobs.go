@@ -286,7 +286,7 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 	}
 	target := func(i int) source.CopyTarget {
 		return source.CopyTarget{
-			Dest: dests[i].path, Directory: dests[i].dir, MaxBytes: o.room(ctx), Archive: set.get,
+			Dest: dests[i].path, Directory: dests[i].dir, MaxBytes: o.room(ctx), BandwidthKiB: mig.Spec.BandwidthKiB, Archive: set.get,
 			Open: func(ctx context.Context, p string) (*remote.Archive, error) {
 				return remote.OpenArchive(ctx, m.services().Agent, mig.ID, p)
 			},

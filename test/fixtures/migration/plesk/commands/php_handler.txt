@@ -1,0 +1,4 @@
+                 id:          display name:  full version:  version:    type:                          cgi-bin:                     php-cli:                        php.ini:  custom:   status:
+    plesk-php81-fpm        8.1.29 by Plesk         8.1.29       8.1      fpm   /opt/plesk/php/8.1/sbin/php-fpm   /opt/plesk/php/8.1/bin/php  /opt/plesk/php/8.1/etc/php.ini    false   enabled
+    plesk-php82-fpm        8.2.20 by Plesk         8.2.20       8.2      fpm   /opt/plesk/php/8.2/sbin/php-fpm   /opt/plesk/php/8.2/bin/php  /opt/plesk/php/8.2/etc/php.ini    false   enabled
+             module   7.4.3 by OS vendor          7.4.3       7.4   module                                         /usr/bin/php7.4    /etc/php/7.4/apache2/php.ini    false   enabled

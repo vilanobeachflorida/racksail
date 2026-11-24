@@ -1,0 +1,182 @@
+package main
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/vilanobeachflorida/racksail/internal/installer"
+)
+
+// installStopped are what the installer image says on its consoles when an
+// unattended install can't go on without someone there: the answers didn't
+// pass its checks, or a step failed and the install's log went to the USB
+// stick. Every console shows it, whichever one installs.
+var installStopped = []string{"Press Enter to try again.", "press Enter to look for them again."}
+
+// watchSerial reports the first line of a console's log that holds one of
+// markers, looking every interval until ctx ends.
+func watchSerial(ctx context.Context, file string, markers []string, every time.Duration) <-chan string {
+	found := make(chan string, 1)
+	go func() {
+		tick := time.NewTicker(every)
+		defer tick.Stop()
+		for {
+			if line, ok := findMarker(file, markers); ok {
+				found <- line
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+		}
+	}()
+	return found
+}
+
+// findMarker returns the first line of file that holds one of markers.
+func findMarker(file string, markers []string) (string, bool) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return "", false
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		for _, m := range markers {
+			if strings.Contains(line, m) {
+				return strings.TrimSpace(line), true
+			}
+		}
+	}
+	return "", false
+}
+
+// saveInstallLog copies the log a failed install left on the answers stick
+// into the logs, when there is one.
+func saveInstallLog(ctx context.Context, stick, logs string) {
+	dst := filepath.Join(logs, installer.LogFile)
+	if err := runTool(ctx, "mcopy", "-n", "-i", stick, "::"+installer.LogFile, dst); err != nil {
+		log.Printf("the answers stick holds no install log")
+		return
+	}
+	log.Printf("the install's log is in %s", dst)
+}
+
+// statusScreenText is what the console's status screen shows once the
+// server has an address.
+const statusScreenText = "Open the panel in a browser"
+
+// Screen reads what the server's first console shows, through the kernel's
+// copy of it: /dev/vcsa1 says its size, and /dev/vcsu1 holds a character for
+// each of its cells, or /dev/vcs1 a byte, on kernels without it.
+func (s SSH) Screen(ctx context.Context) (string, error) {
+	header, err := s.Run(ctx, "sudo -n head -c 4 /dev/vcsa1")
+	if err != nil {
+		return "", fmt.Errorf("reading the console's size: %w: %s", err, header)
+	}
+	if cells, err := s.Run(ctx, "sudo -n cat /dev/vcsu1"); err == nil {
+		return parseScreen(header, cells, 4)
+	}
+	cells, err := s.Run(ctx, "sudo -n cat /dev/vcs1")
+	if err != nil {
+		return "", fmt.Errorf("reading the console: %w: %s", err, cells)
+	}
+	return parseScreen(header, cells, 1)
+}
+
+// parseScreen lays out a console's cells as lines of text, without the
+// spaces that end each line. header is the start of /dev/vcsa: the number of
+// lines and columns. A cell is a UTF-32 character in the machine's byte
+// order, little-endian on both architectures, or a byte of the console's
+// font, of which only ASCII is kept.
+func parseScreen(header, cells []byte, cell int) (string, error) {
+	if len(header) < 2 {
+		return "", errors.New("the console's size is missing")
+	}
+	rows, cols := int(header[0]), int(header[1])
+	if rows == 0 || cols == 0 || len(cells) < rows*cols*cell {
+		return "", fmt.Errorf("the console is %d by %d, but %d bytes came", cols, rows, len(cells))
+	}
+	var b strings.Builder
+	for r := range rows {
+		var line strings.Builder
+		for c := range cols {
+			i := (r*cols + c) * cell
+			var ch rune
+			if cell == 4 {
+				ch = rune(binary.LittleEndian.Uint32(cells[i:]))
+			} else {
+				ch = rune(cells[i])
+				if ch > unicode.MaxASCII {
+					ch = ' '
+				}
+			}
+			if !utf8.ValidRune(ch) || !unicode.IsPrint(ch) {
+				ch = ' '
+			}
+			line.WriteRune(ch)
+		}
+		b.WriteString(strings.TrimRight(line.String(), " "))
+		b.WriteByte('\n')
+	}
+	return strings.TrimRight(b.String(), "\n") + "\n", nil
+}
+
+// checkConsole waits for the server's first console to show Racksail's
+// status screen, which an installed server shows in place of a login
+// prompt, and saves what it shows in the logs.
+// Reading a console takes root, so an admin who signs in with a password,
+// whose sudo asks for it, isn't checked.
+func checkConsole(ctx context.Context, s SSH, logs string, within, every time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, within)
+	defer cancel()
+	if out, err := s.Run(ctx, "sudo -n true"); err != nil && sudoAsksPassword(out) {
+		log.Print("not checking the first console: the admin's sudo asks for a password")
+		return nil
+	}
+	var screen string
+	var last error
+	for {
+		got, err := s.Screen(ctx)
+		if err == nil {
+			screen, last = got, nil
+			if strings.Contains(screen, statusScreenText) {
+				break
+			}
+		} else if ctx.Err() == nil {
+			last = err
+		}
+		select {
+		case <-ctx.Done():
+			if screen != "" {
+				os.WriteFile(filepath.Join(logs, "console-tty1.txt"), []byte(screen), 0o644)
+			}
+			if last != nil {
+				return fmt.Errorf("the console's status screen: %w", last)
+			}
+			return fmt.Errorf("the first console doesn't show the status screen within %s; it shows:\n%s", within, screen)
+		case <-time.After(every):
+		}
+	}
+	if err := os.WriteFile(filepath.Join(logs, "console-tty1.txt"), []byte(screen), 0o644); err != nil {
+		return err
+	}
+	log.Print("the first console shows the status screen")
+	return nil
+}
+
+// sudoAsksPassword reports whether sudo -n refused to run a command because
+// it would have asked for a password, in the words of sudo or of sudo-rs.
+func sudoAsksPassword(out []byte) bool {
+	return strings.Contains(string(out), "a password is required") ||
+		strings.Contains(string(out), "interactive authentication is required")
+}

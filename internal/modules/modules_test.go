@@ -352,3 +352,48 @@ func TestManagerEnqueuesReconciles(t *testing.T) {
 		t.Errorf("enqueued %v", got)
 	}
 }
+
+// users stands in for a module whose sites use runtimes an installation
+// made.
+type users struct {
+	Base
+	used map[store.ID]bool
+}
+
+func (u users) InUse(ctx context.Context, r *store.Resource) (bool, error) {
+	if _, ok := store.ReaderFrom(ctx); !ok {
+		return false, errors.New("no reader")
+	}
+	return u.used[r.ID], nil
+}
+
+// The recipe engine asks the module a resource's kind belongs to whether
+// something else still uses it; other modules' resources are used by
+// nothing else.
+func TestInUseOf(t *testing.T) {
+	reg := NewRegistry()
+	used, free := store.NewID("rt"), store.NewID("rt")
+	for _, m := range []Module{
+		users{Base: NewBase(manifestYAML("web", "dependencies: {}\n")), used: map[store.ID]bool{used: true}},
+		testModule{NewBase(manifestYAML("db", "dependencies: {}\n"))},
+	} {
+		if err := reg.Add(m, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inUse := InUseOf(reg)
+	ctx := store.WithReader(context.Background(), store.NewMemory(store.NewKindRegistry()))
+	for _, c := range []struct {
+		r    *store.Resource
+		want bool
+	}{
+		{&store.Resource{Meta: store.Meta{ID: used, Kind: "web.runtime"}}, true},
+		{&store.Resource{Meta: store.Meta{ID: free, Kind: "web.runtime"}}, false},
+		{&store.Resource{Meta: store.Meta{ID: used, Kind: "db.server"}}, false},
+		{&store.Resource{Meta: store.Meta{ID: used, Kind: "gone.thing"}}, false},
+	} {
+		if got, err := inUse(ctx, c.r); err != nil || got != c.want {
+			t.Errorf("%s %s in use: %v, %v", c.r.Kind, c.r.ID, got, err)
+		}
+	}
+}

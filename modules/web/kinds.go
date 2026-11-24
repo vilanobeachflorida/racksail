@@ -238,8 +238,9 @@ var Runtime = store.Define[RuntimeSpec, RuntimeStatusFull](store.KindInfo{
 	Description: "A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, " +
 		"Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an " +
 		"immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned " +
-		"checksum, and removed when no site uses it any more. Patch releases roll forward automatically; the line stays as chosen.",
-	Indexes: []store.Index{{Name: "ref", Path: "ref", Unique: true, Conflict: ErrRuntimeTaken}, {Name: "runtime", Path: "name"}},
+		"checksum, and removed when no site uses it any more, unless a runtime item from the catalog installed it, which " +
+		"keeps it while the item is installed. Patch releases roll forward automatically; the line stays as chosen.",
+	Indexes: []store.Index{{Name: "ref", Path: "ref", Unique: true, Conflict: ErrRuntimeTaken, Adopt: true}, {Name: "runtime", Path: "name"}},
 	Risks:   store.Risks{Create: store.RiskLow, Update: store.RiskMedium, Delete: store.RiskMedium},
 	UI: store.UIHints{
 		Icon: "package", TitleField: "ref",

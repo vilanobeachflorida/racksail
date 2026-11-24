@@ -213,10 +213,40 @@ type NetworkBridge struct {
 	Mode BridgeMode `json:"mode" enum:"lan,nat,isolated" doc:"How the bridge reaches the network"`
 	// Uplink is the interface a lan bridge bridges.
 	Uplink string `json:"uplink,omitempty" doc:"The interface a LAN bridge bridges"`
-	// Subnets are a nat or isolated bridge's, which it hands out by DHCP.
+	// Subnets are a nat or isolated bridge's networks. The bridge has the
+	// first address of each, hands out the IPv4 addresses Leases lists by
+	// DHCP, and announces the IPv6 network in router advertisements.
 	Subnets []netip.Prefix `json:"subnets,omitempty" doc:"The networks a NAT or isolated bridge hands out addresses in"`
+	// Leases are the addresses of a nat or isolated bridge's IPv4 network
+	// its DHCP server hands out. The rest of the network, past the
+	// bridge's own address and short of the broadcast address, is for
+	// fixed addresses, which no lease ever takes.
+	Leases []AddressRange `json:"leases,omitempty" doc:"The addresses a NAT or isolated bridge's DHCP server hands out; the rest of its IPv4 network is for fixed addresses"`
 	// Users are the resources attached to it.
 	Users []store.ID `json:"users,omitempty" doc:"The resources attached to it"`
+}
+
+// Leased reports whether the bridge's DHCP server may hand out addr, which
+// a fixed address on the bridge therefore never is.
+func (b NetworkBridge) Leased(addr netip.Addr) bool {
+	for _, r := range b.Leases {
+		if r.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// AddressRange is a run of addresses, from First to Last, both included.
+type AddressRange struct {
+	First netip.Addr `json:"first" doc:"Its first address" example:"10.64.0.128"`
+	Last  netip.Addr `json:"last" doc:"Its last address" example:"10.64.0.254"`
+}
+
+// Contains reports whether addr is in the range.
+func (r AddressRange) Contains(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	return addr.BitLen() == r.First.BitLen() && r.First.Compare(addr) <= 0 && addr.Compare(r.Last) <= 0
 }
 
 // BridgeRequest asks for a bridge.

@@ -30,4 +30,6 @@ var (
 	ErrNotMaker         = i18n.Define("performance.not_maker", http.StatusUnprocessableEntity, "Racksail records who made a change from the change itself, so it can't name someone else.")
 	ErrNotRemovable     = i18n.Define("performance.not_removable", http.StatusUnprocessableEntity, "{what} isn't an object cache or an app preset of {target}, the only things rolling a change of it back removes.")
 	ErrNotChangeable    = i18n.Define("performance.not_changeable", http.StatusUnprocessableEntity, "Only someone who may change {target} can record a change of its settings.")
+	ErrLoadTestRunning  = i18n.Define("performance.load_test_running", http.StatusConflict, "A capacity test is running on this server already. Try again once it finishes.")
+	ErrAutoTuneDenied   = i18n.Define("performance.auto_tune_not_allowed", http.StatusUnprocessableEntity, "Auto-tune changes the settings of {target} on its own, so only someone who may change them can turn it on or let it change more.")
 )

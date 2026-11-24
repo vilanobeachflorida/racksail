@@ -3,7 +3,7 @@ title: "Web hosting"
 description: "Sites, domains on sites, runtimes, deploys, releases, staging, previews, per-site rules and temporary URLs."
 ---
 
-The web hosting module runs websites and web applications. Each site belongs to an account, runs as that account's user in a sandbox of its own, and is served by the edge, which gets its certificates. Software a site needs, such as a PHP or Node.js version, is installed the first time a site needs it and removed when the last site that used it goes.
+The web hosting module runs websites and web applications. Each site belongs to an account, runs as that account's user in a sandbox of its own, and is served by the edge, which gets its certificates. Software a site needs, such as a PHP or Node.js version, is installed the first time a site needs it and removed when the last site that used it goes, unless a runtime item from the catalog installed it (see [Runtimes from the catalog](#runtimes-from-the-catalog)).
 
 ## Adding a site
 
@@ -44,13 +44,26 @@ Where the software comes from, and how it is checked:
 
 Patch releases follow automatically: a site names a line, such as PHP 8.4 or Node 24, and moves to each new patch release, restarting on it. PHP's come from its repository with the server's updates. Node.js lines also look at nodejs.org's list of releases once a day and move to a new patch release once it has been out three days, or at once when it fixes security problems; the timeline says `web.runtime.updated` when they do.
 
+### Runtimes from the catalog
+
+With the marketplace module on, the catalog's runtimes section has an item for every line sites can run on, such as **PHP 8.4** or **Node.js 24**, which installs the line ahead of the sites, the same way a site would. Sites on the line then run on it as on one a site installed. Unlike a runtime a site installed, it stays while the item is installed, even when no site uses it.
+
+- Uninstalling the item removes the runtime when no site runs on it. Otherwise it leaves the runtime to the sites, as if one of them had installed it, and it goes when the last of them moves to another version.
+- When the catalog changes an item without a new version of its line, such as its description or the settings it installs the line with, it offers a new revision of the item, which the marketplace lists as an upgrade. Upgrading the item brings that revision of its recipe. The line stays as it is, its patch releases keep following as above, and the PHP extensions sites asked for stay.
+- Installing the item when a site already installed the line takes over that runtime rather than install another. From then on it stays with the item.
+- Removing the web hosting module with its data removes these runtimes with the sites, whatever items installed them.
+
+Each item says when its line's end of life is, or that it came, and that past it the sites on the line run in the strictest sandbox, with the firewall blocking attacks whatever their own setting, and a warning in the panel. Bun and Deno publish no end of life for their lines, since they fix their newest releases, and their items say so. Lines no package carries any more, such as PHP 5.4 and 5.5, are the [builder's](../builder/#sites-and-the-catalog) items, which say the same of their lines.
+
 ### Versions past their end of life
 
 Sites can keep running on versions that no longer get security fixes, so moving them can be planned. Such a site is marked in the list, the attention inbox says so, and it runs in the strictest sandbox, with the firewall blocking attacks whatever its own setting.
 
 ## Frameworks
 
-Racksail knows how 19 frameworks are built and run: WordPress, Laravel, Symfony, Drupal, Joomla, Magento, Next.js, Nuxt, Astro, SvelteKit, NestJS, Express, Django, FastAPI, Flask, Ruby on Rails, Hugo, Jekyll and Eleventy. A preset gives the build, the commands run before and after a release goes live (such as Laravel's migrations), shared folders kept between releases (such as WordPress's uploads), the processes, scheduled jobs (such as WordPress's cron), PHP settings and the cookies the page cache leaves alone. Leave the framework to Racksail and it detects it from the files of each release.
+Racksail knows how 19 frameworks are built and run: WordPress, Laravel, Symfony, Drupal, Joomla, Magento, Next.js, Nuxt, Astro, SvelteKit, NestJS, Express, Django, FastAPI, Flask, Ruby on Rails, Hugo, Jekyll and Eleventy. A preset gives the build, the commands run before and after a release goes live (such as Laravel's migrations), shared folders kept between releases (such as WordPress's uploads), the processes, scheduled jobs (such as WordPress's cron), PHP settings, the cookies the page cache leaves alone and the paths no one may open, whatever the site's own rules say. Leave the framework to Racksail and it detects it from the files of each release.
+
+Magento's preset closes what Magento's own nginx sample keeps everyone out of: cron's web entry point, `/cron.php`, which the site's schedule stands in for; customers' uploads, downloadable products, imports and custom options' files, below `/media/customer`, `/media/downloadable`, `/media/import` and `/media/custom_options`, which Magento hands only to those allowed through its own pages; and the XML files of theme customizations below `/media/theme_customization`, to four folders down. A visitor gets a 403 for them, in any case and spelling of the path. They count toward the 200 address rules a site can have, so a Magento site, or one whose framework Racksail detects, has room for nine fewer of its own. What doesn't exist below `/media/` goes to Magento's `get.php` rather than `index.php`, as Magento's own server settings send it, so a product image of a size not made yet, such as after the catalog's image cache is flushed, is made the first time it is asked for.
 
 ## Deploys and releases
 

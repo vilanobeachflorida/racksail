@@ -96,7 +96,8 @@ func (m *Module) open(ctx context.Context, mig *store.Object[MigrationSpec, Migr
 		env := source.Env{Migration: mig.ID, Settings: mig.Spec.Settings, Mapping: mig.Spec.Mapping, Reach: b.ReachOf(mig.Spec.Settings),
 			Secret: func(ctx context.Context, setting hooks.SecretSetting) (string, error) {
 				return m.secret(ctx, mig, setting)
-			}}
+			},
+			Room: o.room, BandwidthKiB: mig.Spec.BandwidthKiB}
 		connect := b.Connect
 		if connect == nil {
 			connect = source.ConnectReach

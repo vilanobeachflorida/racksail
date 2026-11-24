@@ -17,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -61,6 +62,9 @@ type testEnvOptions struct {
 	Plans *capabilitiestest.Plans
 	// Addresses are the server's addresses besides its shared one.
 	Addresses []capabilities.NetworkAddress
+	// Reconcilers are those of the core kinds besides, such as the recipe
+	// engine's for installations.
+	Reconcilers func(svc *modules.Services) []reconcile.Reconciler
 }
 
 // newTestEnvWith builds the panel as the options say.
@@ -81,7 +85,7 @@ func newTestEnvWith(t *testing.T, opts testEnvOptions, extra ...modules.Module) 
 	if opts.Plans != nil {
 		fakes["hosting"] = []capabilities.Provision{capabilities.Plans.Provide(opts.Plans)}
 	}
-	e := modulestest.New(t, modulestest.Options{Kinds: opts.Kinds, Capabilities: fakes}, append(mods, mod)...)
+	e := modulestest.New(t, modulestest.Options{Kinds: opts.Kinds, Reconcilers: opts.Reconcilers, Capabilities: fakes}, append(mods, mod)...)
 	e.Services.Edge = fe
 	te := &testEnv{Env: e, mod: mod, edge: fe, dns: dns, addrs: addrs}
 	te.scope, te.slug = te.account(t)

@@ -99,6 +99,24 @@ func scanSoftware(spec MigrationSpec) []string {
 			out = append(out, "openssl")
 		}
 	}
+	if ok {
+		out = appendSourceSoftware(out, b, spec.Settings)
+	}
+	return out
+}
+
+// appendSourceSoftware adds what a source says it takes beyond its reach,
+// such as copies over SSH of what its API makes, to out, among the copies'
+// software only.
+func appendSourceSoftware(out []string, b source.Source, s source.Settings) []string {
+	if b.Software == nil {
+		return out
+	}
+	for _, sw := range b.Software(s) {
+		if slices.Contains(copySoftware, sw) && !slices.Contains(out, sw) {
+			out = append(out, sw)
+		}
+	}
 	return out
 }
 
@@ -317,6 +335,7 @@ func syncSoftware(spec MigrationSpec, st MigrationStatus) []string {
 			out = append(out, "openssl")
 		}
 	}
+	out = appendSourceSoftware(out, b, spec.Settings)
 	slices.Sort(out)
 	return slices.Compact(out)
 }

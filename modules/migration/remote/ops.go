@@ -210,6 +210,7 @@ func init() {
 	readPrograms["/usr/sbin/runuser"] = true
 	readPrograms["/sbin/runuser"] = true
 	readPrograms["/usr/local/bin/php"] = true
+	readPrograms["/usr/sbin/plesk"] = true
 }
 
 // sideEffects are the functions a statement that selects can still call
@@ -315,8 +316,25 @@ func checkRead(argv []string) error {
 		if len(args) > 1 || len(args) == 1 && !slices.Contains(hostnameFlags, args[0]) {
 			return errors.New("hostname only prints the host's name while the source is read")
 		}
+	case "plesk":
+		return checkPleskRead(args)
 	}
 	return nil
+}
+
+// checkPleskRead holds Plesk's command-line tool to what only reads: its
+// version, the PHP handlers it lists, and one statement that selects or
+// shows, through plesk db, which signs in to Plesk's database as its admin.
+func checkPleskRead(args []string) error {
+	switch {
+	case len(args) == 1 && args[0] == "version":
+		return nil
+	case len(args) == 3 && args[0] == "bin" && args[1] == "php_handler" && args[2] == "--list":
+		return nil
+	case len(args) == 5 && args[0] == "db" && args[1] == "-B" && args[2] == "-N" && args[3] == "-e":
+		return checkQuery(args[4])
+	}
+	return errors.New("plesk only says its version, lists its PHP handlers and runs one statement that reads while the source is read")
 }
 
 func checkMySQLRead(args []string) error {
@@ -397,11 +415,18 @@ func checkQuery(q string) error {
 var dumpPrograms = map[string]bool{
 	"/usr/bin/mysqldump": true, "/bin/mysqldump": true, "/usr/bin/mariadb-dump": true, "/bin/mariadb-dump": true,
 	"/usr/bin/pg_dump": true, "/bin/pg_dump": true, "/usr/sbin/runuser": true, "/sbin/runuser": true,
+	"/usr/sbin/plesk": true,
 }
 
 // dumpRefused are options that would have a dump write on the source, or
 // read a configuration other than the user's own.
 var dumpRefused = []string{"-r", "--result-file", "-T", "--tab", "-f", "--file", "--defaults-file", "--defaults-extra-file", "--plugin-dir", "-o"}
+
+// pleskDumpOptions are the options plesk db dump may pass on to mysqldump:
+// those that dump in one transaction rather than with the tables locked,
+// with the routines, triggers and events, and nothing but to the output.
+var pleskDumpOptions = []string{"--single-transaction", "--quick", "--routines", "--triggers", "--events", "--hex-blob",
+	"--default-character-set=utf8mb4", "--no-tablespaces"}
 
 // checkDump holds a dump to mysqldump and pg_dump writing to their output.
 func checkDump(argv []string) error {
@@ -412,6 +437,25 @@ func checkDump(argv []string) error {
 		return fmt.Errorf("%s isn't a program a dump runs", argv[0])
 	}
 	args := argv[1:]
+	if path.Base(argv[0]) == "plesk" {
+		// plesk db dump runs mysqldump as Plesk's own admin, of one
+		// database and to its output, passing on the options that follow
+		// the database's name, as Plesk's reference writes them: only
+		// those of pleskDumpOptions, each once.
+		if len(args) < 3 || args[0] != "db" || args[1] != "dump" {
+			return errors.New("plesk only runs plesk db dump of one database in a dump")
+		}
+		db, opts := args[2], args[3:]
+		if !dbNamePattern.MatchString(db) || strings.HasPrefix(db, "-") {
+			return errors.New("plesk only runs plesk db dump of one database in a dump")
+		}
+		for i, o := range opts {
+			if !slices.Contains(pleskDumpOptions, o) || slices.Contains(opts[:i], o) {
+				return fmt.Errorf("plesk db dump with %q isn't how a source's database is dumped", o)
+			}
+		}
+		return nil
+	}
 	if path.Base(argv[0]) == "runuser" {
 		if len(args) < 4 || args[0] != "-u" || args[1] != "postgres" || args[2] != "--" || path.Base(args[3]) != "pg_dump" {
 			return errors.New("runuser only runs pg_dump as postgres in a dump")

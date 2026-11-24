@@ -32,12 +32,31 @@ func CheckMounted(p string) error {
 	if !path.IsAbs(p) || path.Clean(p) != p || strings.ContainsFunc(p, unicode.IsControl) || len(p) > 4096 {
 		return fmt.Errorf("%q isn't a clean absolute path", p)
 	}
+	if mountRoot(p) == "" {
+		return fmt.Errorf("%s isn't below %s, where disks and shares are mounted", p, strings.Join(MountRoots, " or "))
+	}
+	return nil
+}
+
+// mountRoot is the one of MountRoots a path is below, or "".
+func mountRoot(p string) string {
 	for _, root := range MountRoots {
 		if strings.HasPrefix(p, root+"/") {
-			return nil
+			return root
 		}
 	}
-	return fmt.Errorf("%s isn't below %s, where disks and shares are mounted", p, strings.Join(MountRoots, " or "))
+	return ""
+}
+
+// openMounted opens a mounted source's directory. The disk mounted there
+// is the old server's, whose links point where its owner chose, so none is
+// followed on the way from where disks are mounted: a link there to /etc
+// or /root would otherwise have the agent read or copy them as root.
+func openMounted(ctx context.Context, env *agent.Env, root string) (system.Tree, error) {
+	if err := CheckMounted(root); err != nil {
+		return nil, err
+	}
+	return env.System.Files.Beneath(mountRoot(root)).OpenTree(ctx, root)
 }
 
 // checkRel checks a path below a mounted directory: clean and relative,
@@ -79,7 +98,7 @@ var ListMounted = agent.Register(agent.Def[ListMountedInput, ListArchiveOutput]{
 	Effects:     func(ListMountedInput) []system.Effect { return nil },
 	Run: func(ctx context.Context, env *agent.Env, in ListMountedInput) (ListArchiveOutput, error) {
 		var out ListArchiveOutput
-		tree, err := env.System.Files.OpenTree(ctx, in.Root)
+		tree, err := openMounted(ctx, env, in.Root)
 		if err != nil {
 			return out, err
 		}
@@ -170,7 +189,7 @@ var ReadMounted = agent.Register(agent.Def[ReadMountedInput, ReadOutput]{
 		if limit == 0 {
 			limit = defaultOutput
 		}
-		tree, err := env.System.Files.OpenTree(ctx, in.Root)
+		tree, err := openMounted(ctx, env, in.Root)
 		if err != nil {
 			return out, err
 		}
@@ -260,7 +279,7 @@ var CopyMounted = agent.Register(agent.Def[CopyMountedInput, CopyStats]{
 		if env.Check {
 			return st, nil
 		}
-		src, err := env.System.Files.OpenTree(ctx, in.Root)
+		src, err := openMounted(ctx, env, in.Root)
 		if err != nil {
 			return st, err
 		}
@@ -278,7 +297,7 @@ var CopyMounted = agent.Register(agent.Def[CopyMountedInput, CopyStats]{
 			return st, err
 		}
 		destDir, destName := path.Dir(in.Dest), path.Base(in.Dest)
-		dst, err := env.System.Files.OpenTree(ctx, destDir)
+		dst, err := files.OpenTree(ctx, destDir)
 		if err != nil {
 			return st, err
 		}

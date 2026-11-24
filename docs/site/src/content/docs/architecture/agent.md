@@ -33,7 +33,7 @@ A few rules keep a panel that was taken over from taking the server:
 
 Every operation can run in check mode, where it reports exactly what it would change, such as the packages and their download sizes, without changing anything. The panel's previews come from check mode. Operations are idempotent: running one again when the machine already matches changes nothing, so retries are always safe.
 
-The whole list, with every input and output, is the agent protocol, published as `spec/agent-protocol.json`.
+The whole list, with every input and output, is the agent protocol, published as `spec/agent-protocol.json`. Its version, which the agent's health check reports, says what a panel of another release can expect: the major version changes when a panel of an earlier one can no longer call an operation as it did, such as when an operation's input gains a field it must send, and the minor version when operations or optional fields are added. A cluster part way through an upgrade refuses such calls from servers not yet upgraded, and says so, until they are.
 
 ## The audit trail
 

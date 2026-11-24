@@ -107,15 +107,16 @@ export default defineRest({
       source: "*",
       codes: ["*"],
       actions: (item) => {
-        const about = [item.title, item.message, item.subject ? `@${item.subject}` : ""]
-          .filter(Boolean)
-          .join(" ");
+        // What an item says can come from the server's visitors or customers,
+        // so it goes beside the question, which only names its subject.
+        const about = item.subject ? ` @${item.subject}` : "";
+        const said = [item.title, item.message].filter(Boolean).join("\n");
         const explain = {
           id: "explain",
           label: m("ai.inbox.explain"),
           icon: Sparkles,
           permission: chat,
-          run: () => askAssistant(`/explain ${about}`),
+          run: () => askAssistant(`/explain${about}`, said),
         };
         return item.code.includes("failed")
           ? [
@@ -125,7 +126,7 @@ export default defineRest({
                 label: m("ai.inbox.fix"),
                 icon: Sparkles,
                 permission: chat,
-                run: () => askAssistant(`/fix ${about}`),
+                run: () => askAssistant(`/fix${about}`, said),
               },
             ]
           : [explain];

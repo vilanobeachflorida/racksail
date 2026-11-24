@@ -417,10 +417,24 @@ sdk-check: $(SDK_TS_DEPS)
 	@test -n "$(PYTHON)" || { echo "the Python SDK's tests need Python 3.11 or later, and neither the PATH nor uv or pyenv has one (python3 is $$(python3 --version 2>&1)); install one, or name it with PYTHON=/path/to/python3"; exit 1; }
 	cd sdk/python && PYTHONPATH=src $(PYTHON) -B -m unittest discover -s tests
 
-# Lints the workflows and the shell scripts; CI runs it, with shellcheck.
+# Every shell script in the repository, found by its first line whatever
+# its name, such as iso/auto/config and the live system's hooks. Golden
+# files in testdata and the fixtures' synthetic servers are left out: they
+# are data, and the renderers that write them have their own tests. The
+# number sign is written \043 because make versions disagree on escaping it.
+SHELL_SCRIPTS = $(shell git ls-files | grep -v -e '^\.' -e '/testdata/' -e '^test/fixtures/' | \
+	xargs awk 'FNR == 1 { if (substr($$0, 1, 2) == "\043!" && $$0 ~ /^..(\/usr\/bin\/env |\/bin\/)(ba|da)?sh( |$$)/) print FILENAME; nextfile }')
+
+# Lints the workflows and the shell scripts; CI runs it. actionlint also
+# runs ShellCheck on the workflows' run steps, and the Debian package's
+# maintainer scripts are checked as the package renders them.
 ci-lint:
+	@command -v shellcheck >/dev/null || { echo "make ci-lint needs ShellCheck: apt-get install shellcheck, or brew install shellcheck"; exit 1; }
 	$(GO) run $(ACTIONLINT)
-	shellcheck $$(git ls-files '*.sh' iso/auto/config 'iso/config/hooks/*' | grep -v '^\.')
+	shellcheck $(SHELL_SCRIPTS)
+	rm -rf build/lint/deb
+	$(GO) run ./packaging/deb -out build/lint/deb -license LICENSE
+	shellcheck build/lint/deb/scripts/*
 
 # The official add-ons in addons/, a Go module of their own built with the
 # Go SDK: the LDAP and OpenID Connect sign-ins, Cloudflare DNS, the deploy

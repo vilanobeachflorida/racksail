@@ -65,7 +65,9 @@ export function InstallationRow({
         <KindBadge kind={inst.itemKind} />
         {inst.upgrade ? (
           <Badge variant="accent">
-            {intl.formatMessage(m("marketplace.installed.upgrade"), { version: inst.upgrade })}
+            {inst.upgrade === inst.version
+              ? intl.formatMessage(m("marketplace.installed.revision"))
+              : intl.formatMessage(m("marketplace.installed.upgrade"), { version: inst.upgrade })}
           </Badge>
         ) : null}
         <FlagBadges broken={inst.broken} unmaintained={inst.unmaintained} />

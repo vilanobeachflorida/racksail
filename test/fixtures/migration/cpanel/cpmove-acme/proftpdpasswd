@@ -1,0 +1,5 @@
+acme:$6$accountsalt$Wv5mHq3JmQ8m9cX1:1001:1001::/home/acme:/bin/bash
+designer@example.com:$6$ftpsalt01$4uDoQK0wH3aPzZ6V0JvL2bmFQ6q8b5yJ0bbZVZp2wWJ6bS8rU1Q0r3aV7mK3p9Fz6nE1jT0yQe8cL4sD2fG5h1:1001:1001::/home/acme/public_html/designer:/bin/ftpsh
+outside@example.com:$6$ftpsalt02$abcdefghij:1001:1001::/srv/shared:/bin/ftpsh
+ftp:x:1001:1001::/home/acme/public_ftp:/bin/ftpsh
+acme_logs:$6$x$y:1001:1001::/usr/local/apache/domlogs/acme:/bin/ftpsh

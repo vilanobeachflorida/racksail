@@ -1,0 +1,21 @@
+{
+  "hostname": "plesk.example.net",
+  "hostKeySeed": "plesk.example.net synthetic host key",
+  "passwords": {
+    "root": "plesk-demo-password"
+  },
+  "owners": {
+    "/var/www/vhosts/example.com": "examplecom",
+    "/var/www/vhosts/example.net": "examplenet",
+    "/var/qmail/mailnames": "popuser"
+  },
+  "modes": {
+    "/var/www/vhosts/example.com": "710",
+    "/var/www/vhosts/example.com/httpdocs": "750",
+    "/var/www/vhosts/example.net": "710",
+    "/var/www/vhosts/example.net/httpdocs": "750",
+    "/var/qmail/mailnames": "750",
+    "/etc/psa/private/secret_key": "600",
+    "/etc/shadow": "640"
+  }
+}

@@ -75,9 +75,10 @@ var deniedTools = map[string]bool{
 // and undoing a change take only an ID, and would apply what was only
 // previewed or bring back a forwarding someone removed; an archive's
 // import makes again whatever the archive holds, and starts its job only
-// when called, so its preview can't stand in for it. People submit, apply,
-// undo and import in the panel.
-var opaqueTools = map[string]bool{"submitChangeSet": true, "applyChangeSet": true, "undoChangeSet": true, "importBackupsArchive": true}
+// when called, so its preview can't stand in for it; and retrying a job
+// takes only its ID, runs again whatever the job does, and has no preview.
+// People submit, apply, undo, import and retry in the panel.
+var opaqueTools = map[string]bool{"submitChangeSet": true, "applyChangeSet": true, "undoChangeSet": true, "importBackupsArchive": true, "retryJob": true}
 
 // deniedKinds are the kinds that say where the panel sends its events,
 // mail and billing notices: notification channels, mail relays, webhooks

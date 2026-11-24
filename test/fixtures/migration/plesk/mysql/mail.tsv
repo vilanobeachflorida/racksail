@@ -1,0 +1,6 @@
+1	info	1	true	1073741824	sym	$AES-128-CBC$Dw4NDAsKCQgHBgUEAwIBAA==$2Of/QTGG59g0R3nMsFesBQ==	false	NULL	false
+2	sales	1	true	-1	crypt	$6$Kq3tY2vNw8LmPq1z$X9gB2c4dE6fH8iJ0kL1mN3oP5qR7sT9uV1wX3yZ5aB7cD9eF1gH3iJ5kL7mN9oP1qR3sT5uV7wX9yZ1aB3cD5e	true	boss@example.org	false
+3	contact	1	false	0	NULL	NULL	true	info@example.com	true
+4	office	4	true	524288000	plain	office-plain	false	NULL	false
+5	legacy	4	true	-1	crypt	abc	false	NULL	false
+6	news	6	true	104857600	sym	$AES-128-CBC$Dw4NDAsKCQgHBgUEAwIBAA==$xyci6KIIu4IkTjNPM5YmIg==	false	NULL	false

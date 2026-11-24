@@ -86,6 +86,9 @@ function keepConversation(id: string | null) {
 // across the dock closing so reopening it doesn't ask it again.
 let handledQuestion: number | undefined;
 
+/** The most of an excerpt a message carries, as the server takes it. */
+const maxExcerpt = 10_000;
+
 /** What the stream says of the answer being written. */
 interface Live {
   running: boolean;
@@ -129,13 +132,17 @@ export function applyEvent(live: Live, event: StreamEvent): Live {
   }
 }
 
-/** The prompts of the slash commands that ask the assistant to look into something. */
+/**
+ * The prompts of the slash commands that ask the assistant to look into
+ * something: about what the command names, about what's on screen, and
+ * about an excerpt of the panel's that goes beside the question.
+ */
 const prompts = {
-  explain: [m("ai.prompt.explain"), m("ai.prompt.explainScreen")],
-  fix: [m("ai.prompt.fix"), m("ai.prompt.fixScreen")],
-  logs: [m("ai.prompt.logs"), m("ai.prompt.logsScreen")],
-  index: [m("ai.prompt.index"), m("ai.prompt.indexScreen")],
-  diagnose: [m("ai.prompt.diagnose"), m("ai.prompt.diagnoseScreen")],
+  explain: [m("ai.prompt.explain"), m("ai.prompt.explainScreen"), m("ai.prompt.explainPicked")],
+  fix: [m("ai.prompt.fix"), m("ai.prompt.fixScreen"), m("ai.prompt.fixPicked")],
+  logs: [m("ai.prompt.logs"), m("ai.prompt.logsScreen"), m("ai.prompt.logsPicked")],
+  index: [m("ai.prompt.index"), m("ai.prompt.indexScreen"), m("ai.prompt.indexPicked")],
+  diagnose: [m("ai.prompt.diagnose"), m("ai.prompt.diagnoseScreen"), m("ai.prompt.diagnosePicked")],
 } as const;
 
 type PromptName = keyof typeof prompts;
@@ -206,11 +213,19 @@ function MessageView({
     );
   });
   if (message.role === "user") {
+    // What the person picked to ask about shows apart from their words, as
+    // the assistant reads it apart from them.
+    const excerpt = message.context?.excerpt;
     return (
-      <div className="flex justify-end">
+      <div className="flex flex-col items-end gap-1">
         <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg bg-primary-subtle px-3 py-2 text-sm">
           {message.text}
         </p>
+        {excerpt ? (
+          <pre className="max-h-40 max-w-[85%] overflow-auto whitespace-pre-wrap break-words rounded-md border border-border px-2 py-1 font-mono text-muted-foreground text-xs">
+            {excerpt}
+          </pre>
+        ) : null}
       </div>
     );
   }
@@ -356,7 +371,7 @@ function HistoryView({
   );
 }
 
-function Panel({ question, questionId, onClose, hints }: AssistantPanelProps) {
+function Panel({ question, questionId, excerpt, onClose, hints }: AssistantPanelProps) {
   const intl = useIntl();
   const api = useApi();
   const queryClient = useQueryClient();
@@ -497,8 +512,11 @@ function Panel({ question, questionId, onClose, hints }: AssistantPanelProps) {
   const currentModel = model ?? lastModel ?? defaultModel?.ref;
   const mode: Mode = detail.data?.mode ?? newMode ?? status.data?.mode ?? "ask";
 
-  const context = (mentions: string[]): PageContext | undefined => {
+  const context = (mentions: string[], excerpt?: string): PageContext | undefined => {
     const c: PageContext = {};
+    if (excerpt) {
+      c.excerpt = excerpt.slice(0, maxExcerpt);
+    }
     if (withContext) {
       c.path = path.slice(0, 500);
       if (shown) {
@@ -514,7 +532,7 @@ function Panel({ question, questionId, onClose, hints }: AssistantPanelProps) {
     return Object.keys(c).length > 0 ? c : undefined;
   };
 
-  const send = async (text: string, job: Job, mentions: string[]) => {
+  const send = async (text: string, job: Job, mentions: string[], excerpt?: string) => {
     setFailure(null);
     setDocs(null);
     setNotice(null);
@@ -535,7 +553,7 @@ function Panel({ question, questionId, onClose, hints }: AssistantPanelProps) {
         keepConversation(id);
         setConversation(id);
       }
-      const ctx = context(mentions);
+      const ctx = context(mentions, excerpt);
       const sent = await sendMessage(api, id, {
         text,
         job,
@@ -566,22 +584,27 @@ function Panel({ question, questionId, onClose, hints }: AssistantPanelProps) {
     }
   };
 
-  const handle = (input: string, job: Job, mentions: string[]) => {
+  // An excerpt is what the question is about, copied from the panel, such
+  // as log lines: it goes beside the person's words, never into them.
+  const handle = (input: string, job: Job, mentions: string[], excerpt?: string) => {
     const text = input.trim();
     const slash = /^\/(\w+)\s*([\s\S]*)$/.exec(text);
     if (!slash) {
-      void send(text, job, mentions);
+      void send(text, job, mentions, excerpt);
       return;
     }
     const name = slash[1] ?? "";
     const rest = (slash[2] ?? "").trim();
     const all = [...new Set([...mentions, ...mentionsOf(rest, [])])];
     if (isPrompt(name)) {
-      const [about, onScreenPrompt] = prompts[name];
+      const [about, onScreenPrompt, picked] = prompts[name];
       void send(
-        rest ? intl.formatMessage(about, { what: rest }) : intl.formatMessage(onScreenPrompt),
+        rest
+          ? intl.formatMessage(about, { what: rest })
+          : intl.formatMessage(excerpt ? picked : onScreenPrompt),
         "diagnosis",
         all,
+        excerpt,
       );
       return;
     }
@@ -589,7 +612,7 @@ function Panel({ question, questionId, onClose, hints }: AssistantPanelProps) {
       case "new":
         open(null);
         if (rest) {
-          void send(rest, job, all);
+          void send(rest, job, all, excerpt);
         }
         return;
       case "docs":
@@ -627,7 +650,7 @@ function Panel({ question, questionId, onClose, hints }: AssistantPanelProps) {
         setHelp(true);
         return;
       default:
-        void send(text, job, all);
+        void send(text, job, all, excerpt);
     }
   };
 
@@ -638,9 +661,9 @@ function Panel({ question, questionId, onClose, hints }: AssistantPanelProps) {
     if (question && questionId !== undefined && questionId !== handledQuestion) {
       handledQuestion = questionId;
       setView("chat");
-      latest.current(question, "command", []);
+      latest.current(question, "command", [], excerpt);
     }
-  }, [question, questionId]);
+  }, [question, questionId, excerpt]);
 
   const decideCall = async (call: string, approve: boolean, shell: boolean) => {
     if (!conversationId) {
@@ -849,7 +872,7 @@ function Panel({ question, questionId, onClose, hints }: AssistantPanelProps) {
                 waiting={waiting}
                 deciding={deciding}
                 onDecide={(call, approve, shell) => void decideCall(call, approve, shell)}
-                onExplain={(line) => handle(`/explain ${line}`, "chat", [])}
+                onExplain={(line) => handle("/explain", "chat", [], line)}
               />
             ))}
             {outgoing ? (

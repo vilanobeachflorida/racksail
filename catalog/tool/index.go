@@ -41,9 +41,10 @@ type IndexOptions struct {
 const DefaultHideAfter = 180 * 24 * time.Hour
 
 // BuildIndex describes the catalog's items for panels: what each is, where
-// its files are and their checksums, and the maintenance flags.
+// its files are and their checksums, and the maintenance flags, in the
+// oldest index format that holds them.
 func BuildIndex(c *Catalog, opts IndexOptions) *recipes.Index {
-	idx := &recipes.Index{Format: 1, Catalog: opts.Name, Built: opts.Built.UTC().Truncate(time.Second), Items: []recipes.IndexItem{}}
+	idx := &recipes.Index{Catalog: opts.Name, Built: opts.Built.UTC().Truncate(time.Second), Items: []recipes.IndexItem{}}
 	m := c.Maintenance
 	for _, it := range c.Items {
 		r := it.Recipe
@@ -52,6 +53,7 @@ func BuildIndex(c *Catalog, opts IndexOptions) *recipes.Index {
 			Kind:         r.Kind,
 			Name:         r.Name,
 			Version:      r.Version,
+			Revision:     r.Revision,
 			Summary:      r.Summary,
 			LicenseClass: r.LicenseClass,
 			Categories:   r.Categories,
@@ -80,6 +82,7 @@ func BuildIndex(c *Catalog, opts IndexOptions) *recipes.Index {
 		}
 		idx.Items = append(idx.Items, item)
 	}
+	idx.Format = recipes.IndexFormatOf(idx.Items)
 	return idx
 }
 

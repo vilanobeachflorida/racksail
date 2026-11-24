@@ -5,14 +5,18 @@ description: "Importers for CWP, cPanel, DirectAdmin, HestiaCP and VestaCP, Ples
 
 The Migration module brings accounts, sites, databases, mail and DNS over from another server: it reads what the old server holds, makes a plan with what won't come over as it is, copies the data, imports the accounts as one change you can undo, shows every site at an address of its own before its domain moves, and switches the domains when you say so. The old server only changes if you let the switch change its zones. Find it under **Migrations** in the panel.
 
-Racksail reads two kinds of servers so far:
+Racksail reads these servers so far:
 
 - **CentOS Web Panel**, read over SSH as root: see [From CentOS Web Panel](../../migration/cwp/).
+- **DirectAdmin**, from the backup it makes of a user or a reseller, uploaded or fetched over HTTPS: see [From DirectAdmin](../../migration/directadmin/).
+- **HestiaCP and VestaCP**, from the backup the panel makes of a user, uploaded or fetched over HTTPS: see [From HestiaCP and VestaCP](../../migration/hestiacp/).
+- **Plesk**, read over SSH as root: see [From Plesk](../../migration/plesk/).
+- **Unraid**, its shares, containers and virtual machines, read over SSH while it runs or from its flash drive once its disks move into this server: see [From Unraid](../../migration/unraid/).
 - **Any server over SSH**, whose sites, databases and mailboxes you map yourself: see [From any server over SSH](../../migration/ssh/).
 
 Add-ons can add more sources through the `provide.importer` hook point, and they show in the same list; [Importers](../../addons/importers/) says how to write one.
 
-Each source says how it is reached: over SSH, from a backup archive uploaded to the migration, from an archive fetched over HTTPS, through the old panel's HTTPS API, or from a directory mounted on this server, such as the old server's disk. The new migration screen asks for what the chosen way needs, with the source's own settings beside it.
+Each source says how it is reached: over SSH, from a backup archive uploaded to the migration, from an archive fetched over HTTPS, through the old panel's HTTPS API, or from a directory mounted on this server, such as the old server's disk. The new migration screen asks for what the chosen way needs, with the source's own settings beside it. A mounted directory is read by Racksail's agent, as root, without following a link anywhere from `/mnt` or `/media` down, so a link the old server's owner left on its disk can't lead the migration to this server's own files: mount the disk at a directory, not at a link to one.
 
 ## Turning it on
 
@@ -40,7 +44,7 @@ Sites' files are read on the old server as the user they belong to rather than a
 
 ## What comes over, and where it goes
 
-What a source holds is described in the items of the [portable account archive](../backups/), so the modules that import archives import migrations too: [Web hosting](../web/) takes sites and their cron jobs, [Databases](../databases/) databases and their users with their grants and password hashes, [Mail](../mail/) mail domains, mailboxes, aliases, forwarders and automatic replies with the mailboxes' password hashes, [DNS](../dns/) zones, and [Hosting business](../hosting/) the source's packages as plans. The plan lists the modules each account needs; turn them on before importing. Items that no module here imports yet, such as certificates, which Racksail issues itself, and FTP users, stay behind, and the plan says so.
+What a source holds is described in the items of the [portable account archive](../backups/), so the modules that import archives import migrations too: [Web hosting](../web/) takes sites and their cron jobs, [Databases](../databases/) databases and their users with their grants and password hashes, [Mail](../mail/) mail domains, mailboxes, aliases, forwarders and automatic replies with the mailboxes' password hashes, [DNS](../dns/) zones, [Files](../files/) SFTP users with their password hashes, which is what FTP users become, since Racksail doesn't serve FTP, and [Hosting business](../hosting/) the source's packages as plans. The plan lists the modules each account needs; turn them on before importing. Items that no module here imports, such as certificates, which Racksail issues itself, stay behind, and the plan says so.
 
 With the [Multi-server](../cluster/) module, the accounts a migration brings start on the panel's own server, where it puts their data, whatever the placement settings say; [move them](../cluster/#moving-an-account) to another server of the cluster once they are here.
 
@@ -66,4 +70,4 @@ The module reports `racksail_migration_migrations` by stage, `racksail_migration
 
 ## Trying it in development
 
-`racksail dev` runs against a simulated server, which reaches two simulated servers to migrate from: a CWP server at `192.0.2.10`, whose root signs in with `demo-cwp-password`, and a plain Debian web server at `192.0.2.20`, whose root signs in with `demo-ssh-password` and whose IMAP server has `sam@example.org` with `demo-mail-password`. Neither exists outside development.
+`racksail dev` runs against a simulated server, which reaches four simulated servers to migrate from: a CWP server at `192.0.2.10`, whose root signs in with `demo-cwp-password`; a plain Debian web server at `192.0.2.20`, whose root signs in with `demo-ssh-password` and whose IMAP server has `sam@example.org` with `demo-mail-password`; a Plesk server at `192.0.2.30`, whose root signs in with `demo-plesk-password`, with a subscription that has a WordPress site, MySQL and PostgreSQL databases, a mailbox, a zone and an FTP user; and an Unraid server at `192.0.2.40`, read over SSH, whose root signs in with `demo-unraid-password`. None of them exists outside development.

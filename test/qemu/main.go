@@ -357,6 +357,13 @@ func run(ctx context.Context, c Config) error {
 			log.Print("the installer image and the installed system booted with Secure Boot on")
 		}
 	}
+	// A server the image installed shows Racksail's status on its screen in
+	// place of a login prompt from its first boot.
+	if sshReady && c.ISO != "" {
+		if err := checkConsole(ctx, ssh, logs, consoleWithin, 5*time.Second); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	if c.UpgradeFrom != "" {
 		if err := upgrade(ctx, ssh, panel, files+"/"+packageName, c.Version, c.BootTimeout, logs); err != nil {
 			// The suites would only test the earlier release.
@@ -390,6 +397,10 @@ func run(ctx context.Context, c Config) error {
 // sshGrace is how long SSH may take once the panel has failed to answer in
 // the time the boot had, so the server's journal can still say why.
 const sshGrace = 2 * time.Minute
+
+// consoleWithin is how long the first console may take to show the status
+// screen once the panel answers.
+const consoleWithin = 2 * time.Minute
 
 // waitForSSH waits for the server to accept the harness's key within the
 // boot's time, or, when the panel never answered and that time is spent,
@@ -447,7 +458,18 @@ func install(ctx context.Context, c Config, m Machine, sshKey string) (string, e
 	if err != nil {
 		return "", err
 	}
+	// An installer waiting for someone to press Enter would otherwise hold
+	// the run until the install's time is up.
+	stopped := watchSerial(installCtx, m.SerialLog, installStopped, 2*time.Second)
+	select {
+	case <-vm.done:
+	case line := <-stopped:
+		vm.stop()
+		saveInstallLog(ctx, stick, logs)
+		return "", fmt.Errorf("the installer stopped: %s\nlast console lines:\n%s", line, tail(m.SerialLog, 40))
+	}
 	if err := vm.wait(); err != nil {
+		saveInstallLog(ctx, stick, logs)
 		if installCtx.Err() != nil {
 			return "", fmt.Errorf("the install didn't finish within %s\nlast console lines:\n%s", c.InstallTimeout, tail(m.SerialLog, 40))
 		}
@@ -516,11 +538,12 @@ func cloudSeed(ctx context.Context, c Config, sshKey string) (string, string, fu
 	return seed, server, stopServer, nil
 }
 
-// vm is a running QEMU.
+// vm is a running QEMU. done is closed once it has exited, with err set.
 type vm struct {
 	cmd  *exec.Cmd
 	out  *os.File
-	done chan error
+	done chan struct{}
+	err  error
 }
 
 func start(ctx context.Context, m Machine, media Media, output string) (*vm, error) {
@@ -540,12 +563,19 @@ func start(ctx context.Context, m Machine, media Media, output string) (*vm, err
 		out.Close()
 		return nil, fmt.Errorf("starting %s: %w", m.Binary(), err)
 	}
-	v := &vm{cmd: cmd, out: out, done: make(chan error, 1)}
-	go func() { v.done <- cmd.Wait(); out.Close() }()
+	v := &vm{cmd: cmd, out: out, done: make(chan struct{})}
+	go func() {
+		v.err = cmd.Wait()
+		out.Close()
+		close(v.done)
+	}()
 	return v, nil
 }
 
-func (v *vm) wait() error { return <-v.done }
+func (v *vm) wait() error {
+	<-v.done
+	return v.err
+}
 
 func (v *vm) stop() {
 	select {

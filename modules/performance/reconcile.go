@@ -228,7 +228,7 @@ func (r *capacityReconciler) loadTest(ctx context.Context, rd store.Reader, obj 
 	if err != nil {
 		return LoadTestInput{}, err
 	}
-	if s.res.Scope != obj.Scope {
+	if s.res.Scope != obj.Scope || s.account == "" {
 		return LoadTestInput{}, ErrOtherAccount.New("what", s.name())
 	}
 	host := obj.Spec.Host
@@ -251,7 +251,7 @@ func (r *capacityReconciler) loadTest(ctx context.Context, rd store.Reader, obj 
 	}
 	u := url.URL{Scheme: "https", Host: host, Path: page}
 	return LoadTestInput{
-		Version: ohaVersion, URL: u.String(), Address: addr,
+		Version: ohaVersion, Account: s.account, URL: u.String(), Address: addr,
 		Steps:       rampOf(orDefault(obj.Spec.MaxConcurrency, defaultMaxConcurrency), orDefault(obj.Spec.Steps, defaultSteps)),
 		StepSeconds: max(orDefault(obj.Spec.StepSeconds, defaultStepSeconds), minStepSeconds),
 		LatencyMS:   orDefault(obj.Spec.LatencyMS, defaultLatencyMS), ErrorPercent: orDefault(obj.Spec.ErrorPercent, defaultErrorPercent),

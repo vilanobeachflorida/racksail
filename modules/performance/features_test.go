@@ -6,6 +6,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
 func siteDoc(t *testing.T, e *env, id store.ID) map[string]any {
@@ -311,15 +313,112 @@ func TestCapacityTestRuns(t *testing.T) {
 	if obj.Status.Last == nil || len(obj.Status.History) != 1 || obj.Status.History[0].CapacityRPS != run.CapacityRPS {
 		t.Fatalf("status: %+v", obj.Status)
 	}
-	// oha runs as nobody, against the edge on the loopback address.
-	var ran bool
+	// oha runs in a unit of its own for each step, against the edge on the
+	// loopback address.
+	var ran, inUnit bool
 	for _, c := range e.Machine.Calls() {
-		if c.Area == "exec" && c.Target == ohaPath(ohaVersion) {
+		switch {
+		case c.Area == "exec" && c.Target == ohaPath(ohaVersion):
 			ran = true
+		case c.Area == "exec" && c.Target == progSystemdRun:
+			inUnit = true
 		}
 	}
-	if !ran {
-		t.Error("oha didn't run")
+	if !ran || !inUnit {
+		t.Errorf("oha ran %v, in a unit %v", ran, inUnit)
+	}
+}
+
+// Each step of a capacity test runs oha as nobody in a unit of its own,
+// within the slice of the site's account and with limits of its own, able
+// to reach the machine's own addresses only. A test runs alone on its
+// server: one asked for while another runs is refused, whether the other
+// is the agent's own or a step left running from before it restarted.
+func TestCapacityTestRunsAloneInItsAccount(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	in := LoadTestInput{Version: ohaVersion, Account: e.slug, URL: "https://shop.example.com/", Address: "127.0.0.1:443",
+		Steps: []int{10}, StepSeconds: 5, LatencyMS: 1000, ErrorPercent: 2}
+	var mu sync.Mutex
+	var units [][]string
+	started, release := make(chan struct{}, 1), make(chan struct{})
+	releaseOnce := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(releaseOnce)
+	// The first step waits until it is let go, so the test it belongs to
+	// is still running when the next is asked for.
+	e.Machine.SetProgram(progSystemdRun, func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+		mu.Lock()
+		units = append(units, slices.Clone(cmd.Args))
+		first := len(units) == 1
+		mu.Unlock()
+		if first {
+			started <- struct{}{}
+			<-release
+		}
+		i := slices.Index(cmd.Args, "--")
+		if i < 0 || i+1 >= len(cmd.Args) {
+			return system.Output{ExitCode: 1, Stderr: []byte("no command\n")}, nil
+		}
+		return simOha(ctx, m, system.Command{Path: cmd.Args[i+1], Args: cmd.Args[i+2:]})
+	})
+	done := make(chan error, 1)
+	go func() {
+		_, err := RunLoadTest.Call(ctx, e.Agent, in, agent.CallOptions{})
+		done <- err
+	}()
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatalf("the test ran no unit: %v", err)
+	}
+	_, err := RunLoadTest.Call(ctx, e.Agent, in, agent.CallOptions{})
+	refusedWith(t, err, ErrLoadTestRunning.Code)
+	releaseOnce()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RunLoadTest.Call(ctx, e.Agent, in, agent.CallOptions{}); err != nil {
+		t.Fatalf("a test once the one before it finished: %v", err)
+	}
+	mu.Lock()
+	ran := slices.Clone(units)
+	mu.Unlock()
+	if len(ran) != 2 {
+		t.Fatalf("%d steps ran; want 2", len(ran))
+	}
+	for _, args := range ran {
+		i := slices.Index(args, "--")
+		if i < 0 || args[i+1] != ohaPath(ohaVersion) {
+			t.Fatalf("the unit runs %v", args)
+		}
+		for _, want := range []string{
+			"--uid=nobody", "--slice=" + system.AccountSlice(e.slug), "--property=ProtectSystem=strict", "--property=InaccessiblePaths=-" + system.RunDir,
+			"--property=MemoryMax=512M", "--property=CPUQuota=200%", "--property=TasksMax=256", "--property=RuntimeMaxSec=65s",
+			"--property=IPAddressDeny=any", "--property=IPAddressAllow=localhost",
+		} {
+			if !slices.Contains(args[:i], want) {
+				t.Errorf("the step's unit has no %s: %v", want, args[:i])
+			}
+		}
+	}
+
+	// A step left running from before the agent restarted, until its
+	// unit's time is up.
+	systemd := e.Machine.Backend().Units
+	left := loadUnitPrefix + e.slug + "-0a1b2c3d.service"
+	if err := e.Machine.Backend().Files.WriteFile(ctx, path.Join(system.UnitDir, left), []byte("[Service]\nExecStart="+ohaPath(ohaVersion)+"\n"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := systemd.Start(ctx, left); err != nil {
+		t.Fatal(err)
+	}
+	_, err = RunLoadTest.Call(ctx, e.Agent, in, agent.CallOptions{})
+	refusedWith(t, err, ErrLoadTestRunning.Code)
+	if err := systemd.Stop(ctx, left); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RunLoadTest.Call(ctx, e.Agent, in, agent.CallOptions{}); err != nil {
+		t.Fatalf("a test once the step left running ended: %v", err)
 	}
 }
 

@@ -2,6 +2,7 @@ package performance
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -66,6 +67,62 @@ type AutoTune struct {
 // cooldown is how long auto-tune waits after a change it made.
 func (a AutoTune) cooldown() time.Duration {
 	return time.Duration(orDefault(a.CooldownHours, 24)) * time.Hour
+}
+
+// The bounds auto-tune keeps to where a profile leaves them out, besides
+// those measured for the server.
+const (
+	autoTuneOPcacheMB   = 512
+	autoTuneConnections = 1000
+)
+
+// autoTuned lists the rules auto-tune may apply to a target of the kind
+// under p: those that can be applied on their own, that its rules name or
+// all of them when they name none, less those p ignores, since an ignored
+// rule makes no suggestion to apply.
+func (p ProfileSpec) autoTuned(kind string) []string {
+	var out []string
+	for _, r := range rules {
+		if r.Kind == kind && r.AutoTune && (len(p.AutoTune.Rules) == 0 || slices.Contains(p.AutoTune.Rules, r.ID)) && !slices.Contains(p.Ignore, r.ID) {
+			out = append(out, r.ID)
+		}
+	}
+	return out
+}
+
+// widensAutoTune says whether auto-tune under p may change more of a
+// target of the kind than it could under was: turned on, let apply a rule
+// it couldn't, whether by naming it or by no longer ignoring it, given a
+// higher bound or a shorter cooldown. was is nil for a profile being
+// made. A bound left out is its default, and a change to or from a bound
+// whose default is measured, which can be anything, counts as a higher
+// one.
+func (p ProfileSpec) widensAutoTune(was *ProfileSpec, kind string) bool {
+	a := p.AutoTune
+	if !a.Enabled {
+		return false
+	}
+	if was == nil || !was.AutoTune.Enabled {
+		return true
+	}
+	before := was.autoTuned(kind)
+	if slices.ContainsFunc(p.autoTuned(kind), func(r string) bool { return !slices.Contains(before, r) }) {
+		return true
+	}
+	return a.higher(was.AutoTune)
+}
+
+// higher says whether a has a higher bound or a shorter cooldown than was.
+func (a AutoTune) higher(was AutoTune) bool {
+	higher := func(now, before, def int) bool {
+		if def == 0 && (now == 0) != (before == 0) {
+			return true
+		}
+		return orDefault(now, def) > orDefault(before, def)
+	}
+	return higher(a.MaxWorkers, was.MaxWorkers, 0) || higher(a.MaxOPcacheMB, was.MaxOPcacheMB, autoTuneOPcacheMB) ||
+		higher(a.MaxMemoryMB, was.MaxMemoryMB, 0) || higher(a.MaxConnections, was.MaxConnections, autoTuneConnections) ||
+		a.cooldown() < was.cooldown()
 }
 
 // RollbackPolicy says what happens to a change once it is compared.

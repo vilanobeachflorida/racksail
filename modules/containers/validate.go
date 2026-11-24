@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -78,7 +79,7 @@ var (
 
 // riskyCapabilities give a container power over the server, as privileged
 // does, so they need the same risk accepted.
-var riskyCapabilities = []string{"ALL", "SYS_ADMIN", "SYS_MODULE", "SYS_RAWIO", "SYS_PTRACE", "SYS_BOOT", "DAC_READ_SEARCH", "MAC_ADMIN", "MAC_OVERRIDE", "SYS_TIME", "BPF", "PERFMON"}
+var riskyCapabilities = capabilities.RiskyCapabilities
 
 // engineSockets are the server's engines' sockets, which a container that
 // mounts them can control every container with.

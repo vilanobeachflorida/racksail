@@ -97,8 +97,22 @@ func validateProfile(ctx context.Context, obj, old *profileObj) error {
 	if err := f.err(); err != nil {
 		return err
 	}
-	_, err := targetOf(ctx, s.Target, obj.Scope, "spec.target", kindSite, kindServer)
-	return err
+	r, err := targetOf(ctx, s.Target, obj.Scope, "spec.target", kindSite, kindServer)
+	if err != nil || r == nil {
+		return err
+	}
+	// Auto-tune changes the target's settings on its own, as Racksail
+	// within the target's account, so only someone who may change them can
+	// turn it on or let it change more. Turning it off or narrowing it is
+	// for anyone who may change the profile.
+	var was *ProfileSpec
+	if old != nil {
+		was = &old.Spec
+	}
+	if s.widensAutoTune(was, r.Kind) && !mayChange(ctx, r) {
+		return i18n.Invalid(ErrAutoTuneDenied.New("target", targetName(r)).At("spec.autoTune"))
+	}
+	return nil
 }
 
 func validatePreset(ctx context.Context, obj, old *presetObj) error {

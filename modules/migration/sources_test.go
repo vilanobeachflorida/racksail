@@ -1064,6 +1064,40 @@ func TestMigrationFromAdoptedPool(t *testing.T) {
 	}
 }
 
+// Data taken over where it is must be a directory or a file on the
+// source's disks: the import reads it in place, so a link the old
+// server's owner left there, which could lead it to /etc, is refused.
+func TestAdoptedDataIsNoLink(t *testing.T) {
+	ctx := context.Background()
+	storage := &fakeStorage{mounts: map[string]string{"array": "/mnt/racksail/array", "disk1": "/mnt/racksail/disk1"}}
+	f := newFlowWith(t, "192.0.2.147", fixtures.CWP(), nil, modulestest.StandIn("storage", capabilities.Storage.Provide(storage)))
+	f.TurnOn(t, "storage")
+	seedPool(t, f)
+	files := f.Machine.Backend().Files
+	site := "/mnt/racksail/array/www/media.example"
+	if err := files.RemoveAll(ctx, site); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Symlink(ctx, "/etc", site); err != nil {
+		t.Fatal(err)
+	}
+	id := createPoolMigration(t, f)
+	f.act(t, id, ActionScan, nil)
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: KindMigration, ID: id, Action: ActionSync}}})
+	f.Settle(t)
+	mig := f.get(t, id)
+	media, app := transferOf(mig, "site:media.example"), transferOf(mig, "site:app.example")
+	if media.Method != "adopt" || media.InPlace != "" || !strings.Contains(media.Error, "is a link on the source's disks") {
+		t.Errorf("a link taken over where it is: %+v", media)
+	}
+	if app.Error != "" || app.Copied != 1 {
+		t.Errorf("the copied site: %+v", app)
+	}
+	if !strings.Contains(mig.Status.Failed, "1 of 2 copies failed") {
+		t.Errorf("the sync ended with %q", mig.Status.Failed)
+	}
+}
+
 // towerLayout is an old server's pool of a parity disk and a data disk,
 // with a site on the array and one on the data disk.
 func towerLayout(t *testing.T, serial string) []byte {

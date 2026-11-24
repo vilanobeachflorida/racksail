@@ -165,29 +165,29 @@ func within(p, dir string) bool { return strings.HasPrefix(p, dir+"/") }
 
 // server is what the importer read of a CWP server.
 type server struct {
-	version, hostname, osName string
-	dbEngine, dbVersion       string
-	php                       string
-	accounts                  []account
-	packages                  []pkg
-	domains                   []place
-	subdomains                []place
-	mailDomains               map[string]bool
-	mailboxes                 []mailbox
-	aliases                   []alias
-	vacations                 []vacation
-	databases                 [][2]string
-	dbSizes                   map[string]int64
-	dbUsers                   []dbUser
-	grants                    []grant
-	uids                      map[int]string
-	ftp                       []FTPUser
-	vhosts                    map[string]Vhost
-	zones                     map[string][]byte
-	crons                     map[string][]byte
-	certs                     map[string][]byte
-	configs                   map[string][]byte
-	htaccess                  map[string][]htaccess.File
+	version, hostname   string
+	dbEngine, dbVersion string
+	php                 string
+	accounts            []account
+	packages            []pkg
+	domains             []place
+	subdomains          []place
+	mailDomains         map[string]bool
+	mailboxes           []mailbox
+	aliases             []alias
+	vacations           []vacation
+	databases           [][2]string
+	dbSizes             map[string]int64
+	dbUsers             []dbUser
+	grants              []grant
+	uids                map[int]string
+	ftp                 []FTPUser
+	vhosts              map[string]Vhost
+	zones               map[string][]byte
+	crons               map[string][]byte
+	certs               map[string][]byte
+	configs             map[string][]byte
+	htaccess            map[string][]htaccess.File
 	// resolved is where the homes and sites' directories led on the
 	// source when it was read, links followed.
 	resolved map[string]string
@@ -230,12 +230,11 @@ func (im *Importer) read(ctx context.Context, full bool) (*server, error) {
 		return nil, ErrNotCWP.New("host", host, "reason", "it has no "+VersionFile)
 	}
 	srv.version = ParseVersion(ver)
-	basics, err := im.s.ReadFiles(ctx, []string{"/etc/hostname", "/etc/os-release", "/etc/passwd", ftpPasswd})
+	basics, err := im.s.ReadFiles(ctx, []string{"/etc/hostname", "/etc/passwd", ftpPasswd})
 	if err != nil {
 		return nil, err
 	}
 	srv.hostname = strings.TrimSpace(string(basics["/etc/hostname"]))
-	srv.osName = source.ParseOSRelease(basics["/etc/os-release"])["PRETTY_NAME"]
 	srv.uids = ParsePasswd(basics["/etc/passwd"])
 	srv.ftp = ParseFTPUsers(basics[ftpPasswd])
 
@@ -963,7 +962,16 @@ func (srv *server) ftpItems(a account, items *[]capabilities.ArchiveItem, keep k
 		key := source.Key(capabilities.ItemSFTPUser, u.Login)
 		if keep(items, capabilities.ArchiveItem{Type: capabilities.ItemSFTPUser, Key: key, Title: u.Login,
 			SFTPUser: &capabilities.SFTPUserItem{Username: u.Login, Home: rel}}) {
-			srv.warn(key, "%s used FTP, which Racksail doesn't serve; it can come over as an SFTP user with the same password once a module here imports SFTP users", u.Login)
+			where := "the folder " + rel + " of the account's files"
+			if rel == "" {
+				where = "the account's files"
+			}
+			password := "with the password it has there"
+			if _, err := source.PasswordHash(u.Hash); err != nil {
+				password = "without a password, as Pure-FTPd keeps its own in a form Racksail can't carry over, so give it one here"
+			}
+			srv.warn(key, "%s used FTP, which Racksail doesn't serve, so it comes over as an SFTP user kept to %s, %s; the sites' files are in folders of their own here, so check that it reaches what it should",
+				u.Login, where, password)
 		}
 	}
 }

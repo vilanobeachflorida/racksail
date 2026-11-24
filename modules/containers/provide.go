@@ -653,6 +653,7 @@ func (a *appArchive) Import(ctx context.Context, rd store.Reader, req capabiliti
 		}
 		owner = system.Owner{User: slug, Group: slug}
 	}
+	nets := newImportNetworks()
 	for _, it := range req.Items {
 		if it.Type != capabilities.ItemApp || it.App == nil {
 			continue
@@ -661,7 +662,7 @@ func (a *appArchive) Import(ctx context.Context, rd store.Reader, req capabiliti
 		if res, ok := req.Resources[it.Resource]; ok && res.Kind == StackKind.Name() {
 			err = a.importStack(ctx, rd, req, it, res, owner, &plan)
 		} else {
-			err = a.importApp(ctx, rd, req, it, owner, &plan)
+			err = a.importApp(ctx, rd, req, it, owner, &plan, nets)
 		}
 		if err != nil {
 			if errors.Is(err, errSkip) {
@@ -706,8 +707,9 @@ func importedShares(spec *AppSpec, app *capabilities.AppItem, ids map[string]sto
 	return "", true
 }
 
-func (a *appArchive) importApp(ctx context.Context, rd store.Reader, req capabilities.ArchiveImport, it capabilities.ArchiveItem, owner system.Owner, plan *capabilities.ArchivePlan) error {
+func (a *appArchive) importApp(ctx context.Context, rd store.Reader, req capabilities.ArchiveImport, it capabilities.ArchiveItem, owner system.Owner, plan *capabilities.ArchivePlan, nets *importNetworks) error {
 	var spec AppSpec
+	fromTemplate := false
 	if res, ok := req.Resources[it.Resource]; ok && res.Kind == AppKind.Name() {
 		if err := json.Unmarshal(res.Spec, &spec); err != nil {
 			return err
@@ -716,6 +718,18 @@ func (a *appArchive) importApp(ctx context.Context, rd store.Reader, req capabil
 			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: reason})
 			return errSkip
 		}
+	} else if imported, ok := templateOf(it.App); ok {
+		// The source's own template says more than the item's fields:
+		// devices, privileges, extra parameters, labels and networks.
+		s, reason, err := nets.templateSpec(ctx, rd, req, it, imported)
+		if err != nil {
+			return err
+		}
+		if reason != "" {
+			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: reason})
+			return errSkip
+		}
+		spec, fromTemplate = s, true
 	} else {
 		app := it.App
 		spec = AppSpec{Name: appName(app.Name), Image: app.Image, Env: app.Env, Source: "Imported from " + req.Source.Product}
@@ -752,7 +766,8 @@ func (a *appArchive) importApp(ctx context.Context, rd store.Reader, req capabil
 			spec.Web = &AppWeb{Port: app.WebPort, Scheme: "http"}
 		}
 	}
-	if req.Scope.Level == store.ScopeAccount && (spec.Network.Mode == NetworkHost || spec.Privileged || spec.DockerSocket || spec.GPU || len(spec.Devices) > 0) {
+	risky := slices.ContainsFunc(spec.CapAdd, func(c string) bool { return slices.Contains(riskyCapabilities, strings.TrimPrefix(c, "CAP_")) })
+	if req.Scope.Level == store.ScopeAccount && (spec.Network.Mode == NetworkHost || spec.Privileged || spec.DockerSocket || spec.GPU || len(spec.Devices) > 0 || risky) {
 		plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: "it needs privileges only the server's own apps have"})
 		return errSkip
 	}
@@ -768,8 +783,13 @@ func (a *appArchive) importApp(ctx context.Context, rd store.Reader, req capabil
 			}
 		}
 	}
-	if spec.Network.Mode == NetworkCustom {
+	if spec.Network.Mode == NetworkCustom && !fromTemplate {
 		// Networks don't travel with apps; the app joins the default one.
+		spec.Network = AppNetwork{Mode: NetworkBridge}
+	}
+	if req.Scope.Level == store.ScopeAccount && spec.Network.Mode == NetworkCustom {
+		// An account's apps join no network a migration made for the
+		// server's.
 		spec.Network = AppNetwork{Mode: NetworkBridge}
 	}
 	dir, err := defaultDataDir(ctx, rd, req.Scope, spec.Name)
@@ -800,6 +820,7 @@ func (a *appArchive) importApp(ctx context.Context, rd store.Reader, req capabil
 	if len(change.Secrets) == 0 {
 		change.Secrets = nil
 	}
+	var steps []agent.Step
 	for i, v := range spec.Volumes {
 		if v.Type != VolumeData {
 			continue
@@ -817,22 +838,41 @@ func (a *appArchive) importApp(ctx context.Context, rd store.Reader, req capabil
 			continue
 		}
 		if d.InPlace {
-			// Data on disks that became this server's stays where it is.
+			// Data on disks that became this server's stays where it is,
+			// on a pool that is read-only until someone makes it writable
+			// once the migration finishes, so the app waits stopped until
+			// then rather than fail to write its own data.
 			spec.Volumes[i] = AppVolume{Type: VolumeHost, Path: v.Path, Source: d.Path, ReadOnly: v.ReadOnly}
+			spec.Stopped = true
 			continue
 		}
 		step, err := unpackStep(d, dest, owner)
 		if err != nil {
 			return err
 		}
-		plan.Steps = append(plan.Steps, step)
+		steps = append(steps, step)
+	}
+	if fromTemplate {
+		// Templates of another product's server may clash with this one's
+		// apps, or with each other, as two templates of one app do; such
+		// an app is left out rather than stop the whole import.
+		reason, err := nets.clash(ctx, rd, req.Scope, id, spec)
+		if err != nil {
+			return err
+		}
+		if reason != "" {
+			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: reason})
+			return errSkip
+		}
 	}
 	raw, err := json.Marshal(spec)
 	if err != nil {
 		return err
 	}
 	change.Spec = raw
+	nets.planned(plan, it.Key, id, req.Scope, spec)
 	plan.Changes = append(plan.Changes, change)
+	plan.Steps = append(plan.Steps, steps...)
 	plan.IDs[it.Key] = id
 	return nil
 }

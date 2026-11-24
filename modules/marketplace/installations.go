@@ -53,8 +53,10 @@ type Installation struct {
 	Message      string                 `json:"message,omitempty" doc:"Why it isn't ready, when it isn't"`
 	Health       []recipes.HealthResult `json:"health,omitempty" doc:"How its health checks went the last time they ran"`
 	CheckedAt    *time.Time             `json:"checkedAt,omitempty" doc:"When they last ran"`
-	// Upgrade is the newer version its catalog offers.
-	Upgrade string `json:"upgrade,omitempty" doc:"A newer version its catalog offers"`
+	// Upgrade is the newer version its catalog offers, or the version
+	// installed when it offers a newer revision of the recipe alone.
+	Upgrade         string `json:"upgrade,omitempty" doc:"A newer version its catalog offers, or the version installed when it offers a newer revision of the recipe"`
+	UpgradeRevision int    `json:"upgradeRevision,omitempty" doc:"The revision of the recipe its catalog offers at that version"`
 	// Listed, Broken and Unmaintained are what its catalog says of the item
 	// now, from the index the panel checked last.
 	Listed       bool `json:"listed" doc:"Whether its catalog still lists the item"`
@@ -206,7 +208,7 @@ func (v *viewer) view(ctx context.Context, rd store.Reader, inst *store.Object[r
 		Catalog: s.Catalog, CatalogName: s.CatalogName, Module: s.Module, Official: s.Official, License: s.License,
 		RecipeSHA256: s.RecipeSHA256, IndexSHA256: s.IndexSHA256,
 		LicenseClass: s.LicenseClass, Phase: st.Phase, Message: st.Message, Health: st.Health, CheckedAt: st.CheckedAt,
-		Upgrade: st.Upgrade, Inputs: s.Inputs, CreatedAt: inst.CreatedAt, UpdatedAt: inst.UpdatedAt, KeepData: true,
+		Upgrade: st.Upgrade, UpgradeRevision: st.UpgradeRevision, Inputs: s.Inputs, CreatedAt: inst.CreatedAt, UpdatedAt: inst.UpdatedAt, KeepData: true,
 	}
 	if out.Phase == "" {
 		out.Phase = store.PhasePending
@@ -226,6 +228,11 @@ func (v *viewer) view(ctx context.Context, rd store.Reader, inst *store.Object[r
 	out.Resources = v.made(ctx, rd, inst)
 	return out
 }
+
+// revisionOnly reports whether the upgrade its catalog offers is a newer
+// revision of the recipe that keeps the version installed, as for an item
+// whose version is a runtime's line.
+func (i Installation) revisionOnly() bool { return i.Upgrade != "" && i.Upgrade == i.Version }
 
 // flag is what an installed item's catalog says against it now: broken,
 // unmaintained, or nothing.

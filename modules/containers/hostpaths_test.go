@@ -173,3 +173,39 @@ func TestContainersMountNoLinks(t *testing.T) {
 		t.Errorf("an account's container mounting its own data: %v", err)
 	}
 }
+
+// Data a migration takes over where it is, on a data disk, was checked to
+// be no link when the migration was; the agent checks again each time it
+// makes the container, so a link put in its place since isn't mounted.
+func TestDataDiskLinksSwappedInArentMounted(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	b := e.Machine.Backend()
+	create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{Name: "web", Image: "nginx:1.27"}, nil)
+	disk := path.Join(system.DataDisksDir, "disk1")
+	appdata := path.Join(disk, "appdata")
+	for _, dir := range []string{system.DataDisksDir, disk, appdata, path.Join(appdata, "plex"), path.Join(appdata, "photos")} {
+		if err := b.Files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+	}
+	if _, err := EnsureContainer.Call(ctx, e.Agent, mounting(docker, "plex", path.Join(appdata, "plex")), agent.CallOptions{}); err != nil {
+		t.Fatalf("mounting the disk's own directory: %v", err)
+	}
+	if err := b.Files.RemoveAll(ctx, path.Join(appdata, "photos")); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Files.Symlink(ctx, "/etc", path.Join(appdata, "photos")); err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range []string{path.Join(appdata, "photos"), path.Join(appdata, "photos", "ssh")} {
+		_, err := EnsureContainer.Call(ctx, e.Agent, mounting(docker, "photos", src), agent.CallOptions{})
+		if !errors.Is(err, system.ErrInvalid) || !strings.Contains(err.Error(), "symbolic link") {
+			t.Errorf("mounting %s: %v", src, err)
+		}
+		if _, ok := e.Machine.ContainerState(docker, "photos"); ok {
+			t.Fatalf("a container was made mounting %s", src)
+		}
+	}
+}

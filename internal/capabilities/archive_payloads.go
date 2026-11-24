@@ -443,6 +443,8 @@ func (a *AppItem) validate(it ArchiveItem) error {
 		return fmt.Errorf("the app %s has more than %d ports, %d volumes or %d variables", a.Name, maxPorts, maxVolumes, maxEnv)
 	case a.Network != "" && !networkNamePattern.MatchString(a.Network):
 		return fmt.Errorf("the app %s attaches to %q, which isn't a network's name", a.Name, a.Network)
+	case !proseOf(a.Template, maxDefinition):
+		return fmt.Errorf("the app %s has a template of more than 1 MiB, or with control characters", a.Name)
 	}
 	published := map[string]bool{}
 	for _, p := range a.Ports {

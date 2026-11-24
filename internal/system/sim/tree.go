@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"path"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -27,8 +28,11 @@ func (f simFiles) OpenRandom(ctx context.Context, p string) (system.RandomReader
 	return bytesRandom{bytes.NewReader(data)}, nil
 }
 
-// OpenTree opens a directory as a Tree. Like the tree on a server, it never
-// follows a link: a name that passes through one is refused.
+// OpenTree opens a directory as a Tree. The way to the directory follows
+// links, the directory itself included, as opening it does on a server, so
+// a directory others can change is opened through Beneath. Inside the tree,
+// like the tree on a server, no link is followed: a name that passes
+// through one is refused.
 func (f simFiles) OpenTree(ctx context.Context, dir string) (system.Tree, error) {
 	dir, err := cleanAbs(dir)
 	if err != nil {
@@ -39,6 +43,10 @@ func (f simFiles) OpenTree(ctx context.Context, dir string) (system.Tree, error)
 		return nil, err
 	}
 	defer m.mu.Unlock()
+	dir, err = m.follow(dir)
+	if err != nil {
+		return nil, err
+	}
 	n, ok := m.files[dir]
 	if !ok {
 		return nil, notFound(dir)
@@ -47,6 +55,42 @@ func (f simFiles) OpenTree(ctx context.Context, dir string) (system.Tree, error)
 		return nil, invalid("%s is not a directory", dir)
 	}
 	return &simTree{m: m, dir: dir}, nil
+}
+
+// maxFollowed is how many links resolving one path follows, as Linux
+// stops at 40.
+const maxFollowed = 40
+
+// follow resolves the links on the way to a clean absolute path and at its
+// end, as the kernel does for a path opened without O_NOFOLLOW, and
+// returns the path they lead to. The caller holds m.mu.
+func (m *Machine) follow(p string) (string, error) {
+	at, rest, followed := "/", strings.Split(strings.TrimPrefix(p, "/"), "/"), 0
+	for len(rest) > 0 {
+		part := rest[0]
+		rest = rest[1:]
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			at = path.Dir(at)
+			continue
+		}
+		next := path.Join(at, part)
+		n, ok := m.files[next]
+		if !ok || n.mode&fs.ModeSymlink == 0 {
+			at = next
+			continue
+		}
+		if followed++; followed > maxFollowed {
+			return "", invalid("%s: too many levels of symbolic links", p)
+		}
+		if path.IsAbs(n.target) {
+			at = "/"
+		}
+		rest = append(strings.Split(n.target, "/"), rest...)
+	}
+	return at, nil
 }
 
 var _ system.TreeTimes = (*simTree)(nil)

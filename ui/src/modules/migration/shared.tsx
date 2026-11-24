@@ -129,13 +129,33 @@ export const runtimeWords = {
 } as const;
 
 const sourceWords = {
+  cpanel: {
+    title: m("migration.source.cpanel.title"),
+    description: m("migration.source.cpanel.description"),
+  },
   cwp: {
     title: m("migration.source.cwp.title"),
     description: m("migration.source.cwp.description"),
   },
+  directadmin: {
+    title: m("migration.source.directadmin.title"),
+    description: m("migration.source.directadmin.description"),
+  },
+  hestiacp: {
+    title: m("migration.source.hestiacp.title"),
+    description: m("migration.source.hestiacp.description"),
+  },
+  plesk: {
+    title: m("migration.source.plesk.title"),
+    description: m("migration.source.plesk.description"),
+  },
   ssh: {
     title: m("migration.source.ssh.title"),
     description: m("migration.source.ssh.description"),
+  },
+  unraid: {
+    title: m("migration.source.unraid.title"),
+    description: m("migration.source.unraid.description"),
   },
 } as const;
 

@@ -66,7 +66,7 @@ The index carries the flags to every panel. An item unmaintained for more than 1
 
 On every change to `main`, CI checks the catalog and publishes it with `make catalog-publish`:
 
-- `index.json`: every item with its kind, version, license class, requirements and flags, and every file it has with the file's size and SHA-256 checksum
+- `index.json`: every item with its kind, version, its recipe's revision, license class, requirements and flags, and every file it has with the file's size and SHA-256 checksum, in the oldest index format that holds them: format 2 once a recipe has a revision, which panels from before revisions refuse while they keep the last index they read, and format 1 otherwise
 - `index.json.sig`: the Ed25519 signature of `index.json`, 64 bytes
 - `catalog.tar.gz`: the index, its signature and every file it lists, at the paths it lists
 

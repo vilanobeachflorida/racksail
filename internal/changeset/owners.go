@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
-	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -17,23 +16,28 @@ import (
 // made for those owners: each of them an account's or a reseller's resource
 // the change set changes with the actor's own grants, so nobody gets
 // anything made on the server for what they couldn't change themselves.
-// Everything else every change goes through still holds it: validation,
-// the validate hooks, which keep plans' limits and keep what is made for one
-// owner from reaching another's, and the rules.
+// That is settled where the authorizer refused the change, so a change
+// that doesn't stand is refused there and then, as every change the
+// actor's grants don't allow is, before anything else runs for it.
+// Everything else every change goes through still holds one that stands:
+// validation, the validate hooks, which keep plans' limits and keep what
+// is made for one owner from reaching another's, and the rules.
 
-// ownersChange is a change the actor's grants don't reach that may stand as
-// made for other resources: it does when the change set changes each of
-// them with the actor's own grants.
-type ownersChange struct {
-	// index is where the change is in the change set.
-	index  int
-	owners []store.ID
-	perm   auth.Permission
-	r      *store.Resource
-	title  string
-	// cause is why the authorizer refused the change, which the audit log
-	// records, and answer what the request gets if it stays refused.
-	cause, answer error
+// madeForOwners reports whether a change the authorizer refused stands as
+// made for others: its kind keeps what capabilities make for others
+// (ownersOf), and the change set changes every one of its owners, an
+// account's or a reseller's resource, with the actor's own grants.
+func (e *Engine) madeForOwners(ctx context.Context, p *draft, actor *auth.Actor, kind store.Kind, source Source, next, old *store.Resource) bool {
+	owners, ok := p.ownersOf(kind, source, next, old)
+	if !ok {
+		return false
+	}
+	for _, id := range owners {
+		if !e.changedWithOwnGrants(ctx, p, actor, id) {
+			return false
+		}
+	}
+	return true
 }
 
 // ownersOf returns the resources a change the actor's grants don't reach is
@@ -60,58 +64,55 @@ func (p *draft) ownersOf(kind store.Kind, source Source, next, old *store.Resour
 	return owners, true
 }
 
-// holdForOwners keeps a change until the change set is planned, in place of
-// what was kept for the same change before, as when a hook rewrote it.
-func (p *draft) holdForOwners(h ownersChange) {
-	p.forOwners = slices.DeleteFunc(p.forOwners, func(o ownersChange) bool { return o.index == h.index })
-	p.forOwners = append(p.forOwners, h)
-}
-
-// indexOf returns where a change is in the change set.
-func (p *draft) indexOf(c *ResourceChange) int {
-	for i := range p.cs.Changes {
-		if &p.cs.Changes[i] == c {
-			return i
-		}
+// changedWithOwnGrants reports whether the change set changes a resource of
+// an account or a reseller with the actor's own grants. It looks at every
+// change the change set has so far, planned or still to be checked, as
+// hooks' contributions are while the first of them is, and at the
+// request's changes still to be planned, as an undo's are, which reverts
+// what a hook made before the request's changes that it was made for. The
+// authorizer answers by grants and stored state alone, so asking about a
+// change before its turn answers as its turn will.
+func (e *Engine) changedWithOwnGrants(ctx context.Context, p *draft, actor *auth.Actor, id store.ID) bool {
+	op, action, kind, scope, ok := p.changeOf(id)
+	if !ok {
+		return false
 	}
-	return -1
-}
-
-// settleOwners refuses the first change that stood only as made for others
-// unless everything it is for is an account's or a reseller's resource the
-// change set changes with the actor's own grants, as the request a module's
-// hook made it for does. A server resource someone may change isn't one:
-// what is made for it is the server's to make. requested is how many
-// changes the request asked for.
-func (e *Engine) settleOwners(ctx context.Context, p *draft, actor *auth.Actor, requested int) error {
-	for _, h := range p.forOwners {
-		if p.ownersAllowed(ctx, h.owners) {
-			continue
-		}
-		p.recorded = true
-		e.audit(ctx, actor, string(h.perm), h.r, "", events.OutcomeDenied, h.cause, h.title)
-		n := requested
-		if h.index >= requested {
-			n = len(p.cs.Changes)
-		}
-		return atChange(h.answer, h.index, n)
-	}
-	return nil
-}
-
-// ownersAllowed reports whether each owner is a resource of an account or
-// a reseller the change set changes with the actor's own grants.
-func (p *draft) ownersAllowed(ctx context.Context, owners []store.ID) bool {
-	for _, id := range owners {
-		if !p.allowed[id] {
-			return false
-		}
+	if op != OpCreate {
+		// A resource that is there is where it is, whatever a hook said.
 		r, err := p.view.Get(ctx, id)
-		if err != nil || (r.Scope.Level != store.ScopeAccount && r.Scope.Level != store.ScopeReseller) {
+		if err != nil {
 			return false
 		}
+		scope = r.Scope
 	}
-	return true
+	if scope.Level != store.ScopeAccount && scope.Level != store.ScopeReseller {
+		return false
+	}
+	operation := string(op)
+	if op == OpAction {
+		operation = action
+	}
+	target := auth.Target{Scope: scope, Object: id}
+	if op == OpCreate {
+		target.Object = ""
+	}
+	return e.opts.Authorizer.Authorize(ctx, actor, auth.KindPermission(kind, operation), target) == nil
+}
+
+// changeOf finds the first change of a resource in the change set, or among
+// the request's changes still to be planned.
+func (p *draft) changeOf(id store.ID) (op Op, action, kind string, scope store.Scope, ok bool) {
+	for _, c := range p.cs.Changes {
+		if c.ID == id {
+			return c.Op, c.Action, c.Kind, c.Scope, true
+		}
+	}
+	for _, c := range p.requested {
+		if c.ID == id {
+			return c.Op, c.Action, c.Kind, c.Scope, true
+		}
+	}
+	return "", "", "", store.Scope{}, false
 }
 
 // maxUndoDepth bounds how far back an undo of undos is followed to find

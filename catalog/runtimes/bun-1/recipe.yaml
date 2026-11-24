@@ -1,0 +1,35 @@
+# Written from the web module's runtimes by go test ./modules/web -update; edit those instead.
+format: 1
+kind: runtime
+id: bun-1
+name: Bun 1
+version: "1"
+summary: Bun 1, the all-in-one JavaScript runtime, from its pinned release archive.
+description: >-
+  Bun 1, the JavaScript runtime, bundler and package manager, from its release archives on GitHub, pinned by
+  checksum: the newest release of the line Racksail knows, and a newer one with a newer Racksail. Sites on Bun
+  1 run on it as on one the web module installs for them. It stays installed while the item is, whether or not
+  a site uses it. Uninstalling the item removes it when no site runs on it, and otherwise leaves it to the
+  sites, which keep it until the last of them moves to another version. No end of life is published for Bun 1:
+  Bun fixes only its newest release.
+license: MIT
+licenseClass: open-source
+homepage: https://bun.sh/
+source: https://github.com/oven-sh/bun
+icon: icon.svg
+categories: [javascript, typescript]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires:
+  modules: [web]
+resources:
+  - name: bun
+    kind: web.runtime
+    spec:
+      name: bun
+      version: "1"
+health:
+  - {type: resource, target: bun}
+upgrade:
+  strategy: in-place
+tests:
+  timeoutSeconds: 900

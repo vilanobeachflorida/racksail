@@ -25,6 +25,10 @@ import (
 // hooks may take.
 var deployCheckDeadline = 9 * time.Second
 
+// deployCheckMargin is what the check of a deploy's other files leaves of
+// its time, for the agent to answer what it read before the time is up.
+const deployCheckMargin = 250 * time.Millisecond
+
 // Hooks implements modules.HookProvider. Validate hooks refuse what would
 // put a known web shell live on a site: deploys, pushes and refreshes,
 // whose plans' steps say what they copy or unpack, and rollbacks and
@@ -133,9 +137,10 @@ type releaseTarget struct {
 // refuses what holds a file a critical or high rule matches that nobody
 // marked as safe, and each refusal becomes a finding, which can be marked
 // as safe when the rule is wrong about it. It is a security policy that
-// fails closed: when it can't read everything in time, as when the agent
-// is away or the files are more than one check reads, the change is
-// refused too, saying why.
+// fails closed: when it can't read the files named as PHP in time, as when
+// the agent is away or they are more than one check reads, the change is
+// refused too, saying why. The other files are read while time is left,
+// and what isn't then is read once the release is live.
 func (m *Module) checkDeploy(ctx context.Context, c *hooks.Context) error {
 	svc := m.services()
 	if svc == nil || svc.Agent == nil || svc.Store == nil || c.Change == nil {
@@ -203,22 +208,7 @@ func (m *Module) checkDeploy(ctx context.Context, c *hooks.Context) error {
 	}
 	cctx, cancel := context.WithTimeout(ctx, deployCheckDeadline)
 	defer cancel()
-	for _, t := range targets {
-		out, err := ScanRelease.Call(cctx, client, t.input, agent.CallOptions{Owner: c.Change.ID})
-		if err != nil {
-			if t.kept != "" && notFound(err) {
-				// The release is gone, so the switch can't make it live.
-				continue
-			}
-			m.log().Warn("checking a site's new files for web shells", "site", c.Change.ID, "path", t.input.Path, "error", err)
-			if cctx.Err() != nil && ctx.Err() == nil {
-				return ErrCheckSlow.New("site", site.Name, "seconds", strconv.Itoa(int(deployCheckDeadline/time.Second)))
-			}
-			return ErrUnchecked.New("site", site.Name, "reason", i18n.From(err).Message)
-		}
-		if out.Truncated {
-			return ErrTooLarge.New("site", site.Name, "files", strconv.Itoa(maxReleaseFiles))
-		}
+	refuse := func(t releaseTarget, out ScanReleaseOutput) error {
 		dir := t.input.Path
 		if out.Dir != "" {
 			dir = out.Dir
@@ -241,8 +231,64 @@ func (m *Module) checkDeploy(ctx context.Context, c *hooks.Context) error {
 			}
 			return ErrWebShell.New("file", shown, "rule", f.Title)
 		}
+		return nil
 	}
-	if !dryRun {
+	// The files named as PHP are the code a site runs, so each of them is
+	// read before it goes live, or the change is refused.
+	for _, t := range targets {
+		in := t.input
+		in.Only = onlyNamed
+		out, err := ScanRelease.Call(cctx, client, in, agent.CallOptions{Owner: c.Change.ID})
+		if err != nil {
+			if t.kept != "" && notFound(err) {
+				// The release is gone, so the switch can't make it live.
+				continue
+			}
+			m.log().Warn("checking a site's new files for web shells", "site", c.Change.ID, "path", t.input.Path, "error", err)
+			if cctx.Err() != nil && ctx.Err() == nil {
+				return ErrCheckSlow.New("site", site.Name, "seconds", strconv.Itoa(int(deployCheckDeadline/time.Second)))
+			}
+			return ErrUnchecked.New("site", site.Name, "reason", i18n.From(err).Message)
+		}
+		if out.Truncated {
+			return ErrTooLarge.New("site", site.Name, "files", strconv.Itoa(maxReleaseFiles))
+		}
+		if err := refuse(t, out); err != nil {
+			return err
+		}
+	}
+	// The other files, such as images, are read for a shell hidden in them
+	// for as long as the check has left. What isn't read by then is read
+	// once live, as everything a deploy puts live is, and a shell found
+	// there rolls the release back, or is reported where there is none to
+	// go back to, so media doesn't hold deploys up.
+	whole := true
+	deadline, _ := cctx.Deadline()
+	for _, t := range targets {
+		left := time.Until(deadline) - deployCheckMargin
+		if left < time.Millisecond {
+			whole = false
+			break
+		}
+		in := t.input
+		in.Only, in.WithinMS = onlyUnnamed, int(left/time.Millisecond)
+		out, err := ScanRelease.Call(cctx, client, in, agent.CallOptions{Owner: c.Change.ID})
+		switch {
+		case err != nil && t.kept != "" && notFound(err):
+			continue
+		case err != nil && cctx.Err() != nil && ctx.Err() == nil:
+			whole = false
+			continue
+		case err != nil:
+			m.log().Warn("checking a site's new files for web shells", "site", c.Change.ID, "path", t.input.Path, "error", err)
+			return ErrUnchecked.New("site", site.Name, "reason", i18n.From(err).Message)
+		}
+		if err := refuse(t, out); err != nil {
+			return err
+		}
+		whole = whole && !out.Truncated
+	}
+	if !dryRun && whole {
 		// A kept release read in full here isn't read again once live.
 		for _, t := range targets {
 			if t.kept != "" {

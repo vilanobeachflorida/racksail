@@ -1,0 +1,35 @@
+# Written from the builder's tables by go test ./modules/builder -update; edit those instead.
+format: 1
+kind: runtime
+id: ruby-3-1
+name: Ruby 3.1
+version: "3.1.7"
+summary: Ruby 3.1, at its end of life, for the sites and apps that still need it.
+description: >-
+  Ruby 3.1.7, from the sources on cache.ruby-lang.org, under the BSD-2-Clause license Ruby is offered under
+  besides its own. The builder downloads it prebuilt and signed by Racksail's builds workflow, or builds it on
+  the server in a Debian 12 build root, into an immutable versioned directory under /opt/racksail/runtimes/.
+  Ruby 3.1 reached its end of life on 26 March 2025: upstream no longer fixes it, even for security, and it
+  stays available for the sites that can't leave it yet, which run in the strictest sandbox, with the web
+  application firewall blocking attacks whatever their own setting, and a warning in the panel.
+license: BSD-2-Clause
+licenseClass: open-source
+homepage: https://www.ruby-lang.org/
+source: https://github.com/ruby/ruby
+icon: icon.svg
+categories: [ruby]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires:
+  modules: [builder]
+resources:
+  - name: ruby
+    kind: builder.recipe
+    spec:
+      runtime: ruby
+      version: "3.1.7"
+downloads:
+  - {url: "https://cache.ruby-lang.org/pub/ruby/3.1/ruby-3.1.7.tar.gz", sha256: 0556acd69f141ddace03fa5dd8d76e7ea0d8f5232edf012429579bcdaab30e7b, size: 20811481}
+health:
+  - {type: resource, target: ruby}
+tests:
+  timeoutSeconds: 3600

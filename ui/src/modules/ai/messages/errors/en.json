@@ -27,6 +27,7 @@
   "error.ai.model_url": "Models download over https; {url} won't do.",
   "error.ai.no_account": "Choose the account the access is for.",
   "error.ai.no_model": "No model is set up for the assistant. Add a provider or download a local model in its settings.",
+  "error.ai.plan_asks": "The change holds {what}, which waits for a person's approval, so nothing was changed.",
   "error.ai.provider_failed": "{provider} answered with an error: {reason}",
   "error.ai.provider_name": "{value} isn't the name of a provider: names are lowercase letters, digits and hyphens.",
   "error.ai.provider_not_allowed": "This account's people may not use {provider}.",

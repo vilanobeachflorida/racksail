@@ -222,6 +222,11 @@ export interface AssistantPanelProps {
   readonly question?: string;
   /** Changes whenever a new question is asked, even the same one again. */
   readonly questionId?: number;
+  /**
+   * What the question is about, copied from the panel rather than written by
+   * the person, such as log lines, which the assistant reads as data.
+   */
+  readonly excerpt?: string;
   /** Closes the dock or the sheet the panel is in. */
   readonly onClose: () => void;
   /** The hints of what is on screen, which the panel offers to ask about. */

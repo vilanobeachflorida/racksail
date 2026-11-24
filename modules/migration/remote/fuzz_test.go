@@ -109,6 +109,39 @@ func FuzzWalkArchive(f *testing.F) {
 	})
 }
 
+// A tar read within an archive is read as one on its own is, whatever the
+// file of the archive holds.
+func FuzzWalkWithin(f *testing.F) {
+	plain := fuzzTar(f, map[string]string{"mail/": "", "etc/example.com/shadow": "jo:$6$s$h:::::::", "./a/../b": "b"})
+	f.Add(plain)
+	var gz bytes.Buffer
+	gw := gzip.NewWriter(&gz)
+	_, _ = gw.Write(plain)
+	_ = gw.Close()
+	f.Add(gz.Bytes())
+	f.Add(fuzzTar(f, map[string]string{"../escape": "out"}))
+	f.Add([]byte{0x28, 0xb5, 0x2f, 0xfd})
+	f.Add([]byte("PK\x03\x04 not a tar"))
+	f.Fuzz(func(t *testing.T, inner []byte) {
+		var buf bytes.Buffer
+		tw := tar.NewWriter(&buf)
+		_ = tw.WriteHeader(&tar.Header{Name: "cpmove-acme/homedir.tar", Mode: 0o600, Typeflag: tar.TypeReg, Size: int64(len(inner))})
+		_, _ = tw.Write(inner)
+		_ = tw.Close()
+		entries := 0
+		_ = walkWithin(context.Background(), bytesSource{bytes.NewReader(buf.Bytes())}, "cpmove-acme/homedir.tar", func(e archiveItem) error {
+			if !cleanName(e.entry.Name) {
+				t.Fatalf("the walk gave the entry %q", e.entry.Name)
+			}
+			_, _ = io.Copy(io.Discard, io.LimitReader(e.open(), 1<<20))
+			if entries++; entries > 10_000 {
+				return errStop
+			}
+			return nil
+		})
+	})
+}
+
 // cleanName reports whether an entry's name is relative, clean, and below
 // where it is taken out.
 func cleanName(n string) bool {

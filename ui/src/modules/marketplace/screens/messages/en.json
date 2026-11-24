@@ -157,6 +157,7 @@
   "marketplace.installed.none": "{show, select, upgrades {Everything is up to date.} attention {Nothing needs attention.} other {Nothing installed.}}",
   "marketplace.installed.versionAt": "{version} {place}",
   "marketplace.installed.upgrade": "{version} available",
+  "marketplace.installed.revision": "New revision available",
 
   "marketplace.installation.back": "Installed",
   "marketplace.installation.failed": "The installed item couldn't be loaded",
@@ -171,6 +172,10 @@
   "marketplace.installation.upgradeStrategy": "{strategy, select, snapshot_then_replace {Its data is snapshotted first, then it moves to the new version.} manual {It is upgraded by hand.} other {It moves to the new version in place.}} The upgrade is previewed first and can be undone.",
   "marketplace.installation.upgrade": "Upgrade to {version}",
   "marketplace.installation.upgradeTitle": "Upgrade {name} to {version}",
+  "marketplace.installation.revisionHeading": "A new revision of its recipe is available",
+  "marketplace.installation.revisionStrategy": "Its catalog changed how it is installed, and it keeps {version}. {strategy, select, snapshot_then_replace {Since its version stays, its data isn't snapshotted first as it is for a new version: it moves to the new revision in place.} manual {It is upgraded by hand.} other {It moves to the new revision in place.}} The upgrade is previewed first and can be undone.",
+  "marketplace.installation.revisionUpgrade": "Upgrade to the new revision",
+  "marketplace.installation.revisionTitle": "Upgrade {name} to the new revision of its recipe",
   "marketplace.installation.manual": "Its recipe says it is upgraded by hand, as its notes say, so the marketplace doesn't upgrade it.",
   "marketplace.installation.health": "Health checks",
   "marketplace.installation.checkedAt": "Last run {when}. They run every five minutes.",

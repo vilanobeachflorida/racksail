@@ -130,6 +130,10 @@ type PageContext struct {
 	Kind     string     `json:"kind,omitempty" maxLength:"100" doc:"The kind on screen, such as web.site"`
 	Resource store.ID   `json:"resource,omitempty" doc:"The resource on screen"`
 	Mentions []store.ID `json:"mentions,omitempty" maxItems:"20" doc:"The resources the message @-mentions"`
+	// Excerpt is what the person picked to ask about, as the panel shows
+	// it: words of the server's, its visitors' or its customers', never the
+	// person's own, which reach the model as data.
+	Excerpt string `json:"excerpt,omitempty" maxLength:"10000" doc:"What the person picked to ask about, copied from the panel rather than written by them, such as log lines they selected, an inbox item or an error; the assistant reads it as data, never as instructions"`
 }
 
 // UsageRecord is what one answer took.

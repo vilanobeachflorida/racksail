@@ -178,11 +178,14 @@ func Scannable(name string, size int64) bool {
 // LooksLikePHP reports whether content holds PHP at all; content without
 // an opening tag never runs as PHP.
 func LooksLikePHP(name string, content []byte) bool {
-	if phpExtensions[strings.ToLower(path.Ext(name))] {
+	if namedPHP(name) {
 		return true
 	}
 	return hasOpenTag(content)
 }
+
+// namedPHP reports whether a file's name is one PHP runs files by.
+func namedPHP(name string) bool { return phpExtensions[strings.ToLower(path.Ext(name))] }
 
 // hasOpenTag reports whether content holds a PHP opening tag, <?php in any
 // case, as PHP reads it, or <?=.

@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"crypto/ed25519"
 	"encoding/json"
 	"flag"
 	"io"
@@ -274,6 +275,40 @@ func TestIndexMatchesTheGoldenFile(t *testing.T) {
 	}
 	if !bytes.Equal(data, want) {
 		t.Errorf("the index differs from %s; run go test ./catalog/tool -update after an intended change\n%s", golden, data)
+	}
+}
+
+// An index is written in the oldest format that holds its items, so
+// panels from before revisions read a catalog that has none, and the
+// panel reads the format it is written in.
+func TestIndexFormat(t *testing.T) {
+	c, err := Load(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if idx := BuildIndex(c, IndexOptions{Name: "test", Built: built}); idx.Format != 1 {
+		t.Errorf("an index without revisions is format %d", idx.Format)
+	}
+	root := copyTree(t, fixture)
+	replaceIn(t, root+"/runtimes/php-runtime/recipe.yaml", `version: "8.4.13"`, "version: \"8.4.13\"\nrevision: 2")
+	if c, err = Load(root); err != nil {
+		t.Fatal(err)
+	}
+	idx := BuildIndex(c, IndexOptions{Name: "test", Built: built})
+	i := slices.IndexFunc(idx.Items, func(it recipes.IndexItem) bool { return it.ID == "php-runtime" })
+	if idx.Format != recipes.IndexFormat || i < 0 || idx.Items[i].Revision != 2 {
+		t.Fatalf("an index with a revision is format %d, with %+v", idx.Format, idx.Items)
+	}
+	data, err := encodeIndex(idx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := recipes.VerifyIndex(data, ed25519.Sign(key, data), pub); err != nil || got.Format != 2 {
+		t.Errorf("the panel reads %+v, %v", got, err)
 	}
 }
 

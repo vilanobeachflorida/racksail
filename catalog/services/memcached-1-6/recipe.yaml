@@ -1,0 +1,65 @@
+# Written from the databases module's engines by go test ./modules/databases -update; edit those instead.
+format: 1
+kind: service
+id: memcached-1-6
+name: Memcached 1.6
+version: "1.6"
+summary: Memcached 1.6 as a cache the server's sites share.
+description: >-
+  Memcached 1.6, the in-memory object cache. Racksail installs Debian 13's Memcached 1.6 the first time a
+  server of the engine is made, and keeps the service the package starts stopped, since each server is a unit
+  of its own. The item makes a server of it that the sites on this server can use, as a sandboxed systemd unit
+  listening on the next free port from 11211 and on its socket. It keeps everything in memory, so uninstalling
+  it removes the server too. 1.6 is the version new Memcached servers get.
+license: BSD-3-Clause
+licenseClass: open-source
+homepage: https://memcached.org/
+source: https://github.com/memcached/memcached
+icon: icon.svg
+categories: [caches]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires:
+  modules: [databases]
+  memoryMB: 128
+  diskMB: 50
+inputs:
+  - name: name
+    type: string
+    label: Server name
+    description: Names the server's unit and directories; lowercase letters, digits and hyphens.
+    default: memcached-1-6
+    required: true
+    pattern: "[a-z][a-z0-9-]{1,19}"
+  - name: memoryMB
+    type: integer
+    label: Memory
+    description: Memory for the server's caches and buffers, in MB.
+    default: 64
+    min: 64
+    max: 1048576
+  - name: default
+    type: boolean
+    label: Default server
+    description: New cache databases go to this server when they name none.
+    default: false
+resources:
+  - name: server
+    kind: databases.server
+    spec:
+      name: ${inputs.name}
+      engine: memcached
+      version: "1.6"
+      memoryMB: ${inputs.memoryMB}
+      default: ${inputs.default}
+health:
+  - {type: unit, target: "racksail-db-${inputs.name}.service"}
+  - {type: resource, target: server}
+upgrade:
+  strategy: in-place
+  notes: A cache keeps nothing on disk, so it changes in place.
+uninstall:
+  keepData: false
+  notes: A cache keeps nothing worth keeping, so the server goes with the item.
+tests:
+  inputs: {name: memcached-1-6}
+  timeoutSeconds: 600

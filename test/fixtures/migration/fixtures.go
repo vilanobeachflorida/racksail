@@ -1,13 +1,13 @@
 // Package migration holds synthetic servers that migrations import from:
-// a CentOS Web Panel server and a plain Debian web server, each a tree of
-// files under files/, the answers its MariaDB gives the queries the
-// importers make under mysql/, by the query's name, the dumps it makes
-// under dumps/, by database, and source.json, which says how it is signed
-// in to and what else it answers, its certificates included, which are
-// made with their keys when a test loads the server, and panels' backups,
-// such as HestiaCP's and VestaCP's, which are built in code. The migration
-// module's tests serve them. Everything here is made up: the domains are
-// reserved for examples and the addresses for documentation.
+// a CentOS Web Panel server, a plain Debian web server and an Unraid
+// server, each a tree of files under files/, the answers its MariaDB gives
+// the queries the importers make under mysql/, by the query's name, the
+// dumps it makes under dumps/, by database, and source.json, which says how
+// it is signed in to and what else it answers, its certificates included,
+// which are made with their keys when a test loads the server, and panels'
+// backups, such as HestiaCP's and VestaCP's, which are built in code. The
+// migration module's tests serve them. Everything here is made up: the
+// domains are reserved for examples and the addresses for documentation.
 package migration
 
 import (

@@ -870,7 +870,20 @@ type ScanReleaseInput struct {
 	// From passes over the files an earlier call read, so a release past
 	// one call's bounds is read in parts.
 	From int `json:"from,omitempty" minimum:"0" doc:"How many of the files the rules read to pass over first, as the next of an earlier call that stopped at its bounds"`
+	// Only reads the files named as PHP, the code a site runs, or only the
+	// rest, read for PHP hidden in them, as in an image; From counts the
+	// files of the same choice.
+	Only string `json:"only,omitempty" enum:"named,unnamed" doc:"Only the files named as PHP (named), or only the others, read for PHP hidden in them (unnamed); every file when left out"`
+	// WithinMS stops the check once it has read for that long, as its
+	// bounds do, answering what it found and where to read on.
+	WithinMS int `json:"withinMs,omitempty" minimum:"0" maximum:"600000" doc:"How long the check reads before it stops as at its bounds, in milliseconds; as long as it takes when left out"`
 }
+
+// What a release check reads, by the files' names.
+const (
+	onlyNamed   = "named"
+	onlyUnnamed = "unnamed"
+)
 
 // Validate implements agent.Input.
 func (in ScanReleaseInput) Validate() error {
@@ -881,9 +894,16 @@ func (in ScanReleaseInput) Validate() error {
 		return fmt.Errorf("format %q", in.Format)
 	case in.From < 0:
 		return fmt.Errorf("from %d", in.From)
+	case in.Only != "" && in.Only != onlyNamed && in.Only != onlyUnnamed:
+		return fmt.Errorf("only %q", in.Only)
+	case in.WithinMS < 0 || in.WithinMS > 600_000:
+		return fmt.Errorf("withinMs %d", in.WithinMS)
 	}
 	return checkRelative("path", in.Path)
 }
+
+// scanClock is what a release check's time to read is measured by.
+var scanClock = time.Now
 
 // FileMatch is a file a rule matched.
 type FileMatch struct {
@@ -899,16 +919,23 @@ type ScanReleaseOutput struct {
 	// release reached through a site's current link is.
 	Dir     string      `json:"dir,omitempty" doc:"The folder read, within the account's files, once a link in the path's place was followed"`
 	Matches []FileMatch `json:"matches" doc:"The files a rule matched, with the surest rule of each"`
-	Files   int         `json:"files" doc:"How many files the rules read"`
-	// Truncated says the check stopped at its bounds, so files past them
-	// went unread; Next is the From that reads on from there.
-	Truncated bool `json:"truncated,omitempty" doc:"Whether the check stopped at its bounds before reading everything"`
-	Next      int  `json:"next,omitempty" doc:"When the check stopped at its bounds, the from that reads on where it stopped"`
+	// Files counts the files that hold PHP, which the bounds count too:
+	// the other files looked at for a shell hidden in them, such as
+	// images, aren't counted when they hold none.
+	Files int `json:"files" doc:"How many files that hold PHP the rules read"`
+	// Truncated says the check stopped at its bounds or once its time to
+	// read was up, so files past them went unread; Next is the From that
+	// reads on from there.
+	Truncated bool `json:"truncated,omitempty" doc:"Whether the check stopped at its bounds, or once its time to read was up, before reading everything"`
+	Next      int  `json:"next,omitempty" doc:"When the check stopped, the from that reads on where it stopped"`
 }
 
 // Bounds of what one check reads, so a large release or an archive that
 // unpacks to far more than it weighs can't hold a deploy up or run the
-// agent out of memory.
+// agent out of memory. They count the files that hold PHP and what they
+// weigh: a release's images and other media are read for a shell hidden in
+// them, one at a time, and count for nothing when they hold none, so a
+// site with much media isn't taken for one with much code.
 var maxReleaseFiles = 200_000
 
 const (
@@ -945,19 +972,25 @@ var ScanRelease = agent.Register(agent.Def[ScanReleaseInput, ScanReleaseOutput]{
 		}
 		var read int64
 		seen := 0
+		var stop time.Time
+		if in.WithinMS > 0 {
+			stop = scanClock().Add(time.Duration(in.WithinMS) * time.Millisecond)
+		}
 		check := func(name string, size int64, open func() (io.ReadCloser, error)) error {
 			if !Scannable(name, size) {
+				return nil
+			}
+			if named := namedPHP(name); in.Only == onlyNamed && !named || in.Only == onlyUnnamed && named {
 				return nil
 			}
 			if seen < in.From {
 				seen++
 				return nil
 			}
-			if out.Files >= maxReleaseFiles || read > maxReleaseBytes {
+			if !stop.IsZero() && !scanClock().Before(stop) {
 				out.Next = seen
 				return errBounds
 			}
-			seen++
 			r, err := open()
 			if err != nil {
 				return err
@@ -967,6 +1000,17 @@ var ScanRelease = agent.Register(agent.Def[ScanReleaseInput, ScanReleaseOutput]{
 			if err != nil {
 				return err
 			}
+			if !LooksLikePHP(name, data) {
+				seen++
+				return nil
+			}
+			// The file that would go past the bounds is the next call's
+			// first.
+			if out.Files >= maxReleaseFiles || read > maxReleaseBytes {
+				out.Next = seen
+				return errBounds
+			}
+			seen++
 			out.Files++
 			read += int64(len(data))
 			if m := ScanContent(name, data); len(m) > 0 {

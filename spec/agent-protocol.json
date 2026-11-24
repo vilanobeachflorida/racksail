@@ -13238,6 +13238,13 @@
           "path": {
             "description": "The archive, or the directory of its pieces, in a migration's staging directory",
             "type": "string"
+          },
+          "within": {
+            "description": "A file of the archive that is itself a tar, compressed or not, read in its place without taking it out",
+            "examples": [
+              "cpmove-acme/homedir.tar"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -13958,6 +13965,10 @@
           "archive": {
             "$ref": "#/components/schemas/MigrationArchiveRef",
             "description": "The archive"
+          },
+          "head": {
+            "description": "Whether a file larger than max is read up to max rather than refused",
+            "type": "boolean"
           },
           "max": {
             "description": "The most read of each file, in bytes; 8 MiB when left out",
@@ -16183,6 +16194,10 @@
       "PerformanceLoadTestInput": {
         "additionalProperties": false,
         "properties": {
+          "account": {
+            "description": "The slug of the site's account, within whose slice and limits the test runs",
+            "type": "string"
+          },
           "address": {
             "description": "The loopback address and port the edge serves HTTPS on, which every request goes to",
             "type": "string"
@@ -16224,6 +16239,7 @@
         },
         "required": [
           "version",
+          "account",
           "url",
           "address",
           "steps",
@@ -18515,9 +18531,24 @@
             "minimum": 0,
             "type": "integer"
           },
+          "only": {
+            "description": "Only the files named as PHP (named), or only the others, read for PHP hidden in them (unnamed); every file when left out",
+            "enum": [
+              "named",
+              "unnamed"
+            ],
+            "type": "string"
+          },
           "path": {
             "description": "The archive or folder within the account's files",
             "type": "string"
+          },
+          "withinMs": {
+            "description": "How long the check reads before it stops as at its bounds, in milliseconds; as long as it takes when left out",
+            "format": "int64",
+            "maximum": 600000,
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -18535,7 +18566,7 @@
             "type": "string"
           },
           "files": {
-            "description": "How many files the rules read",
+            "description": "How many files that hold PHP the rules read",
             "format": "int64",
             "type": "integer"
           },
@@ -18550,12 +18581,12 @@
             ]
           },
           "next": {
-            "description": "When the check stopped at its bounds, the from that reads on where it stopped",
+            "description": "When the check stopped, the from that reads on where it stopped",
             "format": "int64",
             "type": "integer"
           },
           "truncated": {
-            "description": "Whether the check stopped at its bounds before reading everything",
+            "description": "Whether the check stopped at its bounds, or once its time to read was up, before reading everything",
             "type": "boolean"
           }
         },
@@ -23275,7 +23306,7 @@
   "info": {
     "description": "The typed operations the panel can ask the agent to run. Every operation validates its input and is idempotent; with check=true it reports what it would change without changing anything. Every call is recorded in the agent's audit trail. Streams move data too large for JSON, such as Btrfs send streams.",
     "title": "Racksail agent protocol",
-    "version": "1.1.0"
+    "version": "2.0.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -65639,7 +65670,7 @@
     },
     "/v1/ops/performance.RunLoadTest": {
       "post": {
-        "description": "Runs oha against one page of a site, sending every request to the edge on this machine's loopback address, at growing numbers of requests in flight, a step at a time, and stops at the first step whose 95th percentile response time or share of errors passes its threshold. It runs as nobody, with no access to anything of the server's.",
+        "description": "Runs oha against one page of a site, sending every request to the edge on this machine's loopback address, at growing numbers of requests in flight, a step at a time, and stops at the first step whose 95th percentile response time or share of errors passes its threshold. Each step runs as nobody in a sandboxed unit of its own within the slice of the site's account, with limits of its own, reaching no address but the machine's loopback ones. A test runs alone: one asked for while another runs on the machine is refused.",
         "operationId": "performance.RunLoadTest",
         "parameters": [
           {

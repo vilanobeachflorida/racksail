@@ -4,6 +4,8 @@
   "error.web.bundle_missing": "The builder hasn't finished the build {build} yet. Sites that use it start once it has.",
   "error.web.port_taken": "Port {value} is already another site's.",
   "error.web.runtime_taken": "{value} is already installed.",
+  "error.web.runtime_in_use": "Sites run on {runtime} now. Uninstall the item again to leave it to them.",
+  "error.web.build_in_use": "Sites run on the {runtime} build {build} now. Uninstall the item again to leave it to them.",
   "error.web.not_deployable": "{site} keeps its files in place, so there is nothing to deploy. Switch it to Git or uploads first.",
   "error.web.no_release": "{site} has no release {release} to go back to.",
   "error.web.not_staging": "{site} isn't a staging site, so it has no production site to push to.",

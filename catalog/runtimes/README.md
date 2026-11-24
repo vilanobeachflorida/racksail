@@ -1,13 +1,26 @@
 # Runtimes
 
-Language runtimes sites run on: PHP versions with their extensions, Node.js lines, Python, Ruby and others. A runtime's recipe creates the build recipe the builder module turns into an immutable, versioned directory under `/opt/racksail/runtimes/`, which sites then mount read-only. Popular builds are published prebuilt and signed, so most servers download them instead of compiling.
+Language runtimes sites run on: PHP versions with their extensions, Node.js lines, Python, Ruby, Bun and Deno. Sites get the runtime they name without anyone installing it first; a runtime item installs one ahead of them, so it is in place before the first site arrives and stays while the item is installed, whether or not a site uses it.
+
+A runtime comes the way the web module installs it for sites wherever it has a way:
+
+- PHP from packages.sury.org, every line side by side, with PHP-FPM, the command line and the extensions most sites need.
+- Node.js from nodejs.org's release archives, checked against the checksum list the release keys sign.
+- Python through uv, from the python-build-standalone builds.
+- Ruby from Debian's packages.
+- Bun and Deno from their release archives, pinned by checksum.
+
+Those items create a `web.runtime`. The lines only the builder makes, those no repository carries any more, such as PHP 5.4 and 5.5, and those the web module doesn't install itself, such as Python 3.15 and Ruby 3.4, are the builder's: their recipe creates the build recipe the builder module turns into an immutable, versioned directory under `/opt/racksail/runtimes/`, which sites then mount read-only. Popular builds are published prebuilt and signed, so most servers download them instead of compiling.
 
 Rules for runtimes, besides the catalog's:
 
-- The version is the exact upstream version, such as `8.4.13`. Patch releases replace the previous recipe; each major or minor line is its own item, such as `php-8-4`, so sites stay on the line they chose.
-- Downloads are the upstream source or binary archives, pinned by checksum and size and verified against the upstream signature where there is one.
-- A `resource` check of the build, and an install test, which builds or downloads the runtime.
-- End-of-life lines stay available for the sites that need them, with `description` saying so; sites using them get the strictest sandbox and a warning in the panel.
+- Each major or minor line is its own item, such as `php-8-4`, so sites stay on the line they chose. An item that creates a `web.runtime` has the line as its version, such as `8.4` or `24`: the runtime's patch releases come from the package repository, uv or the releases Racksail pins and follows, and the server takes them on its own, so an upgrade of the item is a new revision of its recipe and leaves the line as it is. A builder's item has the exact release its recipe builds as its version, such as `5.4.45`, and an upgrade moves the recipe to the line's newest release.
+- Downloads are the upstream source or binary archives, pinned by checksum and size and verified against the upstream signature where there is one. Items that create a `web.runtime` list none, since the web module verifies what it installs against the vendor's signature or a pinned checksum itself.
+- A `resource` check of the runtime or build, and an install test, which installs, builds or downloads the runtime.
+- End-of-life lines stay available for the sites that need them. Each item's `description` names its line's end of life and says what happens past it: the sites on the line run in the strictest sandbox, with the web application firewall blocking attacks whatever their own setting, and a warning in the panel. Bun and Deno publish no end of life for their lines, fixing their newest releases, and their items say so. Whether a line's end has come is judged as of a fixed day, `recipestest.ItemsAsOf`, not the day the tests run, so the items don't change on their own and `make check` doesn't start failing: the description of a line whose end is still to come names the date, which stays true past it. The catalog workflow's daily job moves it to the day it runs and writes the items again, so lines whose end came since say so, and opens a pull request when that changes any.
+- The web module judges a line it installs by its end of life's date, and the builds of the builder's lines by the end of life its tables mark, so the builder's tests fail until its tables mark a line's releases once its items say the line's end came, and not before.
+- When the tables change an item without changing its version, the writer gives its recipe the next `revision`, which the catalog index lists, so panels that installed the item offer the upgrade. A new version starts again at no revision. The next revision is counted from the recipe as `main` has it where the branch last shares history with it, from which the catalog is published, so writing the items again, or more commits on the branch, add none, and an item new on the branch has none. The writer takes the newest of `main`, `origin/main` and `upstream/main` the checkout has. When HEAD has a revision further on than they allow, they are behind the `main` it came from, and the writer stops until `main` is fetched rather than take the revision back.
+- Uninstalling a `web.runtime` item removes its runtime when no site runs on it, and otherwise leaves the runtime to the sites, as if one of them had installed it: it goes when the last of them moves to another line. Installing one for a line a site installed already takes over that runtime, with the extensions it has, rather than install a second. A build the builder made stays on the server while a site's unit runs it, whether or not the item that asked for it is still installed.
 
 ```
 runtimes/php-8-4/
@@ -15,4 +28,4 @@ runtimes/php-8-4/
   icon.svg
 ```
 
-The PHP items are written from the builder's tables in `modules/builder`, as each line's popular build, the one Racksail's registry has prebuilt: after a change to the tables, `go test ./modules/builder -update` rewrites them, and the builder's tests fail until it has.
+The items are written from the modules' tables, and their tests install each one on a simulated server: the `web.runtime` items from the web module's runtimes with `go test ./modules/web -update`, and then the builder's items, each line's popular build, from the builder's tables with `go test ./modules/builder -update`, which leaves the lines the catalog has other items for to those. The tests fail until the items match the tables, so change the tables or the writers, not the recipes.
