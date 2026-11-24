@@ -180,6 +180,19 @@ type standbyArgs struct {
 	Standby store.ID `json:"standby"`
 }
 
+// checkStandbyRemoval refuses removing a pair while it copies, fails over
+// or fails back: removing it deletes the copies a failover puts in place,
+// and the record of what runs on the standby that a failback takes back.
+func (m *Module) checkStandbyRemoval(ctx context.Context, c *hooks.Context) error {
+	if c.Change == nil || c.Change.Kind != Standby.Name() || c.Change.Op != changeset.OpDelete {
+		return nil
+	}
+	if _, running := m.moving.Load(c.Change.ID); running {
+		return ErrStandbyState.New("state", "busy")
+	}
+	return nil
+}
+
 // checkStandby refuses a pair whose servers can't be one: the standby must
 // be a joined server, and a server is in one pair at most. One that fails
 // over by floating IP must name a failover address.

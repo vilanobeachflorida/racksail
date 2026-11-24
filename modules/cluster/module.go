@@ -229,6 +229,7 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		validate("cluster.move.create.validate", m.checkMove),
 		validate("cluster.standby.create.validate", m.checkStandby),
 		validate("cluster.standby.update.validate", m.checkStandby),
+		validate("cluster.standby.delete.validate", m.checkStandbyRemoval),
 		validate("cluster.panel_standby.create.validate", m.checkPanelStandbyHook),
 		validate("cluster.panel_standby.update.validate", m.checkPanelStandbyHook),
 	}

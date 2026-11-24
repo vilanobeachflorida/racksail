@@ -397,3 +397,34 @@ func TestFailbackTakesWhatTheStandbyGained(t *testing.T) {
 		t.Errorf("the account that moved back on its own holds %q after failing back", got)
 	}
 }
+
+// A pair can't be removed while it copies, fails over or fails back, which
+// would delete the copies a failover puts in place, and can be once that
+// is done.
+func TestStandbyRemovalWaitsForItsWork(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, _ := clusterOfTwo(t)
+	accountWithPage(t, e, "# v1\n")
+	id := pairOf(t, e, m, web2, FailoverSpec{})
+	pair, err := Standby.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remove := func() error {
+		_, err := e.Submit(t, changeset.Request{Title: "Remove the pair", DryRun: true, Changes: []changeset.Change{{
+			Op: changeset.OpDelete, Kind: Standby.Name(), ID: id, Revision: pair.Revision,
+		}}})
+		return err
+	}
+	release, err := m.busy(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remove(); !ErrStandbyState.Is(err) {
+		t.Errorf("removing a pair while it copies: %v", err)
+	}
+	release()
+	if err := remove(); err != nil {
+		t.Errorf("removing a pair once it is done: %v", err)
+	}
+}
