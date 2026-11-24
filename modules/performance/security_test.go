@@ -395,8 +395,9 @@ func TestOnlyWhoMayChangeATargetRecordsItsChange(t *testing.T) {
 // Auto-tune changes its target's settings on its own, as Racksail, so only
 // someone who may change them can turn it on or let it change more: a
 // token that may manage performance alone can make a profile, narrow
-// auto-tune, turn it off or change the rest of the profile, but not turn
-// it on, let it apply more rules, raise its bounds or shorten its
+// auto-tune, turn it off, leave rules out or change the rest of the
+// profile, but not turn it on, let it apply more rules, whether by naming
+// them or by no longer leaving them out, raise its bounds or shorten its
 // cooldown.
 func TestOnlyWhoMayChangeATargetLetsAutoTuneChangeIt(t *testing.T) {
 	e := newEnv(t)
@@ -427,6 +428,9 @@ func TestOnlyWhoMayChangeATargetLetsAutoTuneChangeIt(t *testing.T) {
 	}
 	tune := func(at AutoTune) func(*ProfileSpec) { return func(p *ProfileSpec) { p.AutoTune = at } }
 	denied := func(err error) bool {
+		if err == nil {
+			return false
+		}
 		e := i18n.From(err)
 		return e.Code == ErrAutoTuneDenied.Code || slices.ContainsFunc(e.Fields, func(f i18n.FieldError) bool { return f.Code == ErrAutoTuneDenied.Code })
 	}
@@ -477,9 +481,44 @@ func TestOnlyWhoMayChangeATargetLetsAutoTuneChangeIt(t *testing.T) {
 			t.Errorf("%s: %v", step.name, err)
 		}
 	}
-	// The server's admin turns it on again, letting it apply every rule.
+	// The server's admin turns it on again, letting it apply every rule
+	// but one the profile leaves out, which then makes no suggestion.
 	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Profile.Name(), ID: id,
-		Spec: modulestest.JSON(t, ProfileSpec{Target: s.ID, AutoTune: AutoTune{Enabled: true}})}}})
+		Spec: modulestest.JSON(t, ProfileSpec{Target: s.ID, Ignore: []string{"php-workers-saturated"}, AutoTune: AutoTune{Enabled: true}})}}})
+
+	// No longer leaving the rule out lets auto-tune apply it, as does
+	// naming it alone in place of every other rule.
+	for name, change := range map[string]func(*ProfileSpec){
+		"no longer leaving it out":     func(p *ProfileSpec) { p.Ignore = nil },
+		"another rule left out":        func(p *ProfileSpec) { p.Ignore = []string{"opcache-off"} },
+		"naming it alone in its place": func(p *ProfileSpec) { p.Ignore, p.AutoTune.Rules = nil, []string{"php-workers-saturated"} },
+	} {
+		if err := update(measures, change); !denied(err) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Leaving more out is anyone's, as is no longer leaving out a rule
+	// auto-tune may not apply, whether it can't apply any rule's on its
+	// own or the profile doesn't name it.
+	for _, step := range []struct {
+		name   string
+		change func(*ProfileSpec)
+	}{
+		{"leaving more out", func(p *ProfileSpec) { p.Ignore = append(p.Ignore, "slow-requests", "opcache-keys-full") }},
+		{"no longer leaving out what isn't auto-tuned", func(p *ProfileSpec) { p.Ignore = []string{"php-workers-saturated", "opcache-keys-full"} }},
+		{"fewer rules", func(p *ProfileSpec) { p.AutoTune.Rules = []string{"opcache-off"} }},
+		{"no longer leaving out rules it doesn't name", func(p *ProfileSpec) { p.Ignore = nil }},
+	} {
+		if err := update(measures, step.change); err != nil {
+			t.Errorf("%s: %v", step.name, err)
+		}
+	}
+	if err := update(changer, func(p *ProfileSpec) { p.AutoTune.Rules = nil }); err != nil {
+		t.Errorf("letting it apply every rule with leave to change the site: %v", err)
+	}
+	if got, _ := Profile.Get(ctx, e.Store, id); got == nil || len(got.Spec.Ignore) != 0 || len(got.Spec.AutoTune.Rules) != 0 || !got.Spec.AutoTune.Enabled {
+		t.Errorf("profile: %+v", got)
+	}
 }
 
 // What an object cache records of its site's settings, which removing it

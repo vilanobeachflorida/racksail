@@ -97,7 +97,7 @@ With auto-tune on, Racksail applies the suggestions that are safe to apply on it
 
 Auto-tune stays within bounds: the account's plan and the server's memory, as every change does, and the profile's own most workers, OPcache memory, server memory and connections. After a change it leaves the site or server alone for 24 hours unless the profile says otherwise, and never while a comparison is measuring. A rule whose change was rolled back isn't applied again for a week. The profile can also name the only rules auto-tune may apply.
 
-Auto-tune changes the site's or server's settings on its own, so only someone who may change them can turn it on or let it change more. Letting it change more means more rules or every rule, a higher bound, or a shorter cooldown. A bound left to the measured default counts as higher whenever a profile moves to it or away from it. Someone who may manage performance and nothing else, such as a token limited to it, can still make a profile, turn auto-tune off, narrow it and change the rest of the profile.
+Auto-tune changes the site's or server's settings on its own, so only someone who may change them can turn it on or let it change more. Letting it change more means letting it apply a rule it couldn't before, whether by naming more rules or every rule or by no longer leaving out a rule it may apply, a higher bound, or a shorter cooldown. A bound left to the measured default counts as higher whenever a profile moves to it or away from it. Someone who may manage performance and nothing else, such as a token limited to it, can still make a profile, turn auto-tune off, narrow it, leave rules out and change the rest of the profile.
 
 ## App presets
 

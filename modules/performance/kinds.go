@@ -76,21 +76,44 @@ const (
 	autoTuneConnections = 1000
 )
 
-// widens says whether auto-tune as a may change more of its target than
-// it could as was: turned on, let apply more rules, given a higher bound
-// or a shorter cooldown. was is nil for a profile being made. A bound left
-// out is its default, and a change to or from a bound whose default is
-// measured, which can be anything, counts as a higher one.
-func (a AutoTune) widens(was *AutoTune) bool {
+// autoTuned lists the rules auto-tune may apply to a target of the kind
+// under p: those that can be applied on their own, that its rules name or
+// all of them when they name none, less those p ignores, since an ignored
+// rule makes no suggestion to apply.
+func (p ProfileSpec) autoTuned(kind string) []string {
+	var out []string
+	for _, r := range rules {
+		if r.Kind == kind && r.AutoTune && (len(p.AutoTune.Rules) == 0 || slices.Contains(p.AutoTune.Rules, r.ID)) && !slices.Contains(p.Ignore, r.ID) {
+			out = append(out, r.ID)
+		}
+	}
+	return out
+}
+
+// widensAutoTune says whether auto-tune under p may change more of a
+// target of the kind than it could under was: turned on, let apply a rule
+// it couldn't, whether by naming it or by no longer ignoring it, given a
+// higher bound or a shorter cooldown. was is nil for a profile being
+// made. A bound left out is its default, and a change to or from a bound
+// whose default is measured, which can be anything, counts as a higher
+// one.
+func (p ProfileSpec) widensAutoTune(was *ProfileSpec, kind string) bool {
+	a := p.AutoTune
 	if !a.Enabled {
 		return false
 	}
-	if was == nil || !was.Enabled {
+	if was == nil || !was.AutoTune.Enabled {
 		return true
 	}
-	if len(was.Rules) > 0 && (len(a.Rules) == 0 || slices.ContainsFunc(a.Rules, func(r string) bool { return !slices.Contains(was.Rules, r) })) {
+	before := was.autoTuned(kind)
+	if slices.ContainsFunc(p.autoTuned(kind), func(r string) bool { return !slices.Contains(before, r) }) {
 		return true
 	}
+	return a.higher(was.AutoTune)
+}
+
+// higher says whether a has a higher bound or a shorter cooldown than was.
+func (a AutoTune) higher(was AutoTune) bool {
 	higher := func(now, before, def int) bool {
 		if def == 0 && (now == 0) != (before == 0) {
 			return true
