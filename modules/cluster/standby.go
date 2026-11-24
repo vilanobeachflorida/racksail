@@ -965,6 +965,17 @@ func (m *Module) failoverWith(ctx context.Context, id store.ID, in FailoverInput
 	if err != nil {
 		return err
 	}
+	// A primary that still answers, as in a failover you plan, stops
+	// serving the accounts' websites to whoever still reaches it, since
+	// what they changed there would be lost when the pair fails back; one
+	// that doesn't answer has them taken off its edge once it does.
+	primaryUp := pair.Spec.Primary == ""
+	if !primaryUp {
+		primaryUp, _ = m.online(pair.Spec.Primary)
+	}
+	if primaryUp {
+		m.dropRoutes(ctx, pair.Spec.Primary, ids)
+	}
 	now := time.Now().UTC()
 	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) {
 		st.State, st.FailedOver, st.Provider, st.Down, st.Reached = StateFailedOver, &now, provider, nil, nil

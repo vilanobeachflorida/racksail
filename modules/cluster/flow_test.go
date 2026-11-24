@@ -997,8 +997,8 @@ func siteOnThePanel(t *testing.T, e *modulestest.Env) (store.Scope, store.ID) {
 }
 
 // Failing the panel's server over to web2 has web2's edge serve its
-// website, and failing back the panel's again, with web2's left without
-// it.
+// website rather than the panel's, and failing back the panel's again,
+// with web2's left without it.
 func TestSiteServedByTheStandbyAfterFailover(t *testing.T) {
 	ctx := t.Context()
 	e, m, web2, machine := clusterOfTwoWith(t, nil, nil, newSitesModule())
@@ -1022,6 +1022,10 @@ func TestSiteServedByTheStandbyAfterFailover(t *testing.T) {
 	}
 	if got := simOwners(machine); !slices.Equal(got, []store.ID{site}) {
 		t.Errorf("web2's edge serves %v after failing over", got)
+	}
+	// The panel's server still answers, so its edge stops serving the site.
+	if got := edgeOwners(t, panelEdge); len(got) != 0 {
+		t.Errorf("the panel's edge serves %v after failing over", got)
 	}
 	if err := m.failback(ctx, pair, nil); err != nil {
 		t.Fatal(err)
