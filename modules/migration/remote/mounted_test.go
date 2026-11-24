@@ -106,3 +106,43 @@ func TestMountedSourcesFollowNoLinkOnLinux(t *testing.T) {
 		t.Errorf("reading the disk's own file = %q %v", out.Files, err)
 	}
 }
+
+// A migration's staging directory is opened following no link below where
+// every migration's is, as everything else in it is: one replaced by a
+// link to /root has the agent list, check or take out nothing there.
+func TestStagingDirectoriesFollowNoLink(t *testing.T) {
+	ctx := context.Background()
+	env := remotetest.New(t)
+	files := env.Machine.Backend().Files
+	elsewhere := "/root/elsewhere"
+	for _, dir := range append(parents(remote.StagingRoot), "/root", elsewhere, elsewhere+"/.upload") {
+		if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) && !errors.Is(err, fs.ErrExist) {
+			t.Fatal(err)
+		}
+	}
+	archive := tarOf(t, entry{name: "manifest.json", body: `{"account":"acme"}`})
+	for p, body := range map[string][]byte{elsewhere + "/backup.tar": archive, elsewhere + "/.upload/" + remote.PartName(0): archive} {
+		if err := files.WriteFile(ctx, p, body, 0o600, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := files.Symlink(ctx, elsewhere, remote.StagingDir(migID)); err != nil {
+		t.Fatal(err)
+	}
+	opts := agent.CallOptions{Owner: migID}
+	ref := remote.ArchiveRef{Path: remote.StagingDir(migID) + "/backup.tar"}
+	if out, err := remote.ListArchive.Call(ctx, env.Agent, remote.ListArchiveInput{Archive: ref}, opts); err == nil {
+		t.Errorf("listing an archive followed the link: %+v", out.Entries)
+	}
+	extract := remote.ExtractInput{Archive: ref, MaxBytes: 1 << 20, Members: []remote.ExtractMember{{Path: "manifest.json", Dest: remote.StagingDir(migID) + "/manifest.json"}}}
+	if _, err := remote.Extract.Call(ctx, env.Agent, extract, opts); err == nil {
+		t.Error("taking out of an archive followed the link")
+	}
+	if _, err := files.Stat(ctx, elsewhere+"/manifest.json"); err == nil {
+		t.Error("taking out of an archive wrote through the link")
+	}
+	check := remote.CheckUploadInput{Dir: remote.UploadDir(migID), SizeBytes: int64(len(archive))}
+	if out, err := remote.CheckUpload.Call(ctx, env.Agent, check, opts); err == nil {
+		t.Errorf("checking an upload followed the link: %+v", out)
+	}
+}

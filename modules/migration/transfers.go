@@ -793,7 +793,10 @@ func (m *Module) checkAdopted(ctx context.Context, o *opened, t hooks.ImportTran
 		}
 		// The import reads what is there in place, so a link the old
 		// server's owner left could lead it anywhere on this server, and a
-		// device or a pipe isn't data.
+		// device or a pipe isn't data. Nothing swaps one in later: the pool
+		// stays read-only until a person makes it writable, and the
+		// containers' agent checks every level of a bind mount for links
+		// each time it makes the container.
 		if e.Type != remote.EntryDir && e.Type != remote.EntryFile {
 			what := "a device, a pipe or a socket"
 			if e.Type == remote.EntryLink {
