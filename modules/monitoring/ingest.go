@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -315,10 +316,6 @@ func (in *ingester) round(ctx context.Context, now time.Time) error {
 	if svc == nil {
 		return errNoServices
 	}
-	reader, ok := svc.Edge.(edge.AccessLogReader)
-	if !ok {
-		return nil
-	}
 	ds, err := m.store(ctx)
 	if err != nil {
 		return err
@@ -330,6 +327,16 @@ func (in *ingester) round(ctx context.Context, now time.Time) error {
 	s := m.settings(ctx)
 	var errs []error
 	for _, st := range sites {
+		// A site's entries are on the edge of the server it runs on.
+		router, err := capabilities.EdgeOf(ctx, svc.Capabilities, svc.Edge, st.raw.Server)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("site %s: %w", st.ID, err))
+			continue
+		}
+		reader, ok := router.(edge.AccessLogReader)
+		if !ok {
+			continue
+		}
 		if err := in.site(ctx, reader, ds, s, st, now); err != nil {
 			errs = append(errs, fmt.Errorf("site %s: %w", st.ID, err))
 		}
