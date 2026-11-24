@@ -147,7 +147,11 @@ func (m *Module) registerAccountUsage(a huma.API, base string) {
 			out.Sites = append(out.Sites, row)
 		}
 		slice := system.AccountSlice(acct.Spec.Slug)
-		res, err := agent.GetMetrics.Call(ctx, svc.Agent, agent.MetricsInput{Units: []string{slice}}, agent.CallOptions{Owner: acct.ID})
+		client, err := m.agentOf(ctx, svc, acct.Server)
+		if err != nil {
+			return nil, err
+		}
+		res, err := agent.GetMetrics.Call(ctx, client, agent.MetricsInput{Units: []string{slice}}, agent.CallOptions{Owner: acct.ID})
 		if err != nil {
 			return nil, err
 		}

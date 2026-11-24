@@ -120,6 +120,20 @@ func EdgeOf(ctx context.Context, reg *Registry, own edge.Router, server store.ID
 	return nil, fmt.Errorf("it runs on the server %s, whose edge no module reaches", server)
 }
 
+// AgentOf returns the agent of the server something runs on: own, the
+// panel's, for the panel's own server, and the joined server's through the
+// cluster otherwise.
+func AgentOf(ctx context.Context, reg *Registry, own agent.Client, server store.ID) (agent.Client, error) {
+	if server == "" {
+		return own, nil
+	}
+	servers, err := Servers.Get(reg)
+	if err != nil {
+		return nil, fmt.Errorf("it runs on the server %s, which no module reaches", server)
+	}
+	return servers.Agent(ctx, server)
+}
+
 // Placer is the change pipeline's Place for a registry: the cluster's
 // placement while cluster.servers is provided by something that places,
 // and the panel's own server otherwise.
