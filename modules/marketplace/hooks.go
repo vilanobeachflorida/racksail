@@ -110,7 +110,7 @@ func (m *Module) checkInstall(ctx context.Context, c *hooks.Context) error {
 	if spec.ItemKind == recipes.KindTheme && ch.Scope.Level != store.ScopeServer {
 		return ErrThemeScope.New("name", spec.Name)
 	}
-	return m.checkDisk(ctx, spec, ch.Scope)
+	return m.checkDisk(ctx, spec, ch)
 }
 
 // checkUpgrade holds an installation moving to another version to the free
@@ -124,7 +124,7 @@ func (m *Module) checkUpgrade(ctx context.Context, c *hooks.Context) error {
 	if !ok || after.RecipeSHA256 == before.RecipeSHA256 {
 		return nil
 	}
-	return m.checkDisk(ctx, after, ch.Scope)
+	return m.checkDisk(ctx, after, ch)
 }
 
 // checkAddon holds the install or upgrade of an add-on item to installing
@@ -157,10 +157,10 @@ func (m *Module) checkAddon(ctx context.Context, c *hooks.Context) error {
 }
 
 // checkDisk refuses an install or upgrade whose recipe needs more free disk
-// space than there is where its data goes. The recipe engine checks the
-// rest of what a recipe needs; free space changes too often to check once
-// for a while.
-func (m *Module) checkDisk(ctx context.Context, spec recipes.InstallationSpec, scope store.Scope) error {
+// space than there is where its data goes, on the server it goes on. The
+// recipe engine checks the rest of what a recipe needs; free space changes
+// too often to check once for a while.
+func (m *Module) checkDisk(ctx context.Context, spec recipes.InstallationSpec, ch *changeset.ResourceChange) error {
 	svc := m.services()
 	if svc == nil {
 		return nil
@@ -169,7 +169,7 @@ func (m *Module) checkDisk(ctx context.Context, spec recipes.InstallationSpec, s
 	if err != nil || r.Requires.DiskMB == 0 {
 		return nil
 	}
-	f, err := fit(ctx, svc, recipes.Requirements{DiskMB: r.Requires.DiskMB}, scope.Level)
+	f, err := fit(ctx, svc, recipes.Requirements{DiskMB: r.Requires.DiskMB}, ch.Scope.Level, installServer(ctx, svc, ch))
 	if err != nil {
 		return err
 	}
@@ -177,6 +177,22 @@ func (m *Module) checkDisk(ctx context.Context, spec recipes.InstallationSpec, s
 		return recipes.ErrDoesntFit.New("name", spec.Name, "reason", oneLine(problem))
 	}
 	return nil
+}
+
+// installServer is the server an installation's data goes on: the one its
+// change places it on, or else, for an account's, the account's.
+func installServer(ctx context.Context, svc *modules.Services, ch *changeset.ResourceChange) store.ID {
+	if ch.Server != "" || ch.Scope.Level != store.ScopeAccount {
+		return ch.Server
+	}
+	rd, _ := store.ReaderFrom(ctx)
+	if rd == nil {
+		rd = svc.Store
+	}
+	if acct, err := rd.Get(ctx, ch.Scope.ID); err == nil {
+		return acct.Server
+	}
+	return ""
 }
 
 // installTheme makes a theme item's installation set the server's theme:

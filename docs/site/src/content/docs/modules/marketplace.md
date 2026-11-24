@@ -29,7 +29,7 @@ An item's page says what it is, who looks after it and under which license, and 
 | Architecture | The item runs on this server's processor, amd64 or arm64. |
 | Hardware | Features such as KVM, an IOMMU or hardware virtualization. |
 
-An item that doesn't fit can't be installed, and the page says why. The panel checks again when the install is planned, however it was asked for: through the marketplace, the API, an automation or the assistant.
+An item that doesn't fit can't be installed, and the page says why. The panel checks again when the install is planned, however it was asked for: through the marketplace, the API, an automation or the assistant. With the [Multi-server](../cluster/) module, what goes into an account goes on the server the account runs on, whose free disk space that check measures.
 
 The page also lists the files installing it downloads, each with its size and where it comes from, checked against the checksum its recipe pins and against a signature where there is one, and the health checks that confirm it works once it's installed. **Installed already** lists where you have it.
 

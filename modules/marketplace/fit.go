@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -192,19 +193,25 @@ func dataPath(level store.ScopeLevel) string {
 	return system.RuntimesDir
 }
 
-// fit measures the server and checks an item's requirements against it,
-// for an install at level. Without an agent only the modules are checked.
-func fit(ctx context.Context, svc *modules.Services, req recipes.Requirements, level store.ScopeLevel) (Fit, error) {
+// fit measures a server and checks an item's requirements against it, for
+// an install at level: the panel's own for "", and with the Multi-server
+// module another server of the cluster, such as the one an account runs
+// on. Without an agent only the modules are checked.
+func fit(ctx context.Context, svc *modules.Services, req recipes.Requirements, level store.ScopeLevel, server store.ID) (Fit, error) {
 	in := fitInput{Requires: req, DataPath: dataPath(level)}
 	if svc.Modules != nil {
 		in.On = func(id string) bool { return svc.Modules.State(id).IsOn() }
 	}
 	if svc.Agent != nil && (req.MemoryMB > 0 || req.DiskMB > 0 || len(req.Arch) > 0 || len(req.Features) > 0) {
-		facts, err := agent.GetFacts.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
+		client, err := capabilities.AgentOf(ctx, svc.Capabilities, svc.Agent, server)
 		if err != nil {
 			return Fit{}, err
 		}
-		metrics, err := agent.GetMetrics.Call(ctx, svc.Agent, agent.MetricsInput{}, agent.CallOptions{})
+		facts, err := agent.GetFacts.Call(ctx, client, agent.Empty{}, agent.CallOptions{})
+		if err != nil {
+			return Fit{}, err
+		}
+		metrics, err := agent.GetMetrics.Call(ctx, client, agent.MetricsInput{}, agent.CallOptions{})
 		if err != nil {
 			return Fit{}, err
 		}
