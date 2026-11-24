@@ -192,6 +192,10 @@ func (in LoadTestInput) Validate() error {
 	if _, ok := ohaFiles[in.Version]; !ok {
 		return fmt.Errorf("oha %q isn't a release Racksail pins: %w", in.Version, system.ErrInvalid)
 	}
+	if in.Account == "" {
+		// Panels before agent protocol 2 send none.
+		return fmt.Errorf("the test names no account, whose slice and limits it runs within; a panel older than this agent's protocol %s asked, so upgrade it: %w", agent.ProtocolVersion, system.ErrInvalid)
+	}
 	if !slugPattern.MatchString(in.Account) || agent.ReservedName(in.Account) {
 		return fmt.Errorf("account %q: %w", in.Account, system.ErrInvalid)
 	}

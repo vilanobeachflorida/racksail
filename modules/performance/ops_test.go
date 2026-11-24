@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -428,6 +429,13 @@ func TestLoadTestInput(t *testing.T) {
 		if err := in.Validate(); err == nil {
 			t.Errorf("%s passed", name)
 		}
+	}
+	// A panel older than the agent sends no account, and hears why it was
+	// refused, as in a cluster part way through an upgrade.
+	older := good
+	older.Account = ""
+	if err := older.Validate(); err == nil || !strings.Contains(err.Error(), "upgrade it") || !strings.Contains(err.Error(), agent.ProtocolVersion) {
+		t.Errorf("a test from an older panel: %v", err)
 	}
 }
 

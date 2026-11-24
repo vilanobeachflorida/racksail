@@ -27,8 +27,12 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-// ProtocolVersion is the version of the agent protocol.
-const ProtocolVersion = "1.1.0"
+// ProtocolVersion is the version of the agent protocol. Its major version
+// changes when a panel of an earlier one can no longer call an operation as
+// it did, as when an operation's input gains a field it must send, and its
+// minor version when operations or optional fields are added, so a cluster
+// part way through an upgrade can tell why a call was refused.
+const ProtocolVersion = "2.0.0"
 
 // maxBody bounds the requests and responses of operations. The largest are
 // files written or read whole, whose contents travel base64-encoded in JSON,
