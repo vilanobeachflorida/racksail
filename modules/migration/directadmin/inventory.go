@@ -21,8 +21,9 @@ type site struct {
 	key, domain string
 	aliases     []string
 	// redirects are pointers that redirected to the site, which answer
-	// with it here.
-	redirects []string
+	// with it here, and dropped are the names it answered on past those a
+	// site here answers on.
+	redirects, dropped []string
 	// dir is what is copied, root the document root within it and docroot
 	// the two together, below the backup's top.
 	dir, root, docroot string
@@ -33,12 +34,18 @@ type site struct {
 	php  bool
 	slot int
 	of   *domain
+	// main says the site is its domain's rather than a subdomain's.
+	main bool
 }
 
 // Beside a domain's public_html, DirectAdmin keeps its logs, statistics,
 // FTP directory and private_html, which leads to public_html unless the
 // domain serves HTTPS from files of their own.
 var domainExtras = []string{"logs", "stats", "public_ftp", "private_html"}
+
+// subdomainSites are the subdomains of a domain that are sites of their
+// own; the others' files come with the domain's.
+func subdomainSites(d *domain) []string { return d.subs[:min(len(d.subs), maxSubdomainSites)] }
 
 // sites lists the account's sites: each domain with its pointers, whose
 // files are its directory in domains/ with public_html the document root,
@@ -53,38 +60,48 @@ func (b *backup) sites() []site {
 			taken[sub+"."+d.name] = true
 		}
 	}
-	alias := func(s *site, seen map[string]bool, name string) {
-		if !taken[name] && !seen[name] && validDomain(name) {
+	// names keeps the other names a site answers on, as many as a site here
+	// answers on, and those past that in dropped.
+	names := func(s *site, candidates []string) {
+		seen := map[string]bool{}
+		for _, name := range candidates {
+			switch {
+			case taken[name] || seen[name] || !validDomain(name):
+			case len(s.aliases) < maxSiteNames-1:
+				s.aliases = append(s.aliases, name)
+			default:
+				s.dropped = append(s.dropped, name)
+			}
 			seen[name] = true
-			s.aliases = append(s.aliases, name)
 		}
 	}
 	for _, d := range b.domains {
 		dir := "domains/" + d.name
 		s := site{key: source.Key(capabilities.ItemSite, d.name), domain: d.name, dir: dir, root: "public_html", docroot: dir + "/public_html",
-			php: !strings.EqualFold(d.conf["php"], "off"), slot: slot(d.conf), of: d}
-		seen := map[string]bool{}
-		alias(&s, seen, "www."+d.name)
+			php: !strings.EqualFold(d.conf["php"], "off"), slot: slot(d.conf), of: d, main: true}
+		candidates := []string{"www." + d.name}
 		for _, p := range d.pointers {
-			alias(&s, seen, p.Domain)
-			if p.Alias {
-				alias(&s, seen, "www."+p.Domain)
-			} else if seen[p.Domain] {
+			candidates = append(candidates, p.Domain, "www."+p.Domain)
+		}
+		names(&s, candidates)
+		for _, p := range d.pointers {
+			if !p.Alias && slices.Contains(s.aliases, p.Domain) {
 				s.redirects = append(s.redirects, p.Domain)
 			}
 		}
 		s.skip = append(s.skip, domainExtras...)
 		s.exclude = []string{"/logs/", "/stats/", "/public_ftp/", "/private_html"}
-		for _, sub := range d.subs {
+		subs := subdomainSites(d)
+		for _, sub := range subs {
 			s.exclude = append(s.exclude, "/public_html/"+sub+"/")
 			s.skip = append(s.skip, "public_html/"+sub)
 		}
 		out = append(out, s)
-		for _, sub := range d.subs {
+		for _, sub := range subs {
 			name := sub + "." + d.name
 			doc := s.docroot + "/" + sub
 			ss := site{key: source.Key(capabilities.ItemSite, name), domain: name, dir: doc, docroot: doc, php: s.php, slot: s.slot, of: d}
-			alias(&ss, map[string]bool{}, "www."+name)
+			names(&ss, []string{"www." + name})
 			out = append(out, ss)
 		}
 	}
@@ -113,6 +130,12 @@ func (b *backup) inventory() (*hooks.ImportInventory, map[string]htaccess.Result
 		return true
 	}
 	user := b.username()
+	// Each inventory says all it warns of, however many were made.
+	b.warnings = nil
+	b.readWarnings()
+	// The name user.conf gives is the account's display name in the
+	// inventory; what the account and its owner are called here is the
+	// migration's to say.
 	acct := hooks.ImportAccount{Account: capabilities.ArchivedAccount{Slug: user, Name: user}}
 	if n := oneLine(b.user["name"], 200); n != "" {
 		acct.Account.Name = n
@@ -124,7 +147,7 @@ func (b *backup) inventory() (*hooks.ImportInventory, map[string]htaccess.Result
 		acct.Account.Plan = plan.Key
 	}
 	b.resellerWarnings()
-	b.packageItems(acct.Account.Plan, &inv.Items, keep)
+	b.packageWarnings()
 	if on(b.user["suspended"]) {
 		b.warn("", "%s was suspended on the old server; it comes over active", user)
 	}
@@ -140,12 +163,13 @@ func (b *backup) inventory() (*hooks.ImportInventory, map[string]htaccess.Result
 			certs[d.name] = c
 		}
 	}
+	kept := map[string]bool{}
 	for _, s := range sites {
-		b.siteItem(s, sites, dbs, certs, items, keep, reports)
+		kept[s.key] = b.siteItem(s, sites, dbs, certs, items, keep, reports)
 	}
 	b.mailItems(items, keep)
 	b.zoneItems(items, keep)
-	b.cronItems(sites, items, keep)
+	b.cronItems(sites, kept, items, keep)
 	b.ftpItems(sites, siteFolders(*items), items, keep)
 	if b.truncated {
 		b.warn("", "The backup holds more entries than are listed, so the sizes of what comes over are estimates and .htaccess files past the listing aren't read")
@@ -161,6 +185,23 @@ func (b *backup) inventory() (*hooks.ImportInventory, map[string]htaccess.Result
 		inv.Warnings = inv.Warnings[:maxWarnings]
 	}
 	return inv, reports
+}
+
+// readWarnings say what of the archive the scan didn't read: the other
+// backups it holds, and the files past what a scan reads.
+func (b *backup) readWarnings() {
+	if len(b.others) > 0 {
+		where := "at the archive's top"
+		if b.root != "" {
+			where = "in " + b.root
+		}
+		b.warn("", "The archive holds more than one DirectAdmin backup: this migration reads %s's, %s, and not those in %s; migrate each of those in a migration of its own",
+			b.username(), where, someOf(b.others))
+	}
+	if len(b.unread) > 0 {
+		b.warn("", "The backup's settings and the files of its sites a scan reads come to more than the %d MiB it reads, so these weren't read and what they say doesn't come over: %s",
+			maxRead>>20, someOf(b.unread))
+	}
 }
 
 // andList is names as a sentence lists them: a, b and c.
@@ -204,6 +245,11 @@ var (
 		{"nemailr", "automatic replies"},
 		{"domainptr", "domain pointers"},
 	}
+	// packageLimits are the limits of a package a warning names.
+	packageLimits = []struct{ key, what string }{
+		{"quota", "MB of disk"}, {"bandwidth", "MB of bandwidth a month"}, {"vdomains", "domains"}, {"nsubdomains", "subdomains"},
+		{"mysql", "databases"}, {"nemails", "mailboxes"}, {"nemailf", "forwarders"},
+	}
 )
 
 // plan is the plan of the account's package, with the limits user.conf
@@ -224,7 +270,7 @@ func (b *backup) plan() (capabilities.ArchiveItem, bool) {
 }
 
 // planOf is the plan of a package whose limits conf gives, as user.conf
-// and a reseller's .pkg files give them, warning of those it can't keep.
+// gives them, warning of those it can't keep.
 func (b *backup) planOf(name, code string, conf map[string]string) capabilities.ArchiveItem {
 	limits := map[string]int64{}
 	for _, l := range planLimits {
@@ -259,42 +305,50 @@ func (b *backup) planOf(name, code string, conf map[string]string) capabilities.
 		Plan: &capabilities.PlanItem{Name: name, Limits: limits, Features: features}}
 }
 
-// packageItems adds the packages a reseller sold as the source's plans.
-// The migration brings a plan with the accounts on it, so each comes over
-// from the backups of the reseller's accounts, under the reseller they
-// are put under here, where the plan of a package is made once: those
-// after the first account on it go on the same plan. own is the key of
-// the reseller's own plan, which a package of the same name gives way to.
-func (b *backup) packageItems(own string, items *[]capabilities.ArchiveItem, keep keeper) {
-	if !b.isReseller() || len(b.packages) == 0 {
+// packageWarnings list the packages a reseller sold, with their limits.
+// A migration brings a plan with the accounts on it, so the reseller's
+// backup brings none of them: each comes over with the backups of the
+// accounts on it, migrated under the reseller here, where the first
+// account on a package makes its plan, by the same code its name gives,
+// and the others go on it.
+func (b *backup) packageWarnings() {
+	if len(b.packages) == 0 {
 		return
 	}
 	user := b.username()
 	if b.morePackages {
 		b.warn("", "%s sold more than %d packages; the first %d are listed", user, maxPackages, maxPackages)
 	}
-	var listed []string
+	listed := false
 	for _, p := range b.packages {
 		name := oneLine(p.name, 100)
-		code := planCode(name)
 		switch {
-		case code == "":
+		case planCode(name) == "":
 			b.warn("", "The package %q has no name a plan can have, so it isn't listed", p.name)
 			continue
 		case p.conf == nil:
 			b.warn("", "The backup has no settings of the package %s, so it isn't listed", name)
 			continue
-		case source.Key(capabilities.ItemPlan, code) == own:
-			name, code = user+"'s "+name, planCode(user+"-"+code)
 		}
-		if keep(items, b.planOf(name, code, p.conf)) {
-			listed = append(listed, name)
+		var limits []string
+		for _, l := range packageLimits {
+			if n, ok := Limit(p.conf[l.key]); ok {
+				limits = append(limits, fmt.Sprintf("%d %s", n, l.what))
+			}
 		}
+		if on(p.conf["ssh"]) {
+			limits = append(limits, "shell access")
+		}
+		if len(limits) == 0 {
+			b.warn("", "%s sold the package %s, without limits", user, name)
+		} else {
+			b.warn("", "%s sold the package %s, with %s", user, name, andList(limits))
+		}
+		listed = true
 	}
-	if len(listed) > 0 {
-		b.warn("", "The packages %s sold, %s, are listed as plans, which come over with the accounts on them: "+
-			"migrate each account from its own backup under the reseller here, and the first account on a package brings its plan, which the others go on",
-			user, andList(listed))
+	if listed {
+		b.warn("", "The packages %s sold come over as plans with the accounts on them, each migrated from its own backup under the reseller here: "+
+			"the first account on a package brings its plan, which the others go on", user)
 	}
 }
 
@@ -401,8 +455,8 @@ func validHost(engine, h string) bool {
 }
 
 // siteItem adds a site, with what it runs on, its database and its
-// domain's certificate.
-func (b *backup) siteItem(s site, sites []site, dbs []string, certs map[string]Certificate, items *[]capabilities.ArchiveItem, keep keeper, reports map[string]htaccess.Result) {
+// domain's certificate, and reports whether it came over.
+func (b *backup) siteItem(s site, sites []site, dbs []string, certs map[string]Certificate, items *[]capabilities.ArchiveItem, keep keeper, reports map[string]htaccess.Result) bool {
 	runtime, version := "static", ""
 	if s.php && (b.truncated || b.hasPHP(s, sites)) {
 		runtime, version = "php", b.phpVersion(s.slot)
@@ -418,7 +472,23 @@ func (b *backup) siteItem(s site, sites []site, dbs []string, certs map[string]C
 		b.warn(s.key, "The backup has no files of %s, so the site comes over empty", s.domain)
 	}
 	for _, r := range s.redirects {
-		b.warn(s.key, "%s redirected to %s on the old server, and answers with the site here; add the redirect to the site if it should still redirect", r, s.domain)
+		what := r
+		if slices.Contains(s.aliases, "www."+r) {
+			what = r + " and www." + r
+		}
+		b.warn(s.key, "%s redirected to %s on the old server, and answers with the site here; add the redirect to the site if it should still redirect", what, s.domain)
+	}
+	if len(s.dropped) > 0 {
+		b.warn(s.key, "%s answered on %d other names on the old server, and a site here answers on %d at most, its own among them, so these don't come over with it: %s; "+
+			"add them to another site here to keep them answering", s.domain, len(s.aliases)+len(s.dropped), maxSiteNames, someOf(s.dropped))
+	}
+	if extra := s.of.subs[len(subdomainSites(s.of)):]; s.main && len(extra) > 0 {
+		names := make([]string, len(extra))
+		for i, sub := range extra {
+			names[i] = sub + "." + s.domain
+		}
+		b.warn(s.key, "%s has %d subdomains, and a domain's copy leaves out the directories of %d at most, so these come over among its files in public_html "+
+			"rather than as sites of their own: %s", s.domain, len(s.of.subs), maxSubdomainSites, someOf(names))
 	}
 	if strings.EqualFold(s.of.conf["suspended"], "yes") || strings.EqualFold(s.of.conf["active"], "no") {
 		b.warn(s.key, "%s was suspended on the old server; it comes over serving its files", s.domain)
@@ -453,7 +523,7 @@ func (b *backup) siteItem(s site, sites []site, dbs []string, certs map[string]C
 	if c, ok := certs[s.of.name]; ok && c.covers(s.domain) {
 		it.Site.Certificate = source.Key(capabilities.ItemCertificate, s.of.name)
 	}
-	keep(items, it)
+	return keep(items, it)
 }
 
 // certificateItem adds the certificate of a domain, when it hasn't expired
@@ -495,34 +565,58 @@ func address(to, domain string) (string, bool) {
 	return to, capabilities.ValidEmail(to)
 }
 
+// catchAllOf is where a domain's catch-all sends mail to addresses it has
+// no mailbox for: the first address among where it went, warning of what
+// else it did, which doesn't come over.
+func (b *backup) catchAllOf(d *domain) string {
+	key := source.Key(capabilities.ItemMailDomain, d.name)
+	catchAll := ""
+	for _, a := range d.aliases {
+		if a.Name != "*" {
+			continue
+		}
+		for _, to := range a.To {
+			addr, ok := address(to, d.name)
+			switch {
+			case ok && catchAll == "":
+				catchAll = addr
+			case ok && addr != catchAll:
+				b.warn(key, "%s's catch-all went on to %s too; here it goes to %s alone", d.name, addr, catchAll)
+			case ok:
+			case to == ":blackhole:":
+				b.warn(key, "%s dropped mail to addresses it has no mailbox for; here that mail is refused", d.name)
+			case to == ":fail:":
+				// Refused there, as it is here.
+			default:
+				b.warn(key, "%s's catch-all went on to %q, which isn't an address, so that doesn't come over, and here mail to addresses it has no mailbox for "+
+					"goes only where the catch-all's addresses say, or is refused", d.name, oneLine(to, 200))
+			}
+		}
+	}
+	return catchAll
+}
+
 // mailItems adds each domain that has mail: its mailboxes, the account's
 // own at its main domain, forwarders, catch-all and automatic replies.
 func (b *backup) mailItems(items *[]capabilities.ArchiveItem, keep keeper) {
 	system, hasSystem := b.systemMailbox()
 	for _, d := range b.domains {
-		catchAll := ""
 		var forwarders []Alias
 		for _, a := range d.aliases {
 			if a.Name != "*" {
 				forwarders = append(forwarders, a)
-				continue
-			}
-			for _, to := range a.To {
-				if addr, ok := address(to, d.name); ok {
-					catchAll = addr
-					break
-				}
-				if to == ":blackhole:" {
-					b.warn(source.Key(capabilities.ItemMailDomain, d.name), "%s dropped mail to addresses it has no mailbox for; here that mail is refused", d.name)
-				}
 			}
 		}
+		catchAll := b.catchAllOf(d)
 		own := hasSystem && strings.HasSuffix(system, "@"+d.name)
 		if len(d.mailboxes) == 0 && len(forwarders) == 0 && catchAll == "" && !own {
 			continue
 		}
-		keep(items, capabilities.ArchiveItem{Type: capabilities.ItemMailDomain, Key: source.Key(capabilities.ItemMailDomain, d.name), Title: d.name,
-			MailDomain: &capabilities.MailDomainItem{Domain: d.name, CatchAll: catchAll}})
+		mdKey := source.Key(capabilities.ItemMailDomain, d.name)
+		if keep(items, capabilities.ArchiveItem{Type: capabilities.ItemMailDomain, Key: mdKey, Title: d.name,
+			MailDomain: &capabilities.MailDomainItem{Domain: d.name, CatchAll: catchAll}}) {
+			b.pointerMailWarning(d, mdKey)
+		}
 		boxes := map[string]bool{}
 		for _, u := range d.mailboxes {
 			addr := u.User + "@" + d.name
@@ -577,6 +671,23 @@ func (b *backup) mailItems(items *[]capabilities.ArchiveItem, keep keeper) {
 	}
 }
 
+// pointerMailWarning says that a domain's pointers, whose mail went to the
+// domain's addresses on the old server, as DirectAdmin links a pointer's
+// mail settings to its domain's, get no mail here.
+func (b *backup) pointerMailWarning(d *domain, key string) {
+	var names []string
+	for _, p := range d.pointers {
+		if !slices.ContainsFunc(b.domains, func(o *domain) bool { return o.name == p.Domain }) {
+			names = append(names, p.Domain)
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	b.warn(key, "Mail to %s, pointers of %s, went to %s's addresses on the old server; here they get no mail of their own, so once their zones point here "+
+		"their mail is refused: make each a mail domain whose addresses forward to %s's to keep it", someOf(names), d.name, d.name, d.name)
+}
+
 // replyItems adds the automatic replies of a domain's mailboxes: its
 // autoresponders, and its vacation messages with when they reply.
 func (b *backup) replyItems(d *domain, boxes map[string]bool, items *[]capabilities.ArchiveItem, keep keeper) {
@@ -592,7 +703,17 @@ func (b *backup) replyItems(d *domain, boxes map[string]bool, items *[]capabilit
 			b.warn(key, "%s has an autoresponder and a vacation message; the autoresponder comes over", addr)
 			return
 		}
-		subject, body := ParseReply(b.files["backup/"+d.name+"/email/reply/"+u.User+".msg"])
+		msg := replyFile(d, u.User)
+		data, read := b.files[msg]
+		switch e := b.entries[msg]; {
+		case !read && b.file(msg) && e.Size > maxReply:
+			b.warn(key, "%s's automatic reply is larger than the %d KiB a scan reads of one, so it doesn't come over", addr, maxReply>>10)
+			return
+		case !read && b.file(msg):
+			b.warn(key, "%s's automatic reply wasn't read, as the scan had read all it reads of the backup, so it doesn't come over", addr)
+			return
+		}
+		subject, body := ParseReply(data)
 		body = prose(body)
 		if strings.TrimSpace(body) == "" {
 			b.warn(key, "%s's automatic reply has no message in the backup, so it doesn't come over", addr)
@@ -623,7 +744,7 @@ func (b *backup) zoneItems(items *[]capabilities.ArchiveItem, keep keeper) {
 			names = append(names, p.Domain)
 		}
 		for _, name := range names {
-			data, ok := b.zone(d, name)
+			data, ok := b.files[zoneFile(d, name)]
 			if !ok {
 				continue
 			}
@@ -641,31 +762,82 @@ func (b *backup) zoneItems(items *[]capabilities.ArchiveItem, keep keeper) {
 	}
 }
 
-// cronItems adds the account's cron jobs, each with the site whose files
-// its command names.
-func (b *backup) cronItems(sites []site, items *[]capabilities.ArchiveItem, keep keeper) {
+// cronItems adds the account's cron jobs, each with the site, of those
+// that came over, whose files its command names.
+func (b *backup) cronItems(sites []site, kept map[string]bool, items *[]capabilities.ArchiveItem, keep keeper) {
 	user := b.username()
 	jobs, warnings := source.ParseCrontab(Crontab(b.files[crontabConf]))
 	for _, w := range warnings {
 		b.warn("", "%s's crontab: %s", user, w)
 	}
 	home := "/home/" + user + "/"
+	places := b.sitePlaces(sites, kept)
 	for i, j := range jobs {
 		key := source.Key(capabilities.ItemCronJob, user+"-"+strconv.Itoa(i+1))
 		it := capabilities.ArchiveItem{Type: capabilities.ItemCronJob, Key: key, Title: j.Schedule + " " + oneLine(j.Command, 80),
 			CronJob: &capabilities.CronJobItem{Schedule: j.Schedule, Command: j.Command}}
-		// The site whose document root it names, the deepest first, as a
-		// subdomain's is within its domain's.
+		// The site whose files it names, the deepest first, as a
+		// subdomain's are within its domain's.
 		longest := 0
-		for _, s := range sites {
-			if root := home + s.docroot; len(root) > longest && (strings.Contains(j.Command, root+"/") || strings.HasSuffix(j.Command, root)) {
-				it.CronJob.Site, longest = s.key, len(root)
+		for _, p := range places {
+			if len(p.dir) > longest && namesPath(j.Command, home+p.dir) {
+				it.CronJob.Site, longest = p.key, len(p.dir)
 			}
 		}
 		if keep(items, it) && strings.Contains(j.Command, home) {
 			b.warn(key, "The job at %s names paths under %s, which are laid out differently here; check its command once it is imported", j.Schedule, home)
 		}
 	}
+}
+
+// sitePlace is a directory of the home that holds a site's files.
+type sitePlace struct{ dir, key string }
+
+// sitePlaces are the directories of the home that hold the files of the
+// sites that came over: each site's own, and those DirectAdmin links to
+// them, a domain's private_html leading to its public_html and the home's
+// public_html to the main domain's.
+func (b *backup) sitePlaces(sites []site, kept map[string]bool) []sitePlace {
+	main := b.mainDomain()
+	var out []sitePlace
+	for _, s := range sites {
+		if !kept[s.key] {
+			continue
+		}
+		out = append(out, sitePlace{s.dir, s.key})
+		rest, ok := strings.CutPrefix(s.docroot, "domains/"+s.of.name+"/public_html")
+		if !ok || rest != "" && rest[0] != '/' {
+			continue
+		}
+		out = append(out, sitePlace{"domains/" + s.of.name + "/private_html" + rest, s.key})
+		if s.of == main {
+			out = append(out, sitePlace{"public_html" + rest, s.key})
+		}
+	}
+	return out
+}
+
+// namesPath reports whether a command names a path, or something within
+// it: the path, not one that only starts with the same letters.
+func namesPath(cmd, p string) bool {
+	for i := 0; i < len(cmd); {
+		j := strings.Index(cmd[i:], p)
+		if j < 0 {
+			return false
+		}
+		start, end := i+j, i+j+len(p)
+		if (start == 0 || !pathByte(cmd[start-1])) && (end == len(cmd) || cmd[end] == '/' || !pathByte(cmd[end])) {
+			return true
+		}
+		i = start + 1
+	}
+	return false
+}
+
+// pathByte reports whether c can be part of a path's name, as what ends
+// one in a command, such as a space, a quote or a semicolon, can't.
+func pathByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("._-~+@%/", c) >= 0
 }
 
 // ftpItems adds the FTP users of the account's domains as SFTP users, but
@@ -676,6 +848,7 @@ func (b *backup) cronItems(sites []site, items *[]capabilities.ArchiveItem, keep
 func (b *backup) ftpItems(sites []site, folders map[string]string, items *[]capabilities.ArchiveItem, keep keeper) {
 	user := b.username()
 	home := "/home/" + user
+	logins := map[string]bool{}
 	for _, d := range b.domains {
 		for _, u := range d.ftp {
 			if u.Type == "system" || u.Login == user+"@"+d.name {
@@ -701,20 +874,26 @@ func (b *backup) ftpItems(sites []site, folders map[string]string, items *[]capa
 				SFTPUser: &capabilities.SFTPUserItem{Username: u.Login, Home: folder}}) {
 				continue
 			}
+			// SFTP users sign in after their account's name, which is the
+			// user's here unless the migration names the account otherwise.
+			slug := strings.ToLower(user)
+			login := slug + "-" + sftpName(slug, u.Login, logins)
 			password := "with the same password"
 			if _, err := source.PasswordHash(u.Hash); err != nil {
 				password = "without a password until one is set, as its password hash isn't one Racksail knows"
 			}
-			const lead = "%s used FTP, which Racksail doesn't serve: it comes over as an SFTP user %s, "
+			const lead = "%s used FTP, which Racksail doesn't serve: it comes over as an SFTP user, %s, that signs in as %s rather than %s, " +
+				"as SFTP users here sign in after their account's name, and is "
 			switch {
 			case rel == "":
-				b.warn(key, lead+"kept to the account's whole folder, as it was kept to the whole home", u.Login, password)
+				b.warn(key, lead+"kept to the account's whole folder, as it was kept to the whole home", u.Login, password, login, u.Login)
 			case in != nil:
 				name := strings.TrimSuffix(strings.TrimPrefix(folders[in.key], "sites/"), "/files")
 				b.warn(key, lead+"kept to %s, where %s's files go when the site is imported under the name %s; check the folder once it is imported",
-					u.Login, password, folder, in.domain, name)
+					u.Login, password, login, u.Login, folder, in.domain, name)
 			default:
-				b.warn(key, lead+"kept to %s in the account's folder, which starts empty, as the files it was kept to don't come over", u.Login, password, folder)
+				b.warn(key, lead+"kept to %s in the account's folder, which starts empty, as the files it was kept to don't come over",
+					u.Login, password, login, u.Login, folder)
 			}
 		}
 	}
@@ -765,6 +944,8 @@ var nonName = regexp.MustCompile(`[^a-z0-9-]+`)
 
 // siteName is the name the web module gives a site it imports for a
 // domain: the domain's first label but www, made unique among those taken.
+// The web module's tests check its names against the same cases as this
+// package's, so the two can't drift apart.
 func siteName(domain string, taken map[string]bool) string {
 	base := strings.TrimPrefix(strings.ToLower(domain), "www.")
 	if i := strings.IndexByte(base, '.'); i > 0 {
@@ -780,6 +961,37 @@ func siteName(domain string, taken map[string]bool) string {
 	name := base
 	for i := 2; taken[name]; i++ {
 		name = fmt.Sprintf("%s-%d", base, i)
+	}
+	taken[name] = true
+	return name
+}
+
+var nonLogin = regexp.MustCompile(`[^a-z0-9_-]+`)
+
+// sftpName is the name the files module gives an SFTP user it imports for
+// an FTP login into the account of a slug, which signs in after the slug
+// and a dash: the login before its @, without the slug in front, in the
+// characters a login takes, up to 15 of them, made unique among those
+// taken with a number. The files module's tests check its
+// names against the same cases as this package's.
+func sftpName(slug, login string, taken map[string]bool) string {
+	own := strings.ToLower(login)
+	own = strings.TrimPrefix(own, slug+"-")
+	own = strings.TrimPrefix(own, slug+"_")
+	if at := strings.IndexByte(own, '@'); at > 0 {
+		own = own[:at]
+	}
+	own = strings.Trim(nonLogin.ReplaceAllString(own, "-"), "-_")
+	if len(own) > 15 {
+		own = strings.Trim(own[:15], "-_")
+	}
+	if own == "" || own == "shell" {
+		own = "user"
+	}
+	name := own
+	for i := 2; taken[name]; i++ {
+		suffix := strconv.Itoa(i)
+		name = strings.TrimRight(own[:min(len(own), 15-len(suffix))], "-_") + suffix
 	}
 	taken[name] = true
 	return name

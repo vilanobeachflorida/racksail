@@ -2,6 +2,8 @@ package directadmin
 
 import (
 	"archive/tar"
+	"context"
+	"fmt"
 	"io"
 	"maps"
 	"path"
@@ -12,33 +14,59 @@ import (
 	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 	fixtures "github.com/vilanobeachflorida/racksail/test/fixtures/migration/directadmin"
 )
 
 // fromFiles is a backup of files by their paths below its top, read as
-// the importer reads one from an archive's listing.
-func fromFiles(files map[string]string) *backup {
-	b := &backup{entries: map[string]remote.ArchiveEntry{}, files: map[string][]byte{}, full: true}
-	for name, body := range files {
-		b.entries[name] = remote.ArchiveEntry{Name: name, Type: remote.EntryFile, Size: int64(len(body))}
-		b.files[name] = []byte(body)
-		for d := path.Dir(name); d != "." && d != "/"; d = path.Dir(d) {
-			b.entries[d] = remote.ArchiveEntry{Name: d, Type: remote.EntryDir}
+// the importer reads one out of an archive, within what it reads of one.
+func fromFiles(files map[string]string) *backup { return readFiles(files, nil) }
+
+// readFiles is fromFiles, adding the path of each file read to asked.
+func readFiles(files map[string]string, asked *[]string) *backup {
+	var entries []remote.ArchiveEntry
+	dirs := map[string]bool{}
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		for d := path.Dir(name); d != "." && d != "/" && !dirs[d]; d = path.Dir(d) {
+			dirs[d] = true
+			entries = append(entries, remote.ArchiveEntry{Name: d, Type: remote.EntryDir})
+		}
+		entries = append(entries, remote.ArchiveEntry{Name: name, Type: remote.EntryFile, Size: int64(len(files[name]))})
+	}
+	b, ok := newBackup(entries, false, func(_ context.Context, max int64, names ...string) (map[string][]byte, error) {
+		out := map[string][]byte{}
+		for _, n := range names {
+			if asked != nil {
+				*asked = append(*asked, n)
+			}
+			if body, ok := files[n]; ok && int64(len(body)) <= max {
+				out[n] = []byte(body)
+			}
+		}
+		return out, nil
+	})
+	if !ok {
+		return &backup{entries: map[string]remote.ArchiveEntry{}, files: map[string][]byte{}, user: map[string]string{}}
+	}
+	ctx := context.Background()
+	for _, read := range []func(context.Context) error{b.readAccount, b.readSettings, b.readScan} {
+		if err := read(ctx); err != nil {
+			panic(err)
 		}
 	}
-	b.names = slices.Sorted(maps.Keys(b.entries))
-	b.discover()
-	b.parse()
 	return b
 }
 
 // fixtureFiles are the files of the user's backup the fixtures build.
-func fixtureFiles(t testing.TB) map[string]string {
+func fixtureFiles(t testing.TB) map[string]string { return filesOf(t, fixtures.UserBackup(false)) }
+
+// filesOf are the files of a backup compressed with gzip, by their paths.
+func filesOf(t testing.TB, backup []byte) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	tr := tar.NewReader(gunzip(t, fixtures.UserBackup(false)))
+	tr := tar.NewReader(gunzip(t, backup))
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
@@ -99,6 +127,22 @@ func FuzzInventory(f *testing.F) {
 		v[0] = strings.Replace(v[0], "usertype=user", "usertype=reseller", 1)
 		v[12], v[13] = "bronze\nsilver\n\xff\n../x\n", "quota=5\nssh=ON\naftp=ON\ninode=9\n"
 	})
+	// More subdomains than a domain's copy leaves out the directories of,
+	// and more pointers than a site answers on, with a job in the files of
+	// the main site.
+	var subs, pointers strings.Builder
+	for i := range maxSubdomainSites + 20 {
+		fmt.Fprintf(&subs, "s%d\n", i)
+	}
+	for i := range maxSiteNames {
+		fmt.Fprintf(&pointers, "p%d.example=type=%s\n", i, map[bool]string{false: "alias", true: "pointer"}[i%3 == 0])
+	}
+	seed(func(v []string) { v[3] += subs.String() })
+	seed(func(v []string) { v[2] += pointers.String() })
+	seed(func(v []string) {
+		v[2], v[3] = pointers.String(), subs.String()
+		v[7] += "9=* * * * * cd /home/acme/domains/example.com/public_html/s7 && php run.php\n"
+	})
 	f.Fuzz(func(t *testing.T, user, domainConf, pointers, subs, aliases, passwd, dbConf, crontab, ftp, vacation, htaccess, reply, packages, pkg string) {
 		files := maps.Clone(base)
 		for i, body := range []string{user, domainConf, pointers, subs, aliases, passwd, dbConf, crontab, ftp, vacation, htaccess, reply, packages, pkg} {
@@ -121,12 +165,18 @@ func FuzzInventory(f *testing.F) {
 				t.Fatalf("a warning that isn't one line of up to 1000 characters: %q", w.Message)
 			}
 		}
-		for _, a := range inv.Accounts {
-			for _, it := range a.Items {
-				if it.Type == capabilities.ItemSite && slices.Contains(it.Site.Aliases, it.Site.Domain) {
-					t.Fatalf("%s answers on its own name as an alias", it.Site.Domain)
-				}
+		items := inv.Accounts[0].Items
+		for _, it := range items {
+			switch {
+			case it.Type == capabilities.ItemSite && slices.Contains(it.Site.Aliases, it.Site.Domain):
+				t.Fatalf("%s answers on its own name as an alias", it.Site.Domain)
+			case it.Type == capabilities.ItemCronJob && it.CronJob.Site != "" && find(items, it.CronJob.Site) == nil:
+				t.Fatalf("%s runs in the files of %s, which didn't come over", it.Key, it.CronJob.Site)
 			}
+		}
+		// The copies of what came over are ones a migration takes.
+		if err := hooks.ValidateTransfers(b.transfers(items)); err != nil {
+			t.Fatalf("the transfers aren't valid: %v", err)
 		}
 	})
 }

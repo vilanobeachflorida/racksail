@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/modules/migration/directadmin"
@@ -146,5 +147,73 @@ func TestMigrationFromDirectAdminBackup(t *testing.T) {
 				t.Error("finishing left the copies or the upload")
 			}
 		})
+	}
+}
+
+// A backup whose domain has more subdomains than its copy can leave out
+// the directories of, and more pointers than a site answers on, scans
+// with what doesn't fit said in warnings, and copies: the subdomains past
+// those that are sites come with the domain's files.
+func TestMigrationFromCrowdedDirectAdminBackup(t *testing.T) {
+	f := newFlow(t, "192.0.2.173")
+	srv := f.server(t, f.Admin)
+	base := srv.URL + "/api/v1/migration"
+	ctx := context.Background()
+	backup := dafixtures.CrowdedBackup()
+	sum := sha256.Sum256(backup)
+	id := store.NewID("mig")
+	spec := MigrationSpec{Name: "Acme from DirectAdmin", Source: directadmin.Name, Settings: source.Settings{
+		Reach:  source.ReachUpload,
+		Upload: &source.UploadSettings{Name: "user.resell.acme.tar.gz", SizeBytes: int64(len(backup)), SHA256: hex.EncodeToString(sum[:])},
+	}}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),
+	}}})
+	parts := make([]int, remote.PartsOf(int64(len(backup))))
+	for i := range parts {
+		parts[i] = i
+	}
+	if st := upload(t, base, id, backup, parts...); !st.Complete {
+		t.Fatalf("the upload = %+v", st)
+	}
+
+	f.act(t, id, ActionScan, nil)
+	mig := f.get(t, id)
+	inv := mig.Status.Inventory
+	if inv == nil || len(inv.Accounts) != 1 || len(mig.Status.Unsupported) != 0 {
+		t.Fatalf("the inventory = %+v, unsupported %+v", inv, mig.Status.Unsupported)
+	}
+	sites := map[string][]string{}
+	for _, it := range inv.Accounts[0].Items {
+		if it.Site != nil {
+			sites[it.Key] = it.Site.Aliases
+		}
+	}
+	if _, ok := sites["site:s251.example.com"]; ok || len(sites["site:example.com"]) != 99 || len(sites) != 1+252+1 {
+		t.Fatalf("%d sites, example.com answering on %d names", len(sites), len(sites["site:example.com"]))
+	}
+	if !slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
+		return strings.Contains(w.Message, "rather than as sites of their own")
+	}) {
+		t.Errorf("no warning of the subdomains: %+v", inv.Warnings)
+	}
+
+	f.act(t, id, ActionSync, nil)
+	mig = f.get(t, id)
+	for _, tr := range mig.Status.Transfers {
+		if tr.Error != "" {
+			t.Errorf("%s %s: %s", tr.Item, tr.Data, tr.Error)
+		}
+	}
+	files := f.Machine.Backend().Files
+	main := stagedPath(t, mig, "site:example.com", "files")
+	if data, err := files.ReadFile(ctx, main+"/public_html/s300/index.html", 1<<20); err != nil || string(data) != "<h1>s300</h1>\n" {
+		t.Errorf("s300's index with the domain = %q, %v", data, err)
+	}
+	if f.exists(t, main+"/public_html/s250") {
+		t.Error("s250, a site of its own, came over with the domain")
+	}
+	if data, err := files.ReadFile(ctx, stagedPath(t, mig, "site:s250.example.com", "files")+"/index.html", 1<<20); err != nil || string(data) != "<h1>s250</h1>\n" {
+		t.Errorf("s250's index = %q, %v", data, err)
 	}
 }

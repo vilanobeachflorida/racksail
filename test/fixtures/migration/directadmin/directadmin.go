@@ -19,6 +19,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"math/big"
 	"sort"
@@ -52,15 +53,30 @@ const (
 // public_html, one to a folder of the home with a hash Racksail can't
 // take, and one kept outside the account's files. Its other domain,
 // acme.example, is a static site whose certificate expired. It has two
-// databases, one dumped compressed and one plain, three cron jobs and its
-// own mailbox in its home.
-func UserBackup(zst bool) []byte { return userBackup(zst, true) }
+// databases, one dumped compressed and one plain, five cron jobs, two of
+// them naming a site's files by its domain's directory and by the home's
+// public_html, and its own mailbox in its home.
+func UserBackup(zst bool) []byte { return userBackup(zst, true, 0, 0) }
 
 // UserBackupWithoutOwnMail is UserBackup, compressed with gzip, with no
 // Maildir in the archive of the account's home.
-func UserBackupWithoutOwnMail() []byte { return userBackup(false, false) }
+func UserBackupWithoutOwnMail() []byte { return userBackup(false, false, 0, 0) }
 
-func userBackup(zst, ownMail bool) []byte {
+// Crowded is how many more subdomains and alias pointers CrowdedBackup's
+// main domain has.
+const (
+	CrowdedSubdomains = 300
+	CrowdedPointers   = 60
+)
+
+// CrowdedBackup is UserBackup, compressed with gzip, whose main domain has
+// CrowdedSubdomains more subdomains, s001.example.com and on, each with an
+// index of its own, and CrowdedPointers more alias pointers, p01.example
+// and on: more than a site here answers on, and more subdomains than a
+// domain's copy leaves out the directories of.
+func CrowdedBackup() []byte { return userBackup(false, true, CrowdedSubdomains, CrowdedPointers) }
+
+func userBackup(zst, ownMail bool, subdomains, pointers int) []byte {
 	ext := ".gz"
 	if zst {
 		ext = ".zst"
@@ -88,14 +104,16 @@ func userBackup(zst, ownMail bool) []byte {
 		{name: "backup/crontab.conf", body: "MAILTO=owner@example.com\n" +
 			"1=*/15 * * * * /usr/local/bin/php /home/acme/domains/example.com/public_html/wp-cron.php\n" +
 			"2=30 2 * * * /usr/local/bin/php /home/acme/domains/example.com/public_html/shop/cron.php\n" +
-			"3=0 4 * * 0 /home/acme/bin/cleanup.sh\n"},
+			"3=0 4 * * 0 /home/acme/bin/cleanup.sh\n" +
+			"4=* * * * * cd /home/acme/domains/example.com && /usr/local/bin/php artisan schedule:run\n" +
+			"5=0 * * * * /usr/local/bin/php /home/acme/public_html/blog/feed.php\n"},
 		{name: "backup/home.tar" + ext, body: string(compress(home, zst))},
 
 		{name: "backup/example.com/domain.conf", body: "UseCanonicalName=OFF\nactive=yes\nbandwidth=unlimited\ncgi=ON\ndefaultdomain=yes\n" +
 			"domain=example.com\nip=192.0.2.10\nlocal_domain=1\nopen_basedir=ON\nphp=ON\nphp1_select=2\nprivate_html_is_link=1\n" +
 			"quota=unlimited\nsafemode=OFF\nssl=ON\nsuspended=no\nusername=acme\n"},
-		{name: "backup/example.com/domain.pointers", body: "example.net=type=alias\nexample.org=type=pointer\n"},
-		{name: "backup/example.com/subdomain.list", body: "blog\nshop\n"},
+		{name: "backup/example.com/domain.pointers", body: "example.net=type=alias\nexample.org=type=pointer\n" + crowd(pointers, "p%02d.example=type=alias\n")},
+		{name: "backup/example.com/subdomain.list", body: "blog\nshop\n" + crowd(subdomains, "s%03d\n")},
 		{name: "backup/example.com/ftp.passwd", body: "acme=passwd=$1$abcdefgh$ABCDEFGHIJKLMNOPQRSTUV&path=/home/acme&type=system\n" +
 			"designer=passwd=%241%24saltsalt%240123456789abcdefghijkl&path=/home/acme/domains/example.com/public_html&type=custom\n" +
 			"blogger=passwd=%241%24saltsalt%240123456789abcdefghijkl&path=/home/acme/public_html/blog&type=custom\n" +
@@ -176,7 +194,19 @@ func userBackup(zst, ownMail bool) []byte {
 		{name: "imap/example.com/sales/Maildir/cur/", body: ""},
 		{name: "imap/example.com/sales/Maildir/tmp/", body: ""},
 	}
+	for i := 1; i <= subdomains; i++ {
+		files = append(files, file{name: fmt.Sprintf("domains/example.com/public_html/s%03d/index.html", i), body: fmt.Sprintf("<h1>s%03d</h1>\n", i)})
+	}
 	return compress(pack(files), zst)
+}
+
+// crowd is n lines made of format, each with its number from 1.
+func crowd(n int, format string) string {
+	var b strings.Builder
+	for i := 1; i <= n; i++ {
+		fmt.Fprintf(&b, format, i)
+	}
+	return b.String()
 }
 
 // ResellerBackup is the backup of the reseller resell, created by the

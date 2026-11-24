@@ -15,7 +15,6 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/modules/migration/htaccess"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
-	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 )
 
 // Where a DirectAdmin backup keeps its settings, below its top. Beside
@@ -35,12 +34,28 @@ const (
 // Limits of what is read of a backup.
 const (
 	maxConf      = 8 << 20
+	maxPEM       = 1 << 20
+	maxReply     = 256 << 10
 	maxHtaccess  = 256 << 10
 	maxConfig    = 1 << 20
 	htaccessDeep = 4
 	maxWarnings  = 500
 	maxPackages  = 200
+	// A site here answers on 100 names at most, its domain among them.
+	maxSiteNames = 100
+	// A domain's copy leaves out the directory of each subdomain that is a
+	// site of its own, and a transfer leaves out 256 patterns at most, four
+	// of them the directories DirectAdmin keeps beside public_html.
+	maxSubdomainSites = 252
+	// maxNamed is how many names a warning lists before it counts the rest.
+	maxNamed = 10
 )
+
+// maxRead bounds what the importer reads of a backup in all, so that a
+// backup of many large files can't have it hold more than that. Files are
+// counted at the sizes the listing gives, which are as much as the archive
+// can hold of each. Tests make it small.
+var maxRead int64 = 32 << 20
 
 // The files of a domain's directory of backup/ the importer reads, below
 // it.
@@ -49,20 +64,31 @@ var domainFiles = []string{
 	"email/passwd", "email/quota", "email/aliases", "email/autoresponder.conf", "email/vacation.conf",
 }
 
+// readFunc reads files out of the archive a backup is in, by their paths
+// within it, each up to max bytes; those it doesn't have are left out.
+type readFunc func(ctx context.Context, max int64, names ...string) (map[string][]byte, error)
+
 // backup is what the importer read of a DirectAdmin backup. Paths are
 // below the backup's top, which at gives within the archive.
 type backup struct {
 	// root is the directory of the archive the backup is in: none when it
-	// is the archive's top, as DirectAdmin writes it.
+	// is the archive's top, as DirectAdmin writes it. others are those of
+	// the other backups the archive holds, which aren't read.
 	root    string
+	others  []string
 	entries map[string]remote.ArchiveEntry
 	// names are the entries' paths, in order.
 	names []string
 	// truncated says the archive has more entries than were listed.
 	truncated bool
+	src       readFunc
 	// full says what only a scan needs was read too.
-	full     bool
-	files    map[string][]byte
+	full  bool
+	files map[string][]byte
+	// used is what was read of the backup, and unread are the files that
+	// would have taken it past maxRead, in the order they were wanted.
+	used     int64
+	unread   []string
 	user     map[string]string
 	reseller map[string]string
 	domains  []*domain
@@ -100,7 +126,8 @@ type domain struct {
 	aliases    []Alias
 	responders []UserValues
 	vacations  []UserValues
-	// cert and key are the certificate's chain and its private key.
+	// cert and key are the files of the certificate's chain and its private
+	// key.
 	cert, key string
 }
 
@@ -122,6 +149,15 @@ func (b *backup) warn(item, format string, args ...any) {
 		item = ""
 	}
 	b.warnings = append(b.warnings, hooks.ImportWarning{Item: item, Message: msg})
+}
+
+// someOf lists names as a sentence does, the first few of them and how
+// many more there are.
+func someOf(names []string) string {
+	if len(names) <= maxNamed {
+		return andList(names)
+	}
+	return strings.Join(names[:maxNamed], ", ") + " and " + strconv.Itoa(len(names)-maxNamed) + " more"
 }
 
 // isReseller reports whether the account was a reseller.
@@ -176,108 +212,140 @@ func (b *backup) sizeBelow(dir string, skip []string) int64 {
 	return n
 }
 
-// read reads files of the backup by their paths below its top, those the
-// listing has as files of up to max bytes, keeping what they hold.
-func (b *backup) read(ctx context.Context, a *remote.Archive, max int64, names []string) error {
-	var want []string
-	for _, n := range names {
-		if e, ok := b.entries[n]; ok && e.Type == remote.EntryFile && e.Size <= max {
-			if _, done := b.files[n]; !done {
-				want = append(want, b.at(n))
-			}
+// toRead is a file of the backup to read, by its path below the top, if it
+// is no larger than max.
+type toRead struct {
+	name string
+	max  int64
+}
+
+// read reads files of the backup, those the listing has as files within
+// their limits, in one pass over the archive, keeping what they hold. A
+// file that would take what was read in all past maxRead is left unread,
+// so what matters most is asked for first.
+func (b *backup) read(ctx context.Context, files []toRead) error {
+	var want, unread []string
+	limit, used := int64(0), b.used
+	asked := map[string]bool{}
+	for _, f := range files {
+		e, ok := b.entries[f.name]
+		if _, done := b.files[f.name]; done || asked[f.name] || !ok || e.Type != remote.EntryFile || e.Size < 0 || e.Size > f.max {
+			continue
 		}
+		if used+e.Size > maxRead {
+			if !slices.Contains(b.unread, f.name) && !slices.Contains(unread, f.name) {
+				unread = append(unread, f.name)
+			}
+			continue
+		}
+		asked[f.name] = true
+		used += e.Size
+		want = append(want, b.at(f.name))
+		limit = max(limit, f.max)
 	}
-	if len(want) == 0 {
-		return nil
+	// What was read counts once it was, so a read that failed can be
+	// tried again.
+	if len(want) > 0 {
+		slices.Sort(want)
+		got, err := b.src(ctx, limit, want...)
+		if err != nil {
+			return err
+		}
+		b.store(got)
 	}
-	slices.Sort(want)
-	files, err := a.ReadFiles(ctx, max, slices.Compact(want)...)
-	if err != nil {
-		return err
-	}
-	for p, data := range files {
+	b.used = used
+	b.unread = append(b.unread, unread...)
+	return nil
+}
+
+// store keeps the files read out of the archive, by their paths below the
+// backup's top.
+func (b *backup) store(got map[string][]byte) {
+	for p, data := range got {
 		if b.root != "" {
 			p = strings.TrimPrefix(p, b.root+"/")
 		}
 		b.files[p] = data
 	}
-	return nil
+}
+
+// depth is how many directories down a directory of the archive is.
+func depth(dir string) int {
+	if dir == "" {
+		return 0
+	}
+	return strings.Count(dir, "/") + 1
 }
 
 // findRoot finds where the backup is in the archive: at its top, as
-// DirectAdmin writes it, or in the directory it was packed into again,
-// the one closest to the top that has backup/user.conf.
-func findRoot(entries []remote.ArchiveEntry) (string, bool) {
-	root, found := "", false
+// DirectAdmin writes it, or in the directory it was packed into again, the
+// one closest to the top that has backup/user.conf, the first listed of
+// those as close. others are the directories of the other backups, but
+// for those among the chosen backup's sites' files and mail, which are
+// theirs.
+func findRoot(entries []remote.ArchiveEntry) (root string, others []string, ok bool) {
+	var roots []string
+	seen := map[string]bool{}
 	for _, e := range entries {
 		if e.Type != remote.EntryFile {
 			continue
 		}
-		r, ok := "", e.Name == userConf
-		if !ok {
-			r, ok = strings.CutSuffix(e.Name, "/"+userConf)
+		r, found := "", e.Name == userConf
+		if !found {
+			r, found = strings.CutSuffix(e.Name, "/"+userConf)
 		}
-		if ok && (!found || len(r) < len(root)) {
-			root, found = r, true
+		if found && !seen[r] {
+			seen[r] = true
+			roots = append(roots, r)
 		}
 	}
-	return root, found
+	if len(roots) == 0 {
+		return "", nil, false
+	}
+	root = roots[0]
+	for _, r := range roots[1:] {
+		if depth(r) < depth(root) {
+			root = r
+		}
+	}
+	prefix := ""
+	if root != "" {
+		prefix = root + "/"
+	}
+	for _, r := range roots {
+		if r != root && !strings.HasPrefix(r, prefix+"domains/") && !strings.HasPrefix(r, prefix+"imap/") {
+			others = append(others, r)
+		}
+	}
+	return root, others, true
 }
 
-// read reads what the importer needs of the backup; full adds what only a
-// scan needs: the sites' .htaccess files and WordPress's settings.
-func (im *Importer) read(ctx context.Context, full bool) (*backup, error) {
-	if im.b != nil && (im.b.full || !full) {
-		return im.b, nil
-	}
-	entries, truncated, err := im.env.Archive.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	root, ok := findRoot(entries)
+// newBackup is the backup an archive's listing holds, whose files src
+// reads, or false when the archive holds none.
+func newBackup(entries []remote.ArchiveEntry, truncated bool, src readFunc) (*backup, bool) {
+	root, others, ok := findRoot(entries)
 	if !ok {
-		return nil, ErrNotDirectAdmin.New("archive", im.archiveName(), "reason", "it has no backup/user.conf")
+		return nil, false
 	}
-	b := &backup{root: root, entries: map[string]remote.ArchiveEntry{}, truncated: truncated, full: full, files: map[string][]byte{}}
+	b := &backup{root: root, others: others, entries: map[string]remote.ArchiveEntry{}, truncated: truncated, src: src, files: map[string][]byte{}}
 	for _, e := range entries {
 		rel := e.Name
 		if root != "" {
-			if rel, ok = strings.CutPrefix(e.Name, root+"/"); !ok {
+			var in bool
+			if rel, in = strings.CutPrefix(e.Name, root+"/"); !in {
 				continue
 			}
 		}
 		b.entries[rel] = e
 	}
 	b.names = slices.Sorted(maps.Keys(b.entries))
-	b.php, _ = ParsePHPVersions(im.env.Settings.Options[OptionPHPVersions])
-	if err := b.readSettings(ctx, im.env.Archive); err != nil {
-		return nil, err
-	}
-	if !source.ValidUser(b.username()) {
-		return nil, ErrNotDirectAdmin.New("archive", im.archiveName(), "reason", "its user.conf names no user")
-	}
-	if full {
-		if err := b.readSites(ctx, im.env.Archive); err != nil {
-			return nil, err
-		}
-	}
-	im.b = b
-	return b, nil
+	b.discover()
+	return b, true
 }
 
-// readSettings reads the account's, its domains' and its databases'
-// settings out of backup/.
-func (b *backup) readSettings(ctx context.Context, a *remote.Archive) error {
-	if err := b.read(ctx, a, maxConf, b.discover()); err != nil {
-		return err
-	}
-	b.parse()
-	return nil
-}
-
-// discover finds the account's domains, databases and home archive in the
-// listing, and returns the settings files to read.
-func (b *backup) discover() []string {
+// discover finds the account's domains with their certificates, its
+// databases and the archive of its home in the listing.
+func (b *backup) discover() {
 	dumps := map[string]bool{}
 	for _, n := range b.names {
 		rest, ok := strings.CutPrefix(n, "backup/")
@@ -287,7 +355,7 @@ func (b *backup) discover() []string {
 		// DirectAdmin writes domains in lowercase, as everything here
 		// names them.
 		if d, ok := strings.CutSuffix(rest, "/domain.conf"); ok && !strings.Contains(d, "/") && validDomain(d) && d == strings.ToLower(d) {
-			b.domains = append(b.domains, &domain{name: d})
+			b.domains = append(b.domains, b.newDomain(d))
 			continue
 		}
 		if strings.Contains(rest, "/") {
@@ -306,54 +374,63 @@ func (b *backup) discover() []string {
 			}
 		}
 	}
-	want := []string{userConf, resellerConf, crontabConf, packagesList}
-	b.below(packagesDir, func(rel string, e remote.ArchiveEntry) {
-		if e.Type == remote.EntryFile && strings.HasSuffix(rel, ".pkg") && !strings.Contains(rel, "/") {
-			want = append(want, packagesDir+"/"+rel)
-		}
-	})
-	for _, d := range b.domains {
-		dir := "backup/" + d.name + "/"
-		for _, f := range domainFiles {
-			want = append(want, dir+f)
-		}
-		for _, c := range []string{"domain.cert.combined", d.name + ".cert.combined", "domain.cert", d.name + ".cert"} {
-			if b.file(dir + c) {
-				d.cert = dir + c
-				break
-			}
-		}
-		for _, k := range []string{"domain.key", d.name + ".key"} {
-			if b.file(dir + k) {
-				d.key = dir + k
-				break
-			}
-		}
-		if d.cert != "" {
-			want = append(want, d.cert)
-		}
-		b.below("backup/"+d.name, func(rel string, e remote.ArchiveEntry) {
-			// Zones, one for the domain and one for each pointer, and the
-			// messages of automatic replies.
-			if (!strings.Contains(rel, "/") && strings.HasSuffix(rel, ".db")) ||
-				(strings.HasPrefix(rel, "email/reply/") && strings.HasSuffix(rel, ".msg") && strings.Count(rel, "/") == 2) {
-				want = append(want, dir+rel)
-			}
-		})
-	}
-	for _, db := range b.databases {
-		want = append(want, "backup/"+db.name+".conf")
-	}
-	return want
 }
 
-// parse reads the settings files read.
-func (b *backup) parse() {
+// newDomain is a domain of the backup, with the files its certificate
+// and key are in, of those DirectAdmin's versions write.
+func (b *backup) newDomain(name string) *domain {
+	d := &domain{name: name}
+	dir := "backup/" + name + "/"
+	for _, c := range []string{"domain.cert.combined", name + ".cert.combined", "domain.cert", name + ".cert"} {
+		if b.file(dir + c) {
+			d.cert = dir + c
+			break
+		}
+	}
+	for _, k := range []string{"domain.key", name + ".key"} {
+		if b.file(dir + k) {
+			d.key = dir + k
+			break
+		}
+	}
+	return d
+}
+
+// readAccount reads the account's own settings, and puts its main domain
+// first among its domains, as DirectAdmin lists it, the others by name.
+func (b *backup) readAccount(ctx context.Context) error {
+	if err := b.read(ctx, []toRead{{userConf, maxConf}, {resellerConf, maxConf}, {crontabConf, maxConf}, {packagesList, maxConf}}); err != nil {
+		return err
+	}
 	b.user = ParseConf(b.files[userConf])
 	if _, ok := b.files[resellerConf]; ok {
 		b.reseller = ParseConf(b.files[resellerConf])
 	}
-	b.parsePackages()
+	main := strings.ToLower(b.user["domain"])
+	sort.SliceStable(b.domains, func(i, j int) bool {
+		if (b.domains[i].name == main) != (b.domains[j].name == main) {
+			return b.domains[i].name == main
+		}
+		return b.domains[i].name < b.domains[j].name
+	})
+	return nil
+}
+
+// readSettings reads the settings of the account's domains, the main
+// domain's first, and of its databases: all the copies need.
+func (b *backup) readSettings(ctx context.Context) error {
+	var want []toRead
+	for _, d := range b.domains {
+		for _, f := range domainFiles {
+			want = append(want, toRead{"backup/" + d.name + "/" + f, maxConf})
+		}
+	}
+	for _, db := range b.databases {
+		want = append(want, toRead{"backup/" + db.name + ".conf", maxConf})
+	}
+	if err := b.read(ctx, want); err != nil {
+		return err
+	}
 	for _, d := range b.domains {
 		dir := "backup/" + d.name + "/"
 		d.conf = ParseConf(b.files[dir+"domain.conf"])
@@ -366,27 +443,75 @@ func (b *backup) parse() {
 		d.responders = ParseUserValues(b.files[dir+"email/autoresponder.conf"])
 		d.vacations = ParseUserValues(b.files[dir+"email/vacation.conf"])
 	}
-	// The main domain first, as DirectAdmin lists it, then the others by
-	// name.
-	main := strings.ToLower(b.user["domain"])
-	sort.SliceStable(b.domains, func(i, j int) bool {
-		if (b.domains[i].name == main) != (b.domains[j].name == main) {
-			return b.domains[i].name == main
-		}
-		return b.domains[i].name < b.domains[j].name
-	})
 	var collations []string
 	for _, db := range b.databases {
 		db.conf = ParseDatabaseConf(b.files["backup/"+db.name+".conf"])
 		collations = append(collations, db.conf.Collation)
 	}
 	b.engine = EngineOf(collations)
+	return nil
 }
 
-// parsePackages reads the packages a reseller sells: those packages.list
-// names, then those it doesn't that have a .pkg, by name.
-func (b *backup) parsePackages() {
-	names := ParsePackages(b.files[packagesList], maxPackages+1)
+// readScan reads what only a scan needs, in the order it matters in: the
+// domains' certificates, the zones of the domains and their pointers, the
+// messages of the mailboxes' automatic replies, the packages a reseller
+// sold, and the sites' WordPress settings and .htaccess files.
+func (b *backup) readScan(ctx context.Context) error {
+	var want []toRead
+	for _, d := range b.domains {
+		if d.cert != "" {
+			want = append(want, toRead{d.cert, maxPEM})
+		}
+	}
+	for _, d := range b.domains {
+		want = append(want, toRead{zoneFile(d, d.name), maxConf})
+		for _, p := range d.pointers {
+			want = append(want, toRead{zoneFile(d, p.Domain), maxConf})
+		}
+	}
+	for _, d := range b.domains {
+		for _, u := range slices.Concat(d.responders, d.vacations) {
+			if b.hasMailbox(d, u.User) {
+				want = append(want, toRead{replyFile(d, u.User), maxReply})
+			}
+		}
+	}
+	packages, more := b.packageNames()
+	for _, name := range packages {
+		want = append(want, toRead{packagesDir + "/" + name + ".pkg", maxConf})
+	}
+	sites := b.sites()
+	for _, s := range sites {
+		want = append(want, toRead{s.docroot + "/wp-config.php", maxConfig})
+	}
+	for _, s := range sites {
+		for _, rel := range b.htaccessFiles(s, sites) {
+			want = append(want, toRead{s.docroot + "/" + rel, maxHtaccess})
+		}
+	}
+	if err := b.read(ctx, want); err != nil {
+		return err
+	}
+	b.packages, b.morePackages = nil, more
+	for _, name := range packages {
+		p := &packageConf{name: name}
+		if data, ok := b.files[packagesDir+"/"+name+".pkg"]; ok {
+			p.conf = ParseConf(data)
+		}
+		b.packages = append(b.packages, p)
+	}
+	b.full = true
+	return nil
+}
+
+// packageNames are the packages a reseller sold: those packages.list
+// names, then those it doesn't that have a .pkg, by name, up to
+// maxPackages of them; more says it sold more. A user sold none.
+func (b *backup) packageNames() (names []string, more bool) {
+	if !b.isReseller() {
+		return nil, false
+	}
+	names = ParsePackages(b.files[packagesList], maxPackages+1)
 	seen := map[string]bool{}
 	for _, n := range names {
 		seen[n] = true
@@ -398,45 +523,32 @@ func (b *backup) parsePackages() {
 			names = append(names, name)
 		}
 	})
-	b.morePackages = len(names) > maxPackages
-	b.packages = nil
-	for _, name := range names[:min(len(names), maxPackages)] {
-		p := &packageConf{name: name}
-		if data, ok := b.files[packagesDir+"/"+name+".pkg"]; ok {
-			p.conf = ParseConf(data)
-		}
-		b.packages = append(b.packages, p)
+	if len(names) > maxPackages {
+		return names[:maxPackages], true
 	}
+	return names, false
+}
+
+// hasMailbox reports whether a domain has a mailbox of a user: one of its
+// own, or the account's, which DirectAdmin keeps at its main domain.
+func (b *backup) hasMailbox(d *domain, user string) bool {
+	if slices.ContainsFunc(d.mailboxes, func(u MailUser) bool { return u.User == user }) {
+		return true
+	}
+	addr, ok := b.systemMailbox()
+	return ok && addr == user+"@"+d.name
 }
 
 // databaseName is a database's name as engines take it.
 var databaseName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_$-]{0,63}$`)
 
-// zone is the zone file of a domain or one of its pointers, which the
+// zoneFile is the zone file of a domain or one of its pointers, which the
 // domain's directory of backup/ keeps.
-func (b *backup) zone(d *domain, name string) ([]byte, bool) {
-	data, ok := b.files["backup/"+d.name+"/"+name+".db"]
-	return data, ok
-}
+func zoneFile(d *domain, name string) string { return "backup/" + d.name + "/" + name + ".db" }
 
-// readSites reads what a scan needs of the sites' files: their .htaccess
-// files and WordPress's settings.
-func (b *backup) readSites(ctx context.Context, a *remote.Archive) error {
-	sites := b.sites()
-	var want []string
-	for _, s := range sites {
-		want = append(want, s.docroot+"/wp-config.php")
-	}
-	if err := b.read(ctx, a, maxConfig, want); err != nil {
-		return err
-	}
-	want = want[:0]
-	for _, s := range sites {
-		for _, rel := range b.htaccessFiles(s, sites) {
-			want = append(want, s.docroot+"/"+rel)
-		}
-	}
-	return b.read(ctx, a, maxHtaccess, want)
+// replyFile is the message of a mailbox's automatic reply.
+func replyFile(d *domain, user string) string {
+	return "backup/" + d.name + "/email/reply/" + user + ".msg"
 }
 
 // htaccessFiles are the .htaccess files of a site's document root, by
@@ -480,15 +592,16 @@ func (b *backup) hasPHP(s site, sites []site) bool {
 
 // maildir is where a mailbox's Maildir is in the backup: in imap/, or in
 // its domain's directory of backup/ as older versions keep it. Past the
-// end of a listing cut short, it is where newer versions keep it.
+// end of a listing cut short, it is where newer versions keep it, when
+// the mailbox's name makes that a path.
 func (b *backup) maildir(domain, user string) string {
 	for _, p := range []string{"imap/" + domain + "/" + user + "/Maildir", "backup/" + domain + "/email/data/imap/" + user + "/Maildir"} {
 		if e, ok := b.entries[p]; (ok && e.Type == remote.EntryDir) || b.hasUnder(p) {
 			return p
 		}
 	}
-	if b.truncated {
-		return "imap/" + domain + "/" + user + "/Maildir"
+	if p := "imap/" + domain + "/" + user + "/Maildir"; b.truncated && path.Clean(p) == p {
+		return p
 	}
 	return ""
 }

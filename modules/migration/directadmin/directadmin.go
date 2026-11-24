@@ -100,6 +100,39 @@ func (im *Importer) archiveName() string {
 	return "The archive"
 }
 
+// read reads what the importer needs of the backup, and with full what
+// only a scan needs too: the account's settings, then, once they name a
+// user, its domains' and databases'.
+func (im *Importer) read(ctx context.Context, full bool) (*backup, error) {
+	if im.b == nil {
+		entries, truncated, err := im.env.Archive.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		b, ok := newBackup(entries, truncated, im.env.Archive.ReadFiles)
+		if !ok {
+			return nil, ErrNotDirectAdmin.New("archive", im.archiveName(), "reason", "it has no backup/user.conf")
+		}
+		b.php, _ = ParsePHPVersions(im.env.Settings.Options[OptionPHPVersions])
+		if err := b.readAccount(ctx); err != nil {
+			return nil, err
+		}
+		if !source.ValidUser(b.username()) {
+			return nil, ErrNotDirectAdmin.New("archive", im.archiveName(), "reason", "its user.conf names no user")
+		}
+		if err := b.readSettings(ctx); err != nil {
+			return nil, err
+		}
+		im.b = b
+	}
+	if full && !im.b.full {
+		if err := im.b.readScan(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return im.b, nil
+}
+
 // Scan implements hooks.Importer.
 func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 	b, err := im.read(ctx, true)
@@ -115,15 +148,20 @@ func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 // account's home out of the backup, for the account's own mailbox.
 const homeArchive = "home"
 
-// Transfers implements hooks.Importer: every item's data is taken out of
-// the backup, the sites' files with the logs, statistics and FTP
-// directories DirectAdmin keeps beside them left out, and the account's
-// own mailbox out of the archive of its home, which is taken out first.
+// Transfers implements hooks.Importer.
 func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveItem) ([]hooks.ImportTransfer, error) {
 	b, err := im.read(ctx, false)
 	if err != nil {
 		return nil, err
 	}
+	return b.transfers(items), nil
+}
+
+// transfers take every item's data out of the backup: the sites' files
+// with the logs, statistics and FTP directories DirectAdmin keeps beside
+// them left out, and the account's own mailbox out of the archive of its
+// home, which is taken out first.
+func (b *backup) transfers(items []capabilities.ArchiveItem) []hooks.ImportTransfer {
 	sites := map[string]site{}
 	for _, s := range b.sites() {
 		sites[s.key] = s
@@ -182,7 +220,7 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 			}
 		}
 	}
-	return out, nil
+	return out
 }
 
 // Copies implements source.Copier: the importer takes the account's own
@@ -235,7 +273,7 @@ func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveIte
 			out = append(out, capabilities.ArchiveSecret{Item: key, Name: name, Value: value})
 		}
 	}
-	var keys []string
+	var keys []toRead
 	for _, d := range b.domains {
 		for _, u := range d.mailboxes {
 			if h, err := source.PasswordHash(u.Hash); err == nil {
@@ -248,7 +286,7 @@ func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveIte
 			}
 		}
 		if d.key != "" && want[source.Key(capabilities.ItemCertificate, d.name)] {
-			keys = append(keys, d.key)
+			keys = append(keys, toRead{d.key, maxPEM})
 		}
 	}
 	for _, db := range b.databases {
@@ -258,7 +296,7 @@ func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveIte
 			}
 		}
 	}
-	if err := b.read(ctx, im.env.Archive, maxConf, keys); err != nil {
+	if err := b.read(ctx, keys); err != nil {
 		return nil, err
 	}
 	for _, d := range b.domains {
