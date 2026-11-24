@@ -13,6 +13,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // pairOf pairs the panel's server with web2, paused so the test's copies
@@ -235,5 +236,82 @@ func TestFailoverByDNS(t *testing.T) {
 	got = dns.moves()
 	if len(got) != 2 || got[1].account != scope.ID || !slices.Equal(got[1].from, standby) || !slices.Equal(got[1].to, panel) {
 		t.Fatalf("failing back pointed records %+v, want %s's from %v to %v", got, scope.ID, standby, panel)
+	}
+}
+
+// moveAccount moves an account to a server of the cluster, the panel's own
+// for "", cutting over as soon as its files are copied.
+func moveAccount(t *testing.T, e *modulestest.Env, account, to store.ID) {
+	t.Helper()
+	e.MustApply(t, changeset.Request{Title: "Move an account", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Move.Name(), Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, MoveSpec{Account: account, To: to, Cutover: CutoverAuto}),
+	}}})
+	e.Settle(t)
+	moves, _, err := Move.List(t.Context(), e.Store, store.Query{Limit: store.MaxLimit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mv := range moves {
+		if mv.Spec.Account == account && mv.Spec.To == to {
+			if mv.Status.Stage != StageCutOver {
+				t.Fatalf("the move of %s stopped at %q: %s", account, mv.Status.Stage, mv.Status.Error)
+			}
+			return
+		}
+	}
+	t.Fatalf("no move of %s", account)
+}
+
+// Failing back takes what the accounts that failed over gained on the
+// standby meanwhile, such as a page added there, and leaves an account
+// that moved off the standby since where it runs, with what it has there.
+func TestFailbackTakesWhatTheStandbyGained(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, machine := clusterOfTwo(t)
+	scope, _ := accountWithPage(t, e, "# v1\n")
+	moved, movedPage := accountWithPage(t, e, "# v1\n")
+	panelFiles, standbyFiles := e.Machine.Backend().Files, machine.Backend().Files
+	id := pairOf(t, e, m, web2, FailoverSpec{})
+	if err := m.failover(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// A page added to an account while the standby serves runs there.
+	e.MustApply(t, changeset.Request{Title: "Add a page", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: pageKind.Name(), Scope: scope, Spec: modulestest.JSON(t, pageSpec{Name: "news"}),
+	}}})
+	pages, _, err := pageKind.List(ctx, e.Store, store.Query{Scope: &scope, Limit: store.MaxLimit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var added store.ID
+	for _, p := range pages {
+		if p.Spec.Name == "news" {
+			added = p.ID
+		}
+	}
+	if r, err := e.Store.Get(ctx, added); err != nil || r.Server != web2 {
+		t.Fatalf("the page added while the standby serves runs on %q, %v", r.Server, err)
+	}
+	mkdirs(t, standbyFiles, pageDir(added), system.Owner{})
+	write(t, standbyFiles, pageDir(added)+"/news.md", "# news\n", 0o644, system.Owner{})
+
+	// The other account moves back to the panel's own server on its own,
+	// and changes there.
+	moveAccount(t, e, moved.ID, "")
+	write(t, panelFiles, pageDir(movedPage)+"/home.md", "# v2\n", 0o644, system.Owner{})
+
+	if err := m.failback(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := e.Store.Get(ctx, added); err != nil || r.Server != "" {
+		t.Errorf("the page added on the standby runs on %q after failing back, %v", r.Server, err)
+	}
+	if got := read(t, panelFiles, pageDir(added)+"/news.md"); got != "# news\n" {
+		t.Errorf("the page added on the standby holds %q on the panel's server after failing back", got)
+	}
+	if got := read(t, panelFiles, pageDir(movedPage)+"/home.md"); got != "# v2\n" {
+		t.Errorf("the account that moved back on its own holds %q after failing back", got)
 	}
 }

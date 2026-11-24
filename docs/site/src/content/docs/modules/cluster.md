@@ -103,7 +103,7 @@ The pair also says how visitors reach the standby once it takes over:
 
 **Fail over** runs the server's accounts and database servers on the standby from the last copy: it puts the copy's files in place, loads the databases' dumps and sends the traffic there, where the standby's edge serves the accounts' websites and published apps. What changed on the server after the last copy isn't on the standby. Tick **Fail over on its own when the server stops answering** to have the cluster do it once the server hasn't answered for 5 minutes, or the time you choose.
 
-**Fail back**, once the server answers again, dumps the databases on the standby, copies the accounts' files back in place of what the server still had from before, runs them on the server again with their databases, sends the traffic back and takes the accounts' sites and apps off the standby's edge. Copies start again from then on.
+**Fail back**, once the server answers again, dumps the databases on the standby, copies the accounts' files back in place of what the server still had from before, runs them on the server again with their databases, sends the traffic back and takes the accounts' sites and apps off the standby's edge. What the accounts gained on the standby meanwhile goes back with them, such as a site added there or a database added on a database server that failed over; an account moved off the standby since stays where it runs, with what it has there. Copies start again from then on.
 
 A failover or failback that fails says why on the pair's card and can be tried again, as can one the panel stopped in the middle of when it restarted. Trying a failover again takes along what the first try already ran on the standby.
 

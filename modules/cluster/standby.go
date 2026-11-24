@@ -915,16 +915,9 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 	if err != nil {
 		return err
 	}
-	var resources, databases []*store.Resource
-	for _, rid := range pair.Status.Resources {
-		r, err := svc.Store.Get(ctx, rid)
-		if err != nil || r.Deleted() {
-			continue
-		}
-		resources = append(resources, r)
-		if r.Kind == "databases.database" {
-			databases = append(databases, r)
-		}
+	resources, databases, err := m.failedOver(ctx, pair)
+	if err != nil {
+		return err
 	}
 	paths, err := m.dataPaths(ctx, resources)
 	if err != nil {
@@ -996,6 +989,83 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 	m.publishStandby(ctx, pair, EventStandbyFailedBack, "The accounts of "+pair.Spec.Name+" run on their primary again.")
 	progress(5, 5, "Done")
 	return nil
+}
+
+// failedOver is what a failed-over pair runs on its standby, which failing
+// back takes to the primary: what the failover ran there, and what its
+// accounts and database servers gained there since, such as a site or a
+// database added meanwhile. What moved on to another server since stays
+// where it runs.
+func (m *Module) failedOver(ctx context.Context, pair *store.Object[StandbySpec, StandbyStatus]) (resources, databases []*store.Resource, err error) {
+	svc := m.services()
+	standby := pair.Spec.Standby
+	seen := map[store.ID]bool{}
+	add := func(r *store.Resource) {
+		if seen[r.ID] || r.Deleted() || r.Server != standby {
+			return
+		}
+		seen[r.ID] = true
+		resources = append(resources, r)
+		if r.Kind == "databases.database" {
+			databases = append(databases, r)
+		}
+	}
+	hosts := map[store.ID]bool{}
+	for _, rid := range pair.Status.Resources {
+		r, err := svc.Store.Get(ctx, rid)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if r.Deleted() || r.Server != standby {
+			continue
+		}
+		add(r)
+		switch r.Kind {
+		case "core.account":
+			list, err := m.movable(ctx, r.ID, standby)
+			if err != nil {
+				return nil, nil, err
+			}
+			for _, x := range list {
+				add(x)
+			}
+		case databaseServerKind:
+			hosts[r.ID] = true
+		}
+	}
+	// The databases and users of the database servers that failed over
+	// are where those run.
+	for _, kind := range []string{"databases.database", "databases.user"} {
+		if len(hosts) == 0 {
+			break
+		}
+		if _, ok := svc.Kinds.Get(kind); !ok {
+			continue
+		}
+		cursor := ""
+		for {
+			page, err := svc.Store.List(ctx, store.Query{Kind: kind, Server: &standby, Cursor: cursor, Limit: store.MaxLimit})
+			if err != nil {
+				return nil, nil, err
+			}
+			for _, r := range page.Items {
+				var spec struct {
+					Server store.ID `json:"server"`
+				}
+				if json.Unmarshal(r.Spec, &spec) == nil && hosts[spec.Server] {
+					add(r)
+				}
+			}
+			if page.Next == "" {
+				break
+			}
+			cursor = page.Next
+		}
+	}
+	return resources, databases, nil
 }
 
 // clearPaths empties each path that has an archive under dir to take its
