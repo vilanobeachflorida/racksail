@@ -59427,6 +59427,10 @@
             "$ref": "#/components/schemas/Scope",
             "description": "Who it belongs to"
           },
+          "server": {
+            "description": "The server of the cluster it is kept on, the one its account ran on; empty for the panel's own",
+            "type": "string"
+          },
           "sha256": {
             "description": "The SHA-256 of its contents",
             "type": "string"

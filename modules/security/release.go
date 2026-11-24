@@ -94,12 +94,17 @@ func (m *Module) runReleaseCheck(ctx context.Context, job *jobs.Job, raw json.Ra
 	if !site.direct() {
 		dir = releaseDir(site.Name, args.Release)
 	}
+	// The files are on the server the site runs on.
+	client, err := agentOn(ctx, svc, siteServer(ctx, svc.Store, args.Site, "", args.Account))
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", dir, err)
+	}
 	cctx, cancel := context.WithTimeout(ctx, releaseCheckTimeout)
 	defer cancel()
 	in := ScanReleaseInput{Account: slug, Path: dir, Format: "dir"}
 	var findings []Finding
 	for {
-		res, err := ScanRelease.Call(cctx, svc.Agent, in, agent.CallOptions{Owner: args.Site})
+		res, err := ScanRelease.Call(cctx, client, in, agent.CallOptions{Owner: args.Site})
 		if err != nil {
 			return nil, fmt.Errorf("reading %s: %w", dir, err)
 		}

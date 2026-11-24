@@ -17,6 +17,7 @@
   "error.security.no_files": "Scans read accounts' files through Files and terminal, which is off. Turn it on to scan.",
   "error.security.not_found": "{what} isn't there any more.",
   "error.security.restore_taken": "There is a file at {path} now. Move it away first, or put the quarantined file back under another name.",
+  "error.security.restore_moved": "The quarantined copy of {path} is kept on {server}, where its account ran, and the account runs on another server now, so it can't be put back.",
   "error.security.scan_name_taken": "There is already a scan named {name}.",
   "error.security.web_shell": "The deploy holds a known web shell: {file} matches \"{rule}\". Remove it and deploy again, or mark its finding as safe if you know it is."
 }

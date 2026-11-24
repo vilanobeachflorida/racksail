@@ -520,8 +520,17 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			if err != nil {
 				return nil, err
 			}
+			// The copy is kept on the server its account ran on, and goes
+			// back into the account's files only while it runs there.
+			if accountServer(ctx, svc.Store, qf.Account) != qf.Server {
+				return nil, ErrRestoreMoved.New("path", qf.Path, "server", serverName(ctx, svc, qf.Server))
+			}
+			client, err := agentOn(ctx, svc, qf.Server)
+			if err != nil {
+				return nil, err
+			}
 			return api.Keyed(ctx, "restoreSecurityQuarantined", in.KeyedParams, func() (*quarantinedOutput, error) {
-				_, err := Release.Call(ctx, svc.Agent, ReleaseInput{ID: qf.ID, Account: slug, Path: dest, Mode: qf.Mode}, agent.CallOptions{Check: in.DryRun})
+				_, err := Release.Call(ctx, client, ReleaseInput{ID: qf.ID, Account: slug, Path: dest, Mode: qf.Mode}, agent.CallOptions{Check: in.DryRun})
 				if taken(err) {
 					err = ErrRestoreTaken.New("path", dest)
 				}

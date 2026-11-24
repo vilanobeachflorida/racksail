@@ -46580,6 +46580,8 @@ export interface components {
             reason: string;
             /** @description Who it belongs to */
             scope: components["schemas"]["Scope"];
+            /** @description The server of the cluster it is kept on, the one its account ran on; empty for the panel's own */
+            server?: string;
             /** @description The SHA-256 of its contents */
             sha256: string;
             /**

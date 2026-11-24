@@ -196,10 +196,15 @@ func (m *Module) checkDeploy(ctx context.Context, c *hooks.Context) error {
 			return ErrWebShell.New("file", f.Path, "rule", f.Title)
 		}
 	}
+	// The files are on the server the site runs on.
+	client, err := agentOn(ctx, svc, siteServer(ctx, svc.Store, c.Change.ID, c.Change.Server, acct))
+	if err != nil {
+		return ErrUnchecked.New("site", site.Name, "reason", i18n.From(err).Message)
+	}
 	cctx, cancel := context.WithTimeout(ctx, deployCheckDeadline)
 	defer cancel()
 	for _, t := range targets {
-		out, err := ScanRelease.Call(cctx, svc.Agent, t.input, agent.CallOptions{Owner: c.Change.ID})
+		out, err := ScanRelease.Call(cctx, client, t.input, agent.CallOptions{Owner: c.Change.ID})
 		if err != nil {
 			if t.kept != "" && notFound(err) {
 				// The release is gone, so the switch can't make it live.
