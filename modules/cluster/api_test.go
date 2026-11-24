@@ -19,6 +19,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -28,7 +29,7 @@ import (
 func apiEnv(t *testing.T) (*modulestest.Env, *Module) {
 	t.Helper()
 	m := testModule()
-	e := modulestest.New(t, modulestest.Options{}, modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall())), modulestest.StandIn("dns"), m)
+	e := modulestest.New(t, modulestest.Options{}, withStandIns([]modules.Module{modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall())), modulestest.StandIn("dns"), m})...)
 	e.TurnOn(t, "network")
 	e.TurnOn(t, "cluster")
 	return e, m

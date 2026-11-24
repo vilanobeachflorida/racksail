@@ -11,6 +11,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
@@ -72,7 +73,7 @@ func TestJoinConnectAndPlace(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	m := testModule()
-	e := modulestest.New(t, modulestest.Options{}, modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall())), modulestest.StandIn("dns"), m)
+	e := modulestest.New(t, modulestest.Options{}, withStandIns([]modules.Module{modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall())), modulestest.StandIn("dns"), m})...)
 	e.TurnOn(t, "network")
 	e.TurnOn(t, "cluster")
 

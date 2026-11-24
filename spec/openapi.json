@@ -12666,6 +12666,10 @@
               "null"
             ]
           },
+          "unchecked": {
+            "description": "Why the standby couldn't tell whether the websites of the primary, which doesn't answer the panel, still answer, so the pair doesn't fail over on its own",
+            "type": "string"
+          },
           "unfrozen": {
             "description": "Why freezing what the primary still runs for the accounts the standby serves failed, while the primary answers",
             "type": "string"

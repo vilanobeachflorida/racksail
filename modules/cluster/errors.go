@@ -47,4 +47,5 @@ var (
 	ErrStandbyPrimaryUp   = i18n.Define("cluster.standby_primary_up", http.StatusConflict, "The primary of the standby pair {name}, {server}, answers while the standby serves its accounts, of which no copies are made until the pair fails back: fail back soon.")
 	ErrStandbyNotFrozen   = i18n.Define("cluster.standby_not_frozen", http.StatusConflict, "{server}, the primary of the standby pair {name}, may still run what it ran for the accounts the standby serves, since freezing it there failed: {reason}")
 	ErrStandbyHeld        = i18n.Define("cluster.standby_held", http.StatusConflict, "The panel doesn't reach {server}, the primary of the standby pair {name}, but the standby reaches its websites, so the pair doesn't fail over on its own while they still serve visitors.")
+	ErrStandbyUnchecked   = i18n.Define("cluster.standby_unchecked", http.StatusConflict, "The panel doesn't reach {server}, the primary of the standby pair {name}, and the standby couldn't tell whether its websites still answer, so the pair doesn't fail over on its own: {reason}")
 )

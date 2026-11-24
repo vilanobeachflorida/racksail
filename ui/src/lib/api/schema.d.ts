@@ -24614,6 +24614,8 @@ export interface components {
             state?: "standing-by" | "failing-over" | "failed-over" | "failing-back";
             /** @description The subvolumes copied, with the last copy of each */
             subvolumes?: components["schemas"]["ClusterCopiedSubvolume"][] | null;
+            /** @description Why the standby couldn't tell whether the websites of the primary, which doesn't answer the panel, still answer, so the pair doesn't fail over on its own */
+            unchecked?: string;
             /** @description Why freezing what the primary still runs for the accounts the standby serves failed, while the primary answers */
             unfrozen?: string;
         };

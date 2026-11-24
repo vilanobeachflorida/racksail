@@ -82,6 +82,9 @@ func (m *Module) standbysBehind(ctx context.Context, svc *modules.Services) erro
 		if p.Status.State == StateStandingBy && p.Status.Down != nil && p.Status.Reached != nil {
 			behind = append(behind, ErrStandbyHeld.New("server", serverLabel(ctx, svc.Store, p.Spec.Primary), "name", p.Spec.Name))
 		}
+		if p.Status.State == StateStandingBy && p.Status.Down != nil && p.Status.Unchecked != "" {
+			behind = append(behind, ErrStandbyUnchecked.New("server", serverLabel(ctx, svc.Store, p.Spec.Primary), "name", p.Spec.Name, "reason", p.Status.Unchecked))
+		}
 		if p.Spec.Paused || (p.Status.State != StateStandingBy && p.Status.State != "") {
 			continue
 		}

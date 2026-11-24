@@ -91,6 +91,9 @@ type StandbyStatus struct {
 	// Reached is when the standby was first found to reach the websites
 	// of the primary, which doesn't answer the panel.
 	Reached *time.Time `json:"reached,omitempty" doc:"Since when the standby reaches the websites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own"`
+	// Unchecked is why the standby couldn't tell whether the primary's
+	// websites answer, which holds an automatic failover too.
+	Unchecked string `json:"unchecked,omitempty" doc:"Why the standby couldn't tell whether the websites of the primary, which doesn't answer the panel, still answer, so the pair doesn't fail over on its own"`
 	// Unfrozen is why freezing what the primary ran for the accounts the
 	// standby serves last failed.
 	Unfrozen string `json:"unfrozen,omitempty" doc:"Why freezing what the primary still runs for the accounts the standby serves failed, while the primary answers"`
@@ -365,6 +368,8 @@ func standbyPhase(spec StandbySpec, st StandbyStatus) (store.Phase, string) {
 		return store.PhaseDegraded, st.Error
 	case st.State == StateStandingBy && st.Down != nil && st.Reached != nil:
 		return store.PhaseDegraded, "The panel doesn't reach the primary, but the standby reaches its websites, so the pair doesn't fail over on its own."
+	case st.State == StateStandingBy && st.Down != nil && st.Unchecked != "":
+		return store.PhaseDegraded, "The panel doesn't reach the primary, and the standby couldn't tell whether its websites answer, so the pair doesn't fail over on its own: " + st.Unchecked
 	case st.State == StateFailedOver:
 		return store.PhaseDegraded, "The standby serves the primary's accounts."
 	case st.LastCopy == nil && !spec.Paused:
@@ -983,7 +988,7 @@ func (m *Module) failoverWith(ctx context.Context, id store.ID, in FailoverInput
 	}
 	now := time.Now().UTC()
 	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) {
-		st.State, st.FailedOver, st.Provider, st.Down, st.Reached = StateFailedOver, &now, provider, nil, nil
+		st.State, st.FailedOver, st.Provider, st.Down, st.Reached, st.Unchecked = StateFailedOver, &now, provider, nil, nil, ""
 	}); err != nil {
 		return err
 	}
@@ -1457,8 +1462,8 @@ func (m *Module) watchStandbys(ctx context.Context) {
 		}
 		if gone := goneServer(ctx, svc.Store, p.Spec); gone != "" {
 			msg := "The server " + serverLabel(ctx, svc.Store, gone) + " was removed from the cluster, so the pair neither copies nor fails over any more. Remove the pair."
-			if p.Status.Error != msg || p.Status.Down != nil || p.Status.Reached != nil {
-				_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Error, st.Down, st.Reached = msg, nil, nil })
+			if p.Status.Error != msg || p.Status.Down != nil || p.Status.Reached != nil || p.Status.Unchecked != "" {
+				_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Error, st.Down, st.Reached, st.Unchecked = msg, nil, nil, "" })
 			}
 			continue
 		}
@@ -1482,14 +1487,29 @@ func (m *Module) watchStandbys(ctx context.Context) {
 				// A primary whose websites the standby still reaches serves
 				// its visitors: only the panel lost it, and failing over
 				// would leave both servers running the accounts.
-				if m.standbyReaches(ctx, p) {
-					if p.Status.Reached == nil {
-						_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Reached = &now })
+				// One that can't tell holds the failover too: a brief hub
+				// error, or a standby that can't run the check yet, must not
+				// leave both servers running the accounts.
+				reached, err := m.standbyReaches(ctx, p)
+				if err != nil {
+					if msg := err.Error(); p.Status.Unchecked != msg || p.Status.Reached != nil {
+						_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Unchecked, st.Reached = msg, nil })
 					}
 					continue
 				}
-				if p.Status.Reached != nil {
-					_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Reached = nil })
+				if reached {
+					if p.Status.Reached == nil || p.Status.Unchecked != "" {
+						_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) {
+							if st.Reached == nil {
+								st.Reached = &now
+							}
+							st.Unchecked = ""
+						})
+					}
+					continue
+				}
+				if p.Status.Reached != nil || p.Status.Unchecked != "" {
+					_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Reached, st.Unchecked = nil, "" })
 				}
 				// One that failed before it moved anything leaves the pair
 				// standing by; it is tried again once as long has gone by
@@ -1506,8 +1526,8 @@ func (m *Module) watchStandbys(ctx context.Context) {
 			m.freezeFailedOver(ctx, p.ID, p.Spec.Primary, p.Status.Resources, p.Status.Unfrozen)
 		case p.Status.State == StateStandingBy:
 			m.failedOverAlone.Delete(p.ID)
-			if p.Status.Down != nil || p.Status.Reached != nil {
-				_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Down, st.Reached = nil, nil })
+			if p.Status.Down != nil || p.Status.Reached != nil || p.Status.Unchecked != "" {
+				_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Down, st.Reached, st.Unchecked = nil, nil, "" })
 			}
 			if !p.Spec.Paused && (p.Status.NextCopy == nil || !now.Before(*p.Status.NextCopy)) {
 				if _, busy := m.moving.Load(p.ID); !busy {
@@ -1521,12 +1541,12 @@ func (m *Module) watchStandbys(ctx context.Context) {
 
 // standbyReaches reports whether a pair's standby reaches the websites of
 // its primary at the addresses visitors reach it at: its public ones, or
-// its address when it has none.
-func (m *Module) standbyReaches(ctx context.Context, p *store.Object[StandbySpec, StandbyStatus]) bool {
+// its address when it has none. An error means it can't tell.
+func (m *Module) standbyReaches(ctx context.Context, p *store.Object[StandbySpec, StandbyStatus]) (bool, error) {
 	svc := m.services()
 	s, err := Server.Get(ctx, svc.Store, p.Spec.Primary)
 	if err != nil {
-		return false
+		return false, err
 	}
 	var addrs []netip.Addr
 	for _, v := range s.Spec.PublicAddresses {
@@ -1538,17 +1558,20 @@ func (m *Module) standbyReaches(ctx context.Context, p *store.Object[StandbySpec
 		addrs = append(addrs, a)
 	}
 	if len(addrs) == 0 {
-		return false
+		return false, nil
 	}
 	if len(addrs) > maxReach {
 		addrs = addrs[:maxReach]
 	}
 	c, err := m.agentOf(ctx, p.Spec.Standby)
 	if err != nil {
-		return false
+		return false, err
 	}
 	res, err := Reach.Call(ctx, c, ReachInput{Addresses: addrs}, agent.CallOptions{Owner: p.ID})
-	return err == nil && res.Reached != ""
+	if err != nil {
+		return false, err
+	}
+	return res.Reached != "", nil
 }
 
 // goneServer returns the server of a pair that was removed from the

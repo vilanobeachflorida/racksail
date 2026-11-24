@@ -107,6 +107,21 @@ func clusterOfTwo(t *testing.T) (*modulestest.Env, *Module, store.ID, *sim.Machi
 	return clusterOfTwoWith(t, nil, nil)
 }
 
+// withStandIns adds a stand-in for each module the cluster works with that
+// a test doesn't register, so the registry knows every module it names.
+func withStandIns(mods []modules.Module) []modules.Module {
+	have := map[string]bool{}
+	for _, mod := range mods {
+		have[mod.Manifest().ID] = true
+	}
+	for _, id := range testModule().Manifest().Dependencies.Uses {
+		if !have[id] {
+			mods = append(mods, modulestest.StandIn(id))
+		}
+	}
+	return mods
+}
+
 // clusterOfTwoWith is clusterOfTwo with more of what the network and DNS
 // modules provide, and more modules.
 func clusterOfTwoWith(t *testing.T, network, dns []capabilities.Provision, more ...modules.Module) (*modulestest.Env, *Module, store.ID, *sim.Machine) {
@@ -121,7 +136,7 @@ func clusterOfTwoWith(t *testing.T, network, dns []capabilities.Provision, more 
 			svc.Edge = edge.NewTable()
 			return []reconcile.Reconciler{reconcile.Typed(account.Kind, readyAccount{})}
 		},
-	}, append([]modules.Module{modulestest.StandIn("network", network...), modulestest.StandIn("dns", dns...), newPagesModule(), m}, more...)...)
+	}, withStandIns(append([]modules.Module{modulestest.StandIn("network", network...), modulestest.StandIn("dns", dns...), newPagesModule(), m}, more...))...)
 	e.TurnOn(t, "network")
 	if len(dns) > 0 {
 		e.TurnOn(t, "dns")

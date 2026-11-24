@@ -7,6 +7,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -55,7 +56,7 @@ func TestLifecycle(t *testing.T) {
 				}
 			}
 		},
-	}, modulestest.StandIn("network", capabilities.Firewall.Provide(fw)), modulestest.StandIn("dns"))
+	}, withStandIns([]modules.Module{modulestest.StandIn("network", capabilities.Firewall.Provide(fw)), modulestest.StandIn("dns")})...)
 	if h, _ := m.running(); h != nil {
 		t.Error("the hub still runs after the module was removed")
 	}

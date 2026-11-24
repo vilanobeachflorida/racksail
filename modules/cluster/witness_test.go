@@ -67,6 +67,42 @@ func TestAutomaticFailoverAsksTheStandby(t *testing.T) {
 	}
 }
 
+// A pair whose standby can't tell whether the primary's websites answer
+// holds its automatic failover too, and says why, rather than taking the
+// error for a primary that is gone.
+func TestAutomaticFailoverHoldsWhenTheStandbyCantTell(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, _ := clusterOfTwo(t)
+	// The standby refuses to try a loopback address, as one that can't run
+	// the check refuses the call.
+	primary := storeServer(t, e, ServerSpec{Name: "web3", Address: "10.0.0.13", PublicAddresses: []string{"127.0.0.1"}}, true)
+	long := time.Now().UTC().Add(-time.Hour)
+	id := store.NewID(Standby.Info().Prefix)
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{
+			Meta: store.Meta{ID: id, Kind: Standby.Name(), Scope: store.ServerScope()},
+			Spec: modulestest.JSON(t, StandbySpec{Name: "web3-standby", Primary: primary, Standby: web2, Paused: true,
+				Failover: FailoverSpec{Automatic: true}}),
+			Status: modulestest.JSON(t, StandbyStatus{State: StateStandingBy, Copy: "copy", LastCopy: &long, Down: &long}),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m.watchStandbys(ctx)
+	e.Settle(t)
+	p, err := Standby.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Status.State != StateStandingBy || p.Status.Unchecked == "" || p.Status.Phase != store.PhaseDegraded ||
+		!strings.Contains(p.Status.Message, "couldn't tell whether its websites answer") {
+		t.Fatalf("a pair whose standby can't tell shows %+v, want it held and saying why", p.Status)
+	}
+	if err := m.standbysBehind(ctx, m.services()); err == nil || !strings.Contains(err.Error(), "couldn't tell whether its websites still answer") {
+		t.Error("the health report doesn't say the pair holds its failover because the standby couldn't tell")
+	}
+}
+
 // Reaching another server's websites tries ports 443 and 80 of each
 // address and answers with the first that took the connection, in the
 // order asked, and only for other servers' addresses.
@@ -166,24 +202,38 @@ func TestFailedAutomaticFailoverWaitsToTryAgain(t *testing.T) {
 	e, m, web2, _ := clusterOfTwo(t)
 	web3 := storeServer(t, e, ServerSpec{Name: "web3", Address: "10.0.0.13"}, true)
 	id := standbyPairOf(t, e, web3, web2)
-	// web2 answers, but runs a release the panel gives no work.
-	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
-		r, err := tx.Get(ctx, web2)
-		if err != nil {
-			return err
+	// web2 answers the check, then runs a release the panel gives no work
+	// while the failover runs, which fails it before it moves anything.
+	setSkew := func(skew string) {
+		t.Helper()
+		if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+			r, err := tx.Get(ctx, web2)
+			if err != nil {
+				return err
+			}
+			var st ServerStatus
+			if err := json.Unmarshal(r.Status, &st); err != nil {
+				return err
+			}
+			st.Skew = skew
+			raw, err := json.Marshal(st)
+			if err != nil {
+				return err
+			}
+			return tx.UpdateStatus(ctx, web2, raw)
+		}); err != nil {
+			t.Fatal(err)
 		}
-		var st ServerStatus
-		if err := json.Unmarshal(r.Status, &st); err != nil {
-			return err
-		}
-		st.Skew = SkewUnsupported
-		raw, err := json.Marshal(st)
-		if err != nil {
-			return err
-		}
-		return tx.UpdateStatus(ctx, web2, raw)
-	}); err != nil {
+	}
+	was, err := Server.Get(ctx, e.Store, web2)
+	if err != nil {
 		t.Fatal(err)
+	}
+	watch := func() {
+		t.Helper()
+		setSkew(was.Status.Skew)
+		m.watchStandbys(ctx)
+		setSkew(SkewUnsupported)
 	}
 	tries := func() int {
 		t.Helper()
@@ -194,7 +244,7 @@ func TestFailedAutomaticFailoverWaitsToTryAgain(t *testing.T) {
 		}
 		return len(list)
 	}
-	m.watchStandbys(ctx)
+	watch()
 	if n := tries(); n != 1 {
 		t.Fatalf("the pair tried to fail over %d times, want once", n)
 	}
@@ -205,13 +255,13 @@ func TestFailedAutomaticFailoverWaitsToTryAgain(t *testing.T) {
 	if p.Status.State != StateStandingBy || p.Status.Error == "" {
 		t.Errorf("a failover on its own that failed early left %+v", p.Status)
 	}
-	m.watchStandbys(ctx)
+	watch()
 	if n := tries(); n != 1 {
 		t.Errorf("the pair tried again at once: %d tries", n)
 	}
 	// Once as long has gone by, it tries again.
 	m.failedOverAlone.Store(id, time.Now().UTC().Add(-p.Spec.Failover.after()))
-	m.watchStandbys(ctx)
+	watch()
 	if n := tries(); n != 2 {
 		t.Errorf("the pair tried %d times once the time went by, want twice", n)
 	}
