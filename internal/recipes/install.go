@@ -1346,9 +1346,11 @@ type installationReconciler struct {
 	e *Engine
 }
 
-// Plan snapshots the data of an installation that is upgraded with the
-// snapshot-then-replace strategy, before its resources change, and lists
-// the upstream files applying it checks.
+// Plan snapshots the data of an installation upgraded to another version
+// with the snapshot-then-replace strategy, before its resources change,
+// and lists the upstream files applying it checks. A new revision at the
+// version installed takes no snapshot: the data stays as that version
+// keeps it.
 func (r installationReconciler) Plan(ctx context.Context, obj *store.Object[InstallationSpec, InstallationStatus], req reconcile.Request) (reconcile.Plan, error) {
 	if obj.Deleted() {
 		return reconcile.Plan{}, nil

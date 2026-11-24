@@ -46,13 +46,15 @@ Files a recipe downloads from upstream, such as an app's release archive, are pi
 
 ## Upgrading
 
-While the marketplace is on, the panel looks in each installation's catalog for a newer version, and the installation's status names it when there is one. A recipe can also change without a new version of what it installs, as when its catalog changes the settings it installs a runtime with: the catalog then lists it with a higher `revision`, and the status names that revision of the version installed. An upgrade to either is one change set too, in the way the recipe says:
+While the marketplace is on, the panel looks in each installation's catalog for a newer version, and the installation's status names it when there is one. A recipe can also change without a new version of what it installs, as when its catalog changes the settings it installs a runtime with: the catalog then lists it with a higher `revision`, and the status names that revision of the version installed. An upgrade to either is one change set too. To a new version, it goes the way the recipe says:
 
 | Strategy | What happens |
 |---|---|
 | `in-place` | The resources are updated to the new version |
 | `snapshot-then-replace` | The data is snapshotted first, then the resources are updated |
 | `manual` | The panel doesn't upgrade it; the recipe's notes say how |
+
+A new revision keeps the version, and so the data as it is: the resources are updated in place, with no snapshot whatever the strategy, unless the recipe says it's upgraded by hand. Backups still cover the data, databases through their dumps.
 
 Resources both versions have are updated, ones the new version adds are created, and ones it dropped are removed unless they hold data or are still in use, such as a runtime sites run on, which their module then looks after. An updated resource keeps what the panel filled in when it was made and neither version of the recipe sets, such as where an app keeps its data. Passwords given at install are kept; you only give values for inputs the new version adds.
 

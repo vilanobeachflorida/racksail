@@ -239,6 +239,9 @@ function panel(routes: Record<string, Route> = {}) {
 /** An installation whose catalog changed its recipe at the version installed. */
 const revised = { ...installation, upgrade: "1.0.0", upgradeRevision: 2 };
 
+/** An installation whose recipe snapshots its data before a new version. */
+const keeping = { ...installation, strategy: "snapshot-then-replace" };
+
 const revisedRoutes: Record<string, Route> = {
   "GET /api/v1/marketplace/installations": () => json({ installations: [revised] }),
   [`GET /api/v1/marketplace/installations/${installation.id}`]: () => json(revised),
@@ -452,6 +455,26 @@ describe("the marketplace's screens", () => {
     expect(screen.getByText(/it keeps 1\.0\.0\./)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Upgrade to the new revision" }));
     await waitFor(() => expect(sent.some((r) => r.path.endsWith("/upgrade"))).toBe(true));
+  });
+
+  it("say a new version of an item that keeps data snapshots the data first", async () => {
+    show(`/marketplace/installed/${installation.id}`, {
+      [`GET /api/v1/marketplace/installations/${installation.id}`]: () => json(keeping),
+    });
+    expect(
+      await screen.findByText(/Its data is snapshotted first, then it moves to the new version\./),
+    ).toBeInTheDocument();
+  });
+
+  it("say a new revision of an item that keeps data leaves the data as it is", async () => {
+    show(`/marketplace/installed/${installation.id}`, {
+      [`GET /api/v1/marketplace/installations/${installation.id}`]: () =>
+        json({ ...keeping, upgrade: "1.0.0", upgradeRevision: 2 }),
+    });
+    expect(
+      await screen.findByText(/its data isn't snapshotted first as it is for a new version/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Its data is snapshotted first/)).not.toBeInTheDocument();
   });
 
   it("list the catalogs with their keys' fingerprints, and add one", async () => {

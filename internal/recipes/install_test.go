@@ -12,6 +12,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,7 +22,9 @@ import (
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
 	"golang.org/x/crypto/blake2b"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/updates/sigstore"
 	"github.com/vilanobeachflorida/racksail/internal/updates/sigstore/sigstoretest"
@@ -559,6 +562,63 @@ func TestRevisionUpgradesAreFound(t *testing.T) {
 	}
 	if st := status(); st.Upgrade != "" {
 		t.Errorf("the revision installed is offered again: %+v", st)
+	}
+}
+
+// resourcesReader reads the resources it holds, for a plan that looks at
+// the resources an installation lists.
+type resourcesReader []*store.Resource
+
+func (r resourcesReader) Get(_ context.Context, id store.ID) (*store.Resource, error) {
+	for _, res := range r {
+		if res.ID == id {
+			return res, nil
+		}
+	}
+	return nil, store.ErrNotFound.New("what", string(id))
+}
+
+func (r resourcesReader) List(context.Context, store.Query) (*store.Page, error) {
+	return &store.Page{}, nil
+}
+
+// An upgrade to another version of an item that snapshots its data first
+// snapshots what holds data before its resources change. A new revision
+// at the version installed takes no snapshot, since the data stays as
+// that version keeps it, as the marketplace says before the upgrade.
+func TestOnlyNewVersionsSnapshotTheData(t *testing.T) {
+	db := &store.Resource{Meta: store.Meta{ID: store.NewID("db"), Kind: "databases.database"}}
+	e := NewEngine(EngineOptions{
+		DataKinds: func(kind string) bool { return kind == "databases.database" },
+		DataPaths: func(_ context.Context, r *store.Resource) ([]string, error) {
+			return []string{"/srv/databases/" + string(r.ID)}, nil
+		},
+	})
+	obj := &store.Object[InstallationSpec, InstallationStatus]{Meta: store.Meta{ID: store.NewID("inst"), Kind: InstallationKind.Name()}}
+	obj.Spec = InstallationSpec{Item: "wordpress", Name: "WordPress", Version: "6.8.3", Revision: 2,
+		Recipe:    wordpress + "upgrade: {strategy: snapshot-then-replace}\n",
+		Resources: []InstalledResource{{Name: "db", Kind: db.Kind, ID: db.ID}}}
+	for _, c := range []struct {
+		name, applied string
+		snapshot      bool
+	}{
+		{"an install", "", false},
+		{"an upgrade from 6.8.2", "6.8.2", true},
+		{"a new revision of 6.8.3", "6.8.3", false},
+	} {
+		obj.Status.Applied = c.applied
+		plan, err := installationReconciler{e: e}.Plan(context.Background(), obj, reconcile.Request{Read: resourcesReader{db}})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		i := slices.IndexFunc(plan.Steps, func(s agent.Step) bool { return s.Op == agent.SnapshotPaths.Name() })
+		if (i >= 0) != c.snapshot {
+			t.Errorf("%s snapshots the data: %v, %s", c.name, i >= 0, mustJSON(plan.Steps))
+			continue
+		}
+		if i >= 0 && !strings.Contains(string(mustJSON(plan.Steps[i].Input)), "/srv/databases/"+string(db.ID)) {
+			t.Errorf("%s snapshots %s", c.name, mustJSON(plan.Steps[i].Input))
+		}
 	}
 }
 
