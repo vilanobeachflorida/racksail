@@ -498,11 +498,35 @@ func (m *Module) Suggest(ctx context.Context, rd store.Reader, role string) (Ran
 	}
 	ranked := Rank(p, role, cands)
 	if len(ranked) == 0 || !ranked[0].Eligible {
-		reason := "the cluster has no server"
-		if len(ranked) > 0 {
-			reason = ranked[0].Name + ": " + ranked[0].Reason
-		}
-		return Ranked{}, ranked, ErrNoCapacity.New("reason", reason)
+		return Ranked{}, ranked, ErrNoCapacity.New("reason", noCapacityReason(ranked))
 	}
 	return ranked[0], ranked, nil
+}
+
+// noCapacityReason says why no server can take a resource. The servers
+// that could but for their state come first, such as one that is offline
+// or full, then the panel's own server the settings keep accounts off;
+// servers without the role count only when no server has it, since they
+// are rarely what to fix.
+func noCapacityReason(ranked []Ranked) string {
+	if len(ranked) == 0 {
+		return "the cluster has no server"
+	}
+	var near, panel, lacking []string
+	for _, r := range ranked {
+		line := r.Name + ": " + r.Reason
+		switch {
+		case r.Refusal != nil && r.Refusal.Code == RefusePanel:
+			panel = append(panel, line)
+		case r.Refusal != nil && r.Refusal.Code == RefuseRole:
+			lacking = append(lacking, line)
+		default:
+			near = append(near, line)
+		}
+	}
+	reasons := append(near, panel...)
+	if len(reasons) == 0 {
+		reasons = lacking
+	}
+	return strings.Join(reasons, "; ")
 }

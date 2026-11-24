@@ -152,3 +152,27 @@ func TestValidateServer(t *testing.T) {
 		}
 	}
 }
+
+// With nothing to take an account, the reason names first the server that
+// could but for its state, not the panel's own server the settings keep
+// accounts off, and servers without the role only when none has it.
+func TestNoCapacityReasonNamesTheServerToFix(t *testing.T) {
+	cands := []Candidate{
+		{Name: "panel", Panel: true, Online: true},
+		{ID: "srv_b", Name: "web2", Roles: []string{RoleWeb}},
+		{ID: "srv_c", Name: "db1", Roles: []string{RoleDatabase}, Online: true},
+	}
+	got := noCapacityReason(Rank(PlacementSpec{}, RoleWeb, cands))
+	if !strings.HasPrefix(got, "web2: its agent doesn't answer") || !strings.Contains(got, "panel: the placement settings") ||
+		strings.Contains(got, "db1") {
+		t.Errorf("the reason is %q, want web2's first, then the panel's, and not db1's", got)
+	}
+	online := []Candidate{{ID: "srv_b", Name: "web2", Roles: []string{RoleWeb}, Online: true}, cands[2]}
+	only := noCapacityReason(Rank(PlacementSpec{IncludePanel: true}, RoleVMs, online))
+	if !strings.Contains(only, "web2: it doesn't have the vms role") || !strings.Contains(only, "db1: it doesn't have the vms role") {
+		t.Errorf("with no server having the role, the reason is %q", only)
+	}
+	if got := noCapacityReason(nil); got != "the cluster has no server" {
+		t.Errorf("an empty cluster's reason is %q", got)
+	}
+}
