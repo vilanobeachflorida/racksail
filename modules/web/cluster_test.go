@@ -236,8 +236,9 @@ func TestRuntimeInstalledOnTheSiteServer(t *testing.T) {
 	spec := func(name string) SiteSpec {
 		return SiteSpec{Name: name, Domains: []SiteDomain{{Name: name + ".example.com"}}, Stack: StackPHP, Runtime: RuntimeRef{Version: "8.4"}}
 	}
-	if s := e.create(t, spec("shop"), nil); s.Status.Phase != store.PhaseReady {
-		t.Fatalf("the site is %s: %s", s.Status.Phase, s.Status.Message)
+	shop := e.create(t, spec("shop"), nil)
+	if shop.Status.Phase != store.PhaseReady {
+		t.Fatalf("the site is %s: %s", shop.Status.Phase, shop.Status.Message)
 	}
 	if rt := e.runtimeOf(t, RuntimePHP, "8.4"); !rt.Status.Installed {
 		t.Fatalf("PHP 8.4 isn't installed: %+v", rt.Status)
@@ -277,6 +278,31 @@ func TestRuntimeInstalledOnTheSiteServer(t *testing.T) {
 	}
 	if _, err := m.Backend().Files.Stat(ctx, old); err == nil {
 		t.Error("the older Composer is still on web2")
+	}
+
+	// web2's line leads to the older Composer again. Once no site needs
+	// them, the runtimes go from web2 as from the panel's own server, that
+	// Composer among them.
+	if _, err := agent.Execute(ctx, w.agent, []agent.Step{
+		agent.EnsureDir.Step(agent.EnsureDirInput{Path: old, Mode: 0o755}),
+		agent.EnsureSymlink.Step(agent.EnsureSymlinkInput{Path: composer, Target: "2.9.0"}),
+	}, agent.CallOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Delete the sites", Changes: []changeset.Change{
+		{Op: changeset.OpDelete, Kind: Site.Name(), ID: shop.ID},
+		{Op: changeset.OpDelete, Kind: Site.Name(), ID: cs.Changes[0].ID},
+	}})
+	e.Settle(t)
+	for name, machine := range map[string]*sim.Machine{"the panel's own server": e.Machine, "web2": m} {
+		if got, err := machine.Backend().Packages.Installed(ctx, "php8.4-fpm", "php8.4-cli"); err != nil || len(got) != 0 {
+			t.Errorf("PHP 8.4's packages on %s: %v, %v", name, got, err)
+		}
+	}
+	for _, p := range []string{composer, runtimeDir(RuntimeComposer, patch), old} {
+		if _, err := m.Backend().Files.Stat(ctx, p); err == nil {
+			t.Errorf("%s is still on web2", p)
+		}
 	}
 }
 
