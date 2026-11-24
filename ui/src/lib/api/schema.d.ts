@@ -17197,13 +17197,13 @@ export interface paths {
         };
         /**
          * List runtimes
-         * @description A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more. One a runtime item from the catalog installed stays until the item is uninstalled, and the item can't be uninstalled while sites run on it. Patch releases roll forward automatically; the line stays as chosen. Lists the runtimes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more, unless a runtime item from the catalog installed it, which keeps it while the item is installed. Patch releases roll forward automatically; the line stays as chosen. Lists the runtimes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listWebRuntimes"];
         put?: never;
         /**
          * Create a runtime
-         * @description A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more. One a runtime item from the catalog installed stays until the item is uninstalled, and the item can't be uninstalled while sites run on it. Patch releases roll forward automatically; the line stays as chosen. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more, unless a runtime item from the catalog installed it, which keeps it while the item is installed. Patch releases roll forward automatically; the line stays as chosen. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createWebRuntime"];
         delete?: never;
@@ -17221,7 +17221,7 @@ export interface paths {
         };
         /**
          * Get a runtime
-         * @description Returns one runtime: its settings (spec), and what Racksail last saw of it (status). A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more. One a runtime item from the catalog installed stays until the item is uninstalled, and the item can't be uninstalled while sites run on it. Patch releases roll forward automatically; the line stays as chosen.
+         * @description Returns one runtime: its settings (spec), and what Racksail last saw of it (status). A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more, unless a runtime item from the catalog installed it, which keeps it while the item is installed. Patch releases roll forward automatically; the line stays as chosen.
          */
         get: operations["getWebRuntime"];
         /**
@@ -33937,8 +33937,13 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
-            /** @description A newer version the catalog offers */
+            /** @description A newer version the catalog offers, or the version installed when it offers a newer revision of the recipe */
             upgrade?: string;
+            /**
+             * Format: int64
+             * @description The revision of the recipe the catalog offers at that version
+             */
+            upgradeRevision?: number;
         };
         InstallationsOutputBody: {
             /** @description What is installed that you may see, by name */
@@ -34034,6 +34039,11 @@ export interface components {
             recipe: unknown;
             /** @description What the server must have before it can be installed */
             requires?: components["schemas"]["Requirements"];
+            /**
+             * Format: int64
+             * @description The revision of its recipe, which goes up when the recipe changes without a new version of the software
+             */
+            revision?: number;
             /** @description The SHA-256 of its recipe */
             sha256: string;
             /** @description What it is, in a line */
@@ -34274,6 +34284,11 @@ export interface components {
             path: string;
             /** @description What the server must have before it can be installed */
             requires?: components["schemas"]["Requirements"];
+            /**
+             * Format: int64
+             * @description The revision of its recipe, which goes up when the recipe changes without a new version of the software
+             */
+            revision?: number;
             /** @description The SHA-256 of its recipe */
             sha256: string;
             /** @description What it is, in a line */
@@ -36618,8 +36633,13 @@ export interface components {
              * @description When it was last installed, upgraded or changed
              */
             updatedAt: string;
-            /** @description A newer version its catalog offers */
+            /** @description A newer version its catalog offers, or the version installed when it offers a newer revision of the recipe */
             upgrade?: string;
+            /**
+             * Format: int64
+             * @description The revision of the recipe its catalog offers at that version
+             */
+            upgradeRevision?: number;
             /** @description The version installed */
             version: string;
         };
@@ -36675,6 +36695,11 @@ export interface components {
             recipe: unknown;
             /** @description What the server must have before it can be installed */
             requires?: components["schemas"]["Requirements"];
+            /**
+             * Format: int64
+             * @description The revision of its recipe, which goes up when the recipe changes without a new version of the software
+             */
+            revision?: number;
             /** @description The SHA-256 of its recipe */
             sha256: string;
             /** @description What it is, in a line */
@@ -50534,7 +50559,7 @@ export interface components {
              */
             name: string;
         };
-        /** @description Runtime: A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more. One a runtime item from the catalog installed stays until the item is uninstalled, and the item can't be uninstalled while sites run on it. Patch releases roll forward automatically; the line stays as chosen. */
+        /** @description Runtime: A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more, unless a runtime item from the catalog installed it, which keeps it while the item is installed. Patch releases roll forward automatically; the line stays as chosen. */
         WebRuntime: {
             /**
              * Format: date-time

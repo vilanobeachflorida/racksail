@@ -4,14 +4,15 @@ kind: runtime
 id: php-5-4
 name: PHP 5.4
 version: "5.4.45"
+revision: 1
 summary: PHP 5.4, at its end of life, with the extensions the applications that still need it use.
 description: >-
   PHP 5.4.45 with apcu, bcmath, curl, exif, gd, imagick, intl, mbstring, mcrypt, mysql, mysqli, opcache,
   pdo_mysql, pdo_pgsql, redis, soap, sodium, xmlrpc and zip, besides the extensions every build has. The
   builder downloads it prebuilt and signed by Racksail's builds workflow, or compiles it on the server in a
   Debian 8 build root. PHP 5.4 is at its end of life: upstream no longer fixes it, even for security. It stays
-  available for the sites that can't leave it yet, which run in the strictest sandbox with a warning in the
-  panel.
+  available for the sites that can't leave it yet, which run in the strictest sandbox, with the web
+  application firewall blocking attacks whatever their own setting, and a warning in the panel.
 license: PHP-3.01
 licenseClass: open-source
 homepage: https://www.php.net/

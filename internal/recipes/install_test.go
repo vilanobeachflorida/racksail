@@ -493,3 +493,92 @@ func TestTitlesNameTheVersionOnce(t *testing.T) {
 		}
 	}
 }
+
+// An item whose version is a line changes by new revisions of its recipe,
+// which the panel finds as upgrades and forgets once applied. A recipe
+// changed at the same version without a newer revision is no upgrade,
+// since UpgradeRequest wouldn't make one.
+func TestRevisionUpgradesAreFound(t *testing.T) {
+	ctx := context.Background()
+	srv := healthServer(t)
+	recipe := checkedRecipe(srv)
+	c := newCatalogServer(t)
+	c.add(recipe, nil)
+	p := newPanel(t, nil)
+	cat := p.addCatalog(t, c, c.srv.URL)
+	if _, err := p.catalogs.Sync(ctx, cat); err != nil {
+		t.Fatal(err)
+	}
+	req, err := p.recipes.InstallRequest(ctx, InstallInput{Source: Source{Catalog: cat, Item: "wordpress"}, Scope: p.newAccount(t),
+		Inputs: map[string]any{"domain": "blog.example.com", "dbPassword": "correct horse"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cs := p.submit(t, req); cs.State != changeset.StateApplied {
+		t.Fatalf("install: %s %s", cs.State, mustJSON(cs.Error))
+	}
+	id := req.Changes[0].ID
+	status := func() InstallationStatus {
+		t.Helper()
+		p.recipes.findUpgrade(ctx, InstallationKind, id)
+		inst, err := InstallationKind.Get(ctx, p.store, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return inst.Status
+	}
+	if st := status(); st.Upgrade != "" || st.UpgradeRevision != 0 {
+		t.Fatalf("the recipe installed is offered as an upgrade: %+v", st)
+	}
+
+	c.add(strings.Replace(recipe, "summary: The blogging platform and CMS.", "summary: The blogging platform.", 1), nil)
+	if _, err := p.catalogs.Sync(ctx, cat); err != nil {
+		t.Fatal(err)
+	}
+	if st := status(); st.Upgrade != "" {
+		t.Errorf("a recipe changed without a newer revision is offered: %+v", st)
+	}
+
+	c.add(strings.Replace(recipe, `version: "6.8.3"`, "version: \"6.8.3\"\nrevision: 2", 1), nil)
+	if _, err := p.catalogs.Sync(ctx, cat); err != nil {
+		t.Fatal(err)
+	}
+	if st := status(); st.Upgrade != "6.8.3" || st.UpgradeRevision != 2 {
+		t.Fatalf("the newer revision isn't offered: %+v", st)
+	}
+	up, err := p.recipes.UpgradeRequest(ctx, id, UpgradeInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cs := p.submit(t, up); cs.State != changeset.StateApplied {
+		t.Fatalf("upgrade: %s %s", cs.State, mustJSON(cs.Error))
+	}
+	inst, err := InstallationKind.Get(ctx, p.store, id)
+	if err != nil || inst.Spec.Revision != 2 || inst.Status.Upgrade != "" || inst.Status.UpgradeRevision != 0 {
+		t.Fatalf("after the upgrade the installation is at revision %d, offered %+v: %v", inst.Spec.Revision, inst.Status, err)
+	}
+	if st := status(); st.Upgrade != "" {
+		t.Errorf("the revision installed is offered again: %+v", st)
+	}
+}
+
+func TestOffered(t *testing.T) {
+	installed := InstallationSpec{Version: "8.4", Revision: 2, RecipeSHA256: "aaa"}
+	for _, c := range []struct {
+		name     string
+		item     IndexItem
+		version  string
+		revision int
+	}{
+		{"the same recipe", IndexItem{Version: "8.4", Revision: 2, SHA256: "aaa"}, "", 0},
+		{"a newer revision", IndexItem{Version: "8.4", Revision: 3, SHA256: "bbb"}, "8.4", 3},
+		{"another recipe at the same revision", IndexItem{Version: "8.4", Revision: 2, SHA256: "bbb"}, "", 0},
+		{"an older revision", IndexItem{Version: "8.4", Revision: 1, SHA256: "bbb"}, "", 0},
+		{"another version", IndexItem{Version: "8.5", SHA256: "ccc"}, "8.5", 0},
+		{"another version at a revision", IndexItem{Version: "8.5", Revision: 4, SHA256: "ccc"}, "8.5", 4},
+	} {
+		if version, revision := offered(installed, c.item); version != c.version || revision != c.revision {
+			t.Errorf("%s offers %q at revision %d, not %q at %d", c.name, version, revision, c.version, c.revision)
+		}
+	}
+}

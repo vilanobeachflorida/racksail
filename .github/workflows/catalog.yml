@@ -5,6 +5,11 @@ name: Catalog
 # GitHub Container Registry. It runs when the catalog changes on main, and
 # every day, so items unmaintained for too long drop out of the index. Pull
 # requests check the catalog in the CI workflow.
+#
+# Every day it also writes the items modules' tables write as of that day,
+# and proposes them when a version's end of life came since: the items say
+# whether an end came as of the day recipestest.ItemsAsOf names, not the
+# day their tests run, so that make check never fails on its own.
 on:
   push:
     branches: [main]
@@ -84,3 +89,40 @@ jobs:
             catalog/index.json:application/vnd.racksail.catalog.index.v1+json \
             catalog/index.json.sig:application/vnd.racksail.catalog.signature.v1 \
             catalog.tar.gz:application/vnd.racksail.catalog.archive.v1.tar+gzip
+
+  end-of-life:
+    name: Versions past their end of life
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ secrets.RACKSAIL_BOT_TOKEN || github.token }}
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Propose the items as of today
+        env:
+          GH_TOKEN: ${{ secrets.RACKSAIL_BOT_TOKEN || github.token }}
+        run: |
+          today=$(date -u +%Y-%m-%d)
+          sed -i "s/^const ItemsAsOf = \".*\"$/const ItemsAsOf = \"$today\"/" internal/recipes/recipestest/recipestest.go
+          grep -q "^const ItemsAsOf = \"$today\"$" internal/recipes/recipestest/recipestest.go
+          go test ./modules/web ./modules/builder ./modules/databases -run TestTheCatalogHas -update
+          if git diff --quiet -- catalog/; then
+            echo "No version the catalog's items name reached its end of life since they were written."
+            exit 0
+          fi
+          branch=catalog/end-of-life
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch --create "$branch"
+          git commit --all --message "Write the catalog's items as of $today"
+          git push --force origin "$branch"
+          if [ -z "$(gh pr list --head "$branch" --json number --jq '.[].number')" ]; then
+            gh pr create --head "$branch" --title "Write the catalog's items as of $today" \
+              --body "A version the official catalog's items name reached its end of life since they were written, so this moves recipestest.ItemsAsOf to $today and writes the items again: theirs now say the end came, and each one that changed is a new revision of its recipe, which panels that installed it offer as an upgrade."
+          fi

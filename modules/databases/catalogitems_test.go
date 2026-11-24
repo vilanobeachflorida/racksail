@@ -18,6 +18,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
+	"github.com/vilanobeachflorida/racksail/internal/recipes/recipestest"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -29,6 +30,26 @@ import (
 // -update rewrites them.
 
 const catalogServices = "../../catalog/services"
+
+// serviceHeader starts every item the engines table writes, which tells
+// them from items kept in catalog/services by hand.
+const serviceHeader = "# Written from the databases module's engines by go test ./modules/databases -update; edit those instead.\n"
+
+// serviceEnds are the days upstream stops fixing engine versions, from
+// each project's published lifecycle, by item: the items name the day, or
+// say it came. A version upstream gives no day for says nothing of one.
+var serviceEnds = map[string]string{
+	"mariadb-10-11":      "2028-02-16",
+	"mariadb-11-4":       "2029-05-29",
+	"mysql-8-0":          "2026-04-30",
+	"mysql-8-4":          "2032-04-30",
+	"percona-server-8-0": "2026-04-30",
+	"postgresql-14":      "2026-11-12",
+	"postgresql-15":      "2027-11-11",
+	"postgresql-16":      "2028-11-09",
+	"postgresql-17":      "2029-11-08",
+	"postgresql-18":      "2030-11-14",
+}
 
 // serviceItem says what the catalog tells of an engine beyond the table.
 type serviceItem struct {
@@ -96,23 +117,6 @@ func serviceID(e engine, v engineVersion) string {
 	return serviceItems[e.ID].Slug + "-" + strings.ReplaceAll(v.Version, ".", "-")
 }
 
-func wrapText(text, indent string, width int) string {
-	var b strings.Builder
-	line := indent
-	for _, w := range strings.Fields(text) {
-		if len(line) > len(indent) && len(line)+1+len(w) > width {
-			b.WriteString(strings.TrimRight(line, " ") + "\n")
-			line = indent
-		}
-		if len(line) > len(indent) {
-			line += " "
-		}
-		line += w
-	}
-	b.WriteString(line + "\n")
-	return b.String()
-}
-
 // serviceOrigin says where an engine version's software comes from and how
 // it is checked.
 func serviceOrigin(e engine, v engineVersion) string {
@@ -151,9 +155,26 @@ func renderServiceItem(t *testing.T, e engine, v engineVersion) string {
 	name := e.Title + " " + v.Version
 	archs := v.architectures()
 
+	// What an item says of its version's end of life holds whatever the
+	// day: it is judged as of recipestest.ItemsAsOf, and a day still to
+	// come is named, which stays true past it.
+	ended, end := false, ""
+	if eol, ok := serviceEnds[id]; ok {
+		var err error
+		if ended, err = recipestest.Ended(eol); err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		if end, err = recipestest.Day(eol); err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+	}
+
 	summary := fmt.Sprintf("%s as a database server the server's accounts share.", name)
-	if !e.sql() {
+	switch {
+	case !e.sql():
 		summary = fmt.Sprintf("%s as a cache the server's sites share.", name)
+	case ended:
+		summary = fmt.Sprintf("%s, at its end of life, as a database server for the databases that still need it.", name)
 	}
 	desc := fmt.Sprintf("%s, %s. ", name, item.What) + serviceOrigin(e, v)
 	if len(archs) < len(machineArchitectures) {
@@ -178,13 +199,20 @@ func renderServiceItem(t *testing.T, e engine, v engineVersion) string {
 	if v.Default {
 		desc += fmt.Sprintf(" %s is the version new %s servers get.", v.Version, e.Title)
 	}
+	switch {
+	case ended:
+		desc += fmt.Sprintf(" %s reached its end of life on %s: upstream no longer fixes it, even for security. It stays available "+
+			"for the databases that can't leave it yet; move them to a newer version's server when you can.", name, end)
+	case end != "":
+		desc += fmt.Sprintf(" Upstream fixes %s until its end of life on %s; plan to move its databases to a newer version's server by then.", name, end)
+	}
 
 	var b strings.Builder
-	b.WriteString("# Written from the databases module's engines by go test ./modules/databases -update; edit those instead.\n")
+	b.WriteString(serviceHeader)
 	b.WriteString("format: 1\nkind: service\n")
 	fmt.Fprintf(&b, "id: %s\nname: %s\nversion: %q\n", id, name, v.Version)
 	fmt.Fprintf(&b, "summary: %s\n", summary)
-	b.WriteString("description: >-\n" + wrapText(desc, "  ", 110))
+	b.WriteString("description: >-\n" + recipestest.Fold(desc, "  ", 110))
 	fmt.Fprintf(&b, "license: %s\nlicenseClass: open-source\nhomepage: %s\nsource: %s\n", up.license, up.homepage, item.Source)
 	category := "databases"
 	if !e.sql() {
@@ -258,14 +286,16 @@ func renderServiceItem(t *testing.T, e engine, v engineVersion) string {
 }
 
 // TestTheCatalogHasEveryEngineVersion writes or checks the catalog's
-// service items, one per engine version.
+// service items, one per engine version, and removes, or reports, an item
+// of a version the module no longer runs, which would install nothing that
+// works.
 func TestTheCatalogHasEveryEngineVersion(t *testing.T) {
-	want := map[string]bool{}
+	var items []recipestest.Item
+	ids := map[string]bool{}
 	for _, e := range engines {
 		for _, v := range e.Versions {
 			id := serviceID(e, v)
-			want[id] = true
-			dir := filepath.Join(catalogServices, id)
+			ids[id] = true
 			text := renderServiceItem(t, e, v)
 			r, err := recipes.Parse([]byte(text))
 			if err != nil {
@@ -274,50 +304,15 @@ func TestTheCatalogHasEveryEngineVersion(t *testing.T) {
 			if len(r.Resources) != 1 || r.Resources[0].Kind != Server.Name() {
 				t.Fatalf("%s: resources %+v", id, r.Resources)
 			}
-			icon := serviceItems[e.ID].Icon
-			if *update {
-				if err := os.MkdirAll(dir, 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "recipe.yaml"), []byte(text), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "icon.svg"), []byte(icon), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				continue
-			}
-			got, err := os.ReadFile(filepath.Join(dir, "recipe.yaml"))
-			if err != nil {
-				t.Errorf("%v (run go test ./modules/databases -update to write it)", err)
-				continue
-			}
-			if string(got) != text {
-				t.Errorf("%s/recipe.yaml isn't what the engines table says now (run go test ./modules/databases -update):\n%s", id, text)
-			}
-			if got, err := os.ReadFile(filepath.Join(dir, "icon.svg")); err != nil || string(got) != icon {
-				t.Errorf("%s/icon.svg isn't the engine's icon (run go test ./modules/databases -update): %v", id, err)
-			}
+			items = append(items, recipestest.Item{ID: id, Recipe: text, Icon: serviceItems[e.ID].Icon})
 		}
 	}
-	// An item whose version the module no longer runs would install
-	// nothing that works.
-	entries, err := os.ReadDir(catalogServices)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, en := range entries {
-		if !en.IsDir() || want[en.Name()] {
-			continue
+	for id := range serviceEnds {
+		if !ids[id] {
+			t.Errorf("serviceEnds has an end of life for %s, which is no engine version the module runs", id)
 		}
-		if *update {
-			if err := os.RemoveAll(filepath.Join(catalogServices, en.Name())); err != nil {
-				t.Fatal(err)
-			}
-			continue
-		}
-		t.Errorf("catalog/services/%s is no engine version the module runs (run go test ./modules/databases -update)", en.Name())
 	}
+	recipestest.Writer{Dir: catalogServices, Header: serviceHeader, Command: "go test ./modules/databases -update", Update: *update}.Sync(t, items)
 }
 
 // Every service item installs on a fresh server as its install test does:
@@ -429,7 +424,7 @@ func TestServiceItemUpgradesKeepTheServer(t *testing.T) {
 			srv := obj.Spec.Resources[0].ID
 			before := te.serverObj(t, srv)
 
-			files[id+".yaml"] = &fstest.MapFile{Data: []byte(strings.Replace(string(data), "\nversion: \""+r.Version+"\"\n", "\nversion: \""+r.Version+"\"\nrevision: 2\n", 1))}
+			files[id+".yaml"] = &fstest.MapFile{Data: recipestest.NextRevision(t, data)}
 			req, err = engine.UpgradeRequest(ctx, inst, recipes.UpgradeInput{})
 			if err != nil {
 				t.Fatal(err)
@@ -442,7 +437,7 @@ func TestServiceItemUpgradesKeepTheServer(t *testing.T) {
 			if after.Status.Phase != store.PhaseReady || !reflect.DeepEqual(after.Spec, before.Spec) {
 				t.Fatalf("after the upgrade the server is %s with %+v, not %+v", after.Status.Phase, after.Spec, before.Spec)
 			}
-			if obj, err := engine.Installation(ctx, inst); err != nil || obj.Spec.Revision != 2 || obj.Spec.Version != r.Version {
+			if obj, err := engine.Installation(ctx, inst); err != nil || obj.Spec.Revision != r.Revision+1 || obj.Spec.Version != r.Version {
 				t.Fatalf("the installation after the upgrade: %+v, %v", obj, err)
 			}
 		})

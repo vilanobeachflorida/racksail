@@ -46,7 +46,7 @@ Files a recipe downloads from upstream, such as an app's release archive, are pi
 
 ## Upgrading
 
-While the marketplace is on, the panel looks in each installation's catalog for a newer version, and the installation's status names it when there is one. An upgrade is one change set too, in the way the recipe says:
+While the marketplace is on, the panel looks in each installation's catalog for a newer version, and the installation's status names it when there is one. A recipe can also change without a new version of what it installs, as when its catalog changes the settings it installs a runtime with: the catalog then lists it with a higher `revision`, and the status names that revision of the version installed. An upgrade to either is one change set too, in the way the recipe says:
 
 | Strategy | What happens |
 |---|---|
@@ -54,11 +54,11 @@ While the marketplace is on, the panel looks in each installation's catalog for 
 | `snapshot-then-replace` | The data is snapshotted first, then the resources are updated |
 | `manual` | The panel doesn't upgrade it; the recipe's notes say how |
 
-Resources both versions have are updated, ones the new version adds are created, and ones it dropped are removed unless they hold data. An updated resource keeps what the panel filled in when it was made and neither version of the recipe sets, such as where an app keeps its data. Passwords given at install are kept; you only give values for inputs the new version adds.
+Resources both versions have are updated, ones the new version adds are created, and ones it dropped are removed unless they hold data or are still in use, such as a runtime sites run on, which their module then looks after. An updated resource keeps what the panel filled in when it was made and neither version of the recipe sets, such as where an app keeps its data. Passwords given at install are kept; you only give values for inputs the new version adds.
 
 ## Uninstalling
 
-Uninstalling removes what the installation created, in reverse order. What holds data, such as databases and site files, is kept unless you choose otherwise, or the recipe says its data isn't worth keeping; an app whose volumes are all caches holds none and is removed. A kept resource stays where it is, with its data and the `racksail.com/kept-from` label, and with what it uses, such as the network a kept app joins, and can be used again or removed later. Removing one takes a snapshot of its data first, as every change that deletes data does.
+Uninstalling removes what the installation created, in reverse order. What holds data, such as databases and site files, is kept unless you choose otherwise, or the recipe says its data isn't worth keeping; an app whose volumes are all caches holds none and is removed. What is still in use is kept too, such as a runtime item's runtime that sites run on: its module looks after it from then on as if it had installed it, and removes it when nothing uses it any more. A kept resource stays where it is, with its data and the `racksail.com/kept-from` label, and with what it uses, such as the network a kept app joins, and can be used again or removed later. Removing one takes a snapshot of its data first, as every change that deletes data does.
 
 What a kept resource's entry in the recipe depends on stays with it too when it holds no data of its own, such as the database user a kept site connects as, so the site goes on reaching its database.
 

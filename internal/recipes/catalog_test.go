@@ -116,7 +116,7 @@ func (c *catalogServer) add(recipe string, extra func(*IndexItem)) {
 	c.files[dir+"recipe.yaml"] = []byte(recipe)
 	c.files[dir+"icon.svg"] = icon
 	it := IndexItem{
-		ID: r.ID, Kind: r.Kind, Name: r.Name, Version: r.Version, Summary: r.Summary, LicenseClass: r.LicenseClass, Categories: r.Categories,
+		ID: r.ID, Kind: r.Kind, Name: r.Name, Version: r.Version, Revision: r.Revision, Summary: r.Summary, LicenseClass: r.LicenseClass, Categories: r.Categories,
 		Path: dir + "recipe.yaml", SHA256: hashOf([]byte(recipe)), Icon: dir + "icon.svg", Requires: r.Requires,
 		Files: []IndexFile{
 			{Path: dir + "icon.svg", SHA256: hashOf(icon), Size: int64(len(icon))},

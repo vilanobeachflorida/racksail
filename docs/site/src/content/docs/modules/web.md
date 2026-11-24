@@ -48,12 +48,12 @@ Patch releases follow automatically: a site names a line, such as PHP 8.4 or Nod
 
 With the marketplace module on, the catalog's runtimes section has an item for every line sites can run on, such as **PHP 8.4** or **Node.js 24**, which installs the line ahead of the sites, the same way a site would. Sites on the line then run on it as on one a site installed. Unlike a runtime a site installed, it stays while the item is installed, even when no site uses it.
 
-- Uninstalling the item is refused while sites run on its runtime, with the line it runs: move them to another version first. Once none does, uninstalling removes the runtime.
-- Upgrading the item brings a new revision of its recipe. The line stays as it is, its patch releases keep following as above, and the PHP extensions sites asked for stay.
+- Uninstalling the item removes the runtime when no site runs on it. Otherwise it leaves the runtime to the sites, as if one of them had installed it, and it goes when the last of them moves to another version.
+- When the catalog changes an item without a new version of its line, such as its description or the settings it installs the line with, it offers a new revision of the item, which the marketplace lists as an upgrade. Upgrading the item brings that revision of its recipe. The line stays as it is, its patch releases keep following as above, and the PHP extensions sites asked for stay.
 - Installing the item when a site already installed the line takes over that runtime rather than install another. From then on it stays with the item.
 - Removing the web hosting module with its data removes these runtimes with the sites, whatever items installed them.
 
-Lines past their end of life say so in the catalog, and the sites on them run in the strictest sandbox with a warning in the panel. Lines no package carries any more, such as PHP 5.4 and 5.5, are the [builder's](../builder/#sites-and-the-catalog) items.
+Each item says when its line's end of life is, or that it came, and that past it the sites on the line run in the strictest sandbox, with the firewall blocking attacks whatever their own setting, and a warning in the panel. Lines no package carries any more, such as PHP 5.4 and 5.5, are the [builder's](../builder/#sites-and-the-catalog) items.
 
 ### Versions past their end of life
 

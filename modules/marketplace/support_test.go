@@ -16,13 +16,20 @@ import (
 // engine does when it finds one in the installation's catalog.
 func (te *testEnv) findUpgrade(t *testing.T, id store.ID, version string) {
 	t.Helper()
+	te.findRevision(t, id, version, 0)
+}
+
+// findRevision records a newer version, or a newer revision of the recipe
+// at the version installed, as the recipe engine does.
+func (te *testEnv) findRevision(t *testing.T, id store.ID, version string, revision int) {
+	t.Helper()
 	ctx := context.Background()
 	inst, err := installationOf(ctx, te.Store, id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	st := inst.Status
-	st.Upgrade = version
+	st.Upgrade, st.UpgradeRevision = version, revision
 	if err := store.SetStatus(ctx, te.Store, id, st); err != nil {
 		t.Fatal(err)
 	}
@@ -85,6 +92,47 @@ func TestFindingsAreAnnouncedOnce(t *testing.T) {
 	time.Sleep(3 * settle / 2)
 	if n := len(te.eventsOf(t, EventUpgradeFound, 1)); n != 1 {
 		t.Errorf("the same upgrade was announced %d times", n)
+	}
+}
+
+// A newer revision of an installed item's recipe at the version installed,
+// as an item whose version is a runtime's line gets, is announced and
+// listed as such, and each newer revision is news again.
+func TestRevisionUpgradesAreTheirOwnNews(t *testing.T) {
+	ctx := context.Background()
+	te := newEnv(t)
+	account := te.Account(t)
+	inst := te.installNotes(t, account)
+
+	te.findRevision(t, inst.ID, "1.0.0", 2)
+	got := te.eventsOf(t, EventUpgradeFound, 1)
+	if len(got) != 1 || !strings.Contains(got[0].Message, "A new revision of Notes's recipe is available; it keeps 1.0.0.") {
+		t.Fatalf("upgrade events = %+v", got)
+	}
+	var data UpgradeFound
+	json.Unmarshal(got[0].Data, &data)
+	if data.Upgrade != "1.0.0" || data.Revision != 2 || data.Version != "1.0.0" {
+		t.Errorf("data = %+v", data)
+	}
+	items, err := inboxItems(ctx, te.Services, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Code != "revision_available" || items[0].Params["revision"] != "2" || items[0].Version != "1.0.0 revision 2" ||
+		items[0].Title != "A new revision of Notes is available" {
+		t.Fatalf("items = %+v", items)
+	}
+	now, err := installationOf(ctx, te.Store, inst.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view := newViewer(te.Services).view(ctx, te.Store, now); view.Upgrade != "1.0.0" || view.UpgradeRevision != 2 || !view.revisionOnly() {
+		t.Fatalf("the installation's view offers %q at revision %d", view.Upgrade, view.UpgradeRevision)
+	}
+
+	te.findRevision(t, inst.ID, "1.0.0", 3)
+	if n := len(te.eventsOf(t, EventUpgradeFound, 2)); n != 2 {
+		t.Errorf("a newer revision was announced %d times in all", n)
 	}
 }
 

@@ -4,7 +4,7 @@ kind: service
 id: postgresql-14
 name: PostgreSQL 14
 version: "14"
-summary: PostgreSQL 14 as a database server the server's accounts share.
+summary: PostgreSQL 14, at its end of life, as a database server for the databases that still need it.
 description: >-
   PostgreSQL 14, the open source relational database. Racksail installs PostgreSQL 14 from the PostgreSQL
   project's repository for Debian, whose signing key it pins, the first time a server of the version is made;
@@ -12,7 +12,9 @@ description: >-
   databases on, as a sandboxed systemd unit listening on the next free port from 5432; databases, users and
   grants are then made on it in the panel. The server stays on PostgreSQL 14: upgrading the item brings a new
   revision of its recipe, which leaves the server's version and its databases as they are, and uninstalling it
-  keeps the server and its databases until you delete them.
+  keeps the server and its databases until you delete them. PostgreSQL 14 reached its end of life on 12
+  November 2026: upstream no longer fixes it, even for security. It stays available for the databases that
+  can't leave it yet; move them to a newer version's server when you can.
 license: PostgreSQL
 licenseClass: open-source
 homepage: https://www.postgresql.org/

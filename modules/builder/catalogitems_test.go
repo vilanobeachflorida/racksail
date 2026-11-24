@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
+	"github.com/vilanobeachflorida/racksail/internal/recipes/recipestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/modules/web"
 )
@@ -38,33 +39,10 @@ const phpIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
 </svg>
 `
 
-// wrap folds text into lines of at most width characters, indented.
-func wrap(text, indent string, width int) string {
-	var b strings.Builder
-	line := indent
-	for _, w := range strings.Fields(text) {
-		if len(line) > len(indent) && len(line)+1+len(w) > width {
-			b.WriteString(strings.TrimRight(line, " ") + "\n")
-			line = indent
-		}
-		if len(line) > len(indent) {
-			line += " "
-		}
-		line += w
-	}
-	b.WriteString(line + "\n")
-	return b.String()
-}
-
-func joinNames(names []string) string {
-	switch len(names) {
-	case 0:
-		return ""
-	case 1:
-		return names[0]
-	}
-	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
-}
+// legacyPolicy is what happens to the sites on a line past its end of
+// life, as the web module treats the builds of such a line.
+const legacyPolicy = "It stays available for the sites that can't leave it yet, which run in the strictest sandbox, with the " +
+	"web application firewall blocking attacks whatever their own setting, and a warning in the panel."
 
 // popularPHP returns the popular build of a PHP release with the most
 // extensions.
@@ -98,11 +76,10 @@ func renderPHPItem(t *testing.T, rel Release) string {
 	summary := "PHP " + line + " with the extensions most sites need, prebuilt and signed for amd64 and arm64."
 	description := fmt.Sprintf("PHP %s with %s, besides the extensions every build has. The builder downloads it prebuilt and "+
 		"signed by Racksail's builds workflow, or compiles it on the server in a Debian %s build root.",
-		rel.Version, joinNames(names), deb.Version)
+		rel.Version, recipestest.JoinWords(names), deb.Version)
 	if rel.EndOfLife {
 		summary = "PHP " + line + ", at its end of life, with the extensions the applications that still need it use."
-		description += " PHP " + line + " is at its end of life: upstream no longer fixes it, even for security. It stays " +
-			"available for the sites that can't leave it yet, which run in the strictest sandbox with a warning in the panel."
+		description += " PHP " + line + " is at its end of life: upstream no longer fixes it, even for security. " + legacyPolicy
 	} else {
 		description += " Upgrading the item moves its recipe to the line's newest patch release; a site keeps the build " +
 			"its settings name until they name the new one."
@@ -112,7 +89,7 @@ func renderPHPItem(t *testing.T, rel Release) string {
 	b.WriteString("format: 1\nkind: runtime\n")
 	fmt.Fprintf(&b, "id: php-%s\nname: PHP %s\nversion: %q\n", strings.ReplaceAll(line, ".", "-"), line, rel.Version)
 	fmt.Fprintf(&b, "summary: %s\n", summary)
-	b.WriteString("description: >-\n" + wrap(description, "  ", 110))
+	b.WriteString("description: >-\n" + recipestest.Fold(description, "  ", 110))
 	b.WriteString("license: PHP-3.01\nlicenseClass: open-source\nhomepage: https://www.php.net/\nsource: https://github.com/php/php-src\n")
 	b.WriteString("icon: icon.svg\ncategories: [php]\nmaintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]\n")
 	b.WriteString("requires:\n  modules: [builder]\n")
@@ -190,8 +167,7 @@ func renderBuildItem(t *testing.T, rel Release) string {
 		runtimeTitles[rel.Runtime], rel.Version, with, f.From, deb.Version)
 	if rel.EndOfLife {
 		summary = title + ", at its end of life, for the sites and apps that still need it."
-		description += " " + title + " is at its end of life: upstream no longer fixes it, even for security. It stays " +
-			"available for the sites that can't leave it yet, which run in the strictest sandbox with a warning in the panel."
+		description += " " + title + " is at its end of life: upstream no longer fixes it, even for security. " + legacyPolicy
 	} else {
 		description += " Upgrading the item moves its recipe to the line's newest patch release; a site keeps the build " +
 			"its settings name until they name the new one."
@@ -201,7 +177,7 @@ func renderBuildItem(t *testing.T, rel Release) string {
 	b.WriteString("format: 1\nkind: runtime\n")
 	fmt.Fprintf(&b, "id: %s\nname: %s\nversion: %q\n", itemID(rel), title, rel.Version)
 	fmt.Fprintf(&b, "summary: %s\n", summary)
-	b.WriteString("description: >-\n" + wrap(description, "  ", 110))
+	b.WriteString("description: >-\n" + recipestest.Fold(description, "  ", 110))
 	fmt.Fprintf(&b, "license: %s\nlicenseClass: open-source\nhomepage: %s\nsource: %s\n", f.License, f.Homepage, f.Source)
 	fmt.Fprintf(&b, "icon: icon.svg\ncategories: %s\nmaintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]\n", f.Categories)
 	b.WriteString("requires:\n  modules: [builder]\n")
@@ -284,14 +260,17 @@ func webIcon(t *testing.T, runtime string) string {
 	return ""
 }
 
+// TestTheCatalogHasThePopularBuildOfEveryLineOnlyTheBuilderMakes writes or
+// checks the builder's items, and removes, or reports, an item it wrote
+// for a line it doesn't make any more, or one the web module installs now.
 func TestTheCatalogHasThePopularBuildOfEveryLineOnlyTheBuilderMakes(t *testing.T) {
 	lines := builderLines()
 	if !slices.ContainsFunc(lines, func(rel Release) bool { return rel.Runtime == PHP }) {
 		t.Error("the web module installs every PHP line the builder makes, so the builder has no PHP item to write")
 	}
+	var items []recipestest.Item
 	for _, rel := range lines {
 		id := itemID(rel)
-		dir := filepath.Join(catalogRuntimes, id)
 		want, icon := renderItem(t, rel)
 		r, err := recipes.Parse([]byte(want))
 		if err != nil {
@@ -300,56 +279,9 @@ func TestTheCatalogHasThePopularBuildOfEveryLineOnlyTheBuilderMakes(t *testing.T
 		if len(r.Resources) != 1 || r.Resources[0].Kind != Recipe.Name() {
 			t.Fatalf("%s: resources %+v", id, r.Resources)
 		}
-		if *update {
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "recipe.yaml"), []byte(want), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "icon.svg"), []byte(icon), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			continue
-		}
-		got, err := os.ReadFile(filepath.Join(dir, "recipe.yaml"))
-		if err != nil {
-			t.Errorf("%v (run go test -update to write it)", err)
-			continue
-		}
-		if string(got) != want {
-			t.Errorf("%s/recipe.yaml isn't what the builder's tables say now (run go test -update):\n%s", id, want)
-		}
-		if got, err := os.ReadFile(filepath.Join(dir, "icon.svg")); err != nil || string(got) != icon {
-			t.Errorf("%s/icon.svg isn't the %s items' icon (run go test -update): %v", id, runtimeTitles[rel.Runtime], err)
-		}
+		items = append(items, recipestest.Item{ID: id, Recipe: want, Icon: icon})
 	}
-	// An item the builder wrote for a line it doesn't make any more, or
-	// one the web module installs now, goes with the line.
-	ours := map[string]bool{}
-	for _, rel := range lines {
-		ours[itemID(rel)] = true
-	}
-	entries, err := os.ReadDir(catalogRuntimes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		if !e.IsDir() || ours[e.Name()] {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(catalogRuntimes, e.Name(), "recipe.yaml"))
-		if err != nil || !strings.HasPrefix(string(data), builderHeader) {
-			continue
-		}
-		if *update {
-			if err := os.RemoveAll(filepath.Join(catalogRuntimes, e.Name())); err != nil {
-				t.Fatal(err)
-			}
-			continue
-		}
-		t.Errorf("%s is the builder's item of a line it doesn't make any more (run go test -update to remove it)", e.Name())
-	}
+	recipestest.Writer{Dir: catalogRuntimes, Header: builderHeader, Command: "go test ./modules/builder -update", Update: *update}.Sync(t, items)
 }
 
 // Every item the builder writes installs on a simulated server: the

@@ -596,6 +596,7 @@ type IndexItem struct {
 	Kind         ItemKind     `json:"kind" doc:"What sort of item it is: an app, a runtime, a service, a stack, a DNS template, an automation, a tuning preset, a model, a theme or an add-on"`
 	Name         string       `json:"name" doc:"The item's name"`
 	Version      string       `json:"version" doc:"The version of the software it installs"`
+	Revision     int          `json:"revision,omitempty" doc:"The revision of its recipe, which goes up when the recipe changes without a new version of the software"`
 	Summary      string       `json:"summary" doc:"What it is, in a line"`
 	LicenseClass LicenseClass `json:"licenseClass" doc:"Whether the software is open source, free to use or proprietary; anything but open source shows a notice before it is installed"`
 	Categories   []string     `json:"categories,omitempty" doc:"The marketplace's categories it is listed under"`

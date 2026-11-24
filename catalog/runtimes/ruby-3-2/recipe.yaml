@@ -11,7 +11,8 @@ description: >-
   Racksail's builds workflow, or builds it on the server in a Debian 12 build root, into an immutable
   versioned directory under /opt/racksail/runtimes/. Ruby 3.2 is at its end of life: upstream no longer fixes
   it, even for security. It stays available for the sites that can't leave it yet, which run in the strictest
-  sandbox with a warning in the panel.
+  sandbox, with the web application firewall blocking attacks whatever their own setting, and a warning in the
+  panel.
 license: BSD-2-Clause
 licenseClass: open-source
 homepage: https://www.ruby-lang.org/

@@ -33752,8 +33752,13 @@
             "type": "string"
           },
           "upgrade": {
-            "description": "A newer version the catalog offers",
+            "description": "A newer version the catalog offers, or the version installed when it offers a newer revision of the recipe",
             "type": "string"
+          },
+          "upgradeRevision": {
+            "description": "The revision of the recipe the catalog offers at that version",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "type": "object"
@@ -33977,6 +33982,11 @@
           "requires": {
             "$ref": "#/components/schemas/Requirements",
             "description": "What the server must have before it can be installed"
+          },
+          "revision": {
+            "description": "The revision of its recipe, which goes up when the recipe changes without a new version of the software",
+            "format": "int64",
+            "type": "integer"
           },
           "sha256": {
             "description": "The SHA-256 of its recipe",
@@ -34605,6 +34615,11 @@
           "requires": {
             "$ref": "#/components/schemas/Requirements",
             "description": "What the server must have before it can be installed"
+          },
+          "revision": {
+            "description": "The revision of its recipe, which goes up when the recipe changes without a new version of the software",
+            "format": "int64",
+            "type": "integer"
           },
           "sha256": {
             "description": "The SHA-256 of its recipe",
@@ -39725,8 +39740,13 @@
             "type": "string"
           },
           "upgrade": {
-            "description": "A newer version its catalog offers",
+            "description": "A newer version its catalog offers, or the version installed when it offers a newer revision of the recipe",
             "type": "string"
+          },
+          "upgradeRevision": {
+            "description": "The revision of the recipe its catalog offers at that version",
+            "format": "int64",
+            "type": "integer"
           },
           "version": {
             "description": "The version installed",
@@ -39885,6 +39905,11 @@
           "requires": {
             "$ref": "#/components/schemas/Requirements",
             "description": "What the server must have before it can be installed"
+          },
+          "revision": {
+            "description": "The revision of its recipe, which goes up when the recipe changes without a new version of the software",
+            "format": "int64",
+            "type": "integer"
           },
           "sha256": {
             "description": "The SHA-256 of its recipe",
@@ -69648,7 +69673,7 @@
       },
       "WebRuntime": {
         "additionalProperties": false,
-        "description": "Runtime: A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more. One a runtime item from the catalog installed stays until the item is uninstalled, and the item can't be uninstalled while sites run on it. Patch releases roll forward automatically; the line stays as chosen.",
+        "description": "Runtime: A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more, unless a runtime item from the catalog installed it, which keeps it while the item is installed. Patch releases roll forward automatically; the line stays as chosen.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -166640,7 +166665,7 @@
     },
     "/api/v1/web/runtimes": {
       "get": {
-        "description": "A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more. One a runtime item from the catalog installed stays until the item is uninstalled, and the item can't be uninstalled while sites run on it. Patch releases roll forward automatically; the line stays as chosen. Lists the runtimes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more, unless a runtime item from the catalog installed it, which keeps it while the item is installed. Patch releases roll forward automatically; the line stays as chosen. Lists the runtimes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listWebRuntimes",
         "parameters": [
           {
@@ -166790,7 +166815,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more. One a runtime item from the catalog installed stays until the item is uninstalled, and the item can't be uninstalled while sites run on it. Patch releases roll forward automatically; the line stays as chosen. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more, unless a runtime item from the catalog installed it, which keeps it while the item is installed. Patch releases roll forward automatically; the line stays as chosen. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createWebRuntime",
         "parameters": [
           {
@@ -166966,7 +166991,7 @@
         "x-racksail-risk": "medium"
       },
       "get": {
-        "description": "Returns one runtime: its settings (spec), and what Racksail last saw of it (status). A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more. One a runtime item from the catalog installed stays until the item is uninstalled, and the item can't be uninstalled while sites run on it. Patch releases roll forward automatically; the line stays as chosen.",
+        "description": "Returns one runtime: its settings (spec), and what Racksail last saw of it (status). A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more, unless a runtime item from the catalog installed it, which keeps it while the item is installed. Patch releases roll forward automatically; the line stays as chosen.",
         "operationId": "getWebRuntime",
         "parameters": [
           {

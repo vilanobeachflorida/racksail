@@ -104,7 +104,7 @@ export default defineRest({
   ],
   inbox: [
     {
-      codes: ["upgrade_available", "item_broken", "item_unmaintained"],
+      codes: ["upgrade_available", "revision_available", "item_broken", "item_unmaintained"],
       actions: (item) =>
         item.subject
           ? [

@@ -236,6 +236,14 @@ function panel(routes: Record<string, Route> = {}) {
   return { api: fakeApi(recorded), sent };
 }
 
+/** An installation whose catalog changed its recipe at the version installed. */
+const revised = { ...installation, upgrade: "1.0.0", upgradeRevision: 2 };
+
+const revisedRoutes: Record<string, Route> = {
+  "GET /api/v1/marketplace/installations": () => json({ installations: [revised] }),
+  [`GET /api/v1/marketplace/installations/${installation.id}`]: () => json(revised),
+};
+
 function show(path: string, routes: Record<string, Route> = {}) {
   const p = panel(routes);
   renderShell({
@@ -428,6 +436,22 @@ describe("the marketplace's screens", () => {
     await waitFor(() => expect(sent.some((r) => r.path.endsWith("/uninstall"))).toBe(true));
     expect(sent.find((r) => r.path.endsWith("/uninstall"))?.body).toEqual({ keepData: false });
     expect(screen.getByText("c".repeat(64))).toBeInTheDocument();
+  });
+
+  it("list a newer revision of an item's recipe as one that keeps its version", async () => {
+    show("/marketplace/installed", revisedRoutes);
+    const row = (await screen.findByRole("link", { name: "Notes" })).closest("li") as HTMLElement;
+    expect(within(row).getByText("New revision available")).toBeInTheDocument();
+  });
+
+  it("offer the upgrade to a newer revision of an item's recipe", async () => {
+    const { sent } = show(`/marketplace/installed/${installation.id}`, revisedRoutes);
+    expect(
+      await screen.findByText("A new revision of its recipe is available"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/it keeps 1\.0\.0\./)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Upgrade to the new revision" }));
+    await waitFor(() => expect(sent.some((r) => r.path.endsWith("/upgrade"))).toBe(true));
   });
 
   it("list the catalogs with their keys' fingerprints, and add one", async () => {

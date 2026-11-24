@@ -4,7 +4,7 @@ kind: service
 id: mysql-8-0
 name: MySQL 8.0
 version: "8.0"
-summary: MySQL 8.0 as a database server the server's accounts share.
+summary: MySQL 8.0, at its end of life, as a database server for the databases that still need it.
 description: >-
   MySQL 8.0, Oracle's MySQL Community Server. Racksail installs MySQL 8.0.43 from the vendor's archives the
   first time a server of the version is made, after checking the archive's signature with the vendor's release
@@ -12,7 +12,9 @@ description: >-
   databases on, as a sandboxed systemd unit listening on the next free port from 3306; databases, users and
   grants are then made on it in the panel. The server stays on MySQL 8.0: upgrading the item brings a new
   revision of its recipe, which leaves the server's version and its databases as they are, and uninstalling it
-  keeps the server and its databases until you delete them.
+  keeps the server and its databases until you delete them. MySQL 8.0 reached its end of life on 30 April
+  2026: upstream no longer fixes it, even for security. It stays available for the databases that can't leave
+  it yet; move them to a newer version's server when you can.
 license: GPL-2.0-only
 licenseClass: open-source
 homepage: https://dev.mysql.com/

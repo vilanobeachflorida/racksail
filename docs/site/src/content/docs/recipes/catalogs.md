@@ -11,7 +11,7 @@ Racksail's own catalog lives in [`catalog/`](https://github.com/vilanobeachflori
 
 | File | What it is |
 |---|---|
-| `index.json` | Every item with its kind, version, license class, requirements and maintenance flags, and every file it has with the file's size and SHA-256 checksum |
+| `index.json` | Every item with its kind, version, its recipe's revision, license class, requirements and maintenance flags, and every file it has with the file's size and SHA-256 checksum |
 | `index.json.sig` | The Ed25519 signature of `index.json`, 64 bytes |
 | `catalog.tar.gz` | The index, its signature and every file it lists |
 

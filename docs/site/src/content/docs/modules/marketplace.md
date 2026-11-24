@@ -67,12 +67,12 @@ A theme's page shows its colors in light and dark mode before you install it. Up
 
 ## What is installed
 
-**Installed** lists everything installed from catalogs and modules' recipes that you may see, into accounts and onto the server, with how its health checks went, a newer version its catalog offers, and what its catalog says of it now. Choose **Upgrades** or **Needs attention** to see only those. An account's own screen has an **Installed apps** tab with what is installed into it.
+**Installed** lists everything installed from catalogs and modules' recipes that you may see, into accounts and onto the server, with how its health checks went, a newer version its catalog offers, or a new revision of its recipe, and what its catalog says of it now. Choose **Upgrades** or **Needs attention** to see only those. An account's own screen has an **Installed apps** tab with what is installed into it.
 
 An installed item's page shows its health checks, which run every five minutes, what it made, with what holds data, and where it came from: the catalog, the SHA-256 of its recipe and of the catalog index that listed it, and the values given at install.
 
-- **Upgrade** moves it to the version its catalog offers, in the way its recipe says: in place, or with its data snapshotted first. Values given at install are kept, passwords included. A recipe that says it's upgraded by hand isn't upgraded by the marketplace, and its notes say how.
-- **Uninstall** removes what it made, in the reverse of the order it was made in. What holds data, such as databases and site files, is kept unless you turn off **Keep what holds data**, and stays with the `racksail.com/kept-from` label, to use again or remove later.
+- **Upgrade** moves it to the version its catalog offers, in the way its recipe says: in place, or with its data snapshotted first. Values given at install are kept, passwords included. A recipe that says it's upgraded by hand isn't upgraded by the marketplace, and its notes say how. When the catalog changes how an item is installed without a new version of it, as for a runtime item whose version is the runtime's line, it offers a new revision of the recipe, which the upgrade moves to the same way, keeping the version.
+- **Uninstall** removes what it made, in the reverse of the order it was made in. What holds data, such as databases and site files, is kept unless you turn off **Keep what holds data**, and stays with the `racksail.com/kept-from` label, to use again or remove later. So does what is still in use, such as a runtime sites run on, which its module then looks after as if it had installed it.
 - **Check health now** runs its health checks at once.
 
 Upgrades, uninstalls and health checks are previewed first, and upgrades and uninstalls can be undone.
@@ -87,7 +87,7 @@ To add a catalog, choose **Add a catalog** and give its title, a short name, its
 
 The home screen's **Installed from catalogs** card counts what is installed, upgrades waiting and what needs attention. The attention inbox lists:
 
-- an upgrade a catalog offers for something installed;
+- an upgrade a catalog offers for something installed, a new version or a new revision of its recipe;
 - an installed item its catalog now marks broken, or unmaintained;
 - a catalog whose index can't be fetched, which the marketplace keeps offering as it last fetched it.
 
@@ -97,7 +97,7 @@ The marketplace's health check fails when a catalog that is on hasn't been fetch
 
 | Event | When |
 |---|---|
-| `marketplace.upgrade.found` | An installed item's catalog offers a newer version of it |
+| `marketplace.upgrade.found` | An installed item's catalog offers a newer version of it, or a newer revision of its recipe |
 | `marketplace.installation.flagged` | An installed item's catalog marks it broken or unmaintained |
 | `marketplace.catalog.fetch_failed` | A catalog's index couldn't be fetched |
 

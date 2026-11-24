@@ -9,9 +9,11 @@ description: >-
   Node.js 26 from nodejs.org's release archives, checked against the checksum list the Node.js release keys
   sign, into an immutable versioned directory. The line's patch releases follow as nodejs.org publishes them.
   Sites on Node.js 26 run on it as on one the web module installs for them. It stays installed while the item
-  is, whether or not a site uses it, and the item can't be uninstalled while sites run on it: move them to
-  another version first. Upstream fixes Node.js 26 until 30 April 2029. Past that it stays available for the
-  sites that can't leave it yet, which run in the strictest sandbox with a warning in the panel.
+  is, whether or not a site uses it. Uninstalling the item removes it when no site runs on it, and otherwise
+  leaves it to the sites, which keep it until the last of them moves to another version. Upstream fixes
+  Node.js 26 until its end of life on 30 April 2029; past that it stays available for the sites that can't
+  leave it yet, which run in the strictest sandbox, with the web application firewall blocking attacks
+  whatever their own setting, and a warning in the panel.
 license: MIT
 licenseClass: open-source
 homepage: https://nodejs.org/

@@ -18,6 +18,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
+	"github.com/vilanobeachflorida/racksail/internal/recipes/recipestest"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -159,34 +160,13 @@ func runtimeItems() []runtimeItem {
 // recipe, which never moves the runtime to another release.
 func (it runtimeItem) version() string { return it.Line.Version }
 
-// joinWords lists words as a sentence does.
-func joinWords(words []string) string {
-	switch len(words) {
-	case 0:
-		return ""
-	case 1:
-		return words[0]
-	}
-	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
-}
+// runtimeHeader starts every item the runtimes table writes.
+const runtimeHeader = "# Written from the web module's runtimes by go test ./modules/web -update; edit those instead.\n"
 
-// foldText folds text into lines of at most width characters, indented.
-func foldText(text, indent string, width int) string {
-	var b strings.Builder
-	line := indent
-	for _, w := range strings.Fields(text) {
-		if len(line) > len(indent) && len(line)+1+len(w) > width {
-			b.WriteString(strings.TrimRight(line, " ") + "\n")
-			line = indent
-		}
-		if len(line) > len(indent) {
-			line += " "
-		}
-		line += w
-	}
-	b.WriteString(line + "\n")
-	return b.String()
-}
+// legacyPolicy is what happens to the sites on a line past its end of
+// life, as the module's legacy policy has it.
+const legacyPolicy = "it stays available for the sites that can't leave it yet, which run in the strictest sandbox, with the " +
+	"web application firewall blocking attacks whatever their own setting, and a warning in the panel."
 
 func renderRuntimeItem(t *testing.T, it runtimeItem) string {
 	t.Helper()
@@ -204,37 +184,40 @@ func renderRuntimeItem(t *testing.T, it runtimeItem) string {
 				exts = append(exts, ext)
 			}
 		}
-		description = fmt.Sprintf(f.From, it.Line.Version, joinWords(exts))
+		description = fmt.Sprintf(f.From, it.Line.Version, recipestest.JoinWords(exts))
 	default:
 		description = fmt.Sprintf(f.From, it.Line.Version)
 	}
 	description += " Sites on " + title + " run on it as on one the web module installs for them. It stays installed " +
-		"while the item is, whether or not a site uses it, and the item can't be uninstalled while sites run on it: move " +
-		"them to another version first."
+		"while the item is, whether or not a site uses it. Uninstalling the item removes it when no site runs on it, and " +
+		"otherwise leaves it to the sites, which keep it until the last of them moves to another version."
 	summary := fmt.Sprintf(f.Summary, it.Line.Version)
 	if it.Line.EOL != "" {
-		eol, err := time.Parse(time.DateOnly, it.Line.EOL)
+		// What an item says of the line's end of life holds whatever the day:
+		// a line that ended by the items' day says so, and one whose end
+		// comes later says when, which stays true past it.
+		day, err := recipestest.Day(it.Line.EOL)
 		if err != nil {
 			t.Fatal(err)
 		}
-		// A line that reaches its end of life changes its item, which says
-		// so from then on.
-		stays := "it stays available for the sites that can't leave it yet, which run in the strictest sandbox with a " +
-			"warning in the panel."
-		if it.Line.Legacy(time.Now()) {
+		ended, err := recipestest.Ended(it.Line.EOL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ended {
 			summary = fmt.Sprintf(f.Ended, it.Line.Version)
 			description += fmt.Sprintf(" %s reached its end of life on %s: upstream no longer fixes it, even for security, and %s",
-				title, eol.Format("2 January 2006"), stays)
+				title, day, legacyPolicy)
 		} else {
-			description += fmt.Sprintf(" Upstream fixes %s until %s. Past that %s", title, eol.Format("2 January 2006"), stays)
+			description += fmt.Sprintf(" Upstream fixes %s until its end of life on %s; past that %s", title, day, legacyPolicy)
 		}
 	}
 	var b strings.Builder
-	b.WriteString("# Written from the web module's runtimes by go test ./modules/web -update; edit those instead.\n")
+	b.WriteString(runtimeHeader)
 	b.WriteString("format: 1\nkind: runtime\n")
 	fmt.Fprintf(&b, "id: %s\nname: %s\nversion: %q\n", it.ID, title, it.version())
 	fmt.Fprintf(&b, "summary: %s\n", summary)
-	b.WriteString("description: >-\n" + foldText(description, "  ", 110))
+	b.WriteString("description: >-\n" + recipestest.Fold(description, "  ", 110))
 	fmt.Fprintf(&b, "license: %s\nlicenseClass: open-source\nhomepage: %s\nsource: %s\n", f.License, f.Homepage, f.Source)
 	fmt.Fprintf(&b, "icon: icon.svg\ncategories: %s\nmaintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]\n", f.Categories)
 	b.WriteString("requires:\n  modules: [web]\n")
@@ -244,11 +227,12 @@ func renderRuntimeItem(t *testing.T, it runtimeItem) string {
 	return b.String()
 }
 
+// TestTheCatalogHasEveryRuntimeLine writes or checks the items, and
+// removes those of lines the table no longer has. Items of the builder's
+// lines, written from its own tables, are left to it.
 func TestTheCatalogHasEveryRuntimeLine(t *testing.T) {
-	ours := map[string]bool{}
+	var items []recipestest.Item
 	for _, it := range runtimeItems() {
-		ours[it.ID] = true
-		dir := filepath.Join(catalogRuntimes, it.ID)
 		want := renderRuntimeItem(t, it)
 		r, err := recipes.Parse([]byte(want))
 		if err != nil {
@@ -257,53 +241,9 @@ func TestTheCatalogHasEveryRuntimeLine(t *testing.T) {
 		if _, err := r.Values(r.Tests.Inputs); err != nil {
 			t.Fatalf("%s: %v", it.ID, err)
 		}
-		icon := itemFacts[it.Info.Name].Icon
-		if *update {
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "recipe.yaml"), []byte(want), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "icon.svg"), []byte(icon), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			continue
-		}
-		got, err := os.ReadFile(filepath.Join(dir, "recipe.yaml"))
-		if err != nil {
-			t.Errorf("%v (run go test -update to write it)", err)
-			continue
-		}
-		if string(got) != want {
-			t.Errorf("%s/recipe.yaml isn't what the runtimes table says now (run go test -update):\n%s", it.ID, want)
-		}
-		if got, err := os.ReadFile(filepath.Join(dir, "icon.svg")); err != nil || string(got) != icon {
-			t.Errorf("%s/icon.svg isn't the %s items' icon (run go test -update): %v", it.ID, it.Info.Title, err)
-		}
+		items = append(items, recipestest.Item{ID: it.ID, Recipe: want, Icon: itemFacts[it.Info.Name].Icon})
 	}
-	// An item of a runtime this module installs, for a line it no longer
-	// has, goes with the line.
-	entries, err := os.ReadDir(catalogRuntimes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		if !e.IsDir() || ours[e.Name()] {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(catalogRuntimes, e.Name(), "recipe.yaml"))
-		if err != nil || !strings.HasPrefix(string(data), "# Written from the web module's runtimes") {
-			continue
-		}
-		if *update {
-			if err := os.RemoveAll(filepath.Join(catalogRuntimes, e.Name())); err != nil {
-				t.Fatal(err)
-			}
-			continue
-		}
-		t.Errorf("%s is the item of a line sites can't use any more (run go test -update to remove it)", e.Name())
-	}
+	recipestest.Writer{Dir: catalogRuntimes, Header: runtimeHeader, Command: "go test ./modules/web -update", Update: *update}.Sync(t, items)
 }
 
 // readRuntimeItem reads and parses an item as the catalog has it.
@@ -382,10 +322,11 @@ func TestCatalogRuntimesInstall(t *testing.T) {
 }
 
 // runtimeItemEnv is the panel with the recipe engine, which installs,
-// upgrades and uninstalls the catalog's items as the marketplace does.
-// Here the items come from the module rather than from a catalog, which
-// the engine treats alike: the module's files map can take a new revision
-// of an item.
+// upgrades and uninstalls the catalog's items as the marketplace does,
+// asking the modules what still uses what it would remove, as the panel
+// does. Here the items come from the module rather than from a catalog,
+// which the engine treats alike: the module's files map can take a new
+// revision of an item.
 func runtimeItemEnv(t *testing.T, ids ...string) (*testEnv, *recipes.Engine, fstest.MapFS) {
 	t.Helper()
 	files := fstest.MapFS{}
@@ -397,13 +338,17 @@ func runtimeItemEnv(t *testing.T, ids ...string) (*testEnv, *recipes.Engine, fst
 		files[id+".yaml"] = &fstest.MapFile{Data: data}
 	}
 	var engine *recipes.Engine
-	te := newTestEnvWith(t, testEnvOptions{
+	var te *testEnv
+	te = newTestEnvWith(t, testEnvOptions{
 		Kinds: []store.Kind{recipes.InstallationKind, recipes.ServerInstallationKind},
 		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
 			engine = recipes.NewEngine(recipes.EngineOptions{
 				Store: svc.Store, Kinds: svc.Kinds, Logger: slog.New(slog.DiscardHandler),
 				ModuleRecipes: func(id string) (fs.FS, bool) { return files, id == "web" },
 				ModuleOn:      func(id string) bool { return svc.Modules.State(id).IsOn() },
+				InUse: func(ctx context.Context, r *store.Resource) (bool, error) {
+					return modules.InUseOf(te.Registry)(ctx, r)
+				},
 			})
 			return engine.Reconcilers()
 		},
@@ -446,10 +391,30 @@ func runtimesOf(t *testing.T, te *testEnv, name string) []*store.Object[RuntimeS
 	})
 }
 
+// gone reports whether a resource was removed: deleted and purged, or on
+// its way.
+func gone(t *testing.T, te *testEnv, id store.ID) bool {
+	t.Helper()
+	res, err := te.Store.Get(context.Background(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		return true
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.Deleted()
+}
+
+func deleteSite(t *testing.T, te *testEnv, id store.ID) {
+	t.Helper()
+	te.MustApply(t, changeset.Request{Title: "Delete a site", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Site.Name(), ID: id}}})
+}
+
 // A runtime an item installed stays while the item is installed, though
-// no site runs on it, serves the sites that come to run on it, keeps what
-// they asked for through an upgrade of the item, and can't be uninstalled
-// from under them. Removing the module with its data takes it with them.
+// no site runs on it, serves the sites that come to run on it and keeps
+// what they asked for through an upgrade of the item. Uninstalling the
+// item leaves it to the sites that run on it, which keep it until the last
+// of them goes; removing the module with its data takes it with them.
 func TestRuntimeItemsStayWhileInstalled(t *testing.T) {
 	ctx := context.Background()
 	te, engine, files := runtimeItemEnv(t, "php-8-4")
@@ -458,7 +423,7 @@ func TestRuntimeItemsStayWhileInstalled(t *testing.T) {
 		t.Fatalf("the runtime is %s, labelled %v: %s", rt.Status.Phase, rt.Labels, rt.Status.Message)
 	}
 	static := te.create(t, SiteSpec{Name: "docs", Domains: []SiteDomain{{Name: "docs.example.com"}}, Stack: StackStatic}, nil)
-	if rt := runtimeObject(t, te, rtID); rt.Deleted() {
+	if gone(t, te, rtID) {
 		t.Fatal("a site that needs no PHP removed the PHP the item installed")
 	}
 	shop := te.create(t, SiteSpec{Name: "shop", Domains: []SiteDomain{{Name: "shop.example.com"}}, Stack: StackPHP, Runtime: RuntimeRef{Version: "8.4"},
@@ -473,8 +438,7 @@ func TestRuntimeItemsStayWhileInstalled(t *testing.T) {
 	// A new revision of the item rewrites the runtime from its recipe, which
 	// sets neither the sites' extensions nor the ref the runtime is found
 	// by; both stay, and the next site on the line runs on it too.
-	data := files["php-8-4.yaml"].Data
-	files["php-8-4.yaml"] = &fstest.MapFile{Data: []byte(strings.Replace(string(data), "\nversion: \"8.4\"\n", "\nversion: \"8.4\"\nrevision: 2\n", 1))}
+	files["php-8-4.yaml"] = &fstest.MapFile{Data: recipestest.NextRevision(t, files["php-8-4.yaml"].Data)}
 	req, err := engine.UpgradeRequest(ctx, inst, recipes.UpgradeInput{})
 	if err != nil {
 		t.Fatal(err)
@@ -495,19 +459,6 @@ func TestRuntimeItemsStayWhileInstalled(t *testing.T) {
 	if php := runtimesOf(t, te, RuntimePHP); len(php) != 1 || php[0].ID != rtID || !slices.Contains(php[0].Spec.Extensions, "apcu") {
 		t.Fatalf("the PHP sites don't share the item's PHP: %d PHP runtimes", len(php))
 	}
-
-	// Uninstalling is refused while sites run on the runtime, and removing
-	// the module with its data isn't: it deletes the sites with it.
-	req, err = engine.UninstallRequest(ctx, inst, recipes.UninstallInput{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := te.Submit(t, req); !errors.Is(err, ErrRuntimeInUse) || !strings.Contains(i18n.From(err).Message, "Sites still run on PHP 8.4") {
-		t.Fatalf("uninstalling the item from under its sites: %v", err)
-	}
-	if rt := runtimeObject(t, te, rtID); rt.Deleted() {
-		t.Fatal("the refused uninstall removed the runtime")
-	}
 	remove, err := te.Manager.RemoveRequest(ctx, "web", "web", false)
 	if err != nil {
 		t.Fatal(err)
@@ -517,22 +468,103 @@ func TestRuntimeItemsStayWhileInstalled(t *testing.T) {
 		t.Fatalf("removing the module with its data: %v", err)
 	}
 
-	for _, id := range []store.ID{shop.ID, blog.ID, static.ID} {
-		te.MustApply(t, changeset.Request{Title: "Delete a site", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Site.Name(), ID: id}}})
-	}
-	if rt := runtimeObject(t, te, rtID); rt.Deleted() {
-		t.Fatal("the last PHP site going removed the PHP the item installed")
-	}
+	// Uninstalling the item while sites run on its runtime leaves the
+	// runtime to them, detached from the item.
 	req, err = engine.UninstallRequest(ctx, inst, recipes.UninstallInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if ch := req.Changes[0]; ch.ID != rtID || ch.Op != changeset.OpUpdate || ch.Labels["racksail.com/kept-from"] != "php-8-4" {
+		t.Fatalf("uninstalling the item from under its sites does %s to %s, labelled %v", ch.Op, ch.ID, ch.Labels)
+	}
 	te.MustApply(t, req)
-	// Once removed from the server, the runtime is purged.
-	if res, err := te.Store.Get(ctx, rtID); err == nil && !res.Deleted() {
-		t.Fatal("uninstalling the item kept its runtime")
-	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+	rt = runtimeObject(t, te, rtID)
+	if rt.Deleted() || rt.Status.Phase != store.PhaseReady || rt.Labels[installationLabel] != "" || !slices.Contains(rt.Spec.Extensions, "apcu") {
+		t.Fatalf("after the uninstall, the sites' PHP is %s with %+v, labelled %v", rt.Status.Phase, rt.Spec, rt.Labels)
+	}
+	if !gone(t, te, inst) {
+		t.Error("the uninstall kept the installation")
+	}
+
+	// From then on the runtime is the sites' as if one of them had
+	// installed it: it stays while one of them runs on it.
+	deleteSite(t, te, shop.ID)
+	deleteSite(t, te, static.ID)
+	if gone(t, te, rtID) {
+		t.Fatal("a PHP site going removed the PHP another runs on")
+	}
+	deleteSite(t, te, blog.ID)
+	if !gone(t, te, rtID) {
+		t.Fatal("the last PHP site going kept the PHP the item left to the sites")
+	}
+}
+
+// Uninstalling an item no site uses removes its runtime. When a site
+// comes to run on the runtime after the uninstall was prepared, applying
+// it is refused rather than remove the runtime from under the site, and
+// uninstalling again leaves the runtime to the site.
+func TestRuntimeItemUninstallsLookAtTheSitesAgain(t *testing.T) {
+	ctx := context.Background()
+	te, engine, _ := runtimeItemEnv(t, "php-8-3", "node-24")
+	inst, rtID := installRuntimeItem(t, te, engine, "php-8-3")
+	stale, err := engine.UninstallRequest(ctx, inst, recipes.UninstallInput{})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if ch := stale.Changes[0]; ch.ID != rtID || ch.Op != changeset.OpDelete {
+		t.Fatalf("uninstalling an item no site uses does %s to %s", ch.Op, ch.ID)
+	}
+	shop := te.create(t, SiteSpec{Name: "shop", Domains: []SiteDomain{{Name: "shop.example.com"}}, Stack: StackPHP, Runtime: RuntimeRef{Version: "8.3"}}, nil)
+	if shop.Status.Phase != store.PhaseReady {
+		t.Fatalf("the PHP site is %s: %s", shop.Status.Phase, shop.Status.Message)
+	}
+	if _, err := te.Submit(t, stale); !errors.Is(err, ErrRuntimeInUse) || !strings.Contains(i18n.From(err).Message, "Sites run on PHP 8.3 now") {
+		t.Fatalf("removing the runtime from under the site that came to it: %v", err)
+	}
+	if gone(t, te, rtID) {
+		t.Fatal("the refused uninstall removed the runtime")
+	}
+	req, err := engine.UninstallRequest(ctx, inst, recipes.UninstallInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	te.MustApply(t, req)
+	if gone(t, te, rtID) || !gone(t, te, inst) {
+		t.Fatal("uninstalling again didn't leave the runtime to the site")
+	}
+
+	node, nodeID := installRuntimeItem(t, te, engine, "node-24")
+	req, err = engine.UninstallRequest(ctx, node, recipes.UninstallInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	te.MustApply(t, req)
+	if !gone(t, te, nodeID) {
+		t.Fatal("uninstalling an item no site uses kept its runtime")
+	}
+}
+
+// The refusal names the runtime as people know it.
+func TestRuntimeInUseNamesTheRuntime(t *testing.T) {
+	for _, c := range []struct {
+		spec RuntimeSpec
+		def  *i18n.Def
+		want string
+	}{
+		{RuntimeSpec{Name: RuntimePHP, Version: "8.4"}, ErrRuntimeInUse, "Sites run on PHP 8.4 now."},
+		{RuntimeSpec{Name: RuntimeGit, Version: "debian"}, ErrRuntimeInUse, "Sites run on Git now."},
+		{RuntimeSpec{Name: RuntimePHP, Version: "8.4", Build: "0123456789abcdef0123"}, ErrBuildInUse, "Sites run on the PHP build 0123456789ab now."},
+		{RuntimeSpec{Name: "erlang", Version: "27"}, ErrRuntimeInUse, "Sites run on erlang 27 now."},
+	} {
+		err := runtimeInUse(c.spec)
+		if !errors.Is(err, c.def) || !strings.HasPrefix(i18n.From(err).Message, c.want) {
+			t.Errorf("%+v: %v", c.spec, err)
+		}
+	}
+	// Only runtimes are the module's to say whether sites use.
+	te := newTestEnv(t)
+	if used, err := te.mod.InUse(context.Background(), &store.Resource{Meta: store.Meta{Kind: Site.Name()}}); used || err != nil {
+		t.Errorf("a site is in use: %v, %v", used, err)
 	}
 }
 
@@ -550,7 +582,7 @@ func TestRemovingTheModuleTakesItemRuntimes(t *testing.T) {
 		t.Fatal(err)
 	}
 	te.MustApply(t, req)
-	if res, err := te.Store.Get(ctx, rtID); err == nil && !res.Deleted() {
+	if !gone(t, te, rtID) {
 		t.Fatal("removing the module with its data kept the item's runtime")
 	}
 	req, err = engine.UninstallRequest(ctx, inst, recipes.UninstallInput{})
@@ -562,7 +594,9 @@ func TestRemovingTheModuleTakesItemRuntimes(t *testing.T) {
 
 // Installing an item for a line a site installed already takes over the
 // site's runtime, with the extensions it has, rather than fail on it: the
-// installation holds it from then on, and it stays when the site goes.
+// installation holds it from then on, and it stays when the site goes. A
+// second install can't take it from the first, so it fails on the line as
+// an install of a line installed already always has.
 func TestRuntimeItemsTakeOverTheirLine(t *testing.T) {
 	ctx := context.Background()
 	te, engine, _ := runtimeItemEnv(t, "php-8-3")
@@ -583,17 +617,22 @@ func TestRuntimeItemsTakeOverTheirLine(t *testing.T) {
 	if php := runtimesOf(t, te, RuntimePHP); len(php) != 1 {
 		t.Fatalf("%d PHP runtimes after the item took over the line", len(php))
 	}
-	te.MustApply(t, changeset.Request{Title: "Delete the shop", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Site.Name(), ID: shop.ID}}})
-	if rt := runtimeObject(t, te, rtID); rt.Deleted() {
+	deleteSite(t, te, shop.ID)
+	if gone(t, te, rtID) {
 		t.Fatal("the site going removed the runtime the item took over")
 	}
 
-	// A second item can't take a runtime another installation holds.
 	req, err := engine.InstallRequest(ctx, recipes.InstallInput{Source: recipes.Source{Module: "web", Item: "php-8-3"}, Scope: store.ServerScope()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if req.Changes[1].Op != changeset.OpCreate {
 		t.Fatalf("a second install of the item takes over %s, which the first holds", req.Changes[1].ID)
+	}
+	if _, err := te.Submit(t, req); !errors.Is(err, ErrRuntimeTaken) || !strings.Contains(i18n.From(err).Message, "php/8.3") {
+		t.Fatalf("a second install of the item: %v", err)
+	}
+	if php := runtimesOf(t, te, RuntimePHP); len(php) != 1 || php[0].ID != rtID || php[0].Labels[installationLabel] != string(inst) {
+		t.Fatalf("after the second install, %d PHP runtimes", len(php))
 	}
 }

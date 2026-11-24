@@ -3,6 +3,7 @@ package marketplace
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sync"
 	"time"
 
@@ -95,11 +96,15 @@ func (m *Module) look(ctx context.Context, svc *modules.Services, seen *announce
 	v := newViewer(svc)
 	err := eachInstallation(ctx, svc.Store, func(inst *store.Object[recipes.InstallationSpec, recipes.InstallationStatus]) {
 		view := v.view(ctx, svc.Store, inst)
-		if seen.news(seen.upgrades, inst.ID, view.Upgrade) && announce {
+		upgrade, message := view.Upgrade, inst.Spec.Name+" "+view.Upgrade+" is available; "+inst.Spec.Version+" is installed."
+		if view.revisionOnly() {
+			upgrade = fmt.Sprintf("%s revision %d", view.Upgrade, view.UpgradeRevision)
+			message = "A new revision of " + inst.Spec.Name + "'s recipe is available; it keeps " + inst.Spec.Version + "."
+		}
+		if seen.news(seen.upgrades, inst.ID, upgrade) && announce {
 			m.publish(ctx, svc, events.Event{
-				Type: EventUpgradeFound, Severity: events.SeverityInfo, Subject: inst.ID, Kind: inst.Kind, Scope: inst.Scope,
-				Message: inst.Spec.Name + " " + view.Upgrade + " is available; " + inst.Spec.Version + " is installed.",
-			}, UpgradeFound{Item: inst.Spec.Item, Name: inst.Spec.Name, Version: inst.Spec.Version, Upgrade: view.Upgrade, Catalog: inst.Spec.Catalog})
+				Type: EventUpgradeFound, Severity: events.SeverityInfo, Subject: inst.ID, Kind: inst.Kind, Scope: inst.Scope, Message: message,
+			}, UpgradeFound{Item: inst.Spec.Item, Name: inst.Spec.Name, Version: inst.Spec.Version, Upgrade: view.Upgrade, Revision: view.UpgradeRevision, Catalog: inst.Spec.Catalog})
 		}
 		flag := view.flag()
 		finding := ""

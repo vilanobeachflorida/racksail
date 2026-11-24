@@ -9,7 +9,8 @@ description: >-
   Deno 2, the JavaScript and TypeScript runtime, from its release archives on GitHub, pinned by checksum: the
   newest release of the line Racksail knows, and a newer one with a newer Racksail. Sites on Deno 2 run on it
   as on one the web module installs for them. It stays installed while the item is, whether or not a site uses
-  it, and the item can't be uninstalled while sites run on it: move them to another version first.
+  it. Uninstalling the item removes it when no site runs on it, and otherwise leaves it to the sites, which
+  keep it until the last of them moves to another version.
 license: MIT
 licenseClass: open-source
 homepage: https://deno.com/

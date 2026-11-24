@@ -10,10 +10,11 @@ description: >-
   PHP-FPM and the command line, with mysql, pgsql, sqlite3, curl, gd, mbstring, xml, zip, intl, bcmath,
   readline and opcache. The server's package updates bring the line's patch releases. Sites on PHP 8.1 run on
   it as on one the web module installs for them. It stays installed while the item is, whether or not a site
-  uses it, and the item can't be uninstalled while sites run on it: move them to another version first. PHP
-  8.1 reached its end of life on 31 December 2025: upstream no longer fixes it, even for security, and it
-  stays available for the sites that can't leave it yet, which run in the strictest sandbox with a warning in
-  the panel.
+  uses it. Uninstalling the item removes it when no site runs on it, and otherwise leaves it to the sites,
+  which keep it until the last of them moves to another version. PHP 8.1 reached its end of life on 31
+  December 2025: upstream no longer fixes it, even for security, and it stays available for the sites that
+  can't leave it yet, which run in the strictest sandbox, with the web application firewall blocking attacks
+  whatever their own setting, and a warning in the panel.
 license: PHP-3.01
 licenseClass: open-source
 homepage: https://www.php.net/

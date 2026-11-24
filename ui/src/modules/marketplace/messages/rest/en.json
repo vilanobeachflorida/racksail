@@ -28,6 +28,8 @@
   "marketplace.inbox.catalogs": "Open the catalogs",
   "marketplace.inbox.upgrade_available": "{name} {upgrade} is available",
   "marketplace.inbox.upgrade_available.message": "{version} is installed. The upgrade is previewed before it changes anything, and can be undone.",
+  "marketplace.inbox.revision_available": "A new revision of {name} is available",
+  "marketplace.inbox.revision_available.message": "Its catalog changed its recipe, which keeps {version}. The upgrade is previewed before it changes anything, and can be undone.",
   "marketplace.inbox.item_broken": "Its catalog marks {name} broken",
   "marketplace.inbox.item_broken.message": "Its install test fails at the moment, so it can't be installed again until it's fixed. What is installed keeps running; check that it still works.",
   "marketplace.inbox.item_unmaintained": "Nobody looks after {name} any more",

@@ -12,7 +12,8 @@ description: >-
   databases on, as a sandboxed systemd unit listening on the next free port from 5432; databases, users and
   grants are then made on it in the panel. The server stays on PostgreSQL 16: upgrading the item brings a new
   revision of its recipe, which leaves the server's version and its databases as they are, and uninstalling it
-  keeps the server and its databases until you delete them.
+  keeps the server and its databases until you delete them. Upstream fixes PostgreSQL 16 until its end of life
+  on 9 November 2028; plan to move its databases to a newer version's server by then.
 license: PostgreSQL
 licenseClass: open-source
 homepage: https://www.postgresql.org/

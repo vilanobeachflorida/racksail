@@ -52,6 +52,7 @@ func BuildIndex(c *Catalog, opts IndexOptions) *recipes.Index {
 			Kind:         r.Kind,
 			Name:         r.Name,
 			Version:      r.Version,
+			Revision:     r.Revision,
 			Summary:      r.Summary,
 			LicenseClass: r.LicenseClass,
 			Categories:   r.Categories,

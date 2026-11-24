@@ -9,9 +9,11 @@ description: >-
   Python 3.11 as uv installs it from the python-build-standalone builds, into an immutable versioned
   directory, with the newest patch release of the line the server's uv knows. Sites on Python 3.11 run on it
   as on one the web module installs for them. It stays installed while the item is, whether or not a site uses
-  it, and the item can't be uninstalled while sites run on it: move them to another version first. Upstream
-  fixes Python 3.11 until 31 October 2027. Past that it stays available for the sites that can't leave it yet,
-  which run in the strictest sandbox with a warning in the panel.
+  it. Uninstalling the item removes it when no site runs on it, and otherwise leaves it to the sites, which
+  keep it until the last of them moves to another version. Upstream fixes Python 3.11 until its end of life on
+  31 October 2027; past that it stays available for the sites that can't leave it yet, which run in the
+  strictest sandbox, with the web application firewall blocking attacks whatever their own setting, and a
+  warning in the panel.
 license: Python-2.0
 licenseClass: open-source
 homepage: https://www.python.org/

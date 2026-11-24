@@ -13,6 +13,8 @@ description: >-
   grants are then made on it in the panel. The server stays on PostgreSQL 17: upgrading the item brings a new
   revision of its recipe, which leaves the server's version and its databases as they are, and uninstalling it
   keeps the server and its databases until you delete them. 17 is the version new PostgreSQL servers get.
+  Upstream fixes PostgreSQL 17 until its end of life on 8 November 2029; plan to move its databases to a newer
+  version's server by then.
 license: PostgreSQL
 licenseClass: open-source
 homepage: https://www.postgresql.org/
