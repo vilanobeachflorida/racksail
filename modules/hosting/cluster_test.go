@@ -3,6 +3,7 @@ package hosting
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/netip"
 	"strings"
 	"testing"
@@ -26,12 +27,14 @@ type web2 struct {
 	panel   agent.Client
 	machine *sim.Machine
 	agent   agent.Client
-	edge    *edge.Table
+	edge    *servedTable
+	// lost has web2's edge not answer.
+	lost bool
 }
 
 func newWeb2() *web2 {
 	m := sim.New(sim.Options{Hostname: "web2"})
-	return &web2{id: store.NewID("srv"), machine: m, agent: agent.NewLocal(m.Backend(), nil), edge: edge.NewTable()}
+	return &web2{id: store.NewID("srv"), machine: m, agent: agent.NewLocal(m.Backend(), nil), edge: &servedTable{Table: edge.NewTable()}}
 }
 
 func (w *web2) Servers(ctx context.Context, rd store.Reader) ([]capabilities.ClusterServer, error) {
@@ -50,7 +53,12 @@ func (w *web2) Agent(ctx context.Context, server store.ID) (agent.Client, error)
 
 func (w *web2) Moved(ctx context.Context, resource, server store.ID) error { return nil }
 
-func (w *web2) Edge(ctx context.Context, server store.ID) (edge.Router, error) { return w.edge, nil }
+func (w *web2) Edge(ctx context.Context, server store.ID) (edge.Router, error) {
+	if w.lost {
+		return nil, errors.New("web2 doesn't answer")
+	}
+	return w.edge, nil
+}
 
 // An account that runs on another server of a cluster has its plan's
 // limits and its suspension applied there: its slice there is frozen, the
@@ -120,4 +128,54 @@ func TestAccountOnAnotherServer(t *testing.T) {
 	if values[MeterDomains] != 1 {
 		t.Errorf("the account's sites answer on %d domains", values[MeterDomains])
 	}
+}
+
+// What the edge of every server of a cluster serves for an account's
+// sites counts toward its bandwidth, each edge read against what it said
+// itself the round before. What an edge a round can't read served is
+// counted by the next round that reads it.
+func TestBandwidthOnEveryServer(t *testing.T) {
+	ctx := context.Background()
+	w := newWeb2()
+	e := newEnv(t, modulestest.StandIn("cluster", capabilities.Servers.Provide(w)))
+	e.TurnOn(t, "cluster")
+	w.panel = e.Agent
+	acct := e.account(t, "acme", "")
+	here := e.site(t, acct, "acme.example")
+	away := store.NewID(siteKind.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Add a site on web2", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: siteKind.Name(), ID: away, Scope: store.AccountScope(acct), Server: w.id, Spec: modulestest.JSON(t, siteSpec{Domain: "shop.acme.example"}),
+	}}})
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	read := func(want int64) {
+		t.Helper()
+		if v := e.m.readEdge(ctx, now); !v.bandwidth {
+			t.Fatal("bandwidth wasn't measured")
+		}
+		if n, err := e.m.usageStore().Bandwidth(ctx, acct, monthOf(now)); err != nil || n != want {
+			t.Errorf("the account's bandwidth = %d, %v, want %d", n, err, want)
+		}
+	}
+
+	e.edge.served(here, 1000)
+	w.edge.served(away, 3000)
+	read(4000)
+	e.edge.served(here, 1500)
+	w.edge.served(away, 5000)
+	read(6500)
+
+	// A round that can't read web2's edge counts the panel's own edge's,
+	// and the next one what web2's served since it was last read.
+	w.lost = true
+	e.edge.served(here, 1600)
+	w.edge.served(away, 6000)
+	read(6600)
+	w.lost = false
+	w.edge.served(away, 7000)
+	read(8600)
+
+	// web2's edge started again: what it counted since is new.
+	w.edge.restarted()
+	w.edge.served(away, 300)
+	read(8900)
 }

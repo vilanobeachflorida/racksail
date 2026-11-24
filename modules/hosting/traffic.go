@@ -2,6 +2,7 @@ package hosting
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"golang.org/x/net/publicsuffix"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -19,6 +21,8 @@ import (
 // account. The edge counts the bytes it sends for each owner since it
 // started; each round adds what it sent since the round before to the
 // account's month, so a month's bandwidth is what its rounds read in it.
+// In a cluster every server's edge counts what it serves, and each is
+// read against what it said itself the round before.
 
 // edgeView is what a round reads of the edge once, for every account.
 type edgeView struct {
@@ -63,32 +67,150 @@ func (m *Module) readEdge(ctx context.Context, now time.Time) edgeView {
 	return v
 }
 
-// countTraffic adds what the edge served for accounts since it was last
-// read to their month's bandwidth. It reports false when the router can't
-// say what the edge served, so bandwidth isn't measured.
-func (m *Module) countTraffic(ctx context.Context, router edge.Router, owners *ownerAccounts, now time.Time) (bool, error) {
+// countTraffic adds what the edges served for accounts since they were
+// last read to their month's bandwidth: the panel's own server's edge, and
+// in a cluster that of every other server, each against the marks of its
+// own last reading. It reports false when no edge can say what it served,
+// so bandwidth isn't measured. The panel's own edge's error is returned;
+// those of the other servers' edges are logged.
+func (m *Module) countTraffic(ctx context.Context, own edge.Router, owners *ownerAccounts, now time.Time) (bool, error) {
+	readings, keep, err := m.readTraffic(ctx, own)
+	if len(readings) == 0 {
+		return false, err
+	}
+	usage := m.usageStore()
+	marks, merr := usage.TrafficMarks(ctx)
+	if merr != nil {
+		return false, merr
+	}
+	byServer := map[store.ID]map[store.ID]trafficMark{}
+	for key, mk := range marks {
+		server, owner := splitMark(key)
+		if byServer[server] == nil {
+			byServer[server] = map[store.ID]trafficMark{}
+		}
+		byServer[server][owner] = mk
+	}
+	next := map[store.ID]trafficMark{}
+	served := map[store.ID]int64{}
+	read := map[store.ID]bool{}
+	for _, r := range readings {
+		// An edge that doesn't run served nothing since it was last read.
+		if r.traffic.Since.IsZero() {
+			continue
+		}
+		read[r.server] = true
+		marked, grew, err := trafficSince(ctx, byServer[r.server], r.traffic, owners)
+		if err != nil {
+			return false, err
+		}
+		for owner, mk := range marked {
+			next[markKey(r.server, owner)] = mk
+		}
+		for acct, n := range grew {
+			served[acct] += n
+		}
+	}
+	if len(read) == 0 {
+		return true, err
+	}
+	// The marks of an edge that wasn't read stay for the round that reads
+	// it, unless its server left the cluster.
+	for server, ms := range byServer {
+		if read[server] || !keep(server) {
+			continue
+		}
+		for owner, mk := range ms {
+			next[markKey(server, owner)] = mk
+		}
+	}
+	return true, errors.Join(err, usage.RecordTraffic(ctx, next, served, monthOf(now)))
+}
+
+// edgeReading is what the edge of a server said it served: "" for the
+// panel's own server.
+type edgeReading struct {
+	server  store.ID
+	traffic edge.Traffic
+}
+
+// readTraffic reads what the edges that can say so served: the panel's own
+// server's and every other server's of a cluster. keep reports whether the
+// marks of a server's edge stay when it isn't read: they go once the
+// server has left the cluster. The error is the panel's own edge's.
+func (m *Module) readTraffic(ctx context.Context, own edge.Router) ([]edgeReading, func(store.ID) bool, error) {
+	svc := m.services()
+	type server struct {
+		id   store.ID
+		name string
+	}
+	servers := []server{{}}
+	in := map[store.ID]bool{"": true}
+	keep := func(id store.ID) bool { return in[id] }
+	if cluster, err := capabilities.Servers.Get(svc.Capabilities); err == nil {
+		list, err := cluster.Servers(ctx, svc.Store)
+		if err != nil {
+			// The servers whose edges weren't read are unknown, so every
+			// mark stays.
+			keep = func(store.ID) bool { return true }
+		}
+		for _, s := range list {
+			if s.ID != "" {
+				servers = append(servers, server{id: s.ID, name: s.Name})
+				in[s.ID] = true
+			}
+		}
+	}
+	var readings []edgeReading
+	var ownErr error
+	for _, s := range servers {
+		t, ok, err := trafficOf(ctx, svc.Capabilities, own, s.id)
+		switch {
+		case err != nil && s.id == "":
+			ownErr = err
+		case err != nil:
+			m.log().Warn("reading what the edge served", "server", s.name, "error", err)
+		case ok:
+			readings = append(readings, edgeReading{server: s.id, traffic: t})
+		}
+	}
+	return readings, keep, ownErr
+}
+
+// trafficOf reads what the edge of a server served. It reports false when
+// that edge's router can't say.
+func trafficOf(ctx context.Context, caps *capabilities.Registry, own edge.Router, server store.ID) (edge.Traffic, bool, error) {
+	router, err := capabilities.EdgeOf(ctx, caps, own, server)
+	if err != nil {
+		return edge.Traffic{}, false, err
+	}
 	reader, ok := router.(edge.TrafficReader)
 	if !ok {
-		return false, nil
+		return edge.Traffic{}, false, nil
 	}
 	t, err := reader.Traffic(ctx)
 	if err != nil {
-		return false, err
+		return edge.Traffic{}, false, err
 	}
-	// An edge that doesn't run served nothing since it was last read.
-	if t.Since.IsZero() {
-		return true, nil
+	return t, true, nil
+}
+
+// markKey is the key a mark of what an edge served for an owner is kept
+// under: the owner for the panel's own server's edge, and the server and
+// the owner for another server's.
+func markKey(server, owner store.ID) store.ID {
+	if server == "" {
+		return owner
 	}
-	usage := m.usageStore()
-	marks, err := usage.TrafficMarks(ctx)
-	if err != nil {
-		return false, err
+	return server + ":" + owner
+}
+
+// splitMark is the server and the owner of a mark's key.
+func splitMark(key store.ID) (server, owner store.ID) {
+	if s, o, ok := strings.Cut(string(key), ":"); ok {
+		return store.ID(s), store.ID(o)
 	}
-	next, served, err := trafficSince(ctx, marks, t, owners)
-	if err != nil {
-		return false, err
-	}
-	return true, usage.RecordTraffic(ctx, next, served, monthOf(now))
+	return "", key
 }
 
 // trafficSince works out what each account served since the marks of the
