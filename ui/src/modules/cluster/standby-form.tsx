@@ -1,9 +1,11 @@
 import { type FormEvent, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
+import { isOn, useModuleStates } from "@/app/modules";
 import { createResource } from "@/app/screens/resources/api";
 import { useResourceList } from "@/app/screens/resources/queries";
 import { Button } from "@/design/components/ui/button";
 import { Checkbox } from "@/design/components/ui/choice";
+import { Alert } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
 import { Input } from "@/design/components/ui/input";
 import {
@@ -57,6 +59,7 @@ export function StandbyForm({
   const intl = useIntl();
   const t = intl.formatMessage;
   const api = useApi();
+  const states = useModuleStates();
   const kind = useClusterKind(standbyKind);
   const change = useChange();
   const addresses = useNamed("network.address", "address");
@@ -219,6 +222,9 @@ export function StandbyForm({
             </Select>
           )}
         </Field>
+        {method === "dns" && !isOn(states, "dns") ? (
+          <Alert tone="warning">{t(m("cluster.standby.noDns"))}</Alert>
+        ) : null}
         {method === "floating-ip" ? (
           <div className="grid gap-5 sm:grid-cols-2">
             <Field label={t(m("cluster.standby.address"))} required>

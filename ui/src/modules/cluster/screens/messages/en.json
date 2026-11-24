@@ -189,6 +189,7 @@
   "cluster.standby.methodHelp": "How visitors reach the standby once it takes over. By DNS, the pair keeps the TTLs of the accounts' records at 300 seconds at most, so resolvers soon follow.",
   "cluster.standby.methodDns": "Point the accounts' DNS records at the standby",
   "cluster.standby.methodFloating": "Move a failover address to the standby",
+  "cluster.standby.noDns": "The DNS module is off, so failing over can't point the accounts' records at the standby: point them there yourself once it takes over, turn the DNS module on, or have the pair move a failover address.",
   "cluster.standby.address": "Failover address",
   "cluster.standby.provider": "Provider that routes it",
   "cluster.standby.pick": "Choose one",

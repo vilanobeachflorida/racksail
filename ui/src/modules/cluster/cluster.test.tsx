@@ -281,7 +281,12 @@ function panel(routes: Record<string, Route> = {}) {
   return { api: fakeApi(recorded), sent };
 }
 
-function show(path: string, routes: Record<string, Route> = {}, live = fakeLive()) {
+function show(
+  path: string,
+  routes: Record<string, Route> = {},
+  live = fakeLive(),
+  states: Parameters<typeof renderShell>[0]["states"] = null,
+) {
   const p = panel(routes);
   renderShell({
     modules: [cluster],
@@ -289,6 +294,7 @@ function show(path: string, routes: Record<string, Route> = {}, live = fakeLive(
     path,
     api: p.api,
     live: live.live,
+    states,
   });
   return { ...p, sources: live.sources };
 }
@@ -691,6 +697,44 @@ describe("standby and failover", () => {
     await screen.findAllByText("web2");
     expect(screen.getByText(/Fail back once the primary answers again/)).toBeInTheDocument();
     expect(screen.queryByText(/^The primary answers, and runs what it ran/)).toBeNull();
+    expect(screen.queryByText(/^The DNS module is off/)).toBeNull();
+  });
+
+  it("says a pair can't point records at the standby while the DNS module is off", async () => {
+    const user = userEvent.setup();
+    show(
+      "/cluster/standby",
+      {
+        "GET /api/v1/cluster/standby-pairs": () =>
+          json({
+            items: [
+              pair,
+              {
+                ...pair,
+                id: "standby_01k70000000000000000000002",
+                spec: {
+                  ...pair.spec,
+                  name: "web3-standby",
+                  primary: web3.id,
+                  failover: { method: "floating-ip", address: "addr_1", provider: "nfprov_1" },
+                },
+              },
+            ],
+          }),
+      },
+      fakeLive(),
+      { cluster: "on", dns: "off" },
+    );
+    const off = /^The DNS module is off, so failing over can't point/;
+    // The pair that fails over by DNS says so; the one that moves an address doesn't.
+    expect(await screen.findAllByText(off)).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: /Add a standby pair/ }));
+    await waitFor(() => expect(screen.getAllByText(off)).toHaveLength(2));
+    await user.click(screen.getByRole("combobox", { name: /^Failover/ }));
+    await user.click(
+      await screen.findByRole("option", { name: "Move a failover address to the standby" }),
+    );
+    await waitFor(() => expect(screen.getAllByText(off)).toHaveLength(1));
   });
 
   it("offers failing over again after a failover failed", async () => {

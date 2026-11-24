@@ -2,7 +2,7 @@ import { ArchiveRestore, ArrowRight, Copy, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { useIntl } from "react-intl";
 import { copyText } from "@/app/identity/util";
-import { usePermission } from "@/app/modules";
+import { isOn, useModuleStates, usePermission } from "@/app/modules";
 import { useResourceChanges } from "@/app/screens/resources/actions";
 import { createResource } from "@/app/screens/resources/api";
 import { PhaseBadge, When } from "@/app/screens/resources/values";
@@ -59,6 +59,7 @@ function PairCard({ pair, servers }: { pair: Standby; servers: readonly Server[]
   const t = intl.formatMessage;
   const format = useFormat();
   const allowed = usePermission();
+  const states = useModuleStates();
   const { kind } = useStandbys();
   const changes = useResourceChanges();
   const st = pair.status;
@@ -97,6 +98,9 @@ function PairCard({ pair, servers }: { pair: Standby; servers: readonly Server[]
           </Alert>
         ) : null}
         {st?.error ? <Alert tone="danger">{st.error}</Alert> : null}
+        {pair.spec.failover?.method !== "floating-ip" && !isOn(states, "dns") ? (
+          <Alert tone="warning">{t(m("cluster.standby.noDns"))}</Alert>
+        ) : null}
         <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-sm">
           <dt className="text-muted-foreground">{t(m("cluster.standby.lastCopy"))}</dt>
           <dd>
