@@ -9,7 +9,10 @@ description: >-
   Python 3.15.0, from python.org's sources. The builder downloads it prebuilt and signed by Racksail's builds
   workflow, or builds it on the server in a Debian 13 build root, into an immutable versioned directory under
   /opt/racksail/runtimes/. Upgrading the item moves its recipe to the line's newest patch release; a site
-  keeps the build its settings name until they name the new one.
+  keeps the build its settings name until they name the new one. Upstream fixes Python 3.15 until its end of
+  life on 31 October 2031; past that it stays available for the sites that can't leave it yet, which run in
+  the strictest sandbox, with the web application firewall blocking attacks whatever their own setting, and a
+  warning in the panel.
 license: Python-2.0
 licenseClass: open-source
 homepage: https://www.python.org/

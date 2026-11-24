@@ -9,10 +9,10 @@ description: >-
   Ruby 3.2.11 with the YJIT just-in-time compiler, from the sources on cache.ruby-lang.org, under the
   BSD-2-Clause license Ruby is offered under besides its own. The builder downloads it prebuilt and signed by
   Racksail's builds workflow, or builds it on the server in a Debian 12 build root, into an immutable
-  versioned directory under /opt/racksail/runtimes/. Ruby 3.2 is at its end of life: upstream no longer fixes
-  it, even for security. It stays available for the sites that can't leave it yet, which run in the strictest
-  sandbox, with the web application firewall blocking attacks whatever their own setting, and a warning in the
-  panel.
+  versioned directory under /opt/racksail/runtimes/. Ruby 3.2 reached its end of life on 31 March 2026:
+  upstream no longer fixes it, even for security, and it stays available for the sites that can't leave it
+  yet, which run in the strictest sandbox, with the web application firewall blocking attacks whatever their
+  own setting, and a warning in the panel.
 license: BSD-2-Clause
 licenseClass: open-source
 homepage: https://www.ruby-lang.org/

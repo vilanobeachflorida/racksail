@@ -40,8 +40,11 @@ type runtimeFacts struct {
 	License, Homepage, Source string
 	Categories                string
 	// Summary and From describe a line, Ended a line past its end of
-	// life; %s is the line.
+	// life; %s is the line. NoEnd says, of a line whose title is %s, that
+	// its project publishes no end of life for it, for the runtimes whose
+	// lines have none in the table.
 	Summary, Ended, From string
+	NoEnd                string
 	Icon                 string
 }
 
@@ -99,6 +102,7 @@ var itemFacts = map[string]runtimeFacts{
 		Ended:   "Bun %s, at its end of life, from its pinned release archive for the sites that still run on it.",
 		From: "Bun %s, the JavaScript runtime, bundler and package manager, from its release archives on GitHub, pinned by " +
 			"checksum: the newest release of the line Racksail knows, and a newer one with a newer Racksail.",
+		NoEnd: "No end of life is published for %s: Bun fixes only its newest release.",
 		Icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
   <path d="M2.5 15.5C2.5 9.6 6.8 5 12 5s9.5 4.6 9.5 10.5c0 2.2-2.1 3.5-9.5 3.5s-9.5-1.3-9.5-3.5z" fill="#FBF0DF" stroke="#3B3024" stroke-width="1.2"/>
   <circle cx="9" cy="13" r="1.1" fill="#3B3024"/>
@@ -113,6 +117,7 @@ var itemFacts = map[string]runtimeFacts{
 		Ended:   "Deno %s, at its end of life, from its pinned release archive for the sites that still run on it.",
 		From: "Deno %s, the JavaScript and TypeScript runtime, from its release archives on GitHub, pinned by checksum: " +
 			"the newest release of the line Racksail knows, and a newer one with a newer Racksail.",
+		NoEnd: "No end of life is published for %s: Deno fixes its newest releases.",
 		Icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
   <circle cx="12" cy="12" r="10.5" fill="#1E1E1E"/>
   <path d="M5 17.5c1.6-4.8 4.7-7.4 8.6-7.4 2.6 0 4.5 1.3 5.4 3.4" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/>
@@ -211,6 +216,11 @@ func renderRuntimeItem(t *testing.T, it runtimeItem) string {
 		} else {
 			description += fmt.Sprintf(" Upstream fixes %s until its end of life on %s; past that %s", title, day, legacyPolicy)
 		}
+	} else {
+		if f.NoEnd == "" {
+			t.Fatalf("%s has no end of life; give the line its end in the runtimes table, or say in itemFacts that none is published", it.ID)
+		}
+		description += " " + fmt.Sprintf(f.NoEnd, title)
 	}
 	var b strings.Builder
 	b.WriteString(runtimeHeader)

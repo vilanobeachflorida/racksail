@@ -10,7 +10,8 @@ description: >-
   newest release of the line Racksail knows, and a newer one with a newer Racksail. Sites on Deno 2 run on it
   as on one the web module installs for them. It stays installed while the item is, whether or not a site uses
   it. Uninstalling the item removes it when no site runs on it, and otherwise leaves it to the sites, which
-  keep it until the last of them moves to another version.
+  keep it until the last of them moves to another version. No end of life is published for Deno 2: Deno fixes
+  its newest releases.
 license: MIT
 licenseClass: open-source
 homepage: https://deno.com/

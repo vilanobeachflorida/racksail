@@ -2,7 +2,9 @@ package builder
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,7 +14,6 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/recipes/recipestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
-	"github.com/vilanobeachflorida/racksail/modules/web"
 )
 
 // The official catalog has an item for each line of each runtime,
@@ -22,7 +23,9 @@ import (
 // is the line's popular build, which Racksail's registry has prebuilt: for
 // PHP, with the extensions most sites need. The items are written from the
 // builder's tables, so a new patch release in the tables is a new version
-// of its item: go test -update rewrites them.
+// of its item: go test -update rewrites them, after the web module's are
+// written, since the builder leaves the lines the catalog has other items
+// for to those.
 
 const catalogRuntimes = "../../catalog/runtimes"
 
@@ -41,8 +44,53 @@ const phpIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
 
 // legacyPolicy is what happens to the sites on a line past its end of
 // life, as the web module treats the builds of such a line.
-const legacyPolicy = "It stays available for the sites that can't leave it yet, which run in the strictest sandbox, with the " +
+const legacyPolicy = "it stays available for the sites that can't leave it yet, which run in the strictest sandbox, with the " +
 	"web application firewall blocking attacks whatever their own setting, and a warning in the panel."
+
+// lineEnds are the days upstream stops fixing the lines whose items the
+// builder writes, from each project's published schedule, by item. The
+// items name the day, or say it came, as of recipestest.ItemsAsOf rather
+// than the day the tests run, so what they say holds whatever the day.
+var lineEnds = map[string]string{
+	"php-5-4":     "2015-09-03",
+	"php-5-5":     "2016-07-21",
+	"python-3-15": "2031-10-31",
+	"ruby-3-1":    "2025-03-26",
+	"ruby-3-2":    "2026-03-31",
+	"ruby-3-4":    "2028-03-31",
+	"ruby-4-0":    "2029-03-31",
+}
+
+// lineEnd says whether a release's line reached its end of life as of
+// recipestest.ItemsAsOf, and when it does.
+func lineEnd(t *testing.T, rel Release) (ended bool, day string) {
+	t.Helper()
+	eol, ok := lineEnds[itemID(rel)]
+	if !ok {
+		t.Fatalf("%s has no end of life; add the day upstream stops fixing the line to lineEnds", itemID(rel))
+	}
+	ended, err := recipestest.Ended(eol)
+	if err != nil {
+		t.Fatalf("%s: %v", itemID(rel), err)
+	}
+	if day, err = recipestest.Day(eol); err != nil {
+		t.Fatalf("%s: %v", itemID(rel), err)
+	}
+	return ended, day
+}
+
+// endOfLife is what an item says of its line's end of life: that it came,
+// and what that means for the sites on it, or when it comes and what it
+// will mean, which stays true past it.
+func endOfLife(t *testing.T, rel Release, title string) (ended bool, sentence string) {
+	t.Helper()
+	ended, day := lineEnd(t, rel)
+	if ended {
+		return true, fmt.Sprintf(" %s reached its end of life on %s: upstream no longer fixes it, even for security, and %s", title, day, legacyPolicy)
+	}
+	return false, " Upgrading the item moves its recipe to the line's newest patch release; a site keeps the build its settings " +
+		fmt.Sprintf("name until they name the new one. Upstream fixes %s until its end of life on %s; past that %s", title, day, legacyPolicy)
+}
 
 // popularPHP returns the popular build of a PHP release with the most
 // extensions.
@@ -77,13 +125,11 @@ func renderPHPItem(t *testing.T, rel Release) string {
 	description := fmt.Sprintf("PHP %s with %s, besides the extensions every build has. The builder downloads it prebuilt and "+
 		"signed by Racksail's builds workflow, or compiles it on the server in a Debian %s build root.",
 		rel.Version, recipestest.JoinWords(names), deb.Version)
-	if rel.EndOfLife {
+	ended, eol := endOfLife(t, rel, "PHP "+line)
+	if ended {
 		summary = "PHP " + line + ", at its end of life, with the extensions the applications that still need it use."
-		description += " PHP " + line + " is at its end of life: upstream no longer fixes it, even for security. " + legacyPolicy
-	} else {
-		description += " Upgrading the item moves its recipe to the line's newest patch release; a site keeps the build " +
-			"its settings name until they name the new one."
 	}
+	description += eol
 	var b strings.Builder
 	b.WriteString(builderHeader)
 	b.WriteString("format: 1\nkind: runtime\n")
@@ -165,13 +211,11 @@ func renderBuildItem(t *testing.T, rel Release) string {
 	description := fmt.Sprintf("%s %s%s, from %s. The builder downloads it prebuilt and signed by Racksail's builds workflow, "+
 		"or builds it on the server in a Debian %s build root, into an immutable versioned directory under /opt/racksail/runtimes/.",
 		runtimeTitles[rel.Runtime], rel.Version, with, f.From, deb.Version)
-	if rel.EndOfLife {
+	ended, eol := endOfLife(t, rel, title)
+	if ended {
 		summary = title + ", at its end of life, for the sites and apps that still need it."
-		description += " " + title + " is at its end of life: upstream no longer fixes it, even for security. " + legacyPolicy
-	} else {
-		description += " Upgrading the item moves its recipe to the line's newest patch release; a site keeps the build " +
-			"its settings name until they name the new one."
 	}
+	description += eol
 	var b strings.Builder
 	b.WriteString(builderHeader)
 	b.WriteString("format: 1\nkind: runtime\n")
@@ -193,24 +237,30 @@ func renderBuildItem(t *testing.T, rel Release) string {
 	return b.String()
 }
 
-// webLine reports whether the web module installs a line of a runtime
-// itself, such as PHP from packages.sury.org, and writes its item.
-func webLine(runtime, line string) bool {
-	for _, info := range web.Runtimes {
-		if info.Name == runtime {
-			return slices.ContainsFunc(info.Lines, func(l web.Line) bool { return l.Version == line })
-		}
+// othersItem reports whether the catalog has an item of that id which the
+// builder's tables didn't write, such as the web module's item of a line
+// it installs itself from packages.sury.org: the builder leaves the line
+// to it.
+func othersItem(t *testing.T, id string) bool {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(catalogRuntimes, id, "recipe.yaml"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
 	}
-	return false
+	if err != nil {
+		t.Fatal(err)
+	}
+	return !strings.HasPrefix(string(data), builderHeader)
 }
 
 // builderLines are the newest releases of the lines whose items the
-// builder writes.
-func builderLines() []Release {
+// builder writes: those the catalog has no other item for.
+func builderLines(t *testing.T) []Release {
+	t.Helper()
 	var out []Release
 	for _, rt := range runtimeNames {
 		for _, rel := range LatestReleases(rt) {
-			if !webLine(rt, itemLine(rel)) {
+			if !othersItem(t, itemID(rel)) {
 				out = append(out, rel)
 			}
 		}
@@ -238,25 +288,29 @@ func renderItem(t *testing.T, rel Release) (recipe, icon string) {
 	if rel.Runtime == PHP {
 		return renderPHPItem(t, rel), phpIcon
 	}
-	return renderBuildItem(t, rel), webIcon(t, rel.Runtime)
+	return renderBuildItem(t, rel), runtimeIcon(t, rel.Runtime)
 }
 
-// webIcon is the icon of the web module's items of a runtime, as the
-// catalog has it.
-func webIcon(t *testing.T, runtime string) string {
+// runtimeIcon is the icon the catalog's other items of a runtime wear,
+// such as the web module's items of the Python lines it installs itself,
+// which the builder's items of the runtime wear too.
+func runtimeIcon(t *testing.T, runtime string) string {
 	t.Helper()
-	for _, info := range web.Runtimes {
-		if info.Name != runtime || len(info.Lines) == 0 {
+	entries, err := os.ReadDir(catalogRuntimes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), runtime+"-") || !othersItem(t, e.Name()) {
 			continue
 		}
-		line := info.Lines[len(info.Lines)-1].Version
-		data, err := os.ReadFile(filepath.Join(catalogRuntimes, runtime+"-"+strings.ReplaceAll(line, ".", "-"), "icon.svg"))
+		data, err := os.ReadFile(filepath.Join(catalogRuntimes, e.Name(), "icon.svg"))
 		if err != nil {
-			t.Fatalf("the web module's %s items have no icon yet (run go test ./modules/web -update first): %v", info.Title, err)
+			t.Fatal(err)
 		}
 		return string(data)
 	}
-	t.Fatalf("the web module has no items of %s to take an icon from", runtime)
+	t.Fatalf("the catalog has no %s item besides the builder's to take an icon from (run go test ./modules/web -update first)", runtimeTitles[runtime])
 	return ""
 }
 
@@ -264,9 +318,18 @@ func webIcon(t *testing.T, runtime string) string {
 // checks the builder's items, and removes, or reports, an item it wrote
 // for a line it doesn't make any more, or one the web module installs now.
 func TestTheCatalogHasThePopularBuildOfEveryLineOnlyTheBuilderMakes(t *testing.T) {
-	lines := builderLines()
+	lines := builderLines(t)
 	if !slices.ContainsFunc(lines, func(rel Release) bool { return rel.Runtime == PHP }) {
-		t.Error("the web module installs every PHP line the builder makes, so the builder has no PHP item to write")
+		t.Error("the catalog has other items for every PHP line the builder makes, so the builder has no PHP item to write")
+	}
+	ids := map[string]bool{}
+	for _, rel := range lines {
+		ids[itemID(rel)] = true
+	}
+	for id := range lineEnds {
+		if !ids[id] {
+			t.Errorf("lineEnds has an end of life for %s, which is no line the builder writes an item for", id)
+		}
 	}
 	var items []recipestest.Item
 	for _, rel := range lines {
@@ -284,11 +347,29 @@ func TestTheCatalogHasThePopularBuildOfEveryLineOnlyTheBuilderMakes(t *testing.T
 	recipestest.Writer{Dir: catalogRuntimes, Header: builderHeader, Command: "go test ./modules/builder -update", Update: *update}.Sync(t, items)
 }
 
+// The builder's tables mark the releases of a line its items write end of
+// life once the line's end came as of the items' day, and not before, so
+// what an item says of the line holds for the builds it makes: the web
+// module treats the sites on a marked build as the item says. When the
+// catalog workflow moves the day past a line's end, this asks for the
+// tables to be marked with the items.
+func TestTheTablesMarkTheLinesTheItemsSayEnded(t *testing.T) {
+	for _, rel := range builderLines(t) {
+		ended, day := lineEnd(t, rel)
+		for _, r := range Releases(rel.Runtime) {
+			if itemLine(r) == itemLine(rel) && r.EndOfLife != ended {
+				t.Errorf("as of %s, %s %s reached its end of life on %s: %v, but the builder's tables mark %s end of life: %v",
+					recipestest.ItemsAsOf, runtimeTitles[rel.Runtime], itemLine(rel), day, ended, r.Version, r.EndOfLife)
+			}
+		}
+	}
+}
+
 // Every item the builder writes installs on a simulated server: the
 // builder makes the line's popular build, and the build is in place when
 // the item's resource check looks.
 func TestCatalogBuildsInstall(t *testing.T) {
-	for _, rel := range builderLines() {
+	for _, rel := range builderLines(t) {
 		id := itemID(rel)
 		t.Run(id, func(t *testing.T) {
 			t.Parallel()

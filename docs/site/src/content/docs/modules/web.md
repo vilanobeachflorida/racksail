@@ -53,7 +53,7 @@ With the marketplace module on, the catalog's runtimes section has an item for e
 - Installing the item when a site already installed the line takes over that runtime rather than install another. From then on it stays with the item.
 - Removing the web hosting module with its data removes these runtimes with the sites, whatever items installed them.
 
-Each item says when its line's end of life is, or that it came, and that past it the sites on the line run in the strictest sandbox, with the firewall blocking attacks whatever their own setting, and a warning in the panel. Lines no package carries any more, such as PHP 5.4 and 5.5, are the [builder's](../builder/#sites-and-the-catalog) items.
+Each item says when its line's end of life is, or that it came, and that past it the sites on the line run in the strictest sandbox, with the firewall blocking attacks whatever their own setting, and a warning in the panel. Bun and Deno publish no end of life for their lines, since they fix their newest releases, and their items say so. Lines no package carries any more, such as PHP 5.4 and 5.5, are the [builder's](../builder/#sites-and-the-catalog) items, which say the same of their lines.
 
 ### Versions past their end of life
 

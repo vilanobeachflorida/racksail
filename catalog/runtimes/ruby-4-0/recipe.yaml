@@ -10,7 +10,10 @@ description: >-
   BSD-2-Clause license Ruby is offered under besides its own. The builder downloads it prebuilt and signed by
   Racksail's builds workflow, or builds it on the server in a Debian 13 build root, into an immutable
   versioned directory under /opt/racksail/runtimes/. Upgrading the item moves its recipe to the line's newest
-  patch release; a site keeps the build its settings name until they name the new one.
+  patch release; a site keeps the build its settings name until they name the new one. Upstream fixes Ruby 4.0
+  until its end of life on 31 March 2029; past that it stays available for the sites that can't leave it yet,
+  which run in the strictest sandbox, with the web application firewall blocking attacks whatever their own
+  setting, and a warning in the panel.
 license: BSD-2-Clause
 licenseClass: open-source
 homepage: https://www.ruby-lang.org/

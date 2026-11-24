@@ -10,9 +10,9 @@ description: >-
   PHP 5.5.38 with apcu, bcmath, curl, exif, gd, imagick, intl, mbstring, mcrypt, mysql, mysqli, opcache,
   pdo_mysql, pdo_pgsql, redis, soap, sodium, xmlrpc and zip, besides the extensions every build has. The
   builder downloads it prebuilt and signed by Racksail's builds workflow, or compiles it on the server in a
-  Debian 8 build root. PHP 5.5 is at its end of life: upstream no longer fixes it, even for security. It stays
-  available for the sites that can't leave it yet, which run in the strictest sandbox, with the web
-  application firewall blocking attacks whatever their own setting, and a warning in the panel.
+  Debian 8 build root. PHP 5.5 reached its end of life on 21 July 2016: upstream no longer fixes it, even for
+  security, and it stays available for the sites that can't leave it yet, which run in the strictest sandbox,
+  with the web application firewall blocking attacks whatever their own setting, and a warning in the panel.
 license: PHP-3.01
 licenseClass: open-source
 homepage: https://www.php.net/
