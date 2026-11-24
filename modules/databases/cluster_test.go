@@ -10,6 +10,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
 // threeServers stands in for a cluster of the panel's server, web2 and
@@ -175,5 +176,65 @@ func TestProvisionInACluster(t *testing.T) {
 	te.apply(t, "The site's database", plan.Changes...)
 	if conn, err := provider.Connection(ctx, te.Store, plan.Database); err != nil || conn.Host != "10.0.0.13" || !conn.TLS {
 		t.Errorf("the connection from web2 = %+v, %v", conn, err)
+	}
+}
+
+// db1Apart stands in for a cluster of the panel's server and db1, a
+// simulated server of its own.
+type db1Apart struct {
+	panel, agent agent.Client
+	db1          store.ID
+}
+
+func (c *db1Apart) Servers(ctx context.Context, rd store.Reader) ([]capabilities.ClusterServer, error) {
+	return []capabilities.ClusterServer{
+		{Name: "panel", Address: netip.MustParseAddr("10.0.0.10"), Online: true},
+		{ID: c.db1, Name: "db1", Address: netip.MustParseAddr("10.0.0.13"), Online: true, Roles: []string{"databases"}},
+	}, nil
+}
+
+func (c *db1Apart) Agent(ctx context.Context, server store.ID) (agent.Client, error) {
+	if server == "" {
+		return c.panel, nil
+	}
+	return c.agent, nil
+}
+
+func (c *db1Apart) Moved(ctx context.Context, resource, server store.ID) error { return nil }
+
+// Turning the module off and on again stops and starts the servers on the
+// panel's own server, where its transitions run, and leaves the one that
+// runs on another server of the cluster running there.
+func TestTurnOffInACluster(t *testing.T) {
+	ctx := context.Background()
+	machine := sim.New(sim.Options{Hostname: "db1"})
+	c := &db1Apart{db1: store.NewID("srv"), agent: agent.NewLocal(machine.Backend(), nil)}
+	te := newEnvWith(t, modulestest.Options{Capabilities: map[string][]capabilities.Provision{"cluster": {capabilities.Servers.Provide(c)}}})
+	c.panel = te.Agent
+	here := create(t, Server.Name(), store.NewID(Server.Info().Prefix), store.ServerScope(), ServerSpec{Name: "main", Engine: engineMariaDB, Version: "11.8", Port: 3306}, nil)
+	away := create(t, Server.Name(), store.NewID(Server.Info().Prefix), store.ServerScope(), ServerSpec{Name: "shared", Engine: engineMariaDB, Version: "11.8", Port: 3307}, nil)
+	away.Server = c.db1
+	te.apply(t, "A server here and one on db1", here, away)
+	running := func(unit string) bool {
+		t.Helper()
+		st, err := machine.Backend().Units.Status(ctx, unit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.Active()
+	}
+	if !running("racksail-db-shared.service") {
+		t.Fatal("the server on db1 doesn't run there")
+	}
+
+	te.TurnOff(t, "databases")
+	te.RequireUnit(t, "racksail-db-main.service", "inactive")
+	if !running("racksail-db-shared.service") {
+		t.Error("turning the module off stopped the server on db1")
+	}
+	te.TurnOn(t, "databases")
+	te.RequireUnit(t, "racksail-db-main.service", "active")
+	if !running("racksail-db-shared.service") {
+		t.Error("the server on db1 doesn't run after turning the module on")
 	}
 }
