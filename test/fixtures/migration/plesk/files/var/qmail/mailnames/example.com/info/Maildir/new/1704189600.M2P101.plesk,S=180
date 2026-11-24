@@ -1,0 +1,7 @@
+From: shop@outside.example
+To: info@example.com
+Subject: Your order
+Date: Tue, 02 Jan 2024 10:00:00 +0000
+Message-ID: <two@outside.example>
+
+It has shipped.

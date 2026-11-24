@@ -23,16 +23,18 @@ Choose **CentOS Web Panel** when you start the migration, and sign in as `root`,
 | Automatic replies | Automatic replies, with their subjects, text and dates |
 | DNS zones | Zones with their records while the [DNS](../../modules/dns/) module is on, the records that pointed at the CWP server pointing here; the SOA and the apex's name servers are this server's own |
 | Cron jobs | Scheduled jobs of the sites whose files they run, from each account's crontab |
+| FTP users | SFTP users while the [Files](../../modules/files/) module is on, since Racksail doesn't serve FTP, each kept to the folder of the account's files it was kept to on CWP |
 
-Passwords keep working: mailboxes and database users come over with the hashes CWP keeps, written as `{SHA512-CRYPT}`, `{MD5-CRYPT}` and the like. A hash Racksail can't use is listed in the plan, and its owner sets a new password.
+Passwords keep working: mailboxes, database users and FTP users come over with the hashes CWP and Pure-FTPd keep, written as `{SHA512-CRYPT}`, `{MD5-CRYPT}` and the like. A hash Racksail can't use is listed in the plan, and its owner sets a new password.
 
-The scan reads certificates and FTP users too, and the plan lists them, but they stay behind: no module here imports them yet, and the plan says so. Racksail issues certificates for the sites itself once their domains point here. FTP users are read as SFTP users with their password hashes, since Racksail doesn't serve FTP, so they come over with the same passwords once a module here takes SFTP users.
+The scan reads certificates too, and the plan lists them, but they stay behind: no module here imports them, and Racksail issues certificates for the sites itself once their domains point here.
 
 ## What the plan tells you
 
 - **Sites that need Apache.** Each site's `.htaccess` files are read: WordPress's rules, Laravel's, a redirect to HTTPS, caching and compression are what the native stack does anyway, so those sites run natively. A rewrite of its own, a password-protected directory, `<Files>` rules or headers put the site on the Apache-compatible stack, and the plan shows the line that did it. `php_value` lines are PHP settings to set in the site's settings.
 - **Cron jobs.** Jobs that name paths under `/home/<account>` run in the account's own directory here, so check their commands. `@reboot` lines and variables such as `MAILTO` don't come over.
-- **What stays behind.** Items no module here imports, such as certificates and FTP users, are listed with their type.
+- **FTP users.** Each FTP user is listed with the folder it is kept to. The sites' files are in folders of their own here, so check that the folder still holds what the user should reach.
+- **What stays behind.** Items no module here imports, such as certificates, are listed with their type.
 - **Owners.** An account whose owner's username is taken here comes over without a user for its owner, and the plan says so.
 - **Records outside a zone**, and record types the archive doesn't carry, such as `HINFO`, are listed and left out.
 

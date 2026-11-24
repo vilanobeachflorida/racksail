@@ -1,7 +1,7 @@
 {
   "error.migration.busy": "The migration is busy with a job already: {job}. Wait for it to finish or cancel it.",
   "error.migration.stage": "The migration can't {action} yet: {reason}.",
-  "error.migration.unknown_source": "There is no migration source called {source}. Choose one the sources list has: cwp, ssh, or an importer an add-on provides.",
+  "error.migration.unknown_source": "There is no migration source called {source}. Choose one the sources list has, such as cwp, plesk or ssh, or an importer an add-on provides.",
   "error.migration.blocked": "The plan has to change before data is copied: {reason}.",
   "error.migration.modules_off": "Turn on {modules} first: they keep what this migration imports.",
   "error.migration.nothing_to_copy": "Nothing is chosen to come over. Choose accounts or map what comes over first.",
@@ -16,6 +16,7 @@
   "error.migration.not_cwp": "{host} doesn't look like a CentOS Web Panel server: {reason}. Choose another kind of source, such as any server over SSH.",
   "error.migration.not_directadmin": "{archive} doesn't look like a DirectAdmin backup: {reason}. Use the archive DirectAdmin's backup tool makes of one user or reseller, such as user.admin.acme.tar.gz.",
   "error.migration.not_hestia": "{archive} doesn't look like a HestiaCP or VestaCP backup: {reason}. Upload the .tar file the panel's backups page downloads, as it is.",
+  "error.migration.not_plesk": "{host} doesn't look like a Plesk server: {reason}. Choose another kind of source, such as any server over SSH.",
   "error.migration.copies_failed": "{failed} of {total} copies failed. Each one's error is on the migration's Copies tab; copy again once it's fixed.",
   "error.migration.no_room_to_copy": "The copies need about {size}, and the disk they go on has room for {room} while it keeps {kept} free for the server. Free some space, or choose less to come over.",
   "error.migration.no_room_to_import": "The import puts about {size} in place, and the disk has room for {room} while it keeps {kept} free for the server. Free some space, or import fewer accounts at once.",
