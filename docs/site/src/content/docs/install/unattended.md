@@ -12,7 +12,9 @@ The installer looks for answers in two places when it starts:
 - **A USB stick**, or any volume, labelled `RACKSAIL` with the file `answers.yaml` at its root. FAT and ISO 9660 both work.
 - **A URL** on the kernel command line: `racksail.answers=https://deploy.example.com/web1.yaml`. To add it, press <kbd>e</kbd> on the boot menu's first entry and append it to the line that starts with `linux`, or set it in your network boot configuration.
 
-When it finds answers, it checks them before touching anything, says on the screen and the serial console which disks it installs on and what that erases, and installs without asking. A file that doesn't pass the checks stops the install with the reason, before any disk is changed; the reason stays on the screen until you press <kbd>Enter</kbd>, and the installer then looks for the answers again, so you can fix the file on the stick in the meantime.
+A USB stick can take a few seconds to show up after the machine starts, so for the first 20 seconds after boot the installer keeps looking for one before it shows its questions. The network can take a while too, so the installer tries the URL for two minutes before it gives up, and says so on the screen.
+
+When it finds answers, it checks them before touching anything, says on the screen and the serial console which disks it installs on and what that erases, and installs without asking. Both show the install's progress, whichever of them installs. A file that doesn't pass the checks stops the install with the reason, before any disk is changed; the reason stays on the screen until you press <kbd>Enter</kbd>, and the installer then looks for the answers again, so you can fix the file on the stick in the meantime.
 
 When a step of the install fails, the installer explains what happened, writes its log as `racksail-install.log` to a FAT or exFAT USB stick if one is plugged in, and tries again when you press <kbd>Enter</kbd>.
 

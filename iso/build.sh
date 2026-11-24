@@ -42,6 +42,11 @@ mirror=''
 security_mirror=''
 while [ $# -gt 0 ]; do
 	case $1 in
+	--arch | --variant | --binary | --version | --out | --work | --mirror | --security-mirror)
+		[ $# -ge 2 ] || die "$1 needs a value"
+		;;
+	esac
+	case $1 in
 	--arch) arch=$2; shift 2 ;;
 	--variant) variant=$2; shift 2 ;;
 	--binary) binary=$2; shift 2 ;;
@@ -66,8 +71,10 @@ standard | firmware) ;;
 esac
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || die "--version must be a version such as 1.2.3"
 [ -f "$binary" ] || die "--binary must name the racksail binary for $arch"
-# The binary's ELF header names its machine at offset 18.
-[ "$(od -An -tu2 -j18 -N2 "$binary" | tr -d ' ')" = "$elf_machine" ] || die "$binary isn't a $arch binary"
+# The binary's ELF header starts with its magic number and names its
+# machine at offset 18.
+[ "$(od -An -c -N4 "$binary" | tr -d ' ')" = '177ELF' ] || die "$binary isn't a Linux binary"
+[ "$(od -An -tu2 -j18 -N2 "$binary" | tr -d ' ')" = "$elf_machine" ] || die "$binary isn't the racksail binary for $arch"
 
 [ "$(id -u)" = 0 ] || die "live-build needs root; run this as root, or make iso to build in a container"
 for tool in lb rsvg-convert grub-mkfont; do

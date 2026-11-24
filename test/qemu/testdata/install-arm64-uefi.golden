@@ -22,6 +22,6 @@ qemu-system-aarch64 \
   -drive file=racksail.iso,if=none,id=cd0,media=cdrom,readonly=on,format=raw \
   -device scsi-cd,drive=cd0,bus=scsi0.0,bootindex=0 \
   -device qemu-xhci,id=xhci \
-  -drive file=work/answers.img,if=none,id=answers,format=raw,readonly=on \
+  -drive file=work/answers.img,if=none,id=answers,format=raw \
   -device usb-storage,bus=xhci.0,drive=answers,removable=on \
   -no-reboot

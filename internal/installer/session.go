@@ -81,6 +81,9 @@ func NewSession(ctx context.Context, b *system.Backend, source string) (*Session
 	}
 	_, efi := b.Files.Stat(ctx, "/sys/firmware/efi")
 	s.Options = Options{Arch: runtime.GOARCH, UEFI: efi == nil, Source: source}
+	if cmdline, err := b.Files.ReadFile(ctx, "/proc/cmdline", 64<<10); err == nil {
+		s.Options.Consoles = KernelConsoles(string(cmdline))
+	}
 	if ImageVariant(ctx, b.Files) == "firmware" {
 		facts, err := b.Facts.Facts(ctx)
 		if err != nil {
