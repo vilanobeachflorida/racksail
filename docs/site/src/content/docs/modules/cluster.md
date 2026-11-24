@@ -99,7 +99,7 @@ Under **Multi-server → Standby**, choose **Add a standby pair**: its name, the
 The pair also says how visitors reach the standby once it takes over:
 
 - **Point the accounts' DNS records at the standby**, through the DNS module, as a move does.
-- **Move a failover address to the standby**, through the Network module's failover addresses and the provider that routes the address.
+- **Move a failover address to the standby**, through the Network module's failover addresses and the provider that routes the address. While the address is on a server other than the panel's own, as once a failover moved it there, the records of the accounts that run there, those of their sites and of what they publish among them, point at it rather than at the server's own addresses, so they keep following it.
 
 **Fail over** runs the server's accounts and database servers on the standby from the last copy: it puts the copy's files in place, loads the databases' dumps and sends the traffic there, where the standby's edge serves the accounts' websites and published apps. What changed on the server after the last copy isn't on the standby. Tick **Fail over on its own when the server stops answering** to have the cluster do it once the server hasn't answered for 5 minutes, or the time you choose.
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -84,6 +85,67 @@ func TestFailoverByFloatingIP(t *testing.T) {
 		if r, err := e.Store.Get(ctx, rid); err != nil || r.Server != "" {
 			t.Errorf("%s is on %q after failing back, %v", rid, r.Server, err)
 		}
+	}
+}
+
+// While a pair that fails over by floating IP has its address on a
+// server, the records of the accounts there point at the address, which
+// follows them to the standby and back; otherwise an account's records
+// point at its server's own addresses.
+func TestAccountAddressesFollowTheFailoverAddress(t *testing.T) {
+	ctx := t.Context()
+	floating := store.NewID(floatingKind.Info().Prefix)
+	addrs := capabilitiestest.NewAddresses(capabilities.NetworkAddress{ID: floating, IP: netip.MustParseAddr("203.0.113.40"), Prefix: 32, Interface: "eth0", Role: capabilities.AddressReserved})
+	e, m, web2, _ := clusterOfTwoWith(t, []capabilities.Provision{capabilities.Addresses.Provide(addrs)}, nil)
+	scope, _ := accountWithPage(t, e, "# v1\n")
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: floating, Kind: floatingKind.Name(), Scope: store.ServerScope()}, Spec: modulestest.JSON(t, pageSpec{Name: "203.0.113.40"})})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	addrs.Failover(floating, store.NewID("nfprov"))
+	id := pairOf(t, e, m, web2, FailoverSpec{Method: FailoverFloatingIP, Address: floating, Provider: store.NewID("nfprov")})
+	c := &servers{m: m}
+	there := e.Account(t)
+	if err := c.Moved(ctx, there.ID, web2); err != nil {
+		t.Fatal(err)
+	}
+	pointsAt := func(account store.ID) string {
+		t.Helper()
+		list, ok, err := c.AccountAddresses(ctx, e.Store, account)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, a := range list {
+			out = append(out, a.String())
+		}
+		if !ok {
+			return "the panel's"
+		}
+		return strings.Join(out, " ")
+	}
+	if got := pointsAt(there.ID); got != "10.0.0.12" {
+		t.Errorf("an account on the standby points at %q while the primary serves", got)
+	}
+
+	if err := m.failover(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, account := range []store.ID{scope.ID, there.ID} {
+		if got := pointsAt(account); got != "203.0.113.40" {
+			t.Errorf("%s points at %q once the standby serves", account, got)
+		}
+	}
+
+	if err := m.failback(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := pointsAt(scope.ID); got != "the panel's" {
+		t.Errorf("an account back on the panel's own server points at %q", got)
+	}
+	if got := pointsAt(there.ID); got != "10.0.0.12" {
+		t.Errorf("an account on the standby points at %q once the primary serves again", got)
 	}
 }
 

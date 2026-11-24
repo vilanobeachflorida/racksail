@@ -597,7 +597,10 @@ func (c *servers) Agent(ctx context.Context, server store.ID) (agent.Client, err
 }
 
 // AccountAddresses implements capabilities.ClusterAddresses, for the
-// records of an account that runs on a server of the cluster.
+// records of an account that runs on a server of the cluster. While the
+// server holds the failover address of a standby pair that fails over by
+// moving it, the records point at that address, so they follow it to the
+// standby and back.
 func (c *servers) AccountAddresses(ctx context.Context, rd store.Reader, account store.ID) ([]netip.Addr, bool, error) {
 	acct, err := rd.Get(ctx, account)
 	if errors.Is(err, store.ErrNotFound) {
@@ -605,6 +608,12 @@ func (c *servers) AccountAddresses(ctx context.Context, rd store.Reader, account
 	}
 	if err != nil || acct.Server == "" {
 		return nil, false, err
+	}
+	if a, ok, err := c.failoverAddress(ctx, rd, acct.Server); err != nil || ok {
+		if err != nil {
+			return nil, false, err
+		}
+		return []netip.Addr{a}, true, nil
 	}
 	s, err := Server.Get(ctx, rd, acct.Server)
 	if errors.Is(err, store.ErrNotFound) {
@@ -623,6 +632,50 @@ func (c *servers) AccountAddresses(ctx context.Context, rd store.Reader, account
 		out = append(out, a)
 	}
 	return out, len(out) > 0, nil
+}
+
+// failoverAddress is the failover address of a standby pair of server's
+// that fails over by moving it, while it is placed on server: on the
+// primary until a failover moves it to the standby, and back.
+func (c *servers) failoverAddress(ctx context.Context, rd store.Reader, server store.ID) (netip.Addr, bool, error) {
+	pairs, _, err := Standby.List(ctx, rd, store.Query{Limit: store.MaxLimit})
+	if err != nil {
+		return netip.Addr{}, false, err
+	}
+	for _, p := range pairs {
+		f := p.Spec.Failover
+		if p.Deleted() || f.Method != FailoverFloatingIP || f.Address == "" || (p.Spec.Primary != server && p.Spec.Standby != server) {
+			continue
+		}
+		r, err := rd.Get(ctx, f.Address)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return netip.Addr{}, false, err
+		}
+		if r.Deleted() || r.Server != server {
+			continue
+		}
+		svc := c.m.services()
+		if svc == nil || svc.Capabilities == nil {
+			continue
+		}
+		addrs, err := capabilities.Addresses.Get(svc.Capabilities)
+		if err != nil {
+			continue
+		}
+		list, err := addrs.Addresses(ctx, rd, capabilities.AddressFilter{})
+		if err != nil {
+			return netip.Addr{}, false, err
+		}
+		for _, a := range list {
+			if a.ID == f.Address && a.Reached().IsValid() {
+				return a.Reached(), true, nil
+			}
+		}
+	}
+	return netip.Addr{}, false, nil
 }
 
 // Moved implements capabilities.ClusterServers: it places the resource on
