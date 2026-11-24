@@ -672,6 +672,30 @@ describe("standby and failover", () => {
     expect(screen.queryByRole("button", { name: "Copy now" })).toBeNull();
   });
 
+  it("offers failing back again after a failback stopped half way", async () => {
+    show("/cluster/standby", {
+      "GET /api/v1/cluster/standby-pairs": () =>
+        json({
+          items: [
+            {
+              ...pair,
+              status: {
+                ...pair.status,
+                phase: "failed",
+                state: "failing-back",
+                failedOver: "2026-11-10T05:00:00Z",
+                error: "web2 didn't answer",
+              },
+            },
+          ],
+        }),
+    });
+    expect(await screen.findByText("web2 didn't answer")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Fail back" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Fail over" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy now" })).toBeNull();
+  });
+
   it("shows the standby panel's replica and the command that promotes it", async () => {
     const { sent } = show("/cluster/standby", {
       "GET /api/v1/cluster/standby-panel": () => json({ items: [panelStandby] }),
