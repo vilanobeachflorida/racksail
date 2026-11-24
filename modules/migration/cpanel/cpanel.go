@@ -375,14 +375,16 @@ func (im *Importer) ownersOf(ctx context.Context, items []capabilities.ArchiveIt
 			take(o.domains, d, a)
 		}
 	}
+	looked := map[string]bool{}
 	for _, it := range items {
 		if it.Type != capabilities.ItemMailbox || it.Mailbox == nil {
 			continue
 		}
 		_, d, _ := strings.Cut(it.Mailbox.Address, "@")
-		if _, ok := o.domains[d]; ok {
+		if _, ok := o.domains[d]; ok || looked[d] {
 			continue
 		}
+		looked[d] = true
 		for _, a := range accounts {
 			if err := a.pack.listHome(ctx); err != nil {
 				if ctx.Err() != nil {
