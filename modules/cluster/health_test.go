@@ -102,6 +102,8 @@ func TestStandbysBehind(t *testing.T) {
 	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "serving", Standby: web2}, StandbyStatus{State: StateFailedOver, LastCopy: &old})
 	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "silent", Primary: web2, Standby: "srv_other"}, StandbyStatus{State: StateFailedOver, LastCopy: &old})
 	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "fresh", Standby: web2}, StandbyStatus{State: StateStandingBy, LastCopy: &recent})
+	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "held", Primary: web2, Standby: "srv_other", Failover: FailoverSpec{Automatic: true}},
+		StandbyStatus{State: StateStandingBy, LastCopy: &recent, Down: &recent, Reached: &recent})
 
 	err := check()
 	if !ErrPanelStandbyBehind.Is(err) || !strings.Contains(err.Error(), "web2 for 30 minutes") {
@@ -120,6 +122,10 @@ func TestStandbysBehind(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "pair silent,") {
 		t.Errorf("a pair whose primary doesn't answer counts as answering: %v", err)
+	}
+	if !ErrStandbyHeld.Is(err) || !strings.Contains(err.Error(), "doesn't reach web2, the primary of the standby pair held,") ||
+		strings.Count(err.Error(), "the standby reaches its websites") != 1 {
+		t.Errorf("a pair whose standby reaches the websites of the primary the panel lost = %v", err)
 	}
 	if ErrLitestreamDown.Is(err) {
 		t.Errorf("Litestream counts as down while it isn't asked to run: %v", err)

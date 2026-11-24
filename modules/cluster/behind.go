@@ -29,6 +29,8 @@ const (
 // one whose standby serves already, isn't expected to copy; one whose
 // standby serves while its primary answers is reported instead, since the
 // primary still runs what it ran for their accounts, on what it had then.
+// So is one that doesn't fail over on its own since its standby still
+// reaches the websites of the primary the panel lost.
 func (m *Module) standbysBehind(ctx context.Context, svc *modules.Services) error {
 	if svc == nil || svc.Store == nil {
 		return nil
@@ -72,6 +74,9 @@ func (m *Module) standbysBehind(ctx context.Context, svc *modules.Services) erro
 				behind = append(behind, ErrStandbyPrimaryUp.New("server", serverLabel(ctx, svc.Store, p.Spec.Primary), "name", p.Spec.Name))
 			}
 			continue
+		}
+		if p.Status.State == StateStandingBy && p.Status.Down != nil && p.Status.Reached != nil {
+			behind = append(behind, ErrStandbyHeld.New("server", serverLabel(ctx, svc.Store, p.Spec.Primary), "name", p.Spec.Name))
 		}
 		if p.Spec.Paused || (p.Status.State != StateStandingBy && p.Status.State != "") {
 			continue

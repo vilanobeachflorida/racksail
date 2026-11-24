@@ -45,4 +45,5 @@ var (
 	ErrStandbyBehind      = i18n.Define("cluster.standby_behind", http.StatusServiceUnavailable, "The standby pair {name} hasn't copied for {minutes, plural, one {# minute} other {# minutes}}, longer than three of its copies take.")
 	ErrStandbyCopyFirst   = i18n.Define("cluster.standby_copy_first", http.StatusConflict, "The standby pair {name} already ran accounts on the standby in a failover that failed, which a copy of the primary no longer holds; fail over again without copying first.")
 	ErrStandbyPrimaryUp   = i18n.Define("cluster.standby_primary_up", http.StatusConflict, "The primary of the standby pair {name}, {server}, answers while the standby serves its accounts, and runs what it ran for them, such as their scheduled jobs, on what it had then: fail back soon.")
+	ErrStandbyHeld        = i18n.Define("cluster.standby_held", http.StatusConflict, "The panel doesn't reach {server}, the primary of the standby pair {name}, but the standby reaches its websites, so the pair doesn't fail over on its own while they still serve visitors.")
 )
