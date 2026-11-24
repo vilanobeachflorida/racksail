@@ -27,7 +27,8 @@ import (
 // the same operations as the file manager.
 type accountFiles struct{ m *Module }
 
-// client returns the agent and the slug of an account.
+// client returns the agent of the server an account's files are on, and
+// the account's slug.
 func (a *accountFiles) client(ctx context.Context, acct store.ID) (agent.Client, string, error) {
 	svc := a.m.services()
 	if svc == nil || svc.Agent == nil {
@@ -37,7 +38,11 @@ func (a *accountFiles) client(ctx context.Context, acct store.ID) (agent.Client,
 	if err != nil {
 		return nil, "", err
 	}
-	return svc.Agent, obj.Spec.Slug, nil
+	c, err := agentFor(ctx, svc, obj)
+	if err != nil {
+		return nil, "", err
+	}
+	return c, obj.Spec.Slug, nil
 }
 
 // asFS turns the file manager's errors into those io/fs callers test for.

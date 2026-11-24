@@ -344,7 +344,18 @@ func (m *Module) registerTerminals(a huma.API) {
 			if err := api.Authorize(ctx, svc.Authorizer, perm, target); err != nil {
 				return nil, err
 			}
-			client, ok := svc.Agent.(agent.Terminals)
+			// An account's terminal opens on the server its files are on.
+			on := svc.Agent
+			if kind == terminalAccount {
+				acct, err := account.Kind.Get(ctx, svc.Store, tk.account)
+				if err != nil {
+					return nil, err
+				}
+				if on, err = agentFor(ctx, svc, acct); err != nil {
+					return nil, err
+				}
+			}
+			client, ok := on.(agent.Terminals)
 			if !ok {
 				return nil, ErrTerminalAgent.New("reason", "it is reached in a way that can't carry a terminal")
 			}

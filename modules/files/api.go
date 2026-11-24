@@ -55,12 +55,13 @@ type PathQuery struct {
 	Path string `query:"path" maxLength:"4096" doc:"A path within the account's files; the account's folder when left out"`
 }
 
-// fileOp is a file operation as the API runs it: the account's slug, the
-// agent and who asks.
+// fileOp is a file operation as the API runs it: the account, the agent
+// of the server its files are on and who asks.
 type fileOp struct {
-	svc   *modules.Services
-	acct  *store.Object[account.AccountSpec, account.AccountStatus]
-	actor *auth.Actor
+	svc    *modules.Services
+	acct   *store.Object[account.AccountSpec, account.AccountStatus]
+	actor  *auth.Actor
+	client agent.Client
 }
 
 func (f fileOp) slug() string { return f.acct.Spec.Slug }
@@ -86,7 +87,11 @@ func (m *Module) begin(ctx context.Context, id store.ID, perm auth.Permission) (
 			return fileOp{}, err
 		}
 	}
-	return fileOp{svc: svc, acct: acct, actor: actor}, nil
+	client, err := agentFor(ctx, svc, acct)
+	if err != nil {
+		return fileOp{}, err
+	}
+	return fileOp{svc: svc, acct: acct, actor: actor, client: client}, nil
 }
 
 // checkWritable keeps a suspended account's files as they are, except for
@@ -213,7 +218,7 @@ func (m *Module) registerBrowse(a huma.API) {
 		if err != nil {
 			return nil, err
 		}
-		out, err := List.Call(ctx, f.svc.Agent, f.path(p), agent.CallOptions{})
+		out, err := List.Call(ctx, f.client, f.path(p), agent.CallOptions{})
 		if err != nil {
 			return nil, err
 		}
@@ -231,7 +236,7 @@ func (m *Module) registerBrowse(a huma.API) {
 			if err != nil {
 				return nil, err
 			}
-			out, err := Stat.Call(ctx, f.svc.Agent, f.path(p), agent.CallOptions{})
+			out, err := Stat.Call(ctx, f.client, f.path(p), agent.CallOptions{})
 			if err != nil {
 				return nil, err
 			}
@@ -276,7 +281,7 @@ func (m *Module) registerBrowse(a huma.API) {
 		if strings.TrimSpace(in.Name) == "" && strings.TrimSpace(in.Text) == "" {
 			return nil, i18n.Invalid(i18n.Field("name", i18n.ErrRequired))
 		}
-		out, err := Search.Call(ctx, f.svc.Agent, SearchInput{PathInput: f.path(p), Name: strings.TrimSpace(in.Name), Text: in.Text, Limit: in.Limit}, agent.CallOptions{})
+		out, err := Search.Call(ctx, f.client, SearchInput{PathInput: f.path(p), Name: strings.TrimSpace(in.Name), Text: in.Text, Limit: in.Limit}, agent.CallOptions{})
 		if err != nil {
 			return nil, err
 		}
@@ -294,7 +299,7 @@ func (m *Module) registerBrowse(a huma.API) {
 		if err != nil {
 			return nil, err
 		}
-		out, err := Versions.Call(ctx, f.svc.Agent, f.path(p), agent.CallOptions{})
+		out, err := Versions.Call(ctx, f.client, f.path(p), agent.CallOptions{})
 		if err != nil {
 			return nil, err
 		}
@@ -339,7 +344,7 @@ func (m *Module) registerBrowse(a huma.API) {
 		}
 		// The first piece is read before the answer starts, so what can't be
 		// read is an error rather than a cut-off download.
-		first, err := Read.Call(ctx, f.svc.Agent, ReadInput{PathInput: f.path(p), Version: in.Version}, agent.CallOptions{})
+		first, err := Read.Call(ctx, f.client, ReadInput{PathInput: f.path(p), Version: in.Version}, agent.CallOptions{})
 		if err != nil {
 			return nil, err
 		}
@@ -353,7 +358,7 @@ func (m *Module) registerBrowse(a huma.API) {
 // the one asked for, or the latest when id is empty. A file is only ever
 // read from a snapshot the listing offers.
 func (m *Module) version(ctx context.Context, f fileOp, p, id string) (Version, error) {
-	versions, err := Versions.Call(ctx, f.svc.Agent, f.path(p), agent.CallOptions{})
+	versions, err := Versions.Call(ctx, f.client, f.path(p), agent.CallOptions{})
 	if err != nil {
 		return Version{}, err
 	}
@@ -368,7 +373,7 @@ func (m *Module) version(ctx context.Context, f fileOp, p, id string) (Version, 
 // readText reads a file for the editor, as it is or, when version names
 // one the listing offered, as a snapshot has it.
 func (m *Module) readText(ctx context.Context, f fileOp, p, version string) (FileText, error) {
-	entry, err := Stat.Call(ctx, f.svc.Agent, f.path(p), agent.CallOptions{})
+	entry, err := Stat.Call(ctx, f.client, f.path(p), agent.CallOptions{})
 	if err != nil && version == "" {
 		return FileText{}, err
 	}
@@ -380,7 +385,7 @@ func (m *Module) readText(ctx context.Context, f fileOp, p, version string) (Fil
 		out.Size, out.ModTime, out.TooLarge = entry.Size, entry.ModTime, true
 		return out, nil
 	}
-	c, err := Read.Call(ctx, f.svc.Agent, ReadInput{PathInput: f.path(p), Length: maxEdit + 1, Version: version}, agent.CallOptions{})
+	c, err := Read.Call(ctx, f.client, ReadInput{PathInput: f.path(p), Length: maxEdit + 1, Version: version}, agent.CallOptions{})
 	if err != nil {
 		return FileText{}, err
 	}
@@ -472,7 +477,7 @@ func (m *Module) stream(ctx context.Context, hc huma.Context, f fileOp, p, versi
 	}
 	offset := int64(len(first.Content))
 	for offset < first.Size {
-		c, err := Read.Call(ctx, f.svc.Agent, ReadInput{PathInput: f.path(p), Offset: offset, Version: version}, agent.CallOptions{})
+		c, err := Read.Call(ctx, f.client, ReadInput{PathInput: f.path(p), Offset: offset, Version: version}, agent.CallOptions{})
 		if err != nil || len(c.Content) == 0 {
 			m.log().Warn("a download was cut short", "path", p, "error", err)
 			panic(http.ErrAbortHandler)
@@ -608,7 +613,7 @@ func (m *Module) registerChanges(a huma.API) {
 			return nil, i18n.Invalid(i18n.Field("body.path", ErrBadPath, "path", in.Body.Path))
 		}
 		return api.Keyed(ctx, "saveFilesContent", in.KeyedParams, func() (*entryOutput, error) {
-			out, err := Write.Call(ctx, f.svc.Agent, WriteInput{PathInput: f.path(p), Content: []byte(in.Body.Content), Expect: in.Body.Expect, Create: in.Body.Create},
+			out, err := Write.Call(ctx, f.client, WriteInput{PathInput: f.path(p), Content: []byte(in.Body.Content), Expect: in.Body.Expect, Create: in.Body.Create},
 				agent.CallOptions{Check: in.DryRun})
 			if !in.DryRun {
 				m.audit(ctx, f, "files.file.write", "Saved "+p, err)
@@ -632,7 +637,7 @@ func (m *Module) registerChanges(a huma.API) {
 				return nil, i18n.Invalid(i18n.Field("body.path", ErrBadPath, "path", in.Body.Path))
 			}
 			return api.Keyed(ctx, "createFilesFolder", in.KeyedParams, func() (*entryOutput, error) {
-				_, err := MakeDir.Call(ctx, f.svc.Agent, MakeDirInput{PathInput: f.path(p), Parents: true}, agent.CallOptions{Check: in.DryRun})
+				_, err := MakeDir.Call(ctx, f.client, MakeDirInput{PathInput: f.path(p), Parents: true}, agent.CallOptions{Check: in.DryRun})
 				if !in.DryRun {
 					m.audit(ctx, f, "files.file.write", "Made the folder "+p, err)
 				}
@@ -642,7 +647,7 @@ func (m *Module) registerChanges(a huma.API) {
 				if in.DryRun {
 					return &entryOutput{Body: Entry{Name: path.Base(p), Path: p, Type: "folder"}}, nil
 				}
-				out, err := Stat.Call(ctx, f.svc.Agent, f.path(p), agent.CallOptions{})
+				out, err := Stat.Call(ctx, f.client, f.path(p), agent.CallOptions{})
 				if err != nil {
 					return nil, err
 				}
@@ -668,7 +673,7 @@ func (m *Module) registerChanges(a huma.API) {
 			return api.Keyed(ctx, "moveFiles", in.KeyedParams, func() (*movedOutput, error) {
 				out := Moved{Entries: []Entry{}}
 				for _, p := range paths {
-					e, err := Move.Call(ctx, f.svc.Agent, MoveInput{accountInput: f.input(), From: p, To: path.Join(to, path.Base(p)), Replace: in.Body.Replace},
+					e, err := Move.Call(ctx, f.client, MoveInput{accountInput: f.input(), From: p, To: path.Join(to, path.Base(p)), Replace: in.Body.Replace},
 						agent.CallOptions{Check: in.DryRun})
 					if !in.DryRun {
 						m.audit(ctx, f, "files.file.write", fmt.Sprintf("Moved %s into %s", p, shown(to)), err)
@@ -698,7 +703,7 @@ func (m *Module) registerChanges(a huma.API) {
 			}
 			to := path.Join(parentOf(p), in.Body.Name)
 			return api.Keyed(ctx, "renameFilesEntry", in.KeyedParams, func() (*entryOutput, error) {
-				e, err := Move.Call(ctx, f.svc.Agent, MoveInput{accountInput: f.input(), From: p, To: to}, agent.CallOptions{Check: in.DryRun})
+				e, err := Move.Call(ctx, f.client, MoveInput{accountInput: f.input(), From: p, To: to}, agent.CallOptions{Check: in.DryRun})
 				if !in.DryRun {
 					m.audit(ctx, f, "files.file.write", "Renamed "+p+" to "+in.Body.Name, err)
 				}
@@ -732,7 +737,7 @@ func (m *Module) registerChanges(a huma.API) {
 					if err != nil {
 						return nil, err
 					}
-					res, err := Copy.Call(ctx, f.svc.Agent, CopyInput{accountInput: f.input(), From: p, To: dest}, agent.CallOptions{Check: in.DryRun})
+					res, err := Copy.Call(ctx, f.client, CopyInput{accountInput: f.input(), From: p, To: dest}, agent.CallOptions{Check: in.DryRun})
 					if !in.DryRun {
 						m.audit(ctx, f, "files.file.write", "Copied "+p+" to "+dest, err)
 					}
@@ -760,7 +765,7 @@ func (m *Module) registerChanges(a huma.API) {
 			return api.Keyed(ctx, "changeFilesPermissions", in.KeyedParams, func() (*chmodOutput, error) {
 				var total ChmodResult
 				for _, p := range paths {
-					res, err := Chmod.Call(ctx, f.svc.Agent, ChmodInput{PathInput: f.path(p), Mode: in.Body.Mode, Recursive: in.Body.Recursive, FileMode: in.Body.FileMode, DirMode: in.Body.DirMode},
+					res, err := Chmod.Call(ctx, f.client, ChmodInput{PathInput: f.path(p), Mode: in.Body.Mode, Recursive: in.Body.Recursive, FileMode: in.Body.FileMode, DirMode: in.Body.DirMode},
 						agent.CallOptions{Check: in.DryRun})
 					if !in.DryRun {
 						m.audit(ctx, f, "files.file.write", fmt.Sprintf("Changed the permissions of %s to %04o", shown(p), in.Body.Mode), err)
@@ -801,7 +806,7 @@ func (m *Module) registerChanges(a huma.API) {
 				format = system.FormatZip
 			}
 			return api.Keyed(ctx, "compressFiles", in.KeyedParams, func() (*archiveOutput, error) {
-				res, err := Pack.Call(ctx, f.svc.Agent, PackInput{accountInput: f.input(), Dir: dir, Names: in.Body.Names, Dest: dest, Format: format}, agent.CallOptions{Check: in.DryRun})
+				res, err := Pack.Call(ctx, f.client, PackInput{accountInput: f.input(), Dir: dir, Names: in.Body.Names, Dest: dest, Format: format}, agent.CallOptions{Check: in.DryRun})
 				if !in.DryRun {
 					m.audit(ctx, f, "files.file.write", "Compressed "+shown(dir)+" into "+dest, err)
 				}
@@ -831,7 +836,7 @@ func (m *Module) registerChanges(a huma.API) {
 				return nil, i18n.Invalid(i18n.Field("body.archive", ErrArchive, "path", arc, "reason", "only zip and tar archives can be extracted"))
 			}
 			return api.Keyed(ctx, "extractFiles", in.KeyedParams, func() (*archiveOutput, error) {
-				res, err := Unpack.Call(ctx, f.svc.Agent, UnpackInput{accountInput: f.input(), Archive: arc, Dest: dest, Merge: in.Body.Merge}, agent.CallOptions{Check: in.DryRun})
+				res, err := Unpack.Call(ctx, f.client, UnpackInput{accountInput: f.input(), Archive: arc, Dest: dest, Merge: in.Body.Merge}, agent.CallOptions{Check: in.DryRun})
 				if !in.DryRun {
 					m.audit(ctx, f, "files.file.write", "Extracted "+arc+" into "+shown(dest), err)
 				}
@@ -859,7 +864,7 @@ func cleanPaths(paths []string) ([]string, error) {
 // freeName returns a path in a folder for a name that isn't taken there:
 // the name itself, or with a number before its extension.
 func (m *Module) freeName(ctx context.Context, f fileOp, dir, name string) (string, error) {
-	listing, err := List.Call(ctx, f.svc.Agent, f.path(dir), agent.CallOptions{})
+	listing, err := List.Call(ctx, f.client, f.path(dir), agent.CallOptions{})
 	if err != nil {
 		return "", err
 	}
@@ -939,7 +944,7 @@ func (m *Module) registerTrash(a huma.API) {
 			if err != nil {
 				return nil, err
 			}
-			out, err := ListTrash.Call(ctx, f.svc.Agent, f.path(""), agent.CallOptions{})
+			out, err := ListTrash.Call(ctx, f.client, f.path(""), agent.CallOptions{})
 			if err != nil {
 				return nil, err
 			}
@@ -961,7 +966,7 @@ func (m *Module) registerTrash(a huma.API) {
 			return api.Keyed(ctx, "trashFiles", in.KeyedParams, func() (*trashedOutput, error) {
 				out := Trashed{Items: []TrashItem{}}
 				for _, p := range paths {
-					it, err := Trash.Call(ctx, f.svc.Agent, TrashInput{PathInput: f.path(p), By: actorName(f.actor)}, agent.CallOptions{Check: in.DryRun})
+					it, err := Trash.Call(ctx, f.client, TrashInput{PathInput: f.path(p), By: actorName(f.actor)}, agent.CallOptions{Check: in.DryRun})
 					if !in.DryRun {
 						m.audit(ctx, f, "files.file.write", "Deleted "+p+" into the trash", err)
 					}
@@ -993,7 +998,7 @@ func (m *Module) registerTrash(a huma.API) {
 				return nil, ErrTrashItem.New()
 			}
 			return api.Keyed(ctx, "restoreFilesTrash", in.KeyedParams, func() (*entryOutput, error) {
-				e, err := Restore.Call(ctx, f.svc.Agent, RestoreInput{accountInput: f.input(), Item: in.Item, To: to}, agent.CallOptions{Check: in.DryRun})
+				e, err := Restore.Call(ctx, f.client, RestoreInput{accountInput: f.input(), Item: in.Item, To: to}, agent.CallOptions{Check: in.DryRun})
 				if !in.DryRun {
 					m.audit(ctx, f, "files.file.write", restoredSummary(e, in.Item, to, err), err)
 				}
@@ -1068,7 +1073,7 @@ func emptiedSummary(res TrashEmptied, items []string, err error) string {
 
 // empty deletes items of an account's trash for good.
 func (m *Module) empty(ctx context.Context, f fileOp, items []string, dryRun bool) (*emptiedOutput, error) {
-	res, err := EmptyTrash.Call(ctx, f.svc.Agent, EmptyTrashInput{accountInput: f.input(), Items: items}, agent.CallOptions{Check: dryRun})
+	res, err := EmptyTrash.Call(ctx, f.client, EmptyTrashInput{accountInput: f.input(), Items: items}, agent.CallOptions{Check: dryRun})
 	if err == nil && len(items) == 1 && res.Kept > 0 {
 		err = ErrTrashKept.New()
 	}

@@ -302,11 +302,12 @@ func accountDatabaseServer(r *store.Resource) (own, cache bool) {
 // followsAccount reports whether a kind's resources run beside their
 // account's files, on the server the account is placed on: its sites and
 // apps, their previews, caches and analytics, its archives and restores,
-// and its hosting, whose limits, throttle and suspension apply where it
-// runs. Databases follow their database server instead, and what the
-// panel serves for every account, such as zones and mail, stays there.
+// its SFTP users and shell access, which reach its files there, and its
+// hosting, whose limits, throttle and suspension apply where it runs.
+// Databases follow their database server instead, and what the panel
+// serves for every account, such as zones and mail, stays there.
 func followsAccount(kind string) bool {
-	for _, prefix := range []string{"web.", "apps.", "containers.", "shop.", "notes.", "performance.", "backups."} {
+	for _, prefix := range []string{"web.", "apps.", "containers.", "shop.", "notes.", "performance.", "backups.", "files."} {
 		if strings.HasPrefix(kind, prefix) {
 			return true
 		}
