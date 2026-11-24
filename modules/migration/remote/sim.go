@@ -574,15 +574,33 @@ func (s *SimSource) cat(args []string) SimOutput {
 }
 
 // grep answers grep -aH "" -- files, which is how files are read in
-// batches.
+// batches, and grep -r with --include and --exclude-dir, which reads the
+// files below directories by their names without following a link below
+// them.
 func (s *SimSource) grep(args []string) SimOutput {
 	var out SimOutput
 	i := slices.Index(args, "--")
 	if i < 0 {
 		return SimOutput{Code: 2, Stderr: []byte("grep: unexpected arguments\n")}
 	}
+	files := args[i+1:]
+	var include, excludeDir []string
+	recursive := false
+	for _, a := range args[:i] {
+		switch {
+		case strings.HasPrefix(a, "--include="):
+			include = append(include, strings.TrimPrefix(a, "--include="))
+		case strings.HasPrefix(a, "--exclude-dir="):
+			excludeDir = append(excludeDir, strings.TrimPrefix(a, "--exclude-dir="))
+		case a == "-r" || a == "--recursive":
+			recursive = true
+		}
+	}
+	if recursive {
+		files = s.grepTree(files, include, excludeDir)
+	}
 	printed := false
-	for _, p := range args[i+1:] {
+	for _, p := range files {
 		data, err := s.readFile(p)
 		if err != nil {
 			out.Stderr = append(out.Stderr, "grep: "+p+": No such file or directory\n"...)
@@ -600,6 +618,34 @@ func (s *SimSource) grep(args []string) SimOutput {
 	}
 	if out.Code == 0 && !printed {
 		out.Code = 1
+	}
+	return out
+}
+
+// grepTree is what grep -r reads below dirs: the files whose names match
+// one of include, or all with none, in no directory below whose name
+// matches one of exclude. It opens nothing below a directory through a
+// link, so a path Links has, which a file listed before may have been
+// swapped for, is left out.
+func (s *SimSource) grepTree(dirs, include, exclude []string) []string {
+	matches := func(globs []string, name string) bool {
+		return slices.ContainsFunc(globs, func(g string) bool { ok, _ := path.Match(g, name); return ok })
+	}
+	var out []string
+	for _, dir := range dirs {
+		_ = s.walk(dir, func(p string, d fs.DirEntry, depth int) error {
+			_, link := s.Links[p]
+			switch {
+			case depth > 0 && link && d.IsDir():
+				return fs.SkipDir
+			case depth > 0 && link:
+			case d.IsDir() && depth > 0 && matches(exclude, d.Name()):
+				return fs.SkipDir
+			case !d.IsDir() && (len(include) == 0 || matches(include, d.Name())):
+				out = append(out, p)
+			}
+			return nil
+		})
 	}
 	return out
 }
@@ -888,8 +934,8 @@ func (f *simFind) primary() (simTest, error) {
 	return nil, fmt.Errorf("unknown predicate %s", op)
 }
 
-// printf writes an entry as find's -printf does, with %p, %u, %U, %g, %G
-// and %m, and the escapes \n, \t and \0.
+// printf writes an entry as find's -printf does, with %p, %u, %U, %g, %G,
+// %m, %s and %y, and the escapes \n, \t and \0.
 func (f *simFind) printf(format string, e simEntry) string {
 	owner := f.s.owner(e.path)
 	id := strconv.Itoa(f.s.uid(owner))
@@ -910,6 +956,14 @@ func (f *simFind) printf(format string, e simEntry) string {
 			b.WriteString(id)
 		case "%m":
 			b.WriteString(strconv.FormatInt(f.s.mode(e.path, e.d.IsDir()), 8))
+		case "%s":
+			var size int64
+			if info, err := e.d.Info(); err == nil && !e.d.IsDir() {
+				size = info.Size()
+			}
+			b.WriteString(strconv.FormatInt(size, 10))
+		case "%y":
+			b.WriteString(map[bool]string{true: "d", false: "f"}[e.d.IsDir()])
 		case "\\n":
 			b.WriteByte('\n')
 		case "\\t":

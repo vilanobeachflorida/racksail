@@ -13129,6 +13129,13 @@
           "path": {
             "description": "The archive, or the directory of its pieces, in a migration's staging directory",
             "type": "string"
+          },
+          "within": {
+            "description": "A file of the archive that is itself a tar, compressed or not, read in its place without taking it out",
+            "examples": [
+              "cpmove-acme/homedir.tar"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -13849,6 +13856,10 @@
           "archive": {
             "$ref": "#/components/schemas/MigrationArchiveRef",
             "description": "The archive"
+          },
+          "head": {
+            "description": "Whether a file larger than max is read up to max rather than refused",
+            "type": "boolean"
           },
           "max": {
             "description": "The most read of each file, in bytes; 8 MiB when left out",

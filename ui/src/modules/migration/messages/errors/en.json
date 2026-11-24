@@ -13,6 +13,7 @@
   "error.migration.no_mail_password": "{user}'s mail can't be copied without its password: type it on the mapping screen.",
   "error.migration.zones_read_only": "This source's zones can't be changed by the migration. Turn off changing the old server's zones in the cutover settings, and lower the TTLs where the domains' DNS is hosted.",
   "error.migration.unreachable": "{host} can't be reached over SSH: {reason}. Check its name or address, its port and that its firewall lets this server in.",
+  "error.migration.not_cpanel": "The archive doesn't look like a cPanel backup: {reason}. Upload the cpmove or backup file pkgacct or WHM made, or choose another kind of source.",
   "error.migration.not_cwp": "{host} doesn't look like a CentOS Web Panel server: {reason}. Choose another kind of source, such as any server over SSH.",
   "error.migration.not_directadmin": "{archive} doesn't look like a DirectAdmin backup: {reason}. Use the archive DirectAdmin's backup tool makes of one user or reseller, such as user.admin.acme.tar.gz.",
   "error.migration.not_hestia": "{archive} doesn't look like a HestiaCP or VestaCP backup: {reason}. Upload the .tar file the panel's backups page downloads, as it is.",

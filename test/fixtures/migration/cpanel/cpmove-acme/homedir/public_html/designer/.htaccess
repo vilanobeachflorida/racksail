@@ -1,0 +1,4 @@
+AuthType Basic
+AuthName "Drafts for the designer"
+AuthUserFile "/home/acme/.htpasswds/public_html/designer/passwd"
+Require valid-user

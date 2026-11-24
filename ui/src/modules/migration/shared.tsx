@@ -129,6 +129,10 @@ export const runtimeWords = {
 } as const;
 
 const sourceWords = {
+  cpanel: {
+    title: m("migration.source.cpanel.title"),
+    description: m("migration.source.cpanel.description"),
+  },
   cwp: {
     title: m("migration.source.cwp.title"),
     description: m("migration.source.cwp.description"),

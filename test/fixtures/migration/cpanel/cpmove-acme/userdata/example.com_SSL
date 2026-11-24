@@ -1,0 +1,4 @@
+---
+documentroot: /home/acme/public_html
+servername: example.com
+sslcertificatefile: /var/cpanel/ssl/apache_tls/example.com/combined

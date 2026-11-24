@@ -1,0 +1,10 @@
+---
+addon_domains:
+  example.net: net.example.com
+cp_php_magic_include_path.conf: 0
+main_domain: example.com
+parked_domains:
+  - example.org
+sub_domains:
+  - net.example.com
+  - shop.example.com

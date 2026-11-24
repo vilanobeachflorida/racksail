@@ -1,0 +1,660 @@
+package cpanel
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"maps"
+	"net"
+	"net/http/httptest"
+	"path"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
+	"github.com/vilanobeachflorida/racksail/modules/migration/remote/remotetest"
+	"github.com/vilanobeachflorida/racksail/modules/migration/source"
+	fixtures "github.com/vilanobeachflorida/racksail/test/fixtures/migration"
+)
+
+// liveServer is a simulated cPanel server, with WHM's API, SSH and MySQL,
+// and the machine whose migration reads it.
+type liveServer struct {
+	env *remotetest.Env
+	src *remotetest.Source
+	sim *fixtures.CPanelServer
+	srv *httptest.Server
+	id  store.ID
+}
+
+// newLiveServer serves a cPanel server whose account acme has the files
+// of CPanelBackupWith with the changes given.
+func newLiveServer(t *testing.T, changes map[string]string) *liveServer {
+	t.Helper()
+	ctx := context.Background()
+	sim := fixtures.NewCPanelServer("whm-token", changes)
+	env := remotetest.New(t)
+	src := remotetest.Serve(t, "192.0.2.40", sim, Queries)
+	// The staging root is there, as the module's installation makes it.
+	for _, dir := range []string{"/srv", "/srv/racksail", remote.StagingRoot} {
+		if err := env.Machine.Backend().Files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) && !errors.Is(err, fs.ErrExist) {
+			t.Fatal(err)
+		}
+	}
+	srv := httptest.NewUnstartedServer(sim)
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	return &liveServer{env: env, src: src, sim: sim, srv: srv, id: store.NewID("mig")}
+}
+
+// settings are a migration's settings for the server, the API's as the
+// new-migration screen leaves them, with WHM's URL as cPanel's examples
+// give it.
+func (l *liveServer) settings() source.Settings {
+	sum := sha256.Sum256(l.srv.Certificate().Raw)
+	s := source.Settings{
+		Reach:   source.ReachAPI,
+		API:     &source.APISettings{URL: "https://192.0.2.40:2087/json-api/", CertSHA256: hex.EncodeToString(sum[:])},
+		Options: map[string]string{fieldHostKey: l.src.Fingerprint, fieldPass: "set"},
+	}
+	s.Defaults()
+	return s
+}
+
+func (l *liveServer) dial(ctx context.Context, network, _ string) (net.Conn, error) {
+	var d net.Dialer
+	return d.DialContext(ctx, network, l.srv.Listener.Addr().String())
+}
+
+// reacher opens the server as the migration's connect step does.
+type reacher struct {
+	t   *testing.T
+	l   *liveServer
+	api []source.APISettings
+	ssh []hooks.SSHEndpoint
+}
+
+func (r *reacher) SSH(_ context.Context, ep *hooks.SSHEndpoint) (*remote.Session, error) {
+	r.ssh = append(r.ssh, *ep)
+	return r.l.env.Dial(r.t, r.l.src, r.l.id), nil
+}
+
+func (r *reacher) API(_ context.Context, s source.APISettings) (*source.APIClient, error) {
+	r.api = append(r.api, s)
+	return source.NewAPIClient(s, "whm-token", r.l.dial)
+}
+
+func (r *reacher) Uploaded(context.Context) (*remote.Archive, error) {
+	return nil, errors.New("nothing is uploaded")
+}
+
+func (r *reacher) Fetch(context.Context, hooks.HTTPEndpoint, string) (*remote.Archive, error) {
+	return nil, errors.New("nothing is fetched")
+}
+
+func (r *reacher) Mount(context.Context, string) (*remote.Mounted, error) {
+	return nil, errors.New("nothing is mounted")
+}
+
+// open connects to the server and opens the importer, as each of the
+// migration's jobs does, with room in the staging directory as given.
+func (l *liveServer) open(t *testing.T, room int64) *Importer {
+	t.Helper()
+	ctx := context.Background()
+	s, _ := source.Lookup(Name)
+	env := source.Env{Migration: l.id, Settings: l.settings(), Reach: source.ReachAPI, BandwidthKiB: 512,
+		Room: func(context.Context) int64 { return room }}
+	if err := s.Connect(ctx, &env, &reacher{t: t, l: l}); err != nil {
+		t.Fatal(err)
+	}
+	imp, err := s.Open(ctx, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return imp.(*Importer)
+}
+
+// target is where a copy of acme's archive goes, with room as given.
+func (l *liveServer) target(room int64) source.CopyTarget {
+	return source.CopyTarget{Dest: remote.StagingDir(l.id) + "/.nested/" + liveID("acme"), MaxBytes: room, BandwidthKiB: 512,
+		Open: func(ctx context.Context, p string) (*remote.Archive, error) {
+			return remote.OpenArchive(ctx, l.env.Agent, l.id, p)
+		}}
+}
+
+// The scan has pkgacct pack each account's settings alone and copies
+// them, reads the home and MySQL on the server, and leaves out an account
+// whose pkgacct failed with what it printed last; a copy has the archive
+// made anew, whole when the site, mail and databases are chosen, which
+// the copy's data comes out of, and the secrets are read on the server
+// as they are after it: the mailboxes', the database users' and the FTP
+// accounts'.
+func TestLiveTransfer(t *testing.T) {
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	ctx := context.Background()
+	l := newLiveServer(t, nil)
+
+	inv, err := l.open(t, 1<<30).Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := inv.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.Accounts) != 1 || inv.Accounts[0].Account.Slug != "acme" || inv.Accounts[0].Account.Plan == "" {
+		t.Fatalf("accounts: %+v", inv.Accounts)
+	}
+	if inv.Source.Version != "11.124.0.5" || inv.Source.Hostname != "cpanel.example.net" {
+		t.Errorf("the source: %+v", inv.Source)
+	}
+	for _, w := range []string{`broken doesn't come over: pkgacct didn't make the account's archive: pkgacct failed after "ERROR: the account broken has no home directory"`,
+		"/home/cpmove-<account>.tar.gz", "PostgreSQL database acme_reports doesn't come over", "acme_shop@localhost's grant on acme\\_% is on a pattern"} {
+		if !warned(inv, w) {
+			t.Errorf("no warning of %q among %+v", w, inv.Warnings)
+		}
+	}
+	items := inv.Accounts[0].Items
+	for _, key := range []string{"site:example.com", "database:acme_wp", "database:acme_shop", "database_user:acme_wp", "database_user:acme_shop",
+		"mailbox:jo@example.com", "mailbox:sales@example.com", "autoresponder:sales@example.com", "dns_zone:example.com"} {
+		if find(items, key) == nil {
+			t.Errorf("no %s", key)
+		}
+	}
+	if find(items, "database_user:other_user") != nil {
+		t.Error("another account's database user came over")
+	}
+	if db := find(items, "database:acme_wp"); db == nil || db.Database.Engine != "mariadb" || db.Database.Version != "10.6" || db.Data[0].SizeBytes != 65536 {
+		t.Errorf("acme_wp: %+v", db)
+	}
+	// du sizes jo's Maildir, as the fixture's files take.
+	if box := find(items, "mailbox:jo@example.com"); box == nil || box.Data[0].SizeBytes == 0 {
+		t.Errorf("jo's mail: %+v", box)
+	}
+	if site := find(items, "site:example.com"); site == nil || site.Data[0].SizeBytes == 0 {
+		t.Errorf("example.com's files: %+v", site)
+	}
+	if l.sim.Made() != 1 {
+		t.Fatalf("the scan had %d archives made", l.sim.Made())
+	}
+	for _, q := range l.sim.Started() {
+		if q.Get("tarroot") != "/home" || q.Get("compressionsetting") != "compress" || q.Get("low_priority") != "1" ||
+			q.Get("skiphomedir") != "1" || q.Get("skipacctdb") != "1" {
+			t.Errorf("the scan's pkgacct was started with %v", q)
+		}
+	}
+	files := l.env.Machine.Backend().Files
+	if got, err := files.ReadFile(ctx, remote.StagingDir(l.id)+"/.cpanel/acme.tar.gz", 1<<24); err != nil || string(got) != string(l.sim.Archive()) {
+		t.Fatalf("the settings the scan read: %d bytes, %v", len(got), err)
+	}
+
+	// The copy's own importer, as the sync job opens one.
+	imp := l.open(t, 1<<30)
+	ts := transfersOf(t, imp, items)
+	kept, ok := ts["#"+liveID("acme")]
+	if !ok || kept.SizeBytes < 65536+32768 || !imp.Copies(kept) {
+		t.Fatalf("the transfer that keeps acme's archive: %+v", kept)
+	}
+	if home := ts["#"+homeID("acme")]; home.Archive != liveID("acme") || home.Path != "cpmove-acme/homedir.tar" || home.SizeBytes == 0 {
+		t.Errorf("homedir.tar's transfer: %+v", home)
+	}
+	if tr := ts["site:example.com files"]; tr.Archive != homeID("acme") || tr.Path != "public_html" {
+		t.Errorf("example.com's transfer: %+v", tr)
+	}
+	if tr := ts["database:acme_wp dump"]; tr.Archive != liveID("acme") || tr.Path != "cpmove-acme/mysql/acme_wp.sql" {
+		t.Errorf("acme_wp's transfer: %+v", tr)
+	}
+	// jo and the designer's FTP account change their passwords before the
+	// copy.
+	l.sim.Change(map[string]string{
+		"homedir/etc/example.com/shadow": "jo:$6$renewedsalt$zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA9876543210zyxwvutsrqpon:19700:0:99999:7:::\n",
+		"proftpdpasswd": "designer@example.com:$6$renewedftp$4uDoQK0wH3aPzZ6V0JvL2bmFQ6q8b5yJ0bbZVZp2wWJ6bS8rU1Q0r3aV7mK3p9Fz6nE1jT0yQe8cL4sD2fG5h1" +
+			":1001:1001::/home/acme/public_html/designer:/bin/ftpsh\n",
+	})
+	stats, err := imp.Copy(ctx, kept, l.target(1<<30))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Bytes != int64(len(l.sim.Archive())) || l.sim.Made() != 2 {
+		t.Fatalf("the copy: %+v, %d archives made", stats, l.sim.Made())
+	}
+	if q := l.sim.Started()[len(l.sim.Started())-1]; q.Get("user") != "acme" || q.Has("skiphomedir") || q.Has("skipacctdb") {
+		t.Errorf("the copy's pkgacct was started with %v", q)
+	}
+	secrets := secretsOf(t, imp, items)
+	if h := secrets["mailbox:jo@example.com passwordHash"]; !strings.Contains(h, "$6$renewedsalt$") {
+		t.Errorf("jo's hash isn't the one jo has now: %q", h)
+	}
+	if h := secrets["database_user:acme_wp passwordHash"]; h != "*02C9A294B198A7CA52D0A0069FC975EB6A1AB7B7" {
+		t.Errorf("acme_wp's hash: %q", h)
+	}
+	if h := secrets["sftp_user:designer@example.com passwordHash"]; !strings.Contains(h, "$6$renewedftp$") {
+		t.Errorf("the designer's FTP hash isn't the one it has now: %q", h)
+	}
+
+	// A disk without room for the archive fails the copy before it is
+	// copied.
+	if _, err := l.open(t, 1<<30).Copy(ctx, kept, l.target(1024)); err == nil || !strings.Contains(err.Error(), "room") {
+		t.Errorf("a copy with no room for it: %v", err)
+	}
+	for _, a := range l.sim.Auth() {
+		if a != "whm root:whm-token" {
+			t.Fatalf("WHM was asked with %q", a)
+		}
+	}
+}
+
+// A copy has pkgacct pack what the items chosen of the account need: the
+// home for mail and sites, the databases for their dumps, and neither
+// for a certificate, which is among the settings.
+func TestLivePacksWhatIsChosen(t *testing.T) {
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	defer func(old func() time.Time) { now = old }(now)
+	now = func() time.Time { return time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC) }
+	ctx := context.Background()
+	l := newLiveServer(t, nil)
+	inv, err := l.open(t, 1<<30).Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := inv.Accounts[0].Items
+	for _, tc := range []struct {
+		keys                  []string
+		skipHome, skipDatabas bool
+	}{
+		{[]string{"mailbox:jo@example.com"}, false, true},
+		{[]string{"database:acme_wp"}, true, false},
+		{[]string{"certificate:example.com"}, true, true},
+		{[]string{"site:example.com", "database:acme_shop"}, false, false},
+	} {
+		var chosen []capabilities.ArchiveItem
+		for _, key := range tc.keys {
+			it := find(items, key)
+			if it == nil {
+				t.Fatalf("no %s", key)
+			}
+			chosen = append(chosen, *it)
+		}
+		imp := l.open(t, 1<<30)
+		kept, ok := transfersOf(t, imp, chosen)["#"+liveID("acme")]
+		if !ok {
+			t.Fatalf("%v: no archive is kept", tc.keys)
+		}
+		if _, err := imp.Copy(ctx, kept, l.target(1<<30)); err != nil {
+			t.Fatal(err)
+		}
+		q := l.sim.Started()[len(l.sim.Started())-1]
+		if q.Get("skiphomedir") == "1" != tc.skipHome || q.Get("skipacctdb") == "1" != tc.skipDatabas {
+			t.Errorf("%v: pkgacct was started with %v", tc.keys, q)
+		}
+	}
+}
+
+// A scan whose staging directory has no room for an account's settings
+// leaves the account out and says why, and one that has no account
+// fails.
+func TestLiveNoRoom(t *testing.T) {
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	l := newLiveServer(t, nil)
+	_, err := l.open(t, 1024).Scan(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "room") {
+		t.Fatalf("a scan without room: %v", err)
+	}
+	if _, err := l.env.Machine.Backend().Files.Stat(context.Background(), remote.StagingDir(l.id)+"/.cpanel/acme.tar.gz"); err == nil {
+		t.Error("the archive was copied without room for it")
+	}
+}
+
+// On a WHM that can't say how a pkgacct session stands, its log says when
+// it is done; pkgacct prints nothing while it packs a large home, so one
+// that writes nothing either for longer than it may is taken to have
+// stopped, and its account is left out with the last line it printed,
+// while one that writes is waited on until its archive is made.
+func TestLivePkgacctStalls(t *testing.T) {
+	defer func(every, stall time.Duration) { pollEvery, stallAfter = every, stall }(pollEvery, stallAfter)
+	pollEvery, stallAfter = time.Millisecond, time.Nanosecond
+	ctx := context.Background()
+
+	l := newLiveServer(t, nil)
+	l.sim.Polls, l.sim.NoState = 6, true
+	_, err := l.open(t, 1<<30).Scan(ctx)
+	if err == nil || !strings.Contains(err.Error(), `acme doesn't come over: pkgacct didn't make the account's archive: pkgacct stopped after "Copying homedir..."`) {
+		t.Fatalf("a scan of an account whose pkgacct stopped: %v", err)
+	}
+	if l.sim.Made() != 0 {
+		t.Fatalf("pkgacct made %d archives", l.sim.Made())
+	}
+
+	l = newLiveServer(t, nil)
+	l.sim.Polls, l.sim.Writes, l.sim.NoState = 6, true, true
+	inv, err := l.open(t, 1<<30).Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.Accounts) != 1 || l.sim.Made() != 1 {
+		t.Fatalf("a scan of an account whose pkgacct writes: %d accounts, %d archives made", len(inv.Accounts), l.sim.Made())
+	}
+}
+
+// WHM is asked with root's token as "whm root:<token>" when the settings
+// leave the header as it comes, and below its own json-api/ whether the
+// URL names it or not; SSH goes to the API's host.
+func TestConnect(t *testing.T) {
+	for _, tc := range []struct {
+		in             source.APISettings
+		url, h, prefix string
+	}{
+		{source.APISettings{URL: "https://cpanel.example.net:2087"}, "https://cpanel.example.net:2087", "Authorization", "whm root:"},
+		{source.APISettings{URL: "https://cpanel.example.net:2087/json-api/", Header: "Authorization", Prefix: "Bearer "}, "https://cpanel.example.net:2087/", "Authorization", "whm root:"},
+		{source.APISettings{URL: "https://cpanel.example.net:2087/cpsess123/json-api", Header: "authorization", Prefix: "whm reseller:"}, "https://cpanel.example.net:2087/cpsess123/", "authorization", "whm reseller:"},
+		{source.APISettings{URL: "https://cpanel.example.net/whm/", Header: "X-Token"}, "https://cpanel.example.net/whm/", "X-Token", ""},
+		{source.APISettings{URL: "https://cpanel.example.net:2087/json-api/json-api/?x=1"}, "https://cpanel.example.net:2087/?x=1", "Authorization", "whm root:"},
+	} {
+		got := whmSettings(tc.in)
+		if got.URL != tc.url || got.Header != tc.h || got.Prefix != tc.prefix {
+			t.Errorf("whmSettings(%+v) = %+v", tc.in, got)
+		}
+	}
+
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	l := newLiveServer(t, nil)
+	env := source.Env{Migration: l.id, Settings: l.settings(), Reach: source.ReachAPI}
+	env.Settings.Options[fieldPort] = "2222"
+	r := &reacher{t: t, l: l}
+	if err := connect(context.Background(), &env, r); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.api) != 1 || r.api[0].Prefix != "whm root:" || r.api[0].URL != "https://192.0.2.40:2087/" {
+		t.Errorf("the API was opened with %+v", r.api)
+	}
+	if len(r.ssh) != 1 || r.ssh[0].Host != "192.0.2.40" || r.ssh[0].Port != 2222 || r.ssh[0].User != "root" || r.ssh[0].Password != source.OptionSecret(fieldPass) {
+		t.Errorf("SSH was opened with %+v", r.ssh)
+	}
+	var ver struct {
+		Version string `json:"version"`
+	}
+	if err := newLive(env).whm(context.Background(), "version", nil, &ver); err != nil || ver.Version != "11.124.0.5" {
+		t.Errorf("WHM's version: %q %v", ver.Version, err)
+	}
+}
+
+// A package's limits come over as its plan's, WHM's unlimited and a limit
+// past any a server could reach as none, never as one that wrapped
+// around.
+func TestPlanOf(t *testing.T) {
+	plan, ok := planOf(whmPackage{Name: "Business", Quota: "10240", MaxPOP: "50", MaxSQL: float64(10), MaxSub: "unlimited", MaxAddon: "5"})
+	if want := map[string]int64{"web.disk": 10240 << 20, "web.sites": 6, "mail.mailboxes": 50, "databases.databases": 10}; !ok || plan.name != "Business" || !maps.Equal(plan.limits, want) {
+		t.Errorf("Business = %+v", plan)
+	}
+	huge, ok := planOf(whmPackage{Name: "Huge", Quota: "17592186044417", MaxAddon: "9223372036854775807", MaxPOP: float64(1e300), MaxSQL: "-1"})
+	if !ok || len(huge.limits) != 0 {
+		t.Errorf("Huge = %+v", huge)
+	}
+	if _, ok := planOf(whmPackage{Name: "  "}); ok {
+		t.Error("a package with no name came over")
+	}
+}
+
+// The secrets are read on the server after the copies, whatever became
+// of the copy's archive: the hashes of a domain gone from the account
+// among them, from its shadow file in the home.
+func TestLiveSecretsAfterCopy(t *testing.T) {
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	ctx := context.Background()
+	l := newLiveServer(t, map[string]string{
+		"homedir/etc/gone.example/passwd": "old:x:1001:1001::/home/acme/mail/gone.example/old:/home/acme\n",
+		"homedir/etc/gone.example/shadow": "old:$6$gonesalt$abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstu:19700::::::\n",
+	})
+	inv, err := l.open(t, 1<<30).Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := inv.Accounts[0].Items
+	if find(items, "mailbox:old@gone.example") == nil {
+		t.Fatal("old@gone.example isn't listed")
+	}
+	imp := l.open(t, 1<<30)
+	kept := transfersOf(t, imp, items)["#"+liveID("acme")]
+	target := l.target(1 << 30)
+	if _, err := imp.Copy(ctx, kept, target); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.env.Machine.Backend().Files.Remove(ctx, target.Dest); err != nil {
+		t.Fatal(err)
+	}
+	secrets := secretsOf(t, imp, items)
+	if h := secrets["mailbox:jo@example.com passwordHash"]; !strings.HasPrefix(h, "{SHA512-CRYPT}$6$saltsalt$") {
+		t.Errorf("jo's hash: %q", h)
+	}
+	if h := secrets["mailbox:old@gone.example passwordHash"]; !strings.HasPrefix(h, "{SHA512-CRYPT}$6$gonesalt$") {
+		t.Errorf("old@gone.example's hash: %q", h)
+	}
+}
+
+// A file of the home the account swaps for a link after the listing, to
+// what only root may read, isn't read through it: the automatic reply
+// whose file it was doesn't come over, rather than with what the link
+// leads to.
+func TestLiveHomeFollowsNoLink(t *testing.T) {
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	ctx := context.Background()
+	// What the link leads to stands for a file of root's: it is in the
+	// home here only as the simulation's files are all there is.
+	l := newLiveServer(t, map[string]string{
+		"homedir/.root/secret": "From: root@cpanel.example.net\nSubject: Root's own\n\nThe root password is hunter2.\n",
+	})
+	// The listing finds the file the simulation has, and a read that
+	// follows links reads what the link leads to.
+	l.src.Sim.Links = map[string]string{"/home/acme/.autorespond/sales@example.com": "/home/acme/.root/secret"}
+	inv, err := l.open(t, 1<<30).Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "hunter2") {
+		t.Fatal("the scan read what the link leads to")
+	}
+	if find(inv.Accounts[0].Items, "mailbox:jo@example.com") == nil {
+		t.Error("the rest of the home wasn't read")
+	}
+}
+
+// grep leaves the home's own directories that hold none of the files read
+// out of its look through the home, by their names, which it leaves out
+// wherever they are, so a directory on the way to a file read that is
+// named as one of the home's is looked through all the same: etc/
+// example.net/ beside example.net/, where example.net's site is, and
+// public_html/tmp/ beside tmp/. More base names than one grep looks for
+// are looked for by as many as it takes, none of them reading every file.
+func TestLiveHomeDirectoriesNamedAlike(t *testing.T) {
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	ctx := context.Background()
+	changes := map[string]string{
+		"homedir/etc/example.net/shadow":            "info:$6$netsalt$abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstu:19700::::::\n",
+		"homedir/tmp/":                              "",
+		"homedir/public_html/tmp/.htaccess":         "AuthType Basic\nAuthName \"Drafts\"\nAuthUserFile \"/home/acme/.htpasswds/public_html/tmp/passwd\"\nRequire valid-user\n",
+		"homedir/.htpasswds/public_html/tmp/passwd": "drafts:$apr1$fixture1$kCBp7rTt4cG2Lzv5pVZ8M1\n",
+	}
+	passwd := "info:x:1001:1001::/home/acme/mail/example.net/info:/home/acme\n"
+	for i := range 120 {
+		box := fmt.Sprintf("box%03d", i)
+		passwd += box + ":x:1001:1001::/home/acme/mail/example.net/" + box + ":/home/acme\n"
+		changes["homedir/.autorespond/"+box+"@example.net"] = "From: " + box + "@example.net\nSubject: Away\n\nBack soon.\n"
+	}
+	changes["homedir/etc/example.net/passwd"] = passwd
+	l := newLiveServer(t, changes)
+	imp := l.open(t, 1<<30)
+	inv, err := imp.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := inv.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	items := inv.Accounts[0].Items
+	for _, key := range []string{"mailbox:info@example.net", "mailbox:jo@example.com", "autoresponder:box000@example.net",
+		"autoresponder:box119@example.net", "autoresponder:sales@example.com"} {
+		if find(items, key) == nil {
+			t.Errorf("no %s", key)
+		}
+	}
+	if res := imp.Htaccess()["site:example.com"]; !slices.Contains(res.PasswordFiles, "/home/acme/.htpasswds/public_html/tmp/passwd") {
+		t.Errorf("public_html/tmp/.htaccess wasn't read: %+v", res)
+	}
+	if h := secretsOf(t, l.open(t, 1<<30), items)["mailbox:info@example.net passwordHash"]; !strings.HasPrefix(h, "{SHA512-CRYPT}$6$netsalt$") {
+		t.Errorf("info@example.net's hash: %q", h)
+	}
+	greps := 0
+	for _, argv := range l.src.Sim.Ran() {
+		if path.Base(argv[0]) != "grep" || !slices.Contains(argv, "-r") {
+			continue
+		}
+		greps++
+		if !slices.ContainsFunc(argv, func(a string) bool { return strings.HasPrefix(a, "--include=") }) {
+			t.Errorf("a grep read every file: %q", argv)
+		}
+	}
+	if greps < 2 {
+		t.Errorf("%d greps read the home", greps)
+	}
+}
+
+// A file of the home that prints more than one command keeps is read by a
+// grep of its own, which keeps what it can of it and leaves the file out:
+// the plan says so, and the rest of the home is read all the same.
+func TestLiveHomeReadCutShort(t *testing.T) {
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	l := newLiveServer(t, map[string]string{"homedir/etc/example.com/quota": strings.Repeat("jo:1048576\n", 1<<20)})
+	imp := l.open(t, 1<<30)
+	inv, err := imp.Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !warned(inv, "acme: more of the home's files are read than one read takes: its files named quota print more than 8 MiB") {
+		t.Errorf("no warning of the quota files among %+v", inv.Warnings)
+	}
+	items := inv.Accounts[0].Items
+	for _, key := range []string{"mailbox:jo@example.com", "mailbox:sales@example.com", "autoresponder:sales@example.com"} {
+		if find(items, key) == nil {
+			t.Errorf("no %s", key)
+		}
+	}
+	if res := imp.Htaccess()["site:example.com"]; !res.Apache || len(res.PasswordFiles) != 1 {
+		t.Errorf("example.com's .htaccess files: %+v", res)
+	}
+}
+
+// MariaDB before 10.4 and MySQL before 5.7 keep a database user's hash in
+// Password rather than authentication_string, so on such a server that is
+// where the scan and the secrets read it.
+func TestLiveOlderMySQL(t *testing.T) {
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	ctx := context.Background()
+	l := newLiveServer(t, nil)
+	l.sim.Answer("version", "10.3.39-MariaDB\n")
+	l.sim.Answer("users", "acme_wp\tlocalhost\t\nacme_shop\tlocalhost\t\n")
+	l.sim.Answer("users_password", "acme_wp\tlocalhost\t*02C9A294B198A7CA52D0A0069FC975EB6A1AB7B7\nacme_shop\tlocalhost\t*85D2306085AEF16F9749D85E6EEF83447459765A\n")
+	inv, err := l.open(t, 1<<30).Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := inv.Accounts[0].Items
+	if db := find(items, "database:acme_wp"); db == nil || db.Database.Engine != "mariadb" || db.Database.Version != "10.3" {
+		t.Errorf("acme_wp: %+v", db)
+	}
+	if warned(inv, "password hash isn't one the databases here take") {
+		t.Errorf("a hash was taken for one that can't be used: %+v", inv.Warnings)
+	}
+	if h := secretsOf(t, l.open(t, 1<<30), items)["database_user:acme_shop passwordHash"]; h != "*85D2306085AEF16F9749D85E6EEF83447459765A" {
+		t.Errorf("acme_shop's hash: %q", h)
+	}
+}
+
+// The users' hashes are read from Password on the versions that keep them
+// there, and from authentication_string on later ones and on a version
+// that doesn't read as one.
+func TestUsersQuery(t *testing.T) {
+	for v, want := range map[string]string{
+		"10.3.39-MariaDB": "users_password", "5.5.68-MariaDB": "users_password", "10.4.32-MariaDB-log": "users",
+		"10.11.6-MariaDB": "users", "11.4.2-MariaDB": "users", "5.6.51": "users_password", "5.7.44-log": "users",
+		"8.0.36": "users", "8.4.0-cll-lve": "users", "unknown": "users",
+	} {
+		if got := usersQuery(v); got != want {
+			t.Errorf("usersQuery(%q) = %s, want %s", v, got, want)
+		}
+	}
+}
+
+// A scan packs several accounts' settings and reads them on the server a
+// few at a time, and each comes over with its own sites, mail and
+// databases, whatever order they were read in.
+func TestLiveScanAccounts(t *testing.T) {
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	l := newLiveServer(t, nil)
+	others := []string{"bravo", "charlie", "delta", "echo", "foxtrot", "golf"}
+	for _, user := range others {
+		l.sim.AddAccount(user, user+".example")
+	}
+	inv, err := l.open(t, 1<<30).Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := inv.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.Accounts) != len(others)+1 {
+		t.Fatalf("%d accounts came over", len(inv.Accounts))
+	}
+	var items []capabilities.ArchiveItem
+	for _, acct := range inv.Accounts {
+		items = append(items, acct.Items...)
+		if acct.Account.Slug == "acme" {
+			if find(acct.Items, "database:acme_wp") == nil || find(acct.Items, "mailbox:jo@example.com") == nil {
+				t.Errorf("acme: %+v", acct.Items)
+			}
+			continue
+		}
+		domain := acct.Account.Slug + ".example"
+		for _, key := range []string{"site:" + domain, "mailbox:info@" + domain} {
+			if find(acct.Items, key) == nil {
+				t.Errorf("%s: no %s", acct.Account.Slug, key)
+			}
+		}
+		for _, it := range acct.Items {
+			if it.Type == capabilities.ItemDatabase || strings.Contains(it.Key, "example.com") {
+				t.Errorf("%s has %s", acct.Account.Slug, it.Key)
+			}
+		}
+	}
+	secrets := secretsOf(t, l.open(t, 1<<30), items)
+	for _, user := range others {
+		if h := secrets["mailbox:info@"+user+".example passwordHash"]; !strings.Contains(h, "$6$"+user+"$") {
+			t.Errorf("info@%s.example's hash: %q", user, h)
+		}
+	}
+}

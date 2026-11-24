@@ -22,6 +22,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 
 	// The sources the module comes with register themselves.
+	_ "github.com/vilanobeachflorida/racksail/modules/migration/cpanel"
 	_ "github.com/vilanobeachflorida/racksail/modules/migration/cwp"
 	_ "github.com/vilanobeachflorida/racksail/modules/migration/directadmin"
 	_ "github.com/vilanobeachflorida/racksail/modules/migration/generic"

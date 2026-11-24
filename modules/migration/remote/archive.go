@@ -74,10 +74,21 @@ const (
 type ArchiveRef struct {
 	// Path is the archive's file, or the directory of an upload's pieces.
 	Path string `json:"path" doc:"The archive, or the directory of its pieces, in a migration's staging directory"`
+	// Within names a file of the archive that is itself a tar, compressed
+	// or not, read in its place as it streams by and never taken out, such
+	// as the home directory a cPanel backup keeps as homedir.tar.
+	Within string `json:"within,omitempty" doc:"A file of the archive that is itself a tar, compressed or not, read in its place without taking it out" example:"cpmove-acme/homedir.tar"`
 }
 
 // Validate checks the archive is in a staging directory.
-func (in ArchiveRef) Validate() error { return checkStaging(in.Path) }
+func (in ArchiveRef) Validate() error {
+	if in.Within != "" {
+		if c, err := cleanEntry(in.Within); err != nil || c != in.Within {
+			return fmt.Errorf("%q isn't a clean path in the archive", in.Within)
+		}
+	}
+	return checkStaging(in.Path)
+}
 
 // staging splits the path into the migration's staging directory and the
 // name below it.
@@ -128,6 +139,9 @@ type ReadArchiveInput struct {
 	Names   []string   `json:"names" minItems:"1" maxItems:"1000" doc:"The files to read, by their paths in it"`
 	// Max bounds each file; 8 MiB when left out.
 	Max int64 `json:"max,omitempty" minimum:"0" doc:"The most read of each file, in bytes; 8 MiB when left out"`
+	// Head reads a file larger than Max up to Max, as the start of a dump
+	// tells what made it, rather than refusing it.
+	Head bool `json:"head,omitempty" doc:"Whether a file larger than max is read up to max rather than refused"`
 }
 
 // Validate implements agent.Input.
@@ -211,7 +225,10 @@ var ReadArchive = agent.Register(agent.Def[ReadArchiveInput, ReadOutput]{
 				return err
 			}
 			if int64(len(data)) > limit {
-				return fmt.Errorf("%s in the archive is larger than %d bytes", e.entry.Name, limit)
+				if !in.Head {
+					return fmt.Errorf("%s in the archive is larger than %d bytes", e.entry.Name, limit)
+				}
+				data = data[:limit]
 			}
 			if budget.fits(e.entry.Name, int64(len(data))) {
 				budget.add(e.entry.Name, data)
@@ -318,8 +335,12 @@ var Extract = agent.Register(agent.Def[ExtractInput, ExtractOutput]{
 		"dump in a panel's backup, and zstd is decoded with a bounded window.",
 	Effects: func(in ExtractInput) []system.Effect {
 		out := make([]system.Effect, len(in.Members))
+		from := in.Archive.Path
+		if in.Archive.Within != "" {
+			from += ":" + in.Archive.Within
+		}
 		for i, m := range in.Members {
-			out[i] = system.Effect{Type: system.EffectFile, Action: "copy", Target: m.Dest, Source: in.Archive.Path + ":" + m.Path}
+			out[i] = system.Effect{Type: system.EffectFile, Action: "copy", Target: m.Dest, Source: from + ":" + m.Path}
 		}
 		return out
 	},
@@ -646,7 +667,41 @@ func walkArchive(ctx context.Context, env *agent.Env, ref ArchiveRef, fn func(ar
 		return err
 	}
 	defer src.Close()
+	if ref.Within != "" {
+		return walkWithin(ctx, src, ref.Within, fn)
+	}
 	return walkSource(ctx, src, fn)
+}
+
+// walkWithin calls fn with each entry of the tar the archive src reads
+// keeps as the file within, as it streams by, until fn returns errStop.
+func walkWithin(ctx context.Context, src system.RandomReader, within string, fn func(archiveItem) error) error {
+	found := false
+	var inner error
+	err := walkSource(ctx, src, func(e archiveItem) error {
+		if e.entry.Name != within {
+			return nil
+		}
+		if e.entry.Type != EntryFile {
+			return fmt.Errorf("%s in the archive isn't a file", within)
+		}
+		found = true
+		br := bufio.NewReader(e.open())
+		head, _ := br.Peek(512)
+		inner = walkTarStream(ctx, head, br, fn)
+		return errStop
+	})
+	switch {
+	case err != nil:
+		return err
+	case !found:
+		return fmt.Errorf("the archive has no %s", within)
+	case errors.Is(inner, errNotTar):
+		return fmt.Errorf("%s in the archive isn't a tar or a compressed tar", within)
+	case errors.Is(inner, errStop):
+		return nil
+	}
+	return inner
 }
 
 // walkSource calls fn with each entry of the archive src reads, the format
@@ -708,8 +763,16 @@ func decompressed(r io.Reader) (out io.Reader, done func(), err error) {
 	return br, func() {}, nil
 }
 
+// errNotTar is what a walk of something neither tar nor zip ends with.
+var errNotTar = errors.New("the archive isn't a tar, a compressed tar or a zip archive")
+
 func walkTar(ctx context.Context, head []byte, src system.RandomReader, fn func(archiveItem) error) error {
-	var r io.Reader = io.NewSectionReader(src, 0, src.Size())
+	return walkTarStream(ctx, head, io.NewSectionReader(src, 0, src.Size()), fn)
+}
+
+// walkTarStream calls fn with each entry of the tar r reads, compressed
+// with gzip or zstd as head, its first bytes, tells, or not.
+func walkTarStream(ctx context.Context, head []byte, r io.Reader, fn func(archiveItem) error) error {
 	switch {
 	case bytes.HasPrefix(head, gzipMagic):
 		gz, err := gzip.NewReader(r)
@@ -726,7 +789,7 @@ func walkTar(ctx context.Context, head []byte, src system.RandomReader, fn func(
 		defer zr.Close()
 		r = zr
 	case len(head) < 262 || string(head[257:262]) != "ustar":
-		return errors.New("the archive isn't a tar, a compressed tar or a zip archive")
+		return errNotTar
 	}
 	tr := tar.NewReader(r)
 	for {
@@ -944,6 +1007,20 @@ func OpenArchive(ctx context.Context, client agent.Client, owner store.ID, p str
 // Path is the archive's file, or the directory of its pieces.
 func (a *Archive) Path() string { return a.ref.Path }
 
+// Within returns the tar this archive keeps as the file member, compressed
+// or not, read in its place without taking it out: each read of it reads
+// the archive up to the member and through it.
+func (a *Archive) Within(member string) (*Archive, error) {
+	if a.ref.Within != "" {
+		return nil, fmt.Errorf("%s is read within %s already", a.ref.Within, a.ref.Path)
+	}
+	b := &Archive{client: a.client, owner: a.owner, ref: ArchiveRef{Path: a.ref.Path, Within: member}}
+	if err := b.ref.Validate(); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
 func (a *Archive) opts() agent.CallOptions { return agent.CallOptions{Owner: a.owner} }
 
 // List returns the archive's entries, and whether it holds more.
@@ -957,6 +1034,15 @@ func (a *Archive) List(ctx context.Context) ([]ArchiveEntry, bool, error) {
 func (a *Archive) ReadFiles(ctx context.Context, max int64, names ...string) (map[string][]byte, error) {
 	return readAll(names, func(batch []string) (ReadOutput, error) {
 		return ReadArchive.Call(ctx, a.client, ReadArchiveInput{Archive: a.ref, Names: batch, Max: max}, a.opts())
+	})
+}
+
+// ReadHeads reads the start of files out of the archive, up to max bytes
+// of each (8 MiB when zero), by their names; those it doesn't have are
+// left out.
+func (a *Archive) ReadHeads(ctx context.Context, max int64, names ...string) (map[string][]byte, error) {
+	return readAll(names, func(batch []string) (ReadOutput, error) {
+		return ReadArchive.Call(ctx, a.client, ReadArchiveInput{Archive: a.ref, Names: batch, Max: max, Head: true}, a.opts())
 	})
 }
 

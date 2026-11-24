@@ -393,6 +393,96 @@ func TestArchiveFormats(t *testing.T) {
 	}
 }
 
+// A tar an archive keeps as one of its files, compressed or not, is
+// listed, read and taken out of in its place, without being taken out
+// itself; one that isn't there, or isn't a tar, says so.
+func TestArchiveWithin(t *testing.T) {
+	ctx := context.Background()
+	env := remotetest.New(t)
+	files := env.Machine.Backend().Files
+	home := tarOf(t,
+		entry{name: "etc/example.com/shadow", body: "jo:$6$salt$hash:::::::\n"},
+		entry{name: "public_html/", typ: tar.TypeDir},
+		entry{name: "public_html/index.php", body: "<?php echo 1;"},
+		entry{name: "public_html/big.log", body: strings.Repeat("x", 5000)},
+	)
+	for name, inner := range map[string][]byte{"homedir.tar": home, "homedir.tar.gz": gzipped(t, home), "homedir.tar.zst": zstded(t, home)} {
+		a, err := remote.OpenArchive(ctx, env.Agent, migID, stage(t, env, ".download/"+name+".tar.gz", gzipped(t, tarOf(t,
+			entry{name: "cpmove-acme/cp/acme", body: "USER=acme\n"},
+			entry{name: "cpmove-acme/" + name, body: string(inner)},
+			entry{name: "cpmove-acme/version", body: "pkgacct version: 10\n"},
+		))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		in, err := a.Within("cpmove-acme/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, _, err := in.List(ctx)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var names []string
+		for _, e := range list {
+			names = append(names, e.Name)
+		}
+		if want := []string{"etc/example.com/shadow", "public_html", "public_html/index.php", "public_html/big.log"}; !slices.Equal(names, want) {
+			t.Errorf("%s: listed %q", name, names)
+		}
+		got, err := in.ReadFiles(ctx, 0, "etc/example.com/shadow", "public_html/missing")
+		if err != nil || string(got["etc/example.com/shadow"]) != "jo:$6$salt$hash:::::::\n" || len(got) != 1 {
+			t.Errorf("%s: read %q %v", name, got, err)
+		}
+		if _, err := in.ReadFiles(ctx, 1024, "public_html/big.log"); err == nil {
+			t.Errorf("%s: a file past the most read was read", name)
+		}
+		heads, err := in.ReadHeads(ctx, 1024, "public_html/big.log", "etc/example.com/shadow")
+		if err != nil || len(heads["public_html/big.log"]) != 1024 || string(heads["etc/example.com/shadow"]) != "jo:$6$salt$hash:::::::\n" {
+			t.Errorf("%s: heads %d %v", name, len(heads["public_html/big.log"]), err)
+		}
+		dest := remote.StagingDir(migID) + "/site-" + strings.ReplaceAll(name, ".", "-")
+		stats, err := in.Extract(ctx, []remote.ExtractMember{{Path: "public_html", Dest: dest, Directory: true, Exclude: []string{"*.log"}}}, 1<<20)
+		if err != nil || !stats[0].Found || stats[0].Files != 1 {
+			t.Fatalf("%s: %+v %v", name, stats, err)
+		}
+		if data, err := files.ReadFile(ctx, dest+"/index.php", 1<<10); err != nil || string(data) != "<?php echo 1;" {
+			t.Errorf("%s: took out %q %v", name, data, err)
+		}
+		if _, err := in.Within("public_html"); err == nil {
+			t.Errorf("%s: a tar was read within one read within another", name)
+		}
+		if _, _, err := a.List(ctx); err != nil {
+			t.Errorf("%s: the archive itself: %v", name, err)
+		}
+	}
+	a, err := remote.OpenArchive(ctx, env.Agent, migID, stage(t, env, ".download/plain.tar", tarOf(t,
+		entry{name: "cpmove-acme/version", body: "pkgacct version: 10\n"},
+		entry{name: "cpmove-acme/homedir", typ: tar.TypeDir},
+	)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for member, want := range map[string]string{
+		"cpmove-acme/homedir.tar": "has no cpmove-acme/homedir.tar",
+		"cpmove-acme/version":     "isn't a tar",
+		"cpmove-acme/homedir":     "isn't a file",
+	} {
+		in, err := a.Within(member)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := in.List(ctx); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", member, err, want)
+		}
+	}
+	for _, bad := range []string{"../etc", "/etc/shadow", "a/", "./a"} {
+		if _, err := a.Within(bad); err == nil {
+			t.Errorf("%q was taken as a file in the archive", bad)
+		}
+	}
+}
+
 // An upload's pieces are kept as they come, in any order, and read as the
 // one archive they make once every piece is there, an entry spanning two
 // pieces included; the check says when they don't make the archive
