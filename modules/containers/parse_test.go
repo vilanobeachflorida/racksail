@@ -2,10 +2,12 @@ package containers
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -318,6 +320,105 @@ func TestUnraidTemplateWarnings(t *testing.T) {
 	}
 	if _, err := ParseUnraidTemplate([]byte(strings.Repeat(" ", maxTemplate+1))); !ErrTemplateInvalid.Is(err) {
 		t.Errorf("a template too large: %v", err)
+	}
+}
+
+// An app whose traffic went through one of Unraid's WireGuard tunnels
+// gets the bridge, and says so, since the tunnel doesn't come along.
+func TestUnraidTemplateOnATunnel(t *testing.T) {
+	app, err := ParseUnraidTemplate([]byte(`<Container version="2"><Name>sabnzbd</Name><Repository>lscr.io/linuxserver/sabnzbd</Repository><Network>wg2</Network></Container>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if app.Spec.Network.Mode != NetworkBridge || !slices.ContainsFunc(app.Warnings, func(w Warning) bool {
+		return w.Code == "unraid.vpn_network" && w.Params["network"] == "wg2" && strings.Contains(w.Message, "wg2")
+	}) {
+		t.Errorf("network %+v, warnings %+v", app.Spec.Network, app.Warnings)
+	}
+}
+
+// Version 1 templates keep their ports, paths and variables in Networking,
+// Data and Environment, and some keep them in Config elements as well:
+// each comes over once.
+func TestUnraidTemplateOfVersionOne(t *testing.T) {
+	app, err := ParseUnraidTemplate([]byte(`<Container>
+  <Name>couchpotato</Name>
+  <Repository>linuxserver/couchpotato</Repository>
+  <Networking><Mode>bridge</Mode><Publish>
+    <Port><HostPort>5050</HostPort><ContainerPort>5050</ContainerPort><Protocol>tcp</Protocol></Port>
+    <Port><HostPort>5151</HostPort><ContainerPort>5151</ContainerPort><Protocol>udp</Protocol></Port>
+  </Publish></Networking>
+  <Data>
+    <Volume><HostDir>/mnt/user/appdata/couchpotato</HostDir><ContainerDir>/config</ContainerDir><Mode>rw</Mode></Volume>
+    <Volume><HostDir>/mnt/user/downloads</HostDir><ContainerDir>/downloads/</ContainerDir><Mode>rw</Mode></Volume>
+  </Data>
+  <Environment>
+    <Variable><Name>PUID</Name><Value>99</Value></Variable>
+    <Variable><Name>TZ</Name><Value>UTC</Value></Variable>
+  </Environment>
+  <Config Name="Web" Target="5050" Default="5050" Mode="tcp" Type="Port">5050</Config>
+  <Config Name="Downloads" Target="/downloads" Default="" Mode="rw" Type="Path">/mnt/user/downloads</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Type="Variable">99</Config>
+</Container>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ports []string
+	for _, p := range app.Spec.Ports {
+		ports = append(ports, fmt.Sprintf("%d:%d/%s", p.Host, p.Container, p.Protocol))
+	}
+	if !slices.Equal(ports, []string{"5050:5050/tcp", "5151:5151/udp"}) {
+		t.Errorf("ports %q", ports)
+	}
+	var mounts []string
+	for _, v := range app.Spec.Volumes {
+		mounts = append(mounts, v.Path)
+	}
+	slices.Sort(mounts)
+	if !slices.Equal(mounts, []string{"/config", "/downloads"}) {
+		t.Errorf("volumes %+v", app.Spec.Volumes)
+	}
+	if app.Spec.Env["PUID"] != "99" || app.Spec.Env["TZ"] != "UTC" || len(app.Spec.Env) != 2 {
+		t.Errorf("variables %v", app.Spec.Env)
+	}
+}
+
+// capabilities.DockerRunFlags, which a migration's plan reads to say what
+// an import keeps of a template's extra parameters, is what this reader
+// keeps: a flag it keeps brings no warning, the others one each, and a
+// flag that takes a value takes the word after it.
+func TestDockerRunFlagsAreWhatTemplatesKeep(t *testing.T) {
+	for flag, f := range capabilities.DockerRunFlags {
+		params := flag
+		if f.Value {
+			params += " 1"
+		}
+		app, err := ParseUnraidTemplate([]byte(`<Container><Repository>nginx</Repository><ExtraParams>` + params + `</ExtraParams></Container>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var said []string
+		for _, w := range app.Warnings {
+			switch w.Code {
+			case "unraid.flag_left_out", "unraid.flag_value_left_out", "unraid.nvidia", "unraid.word_left_out":
+				said = append(said, w.Code)
+			}
+		}
+		want := 1
+		if f.Kept {
+			want = 0
+		}
+		if len(said) != want || slices.Contains(said, "unraid.word_left_out") {
+			t.Errorf("%s: %v", params, said)
+		}
+	}
+	app, err := ParseUnraidTemplate([]byte(`<Container><Repository>nginx</Repository><ExtraParams>--some-new-flag 1</ExtraParams></Container>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(app.Warnings, func(w Warning) bool { return w.Code == "unraid.flag_left_out" }) ||
+		!slices.ContainsFunc(app.Warnings, func(w Warning) bool { return w.Code == "unraid.word_left_out" }) {
+		t.Errorf("a flag nothing knows: %+v", app.Warnings)
 	}
 }
 

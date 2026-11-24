@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -95,18 +96,9 @@ var (
 	markupPattern = regexp.MustCompile(`<[^>]*>|\[/?[a-zA-Z]+[^\]]*\]`)
 )
 
-// appName turns a template's name into an app's name.
-func appName(name string) string {
-	n := nameCleaner.ReplaceAllString(strings.ToLower(strings.TrimSpace(name)), "-")
-	n = strings.Trim(n, "-")
-	if len(n) > 40 {
-		n = strings.Trim(n[:40], "-")
-	}
-	if n == "" {
-		n = "app"
-	}
-	return n
-}
+// appName turns a template's name into an app's name, as a migration's
+// plan names the app too.
+func appName(name string) string { return capabilities.ContainerAppName(name) }
 
 // unraidAppData are where Unraid keeps apps' own data, which becomes the
 // app's data volumes here.
@@ -181,6 +173,11 @@ func ParseUnraidTemplate(data []byte) (*ImportedApp, error) {
 	case strings.HasPrefix(mode, "container:"):
 		s.Network.Mode = NetworkBridge
 		warn("unraid.container_network", "container", strings.TrimPrefix(mode, "container:"))
+	case capabilities.UnraidVPNNetwork.MatchString(mode):
+		// The tunnel is the old server's: on the bridge here, its traffic
+		// would leave through this server's own connection instead.
+		s.Network.Mode = NetworkBridge
+		warn("unraid.vpn_network", "network", mode)
 	default:
 		// br0 and other custom networks give the app an address on the
 		// LAN, which a container network here does.
@@ -262,6 +259,10 @@ func ParseUnraidTemplate(data []byte) (*ImportedApp, error) {
 			warn("unraid.unknown_setting", "setting", c.Name, "type", c.Type)
 		}
 	}
+	// Older templates keep their ports, paths and variables in Networking,
+	// Data and Environment, and some keep them there as well as in Config
+	// elements, which say the same: what a Config element sets already is
+	// taken once.
 	for _, p := range t.Networking.Publish.Ports {
 		cp, err := strconv.Atoi(strings.TrimSpace(p.ContainerPort))
 		if err != nil || cp < 1 || cp > 65535 {
@@ -275,6 +276,9 @@ func ParseUnraidTemplate(data []byte) (*ImportedApp, error) {
 		if strings.EqualFold(strings.TrimSpace(p.Protocol), "udp") {
 			proto = "udp"
 		}
+		if slices.ContainsFunc(out.ports, func(q AppPort) bool { return int(q.Container) == cp && q.Protocol == proto }) {
+			continue
+		}
 		out.ports = append(out.ports, AppPort{Container: uint16(cp), Host: uint16(hp), Protocol: proto})
 	}
 	// Ports are mapped on the default bridge alone: an app with an address
@@ -283,12 +287,18 @@ func ParseUnraidTemplate(data []byte) (*ImportedApp, error) {
 		s.Ports = slices.Clone(out.ports)
 	}
 	for _, v := range t.Data.Volumes {
-		addVolume(v.HostDir, v.ContainerDir, v.Mode, "")
+		target := strings.TrimSpace(v.ContainerDir)
+		if target == "" || slices.ContainsFunc(s.Volumes, func(w AppVolume) bool { return w.Path == path.Clean(target) }) {
+			continue
+		}
+		addVolume(v.HostDir, target, v.Mode, "")
 	}
 	for _, v := range t.Environment.Variables {
-		if name := strings.TrimSpace(v.Name); envNamePattern.MatchString(name) {
-			env[name] = v.Value
+		name := strings.TrimSpace(v.Name)
+		if _, set := env[name]; set || slices.Contains(s.SecretEnvNames, name) || !envNamePattern.MatchString(name) {
+			continue
 		}
+		env[name] = v.Value
 	}
 	if err := applyExtraParams(s, env, t.ExtraParams, warn); err != nil {
 		return nil, err
@@ -512,15 +522,20 @@ func applyExtraParams(s *AppSpec, env map[string]string, params string, warn fun
 		case "--gpus", "--runtime":
 			if v := next(); name == "--gpus" || v == "nvidia" {
 				warn("unraid.nvidia", "flag", name, "value", v)
+			} else {
+				warn("unraid.flag_value_left_out", "flag", name, "value", v)
 			}
-		case "--log-opt", "--log-driver", "--mac-address", "--security-opt", "--ulimit", "--sysctl", "--network", "--net", "--memory-swap", "--cpuset-cpus", "--cpu-shares":
-			warn("unraid.flag_value_left_out", "flag", name, "value", next())
-		case "--init", "--read-only", "--rm", "-t", "-i", "-it", "--tty", "--interactive":
-			if name == "--init" {
+		case "--rm", "-t", "-i", "-it", "--tty", "--interactive":
+			// They only matter to a container run by hand.
+		default:
+			// What apps here have no setting for is left out, with the
+			// value of a flag that takes one, as capabilities.DockerRunFlags
+			// says, which a migration's plan reads too.
+			if capabilities.DockerRunFlags[name].Value {
+				warn("unraid.flag_value_left_out", "flag", name, "value", next())
+			} else {
 				warn("unraid.flag_left_out", "flag", name)
 			}
-		default:
-			warn("unraid.flag_left_out", "flag", name)
 		}
 	}
 	return nil

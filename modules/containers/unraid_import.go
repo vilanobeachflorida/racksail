@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -22,11 +21,6 @@ import (
 // old server that don't come over, which the source's plan names, are
 // left out rather than mounted from a directory of this server that may
 // be something else.
-
-// lanNetworkName is how Unraid names the networks that give containers
-// addresses on the LAN: after the interface they sit on, such as br0 or
-// its VLAN br0.20.
-var lanNetworkName = regexp.MustCompile(`^(br|bond|eth)[0-9]+(\.[0-9]+)?$`)
 
 // importNetworks are what one import attaches its apps to, and takes of
 // the server: the container networks by name, those it makes included, so
@@ -92,7 +86,7 @@ func (n *importNetworks) attach(ctx context.Context, rd store.Reader, scope stor
 	if id, ok := n.byName[name]; ok && name != "" {
 		return id, n.specs[id], true, nil
 	}
-	if lanNetworkName.MatchString(network) {
+	if capabilities.UnraidLANNetwork.MatchString(network) {
 		var lans []store.ID
 		for id, s := range n.specs {
 			if s.Driver == "macvlan" || s.Driver == "ipvlan" {
@@ -201,10 +195,12 @@ func (n *importNetworks) templateSpec(ctx context.Context, rd store.Reader, req 
 	case s.Network.Mode == NetworkHost:
 		s.AcceptRisks = appendRisk(s.AcceptRisks, RiskHostNetwork)
 	case s.Network.Mode == NetworkNone:
-	case strings.HasPrefix(mode, "container:"):
+	case strings.HasPrefix(mode, "container:"), capabilities.UnraidVPNNetwork.MatchString(mode):
 		// Its traffic went through the other container, such as a VPN's,
-		// which it can't here: it waits, reached by no port, for someone
-		// to look at it before it starts on the bridge.
+		// or through one of the old server's WireGuard tunnels, which it
+		// can't here: it waits, reached by no port, for someone to look at
+		// it before it starts on the bridge and its traffic leaves through
+		// this server's own connection.
 		s.Stopped = true
 	case s.Network.Mode == NetworkCustom:
 		id, net, ok, err := n.attach(ctx, rd, req.Scope, mode, s.Network.IPv4)

@@ -74,6 +74,13 @@ const (
   <Network>container:gluetun</Network>
   <Config Name="Web" Target="8080" Default="" Mode="tcp" Type="Port">8080</Config>
 </Container>`
+	tunnelTemplate = `<?xml version="1.0"?>
+<Container version="2">
+  <Name>sabnzbd</Name>
+  <Repository>lscr.io/linuxserver/sabnzbd:latest</Repository>
+  <Network>wg2</Network>
+  <Config Name="Web" Target="8080" Default="" Mode="tcp" Type="Port">8085</Config>
+</Container>`
 	toolTemplate = `<?xml version="1.0"?>
 <Container version="2">
   <Name>tool</Name>
@@ -153,6 +160,7 @@ func TestUnraidTemplatesComeOverWhole(t *testing.T) {
 			templateItem("app:nginxproxymanager", "NginxProxyManager", "jlesage/nginx-proxy-manager:latest", proxyTemplate),
 			templateItem("app:vaultwarden", "vaultwarden", "vaultwarden/server:1.32.0", vaultTemplate),
 			templateItem("app:qbittorrent", "qbittorrent", "lscr.io/linuxserver/qbittorrent:latest", torrentTemplate),
+			templateItem("app:sabnzbd", "sabnzbd", "lscr.io/linuxserver/sabnzbd:latest", tunnelTemplate),
 			templateItem("app:tool", "tool", "alpine:3.20", toolTemplate),
 			templateItem("app:plex-old", "Plex-old", "plexinc/pms-docker:latest", oldPlexTemplate),
 			templateItem("app:pihole-2", "PiHole", "pihole/pihole:latest", twinTemplate),
@@ -267,9 +275,15 @@ func TestUnraidTemplatesComeOverWhole(t *testing.T) {
 		t.Errorf("vaultwarden %+v", vault)
 	}
 
-	// An app whose traffic went through another container waits stopped.
+	// An app whose traffic went through another container, or through one
+	// of the old server's WireGuard tunnels, waits stopped, so its traffic
+	// doesn't leave through this server's own connection unseen; no
+	// network is made of the tunnel's name.
 	if q := apps["qbittorrent"]; !q.Stopped || len(q.Ports) != 0 || q.Network.Mode != NetworkBridge {
 		t.Errorf("qbittorrent %+v", q)
+	}
+	if s := apps["sabnzbd"]; !s.Stopped || len(s.Ports) != 0 || s.Network.Mode != NetworkBridge || s.Network.Network != "" {
+		t.Errorf("sabnzbd %+v", s)
 	}
 	// A privileged app with the engine's socket keeps both, as the plan
 	// said, and the risks are accepted for it.
