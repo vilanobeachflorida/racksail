@@ -11,7 +11,7 @@ version: 0.1.0
 license: AGPL-3.0-or-later
 category: operations
 dependencies:
-  uses: [network, dns]
+  uses: [network, dns, databases, web, hosting, mail, backups, vms, containers, storage]
   note: >-
     With the network module, the firewall lets each server reach the panel's hub on port 8444, and
     the panel's Incus on port 8446 while virtual machines move, from that server's address only; while
@@ -22,7 +22,10 @@ dependencies:
     DNS module, every zone gets a secondary on each server with the dns role, and moves and failovers
     lower an account's TTLs and point its records at the server it runs on; failover by a floating
     address uses the network module's failover addresses. New backup policies also go to the standby
-    pairs' backup destinations when the backups module is on.
+    pairs' backup destinations when the backups module is on. With the databases module, standby
+    pairs copy each database server's data and moves and placement read its servers and databases; it
+    places and moves the web, hosting, mail, virtual machine and container resources accounts own,
+    and puts storage pools only on servers with the storage role.
 profiles: []
 hardware:
   arch: [amd64, arm64]
