@@ -23,7 +23,7 @@
   "cluster.hints.move": "Moves an account to another server while it keeps running: its files are copied as often as asked with its DNS TTLs kept short, the cutover copies them a last time and points its records at the new server, and finish removes the old copy.",
   "cluster.hints.moveStart": "Move the account acme to web2",
   "cluster.hints.moveCutover": "Cut the acme move over",
-  "cluster.hints.standby": "Keeps a warm copy of a server on another with Btrfs send and receive and database dumps every few minutes. Failing over runs the primary's accounts on the standby and moves their traffic by DNS or a failover address; failing back returns them.",
+  "cluster.hints.standby": "Keeps a warm copy of a server on another with Btrfs send and receive and database dumps every few minutes. Failing over runs the primary's accounts on the standby from the last copy and moves their traffic by DNS or a failover address, so copy first before a planned one; failing back returns them.",
   "cluster.hints.standbyAdd": "Keep web2 as a standby of web1",
   "cluster.hints.standbyFailover": "Fail web1 over to its standby",
   "cluster.hints.panelStandby": "Keeps a server ready to become the panel: Litestream streams the panel's database there. If the panel's server is lost, run sudo racksail agent promote on the standby.",

@@ -804,7 +804,7 @@ func (m *Module) Hints() []modules.Hint {
 			"The new server's edge serves its websites and apps from the cutover on; one with an app behind the panel's sign-in moves only to the panel's own server.",
 			Examples: []string{"Move the account acme to web-2", "Cut the acme move over", "Which account moves are waiting for their cutover?"}},
 		{Kind: Standby.Name(), Description: "Keeps a warm copy of a server on another with Btrfs send and receive and database dumps every few minutes. " +
-			"failover runs the primary's accounts on the standby from the last copy and moves their traffic by DNS or a failover address; failback returns them.",
+			"failover runs the primary's accounts on the standby from the last copy and moves their traffic by DNS or a failover address, so copy first before a planned one; failback returns them.",
 			Examples: []string{"Keep web-2 as a standby of web-1", "Fail web-1 over to its standby", "When did web-1's standby last get a copy?"}},
 		{Kind: PanelStandby.Name(), Description: "Keeps a server ready to become the panel: Litestream streams the panel's database to it. " +
 			"If the panel's server is lost, run sudo racksail agent promote on the standby.",
