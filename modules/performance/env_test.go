@@ -21,6 +21,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
 // The tests stand in for web hosting's sites and the databases module's
@@ -194,7 +195,7 @@ func (c *testClock) Add(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T, more ...modules.Module) *env {
 	t.Helper()
 	m := New()
 	clock := &testClock{now: time.Now().UTC().Truncate(time.Minute)}
@@ -206,6 +207,12 @@ func newEnv(t *testing.T) *env {
 	)
 	plans := capabilitiestest.NewPlans()
 	snaps := capabilitiestest.NewSnapshots()
+	mods := append([]modules.Module{
+		modulestest.StandIn("web"),
+		modulestest.StandIn("databases", capabilities.Databases.Provide(db)),
+		modulestest.StandIn("hosting", capabilities.Plans.Provide(plans)),
+		modulestest.StandIn("backups", capabilities.Snapshots.Provide(snaps)),
+	}, more...)
 	e := modulestest.New(t, modulestest.Options{
 		Kinds: []store.Kind{testSite, testServer, testDatabase},
 		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
@@ -215,13 +222,7 @@ func newEnv(t *testing.T) *env {
 				reconcile.Typed(testDatabase, keepStatus[testDatabaseSpec, store.Status]{status: func(s *store.Status) *store.Status { return s }}),
 			}
 		},
-	},
-		modulestest.StandIn("web"),
-		modulestest.StandIn("databases", capabilities.Databases.Provide(db)),
-		modulestest.StandIn("hosting", capabilities.Plans.Provide(plans)),
-		modulestest.StandIn("backups", capabilities.Snapshots.Provide(snaps)),
-		m,
-	)
+	}, append(mods, m)...)
 	fe := &fakeEdge{Table: edge.NewTable(), entries: map[store.ID][]edge.AccessEntry{}}
 	e.Services.Edge = fe
 	users := &directory{users: map[store.ID]auth.DirectoryUser{}}
@@ -352,8 +353,14 @@ func (e *env) setStatus(t *testing.T, id store.ID, fn func(*store.Resource)) {
 // would, with its workers and OPcache.
 func (e *env) runPHP(t *testing.T, s *store.Object[siteSpec, siteStatus], workers, opcacheMB int) {
 	t.Helper()
+	e.runPHPOn(t, e.Machine, s, workers, opcacheMB)
+}
+
+// runPHPOn starts a site's PHP pool on a simulated server.
+func (e *env) runPHPOn(t *testing.T, machine *sim.Machine, s *store.Object[siteSpec, siteStatus], workers, opcacheMB int) {
+	t.Helper()
 	ctx := context.Background()
-	files := e.Machine.Backend().Files
+	files := machine.Backend().Files
 	conf := path.Join("/etc/racksail/generated", string(s.ID))
 	stem := e.slug + "-" + s.Spec.Name
 	unit := "racksail-site-" + stem + ".service"
@@ -370,7 +377,7 @@ func (e *env) runPHP(t *testing.T, s *store.Object[siteSpec, siteStatus], worker
 	write(path.Join(conf, "php-fpm.conf"), "[www]\npm = ondemand\npm.max_children = "+itoa(workers)+"\n")
 	write(path.Join(conf, "php.ini"), "[opcache]\nopcache.enable = 1\nopcache.memory_consumption = "+itoa(opcacheMB)+"\nopcache.max_accelerated_files = 20000\n")
 	write(path.Join(system.UnitDir, unit), "[Service]\nType=notify\nExecStart=/usr/sbin/php-fpm8.4 --nodaemonize --fpm-config "+path.Join(conf, "php-fpm.conf")+" --php-ini "+path.Join(conf, "php.ini")+"\n")
-	if err := e.Machine.Backend().Units.Start(ctx, unit); err != nil {
+	if err := machine.Backend().Units.Start(ctx, unit); err != nil {
 		t.Fatal(err)
 	}
 }

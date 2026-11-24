@@ -351,7 +351,11 @@ func (m *Module) measureSite(ctx context.Context, w *world, s *site, settings Se
 	}
 	if s.php() && s.account != "" && !s.suspended() {
 		in := PHPInput{Account: s.account, Site: s.spec.Name, AccessFrom: prev.PHPLog, SlowMS: slowMS}
-		reading, err := ReadPHP.Call(ctx, m.services().Agent, in, agent.CallOptions{Owner: s.res.ID})
+		client, err := m.agentOn(ctx, s.res.Server)
+		var reading PHPReading
+		if err == nil {
+			reading, err = ReadPHP.Call(ctx, client, in, agent.CallOptions{Owner: s.res.ID})
+		}
 		switch {
 		case err != nil:
 			readErr, state = err, stateFailed
@@ -607,9 +611,8 @@ const edgeReadLimit = 5000
 // and the response times, errors and slow requests of the pages the site's
 // application answered. It says whether the edge's log was read.
 func (m *Module) recordEdge(ctx context.Context, sample *Sample, st *collectorState, prev collectorState, s *site, slowMS int, phpRequests float64, now time.Time) bool {
-	svc := m.services()
-	reader, ok := svc.Edge.(edge.AccessLogReader)
-	if !ok || svc.Edge == nil {
+	reader, ok := m.accessLogOf(ctx, s.res.Server)
+	if !ok {
 		return false
 	}
 	since := prev.Edge
@@ -760,7 +763,11 @@ func (m *Module) measureServer(ctx context.Context, w *world, s *server, default
 		in.Password = pw
 	}
 	if readErr == nil {
-		reading, err := ReadDatabase.Call(ctx, m.services().Agent, in, agent.CallOptions{Owner: s.res.ID})
+		client, err := m.agentOn(ctx, s.res.Server)
+		var reading DatabaseReading
+		if err == nil {
+			reading, err = ReadDatabase.Call(ctx, client, in, agent.CallOptions{Owner: s.res.ID})
+		}
 		switch {
 		case err != nil:
 			readErr, state = err, stateFailed
