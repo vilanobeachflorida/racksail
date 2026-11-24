@@ -92,9 +92,11 @@ function PairCard({ pair, servers }: { pair: Standby; servers: readonly Server[]
       <CardContent className="flex flex-col gap-4">
         {st?.state === "failed-over" ? (
           <Alert tone="warning" title={t(m("cluster.standby.servingTitle"))}>
-            {primaryAnswers
-              ? t(m("cluster.standby.servingPrimaryUp"))
-              : t(m("cluster.standby.serving"))}
+            {!primaryAnswers
+              ? t(m("cluster.standby.serving"))
+              : st.unfrozen
+                ? t(m("cluster.standby.servingUnfrozen"), { reason: st.unfrozen })
+                : t(m("cluster.standby.servingPrimaryUp"))}
           </Alert>
         ) : null}
         {st?.state === "standing-by" && st.down && st.reached ? (

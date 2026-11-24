@@ -91,16 +91,18 @@ func (m *Module) freezeOldCopies(ctx context.Context, pair, primary store.ID, id
 }
 
 // freezeFailedOver freezes what a failed-over pair's primary runs for the
-// accounts, and keeps why it couldn't for the health report.
-func (m *Module) freezeFailedOver(ctx context.Context, pair, primary store.ID, ids []store.ID) {
-	err := m.freezeOldCopies(ctx, pair, primary, ids)
-	if err == nil {
-		m.unfrozen.Delete(pair)
-		return
+// accounts, and records on the pair why it couldn't, which was why the
+// last time, for its card and the health report.
+func (m *Module) freezeFailedOver(ctx context.Context, pair, primary store.ID, ids []store.ID, was string) {
+	why := ""
+	if err := m.freezeOldCopies(ctx, pair, primary, ids); err != nil {
+		why = err.Error()
+		if svc := m.services(); svc != nil && svc.Log != nil {
+			svc.Log.Warn("freezing what a failed-over primary runs for its accounts", "pair", pair, "error", err)
+		}
 	}
-	m.unfrozen.Store(pair, err.Error())
-	if svc := m.services(); svc != nil && svc.Log != nil {
-		svc.Log.Warn("freezing what a failed-over primary runs for its accounts", "pair", pair, "error", err)
+	if why != was {
+		_ = m.writeStandby(ctx, pair, func(st *StandbyStatus) { st.Unfrozen = why })
 	}
 }
 

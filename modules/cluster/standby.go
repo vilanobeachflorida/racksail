@@ -91,6 +91,9 @@ type StandbyStatus struct {
 	// Reached is when the standby was first found to reach the websites
 	// of the primary, which doesn't answer the panel.
 	Reached *time.Time `json:"reached,omitempty" doc:"Since when the standby reaches the websites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own"`
+	// Unfrozen is why freezing what the primary ran for the accounts the
+	// standby serves last failed.
+	Unfrozen string `json:"unfrozen,omitempty" doc:"Why freezing what the primary still runs for the accounts the standby serves failed, while the primary answers"`
 	// Provider is the address's provider before a failover moved it.
 	Provider store.ID `json:"provider,omitempty" doc:"The failover address's provider entry before the failover, which failing back gives back"`
 	Error    string   `json:"error,omitempty" doc:"Why the last copy, failover or failback failed"`
@@ -976,7 +979,7 @@ func (m *Module) failoverWith(ctx context.Context, id store.ID, in FailoverInput
 	}
 	if primaryUp {
 		m.dropRoutes(ctx, pair.Spec.Primary, ids)
-		m.freezeFailedOver(ctx, id, pair.Spec.Primary, ids)
+		m.freezeFailedOver(ctx, id, pair.Spec.Primary, ids, pair.Status.Unfrozen)
 	}
 	now := time.Now().UTC()
 	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) {
@@ -1113,11 +1116,10 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 		}
 	}
 	m.dropRoutes(ctx, pair.Spec.Standby, ids)
-	m.unfrozen.Delete(id)
 	_, _ = agent.RemovePath.Call(ctx, primary, agent.RemovePathInput{Path: back, Recursive: true}, agent.CallOptions{Owner: id})
 	now := time.Now().UTC()
 	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) {
-		st.State, st.FailedOver, st.Resources, st.Provider, st.NextCopy = StateStandingBy, nil, nil, "", &now
+		st.State, st.FailedOver, st.Resources, st.Provider, st.NextCopy, st.Unfrozen = StateStandingBy, nil, nil, "", &now, ""
 		// The primary's snapshots no longer match what it has; the next
 		// copy sends everything again.
 		st.Subvolumes = nil
@@ -1342,7 +1344,6 @@ func serverLabel(ctx context.Context, rd store.Reader, id store.ID) string {
 // keeps them.
 func (m *Module) dropStandby(ctx context.Context, obj *store.Object[StandbySpec, StandbyStatus], st StandbyStatus) {
 	m.failedOverAlone.Delete(obj.ID)
-	m.unfrozen.Delete(obj.ID)
 	m.giveBackTTLs(ctx, obj, st)
 	if to, err := m.agentOf(ctx, obj.Spec.Standby); err == nil {
 		_ = pruneCopies(ctx, to, path.Join(DataDir, "standby", string(obj.ID)), 0, obj.ID)
@@ -1502,7 +1503,7 @@ func (m *Module) watchStandbys(ctx context.Context) {
 			}
 		case p.Status.State == StateFailedOver && up:
 			// What the primary ran for the accounts starts again with it.
-			m.freezeFailedOver(ctx, p.ID, p.Spec.Primary, p.Status.Resources)
+			m.freezeFailedOver(ctx, p.ID, p.Spec.Primary, p.Status.Resources, p.Status.Unfrozen)
 		case p.Status.State == StateStandingBy:
 			m.failedOverAlone.Delete(p.ID)
 			if p.Status.Down != nil || p.Status.Reached != nil {

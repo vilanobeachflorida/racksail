@@ -15,7 +15,7 @@ import (
 // A primary that still answers once its pair failed over keeps what it ran
 // for the accounts frozen, and has it frozen again once it answers after a
 // restart, which thaws it, though not that of an account that is moving;
-// the health report says when it couldn't freeze them.
+// the pair says why when it couldn't freeze them.
 // An account that moves back to the primary meanwhile, and those that
 // fail back, are thawed there before they run there again.
 func TestFailedOverPrimaryKeepsItsOldCopiesFrozen(t *testing.T) {
@@ -74,16 +74,24 @@ func TestFailedOverPrimaryKeepsItsOldCopiesFrozen(t *testing.T) {
 		t.Error("failing over left the primary's old copies of the accounts running")
 	}
 
-	// A freeze that fails is in the health report until one works.
+	// A freeze that fails says why on the pair until one works.
+	unfrozen := func() string {
+		t.Helper()
+		pair, err := Standby.Get(ctx, e.Store, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pair.Status.Unfrozen
+	}
 	e.Machine.FailNext("units.freeze", one, errors.New("the slice is stuck"))
 	thaw(one)
 	m.watchStandbys(ctx)
-	if why, ok := m.unfrozen.Load(id); !ok || !strings.Contains(why.(string), "the slice is stuck") {
-		t.Errorf("a freeze that failed left %v for the health report", why)
+	if why := unfrozen(); !strings.Contains(why, "the slice is stuck") {
+		t.Errorf("a freeze that failed left %q on the pair", why)
 	}
 	m.watchStandbys(ctx)
-	if why, ok := m.unfrozen.Load(id); ok || !frozen(one) {
-		t.Errorf("a freeze that worked left %v for the health report", why)
+	if why := unfrozen(); why != "" || !frozen(one) {
+		t.Errorf("a freeze that worked left %q on the pair", why)
 	}
 
 	// A restart thaws them, and the watch freezes them again, but not that
@@ -122,10 +130,16 @@ func TestFailedOverPrimaryKeepsItsOldCopiesFrozen(t *testing.T) {
 		t.Error("the account that moved back to the primary is frozen there")
 	}
 
+	e.Machine.FailNext("units.freeze", one, errors.New("the slice is stuck"))
+	thaw(one)
+	m.watchStandbys(ctx)
 	if err := m.failback(ctx, id, nil); err != nil {
 		t.Fatal(err)
 	}
 	if frozen(one) {
 		t.Error("failing back left the account's slice frozen on the primary")
+	}
+	if why := unfrozen(); why != "" {
+		t.Errorf("failing back left %q on the pair", why)
 	}
 }

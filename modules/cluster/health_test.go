@@ -86,31 +86,27 @@ func TestStandbysBehind(t *testing.T) {
 	}
 	web2 := storeServer(t, e, ServerSpec{Name: "web2", Address: "10.0.0.12"}, true)
 	now := time.Now().UTC()
-	put := func(kind, prefix string, spec, status any) store.ID {
+	put := func(kind, prefix string, spec, status any) {
 		t.Helper()
-		id := store.NewID(prefix)
 		if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
-			return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: id, Kind: kind, Scope: store.ServerScope()},
+			return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: store.NewID(prefix), Kind: kind, Scope: store.ServerScope()},
 				Spec: modulestest.JSON(t, spec), Status: modulestest.JSON(t, status)})
 		}); err != nil {
 			t.Fatal(err)
 		}
-		return id
 	}
 	recent, stale, old := now.Add(-5*time.Minute), now.Add(-30*time.Minute), now.Add(-2*time.Hour)
 	put(PanelStandby.Name(), PanelStandby.Info().Prefix, PanelStandbySpec{Server: web2}, PanelStandbyStatus{Shipped: &stale})
 	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "behind", Standby: web2}, StandbyStatus{State: StateStandingBy, LastCopy: &old})
 	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "daily", Standby: web2, Every: 1440}, StandbyStatus{State: StateStandingBy, LastCopy: &old})
 	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "paused", Standby: web2, Paused: true}, StandbyStatus{State: StateStandingBy, LastCopy: &old})
-	serving := put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "serving", Standby: web2}, StandbyStatus{State: StateFailedOver, LastCopy: &old})
-	silent := put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "silent", Primary: web2, Standby: "srv_other"}, StandbyStatus{State: StateFailedOver, LastCopy: &old})
+	// Freezing what the primaries ran for the accounts failed.
+	const stuck = "the slice is stuck"
+	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "serving", Standby: web2}, StandbyStatus{State: StateFailedOver, LastCopy: &old, Unfrozen: stuck})
+	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "silent", Primary: web2, Standby: "srv_other"}, StandbyStatus{State: StateFailedOver, LastCopy: &old, Unfrozen: stuck})
 	// One fails back, which thaws what the panel's server ran for its
 	// accounts.
-	back := put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "back", Standby: web2}, StandbyStatus{State: StateFailingBack, Error: "web2 didn't answer", LastCopy: &old})
-	// Freezing what the primaries ran for the accounts failed.
-	for _, id := range []store.ID{serving, silent, back} {
-		m.unfrozen.Store(id, "the slice is stuck")
-	}
+	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "back", Standby: web2}, StandbyStatus{State: StateFailingBack, Error: "web2 didn't answer", LastCopy: &old, Unfrozen: stuck})
 	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "fresh", Standby: web2}, StandbyStatus{State: StateStandingBy, LastCopy: &recent})
 	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "held", Primary: web2, Standby: "srv_other", Failover: FailoverSpec{Automatic: true}},
 		StandbyStatus{State: StateStandingBy, LastCopy: &recent, Down: &recent, Reached: &recent})
@@ -134,7 +130,7 @@ func TestStandbysBehind(t *testing.T) {
 		t.Errorf("a pair whose primary doesn't answer counts as answering: %v", err)
 	}
 	if !ErrStandbyNotFrozen.Is(err) || !strings.Contains(err.Error(), "the panel's server, the primary of the standby pair serving, may still run") ||
-		strings.Count(err.Error(), "freezing it there failed: the slice is stuck") != 1 {
+		strings.Count(err.Error(), "freezing it there failed: "+stuck) != 1 {
 		t.Errorf("a pair whose primary answers but couldn't be frozen = %v", err)
 	}
 	if !ErrStandbyHeld.Is(err) || !strings.Contains(err.Error(), "doesn't reach web2, the primary of the standby pair held,") ||

@@ -73,8 +73,8 @@ func (m *Module) standbysBehind(ctx context.Context, svc *modules.Services) erro
 			}
 			if up {
 				behind = append(behind, ErrStandbyPrimaryUp.New("server", serverLabel(ctx, svc.Store, p.Spec.Primary), "name", p.Spec.Name))
-				if why, ok := m.unfrozen.Load(p.ID); ok && p.Status.State == StateFailedOver {
-					behind = append(behind, ErrStandbyNotFrozen.New("server", serverLabel(ctx, svc.Store, p.Spec.Primary), "name", p.Spec.Name, "reason", why.(string)))
+				if p.Status.Unfrozen != "" && p.Status.State == StateFailedOver {
+					behind = append(behind, ErrStandbyNotFrozen.New("server", serverLabel(ctx, svc.Store, p.Spec.Primary), "name", p.Spec.Name, "reason", p.Status.Unfrozen))
 				}
 			}
 			continue

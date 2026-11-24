@@ -206,6 +206,7 @@
   "cluster.standby.servingTitle": "The standby serves the accounts",
   "cluster.standby.serving": "What changed on the primary after the last copy isn't on the standby. Fail back once the primary answers again; that copies what changed on the standby back first.",
   "cluster.standby.servingPrimaryUp": "The primary answers. What it ran for the accounts is frozen there, so none of it acts on what it had when the standby took over, and no copies of them are made until the pair fails back. Fail back soon; that copies what changed on the standby back first.",
+  "cluster.standby.servingUnfrozen": "The primary answers, and may still run what it ran for the accounts on what it had when the standby took over, since freezing it there failed: {reason}. Fail back soon; that copies what changed on the standby back first.",
   "cluster.standby.lastCopy": "Last copy",
   "cluster.standby.noCopy": "None yet",
   "cluster.standby.sent": "{size} sent",

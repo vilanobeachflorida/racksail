@@ -24614,6 +24614,8 @@ export interface components {
             state?: "standing-by" | "failing-over" | "failed-over" | "failing-back";
             /** @description The subvolumes copied, with the last copy of each */
             subvolumes?: components["schemas"]["ClusterCopiedSubvolume"][] | null;
+            /** @description Why freezing what the primary still runs for the accounts the standby serves failed, while the primary answers */
+            unfrozen?: string;
         };
         /** @description New settings for a standby pair. */
         ClusterStandbyUpdateRequest: {

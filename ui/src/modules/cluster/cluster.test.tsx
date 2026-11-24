@@ -679,6 +679,29 @@ describe("standby and failover", () => {
     ).toBeInTheDocument();
   });
 
+  it("says when what the primary still runs for the accounts couldn't be frozen", async () => {
+    show("/cluster/standby", {
+      "GET /api/v1/cluster/standby-pairs": () =>
+        json({
+          items: [
+            {
+              ...pair,
+              status: {
+                ...pair.status,
+                state: "failed-over",
+                failedOver: "2026-11-10T05:00:00Z",
+                unfrozen: "the slice is stuck",
+              },
+            },
+          ],
+        }),
+    });
+    expect(
+      await screen.findByText(/since freezing it there failed: the slice is stuck\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^The primary answers\. What it ran/)).toBeNull();
+  });
+
   it("says to fail back once the primary answers again while it doesn't", async () => {
     show("/cluster/standby", {
       "GET /api/v1/cluster/servers": () =>
