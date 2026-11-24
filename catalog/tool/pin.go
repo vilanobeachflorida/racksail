@@ -33,7 +33,10 @@ type PinResult struct {
 
 // Pin fetches every download a recipe lists and compares its checksum and
 // size with the recipe's. With write it corrects them in the file, changing
-// nothing else, which is how version bumps get their new checksums.
+// nothing else, which is how version bumps get their new checksums. A file
+// the recipe pins again elsewhere, in another mapping with the same url,
+// as a site's source.archive is, or as a value that is its checksum, as a
+// variable a command reads, is corrected there too.
 func Pin(ctx context.Context, client *http.Client, file string, write bool) ([]PinResult, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -48,6 +51,16 @@ func Pin(ctx context.Context, client *http.Client, file string, write bool) ([]P
 	}
 	var results []PinResult
 	var edits []edit
+	edited := map[[2]int]bool{}
+	var mappings, scalars []*yaml.Node
+	walk(&doc, func(n *yaml.Node) {
+		switch n.Kind {
+		case yaml.MappingNode:
+			mappings = append(mappings, n)
+		case yaml.ScalarNode:
+			scalars = append(scalars, n)
+		}
+	})
 	for _, d := range downloadNodes(&doc) {
 		url, sum, size := mapValue(d, "url"), mapValue(d, "sha256"), mapValue(d, "size")
 		if url == nil || sum == nil || size == nil {
@@ -58,13 +71,38 @@ func Pin(ctx context.Context, client *http.Client, file string, write bool) ([]P
 			return nil, err
 		}
 		res := PinResult{URL: url.Value, SHA256: gotSum, Size: gotSize}
-		if sum.Value != gotSum {
+		fix := func(n *yaml.Node, value, text string) {
+			at := [2]int{n.Line, n.Column}
+			if n.Value == value || edited[at] {
+				return
+			}
 			res.Changed = true
-			edits = append(edits, edit{sum.Line, sum.Column, scalarText(gotSum)})
+			edited[at] = true
+			// A quoted value stays quoted as it was.
+			switch {
+			case n.Style&yaml.DoubleQuotedStyle != 0:
+				text = strconv.Quote(value)
+			case n.Style&yaml.SingleQuotedStyle != 0:
+				text = "'" + value + "'"
+			}
+			edits = append(edits, edit{n.Line, n.Column, text})
 		}
-		if size.Value != strconv.FormatInt(gotSize, 10) {
-			res.Changed = true
-			edits = append(edits, edit{size.Line, size.Column, strconv.FormatInt(gotSize, 10)})
+		sizeText := strconv.FormatInt(gotSize, 10)
+		for _, m := range mappings {
+			if u := mapValue(m, "url"); m != d && (u == nil || u.Value != url.Value) {
+				continue
+			}
+			if n := mapValue(m, "sha256"); n != nil && n.Kind == yaml.ScalarNode {
+				fix(n, gotSum, scalarText(gotSum))
+			}
+			if n := mapValue(m, "size"); n != nil && n.Kind == yaml.ScalarNode {
+				fix(n, sizeText, sizeText)
+			}
+		}
+		for _, n := range scalars {
+			if n.Value == sum.Value && n != sum {
+				fix(n, gotSum, scalarText(gotSum))
+			}
 		}
 		results = append(results, res)
 	}
@@ -81,6 +119,14 @@ func Pin(ctx context.Context, client *http.Client, file string, write bool) ([]P
 		}
 	}
 	return results, nil
+}
+
+// walk calls f for a node and everything below it.
+func walk(n *yaml.Node, f func(*yaml.Node)) {
+	f(n)
+	for _, c := range n.Content {
+		walk(c, f)
+	}
 }
 
 func downloadNodes(doc *yaml.Node) []*yaml.Node {

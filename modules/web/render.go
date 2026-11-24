@@ -232,7 +232,11 @@ func phpService(c *siteConfig) system.ServiceSpec {
 func renderProcesses(c *siteConfig, r *rendered) error {
 	switch c.Stack {
 	case StackPHP:
-		return addWake(c, r, c.Base, phpService(c), c.edgeSocket(0), c.appSocket(0, "php.sock"))
+		// PHP-FPM is the web process; workers, such as Laravel's queue,
+		// follow below.
+		if err := addWake(c, r, c.Base, phpService(c), c.edgeSocket(0), c.appSocket(0, "php.sock")); err != nil {
+			return err
+		}
 	case StackApache:
 		// The account's Apache pulls the site's PHP in when it starts.
 		svc := phpService(c)

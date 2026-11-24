@@ -9,6 +9,7 @@ This directory is for tests that need a whole Racksail: running against the simu
 | [e2e/api/](e2e/api/) | The API suite: Go tests that run against a panel at `RACKSAIL_E2E_URL` |
 | [e2e/specs/](e2e/specs/) | The browser suite: Playwright tests of the panel, with [playwright.config.ts](e2e/playwright.config.ts) |
 | [e2e/pseudo/](e2e/pseudo/) | The pseudo-locale suite, with [pseudo.config.ts](e2e/pseudo.config.ts): the UI in en-XA and ar-XB |
+| [catalog/](catalog/) | The official catalog's apps installed, checked, upgraded and uninstalled on the simulated server; they run with `make check` |
 | [qemu/](qemu/) | The harness that installs Racksail on a virtual machine and runs both suites against it |
 | [fixtures/](fixtures/) | Shared test data: answers files, and later synthetic servers to migrate from (CWP, cPanel, DirectAdmin, HestiaCP, Plesk, Unraid), zone files, backup archives and recipes |
 

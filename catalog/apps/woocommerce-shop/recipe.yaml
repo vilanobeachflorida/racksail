@@ -1,0 +1,206 @@
+format: 1
+kind: app
+id: woocommerce-shop
+# A WordPress preset, named so: the site deploys WordPress's release, so a
+# new version of the recipe is a new WordPress release, and one with only a
+# new WooCommerce would deploy nothing.
+name: WordPress with WooCommerce
+# renovate: datasource=github-tags depName=WordPress/WordPress
+version: "7.1.4"
+summary: An online shop on WordPress with WooCommerce, installed with its database and an admin account.
+description: >-
+  Installs WordPress from wordpress.org as a PHP site with its own MariaDB or MySQL database and user, creates the
+  admin account and installs and activates the WooCommerce plugin, so the shop's setup wizard is waiting when you
+  sign in. It is the WordPress recipe with WooCommerce on top, and its version is the WordPress release it
+  installs: wp-config.php reads the database's connection from the site's environment, plugins, themes,
+  translations and uploads are kept from one release to the next, and WordPress can't update its own core files,
+  which each new version of this recipe replaces. WooCommerce is a plugin like the others, updated from
+  WordPress's dashboard; each new version of this recipe also brings it up to the WooCommerce release it pins when
+  it is older, never down, and updates the shop's tables. Install the WooCommerce tuning preset for the site
+  afterwards for PHP, OPcache and page cache settings measured for shops, which never cache the cart, the checkout
+  or the account pages.
+license: GPL-2.0-or-later AND GPL-3.0-or-later
+licenseClass: open-source
+homepage: https://woocommerce.com/
+source: https://github.com/woocommerce/woocommerce
+icon: icon.svg
+categories: [ecommerce, wordpress, shop]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [web, databases], memoryMB: 1024, diskMB: 500, arch: [amd64, arm64]}
+inputs:
+  - {name: domain, type: domain, label: Domain, required: true, description: "The address the shop answers on, such as shop.example.com."}
+  - {name: title, type: string, label: Shop name, default: My shop, pattern: ".{1,100}"}
+  - {name: adminUser, type: string, label: Admin username, default: admin, pattern: "[A-Za-z0-9._@-]{3,60}"}
+  - {name: adminEmail, type: email, label: Admin email, required: true, description: "Where WordPress and WooCommerce send the admin's password resets, orders and notices."}
+  - name: adminPassword
+    type: password
+    label: Admin password
+    required: true
+    pattern: '[^"\\\x00-\x1f]+'
+    description: >-
+      A long password of your own, without double quotes or backslashes. It stays in the site's encrypted
+      environment, which the site's PHP can read, so change it in WordPress once you have signed in.
+  - name: name
+    type: string
+    label: Site name
+    default: shop
+    pattern: "[a-z]([a-z0-9-]{0,30}[a-z0-9])?"
+    description: The site's short name in its account, which names its directory and services.
+  - name: databaseName
+    type: string
+    label: Database name
+    required: true
+    pattern: "[a-z][a-z0-9_]{0,31}"
+    description: The name of the database and of its user. On a shared database server it starts with the account's name and an underscore, such as acme_shop.
+  - {name: databasePassword, type: password, label: Database password, required: true, description: "The password of the database's user, which only the site uses."}
+  - name: databaseServer
+    type: resource
+    kind: databases.server
+    label: Database server
+    required: true
+    description: The MariaDB, MySQL or Percona server the database goes on.
+  - name: phpVersion
+    type: select
+    label: PHP version
+    default: "8.4"
+    options: [{value: "8.3", label: PHP 8.3}, {value: "8.4", label: PHP 8.4}]
+downloads:
+  # renovate: datasource=github-tags depName=WordPress/WordPress
+  - url: https://wordpress.org/wordpress-7.1.4.tar.gz
+    sha256: 881e53a4681ff2cd911651b11cccdede5ae477ddf0765af5d6a1a8b219a1d835
+    size: 35378819
+  # renovate: datasource=github-tags depName=woocommerce/woocommerce
+  - url: https://downloads.wordpress.org/plugin/woocommerce.11.2.2.zip
+    sha256: a4746183efd951de5837396aad119f7cf508f06cb699ccb590a01cada4c44932
+    size: 18070260
+resources:
+  - name: database
+    kind: databases.database
+    # Upgrades replace the specs, so what a new database would be given by
+    # default is spelled out.
+    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", charset: utf8mb4, description: "WooCommerce at ${inputs.domain}"}
+  - name: databaseUser
+    kind: databases.user
+    spec:
+      server: "${inputs.databaseServer}"
+      username: "${inputs.databaseName}"
+      password: "${inputs.databasePassword}"
+      grants: [{database: "${resources.database.id}", access: all}]
+      description: "WooCommerce at ${inputs.domain}"
+    dependsOn: [database]
+  - name: site
+    kind: web.site
+    spec:
+      name: "${inputs.name}"
+      domains: [{name: "${inputs.domain}"}]
+      # The app knows its address, so the site answers on that name only,
+      # never redirected to the www or bare one.
+      www: "off"
+      stack: php
+      framework: wordpress
+      runtime: {version: "${inputs.phpVersion}"}
+      database: "${resources.database.id}"
+      source:
+        type: archive
+        archive:
+          # renovate: datasource=github-tags depName=WordPress/WordPress
+          url: https://wordpress.org/wordpress-7.1.4.tar.gz
+          sha256: 881e53a4681ff2cd911651b11cccdede5ae477ddf0765af5d6a1a8b219a1d835
+          size: 35378819
+          strip: 1
+      # The preset keeps wp-content/uploads; WooCommerce and what admins
+      # install are kept too.
+      shared: [wp-content/plugins, wp-content/themes, wp-content/languages]
+      php: {extensions: [imagick]}
+      # WooCommerce's background work waits in Action Scheduler's queue,
+      # which WP-Cron runs every minute, rather than the preset's five.
+      schedules:
+        - {name: wp-cron, when: "* * * * *", command: wp cron event run --due-now --quiet}
+      env:
+        WORDPRESS_TITLE: "${inputs.title}"
+        WORDPRESS_ADMIN_USER: "${inputs.adminUser}"
+        WORDPRESS_ADMIN_EMAIL: "${inputs.adminEmail}"
+        # The WooCommerce release the hooks install, as the downloads pin it.
+        # renovate: datasource=github-tags depName=woocommerce/woocommerce
+        WOOCOMMERCE_URL: https://downloads.wordpress.org/plugin/woocommerce.11.2.2.zip
+        WOOCOMMERCE_SHA256: a4746183efd951de5837396aad119f7cf508f06cb699ccb590a01cada4c44932
+      secretNames: [WORDPRESS_ADMIN_PASSWORD]
+      secrets: '{"WORDPRESS_ADMIN_PASSWORD":"${inputs.adminPassword}"}'
+      build:
+        # wp-config.php reads the connection the site's environment carries,
+        # so a rotated database password needs no new release. Without salts
+        # in it, WordPress makes its own once and keeps them in the database.
+        commands:
+          - wp config create --dbname=wordpress --dbuser=wordpress --dbhost=localhost --skip-check --skip-salts --force
+          - wp config set DB_NAME 'getenv("DB_DATABASE")' --raw
+          - wp config set DB_USER 'getenv("DB_USERNAME")' --raw
+          - wp config set DB_PASSWORD 'getenv("DB_PASSWORD")' --raw
+          - >-
+            wp config set DB_HOST 'getenv("DB_SOCKET") ? "localhost:" . getenv("DB_SOCKET")
+            : getenv("DB_HOST") . (getenv("DB_PORT") ? ":" . getenv("DB_PORT") : "")' --raw
+          - wp config set WP_AUTO_UPDATE_CORE false --raw
+          - wp config set DISABLE_WP_CRON true --raw
+          - wp config set DISALLOW_FILE_EDIT true --raw
+          # Core files belong to the release, which a later deploy replaces,
+          # so the dashboard doesn't offer to update them in place.
+          - >-
+            php -r 'if (!is_dir("wp-content/mu-plugins") && !mkdir("wp-content/mu-plugins", 0755, true)) exit(1);
+            $php = "<?php\n// Each deploy writes this file: WordPress core comes with the releases of the site.\n"
+            . "add_filter(\"map_meta_cap\", function (\$caps, \$cap) { return \$cap === \"update_core\" ? [\"do_not_allow\"] : \$caps; }, 10, 2);\n";
+            if (file_put_contents("wp-content/mu-plugins/core-releases.php", $php) === false) exit(1);'
+      hooks:
+        # The first release installs WordPress with the admin account and
+        # the permalinks WooCommerce's pages and API need.
+        before:
+          - >-
+            wp eval --url=https://${inputs.domain} --exec='define("WP_INSTALLING", true);'
+            'if (!is_blog_installed()) { if (!function_exists("wp_new_blog_notification")) { function wp_new_blog_notification() {} }
+            require_once ABSPATH . "wp-admin/includes/upgrade.php";
+            wp_install(getenv("WORDPRESS_TITLE"), getenv("WORDPRESS_ADMIN_USER"), getenv("WORDPRESS_ADMIN_EMAIL"), true, "", getenv("WORDPRESS_ADMIN_PASSWORD"));
+            update_option("siteurl", "https://${inputs.domain}"); update_option("home", "https://${inputs.domain}");
+            global $wp_rewrite; $wp_rewrite->set_permalink_structure("/%postname%/"); $wp_rewrite->flush_rules(false); WP_CLI::success("WordPress is installed."); }'
+          - wp core update-db
+          # WooCommerce is installed from the release the environment names,
+          # once it matches the checksum pinned beside it, and moved up to it
+          # later, but never down from one an admin updated to.
+          - >-
+            wp eval --url=https://${inputs.domain}
+            '$url = getenv("WOOCOMMERCE_URL");
+            if (!preg_match("/\/woocommerce\.([0-9.]+)\.zip$/", $url, $release)) WP_CLI::error("WOOCOMMERCE_URL names no WooCommerce release.");
+            $plugin = WP_PLUGIN_DIR . "/woocommerce/woocommerce.php";
+            $have = is_file($plugin) ? get_file_data($plugin, array("Version" => "Version"))["Version"] : "";
+            if ($have !== "" && version_compare($have, $release[1], ">=")) { WP_CLI::runcommand("plugin activate woocommerce"); return; }
+            $zip = ABSPATH . basename($url);
+            if (!copy($url, $zip) || hash_file("sha256", $zip) !== getenv("WOOCOMMERCE_SHA256")) {
+            @unlink($zip); WP_CLI::error("The WooCommerce download does not match the checksum this recipe pins."); }
+            WP_CLI::runcommand("plugin install " . $zip . " --force --activate"); unlink($zip);'
+          - wp plugin verify-checksums woocommerce
+          - wp wc update
+    dependsOn: [database, databaseUser]
+health:
+  - {type: resource, target: site, timeoutSeconds: 600}
+  - {type: http, target: "https://${inputs.domain}/wp-login.php", expect: "200", timeoutSeconds: 120}
+  # The Store API answers once WooCommerce is active.
+  - {type: http, target: "https://${inputs.domain}/wp-json/wc/store/v1/products", expect: "200", timeoutSeconds: 120}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    The site's files are snapshotted, then the new WordPress release is deployed beside the live one; WooCommerce is
+    updated to the release this recipe pins when it is older, and WordPress's and WooCommerce's tables are brought
+    up to date before the release goes live. The database isn't part of the snapshot, so dump it first, with the
+    database's Dump action, to have a point to restore the shop's orders and tables to. Rolling the site back puts
+    WordPress's old files back but not WooCommerce's, which live with the other plugins. Other plugins, themes,
+    translations and uploads stay as they are, so update them, and WooCommerce between versions of this recipe, from
+    WordPress's dashboard.
+uninstall:
+  keepData: true
+  notes: The database with the shop's orders and customers, its user and the site's files are kept unless you choose to remove them.
+tests:
+  inputs:
+    domain: shop.example.test
+    adminEmail: admin@example.test
+    adminPassword: correct-horse-battery-staple
+    databaseName: acme_shop
+    databasePassword: another-long-database-password
+    databaseServer: dbserver_01kbg000000000000000000mdb
+  timeoutSeconds: 900

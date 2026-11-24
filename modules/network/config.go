@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"maps"
@@ -471,14 +472,31 @@ func (c *netConfig) tableFile(files map[string]*system.NetworkFile, table int) *
 	return nil
 }
 
-// dhcpPool picks the addresses a bridge hands out: past the first few,
-// which stay for the server and for addresses set by hand, up to the last
-// one before the broadcast address.
+// dhcpPool picks the addresses a bridge hands out, counted from its
+// network's own: the upper half of the network, up to the last address
+// before the broadcast one, and of one larger than a /16 the 65535 after
+// its first 32768, as many as the DHCP server is given. The lower half,
+// past the bridge's own first address, stays for fixed addresses, which
+// is where an account's machines get theirs (dhcpRange).
 func dhcpPool(p netip.Prefix) (offset, size int) {
 	total := 1 << (32 - p.Bits())
-	offset = min(10, max(2, total/4))
-	size = total - offset - 1
+	offset = min(max(2, total/2), 1<<15)
+	size = min(total-offset-1, 1<<16-1)
 	return offset, max(size, 1)
+}
+
+// dhcpRange is the run of addresses a bridge's DHCP server hands out on
+// its IPv4 network, as dhcpPool picks them.
+func dhcpRange(p netip.Prefix) capabilities.AddressRange {
+	offset, size := dhcpPool(p)
+	a := p.Masked().Addr().As4()
+	base := binary.BigEndian.Uint32(a[:])
+	at := func(n int) netip.Addr {
+		var b [4]byte
+		binary.BigEndian.PutUint32(b[:], base+uint32(n))
+		return netip.AddrFrom4(b)
+	}
+	return capabilities.AddressRange{First: at(offset), Last: at(offset + size - 1)}
 }
 
 func defaultRoute(v4 bool) string {
