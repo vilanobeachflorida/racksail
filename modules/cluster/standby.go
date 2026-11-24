@@ -1322,6 +1322,7 @@ func serverLabel(ctx context.Context, rd store.Reader, id store.ID) string {
 // snapshots and dumps it kept on the primary. A server that doesn't answer
 // keeps them.
 func (m *Module) dropStandby(ctx context.Context, obj *store.Object[StandbySpec, StandbyStatus], st StandbyStatus) {
+	m.failedOverAlone.Delete(obj.ID)
 	m.giveBackTTLs(ctx, obj, st)
 	if to, err := m.agentOf(ctx, obj.Spec.Standby); err == nil {
 		_ = pruneCopies(ctx, to, path.Join(DataDir, "standby", string(obj.ID)), 0, obj.ID)
@@ -1469,10 +1470,18 @@ func (m *Module) watchStandbys(ctx context.Context) {
 				if p.Status.Reached != nil {
 					_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Reached = nil })
 				}
+				// One that failed before it moved anything leaves the pair
+				// standing by; it is tried again once as long has gone by
+				// as the primary had to be down, not every minute.
+				if last, ok := m.failedOverAlone.Load(p.ID); ok && now.Sub(last.(time.Time)) < p.Spec.Failover.after() {
+					continue
+				}
+				m.failedOverAlone.Store(p.ID, now)
 				_, _ = svc.Jobs.Enqueue(ctx, jobStandbyFailover, standbyArgs{Standby: p.ID},
 					jobs.Options{Title: "Fail " + p.Spec.Name + " over to its standby", Actor: auth.System("cluster"), Resource: p.ID})
 			}
 		case p.Status.State == StateStandingBy:
+			m.failedOverAlone.Delete(p.ID)
 			if p.Status.Down != nil || p.Status.Reached != nil {
 				_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Down, st.Reached = nil, nil })
 			}

@@ -1,12 +1,14 @@
 package cluster
 
 import (
+	"encoding/json"
 	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -153,5 +155,64 @@ func TestFailoverNeedsTheStandby(t *testing.T) {
 	}
 	if p.Status.State != StateStandingBy || !strings.Contains(p.Status.Error, "web5") || !canFailOver(p.Status) || !canCopy(p.Status) {
 		t.Errorf("a failover that stopped before it moved anything left %+v", p.Status)
+	}
+}
+
+// A failover on its own that fails before it moves anything leaves the
+// pair standing by, and isn't tried again every minute, only once as long
+// has gone by as the primary had to be down.
+func TestFailedAutomaticFailoverWaitsToTryAgain(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, _ := clusterOfTwo(t)
+	web3 := storeServer(t, e, ServerSpec{Name: "web3", Address: "10.0.0.13"}, true)
+	id := standbyPairOf(t, e, web3, web2)
+	// web2 answers, but runs a release the panel gives no work.
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		r, err := tx.Get(ctx, web2)
+		if err != nil {
+			return err
+		}
+		var st ServerStatus
+		if err := json.Unmarshal(r.Status, &st); err != nil {
+			return err
+		}
+		st.Skew = SkewUnsupported
+		raw, err := json.Marshal(st)
+		if err != nil {
+			return err
+		}
+		return tx.UpdateStatus(ctx, web2, raw)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tries := func() int {
+		t.Helper()
+		e.Settle(t)
+		list, _, err := e.Queue.List(ctx, jobs.Filter{Type: jobStandbyFailover, Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(list)
+	}
+	m.watchStandbys(ctx)
+	if n := tries(); n != 1 {
+		t.Fatalf("the pair tried to fail over %d times, want once", n)
+	}
+	p, err := Standby.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Status.State != StateStandingBy || p.Status.Error == "" {
+		t.Errorf("a failover on its own that failed early left %+v", p.Status)
+	}
+	m.watchStandbys(ctx)
+	if n := tries(); n != 1 {
+		t.Errorf("the pair tried again at once: %d tries", n)
+	}
+	// Once as long has gone by, it tries again.
+	m.failedOverAlone.Store(id, time.Now().UTC().Add(-p.Spec.Failover.after()))
+	m.watchStandbys(ctx)
+	if n := tries(); n != 2 {
+		t.Errorf("the pair tried %d times once the time went by, want twice", n)
 	}
 }

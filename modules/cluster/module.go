@@ -144,6 +144,9 @@ type Module struct {
 	// ttlsKept is when the DNS records of each standby pair's accounts
 	// were last kept short.
 	ttlsKept sync.Map
+	// failedOverAlone is when each standby pair last set off a failover on
+	// its own, which it tries again only once as long has gone by.
+	failedOverAlone sync.Map
 }
 
 // refreshEvery is how often each server's health and capacity are read.
