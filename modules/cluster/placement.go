@@ -412,7 +412,8 @@ func (m *Module) checkPlacement(ctx context.Context, c *hooks.Context) error {
 // serves it, and a cache on its owner's, which alone reaches it.
 // Everything else, and everything while no other server has the role,
 // stays on the panel's own server, as does an account labelled to, such
-// as one a migration brings.
+// as one a migration brings, and a virtual machine with ISO images or
+// network cards, which need what is there alone.
 func (m *Module) place(ctx context.Context, rd store.Reader, r *store.Resource) (store.ID, error) {
 	servers, err := listServers(ctx, rd)
 	if err != nil {
@@ -449,6 +450,11 @@ func (m *Module) place(ctx context.Context, rd store.Reader, r *store.Resource) 
 		// A cache made for something of the server's own, such as an app,
 		// is reached beside it alone.
 		return publishedOn(ctx, rd, r), nil
+	case r.Kind == machineKind:
+		if _, reason := panelOnly(r.Spec); reason != "" {
+			// What its CD drives or network cards need is there alone.
+			return "", nil
+		}
 	case r.Scope.Level == store.ScopeAccount && (followsAccount(r.Kind) || r.Kind == databaseServerKind):
 		account, err := rd.Get(ctx, r.Scope.ID)
 		if err != nil {

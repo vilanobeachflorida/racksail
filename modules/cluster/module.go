@@ -245,6 +245,13 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 			regs = append(regs, validate(webSiteKind+".create.validate", m.checkBuilt), validate(webSiteKind+".update.validate", m.checkBuilt))
 		}
 	}
+	// A machine with ISO images or network cards can't run on another
+	// server, when the panel has the virtual machines module's machines.
+	if svc != nil && svc.Kinds != nil {
+		if _, ok := svc.Kinds.Get(machineKind); ok {
+			regs = append(regs, validate(machineKind+".create.validate", m.checkMachine), validate(machineKind+".update.validate", m.checkMachine))
+		}
+	}
 	// New backup policies also back up to the standbys' destinations, when
 	// the panel has the backups module's policies at all.
 	if svc != nil && svc.Kinds != nil {

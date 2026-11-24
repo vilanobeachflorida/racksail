@@ -69,6 +69,8 @@ func (m *Module) checkMigration(ctx context.Context, rd store.Reader, obj *store
 		return refuse(target.Name, "devices of its server are passed through to it")
 	case len(s.Media) > 0:
 		return refuse(target.Name, "ISO images of its server's library are in its CD drives; take them out first")
+	case len(s.Networks) > 0 && target.ID != "":
+		return refuse(target.Name, "its network cards are on bridges, which the Network module makes on the panel's own server alone")
 	case len(s.Disks) > 1:
 		return refuse(target.Name, "it has disks besides its root disk, which stay on its server")
 	case s.StoragePool != "":
