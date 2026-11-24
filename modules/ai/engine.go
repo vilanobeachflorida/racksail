@@ -808,7 +808,7 @@ func (e *engine) call(ctx context.Context, t *turn, set settings, all, offered [
 		// What the change set holds is judged once it is planned, before
 		// anything is written: one that also makes a change that asks
 		// waits for the person, as that change would on its own.
-		guard := &reachGuard{}
+		guard := &reachGuard{kinds: kindsOf(t.svc)}
 		out := e.dispatchResult(api.WithPlanCheck(ctx, guard.check), tool, args, false, red, result)
 		what, refused := guard.refusal()
 		if !refused {
@@ -891,13 +891,24 @@ func (e *engine) dispatchResult(ctx context.Context, tool Tool, args map[string]
 // finds a change in, before anything is written, and remembers what it
 // found, so the call can wait for the person instead.
 type reachGuard struct {
-	mu   sync.Mutex
-	what string
+	// kinds are the panel's, which tell an add-on's kinds apart.
+	kinds *store.KindRegistry
+	mu    sync.Mutex
+	what  string
+}
+
+// kindsOf returns the panel's kinds, nil when the services don't hold
+// them, which planReaches reads as the process's own.
+func kindsOf(svc *modules.Services) *store.KindRegistry {
+	if svc == nil {
+		return nil
+	}
+	return svc.Kinds
 }
 
 // check implements changeset.Confirm.
 func (g *reachGuard) check(ctx context.Context, cs *changeset.ChangeSet) error {
-	kind, field, found := planReaches(cs)
+	kind, field, found := planReaches(cs, g.kinds)
 	if !found {
 		return nil
 	}

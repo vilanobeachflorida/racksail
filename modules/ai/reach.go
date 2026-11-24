@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 // reach is what a change does with an address or host its input names.
@@ -231,17 +232,24 @@ func (t Tool) asks(args map[string]json.RawMessage) bool {
 // operation, such as installing a catalog item, asks for changes of other
 // kinds than its own, and hooks fill in what a request leaves out, as a
 // policy's rules can. It reads the changes the call asked for, as they
-// were planned, and finds one of a kind every change of which asks, or one
-// that gives a field a rule names a value the field didn't hold, whether
-// the rule asks or denies. Removing a resource or a value reaches nothing.
+// were planned, and finds one of a kind every change of which asks, an
+// add-on's kind among them, or one that gives a field a rule names a value
+// the field didn't hold, whether the rule asks or denies. An array or
+// object is a value of its field whole (fieldValues), so any change of what
+// it holds gives the field a new value, removing one of several addresses
+// too, while emptying the field or removing the resource reaches nothing.
 // What hooks add for the changes asked for, such as the records of a new
-// site's domain, is the panel's own doing from what the call shows. It
-// returns the change's kind and the field, which is empty for a kind every
-// change of which asks.
-func planReaches(cs *changeset.ChangeSet) (kind, field string, found bool) {
+// site's domain, is the panel's own doing from what the call shows. kinds
+// are the panel's, which tell an add-on's kinds apart. It returns the
+// change's kind and the field, which is empty for a kind every change of
+// which asks.
+func planReaches(cs *changeset.ChangeSet, kinds *store.KindRegistry) (kind, field string, found bool) {
 	for _, c := range cs.Changes {
 		if c.Op == changeset.OpDelete || c.Source.Type != "" && c.Source != changeset.RequestSource {
 			continue
+		}
+		if addonKind(kinds, c.Kind) {
+			return c.Kind, "", true
 		}
 		var before, after map[string][]string
 		for _, r := range rulesFor(c.Kind, "") {
@@ -259,6 +267,21 @@ func planReaches(cs *changeset.ChangeSet) (kind, field string, found bool) {
 		}
 	}
 	return "", "", false
+}
+
+// addonKind reports whether a kind is one an add-on adds, whose fields no
+// rule here can know, so every change of it asks, as creating or changing
+// one through its own operations does.
+func addonKind(kinds *store.KindRegistry, kind string) bool {
+	if kinds == nil {
+		kinds = store.Kinds()
+	}
+	k, ok := kinds.Get(kind)
+	if !ok {
+		return false
+	}
+	_, schema := k.(store.SchemaKind)
+	return schema
 }
 
 // gains reports whether a document's fields ending with field hold a value
@@ -280,7 +303,10 @@ func gains(before, after map[string][]string, field string) bool {
 // fieldValues lists the values of a document's fields that hold something,
 // by path, as setPaths reads a call's arguments: elements of arrays share
 // their array's path, and whatever is nested deeper than maxArgDepth
-// counts as a value of its own.
+// counts as a value of its own. An array or object is also a value of its
+// path, whole, so removing one of its elements or members gives the path a
+// value it didn't hold: some removals reach further, such as of a flag that
+// turns a relay off, which no rule could tell from the others.
 func fieldValues(raw json.RawMessage) map[string][]string {
 	out := map[string][]string{}
 	var doc any

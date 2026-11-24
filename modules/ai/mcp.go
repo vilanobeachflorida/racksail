@@ -327,7 +327,7 @@ func (m *Module) mcpCall(ctx context.Context, svc *modules.Services, actor *auth
 	// asks is only previewed too.
 	preview := (dryRun || asks) && tool.DryRun
 	call := ctx
-	guard := &reachGuard{}
+	guard := &reachGuard{kinds: kindsOf(svc)}
 	if !preview {
 		call = api.WithPlanCheck(ctx, guard.check)
 	}
