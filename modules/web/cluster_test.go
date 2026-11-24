@@ -11,6 +11,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
@@ -190,5 +191,62 @@ func TestRequestsOnAnotherServerAreMeasured(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("the requests web2's edge answered aren't measured: %+v", samples)
+	}
+}
+
+// A site on another server of the cluster installs the runtimes it needs
+// there, though the panel's own server has them already.
+func TestRuntimeInstalledOnTheSiteServer(t *testing.T) {
+	ctx := context.Background()
+	m := sim.New(sim.Options{Hostname: "web2"})
+	w := &web2{id: store.NewID("srv"), machine: m, agent: agent.NewLocal(m.Backend(), nil), edge: &activeEdge{fakeEdge: newFakeEdge()}}
+	e := newTestEnv(t, modulestest.StandIn("cluster", capabilities.Servers.Provide(w)))
+	e.TurnOn(t, "cluster")
+	w.panel = e.Agent
+	w.addAccount(t, e)
+	spec := func(name string) SiteSpec {
+		return SiteSpec{Name: name, Domains: []SiteDomain{{Name: name + ".example.com"}}, Stack: StackPHP, Runtime: RuntimeRef{Version: "8.4"}}
+	}
+	if s := e.create(t, spec("shop"), nil); s.Status.Phase != store.PhaseReady {
+		t.Fatalf("the site is %s: %s", s.Status.Phase, s.Status.Message)
+	}
+	if rt := e.runtimeOf(t, RuntimePHP, "8.4"); !rt.Status.Installed {
+		t.Fatalf("PHP 8.4 isn't installed: %+v", rt.Status)
+	}
+	if got, _ := m.Backend().Packages.Installed(ctx, "php8.4-fpm"); len(got) != 0 {
+		t.Fatalf("PHP 8.4 is on web2 already: %v", got)
+	}
+
+	cs := e.MustApply(t, changeset.Request{Title: "Create blog on web2", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Site.Name(), Scope: e.scope, Server: w.id, Spec: modulestest.JSON(t, spec("blog")),
+	}}})
+	if s := e.site(t, cs.Changes[0].ID); s.Status.Phase != store.PhaseReady || s.Server != w.id {
+		t.Fatalf("the site on web2 is %s on %q: %s", s.Status.Phase, s.Server, s.Status.Message)
+	}
+	got, err := m.Backend().Packages.Installed(ctx, "php8.4-fpm", "php8.4-cli")
+	if err != nil || len(got) != 2 {
+		t.Errorf("PHP 8.4's packages on web2: %v, %v", got, err)
+	}
+	composer := runtimeDir(RuntimeComposer, "2")
+	patch := e.runtimeOf(t, RuntimeComposer, "2").Status.Patch
+	if info, err := m.Backend().Files.Stat(ctx, composer); err != nil || info.Target != patch {
+		t.Fatalf("Composer on web2 = %+v, %v, want %s", info, err, patch)
+	}
+
+	// web2 still has an older Composer, as before an update: the site
+	// brings it to the panel's and removes the old one.
+	old := runtimeDir(RuntimeComposer, "2.9.0")
+	if _, err := agent.Execute(ctx, w.agent, []agent.Step{
+		agent.EnsureDir.Step(agent.EnsureDirInput{Path: old, Mode: 0o755}),
+		agent.EnsureSymlink.Step(agent.EnsureSymlinkInput{Path: composer, Target: "2.9.0"}),
+	}, agent.CallOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.update(t, cs.Changes[0].ID, func(s *SiteSpec) { s.Env = map[string]string{"MODE": "quiet"} })
+	if info, err := m.Backend().Files.Stat(ctx, composer); err != nil || info.Target != patch {
+		t.Errorf("Composer on web2 after the update = %+v, %v, want %s", info, err, patch)
+	}
+	if _, err := m.Backend().Files.Stat(ctx, old); err == nil {
+		t.Error("the older Composer is still on web2")
 	}
 }

@@ -54,6 +54,42 @@ func packagesOf(spec RuntimeSpec) []string {
 	return slices.Clone(debianPackages[spec.Name])
 }
 
+// runtimeInPlace reports whether a runtime or tool is installed on the
+// server an agent runs on: its packages, or the directory its version
+// points at, at spec's patch when it names one. When another patch is
+// there, it says which.
+func runtimeInPlace(ctx context.Context, client agent.Client, spec RuntimeSpec) (bool, string, error) {
+	info, ok := runtimeInfo(spec.Name)
+	if !ok {
+		return false, "", fmt.Errorf("unknown runtime %s", spec.Name)
+	}
+	at := runtimeDir(spec.Name, spec.Version)
+	switch info.Source {
+	case "apt":
+		pkgs := packagesOf(spec)
+		q, err := agent.QueryPackages.Call(ctx, client, agent.QueryPackagesInput{Names: pkgs}, agent.CallOptions{})
+		if err != nil {
+			return false, "", err
+		}
+		for _, name := range pkgs {
+			if !slices.ContainsFunc(q.Installed, func(p system.Package) bool { return p.Name == name }) {
+				return false, "", nil
+			}
+		}
+		return true, "", nil
+	case "uv":
+		at = path.Join(at, "current")
+	}
+	st, err := agent.StatPath.Call(ctx, client, agent.PathInput{Path: at}, agent.CallOptions{})
+	if err != nil || !st.Exists {
+		return false, "", err
+	}
+	if spec.Patch != "" && st.Info.IsSymlink() && st.Info.Target != spec.Patch {
+		return false, st.Info.Target, nil
+	}
+	return true, "", nil
+}
+
 // QuietUnitsInput names units packages start that Racksail keeps stopped.
 type QuietUnitsInput struct {
 	Units []string `json:"units" doc:"The units"`

@@ -146,7 +146,7 @@ When the hosting business module is on, a site is held to the [plan](../hosting/
 
 ## On a cluster
 
-With the [Multi-server](../cluster/) module, a site runs on the server its account runs on: its releases, processes and jobs run there, and that server's edge serves it. What a site's screens show and do reach it there, from its logs, the requests it answered and what it uses to the uploads its deploys take, its cache purges and what **Run a tool** runs. The requests each server's edge answers are measured for [Monitoring](../monitoring/) with that server's name.
+With the [Multi-server](../cluster/) module, a site runs on the server its account runs on: its releases, processes and jobs run there, and that server's edge serves it. The runtimes and tools it needs are installed there too, at the patch release the panel's own server runs, and a runtime's new patch release reaches every server its sites run on. What a site's screens show and do reach it there, from its logs, the requests it answered and what it uses to the uploads its deploys take, its cache purges and what **Run a tool** runs. The requests each server's edge answers are measured for [Monitoring](../monitoring/) with that server's name.
 
 ## For administrators
 

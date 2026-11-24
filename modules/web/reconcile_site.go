@@ -297,6 +297,16 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
+	// stale are the patches of runtimes a site on another server of the
+	// cluster replaces there.
+	var stale []agent.Step
+	if obj.Server != "" {
+		missing, replaced, err := r.missingOn(ctx, obj, req, in.Missing)
+		if err != nil {
+			return reconcile.Plan{}, err
+		}
+		in.Missing, stale = append(in.Missing, missing...), replaced
+	}
 	out, hookEffects, err := r.m.render(ctx, c)
 	if err != nil {
 		return reconcile.Plan{}, err
@@ -416,19 +426,72 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 		steps = append(steps, clone...)
 		runsNow = true
 	}
-	if runsNow && len(in.Missing) > 0 {
+	if (runsNow || obj.Server != "") && len(in.Missing) > 0 {
 		// The runtimes come in the same change as the site, after it: the
 		// site installs them first, and their own reconcile finds them in
-		// place.
+		// place. On another server of the cluster, nothing else installs
+		// them.
 		install, err := missingRuntimes(in.Missing, req.Facts.Arch)
 		if err != nil {
 			return reconcile.Plan{}, err
 		}
-		steps = append(install, steps...)
+		steps = append(append(install, stale...), steps...)
 	}
 	steps = append(steps, r.observeSteps(obj, c, site)...)
 	effects := append(append(routeEffects(out.Routes), hookEffects...), waitEffects...)
 	return reconcile.Plan{Steps: steps, Effects: effects}, nil
+}
+
+// missingOn lists the runtimes and tools a site on another server of the
+// cluster needs that aren't installed there, besides those known to be
+// missing, with the steps that remove the patches they replace: their own
+// reconcile installs and updates them on the panel's own server alone, so
+// the site installs them there, at the patch the panel's own server runs.
+// Builds of a runtime come from the builder.
+func (r *siteReconciler) missingOn(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], req reconcile.Request, known []RuntimeSpec) ([]RuntimeSpec, []agent.Step, error) {
+	wanted := needed([]*store.Object[SiteSpec, SiteStatus]{obj})
+	if len(wanted) == 0 {
+		return nil, nil, nil
+	}
+	client, err := r.m.agentOf(ctx, r.m.svc(), obj.Server)
+	if err != nil {
+		return nil, nil, err
+	}
+	var out []RuntimeSpec
+	var stale []agent.Step
+	for _, ref := range slices.Sorted(maps.Keys(wanted)) {
+		spec := wanted[ref]
+		if spec.Build != "" || slices.ContainsFunc(known, func(k RuntimeSpec) bool { return k.Ref == ref }) {
+			continue
+		}
+		info, ok := runtimeInfo(spec.Name)
+		if !ok {
+			return nil, nil, fmt.Errorf("unknown runtime %s", spec.Name)
+		}
+		if info.Source == "archive" || info.Source == "file" {
+			rt, err := findRuntime(ctx, req.Read, ref)
+			if err != nil {
+				return nil, nil, err
+			}
+			if rt != nil {
+				spec.Patch = patchOf(rt.Spec, rt.Status)
+			} else {
+				spec.Patch = patchOf(spec, RuntimeStatusFull{})
+			}
+		}
+		there, old, err := runtimeInPlace(ctx, client, spec)
+		if err != nil {
+			return nil, nil, err
+		}
+		if there {
+			continue
+		}
+		out = append(out, spec)
+		if old != "" && path.Base(old) == old && old != "." && old != ".." {
+			stale = append(stale, agent.RemovePath.Titled("Remove "+info.Title+" "+old, agent.RemovePathInput{Path: runtimeDir(spec.Name, old), Recursive: true}))
+		}
+	}
+	return out, stale, nil
 }
 
 // runtimeTitle names a runtime and its version, such as PHP 8.4.
