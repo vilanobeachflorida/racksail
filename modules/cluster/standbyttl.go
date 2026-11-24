@@ -105,7 +105,7 @@ func (m *Module) shortenTTLs(ctx context.Context, p *store.Object[StandbySpec, S
 		return
 	}
 	if _, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("cluster"), Title: "Keep the DNS records of the accounts of " + p.Spec.Name + " short", Changes: changes}); err != nil {
-		// The next reading tries again.
+		// The watch tries again a minute later.
 		m.ttlsKept.Delete(p.ID)
 		if svc.Log != nil {
 			svc.Log.Warn("keeping the DNS records of a standby pair's accounts short", "pair", p.ID, "error", err)
