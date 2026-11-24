@@ -147,6 +147,9 @@ type Module struct {
 	// failedOverAlone is when each standby pair last set off a failover on
 	// its own, which it tries again only once as long has gone by.
 	failedOverAlone sync.Map
+	// unfrozen is why freezing what each failed-over pair's primary runs
+	// for the accounts last failed, for the health report.
+	unfrozen sync.Map
 }
 
 // refreshEvery is how often each server's health and capacity are read.

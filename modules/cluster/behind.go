@@ -28,9 +28,10 @@ const (
 // on the panel's server, and pairs that stopped copying. A paused pair, or
 // one whose standby serves already, isn't expected to copy; one whose
 // standby serves while its primary answers is reported instead, since the
-// primary still runs what it ran for their accounts, on what it had then.
-// So is one that doesn't fail over on its own since its standby still
-// reaches the websites of the primary the panel lost.
+// pair can't copy their accounts again until it fails back, as is why
+// freezing what the primary ran for them failed, if it did. So is a pair
+// that doesn't fail over on its own since its standby still reaches the
+// websites of the primary the panel lost.
 func (m *Module) standbysBehind(ctx context.Context, svc *modules.Services) error {
 	if svc == nil || svc.Store == nil {
 		return nil
@@ -72,6 +73,9 @@ func (m *Module) standbysBehind(ctx context.Context, svc *modules.Services) erro
 			}
 			if up {
 				behind = append(behind, ErrStandbyPrimaryUp.New("server", serverLabel(ctx, svc.Store, p.Spec.Primary), "name", p.Spec.Name))
+				if why, ok := m.unfrozen.Load(p.ID); ok && p.Status.State == StateFailedOver {
+					behind = append(behind, ErrStandbyNotFrozen.New("server", serverLabel(ctx, svc.Store, p.Spec.Primary), "name", p.Spec.Name, "reason", why.(string)))
+				}
 			}
 			continue
 		}

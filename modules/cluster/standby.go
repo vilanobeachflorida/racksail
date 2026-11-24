@@ -976,9 +976,7 @@ func (m *Module) failoverWith(ctx context.Context, id store.ID, in FailoverInput
 	}
 	if primaryUp {
 		m.dropRoutes(ctx, pair.Spec.Primary, ids)
-		if err := m.freezeOldCopies(ctx, id, pair.Spec.Primary, ids); err != nil && svc.Log != nil {
-			svc.Log.Warn("freezing what a failed-over primary runs for its accounts", "pair", id, "error", err)
-		}
+		m.freezeFailedOver(ctx, id, pair.Spec.Primary, ids)
 	}
 	now := time.Now().UTC()
 	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) {
@@ -1115,6 +1113,7 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 		}
 	}
 	m.dropRoutes(ctx, pair.Spec.Standby, ids)
+	m.unfrozen.Delete(id)
 	_, _ = agent.RemovePath.Call(ctx, primary, agent.RemovePathInput{Path: back, Recursive: true}, agent.CallOptions{Owner: id})
 	now := time.Now().UTC()
 	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) {
@@ -1343,6 +1342,7 @@ func serverLabel(ctx context.Context, rd store.Reader, id store.ID) string {
 // keeps them.
 func (m *Module) dropStandby(ctx context.Context, obj *store.Object[StandbySpec, StandbyStatus], st StandbyStatus) {
 	m.failedOverAlone.Delete(obj.ID)
+	m.unfrozen.Delete(obj.ID)
 	m.giveBackTTLs(ctx, obj, st)
 	if to, err := m.agentOf(ctx, obj.Spec.Standby); err == nil {
 		_ = pruneCopies(ctx, to, path.Join(DataDir, "standby", string(obj.ID)), 0, obj.ID)
@@ -1502,9 +1502,7 @@ func (m *Module) watchStandbys(ctx context.Context) {
 			}
 		case p.Status.State == StateFailedOver && up:
 			// What the primary ran for the accounts starts again with it.
-			if err := m.freezeOldCopies(ctx, p.ID, p.Spec.Primary, p.Status.Resources); err != nil && svc.Log != nil {
-				svc.Log.Warn("freezing what a failed-over primary runs for its accounts", "pair", p.ID, "error", err)
-			}
+			m.freezeFailedOver(ctx, p.ID, p.Spec.Primary, p.Status.Resources)
 		case p.Status.State == StateStandingBy:
 			m.failedOverAlone.Delete(p.ID)
 			if p.Status.Down != nil || p.Status.Reached != nil {

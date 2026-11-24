@@ -86,6 +86,20 @@ func (m *Module) freezeOldCopies(ctx context.Context, pair, primary store.ID, id
 	return errors.Join(errs...)
 }
 
+// freezeFailedOver freezes what a failed-over pair's primary runs for the
+// accounts, and keeps why it couldn't for the health report.
+func (m *Module) freezeFailedOver(ctx context.Context, pair, primary store.ID, ids []store.ID) {
+	err := m.freezeOldCopies(ctx, pair, primary, ids)
+	if err == nil {
+		m.unfrozen.Delete(pair)
+		return
+	}
+	m.unfrozen.Store(pair, err.Error())
+	if svc := m.services(); svc != nil && svc.Log != nil {
+		svc.Log.Warn("freezing what a failed-over primary runs for its accounts", "pair", pair, "error", err)
+	}
+}
+
 // thawOldCopies thaws on a server the slices of the accounts among ids,
 // which are about to run there. One that isn't frozen, or isn't there, is
 // left as it is.
