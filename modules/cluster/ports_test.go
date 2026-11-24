@@ -12,6 +12,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
@@ -86,6 +87,47 @@ func TestPortsOpenToTheirServersAlone(t *testing.T) {
 	if got := append(setElements(t, remote, system.ClusterTCPSet, true), setElements(t, e.Agent, system.ClusterTCPSet, false)...); len(got) != 0 {
 		t.Errorf("what nothing takes is still open: %q", got)
 	}
+}
+
+// A port opens as soon as what takes connections on it changes, such as a
+// database user for a site on another server, rather than at the minute's
+// reading, and closes as soon as nothing does any more.
+func TestPortsOpenOnceTheirUsersChange(t *testing.T) {
+	ctx := t.Context()
+	ports := &portsOf{}
+	e, _, web2, machine := clusterOfTwoWith(t, nil, nil, modulestest.StandIn("databases", capabilities.Databases.Provide(ports)))
+	e.TurnOn(t, "databases")
+	remote := agent.NewLocal(machine.Backend(), nil)
+	if _, err := agent.ApplyFirewall.Call(ctx, remote, agent.ApplyFirewallInput{Ruleset: racksailRuleset(t)}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	changed := func(kind string) {
+		t.Helper()
+		if err := e.Events.Publish(ctx, events.Event{Type: kind + ".created", Severity: events.SeverityInfo, Message: "Something changed."}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opens := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			got := strings.Join(setElements(t, remote, system.ClusterTCPSet, false), ", ")
+			if got == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("web2 opens %q, want %q", got, want)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+
+	ports.set(capabilities.ClusterPort{Server: web2, Port: 3306, From: []netip.Prefix{single("10.0.0.10")}})
+	changed("databases.user")
+	opens("10.0.0.10 . 3306")
+	ports.set()
+	changed(webSiteKind)
+	opens("")
 }
 
 // databaseServerStandIn stands in for the databases module's servers.

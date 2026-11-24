@@ -137,6 +137,10 @@ type Module struct {
 	// edges are the links to the joined servers' edges, which serve what
 	// runs on those servers.
 	edges edgeLinks
+	// portsMu has the servers' cluster port sets synced once at a time,
+	// and opened holds what each server's sets were last synced to.
+	portsMu sync.Mutex
+	opened  map[store.ID][]string
 }
 
 // refreshEvery is how often each server's health and capacity are read.
@@ -609,15 +613,31 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 
 // refresh has every server reconciled now and then, which reads whether
 // it answers and how much room it has, and the placement settings after
-// them, which say where the next account goes.
+// them, which say where the next account goes. Between those readings, it
+// opens the ports database servers take other servers' connections on as
+// soon as what they serve changes.
 func (m *Module) refresh(ctx context.Context, done chan struct{}) {
 	defer close(done)
 	t := time.NewTicker(refreshEvery)
 	defer t.Stop()
+	var changed <-chan events.Event
+	if svc := m.services(); svc != nil && svc.Events != nil {
+		sub := svc.Events.Subscribe(events.Filter{Types: portEvents}, 64)
+		defer sub.Close()
+		changed = sub.C
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case _, ok := <-changed:
+			if !ok {
+				changed = nil
+				continue
+			}
+			drain(changed)
+			m.openChangedPorts(ctx)
+			continue
 		case <-t.C:
 		}
 		svc := m.services()

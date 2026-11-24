@@ -11,6 +11,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -20,7 +21,7 @@ import (
 // its port opened to those alone: each server's firewall keeps the
 // networks and ports in sets of its own (system.ClusterTCPSet), which the
 // cluster fills every minute from what the modules say, and empties of what
-// they no longer say.
+// they no longer say, and in between as soon as what they say changes.
 
 // wantedPorts are the elements each server's cluster port sets should
 // hold, by server, the panel's own under the empty ID: what the databases
@@ -62,7 +63,37 @@ func (m *Module) wantedPorts(ctx context.Context) (map[store.ID][]string, error)
 // openPorts opens the ports what runs on the cluster's servers takes
 // connections on, on every server that answers, and closes the rest.
 func (m *Module) openPorts(ctx context.Context, servers []*store.Object[ServerSpec, ServerStatus]) {
+	m.syncPorts(ctx, servers, false)
+}
+
+// portEvents are the events of what the ports database servers open
+// depend on: the database servers, their databases and users, and the
+// sites and apps that use them.
+var portEvents = []string{databaseServerKind + ".*", "databases.database.*", "databases.user.*", webSiteKind + ".*", "containers.app.*", "containers.stack.*"}
+
+// openChangedPorts syncs the cluster port sets of the servers whose ports
+// changed since they were last synced, as soon as what they depend on
+// changes, so a site that starts using a database server on another
+// server reaches it before the minute's reading.
+func (m *Module) openChangedPorts(ctx context.Context) {
 	svc := m.services()
+	if svc == nil || svc.Store == nil {
+		return
+	}
+	servers, err := listServers(ctx, svc.Store)
+	if err != nil || len(servers) == 0 {
+		return
+	}
+	m.syncPorts(ctx, servers, true)
+}
+
+// syncPorts makes the cluster port sets of every server that answers hold
+// what the modules say, or, for changed, only of those whose ports changed
+// since they were last synced.
+func (m *Module) syncPorts(ctx context.Context, servers []*store.Object[ServerSpec, ServerStatus], changed bool) {
+	svc := m.services()
+	m.portsMu.Lock()
+	defer m.portsMu.Unlock()
 	want, err := m.wantedPorts(ctx)
 	if err != nil {
 		if svc.Log != nil {
@@ -78,13 +109,40 @@ func (m *Module) openPorts(ctx context.Context, servers []*store.Object[ServerSp
 			}
 		}
 	}
+	if m.opened == nil {
+		m.opened = map[store.ID][]string{}
+	}
 	for _, server := range targets {
+		last, synced := m.opened[server]
+		if changed && synced && slices.Equal(last, want[server]) {
+			continue
+		}
 		client, err := m.agentOf(ctx, server)
 		if err == nil && client != nil {
 			err = syncPortSets(ctx, client, want[server])
 		}
-		if err != nil && svc.Log != nil {
-			svc.Log.Warn("opening the ports a server's databases take other servers' connections on", "server", server, "error", err)
+		if err != nil {
+			delete(m.opened, server)
+			if svc.Log != nil {
+				svc.Log.Warn("opening the ports a server's databases take other servers' connections on", "server", server, "error", err)
+			}
+			continue
+		}
+		m.opened[server] = slices.Clone(want[server])
+	}
+}
+
+// drain takes whatever else is waiting on c, so a burst of events makes
+// one pass.
+func drain(c <-chan events.Event) {
+	for {
+		select {
+		case _, ok := <-c:
+			if !ok {
+				return
+			}
+		default:
+			return
 		}
 	}
 }
