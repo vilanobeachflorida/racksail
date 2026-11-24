@@ -91,8 +91,9 @@ func (m *Module) freezeOldCopies(ctx context.Context, pair, primary store.ID, id
 }
 
 // freezeFailedOver freezes what a failed-over pair's primary runs for the
-// accounts, and records on the pair why it couldn't, which was why the
-// last time, for its card and the health report.
+// accounts, and records on the pair why it couldn't, for its card and the
+// health report. was is what the pair records now, which is written over
+// only when it changes.
 func (m *Module) freezeFailedOver(ctx context.Context, pair, primary store.ID, ids []store.ID, was string) {
 	why := ""
 	if err := m.freezeOldCopies(ctx, pair, primary, ids); err != nil {
