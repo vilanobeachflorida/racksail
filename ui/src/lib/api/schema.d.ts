@@ -23618,7 +23618,7 @@ export interface components {
              */
             name: string;
             /** @description What the server is for */
-            roles?: ("web" | "database" | "mail" | "dns" | "storage" | "vms" | "backups")[] | null;
+            roles?: ("web" | "database" | "dns" | "storage" | "vms")[] | null;
         };
         ClusterConnection: {
             /**
@@ -24341,8 +24341,8 @@ export interface components {
              *     ]
              */
             publicAddresses?: string[] | null;
-            /** @description What the server is for: web, database, mail, dns, storage, vms or backups. New accounts go only to servers with the web role */
-            roles?: ("web" | "database" | "mail" | "dns" | "storage" | "vms" | "backups")[] | null;
+            /** @description What the server is for: web, database, dns, storage or vms. New accounts go only to servers with the web role */
+            roles?: ("web" | "database" | "dns" | "storage" | "vms")[] | null;
         };
         ClusterServerStatus: {
             /**
@@ -61108,7 +61108,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description The role the new resource needs; web, for an account, when left out */
-                role?: "web" | "database" | "mail" | "dns" | "storage" | "vms" | "backups";
+                role?: "web" | "database" | "dns" | "storage" | "vms";
             };
             header?: never;
             path?: never;

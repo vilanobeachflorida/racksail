@@ -41,7 +41,7 @@ Removing a server cuts its agent off at once. A server that still has anything p
 
 ## Roles and labels
 
-Roles say what a server is for: **web**, **databases**, **mail**, **DNS**, **storage**, **virtual machines** and **backups**. New accounts go only to servers with the web role. Labels are names and values you choose, such as `region=eu` or `disk=ssd`, which the placement settings can ask for.
+Roles say what a server is for: **web**, **databases**, **DNS**, **storage** and **virtual machines**. New accounts go only to servers with the web role. Mail and backups always run on the panel's own server, so they have no role. Labels are names and values you choose, such as `region=eu` or `disk=ssd`, which the placement settings can ask for.
 
 **Drain** keeps anything new off a server while what runs there keeps running, as before maintenance or before removing it. **Most accounts** caps how many accounts go on one server.
 

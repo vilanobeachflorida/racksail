@@ -10740,15 +10740,13 @@
               "enum": [
                 "web",
                 "database",
-                "mail",
                 "dns",
                 "storage",
-                "vms",
-                "backups"
+                "vms"
               ],
               "type": "string"
             },
-            "maxItems": 7,
+            "maxItems": 5,
             "type": [
               "array",
               "null"
@@ -12161,20 +12159,18 @@
             ]
           },
           "roles": {
-            "description": "What the server is for: web, database, mail, dns, storage, vms or backups. New accounts go only to servers with the web role",
+            "description": "What the server is for: web, database, dns, storage or vms. New accounts go only to servers with the web role",
             "items": {
               "enum": [
                 "web",
                 "database",
-                "mail",
                 "dns",
                 "storage",
-                "vms",
-                "backups"
+                "vms"
               ],
               "type": "string"
             },
-            "maxItems": 7,
+            "maxItems": 5,
             "type": [
               "array",
               "null"
@@ -89149,11 +89145,9 @@
               "enum": [
                 "web",
                 "database",
-                "mail",
                 "dns",
                 "storage",
-                "vms",
-                "backups"
+                "vms"
               ],
               "type": "string"
             }

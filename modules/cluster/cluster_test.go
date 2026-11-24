@@ -50,7 +50,7 @@ func TestRank(t *testing.T) {
 		{ID: "srv_c", Name: "web-c", Roles: []string{RoleWeb}, Online: true, Accounts: 1,
 			MemoryBytes: gib(16), MemoryAvailableBytes: gib(1), DiskBytes: gib(100), DiskFreeBytes: gib(80)},
 		{ID: "srv_d", Name: "web-d", Roles: []string{RoleWeb}, Online: false},
-		{ID: "srv_e", Name: "mail-e", Roles: []string{RoleMail}, Online: true},
+		{ID: "srv_e", Name: "dns-e", Roles: []string{RoleDNS}, Online: true},
 		{ID: "srv_f", Name: "web-f", Roles: []string{RoleWeb}, Online: true, Drain: true},
 		{ID: "srv_g", Name: "web-g", Roles: []string{RoleWeb}, Online: true, Skew: SkewUnsupported},
 		{ID: "srv_h", Name: "web-h", Roles: []string{RoleWeb}, Online: true, Accounts: 5, MaxAccounts: 5},
@@ -75,7 +75,7 @@ func TestRank(t *testing.T) {
 		reasons[r.Name] = r.Reason
 	}
 	for name, want := range map[string]string{
-		"panel": "panel's own server", "web-c": "memory", "web-d": "doesn't answer", "mail-e": "web role",
+		"panel": "panel's own server", "web-c": "memory", "web-d": "doesn't answer", "dns-e": "web role",
 		"web-f": "drained", "web-g": "upgrade", "web-h": "as many as it may",
 	} {
 		if !strings.Contains(reasons[name], want) {

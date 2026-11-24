@@ -17,15 +17,13 @@ import (
 const (
 	RoleWeb      = "web"
 	RoleDatabase = "database"
-	RoleMail     = "mail"
 	RoleDNS      = "dns"
 	RoleStorage  = "storage"
 	RoleVMs      = "vms"
-	RoleBackups  = "backups"
 )
 
 // Roles lists every role in the order the screens show them.
-var Roles = []string{RoleWeb, RoleDatabase, RoleMail, RoleDNS, RoleStorage, RoleVMs, RoleBackups}
+var Roles = []string{RoleWeb, RoleDatabase, RoleDNS, RoleStorage, RoleVMs}
 
 // ServerSpec is a server of the cluster: another machine running Racksail's
 // agent, which joins with a one-time token and then connects out to the
@@ -35,7 +33,7 @@ type ServerSpec struct {
 	// Address is where the cluster's other servers reach it, such as its
 	// address on a private network between them.
 	Address string   `json:"address,omitempty" maxLength:"45" doc:"Where the cluster's other servers reach this one, such as its address on a private network; virtual machines and standby copies move between servers over it" example:"10.0.0.12"`
-	Roles   []string `json:"roles,omitempty" maxItems:"7" enum:"web,database,mail,dns,storage,vms,backups" doc:"What the server is for: web, database, mail, dns, storage, vms or backups. New accounts go only to servers with the web role"`
+	Roles   []string `json:"roles,omitempty" maxItems:"5" enum:"web,database,dns,storage,vms" doc:"What the server is for: web, database, dns, storage or vms. New accounts go only to servers with the web role"`
 	// PublicAddresses are where the server serves sites and mail, which
 	// moved accounts' DNS records point at.
 	PublicAddresses []string `json:"publicAddresses,omitempty" maxItems:"8" doc:"The addresses the server serves sites and mail at, which the DNS records of accounts moved to it point at; its address when left out" example:"[\"203.0.113.12\"]"`

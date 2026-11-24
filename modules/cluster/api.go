@@ -38,7 +38,7 @@ var PermJoin = auth.RegisterPermission("cluster.server.join",
 type AddServerBody struct {
 	Name        string            `json:"name" pattern:"^[a-z0-9][a-z0-9-]{0,62}$" doc:"What the cluster calls the server" example:"web2"`
 	Address     string            `json:"address,omitempty" maxLength:"45" doc:"Where the cluster's other servers reach it, such as its address on a private network" example:"10.0.0.12"`
-	Roles       []string          `json:"roles,omitempty" maxItems:"7" enum:"web,database,mail,dns,storage,vms,backups" doc:"What the server is for"`
+	Roles       []string          `json:"roles,omitempty" maxItems:"5" enum:"web,database,dns,storage,vms" doc:"What the server is for"`
 	Labels      map[string]string `json:"labels,omitempty" doc:"Labels placement can ask for, such as region=eu"`
 	MaxAccounts int               `json:"maxAccounts,omitempty" minimum:"0" maximum:"100000" doc:"The most accounts placement puts on the server"`
 	Hours       int               `json:"hours,omitempty" minimum:"0" maximum:"168" doc:"How many hours the join token works for; 24 when left out"`
@@ -91,7 +91,7 @@ type PlacementRanking struct {
 }
 
 type rankingInput struct {
-	Role string `query:"role" enum:"web,database,mail,dns,storage,vms,backups" doc:"The role the new resource needs; web, for an account, when left out"`
+	Role string `query:"role" enum:"web,database,dns,storage,vms" doc:"The role the new resource needs; web, for an account, when left out"`
 }
 
 type rankingOutput struct {

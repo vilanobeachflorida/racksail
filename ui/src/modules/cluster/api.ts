@@ -33,7 +33,7 @@ export const panelStandbyKind = "cluster.panel_standby";
 export const streamURL = "/api/v1/cluster/stream";
 
 /** The roles a server can have, in the order the screens show them. */
-export const roles = ["web", "database", "mail", "dns", "storage", "vms", "backups"] as const;
+export const roles = ["web", "database", "dns", "storage", "vms"] as const;
 export type Role = (typeof roles)[number];
 
 /** A kind of the module, once the panel has described it. */

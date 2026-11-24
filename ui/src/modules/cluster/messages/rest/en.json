@@ -4,7 +4,7 @@
   "cluster.commands.servers": "Show the cluster's servers",
   "cluster.commands.placement": "See where the next account goes",
   "cluster.hints.module": "Other servers joined to this panel: their health, capacity and release, and where new accounts go.",
-  "cluster.hints.moduleAdd": "Add a server called web2 with the web and mail roles",
+  "cluster.hints.moduleAdd": "Add a server called web2 with the web and dns roles",
   "cluster.hints.moduleOffline": "Which servers of the cluster don't answer?",
   "cluster.hints.server": "A server of the cluster, which joins with a one-time token and then connects out to the panel over mutual TLS. Roles say what it may run, labels pick it out for placement, and drain keeps new accounts off it.",
   "cluster.hints.serverDrain": "Drain web1 so new accounts go elsewhere",

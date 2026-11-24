@@ -801,7 +801,7 @@ func (m *Module) Hints() []modules.Hint {
 		{Kind: Server.Name(), Description: "A server of the cluster. Adding one gives it a one-time join token, shown once; " +
 			"on the new server, racksail agent join HUB TOKEN --fingerprint FP connects its agent to the panel over mutual TLS. " +
 			"Roles say what it may run, labels pick it out for placement, and drain keeps new accounts off it.",
-			Examples: []string{"Add a server called web-2 with the web and mail roles", "Drain web-1 so new accounts go elsewhere", "Which servers of the cluster are offline?"}},
+			Examples: []string{"Add a server called web-2 with the web and dns roles", "Drain web-1 so new accounts go elsewhere", "Which servers of the cluster are offline?"}},
 		{Kind: Server.Name(), Action: "upgrade", Description: "Installs the panel's Racksail release on a server, which restarts its agent. " +
 			"Upgrade the panel first, then the servers one at a time; a server one minor release behind still works meanwhile.",
 			Examples: []string{"Upgrade web-2 to the panel's release"}},
