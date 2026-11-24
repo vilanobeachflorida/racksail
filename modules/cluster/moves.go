@@ -620,6 +620,12 @@ func (m *Module) runMove(ctx context.Context, id store.ID, cutover bool, rep job
 			return err
 		}
 	}
+	// The new server may keep an old copy of the account, frozen, as the
+	// primary of a pair that failed over does, and what runs in a frozen
+	// slice doesn't start.
+	if err := m.thawOldCopies(ctx, to, id, []store.ID{mv.Spec.Account}); err != nil {
+		return err
+	}
 	progress(2, 4, "Running the account's resources on the new server")
 	servers := &servers{m: m}
 	for _, r := range resources {

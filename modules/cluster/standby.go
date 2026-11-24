@@ -967,14 +967,18 @@ func (m *Module) failoverWith(ctx context.Context, id store.ID, in FailoverInput
 	}
 	// A primary that still answers, as in a failover you plan, stops
 	// serving the accounts' websites to whoever still reaches it, since
-	// what they changed there would be lost when the pair fails back; one
-	// that doesn't answer has them taken off its edge once it does.
+	// what they changed there would be lost when the pair fails back, and
+	// what it runs for them is frozen; one that doesn't answer has them
+	// taken off its edge, and frozen, once it does.
 	primaryUp := pair.Spec.Primary == ""
 	if !primaryUp {
 		primaryUp, _ = m.online(pair.Spec.Primary)
 	}
 	if primaryUp {
 		m.dropRoutes(ctx, pair.Spec.Primary, ids)
+		if err := m.freezeOldCopies(ctx, id, pair.Spec.Primary, ids); err != nil && svc.Log != nil {
+			svc.Log.Warn("freezing what a failed-over primary runs for its accounts", "pair", id, "error", err)
+		}
 	}
 	now := time.Now().UTC()
 	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) {
@@ -1062,6 +1066,11 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 	ids := make([]store.ID, len(resources))
 	for i, r := range resources {
 		ids[i] = r.ID
+	}
+	// What the primary ran for the accounts stayed frozen while the
+	// standby served them, and what runs in a frozen slice doesn't start.
+	if err := m.thawOldCopies(ctx, primary, id, ids); err != nil {
+		return err
 	}
 	// What goes back is recorded first, so a failback that stops half way
 	// can be tried again and take it all.
@@ -1490,6 +1499,11 @@ func (m *Module) watchStandbys(ctx context.Context) {
 				m.failedOverAlone.Store(p.ID, now)
 				_, _ = svc.Jobs.Enqueue(ctx, jobStandbyFailover, standbyArgs{Standby: p.ID},
 					jobs.Options{Title: "Fail " + p.Spec.Name + " over to its standby", Actor: auth.System("cluster"), Resource: p.ID})
+			}
+		case p.Status.State == StateFailedOver && up:
+			// What the primary ran for the accounts starts again with it.
+			if err := m.freezeOldCopies(ctx, p.ID, p.Spec.Primary, p.Status.Resources); err != nil && svc.Log != nil {
+				svc.Log.Warn("freezing what a failed-over primary runs for its accounts", "pair", p.ID, "error", err)
 			}
 		case p.Status.State == StateStandingBy:
 			m.failedOverAlone.Delete(p.ID)

@@ -673,9 +673,9 @@ describe("standby and failover", () => {
     expect(screen.getByRole("button", { name: "Fail back" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Fail over" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Copy now" })).toBeNull();
-    // web2, the primary, answers, and still runs what it ran for them.
+    // web2, the primary, answers, and keeps what it ran for them frozen.
     expect(
-      await screen.findByText(/^The primary answers, and runs what it ran/),
+      await screen.findByText(/^The primary answers\. What it ran for the accounts is frozen/),
     ).toBeInTheDocument();
   });
 
@@ -696,7 +696,7 @@ describe("standby and failover", () => {
     // The card names web2 once the servers are there.
     await screen.findAllByText("web2");
     expect(screen.getByText(/Fail back once the primary answers again/)).toBeInTheDocument();
-    expect(screen.queryByText(/^The primary answers, and runs what it ran/)).toBeNull();
+    expect(screen.queryByText(/^The primary answers\. What it ran/)).toBeNull();
     expect(screen.queryByText(/^The DNS module is off/)).toBeNull();
   });
 
