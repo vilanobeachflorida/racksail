@@ -238,12 +238,40 @@ func TestInstallersKeepPasswordsOffCommandLines(t *testing.T) {
 
 func checkInstaller(t *testing.T, php, id string, secrets []string, call string) {
 	t.Helper()
+	values := map[string]string{}
+	for i, name := range secrets {
+		values[name] = fmt.Sprintf("secret-%d-of-%s", i, id)
+	}
+	tool, argv, cmdline := runInstaller(t, php, id, call, values)
+	if len(argv) == 0 || argv[0] != tool || !strings.Contains(cmdline, "getenv") {
+		t.Errorf("%s: %s ran with %q from %q", id, tool, argv, cmdline)
+	}
+	given := 0
+	for name, v := range values {
+		if strings.Contains(cmdline, v) {
+			t.Errorf("%s: %s's command line shows %s", id, tool, name)
+		}
+		if slices.ContainsFunc(argv, func(a string) bool { return strings.HasSuffix(a, "="+v) }) {
+			given++
+		}
+	}
+	if given == 0 {
+		t.Errorf("%s: %s got none of the site's passwords: %q", id, tool, argv)
+	}
+}
+
+// runInstaller runs an installer call against the stand-in, in a site's
+// environment holding env, and returns the installer it names, the
+// arguments the stand-in got and its process's command line.
+func runInstaller(t *testing.T, php, id, call string, env map[string]string) (tool string, argv []string, cmdline string) {
+	t.Helper()
 	dir := t.TempDir()
-	tool := toolOf.FindStringSubmatch(strings.TrimSpace(call[strings.LastIndex(call, "$runWith(["):]))
-	if tool == nil {
+	named := toolOf.FindStringSubmatch(strings.TrimSpace(call[strings.LastIndex(call, "$runWith(["):]))
+	if named == nil {
 		t.Fatalf("%s: no installer named in %s", id, call)
 	}
-	stubPath := filepath.Join(dir, "release", tool[1])
+	tool = named[1]
+	stubPath := filepath.Join(dir, "release", tool)
 	if err := os.MkdirAll(filepath.Dir(stubPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -261,17 +289,15 @@ func checkInstaller(t *testing.T, php, id string, secrets []string, call string)
 	c := exec.Command(php, script)
 	c.Dir = filepath.Join(dir, "release")
 	c.Env = append(os.Environ(), "STUB_OUT="+out)
-	values := map[string]string{}
-	for i, name := range secrets {
-		values[name] = fmt.Sprintf("secret-%d-of-%s", i, id)
-		c.Env = append(c.Env, name+"="+values[name])
+	for name, v := range env {
+		c.Env = append(c.Env, name+"="+v)
 	}
 	if b, err := c.CombinedOutput(); err != nil {
-		t.Fatalf("%s: running %s failed: %v\n%s", id, tool[1], err, b)
+		t.Fatalf("%s: running %s failed: %v\n%s", id, tool, err, b)
 	}
 	data, err := os.ReadFile(out)
 	if err != nil {
-		t.Fatalf("%s: %s didn't run inside the process $runWith started: %v", id, tool[1], err)
+		t.Fatalf("%s: %s didn't run inside the process $runWith started: %v", id, tool, err)
 	}
 	var got struct {
 		Argv    []string `json:"argv"`
@@ -280,21 +306,7 @@ func checkInstaller(t *testing.T, php, id string, secrets []string, call string)
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Argv) == 0 || got.Argv[0] != tool[1] || !strings.Contains(got.Cmdline, "getenv") {
-		t.Errorf("%s: %s ran with %q from %q", id, tool[1], got.Argv, got.Cmdline)
-	}
-	given := 0
-	for name, v := range values {
-		if strings.Contains(got.Cmdline, v) {
-			t.Errorf("%s: %s's command line shows %s", id, tool[1], name)
-		}
-		if slices.ContainsFunc(got.Argv, func(a string) bool { return strings.HasSuffix(a, "="+v) }) {
-			given++
-		}
-	}
-	if given == 0 {
-		t.Errorf("%s: %s got none of the site's passwords: %q", id, tool[1], got.Argv)
-	}
+	return tool, got.Argv, got.Cmdline
 }
 
 // TestSecretsStayOffCommandLines catches a password glued onto an option

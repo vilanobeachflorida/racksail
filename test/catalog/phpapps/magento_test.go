@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
@@ -59,6 +60,55 @@ func TestMagentoRecipeClosesWhatThePresetCloses(t *testing.T) {
 	for _, path := range []string{"/media/customer", "/media/downloadable", "/media/import", "/media/custom_options", "/media/theme_customization/*/*.xml"} {
 		if !closed[path] {
 			t.Errorf("the recipe's site leaves %s open, which Magento's own nginx sample closes", path)
+		}
+	}
+}
+
+// Given an OpenSearch user, Magento's installer turns OpenSearch's
+// authentication on and signs in as that user, with the password read from
+// the site's environment inside the installer's own process, off every
+// command line. Without one it leaves authentication off and is given no
+// password for it.
+func TestMagentoSignsInToOpenSearch(t *testing.T) {
+	php := needPHP(t)
+	r := readRecipe(t, "magento-open-source")
+	var call string
+	for _, sc := range commandsOf(t, r) {
+		for _, cmd := range sc.commands {
+			for _, code := range phpCode(t, r, cmd) {
+				for _, use := range runWithUse.FindAllString(code, -1) {
+					if strings.Contains(use, `"setup:install"`) {
+						call = runDef.FindString(code) + "\n" + runWithDef.FindString(code) + "\n" + use
+					}
+				}
+			}
+		}
+	}
+	if call == "" {
+		t.Fatal("the recipe runs no installer")
+	}
+	env := map[string]string{"DB_PASSWORD": "db-secret", "MAGENTO_ADMIN_PASSWORD": "admin-secret", "MAGENTO_SEARCH_PASSWORD": "search-secret"}
+	signsIn := func(a string) bool {
+		return strings.HasPrefix(a, "--opensearch-username=") || strings.HasPrefix(a, "--opensearch-password=")
+	}
+	for _, user := range []string{"", "magento"} {
+		env["MAGENTO_SEARCH_USER"] = user
+		_, argv, cmdline := runInstaller(t, php, r.ID, call, env)
+		if user == "" {
+			if !slices.Contains(argv, "--opensearch-enable-auth=0") || slices.ContainsFunc(argv, signsIn) {
+				t.Errorf("without a user the installer got %q", argv)
+			}
+		} else {
+			for _, want := range []string{"--opensearch-enable-auth=1", "--opensearch-username=magento", "--opensearch-password=search-secret"} {
+				if !slices.Contains(argv, want) {
+					t.Errorf("with a user the installer got %q, without %s", argv, want)
+				}
+			}
+		}
+		for _, secret := range []string{"db-secret", "admin-secret", "search-secret"} {
+			if strings.Contains(cmdline, secret) {
+				t.Errorf("the installer's command line shows %s", secret)
+			}
 		}
 	}
 }
