@@ -103,3 +103,55 @@ func TestReachTriesTheWebsitesInOrder(t *testing.T) {
 		}
 	}
 }
+
+// standbyPairOf stores a standing-by pair of two servers that fails over
+// on its own, its primary down for an hour.
+func standbyPairOf(t *testing.T, e *modulestest.Env, primary, standby store.ID) store.ID {
+	t.Helper()
+	long := time.Now().UTC().Add(-time.Hour)
+	id := store.NewID(Standby.Info().Prefix)
+	if err := e.Store.Write(t.Context(), store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(t.Context(), &store.Resource{
+			Meta: store.Meta{ID: id, Kind: Standby.Name(), Scope: store.ServerScope()},
+			Spec: modulestest.JSON(t, StandbySpec{Name: "pair-" + string(id), Primary: primary, Standby: standby, Paused: true,
+				Failover: FailoverSpec{Automatic: true}}),
+			Status: modulestest.JSON(t, StandbyStatus{State: StateStandingBy, Copy: "copy", LastCopy: &long, Down: &long}),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// Nor does a pair fail over on its own to a standby the panel doesn't
+// reach either, as when the panel itself lost the network; and a failover
+// that stops before it moves anything leaves the pair standing by, with
+// why on it, to fail over again.
+func TestFailoverNeedsTheStandby(t *testing.T) {
+	ctx := t.Context()
+	e, m, _, _ := clusterOfTwo(t)
+	web3 := storeServer(t, e, ServerSpec{Name: "web3", Address: "10.0.0.13"}, true)
+	web4 := storeServer(t, e, ServerSpec{Name: "web4", Address: "10.0.0.14"}, true)
+	unjoined := storeServer(t, e, ServerSpec{Name: "web5", Address: "10.0.0.15"}, false)
+	offline, early := standbyPairOf(t, e, web3, web4), standbyPairOf(t, e, web4, unjoined)
+
+	m.watchStandbys(ctx)
+	e.Settle(t)
+	p, err := Standby.Get(ctx, e.Store, offline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Status.State != StateStandingBy || p.Status.Error != "" {
+		t.Errorf("a pair whose standby doesn't answer either shows %+v", p.Status)
+	}
+
+	if err := m.failover(ctx, early, nil); !ErrServerOffline.Is(err) {
+		t.Fatalf("failing over to a server that never joined: %v", err)
+	}
+	if p, err = Standby.Get(ctx, e.Store, early); err != nil {
+		t.Fatal(err)
+	}
+	if p.Status.State != StateStandingBy || !strings.Contains(p.Status.Error, "web5") || !canFailOver(p.Status) || !canCopy(p.Status) {
+		t.Errorf("a failover that stopped before it moved anything left %+v", p.Status)
+	}
+}

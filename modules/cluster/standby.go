@@ -873,11 +873,21 @@ func (m *Module) failoverWith(ctx context.Context, id store.ID, in FailoverInput
 			return err
 		}
 	}
+	// split is whether some of the primary's accounts may run on the
+	// standby already. A failover that stops once it recorded what moves
+	// stays failing over, and the one that tries it again takes that along;
+	// one that stops before leaves the pair standing by, as it was.
+	split := pair.Status.State == StateFailingOver
 	_ = m.writeStandby(ctx, id, func(st *StandbyStatus) { st.State, st.Error = StateFailingOver, "" })
 	defer func() {
 		if err != nil {
 			msg := err.Error()
-			_ = m.writeStandby(context.WithoutCancel(ctx), id, func(st *StandbyStatus) { st.Error = msg })
+			_ = m.writeStandby(context.WithoutCancel(ctx), id, func(st *StandbyStatus) {
+				if !split {
+					st.State = StateStandingBy
+				}
+				st.Error = msg
+			})
 			m.publishStandby(context.WithoutCancel(ctx), pair, EventStandbyFailed, "Failing over to the standby "+pair.Spec.Name+" failed: "+msg)
 		}
 	}()
@@ -917,6 +927,7 @@ func (m *Module) failoverWith(ctx context.Context, id store.ID, in FailoverInput
 	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) { st.Resources = ids }); err != nil {
 		return err
 	}
+	split = true
 	progress(0, 4, "Running the accounts and databases on the standby")
 	moved := &servers{m: m}
 	for _, rid := range ids {
@@ -1441,6 +1452,11 @@ func (m *Module) watchStandbys(ctx context.Context) {
 				continue
 			}
 			if p.Spec.Failover.Automatic && p.Status.Copy != "" && now.Sub(*p.Status.Down) >= p.Spec.Failover.after() {
+				// Nothing runs on a standby the panel doesn't reach either,
+				// as when the panel itself lost the network.
+				if on, _ := m.online(p.Spec.Standby); !on && p.Spec.Standby != "" {
+					continue
+				}
 				// A primary whose websites the standby still reaches serves
 				// its visitors: only the panel lost it, and failing over
 				// would leave both servers running the accounts.

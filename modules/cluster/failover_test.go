@@ -3,6 +3,7 @@ package cluster
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"slices"
 	"strings"
@@ -187,6 +188,8 @@ type movingDNS struct {
 	repointed []repoint
 	// shortened are the accounts whose records were kept short, by TTL.
 	shortened []shortened
+	// fail is what pointing records elsewhere fails with, if anything.
+	fail error
 }
 
 type shortened struct {
@@ -224,6 +227,9 @@ func (d *movingDNS) short() map[store.ID]uint32 {
 func (d *movingDNS) Repoint(ctx context.Context, rd store.Reader, account store.ID, from, to []netip.Addr) ([]changeset.Change, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.fail != nil {
+		return nil, d.fail
+	}
 	d.repointed = append(d.repointed, repoint{account: account, from: from, to: to})
 	return nil, nil
 }
@@ -513,6 +519,29 @@ func TestFailbackStoppedEarlyLeavesThePairFailedOver(t *testing.T) {
 	}
 	if name, err := pairInMotion(ctx, e.Store, web2); err != nil || name != "" {
 		t.Errorf("accounts wait for %q, %v, after a failback that ran nothing", name, err)
+	}
+}
+
+// A failover that stops once it ran the accounts on the standby stays
+// failing over, since they run there, to be tried again.
+func TestFailoverStoppedLateStaysFailingOver(t *testing.T) {
+	ctx := t.Context()
+	dns := &movingDNS{DNS: capabilitiestest.NewDNS("example.com"), fail: errors.New("the zone is locked")}
+	e, m, web2, _ := clusterOfTwoWith(t, nil, []capabilities.Provision{capabilities.DNS.Provide(dns)})
+	scope, _ := accountWithPage(t, e, "# v1\n")
+	id := pairOf(t, e, m, web2, FailoverSpec{})
+	if err := m.failover(ctx, id, nil); err == nil || !strings.Contains(err.Error(), "the zone is locked") {
+		t.Fatalf("failing over while the records can't be pointed at the standby: %v", err)
+	}
+	pair, err := Standby.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pair.Status.State != StateFailingOver || pair.Status.Error == "" || !slices.Contains(pair.Status.Resources, scope.ID) {
+		t.Errorf("a failover that stopped once it ran the account on the standby left %+v", pair.Status)
+	}
+	if r, err := e.Store.Get(ctx, scope.ID); err != nil || r.Server != web2 {
+		t.Errorf("the account runs on %q, %v", r.Server, err)
 	}
 }
 
