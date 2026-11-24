@@ -44,4 +44,5 @@ var (
 	ErrEmptyMessage       = i18n.Define("ai.empty_message", http.StatusUnprocessableEntity, "Write something for the assistant to answer.")
 	ErrShellConfirm       = i18n.Define("ai.shell_confirm", http.StatusConflict, "Shell commands run from their own approval, which asks you to confirm it's you.")
 	ErrMCPRequest         = i18n.Define("ai.mcp_request", http.StatusBadRequest, "That isn't a JSON-RPC message the MCP server takes.")
+	ErrPlanAsks           = i18n.Define("ai.plan_asks", http.StatusConflict, "The change holds {what}, which waits for a person's approval, so nothing was changed.")
 )

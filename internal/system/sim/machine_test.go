@@ -428,6 +428,47 @@ func TestTreeAndArchives(t *testing.T) {
 	}
 }
 
+// Opening a tree follows the links on the way to it, as opening a
+// directory does on a server, so code that opens a directory others can
+// change without a view below a root of its own is caught; a view refuses
+// them, the directory itself included.
+func TestTreesOpenThroughLinksUnlessBeneath(t *testing.T) {
+	ctx := context.Background()
+	m := New(Options{})
+	f := m.Backend().Files
+	for _, dir := range []string{"/mnt", "/mnt/disk", "/mnt/disk/www"} {
+		if err := f.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{"/mnt/disk/etc": "/etc", "/mnt/disk/up": "../../etc", "/mnt/disk/loop": "loop", "/mnt/disk/web": "www"} {
+		if err := f.Symlink(ctx, target, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dir := range []string{"/mnt/disk/etc", "/mnt/disk/up", "/mnt/disk/etc/systemd"} {
+		tr, err := f.OpenTree(ctx, dir)
+		if err != nil {
+			t.Fatalf("opening %s: %v", dir, err)
+		}
+		if _, err := tr.Lstat("os-release"); err != nil && dir != "/mnt/disk/etc/systemd" {
+			t.Errorf("%s didn't lead to /etc: %v", dir, err)
+		}
+		tr.Close()
+		if _, err := f.Beneath("/mnt").OpenTree(ctx, dir); !errors.Is(err, system.ErrInvalid) {
+			t.Errorf("a view opened %s: %v", dir, err)
+		}
+	}
+	if _, err := f.OpenTree(ctx, "/mnt/disk/loop"); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("a link to itself: %v", err)
+	}
+	if tr, err := f.Beneath("/mnt").OpenTree(ctx, "/mnt/disk/www"); err != nil {
+		t.Errorf("a view of a directory: %v", err)
+	} else {
+		tr.Close()
+	}
+}
+
 func TestOpenKeepsTheMachine(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()

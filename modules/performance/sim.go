@@ -43,6 +43,7 @@ func init() {
 	sim.RegisterProgram(progMemcachedCLI, simMemcachedTool)
 	sim.RegisterProgram(ohaPath(ohaVersion), simOha)
 	sim.RegisterTransient(imageUnitPrefix, simImageTool)
+	sim.RegisterTransient(loadUnitPrefix, simLoadUnit)
 	sim.RegisterProgram(progTruncate, simTruncate)
 }
 
@@ -493,6 +494,16 @@ func simOha(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Out
 		return system.Output{}, err
 	}
 	return system.Output{Stdout: body}, nil
+}
+
+// simLoadUnit runs a step of a capacity test in its unit: oha answers as
+// it does when run on its own, and what it prints comes back through
+// systemd-run, as --pipe has it.
+func simLoadUnit(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system.Output, error) {
+	if len(u.Command) == 0 {
+		return system.Output{ExitCode: 1, Stderr: []byte("no command\n")}, nil
+	}
+	return m.Backend().Exec.Run(ctx, system.Command{Path: u.Command[0], Args: u.Command[1:], User: u.UID, MaxOutput: 8 << 20})
 }
 
 // simImageTool runs an image unit: jpegoptim and optipng make each image a

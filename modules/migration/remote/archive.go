@@ -345,7 +345,7 @@ var Extract = agent.Register(agent.Def[ExtractInput, ExtractOutput]{
 				}
 			}
 		}
-		tree, err := env.System.Files.OpenTree(ctx, dir)
+		tree, err := files.OpenTree(ctx, dir)
 		if err != nil {
 			return out, err
 		}
@@ -634,7 +634,9 @@ func walkArchive(ctx context.Context, env *agent.Env, ref ArchiveRef, fn func(ar
 	if name == "" {
 		return errors.New("the archive is the staging directory itself")
 	}
-	tree, err := env.System.Files.OpenTree(ctx, dir)
+	// The staging directory is opened following no link below where every
+	// migration's is, as everything else in it is.
+	tree, err := env.System.Files.Beneath(StagingRoot).OpenTree(ctx, dir)
 	if err != nil {
 		return err
 	}

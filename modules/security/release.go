@@ -37,7 +37,7 @@ type releaseArgs struct {
 type ReleaseCheck struct {
 	Site     store.ID    `json:"site" doc:"The site"`
 	Release  string      `json:"release,omitempty" doc:"The release checked; empty for a site edited in place"`
-	Files    int         `json:"files" doc:"How many files the rules read"`
+	Files    int         `json:"files" doc:"How many files that hold PHP the rules read"`
 	Matches  []FileMatch `json:"matches" doc:"What a critical or high rule matched that nobody marked as safe"`
 	Rollback store.ID    `json:"rollback,omitempty" doc:"The change set that rolls the release back, when one was asked for"`
 }

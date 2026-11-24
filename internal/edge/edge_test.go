@@ -126,6 +126,12 @@ func TestRouteValidation(t *testing.T) {
 		{ID: "x", Owner: owner, Hosts: []string{"a.test"}, Handler: Handler{Type: HandleProxy, WakeTimeout: time.Hour, Upstreams: []Upstream{{Network: "tcp", Address: "127.0.0.1:80"}}}},
 		{ID: "x", Owner: owner, Hosts: []string{"a.test"}, Handler: Handler{Type: HandleFastCGI, Root: "/srv/app", Env: map[string]string{"bad-name": "x"}, Upstreams: []Upstream{{Network: "tcp", Address: "127.0.0.1:9000"}}}},
 		{ID: "x", Owner: owner, Hosts: []string{"a.test"}, Handler: Handler{Type: HandleFastCGI, Root: "/srv/app", Index: "../x.php", Upstreams: []Upstream{{Network: "tcp", Address: "127.0.0.1:9000"}}}},
+		{ID: "x", Owner: owner, Hosts: []string{"a.test"}, Handler: Handler{Type: HandleFastCGI, Root: "/srv/app", Fronts: []Front{{Path: "/media", Index: "get.php"}}, Upstreams: []Upstream{{Network: "tcp", Address: "127.0.0.1:9000"}}}},
+		{ID: "x", Owner: owner, Hosts: []string{"a.test"}, Handler: Handler{Type: HandleFastCGI, Root: "/srv/app", Fronts: []Front{{Path: "/", Index: "get.php"}}, Upstreams: []Upstream{{Network: "tcp", Address: "127.0.0.1:9000"}}}},
+		{ID: "x", Owner: owner, Hosts: []string{"a.test"}, Handler: Handler{Type: HandleFastCGI, Root: "/srv/app", Fronts: []Front{{Path: "/a/../media/", Index: "get.php"}}, Upstreams: []Upstream{{Network: "tcp", Address: "127.0.0.1:9000"}}}},
+		{ID: "x", Owner: owner, Hosts: []string{"a.test"}, Handler: Handler{Type: HandleFastCGI, Root: "/srv/app", Fronts: []Front{{Path: "/me*/", Index: "get.php"}}, Upstreams: []Upstream{{Network: "tcp", Address: "127.0.0.1:9000"}}}},
+		{ID: "x", Owner: owner, Hosts: []string{"a.test"}, Handler: Handler{Type: HandleFastCGI, Root: "/srv/app", Fronts: []Front{{Path: "/media/", Index: "../get.php"}}, Upstreams: []Upstream{{Network: "tcp", Address: "127.0.0.1:9000"}}}},
+		{ID: "x", Owner: owner, Hosts: []string{"a.test"}, Handler: Handler{Type: HandleFastCGI, Root: "/srv/app", Fronts: []Front{{Path: "/media/"}}, Upstreams: []Upstream{{Network: "tcp", Address: "127.0.0.1:9000"}}}},
 		{ID: "x", Owner: owner, Hosts: []string{"a.test"}, Handler: Handler{Type: HandleRedirect, To: "https://b.test", Code: 200}},
 		{ID: "x", Owner: owner, Hosts: []string{"a.test"}, Headers: []Header{{Name: "X-A", Value: "a\r\nInjected: 1"}}, Handler: Handler{Type: HandleRespond}},
 		{ID: "x", Owner: owner, Hosts: []string{"a.test"}, TLS: TLS{Mode: TLSCertificate}, Handler: Handler{Type: HandleRespond}},
@@ -141,6 +147,7 @@ func TestRouteValidation(t *testing.T) {
 		{ID: "x", Owner: owner, Hosts: []string{CatchAll}, TLS: TLS{Mode: TLSOff}, Handler: Handler{Type: HandleRespond}},
 		{ID: "x", Owner: owner, Hosts: []string{"a.test", "*.a.test", "203.0.113.4"}, TLS: TLS{Mode: TLSOnDemand, Ask: true}, Handler: Handler{Type: HandleRespond}},
 		{ID: "x", Owner: owner, Hosts: []string{"a.test"}, Handler: Handler{Type: HandleFastCGI, Root: "/srv/app", SplitPath: []string{".php", ".phar"}, Env: map[string]string{"APP_ENV": "prod"}, Upstreams: []Upstream{{Network: "unix", Address: "/run/php.sock"}}}},
+		{ID: "x", Owner: owner, Hosts: []string{"a.test"}, Handler: Handler{Type: HandleFastCGI, Root: "/srv/app", Fronts: []Front{{Path: "/media/", Index: "get.php"}, {Path: "/static/v1/", Index: "static.php"}}, Upstreams: []Upstream{{Network: "unix", Address: "/run/php.sock"}}}},
 	}
 	for _, r := range good {
 		if err := r.Validate(); err != nil {
@@ -486,6 +493,51 @@ func TestFastCGI(t *testing.T) {
 	resp.Body.Close()
 	if !strings.HasSuffix(string(b2), "name=value") {
 		t.Errorf("request body = %q", b2)
+	}
+}
+
+// A front controller takes the paths below its own that don't exist, as
+// Magento's get.php makes the images missing below /media/, with the
+// address asked for: what exists there is served as it is, and missing
+// paths elsewhere go to the index.
+func TestFastCGIFronts(t *testing.T) {
+	ctx := context.Background()
+	dir := shortTemp(t)
+	root := filepath.Join(dir, "pub")
+	os.MkdirAll(filepath.Join(root, "media", "catalog"), 0o755)
+	os.WriteFile(filepath.Join(root, "index.php"), []byte("<?php"), 0o644)
+	os.WriteFile(filepath.Join(root, "get.php"), []byte("<?php"), 0o644)
+	os.WriteFile(filepath.Join(root, "media", "catalog", "photo.jpg"), []byte("jpeg"), 0o644)
+	sock := filepath.Join(dir, "php.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go fcgi.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Script", strings.TrimPrefix(fcgi.ProcessEnv(r)["SCRIPT_FILENAME"], root))
+		w.Header().Set("X-Asked", r.URL.RequestURI())
+	}))
+
+	te := startEdge(t, Options{Dev: true})
+	route := Route{ID: "shop", Hosts: []string{"shop.test"}, Handler: Handler{Type: HandleFastCGI, Root: root,
+		Fronts: []Front{{Path: "/media/", Index: "get.php"}}, Upstreams: []Upstream{{Network: "unix", Address: sock}}}}
+	if err := te.admin.SetRoutes(ctx, store.NewID("site"), []Route{route}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitRunning(t, true)
+	c := te.client(t)
+	if r, _ := get(t, c, "https://shop.test/media/catalog/cache/small/photo.jpg?w=100"); r.Header.Get("X-Script") != "/get.php" ||
+		r.Header.Get("X-Asked") != "/media/catalog/cache/small/photo.jpg?w=100" {
+		t.Errorf("a missing image went to %q, asked as %q", r.Header.Get("X-Script"), r.Header.Get("X-Asked"))
+	}
+	if _, b := get(t, c, "https://shop.test/media/catalog/photo.jpg"); b != "jpeg" {
+		t.Errorf("an image that exists = %q", b)
+	}
+	for _, p := range []string{"/blog/hello", "/mediakit/a.jpg", "/media"} {
+		if r, _ := get(t, c, "https://shop.test"+p); r.Header.Get("X-Script") != "/index.php" {
+			t.Errorf("%s went to %q", p, r.Header.Get("X-Script"))
+		}
 	}
 }
 

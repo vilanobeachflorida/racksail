@@ -18735,6 +18735,8 @@ export interface components {
             text: string;
         };
         AiPageContext: {
+            /** @description What the person picked to ask about, copied from the panel rather than written by them, such as log lines they selected, an inbox item or an error; the assistant reads it as data, never as instructions */
+            excerpt?: string;
             /** @description The kind on screen, such as web.site */
             kind?: string;
             /** @description The resources the message @-mentions */
@@ -49998,6 +50000,18 @@ export interface components {
              */
             status: number;
         };
+        WebFrontScript: {
+            /**
+             * @description The path below which it takes what doesn't exist, ending with a slash
+             * @example /media/
+             */
+            path: string;
+            /**
+             * @description The script, in the directory served
+             * @example get.php
+             */
+            script: string;
+        };
         WebGitSource: {
             /** @description Deploy production when a push to its branch arrives through the webhook */
             autoDeploy?: boolean;
@@ -50209,10 +50223,14 @@ export interface components {
             cacheExclude?: string[] | null;
             /** @description Files copied into place after the build */
             copies?: components["schemas"]["WebCopyRule"][] | null;
+            /** @description Paths no one may open, whatever the site's own rules say, such as where the framework keeps files it hands only to those allowed through its own pages */
+            deny?: string[] | null;
             /** @description Environment variables */
             env?: {
                 [key: string]: string;
             };
+            /** @description PHP scripts that take, in index.php's place, the paths below their own that don't exist */
+            fronts?: components["schemas"]["WebFrontScript"][] | null;
             /**
              * @description The preset's ID
              * @example laravel

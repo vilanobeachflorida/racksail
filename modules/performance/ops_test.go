@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -393,21 +395,33 @@ func TestParseOha(t *testing.T) {
 }
 
 // A capacity test only ever reaches the edge on this machine, at a site's
-// name over HTTPS.
+// name over HTTPS, and runs each step as nobody in a unit of its own within
+// the slice of the site's account.
 func TestLoadTestInput(t *testing.T) {
-	good := LoadTestInput{Version: ohaVersion, URL: "https://shop.example.com/shop", Address: "127.0.0.1:443", Steps: []int{10, 20}, StepSeconds: 15, LatencyMS: 1000, ErrorPercent: 2}
+	good := LoadTestInput{Version: ohaVersion, Account: "acme", URL: "https://shop.example.com/shop", Address: "127.0.0.1:443", Steps: []int{10, 20}, StepSeconds: 15, LatencyMS: 1000, ErrorPercent: 2}
 	if err := good.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	golden(t, "oha-args.txt", commandLine(system.Command{Path: ohaPath(good.Version), Args: ohaArgs(good, 20)}))
+	unit, err := loadUnitArgs(good, "racksail-perf-load-acme-0a1b2c3d.service", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden(t, "load-unit.txt", commandLine(system.Command{Path: progSystemdRun, Args: unit}))
+	if i := slices.Index(unit, "--"); i < 0 || !slices.Equal(unit[i+1:], append([]string{ohaPath(good.Version)}, ohaArgs(good, 20)...)) {
+		t.Errorf("the unit doesn't run oha with its arguments after --: %v", unit)
+	}
 	for name, mutate := range map[string]func(*LoadTestInput){
-		"plain http":           func(in *LoadTestInput) { in.URL = "http://shop.example.com/" },
-		"an address elsewhere": func(in *LoadTestInput) { in.Address = "203.0.113.5:443" },
-		"a port in the URL":    func(in *LoadTestInput) { in.URL = "https://shop.example.com:8443/" },
-		"credentials":          func(in *LoadTestInput) { in.URL = "https://a:b@shop.example.com/" },
-		"too many at once":     func(in *LoadTestInput) { in.Steps = []int{1000} },
-		"steps too short":      func(in *LoadTestInput) { in.StepSeconds = 1 },
-		"an unknown release":   func(in *LoadTestInput) { in.Version = "0.1" },
+		"no account":            func(in *LoadTestInput) { in.Account = "" },
+		"root's account":        func(in *LoadTestInput) { in.Account = "root" },
+		"a path for an account": func(in *LoadTestInput) { in.Account = "../acme" },
+		"plain http":            func(in *LoadTestInput) { in.URL = "http://shop.example.com/" },
+		"an address elsewhere":  func(in *LoadTestInput) { in.Address = "203.0.113.5:443" },
+		"a port in the URL":     func(in *LoadTestInput) { in.URL = "https://shop.example.com:8443/" },
+		"credentials":           func(in *LoadTestInput) { in.URL = "https://a:b@shop.example.com/" },
+		"too many at once":      func(in *LoadTestInput) { in.Steps = []int{1000} },
+		"steps too short":       func(in *LoadTestInput) { in.StepSeconds = 1 },
+		"an unknown release":    func(in *LoadTestInput) { in.Version = "0.1" },
 	} {
 		in := good
 		in.Steps = []int{10, 20}
@@ -415,6 +429,13 @@ func TestLoadTestInput(t *testing.T) {
 		if err := in.Validate(); err == nil {
 			t.Errorf("%s passed", name)
 		}
+	}
+	// A panel older than the agent sends no account, and hears why it was
+	// refused, as in a cluster part way through an upgrade.
+	older := good
+	older.Account = ""
+	if err := older.Validate(); err == nil || !strings.Contains(err.Error(), "upgrade it") || !strings.Contains(err.Error(), agent.ProtocolVersion) {
+		t.Errorf("a test from an older panel: %v", err)
 	}
 }
 

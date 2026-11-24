@@ -176,7 +176,7 @@ var CheckUpload = agent.Register(agent.Def[CheckUploadInput, CheckedUpload]{
 	Effects:     func(CheckUploadInput) []system.Effect { return nil },
 	Run: func(ctx context.Context, env *agent.Env, in CheckUploadInput) (CheckedUpload, error) {
 		dir, name := ArchiveRef{Path: in.Dir}.staging()
-		tree, err := env.System.Files.OpenTree(ctx, dir)
+		tree, err := env.System.Files.Beneath(StagingRoot).OpenTree(ctx, dir)
 		if err != nil {
 			return CheckedUpload{}, err
 		}

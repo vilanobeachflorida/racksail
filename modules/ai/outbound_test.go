@@ -151,7 +151,6 @@ var reachesNothing = map[string]string{
 	"core.service_certificate hosts":        "the names the certificate is for, which must point at this server",
 	"databases.adminer host":                "the name the edge serves it at",
 	"dns.nameservers contact":               "published in SOA records; nothing is sent to it",
-	"dns.nameservers hosts":                 "the name servers zones name and their addresses, published in DNS",
 	"dns.settings contact":                  "published in SOA records; nothing is sent to it",
 	"dns.zone addresses":                    "the server's own addresses, which get PTR records",
 	"dns.zone contact":                      "published in the zone's SOA record; nothing is sent to it",
@@ -162,7 +161,6 @@ var reachesNothing = map[string]string{
 	"home.vpn endpoint":                     "the server's own name, which peers connect to",
 	"home.vpn_peer address":                 "the peer's address inside the tunnel",
 	"mail.mailbox address":                  "the mailbox's own address, which mail comes to",
-	"mail.server hostname":                  "the mail server's own name",
 	"mail.webmail host":                     "the name the edge serves webmail at",
 	"migration.migration mapping.mailboxes": "mailboxes read from the IMAP server the settings name, which ask",
 	"monitoring.alert_rule target":          "what a metric is about, such as a resource or a mount point",
@@ -354,10 +352,10 @@ func TestReachRulesMatchFields(t *testing.T) {
 }
 
 // replaysPattern finds the operations whose names say they apply, undo,
-// submit, import, restore or roll back: what they change comes from a
-// change set, a backup, an archive or an earlier version, which the reach
-// rules can't read in their arguments.
-var replaysPattern = regexp.MustCompile(`(?i)^(apply|undo|submit|import|restore|rollback|revert|replay|redo)`)
+// submit, import, restore, roll back or retry: what they change comes from
+// a change set, a backup, an archive, an earlier version or a job, which
+// the reach rules can't read in their arguments.
+var replaysPattern = regexp.MustCompile(`(?i)^(apply|undo|submit|import|restore|rollback|revert|replay|redo|retry)`)
 
 // replaysNothingElsewhere are such operations that bring back or bring in
 // only what reaches no address a call or an injection could choose, with

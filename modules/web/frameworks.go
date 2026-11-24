@@ -39,6 +39,13 @@ type Preset struct {
 	// alone, and CacheExclude are paths it never keeps.
 	CacheCookies []string `json:"cacheCookies,omitempty" doc:"Cookies that mark signed-in visitors"`
 	CacheExclude []string `json:"cacheExclude,omitempty" doc:"Paths the page cache never keeps"`
+	// Deny are paths below the root no one may open, whatever the site's
+	// own rules say, such as where the framework keeps files it hands only
+	// to those allowed through its own pages.
+	Deny []string `json:"deny,omitempty" doc:"Paths no one may open, whatever the site's own rules say, such as where the framework keeps files it hands only to those allowed through its own pages"`
+	// Fronts are PHP scripts that take, in index.php's place, the paths
+	// below their own that don't exist, such as Magento's get.php.
+	Fronts []FrontScript `json:"fronts,omitempty" doc:"PHP scripts that take, in index.php's place, the paths below their own that don't exist"`
 	// Static are directories of the release the edge serves itself.
 	Static []StaticDir `json:"static,omitempty" doc:"Directories the edge serves itself"`
 	// Copies are copied after the build when their source exists.
@@ -48,6 +55,13 @@ type Preset struct {
 
 	detect func(f fileFacts) bool
 	build  func(f fileFacts) []string
+}
+
+// FrontScript is a PHP script of the directory served that takes the
+// paths below one that don't exist, in place of index.php.
+type FrontScript struct {
+	Path   string `json:"path" doc:"The path below which it takes what doesn't exist, ending with a slash" example:"/media/"`
+	Script string `json:"script" doc:"The script, in the directory served" example:"get.php"`
 }
 
 // StaticDir is a directory of a release the edge serves at a path.
@@ -153,6 +167,19 @@ func nodeInstall(f fileFacts, production bool) string {
 
 func nodeBuild(f fileFacts) []string { return []string{nodeInstall(f, false), "npm run build"} }
 
+// magentoPrivate are the paths below pub/ that Magento's own nginx sample
+// keeps everyone out of: cron's web entry point, which the site's schedule
+// stands in for; customers' uploads, downloadable products, imports and
+// custom options' files, which Magento hands only to those allowed through
+// its own pages; and the XML of theme customizations. A * in a path takes
+// in one folder, so the XML is matched to four folders down, deeper than
+// Magento keeps it.
+var magentoPrivate = []string{
+	"/cron.php", "/media/customer", "/media/downloadable", "/media/import", "/media/custom_options",
+	"/media/theme_customization/*.xml", "/media/theme_customization/*/*.xml",
+	"/media/theme_customization/*/*/*.xml", "/media/theme_customization/*/*/*/*.xml",
+}
+
 var wordpressCookies = []string{"wordpress_logged_in_", "wp-postpass_", "comment_author_", "woocommerce_items_in_cart", "woocommerce_cart_hash", "wp_woocommerce_session_"}
 
 // Presets lists every framework preset, in the order detection tries them.
@@ -218,7 +245,11 @@ var Presets = []Preset{
 		PHP:          PHPSettings{MemoryLimitMB: 2048, MaxExecutionS: 300, MaxInputVars: 10000, Workers: 8},
 		Schedules:    []Schedule{{Name: "cron", When: "* * * * *", Command: "php bin/magento cron:run"}},
 		CacheExclude: []string{"/checkout", "/customer", "/admin"},
-		Tools:        []string{RuntimeComposer},
+		Deny:         magentoPrivate,
+		// A product image of a size not made yet goes to get.php, which
+		// makes it, as Magento's own server settings send it.
+		Fronts: []FrontScript{{Path: "/media/", Script: "get.php"}},
+		Tools:  []string{RuntimeComposer},
 		detect: func(f fileFacts) bool {
 			return f.has("bin/magento") || f.requires("magento/product-community-edition") || f.requires("magento/magento2-base")
 		},

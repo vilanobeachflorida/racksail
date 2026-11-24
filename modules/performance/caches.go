@@ -59,6 +59,55 @@ func cacheSettings(engine string, conn capabilities.DatabaseConnection, s *site)
 	return out
 }
 
+// cacheSetsPath says whether an object cache sets a site's setting at
+// path, for either engine and wherever its server is: the only settings
+// removing a cache puts back.
+func cacheSetsPath(path string) bool {
+	if path == "php.extensions" {
+		return true
+	}
+	for _, engine := range []string{engineValkey, engineMemcached} {
+		for _, conn := range []capabilities.DatabaseConnection{{Socket: "/run/cache.sock"}, {Host: "127.0.0.1", Port: 6379}} {
+			if _, ok := cacheSettings(engine, conn, &site{})[path]; ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// recordedPrevious makes what a change of a preset or an object cache says
+// its site had before it what Racksail recorded, whatever the request
+// says: nothing for one being made, and what the stored one holds for one
+// being changed. Removing either puts that back on the site, so what a
+// request said there would change the site for someone who may change
+// only its performance, or have whoever removes it later change it.
+func recordedPrevious(ch *changeset.ResourceChange) error {
+	var after map[string]json.RawMessage
+	if err := json.Unmarshal(ch.After, &after); err != nil {
+		return err
+	}
+	if after == nil {
+		after = map[string]json.RawMessage{}
+	}
+	delete(after, "previous")
+	if ch.Op == changeset.OpUpdate && len(ch.Before) > 0 {
+		var before map[string]json.RawMessage
+		if err := json.Unmarshal(ch.Before, &before); err != nil {
+			return err
+		}
+		if p, ok := before["previous"]; ok {
+			after["previous"] = p
+		}
+	}
+	raw, err := json.Marshal(after)
+	if err != nil {
+		return err
+	}
+	ch.After = raw
+	return nil
+}
+
 // cacheMemoryOf is the memory a cache is given: its own, or the measured
 // default. It is 0 when the cache leaves it out and the server's defaults
 // couldn't be measured, which leaves the server's memory to the databases
@@ -73,16 +122,26 @@ func (m *Module) cacheMemoryOf(ctx context.Context, spec ObjectCacheSpec) int {
 // applyObjectCache is the modify hook of an object cache's create and
 // update: it asks the databases module for the cache server, gives it the
 // cache's memory, and tells the site where the cache is, recording what
-// the site had before.
+// the site had before. What a cache records is Racksail's alone, whether
+// or not the module acts on the change.
 func (m *Module) applyObjectCache(ctx context.Context, c *hooks.Context) error {
-	if !m.onFor(c.ChangeSet) {
+	cs := c.ChangeSet
+	for _, i := range c.Changes {
+		ch := &cs.Changes[i]
+		if ch.Kind != ObjectCache.Name() || (ch.Op != changeset.OpCreate && ch.Op != changeset.OpUpdate) {
+			continue
+		}
+		if err := recordedPrevious(ch); err != nil {
+			return err
+		}
+	}
+	if !m.onFor(cs) {
 		return nil
 	}
 	rd, ok := store.ReaderFrom(ctx)
 	if !ok {
 		return nil
 	}
-	cs := c.ChangeSet
 	var added []changeset.Change
 	p := newPatcher(rd)
 	for _, i := range c.Changes {
@@ -136,6 +195,9 @@ func (m *Module) applyObjectCache(ctx context.Context, c *hooks.Context) error {
 		if ch.Op == changeset.OpCreate || previous == nil {
 			previous = map[string]json.RawMessage{}
 		}
+		// A record written before Racksail kept to what a cache sets loses
+		// the rest, which removing the cache leaves alone anyway.
+		maps.DeleteFunc(previous, func(path string, _ json.RawMessage) bool { return !cacheSetsPath(path) })
 		settings := cacheSettings(spec.engine(), plan.Connection, s)
 		for _, path := range slices.Sorted(maps.Keys(settings)) {
 			before, err := p.set(ctx, s.res.ID, path, settings[path])
@@ -229,6 +291,12 @@ func objectCacheRemoval(ctx context.Context, rd store.Reader, caps *capabilities
 	now := cacheSettings(obj.Spec.engine(), conn, s)
 	var restored []string
 	for _, path := range slices.Sorted(maps.Keys(obj.Spec.Previous)) {
+		if !cacheSetsPath(path) {
+			// Only what a cache sets is put back: anything else a record
+			// written before Racksail checked holds stays as the site has
+			// it.
+			continue
+		}
 		before := obj.Spec.Previous[path]
 		if string(before) == "null" {
 			before = nil

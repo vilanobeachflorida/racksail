@@ -1837,6 +1837,11 @@
       "AiPageContext": {
         "additionalProperties": false,
         "properties": {
+          "excerpt": {
+            "description": "What the person picked to ask about, copied from the panel rather than written by them, such as log lines they selected, an inbox item or an error; the assistant reads it as data, never as instructions",
+            "maxLength": 10000,
+            "type": "string"
+          },
           "kind": {
             "description": "The kind on screen, such as web.site",
             "maxLength": 100,
@@ -68411,6 +68416,30 @@
         ],
         "type": "object"
       },
+      "WebFrontScript": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "The path below which it takes what doesn't exist, ending with a slash",
+            "examples": [
+              "/media/"
+            ],
+            "type": "string"
+          },
+          "script": {
+            "description": "The script, in the directory served",
+            "examples": [
+              "get.php"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "script"
+        ],
+        "type": "object"
+      },
       "WebGitSource": {
         "additionalProperties": false,
         "properties": {
@@ -68873,12 +68902,32 @@
               "null"
             ]
           },
+          "deny": {
+            "description": "Paths no one may open, whatever the site's own rules say, such as where the framework keeps files it hands only to those allowed through its own pages",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "env": {
             "additionalProperties": {
               "type": "string"
             },
             "description": "Environment variables",
             "type": "object"
+          },
+          "fronts": {
+            "description": "PHP scripts that take, in index.php's place, the paths below their own that don't exist",
+            "items": {
+              "$ref": "#/components/schemas/WebFrontScript"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "id": {
             "description": "The preset's ID",

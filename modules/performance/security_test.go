@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -389,6 +390,219 @@ func TestOnlyWhoMayChangeATargetRecordsItsChange(t *testing.T) {
 	spec.MadeBy = &Maker{Type: string(auth.ActorToken), ID: changer.ID, Name: changer.Name, User: e.owner.ID}
 	_, err = e.Submit(t, changeset.Request{Actor: e.owner, Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Comparison.Name(), ID: made.ID, Spec: modulestest.JSON(t, spec)}}})
 	refusedWith(t, err, i18n.ErrImmutable.Code)
+}
+
+// Auto-tune changes its target's settings on its own, as Racksail, so only
+// someone who may change them can turn it on or let it change more: a
+// token that may manage performance alone can make a profile, narrow
+// auto-tune, turn it off, leave rules out or change the rest of the
+// profile, but not turn it on, let it apply more rules, whether by naming
+// them or by no longer leaving them out, raise its bounds or shorten its
+// cooldown.
+func TestOnlyWhoMayChangeATargetLetsAutoTuneChangeIt(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	s := e.site(t, "shop", nil)
+	tokenOf := func(limit ...string) *auth.Actor {
+		return &auth.Actor{Type: auth.ActorToken, ID: store.NewID("tok"), Name: "deploy", User: e.owner.ID, Source: auth.SourceAPI,
+			Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: e.scope, Limit: limit}}, Limit: limit, Accounts: []store.ID{e.scope.ID}}
+	}
+	measures, changer := tokenOf("performance.*"), tokenOf("web.*", "performance.*")
+	id := store.NewID(Profile.Info().Prefix)
+	create := func(actor *auth.Actor, at AutoTune) error {
+		_, err := e.Submit(t, changeset.Request{Actor: actor, Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Profile.Name(), ID: id, Scope: e.scope,
+			Spec: modulestest.JSON(t, ProfileSpec{Target: s.ID, AutoTune: at})}}})
+		return err
+	}
+	update := func(actor *auth.Actor, change func(*ProfileSpec)) error {
+		t.Helper()
+		cur, err := Profile.Get(ctx, e.Store, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := cur.Spec
+		spec.AutoTune.Rules = slices.Clone(spec.AutoTune.Rules)
+		change(&spec)
+		_, err = e.Submit(t, changeset.Request{Actor: actor, Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Profile.Name(), ID: id, Spec: modulestest.JSON(t, spec)}}})
+		return err
+	}
+	tune := func(at AutoTune) func(*ProfileSpec) { return func(p *ProfileSpec) { p.AutoTune = at } }
+	denied := func(err error) bool {
+		if err == nil {
+			return false
+		}
+		e := i18n.From(err)
+		return e.Code == ErrAutoTuneDenied.Code || slices.ContainsFunc(e.Fields, func(f i18n.FieldError) bool { return f.Code == ErrAutoTuneDenied.Code })
+	}
+
+	refusedWith(t, create(measures, AutoTune{Enabled: true}), ErrAutoTuneDenied.Code)
+	narrow := AutoTune{Rules: []string{"opcache-off"}, MaxWorkers: 6, MaxOPcacheMB: 256, CooldownHours: 48}
+	if err := create(measures, narrow); err != nil {
+		t.Fatalf("a profile with auto-tune off: %v", err)
+	}
+	on := narrow
+	on.Enabled = true
+	refusedWith(t, update(measures, tune(on)), ErrAutoTuneDenied.Code)
+	if err := update(changer, tune(on)); err != nil {
+		t.Fatalf("turning auto-tune on with leave to change the site: %v", err)
+	}
+
+	for name, mutate := range map[string]func(*AutoTune){
+		"every rule":                  func(a *AutoTune) { a.Rules = nil },
+		"another rule":                func(a *AutoTune) { a.Rules = append(a.Rules, "php-workers-saturated") },
+		"more workers":                func(a *AutoTune) { a.MaxWorkers = 8 },
+		"the measured workers":        func(a *AutoTune) { a.MaxWorkers = 0 },
+		"OPcache's default of 512":    func(a *AutoTune) { a.MaxOPcacheMB = 0 },
+		"more connections":            func(a *AutoTune) { a.MaxConnections = 2000 },
+		"the measured server memory":  func(a *AutoTune) { a.MaxMemoryMB = 4096 },
+		"a shorter cooldown":          func(a *AutoTune) { a.CooldownHours = 12 },
+		"the default cooldown of 24h": func(a *AutoTune) { a.CooldownHours = 0 },
+	} {
+		at := on
+		at.Rules = slices.Clone(on.Rules)
+		mutate(&at)
+		if err := update(measures, tune(at)); !denied(err) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+
+	// What does no more is anyone's who may change the profile.
+	for _, step := range []struct {
+		name   string
+		change func(*ProfileSpec)
+	}{
+		{"leaving a rule out", func(p *ProfileSpec) { p.Ignore = []string{"db-tmp-disk"} }},
+		{"fewer workers", func(p *ProfileSpec) { p.AutoTune.MaxWorkers = 4 }},
+		{"a longer cooldown", func(p *ProfileSpec) { p.AutoTune.CooldownHours = 72 }},
+		{"fewer rules", func(p *ProfileSpec) { p.AutoTune.Rules = []string{"opcache-off"} }},
+		{"turning it off", func(p *ProfileSpec) { p.AutoTune.Enabled = false }},
+	} {
+		if err := update(measures, step.change); err != nil {
+			t.Errorf("%s: %v", step.name, err)
+		}
+	}
+	// The server's admin turns it on again, letting it apply every rule
+	// but one the profile leaves out, which then makes no suggestion.
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Profile.Name(), ID: id,
+		Spec: modulestest.JSON(t, ProfileSpec{Target: s.ID, Ignore: []string{"php-workers-saturated"}, AutoTune: AutoTune{Enabled: true}})}}})
+
+	// No longer leaving the rule out lets auto-tune apply it, as does
+	// naming it alone in place of every other rule.
+	for name, change := range map[string]func(*ProfileSpec){
+		"no longer leaving it out":     func(p *ProfileSpec) { p.Ignore = nil },
+		"another rule left out":        func(p *ProfileSpec) { p.Ignore = []string{"opcache-off"} },
+		"naming it alone in its place": func(p *ProfileSpec) { p.Ignore, p.AutoTune.Rules = nil, []string{"php-workers-saturated"} },
+	} {
+		if err := update(measures, change); !denied(err) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Leaving more out is anyone's, as is no longer leaving out a rule
+	// auto-tune may not apply, whether it can't apply any rule's on its
+	// own or the profile doesn't name it.
+	for _, step := range []struct {
+		name   string
+		change func(*ProfileSpec)
+	}{
+		{"leaving more out", func(p *ProfileSpec) { p.Ignore = append(p.Ignore, "slow-requests", "opcache-keys-full") }},
+		{"no longer leaving out what isn't auto-tuned", func(p *ProfileSpec) { p.Ignore = []string{"php-workers-saturated", "opcache-keys-full"} }},
+		{"fewer rules", func(p *ProfileSpec) { p.AutoTune.Rules = []string{"opcache-off"} }},
+		{"no longer leaving out rules it doesn't name", func(p *ProfileSpec) { p.Ignore = nil }},
+	} {
+		if err := update(measures, step.change); err != nil {
+			t.Errorf("%s: %v", step.name, err)
+		}
+	}
+	if err := update(changer, func(p *ProfileSpec) { p.AutoTune.Rules = nil }); err != nil {
+		t.Errorf("letting it apply every rule with leave to change the site: %v", err)
+	}
+	if got, _ := Profile.Get(ctx, e.Store, id); got == nil || len(got.Spec.Ignore) != 0 || len(got.Spec.AutoTune.Rules) != 0 || !got.Spec.AutoTune.Enabled {
+		t.Errorf("profile: %+v", got)
+	}
+}
+
+// What an object cache records of its site's settings, which removing it
+// puts back, is Racksail's alone: a change of the cache that says
+// otherwise keeps what the cache recorded, as does one that leaves it out.
+// Removing a cache puts back only what a cache sets, whatever a record
+// written before this was checked holds.
+func TestObjectCacheKeepsWhatItRecorded(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	s := e.site(t, "app", map[string]any{"framework": "laravel", "env": map[string]any{"APP_ENV": "production", "CACHE_STORE": "file"},
+		"php": map[string]any{"extensions": []string{"intl"}}})
+	req, err := objectCacheRequest(ctx, e.Store, s.ID, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, req)
+	caches, err := listIndexed(ctx, e.Store, ObjectCache, "site", string(s.ID))
+	if err != nil || len(caches) != 1 {
+		t.Fatalf("caches: %v, %v", caches, err)
+	}
+	id := caches[0].ID
+	recordOf := func() map[string]json.RawMessage {
+		t.Helper()
+		c, err := ObjectCache.Get(ctx, e.Store, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Spec.Previous
+	}
+	recorded := recordOf()
+	if string(recorded["env.CACHE_STORE"]) != `"file"` || len(recorded["php.extensions"]) == 0 {
+		t.Fatalf("recorded %v", recorded)
+	}
+	same := func(a, b json.RawMessage) bool { return string(a) == string(b) }
+	planted := map[string]json.RawMessage{
+		"env.CACHE_STORE": json.RawMessage(`"planted"`), "env.APP_KEY": json.RawMessage(`"base64:planted"`),
+		"env.APP_DEBUG": json.RawMessage(`"true"`),
+	}
+	change := func(memoryMB int, previous map[string]json.RawMessage) {
+		t.Helper()
+		c, err := ObjectCache.Get(ctx, e.Store, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := c.Spec
+		spec.MemoryMB, spec.Previous = memoryMB, previous
+		e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: ObjectCache.Name(), ID: id, Spec: modulestest.JSON(t, spec)}}})
+	}
+	change(128, planted)
+	if got := recordOf(); !maps.EqualFunc(got, recorded, same) {
+		t.Errorf("a change that says what the site had: %v; want %v", got, recorded)
+	}
+	change(96, nil)
+	if got := recordOf(); !maps.EqualFunc(got, recorded, same) {
+		t.Errorf("a change that leaves it out: %v; want %v", got, recorded)
+	}
+
+	// A record written before this was checked.
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		r, err := tx.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		c, err := ObjectCache.Decode(r)
+		if err != nil {
+			return err
+		}
+		spec := c.Spec
+		spec.Previous = maps.Clone(recorded)
+		spec.Previous["env.APP_KEY"], spec.Previous["env.APP_DEBUG"] = planted["env.APP_KEY"], planted["env.APP_DEBUG"]
+		r.Spec = modulestest.JSON(t, spec)
+		return tx.Update(ctx, r)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: ObjectCache.Name(), ID: id}}})
+	doc := siteDoc(t, e, s.ID)
+	if valueAt(doc, "env.CACHE_STORE") != `"file"` || valueAt(doc, "env.REDIS_HOST") != "" || valueAt(doc, "php.extensions") != `["intl"]` {
+		t.Errorf("the site wasn't put back: %v", doc)
+	}
+	if valueAt(doc, "env.APP_KEY") != "" || valueAt(doc, "env.APP_DEBUG") != "" {
+		t.Errorf("removing the cache gave the site what its record was planted with: %v", doc)
+	}
 }
 
 // Seeing a site isn't seeing its performance: the suggestions of every

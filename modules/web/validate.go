@@ -349,7 +349,7 @@ func validateSite(ctx context.Context, obj, old *store.Object[SiteSpec, SiteStat
 			bad(fmt.Sprintf("schedules[%d].command", i), "%v", err)
 		}
 	}
-	checkRules(s.Rules, bad)
+	checkRules(s.Rules, s.Framework, bad)
 	switch s.Stack {
 	case StackContainer:
 		if s.Container.Image == "" || len(s.Container.Image) > 300 || !imagePattern.MatchString(s.Container.Image) {
@@ -509,7 +509,7 @@ func checkPHP(p PHPSettings, builder bool, bad func(path, reason string, args ..
 	}
 }
 
-func checkRules(r SiteRules, bad func(path, reason string, args ...any)) {
+func checkRules(r SiteRules, framework string, bad func(path, reason string, args ...any)) {
 	switch r.SecurityHeaders {
 	case "", "basic", "strict", "off":
 	default:
@@ -555,8 +555,10 @@ func checkRules(r SiteRules, bad func(path, reason string, args ...any)) {
 			bad("rules.robots.mode", "use site, block-ai, block-all or custom")
 		}
 	}
-	// The edge checks the rest as it will serve it; protected paths are
-	// checked with a stand-in hash, since their users' hashes are secrets.
+	// The edge checks the rest as it will serve it, with what the site's
+	// framework adds, such as the paths it closes, which count toward the
+	// edge's limits too. Protected paths are checked with a stand-in hash,
+	// since their users' hashes are secrets.
 	probe := ruleContext{SiteName: "site", Now: time.Now(), Credentials: credentials{}}
 	for _, p := range r.Protected {
 		probe.Credentials[p.Path] = map[string]string{}
@@ -564,9 +566,30 @@ func checkRules(r SiteRules, bad func(path, reason string, args ...any)) {
 			probe.Credentials[p.Path][u] = "$2a$10$" + strings.Repeat("a", 53)
 		}
 	}
-	if _, err := edgeRules(r, probe); err != nil {
-		bad("rules", "%v", err)
+	for _, preset := range rulePresets(framework) {
+		probe.Preset = preset
+		if _, err := edgeRules(r, probe); err != nil {
+			bad("rules", "%v", err)
+			return
+		}
 	}
+}
+
+// rulePresets are the presets a site's rules may be served with: its
+// framework's, or none without one. One detected from the site's files
+// may turn out to be any of them, or none, as the files change.
+func rulePresets(framework string) []*Preset {
+	if framework == "auto" {
+		out := []*Preset{nil}
+		for i := range Presets {
+			out = append(out, &Presets[i])
+		}
+		return out
+	}
+	if p, ok := presetByID(framework); ok {
+		return []*Preset{&p}
+	}
+	return []*Preset{nil}
 }
 
 func validateRuntime(ctx context.Context, obj, old *store.Object[RuntimeSpec, RuntimeStatusFull]) error {

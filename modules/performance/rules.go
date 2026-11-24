@@ -407,7 +407,7 @@ func opcacheMemoryFull(f *ruleFacts) *Suggestion {
 	cur := s.opcacheMB()
 	ceiling := 1024
 	if f.profile != nil && f.profile.AutoTune.Enabled {
-		ceiling = orDefault(f.profile.AutoTune.MaxOPcacheMB, 512)
+		ceiling = orDefault(f.profile.AutoTune.MaxOPcacheMB, autoTuneOPcacheMB)
 	}
 	if m := f.accountMemoryMB(); m > 0 {
 		ceiling = min(ceiling, max(m/(4*max(f.sites, 1)), 64))
@@ -701,7 +701,7 @@ func dbConnections(f *ruleFacts) *Suggestion {
 	}
 	ceiling := 1000
 	if f.profile != nil && f.profile.AutoTune.Enabled {
-		ceiling = orDefault(f.profile.AutoTune.MaxConnections, 1000)
+		ceiling = orDefault(f.profile.AutoTune.MaxConnections, autoTuneConnections)
 	}
 	want := min(max(int(math.Ceil(peak*1.5)), f.workers+f.workers/5+10, cur+20), ceiling)
 	if want <= cur {

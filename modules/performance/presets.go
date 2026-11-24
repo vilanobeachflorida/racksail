@@ -212,14 +212,25 @@ func accountPHPSites(ctx context.Context, rd store.Reader, scope store.Scope) (i
 // the site what the preset asks for within its account, records what the
 // site had before in the preset, and measures the change.
 func (m *Module) applyPreset(ctx context.Context, c *hooks.Context) error {
-	if !m.onFor(c.ChangeSet) {
+	cs := c.ChangeSet
+	// What a preset records is Racksail's alone, whether or not the module
+	// acts on the change.
+	for _, i := range c.Changes {
+		ch := &cs.Changes[i]
+		if ch.Kind != Preset.Name() || (ch.Op != changeset.OpCreate && ch.Op != changeset.OpUpdate) {
+			continue
+		}
+		if err := recordedPrevious(ch); err != nil {
+			return err
+		}
+	}
+	if !m.onFor(cs) {
 		return nil
 	}
 	rd, ok := store.ReaderFrom(ctx)
 	if !ok {
 		return nil
 	}
-	cs := c.ChangeSet
 	var added []changeset.Change
 	for _, i := range c.Changes {
 		ch := &cs.Changes[i]

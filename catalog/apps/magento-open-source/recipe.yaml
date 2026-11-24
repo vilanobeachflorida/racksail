@@ -10,11 +10,12 @@ description: >-
   with its own MariaDB or MySQL database and user, and runs Magento's installer with the admin account, so the store
   and its admin pages are ready when the install finishes. Magento searches its catalog with OpenSearch, which this
   recipe doesn't install: start an OpenSearch 2 server the site can reach first, such as a container app on the same
-  server, and give its address. Every release runs in production mode, compiled and with its static files deployed
-  before it goes live; env.php, media, imports, exports and logs are kept outside the releases, the module list
-  moves from one release to the next and sessions are kept in the database. Extensions you add with Composer belong
-  in your own repository: deploy it by switching the site's source to Git. Install the Magento tuning preset for the
-  site afterwards for PHP, OPcache and page cache settings measured for Magento.
+  server, and give its address and the user and password Magento signs in with. Every release runs in production
+  mode, compiled and with its static files deployed before it goes live; env.php, media, imports, exports and logs
+  are kept outside the releases, the module list moves from one release to the next and sessions are kept in the
+  database. Extensions you add with Composer belong in your own repository: deploy it by switching the site's source
+  to Git. Install the Magento tuning preset for the site afterwards for PHP, OPcache and page cache settings measured
+  for Magento.
 license: OSL-3.0 AND AFL-3.0
 licenseClass: open-source
 homepage: https://business.adobe.com/products/magento/open-source.html
@@ -71,6 +72,22 @@ inputs:
     description: The MariaDB, MySQL or Percona server the database goes on.
   - {name: searchHost, type: string, label: OpenSearch host, default: 127.0.0.1, pattern: "[A-Za-z0-9.:-]{1,253}", description: "The name or address of the OpenSearch server, which must answer before you install."}
   - {name: searchPort, type: string, label: OpenSearch port, default: "9200", pattern: "[1-9][0-9]{0,4}", description: "The port OpenSearch answers HTTP on."}
+  - name: searchUser
+    type: string
+    label: OpenSearch username
+    default: ""
+    pattern: "[A-Za-z0-9._@-]{0,64}"
+    description: >-
+      The user Magento signs in to OpenSearch as. Leave it empty only for an OpenSearch server nothing else can
+      reach, since without a user anyone who reaches it reads and changes the store's indexes.
+  - name: searchPassword
+    type: password
+    label: OpenSearch password
+    default: ""
+    pattern: '[^"\\\x00-\x1f]+'
+    description: >-
+      That user's password, without double quotes or backslashes. It stays in the site's encrypted environment, as
+      Magento keeps it in its own settings.
   - name: phpVersion
     type: select
     label: PHP version
@@ -154,8 +171,21 @@ resources:
       rules:
         # Cron runs from the site's schedules. Its web entry point, which
         # anyone could call, is closed, as Magento's own server settings
-        # close it.
-        access: [{path: /cron.php, deny: [0.0.0.0/0, "::/0"]}]
+        # close it, and so are the media folders they keep everyone out of:
+        # customers' uploads, downloadable products, imports and custom
+        # options' files, which Magento hands only to those allowed through
+        # its own pages, and the XML of theme customizations, matched to
+        # four folders down. The Magento preset keeps them closed too.
+        access:
+          - {path: /cron.php, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /media/customer, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /media/downloadable, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /media/import, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /media/custom_options, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /media/theme_customization/*.xml, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /media/theme_customization/*/*.xml, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /media/theme_customization/*/*/*.xml, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /media/theme_customization/*/*/*/*.xml, deny: [0.0.0.0/0, "::/0"]}
       env:
         MAGENTO_DOMAIN: "${inputs.domain}"
         MAGENTO_ADMIN_USER: "${inputs.adminUser}"
@@ -169,8 +199,9 @@ resources:
         MAGENTO_SEARCH_HOST: "${inputs.searchHost}"
         MAGENTO_SEARCH_PORT: "${inputs.searchPort}"
         MAGENTO_SEARCH_PREFIX: "${inputs.databaseName}"
-      secretNames: [MAGENTO_ADMIN_PASSWORD]
-      secrets: '{"MAGENTO_ADMIN_PASSWORD":"${inputs.adminPassword}"}'
+        MAGENTO_SEARCH_USER: "${inputs.searchUser}"
+      secretNames: [MAGENTO_ADMIN_PASSWORD, MAGENTO_SEARCH_PASSWORD]
+      secrets: '{"MAGENTO_ADMIN_PASSWORD":"${inputs.adminPassword}","MAGENTO_SEARCH_PASSWORD":"${inputs.searchPassword}"}'
       build:
         # The lock file pins every library. Compiling and deploying the
         # static files need the store's configuration, so the hooks do them.
@@ -185,7 +216,8 @@ resources:
           # env.php moves out of the release. Its installer runs inside a PHP
           # process that reads the passwords from the environment itself, so
           # they never go on a command line, which the server's other
-          # accounts can read while it runs. Later releases start from the
+          # accounts can read while it runs. It signs in to OpenSearch when
+          # it has a user to sign in as. Later releases start from the
           # live one's module list, which the upgrade adds new modules to.
           # The static files' addresses carry no version, since the edge
           # serves them as they are on disk.
@@ -211,7 +243,9 @@ resources:
             "--language=" . getenv("MAGENTO_LANGUAGE"), "--currency=" . getenv("MAGENTO_CURRENCY"), "--timezone=" . getenv("MAGENTO_TIMEZONE"),
             "--session-save=db", "--search-engine=opensearch", "--opensearch-host=" . getenv("MAGENTO_SEARCH_HOST"),
             "--opensearch-port=" . getenv("MAGENTO_SEARCH_PORT"), "--opensearch-index-prefix=" . getenv("MAGENTO_SEARCH_PREFIX"),
-            "--opensearch-enable-auth=0", "--consumers-wait-for-messages=0"], ["--db-password=" => "DB_PASSWORD", "--admin-password=" => "MAGENTO_ADMIN_PASSWORD"]);
+            ...(getenv("MAGENTO_SEARCH_USER") != "" ? ["--opensearch-enable-auth=1", "--opensearch-username=" . getenv("MAGENTO_SEARCH_USER")] : ["--opensearch-enable-auth=0"]),
+            "--consumers-wait-for-messages=0"], ["--db-password=" => "DB_PASSWORD", "--admin-password=" => "MAGENTO_ADMIN_PASSWORD",
+            ...(getenv("MAGENTO_SEARCH_USER") != "" ? ["--opensearch-password=" => "MAGENTO_SEARCH_PASSWORD"] : [])]);
             $run([PHP_BINARY, "bin/magento", "config:set", "dev/static/sign", "0"]);
             $run([PHP_BINARY, "bin/magento", "deploy:mode:set", "production", "--skip-compilation"]);
             if (!is_dir(dirname($env)) && !mkdir(dirname($env), 0700, true)) exit(1);

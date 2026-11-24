@@ -410,10 +410,16 @@ func siteHandler(c *siteConfig) (edge.Handler, error) {
 	case StackStatic:
 		return edge.Handler{Type: edge.HandleStatic, Root: c.Root}, nil
 	case StackPHP:
-		return edge.Handler{
+		h := edge.Handler{
 			Type: edge.HandleFastCGI, Root: c.Root, Index: "index.php", WakeTimeout: startTimeout,
 			Upstreams: []edge.Upstream{{Network: "unix", Address: c.edgeSocket(0)}},
-		}, nil
+		}
+		if c.Preset != nil {
+			for _, f := range c.Preset.Fronts {
+				h.Fronts = append(h.Fronts, edge.Front{Path: f.Path, Index: f.Script})
+			}
+		}
+		return h, nil
 	case StackApache:
 		return edge.Handler{
 			Type: edge.HandleProxy, WakeTimeout: startTimeout,

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -248,23 +249,59 @@ func withConfirmer(ctx context.Context, s *Server) context.Context {
 }
 
 // confirmerFor is what Submit has the pipeline ask about a request of the
-// API's once it is planned, after what the request asks already; outside
-// an API request it is only that.
+// API's once it is planned, after what the request asks already: the
+// check the caller added with WithPlanCheck, if any, and in an API request
+// what the panel asks people to confirm.
 func confirmerFor(ctx context.Context, actor *auth.Actor, also changeset.Confirm) changeset.Confirm {
-	s, ok := serverOf(ctx)
-	if !ok {
-		return also
+	checks := []changeset.Confirm{also}
+	if check, ok := ctx.Value(planCheckKey{}).(changeset.Confirm); ok {
+		checks = append(checks, check)
 	}
-	mine := s.confirmPlan(actor)
-	if also == nil {
-		return mine
+	if s, ok := serverOf(ctx); ok {
+		checks = append(checks, s.confirmPlan(actor))
+	}
+	checks = slices.DeleteFunc(checks, func(c changeset.Confirm) bool { return c == nil })
+	switch len(checks) {
+	case 0:
+		return nil
+	case 1:
+		return checks[0]
 	}
 	return func(ctx context.Context, cs *changeset.ChangeSet) error {
-		if err := also(ctx, cs); err != nil {
-			return err
+		for _, check := range checks {
+			if err := check(ctx, cs); err != nil {
+				return err
+			}
 		}
-		return mine(ctx, cs)
+		return nil
 	}
+}
+
+// planCheckKey carries a check that whoever calls the API's operations in
+// the panel's own process adds to what they submit.
+type planCheckKey struct{}
+
+// WithPlanCheck returns ctx with check asked about every change set an
+// operation called with it submits, once it is planned and before anything
+// is written, as the pipeline asks a request's own Confirm: again when the
+// change set is planned again, and never for a preview, which writes
+// nothing. A change set check refuses writes nothing, and the operation
+// answers with check's error. A caller that makes some changes on its own
+// and leaves others to a person, as the assistant does, judges by it what
+// the change set holds, which a composite operation, such as installing a
+// catalog item, builds from more than the call's arguments show. A check
+// already in ctx is asked first.
+func WithPlanCheck(ctx context.Context, check changeset.Confirm) context.Context {
+	if earlier, ok := ctx.Value(planCheckKey{}).(changeset.Confirm); ok && earlier != nil {
+		next := check
+		check = func(ctx context.Context, cs *changeset.ChangeSet) error {
+			if err := earlier(ctx, cs); err != nil {
+				return err
+			}
+			return next(ctx, cs)
+		}
+	}
+	return context.WithValue(ctx, planCheckKey{}, check)
 }
 
 // confirmPlan asks a person in the panel to confirm it's them before a
