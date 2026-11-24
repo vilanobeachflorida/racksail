@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -63,14 +64,40 @@ func TestEnded(t *testing.T) {
 	}
 }
 
-// recorder keeps the errors Sync reports rather than fail the test.
+// recorder keeps what Sync reports rather than fail the test: the errors,
+// and what stopped it, when something did.
 type recorder struct {
 	testing.TB
-	errs []string
+	errs    []string
+	stopped string
 }
 
 func (r *recorder) Errorf(format string, args ...any) {
 	r.errs = append(r.errs, fmt.Sprintf(format, args...))
+}
+
+func (r *recorder) Fatalf(format string, args ...any) {
+	r.stopped = fmt.Sprintf(format, args...)
+	runtime.Goexit()
+}
+
+func (r *recorder) Fatal(args ...any) {
+	r.stopped = fmt.Sprint(args...)
+	runtime.Goexit()
+}
+
+// record runs Sync with a recorder, in a goroutine of its own for stopping
+// to end, and gives the recorder.
+func record(t *testing.T, w Writer, items []Item) *recorder {
+	t.Helper()
+	r := &recorder{TB: t}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		w.Sync(r, items)
+	}()
+	<-done
+	return r
 }
 
 func writeItem(t *testing.T, dir, id, recipe string) {
@@ -121,7 +148,7 @@ func TestWriterSync(t *testing.T) {
 	writeItem(t, dir, "php-5-4", "# Written from the builder's tables.\nid: php-5-4\n")
 	writeItem(t, dir, "rabbitmq-4", "id: rabbitmq-4\n")
 	items := []Item{item("8.4", "PHP 8.4.")}
-	w := Writer{Dir: dir, Header: header, Command: "go test -update", Update: true, Base: AsTheyAre(dir)}
+	w := Writer{Dir: dir, Header: header, Command: "go test -update", Update: true, History: AsTheyAre(dir)}
 	w.Sync(t, items)
 	for id, there := range map[string]bool{"php-8-4": true, "php-7-4": false, "php-5-4": true, "rabbitmq-4": true} {
 		if _, err := os.Stat(filepath.Join(dir, id)); (err == nil) != there {
@@ -133,13 +160,12 @@ func TestWriterSync(t *testing.T) {
 	}
 
 	w.Update = false
-	r := &recorder{TB: t}
-	w.Sync(r, items)
-	if len(r.errs) != 0 {
-		t.Fatalf("the items just written don't check: %v", r.errs)
+	r := record(t, w, items)
+	if len(r.errs) != 0 || r.stopped != "" {
+		t.Fatalf("the items just written don't check: %q %s", r.errs, r.stopped)
 	}
 	writeItem(t, dir, "php-7-4", header+"id: php-7-4\n")
-	w.Sync(r, []Item{item("8.4", "PHP 8.4, the default.")})
+	r = record(t, w, []Item{item("8.4", "PHP 8.4, the default.")})
 	if len(r.errs) != 2 || !strings.Contains(r.errs[0], "php-8-4/recipe.yaml isn't what the tables say") ||
 		!strings.Contains(r.errs[1], "php-7-4 is an item the tables don't have any more (run go test -update to remove it)") {
 		t.Errorf("checking reports %q", r.errs)
@@ -151,7 +177,7 @@ func TestWriterSync(t *testing.T) {
 // unchanged keeps the revision, and a new version starts again.
 func TestWriterRevisions(t *testing.T) {
 	dir := t.TempDir()
-	w := Writer{Dir: dir, Header: header, Command: "go test -update", Update: true, Base: AsTheyAre(dir)}
+	w := Writer{Dir: dir, Header: header, Command: "go test -update", Update: true, History: AsTheyAre(dir)}
 	revision := func() int {
 		t.Helper()
 		return revisionOf(t, dir, "php-8-4")
@@ -173,10 +199,8 @@ func TestWriterRevisions(t *testing.T) {
 		}
 	}
 	w.Update = false
-	r := &recorder{TB: t}
-	w.Sync(r, []Item{item("8.5", "PHP 8.4.")})
-	if len(r.errs) != 0 {
-		t.Errorf("the item as written doesn't check: %q", r.errs)
+	if r := record(t, w, []Item{item("8.5", "PHP 8.4.")}); len(r.errs) != 0 || r.stopped != "" {
+		t.Errorf("the item as written doesn't check: %q %s", r.errs, r.stopped)
 	}
 }
 
@@ -287,9 +311,50 @@ func TestWriterCountsRevisionsFromMain(t *testing.T) {
 		}
 	}
 	w.Update = false
-	rec := &recorder{TB: t}
-	w.Sync(rec, []Item{item("8.4", "PHP 8.4.")})
-	if len(rec.errs) != 0 {
-		t.Errorf("the items as written don't check: %q", rec.errs)
+	if rec := record(t, w, []Item{item("8.4", "PHP 8.4.")}); len(rec.errs) != 0 || rec.stopped != "" {
+		t.Errorf("the items as written don't check: %q %s", rec.errs, rec.stopped)
+	}
+}
+
+// Revisions count from the newest commit HEAD shares with main,
+// origin/main or upstream/main, so a local main behind the remote's
+// doesn't take them back; a HEAD further on than all of them stops the
+// writer rather than take its revision back.
+func TestWriterCountsRevisionsFromTheNewestMain(t *testing.T) {
+	r := newRepo(t)
+	dir := filepath.Join(r.dir, "catalog", "runtimes")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w := Writer{Dir: dir, Header: header, Command: "go test -update", Update: true}
+	written := func(summary string, want int) {
+		t.Helper()
+		w.Sync(t, []Item{item("8.4", summary)})
+		if got := revisionOf(t, dir, "php-8-4"); got != want {
+			t.Errorf("%q is revision %d, not %d", summary, got, want)
+		}
+	}
+	for i, summary := range []string{"PHP 8.4.", "PHP 8.4, the default.", "PHP 8.4, the line new sites get."} {
+		written(summary, i)
+		r.commit("Say " + summary)
+	}
+	r.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	r.git("switch", "--quiet", "--create", "words")
+	r.git("branch", "--force", "main", "HEAD~2")
+	written("PHP 8.4, the line new sites get.", 2)
+	written("PHP 8.4, for new sites.", 3)
+
+	r.git("update-ref", "-d", "refs/remotes/origin/main")
+	stopped := record(t, w, []Item{item("8.4", "PHP 8.4, for new sites.")}).stopped
+	if !strings.Contains(stopped, "php-8-4 is at revision 2 at HEAD, further on than main as this checkout knows it") ||
+		!strings.Contains(stopped, "fetch main and write the items again") {
+		t.Errorf("behind main, the writer stops with %q", stopped)
+	}
+
+	r.git("update-ref", "refs/remotes/upstream/main", "HEAD")
+	written("PHP 8.4, for new sites.", 3)
+	w.Update = false
+	if rec := record(t, w, []Item{item("8.4", "PHP 8.4, for new sites.")}); len(rec.errs) != 0 || rec.stopped != "" {
+		t.Errorf("the item as written doesn't check: %q %s", rec.errs, rec.stopped)
 	}
 }

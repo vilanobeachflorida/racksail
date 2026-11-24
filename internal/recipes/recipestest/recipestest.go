@@ -136,7 +136,11 @@ func NextRevision(t testing.TB, data []byte) []byte {
 // one more when the recipe changed at that version, as when the tables
 // give it new words or settings, so panels that installed it find the
 // upgrade. A new version, or an item the catalog didn't have, has none.
-func revision(t testing.TB, it Item, published []byte) int {
+// Counted so, a branch takes an item one revision past the published one
+// at most. One further on at HEAD came from a main newer than the refs the
+// revisions are counted from, and counting from them would take the
+// revision back, so the writer stops.
+func revision(t testing.TB, it Item, v Versions) int {
 	t.Helper()
 	now, err := recipes.Parse([]byte(it.Recipe))
 	if err != nil {
@@ -145,65 +149,135 @@ func revision(t testing.TB, it Item, published []byte) int {
 	if now.Revision != 0 {
 		t.Fatalf("%s carries a revision of its own; the writer gives it one", it.ID)
 	}
-	if published == nil {
-		return 0
-	}
-	before, err := recipes.Parse(published)
-	if err != nil || before.Version != now.Version {
-		return 0
-	}
-	same, err := WithRevision(it.Recipe, before.Revision)
-	if err != nil {
-		t.Fatalf("%s: %v", it.ID, err)
-	}
-	if string(published) != same {
-		return before.Revision + 1
-	}
-	return before.Revision
-}
-
-// Published reads the recipes of the items in dir as the catalog last
-// published them, which a Writer counts revisions from: as committed where
-// the checkout's branch left main, from which the catalog is published.
-// An item then gets the same revision however often the items are written
-// and however many commits the branch has, and one new on the branch has
-// none. A checkout without a main branch, such as a shallow one in CI,
-// reads them at HEAD, and a directory outside git, as a source archive
-// is, as they are.
-func Published(dir string) (func(id string) ([]byte, error), error) {
-	commit, err := git(dir, "merge-base", "HEAD", "main")
-	if err != nil {
-		if commit, err = git(dir, "rev-parse", "--verify", "HEAD"); err != nil {
-			return AsTheyAre(dir), nil
+	next, most := 0, 0
+	if published := atVersion(v.Published, now.Version); published != nil {
+		same, err := WithRevision(it.Recipe, published.Revision)
+		if err != nil {
+			t.Fatalf("%s: %v", it.ID, err)
+		}
+		next, most = published.Revision, published.Revision+1
+		if string(v.Published) != same {
+			next++
 		}
 	}
-	at := strings.TrimSpace(string(commit))
-	listed, err := git(dir, "ls-tree", "-r", "--name-only", at, "--", ".")
+	if committed := atVersion(v.Committed, now.Version); committed != nil && committed.Revision > most {
+		t.Fatalf("%s is at revision %d at HEAD, further on than main as this checkout knows it, so its revision would go back; fetch main and write the items again",
+			it.ID, committed.Revision)
+	}
+	return next
+}
+
+// atVersion parses a recipe that is at the version, or gives nil.
+func atVersion(data []byte, version string) *recipes.Recipe {
+	if data == nil {
+		return nil
+	}
+	r, err := recipes.Parse(data)
+	if err != nil || r.Version != version {
+		return nil
+	}
+	return r
+}
+
+// Versions are an item's recipe as the catalog last published it and as
+// HEAD has it, each nil where the item isn't there.
+type Versions struct {
+	Published, Committed []byte
+}
+
+// FromGit reads the recipes of the items in dir as the catalog last
+// published them and as HEAD has them, which a Writer counts revisions
+// from. The catalog is published from main, so its recipes are as
+// committed where HEAD last shares history with main, origin/main or
+// upstream/main, whichever of them the checkout has: an item then gets the
+// same revision however often the items are written and however many
+// commits the branch has, and one new on the branch has none. A checkout
+// with none of them, such as a shallow one in CI, counts from HEAD, and a
+// directory outside git, as a source archive is, from the items as they
+// are.
+func FromGit(dir string) (func(id string) (Versions, error), error) {
+	out, err := git(dir, "rev-parse", "--verify", "HEAD")
+	if err != nil {
+		return AsTheyAre(dir), nil
+	}
+	head := strings.TrimSpace(string(out))
+	base := head
+	args := []string{"merge-base", head}
+	for _, ref := range []string{"main", "origin/main", "upstream/main"} {
+		if _, err := git(dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err == nil {
+			args = append(args, ref)
+		}
+	}
+	// Given several refs, merge-base gives the newest commit HEAD shares
+	// with any of them.
+	if len(args) > 2 {
+		if out, err := git(dir, args...); err == nil {
+			base = strings.TrimSpace(string(out))
+		}
+	}
+	published, err := objects(dir, base)
 	if err != nil {
 		return nil, err
 	}
-	have := map[string]bool{}
-	for _, p := range strings.Split(string(listed), "\n") {
-		have[p] = true
+	committed := published
+	if base != head {
+		if committed, err = objects(dir, head); err != nil {
+			return nil, err
+		}
 	}
-	return func(id string) ([]byte, error) {
-		p := id + "/recipe.yaml"
-		if !have[p] {
+	read := map[string][]byte{}
+	recipe := func(in map[string]string, id string) ([]byte, error) {
+		object, ok := in[id+"/recipe.yaml"]
+		if !ok {
 			return nil, nil
 		}
-		return git(dir, "show", at+":./"+p)
+		if data, ok := read[object]; ok {
+			return data, nil
+		}
+		data, err := git(dir, "cat-file", "blob", object)
+		if err != nil {
+			return nil, err
+		}
+		read[object] = data
+		return data, nil
+	}
+	return func(id string) (Versions, error) {
+		p, err := recipe(published, id)
+		if err != nil {
+			return Versions{}, err
+		}
+		c, err := recipe(committed, id)
+		return Versions{Published: p, Committed: c}, err
 	}, nil
 }
 
-// AsTheyAre reads the recipes of the items in dir as they are now, for a
-// Writer that has no history to count revisions from.
-func AsTheyAre(dir string) func(id string) ([]byte, error) {
-	return func(id string) ([]byte, error) {
+// objects lists the files in dir as a commit has them, by their paths from
+// dir, with the object that holds each.
+func objects(dir, commit string) (map[string]string, error) {
+	listed, err := git(dir, "ls-tree", "-r", "-z", commit, "--", ".")
+	if err != nil {
+		return nil, err
+	}
+	in := map[string]string{}
+	for _, entry := range strings.Split(string(listed), "\x00") {
+		meta, path, ok := strings.Cut(entry, "\t")
+		if f := strings.Fields(meta); ok && len(f) == 3 && f[1] == "blob" {
+			in[path] = f[2]
+		}
+	}
+	return in, nil
+}
+
+// AsTheyAre reads the recipes of the items in dir as they are now, both as
+// published and as committed, for a Writer that has no history to count
+// revisions from.
+func AsTheyAre(dir string) func(id string) (Versions, error) {
+	return func(id string) (Versions, error) {
 		data, err := os.ReadFile(filepath.Join(dir, id, "recipe.yaml"))
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
+			return Versions{}, nil
 		}
-		return data, err
+		return Versions{Published: data, Committed: data}, err
 	}
 }
 
@@ -233,9 +307,9 @@ type Writer struct {
 	Command string
 	// Update writes the items rather than check them.
 	Update bool
-	// Base reads an item's recipe, by id, as the catalog published it, or
-	// nil when the catalog didn't have the item. Unset, it is Published.
-	Base func(id string) ([]byte, error)
+	// History reads an item's recipe, by id, as the catalog published it
+	// and as HEAD has it. Unset, it is FromGit.
+	History func(id string) (Versions, error)
 }
 
 // Sync writes the items, or checks that the catalog has each one as it
@@ -244,10 +318,10 @@ type Writer struct {
 // recipe doesn't start with the header aren't the writer's and stay.
 func (w Writer) Sync(t testing.TB, items []Item) {
 	t.Helper()
-	base := w.Base
-	if base == nil {
+	history := w.History
+	if history == nil {
 		var err error
-		if base, err = Published(w.Dir); err != nil {
+		if history, err = FromGit(w.Dir); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -262,11 +336,11 @@ func (w Writer) Sync(t testing.TB, items []Item) {
 		if err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
-		published, err := base(it.ID)
+		versions, err := history(it.ID)
 		if err != nil {
 			t.Fatalf("%s: %v", it.ID, err)
 		}
-		want, err := WithRevision(it.Recipe, revision(t, it, published))
+		want, err := WithRevision(it.Recipe, revision(t, it, versions))
 		if err != nil {
 			t.Fatalf("%s: %v", it.ID, err)
 		}
