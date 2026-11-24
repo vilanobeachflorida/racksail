@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
@@ -108,6 +109,83 @@ func TestBtrfsReplacesAMissingDisk(t *testing.T) {
 	e.Machine.Reboot()
 	if _, ok := mounted(t, e.Machine, "/mnt/racksail/tank"); !ok {
 		t.Fatal("the pool didn't mount after the next restart")
+	}
+}
+
+// Unraid's cache pool, Btrfs in RAID 1 on the first partitions of two
+// SSDs, taken in and made writable, loses the disk it was first mounted
+// from as the server's own pools do: it runs and mounts without it, at the
+// next boot too, and a new disk takes its place.
+func TestTakenInCachePoolReplacesAMissingDisk(t *testing.T) {
+	e := newEnv(t, modulestest.Options{Machine: fastMachine()})
+	ctx := context.Background()
+	b := e.Machine.Backend()
+	addDisks(t, e.Machine, partitioned("sdd", "C0001"), partitioned("sde", "C0002"), ssd("sdf", "C0003"))
+	if err := b.Disks.Format(ctx, system.FormatSpec{Type: "btrfs", Devices: []string{"/dev/sdd1", "/dev/sde1"}, Label: "cache", Profiles: system.BtrfsProfiles{Data: "raid1", Metadata: "raid1"}}); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := adopt(t, e, capabilities.PoolItem{Name: "cache", Type: "btrfs", Disks: []capabilities.PoolDisk{
+		{Slot: "cache", Role: "data", Serial: "C0001", SizeBytes: 1e12},
+		{Slot: "cache2", Role: "data", Serial: "C0002", SizeBytes: 1e12},
+	}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Take the cache in", Changes: plan.Changes})
+	pool := plan.Pool.ID
+	e.MustApply(t, changeset.Request{Title: "Writable", Changes: []changeset.Change{action(pool, Pool.Name(), "make_writable", ConfirmInput{Confirm: "cache"})}})
+	resync(t, e, pool)
+	if err := b.Files.WriteFile(ctx, "/mnt/racksail/cache/appdata.db", []byte("kept twice"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	uuid := getPool(t, e, pool).Status.FSUUID
+	if uuid == "" {
+		t.Fatalf("the pool: %+v", getPool(t, e, pool).Status)
+	}
+
+	if err := e.Machine.RemoveDisk("sdd"); err != nil {
+		t.Fatal(err)
+	}
+	resync(t, e, pool)
+	p := getPool(t, e, pool)
+	if p.Status.Health != HealthDegraded || deviceStates(p)["C0001"] != "missing" {
+		t.Fatalf("without a disk: %+v", p.Status)
+	}
+	if unit := readUnit(t, e, system.UnitNameForPath("/mnt/racksail/cache")+".mount"); !strings.Contains(unit, "degraded") || !strings.Contains(unit, uuid) {
+		t.Fatalf("the mount doesn't mount the pool degraded by its filesystem:\n%s", unit)
+	}
+	if rule, err := b.Files.ReadFile(ctx, system.DegradedRulePath("cache"), 0); err != nil || !strings.Contains(string(rule), uuid) {
+		t.Fatalf("the udev rule: %s %v", rule, err)
+	}
+	e.Machine.Reboot()
+	if mt, ok := mounted(t, e.Machine, "/mnt/racksail/cache"); !ok || slices.Contains(mt.Options, "ro") {
+		t.Fatalf("the pool after the restart: %+v", mt)
+	}
+	if data, err := b.Files.ReadFile(ctx, "/mnt/racksail/cache/appdata.db", 0); err != nil || string(data) != "kept twice" {
+		t.Fatalf("the pool's file after the restart: %q %v", data, err)
+	}
+
+	if job := replaceDisk(t, e, pool, "C0001", "C0003"); job.State != jobs.StateSucceeded {
+		t.Fatalf("the replacement job: %+v", job)
+	}
+	resync(t, e, pool)
+	p = getPool(t, e, pool)
+	if !slices.Equal(serials(p), []string{"C0002", "C0003"}) || p.Status.Health != HealthHealthy || len(p.Status.Problems) != 0 || p.Status.Redundancy != 1 {
+		t.Fatalf("after the rebuild: %v %+v", serials(p), p.Status)
+	}
+	if unit := readUnit(t, e, system.UnitNameForPath("/mnt/racksail/cache")+".mount"); strings.Contains(unit, "degraded") {
+		t.Fatalf("the pool still mounts degraded:\n%s", unit)
+	}
+	if _, err := b.Files.Stat(ctx, system.DegradedRulePath("cache")); !errors.Is(err, system.ErrNotFound) {
+		t.Fatalf("the udev rule is left: %v", err)
+	}
+	e.Machine.Reboot()
+	resync(t, e, pool)
+	if _, ok := mounted(t, e.Machine, "/mnt/racksail/cache"); !ok {
+		t.Fatal("the pool didn't mount after the next restart")
+	}
+	if data, err := b.Files.ReadFile(ctx, "/mnt/racksail/cache/appdata.db", 0); err != nil || string(data) != "kept twice" {
+		t.Fatalf("the pool's file after the rebuild: %q %v", data, err)
 	}
 }
 

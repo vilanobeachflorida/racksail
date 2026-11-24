@@ -268,6 +268,13 @@ function panel() {
             reach: "ssh",
           },
           {
+            name: "hestiacp",
+            title: "HestiaCP or VestaCP",
+            description: "Read from a backup.",
+            reach: "upload",
+            reaches: ["upload", "download"],
+          },
+          {
             name: "plesk",
             title: "Plesk",
             description: "Sites and mail from a Plesk server.",
@@ -553,6 +560,8 @@ describe("the migrations", () => {
       await screen.findByText(screens["migration.source.cwp.description"]),
     ).toBeInTheDocument();
     expect(screen.queryByText("Read over SSH as root.")).not.toBeInTheDocument();
+    expect(screen.getByText(screens["migration.source.hestiacp.description"])).toBeInTheDocument();
+    expect(screen.queryByText("Read from a backup.")).not.toBeInTheDocument();
     expect(screen.getByText(screens["migration.source.ssh.title"])).toBeInTheDocument();
     expect(screen.getByText("Sites and mail from a Plesk server.")).toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: /Server/ }), "old.example.net");

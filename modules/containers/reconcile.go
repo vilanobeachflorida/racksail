@@ -434,6 +434,23 @@ func newer(latest string, known []string) bool {
 // appReconciler runs an app's container.
 type appReconciler struct{ m *Module }
 
+// waitSeconds is how long applying an app waits for its container to run.
+const waitSeconds = 60
+
+// appWait is how long applying an app waits for its container: a minute,
+// or for an app with a health check of its own, as long as the engine
+// takes at most to find whether the check passes, up to the most a step
+// waits. A slow app is then ready once it answers its own check, rather
+// than while it is still starting.
+func appWait(h *AppHealthCheck) int {
+	c := healthOf(h)
+	if c == nil || h.Disabled {
+		return waitSeconds
+	}
+	decided := c.StartPeriod + time.Duration(c.Retries+1)*(c.Interval+c.Timeout)
+	return min(max(waitSeconds, int(decided/time.Second)), maxWaitSeconds)
+}
+
 func (r *appReconciler) Plan(ctx context.Context, obj *store.Object[AppSpec, AppStatus], req reconcile.Request) (reconcile.Plan, error) {
 	rd := req.Read
 	eng, err := engineOf(ctx, rd, obj.Scope)
@@ -509,7 +526,7 @@ func (r *appReconciler) Plan(ctx context.Context, obj *store.Object[AppSpec, App
 	pull := obj.Spec.Refresh != obj.Status.Image.Refresh
 	plan.Steps = append(plan.Steps, EnsureContainer.Titled("Run "+obj.Spec.Name, EnsureContainerInput{
 		Engine: eng, Name: spec.Name, Spec: spec, Running: !obj.Spec.Stopped, Pull: pull,
-		Auth: auth, WaitSeconds: 60,
+		Auth: auth, WaitSeconds: appWait(obj.Spec.HealthCheck),
 	}))
 	// The image the app ran stays to roll back to; what nothing uses goes.
 	if moved(obj.Status.Image, obj.Spec.Image, obj.Spec.Digest, pull) {
@@ -894,7 +911,7 @@ func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec,
 	wanted := map[string]bool{}
 	for _, c := range containers {
 		in := EnsureContainerInput{
-			Auth: authFor(c.Image, auth), Engine: eng, Name: c.Name, Spec: c, Running: !obj.Spec.Stopped, Pull: obj.Spec.Refresh != obj.Status.Refresh, WaitSeconds: 60,
+			Auth: authFor(c.Image, auth), Engine: eng, Name: c.Name, Spec: c, Running: !obj.Spec.Stopped, Pull: obj.Spec.Refresh != obj.Status.Refresh, WaitSeconds: waitSeconds,
 		}
 		if f := envFiles[c.Name]; len(f) > 0 {
 			in.EnvFiles, in.EnvRoot = f, obj.Spec.DataDir

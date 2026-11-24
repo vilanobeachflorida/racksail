@@ -180,11 +180,16 @@ var (
 	_ capabilities.BridgeLeaver     = (*bridgeAllocation)(nil)
 )
 
+// networkBridge describes a bridge as network.bridges answers it, with the
+// addresses its DHCP server hands out, as the bridge's file has it.
 func networkBridge(b *store.Object[BridgeSpec, BridgeStatus]) capabilities.NetworkBridge {
 	out := capabilities.NetworkBridge{ID: b.ID, Name: b.Spec.Name, Mode: b.Spec.Mode, Uplink: b.Spec.Uplink, Users: slices.Clone(b.Spec.Users)}
 	for _, s := range b.Spec.Subnets {
 		if p, err := netip.ParsePrefix(s); err == nil {
 			out.Subnets = append(out.Subnets, p)
+			if b.Spec.Mode != capabilities.BridgeLAN && p.Addr().Is4() {
+				out.Leases = append(out.Leases, dhcpRange(p))
+			}
 		}
 	}
 	return out

@@ -132,7 +132,7 @@ resources:
 }
 
 func TestHasFeature(t *testing.T) {
-	v2 := []string{"fpu", "sse2", "cx16", "lahf_lm", "popcnt", "sse4_1", "sse4_2", "ssse3"}
+	v2 := []string{"fpu", "sse2", "cx16", "lahf_lm", "pni", "popcnt", "sse4_1", "sse4_2", "ssse3"}
 	for _, c := range []struct {
 		name    string
 		facts   system.MachineFacts
@@ -141,6 +141,7 @@ func TestHasFeature(t *testing.T) {
 	}{
 		{"an x86-64-v2 processor", system.MachineFacts{Arch: "amd64", CPU: system.CPUInfo{Flags: v2}}, "x86-64-v2", true},
 		{"a first x86-64 processor", system.MachineFacts{Arch: "amd64", CPU: system.CPUInfo{Flags: []string{"fpu", "sse2", "cx16", "lahf_lm"}}}, "x86-64-v2", false},
+		{"a processor without SSE3", system.MachineFacts{Arch: "amd64", CPU: system.CPUInfo{Flags: slices.DeleteFunc(slices.Clone(v2), func(f string) bool { return f == "pni" })}}, "x86-64-v2", false},
 		{"an ARM processor", system.MachineFacts{Arch: "arm64", CPU: system.CPUInfo{Flags: []string{"fp", "asimd"}}}, "x86-64-v2", true},
 		{"a processor flag", system.MachineFacts{Arch: "amd64", CPU: system.CPUInfo{Flags: v2}}, "sse4_2", true},
 		{"a missing processor flag", system.MachineFacts{Arch: "amd64", CPU: system.CPUInfo{Flags: v2}}, "avx2", false},
@@ -251,6 +252,95 @@ func TestUninstallKeepsWhatHoldsData(t *testing.T) {
 				kept := err == nil && !r.Deleted() && r.Labels["racksail.com/kept-from"] == "wordpress"
 				if kept != want {
 					t.Errorf("the %s is kept: %v, want %v", res.Name, kept, want)
+				}
+			}
+		})
+	}
+}
+
+// An upgrade to a version that drops resources keeps those that hold data
+// worth keeping, as uninstalling with the data does, and what they refer
+// to or need, detached from the installation, and removes the rest.
+func TestUpgradeKeepsWhatItDropsThatHoldsData(t *testing.T) {
+	ctx := context.Background()
+	v1 := wordpress + "health:\n  - {type: resource, target: wordpress}\n"
+	// 6.9.0 keeps the posts in a database of its own and serves no site,
+	// so the site and the database 6.8.3 made are dropped.
+	v2 := strings.Replace(v1[:strings.Index(v1, "resources:\n")], `version: "6.8.3"`, `version: "6.9.0"`, 1) +
+		"resources:\n  - name: posts\n    kind: databases.database\n    spec: {name: posts, owner: {password: \"${inputs.dbPassword}\"}}\n" +
+		"health:\n  - {type: resource, target: posts}\n"
+	for _, tc := range []struct {
+		name                   string
+		dataKinds, holds       map[string]bool
+		keepSite, keepDatabase bool
+		// byName installs a 6.8.3 whose site gives its database's name
+		// rather than its ID, so only its entry in the recipe ties them.
+		byName bool
+	}{
+		// The site refers to its database, which stays with it.
+		{"the site holds data", map[string]bool{"web.site": true, "databases.database": true}, map[string]bool{"web.site": true}, true, true, false},
+		{"the database holds data", map[string]bool{"web.site": true, "databases.database": true}, map[string]bool{"databases.database": true}, false, true, false},
+		{"neither holds any now", map[string]bool{"web.site": true, "databases.database": true}, nil, false, false, false},
+		{"sites hold none of their own", map[string]bool{"databases.database": true}, map[string]bool{"web.site": true, "databases.database": true}, false, true, false},
+		// What the kept site's entry in 6.8.3 depends on stays with it.
+		{"the site needs a database that holds none", map[string]bool{"web.site": true}, map[string]bool{"web.site": true}, true, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newCatalogServer(t)
+			installed := v1
+			if tc.byName {
+				installed = strings.Replace(v1, `database: "${resources.db.id}"`, "database: wordpress", 1)
+			}
+			c.add(installed, nil)
+			p := newPanel(t, func(o *EngineOptions) {
+				o.DataKinds = func(kind string) bool { return tc.dataKinds[kind] }
+				o.HoldsData = func(ctx context.Context, r *store.Resource) (bool, error) { return tc.holds[r.Kind], nil }
+			})
+			cat := p.addCatalog(t, c, c.srv.URL)
+			if _, err := p.catalogs.Sync(ctx, cat); err != nil {
+				t.Fatal(err)
+			}
+			req, err := p.recipes.InstallRequest(ctx, InstallInput{
+				Source: Source{Catalog: cat, Item: "wordpress"}, Scope: p.newAccount(t),
+				Inputs: map[string]any{"domain": "blog.example.com", "dbPassword": "correct horse"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cs := p.submit(t, req); cs.State != changeset.StateApplied {
+				t.Fatalf("install: %s %s", cs.State, cs.Error)
+			}
+			before, err := InstallationKind.Get(ctx, p.store, req.Changes[0].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.add(v2, nil)
+			if _, err := p.catalogs.Sync(ctx, cat); err != nil {
+				t.Fatal(err)
+			}
+			up, err := p.recipes.UpgradeRequest(ctx, before.ID, UpgradeInput{Inputs: map[string]any{"dbPassword": "correct horse"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cs := p.submit(t, up); cs.State != changeset.StateApplied {
+				t.Fatalf("upgrade: %s %s", cs.State, cs.Error)
+			}
+			after, err := InstallationKind.Get(ctx, p.store, before.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(after.Spec.Resources) != 1 || after.Spec.Resources[0].Name != "posts" {
+				t.Errorf("after the upgrade the installation has %+v", after.Spec.Resources)
+			}
+			for _, res := range before.Spec.Resources {
+				want := tc.keepSite
+				if res.Kind == "databases.database" {
+					want = tc.keepDatabase
+				}
+				r, err := p.store.Get(ctx, res.ID)
+				kept := err == nil && !r.Deleted() && r.Labels["racksail.com/kept-from"] == "wordpress"
+				if gone := store.ErrNotFound.Is(err) || err == nil && r.Deleted(); kept != want || !kept && !gone {
+					t.Errorf("the %s is kept: %v, want %v (%v)", res.Name, kept, want, err)
 				}
 			}
 		})

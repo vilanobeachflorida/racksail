@@ -154,11 +154,32 @@ func TestRenderFirewallGolden(t *testing.T) {
 	}
 }
 
+// A bridge's DHCP server hands out the upper half of its network, and of a
+// large one as many addresses as systemd-networkd is given, so the lower
+// half stays for fixed addresses; network.bridges says which it hands out.
 func TestDHCPPool(t *testing.T) {
-	for prefix, want := range map[string][2]int{"10.64.0.0/24": {10, 245}, "10.64.0.0/29": {2, 5}, "10.64.0.0/16": {10, 65525}, "10.64.0.0/30": {2, 1}} {
-		offset, size := dhcpPool(netip.MustParsePrefix(prefix))
+	for prefix, want := range map[string][2]int{
+		"10.64.0.0/24": {128, 127}, "10.64.0.0/29": {4, 3}, "10.64.0.0/16": {32768, 32767}, "10.64.0.0/30": {2, 1},
+		"10.64.0.0/15": {32768, 65535}, "10.0.0.0/8": {32768, 65535},
+	} {
+		p := netip.MustParsePrefix(prefix)
+		offset, size := dhcpPool(p)
 		if offset != want[0] || size != want[1] {
 			t.Errorf("dhcpPool(%s) = %d, %d, want %v", prefix, offset, size, want)
+		}
+		file := system.NetworkFile{Name: "rsbr0", MatchName: "rsbr0", ConfigureWithoutCarrier: true,
+			Addresses: []string{netip.PrefixFrom(p.Addr().Next(), p.Bits()).String()}, DHCPServer: &system.DHCPServer{PoolOffset: offset, PoolSize: size}}
+		if _, err := (system.NetworkConfig{NetDevs: []system.NetDev{{Name: "rsbr0", Kind: "bridge"}}, Networks: []system.NetworkFile{file}}).Render(); err != nil {
+			t.Errorf("the pool of %s doesn't render: %v", prefix, err)
+		}
+	}
+	for prefix, want := range map[string][2]string{
+		"10.64.0.0/24": {"10.64.0.128", "10.64.0.254"}, "10.64.3.0/29": {"10.64.3.4", "10.64.3.6"},
+		"10.64.0.0/30": {"10.64.0.2", "10.64.0.2"}, "10.0.0.0/8": {"10.0.128.0", "10.1.127.254"},
+	} {
+		r := dhcpRange(netip.MustParsePrefix(prefix))
+		if r.First.String() != want[0] || r.Last.String() != want[1] {
+			t.Errorf("dhcpRange(%s) = %s-%s, want %v", prefix, r.First, r.Last, want)
 		}
 	}
 }

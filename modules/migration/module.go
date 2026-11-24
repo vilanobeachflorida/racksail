@@ -24,6 +24,7 @@ import (
 	// The sources the module comes with register themselves.
 	_ "github.com/vilanobeachflorida/racksail/modules/migration/cwp"
 	_ "github.com/vilanobeachflorida/racksail/modules/migration/generic"
+	_ "github.com/vilanobeachflorida/racksail/modules/migration/hestia"
 	_ "github.com/vilanobeachflorida/racksail/modules/migration/unraid"
 )
 

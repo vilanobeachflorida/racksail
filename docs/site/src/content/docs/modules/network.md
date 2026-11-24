@@ -56,6 +56,8 @@ VMs and containers attach to bridges, which are made for them when they need one
 
 Bridges are named `rsbr0`, `rsbr1` and so on. One made for a VM or a container gets the first free network from `10.64.0.0/24` on that none of the server's own networks overlaps and, when it asks for IPv6, a `/64` of the server's own unique local prefix; one you add names an IPv4 network, an IPv6 `/64` or both, from the private ranges, and may not overlap a network the server is on. A NAT bridge turns on IP forwarding, which stays on; with IPv6, interfaces that take router advertisements are told to go on taking them, so the server keeps the routes they give.
 
+On the IPv4 network of a NAT or isolated bridge, the server has the first address and the DHCP server hands out the upper half, `.128` to `.254` of a `/24`. The lower half, `.2` to `.127` of a `/24`, is for fixed addresses, which no lease ever takes: VMs' cards get their fixed addresses there, and one in the upper half is refused. On a network larger than a `/16`, the DHCP server hands out the 65,535 addresses after the first 32,768.
+
 Guests on a bridge reach each other, so a NAT or isolated bridge made for an account's VMs and containers is that account's alone: another account's get a bridge of their own, and the server's own VMs never share one with an account's. A bridge on the local network is shared by whatever attaches to it, as the network it bridges is. Guests on an isolated bridge reach nothing of the server's but its DHCP. The bridges that container engines and hypervisors running beside Racksail make, such as `docker0`, `br-*`, `podman*`, `incusbr*` and `virbr*`, may send traffic out, which those engines filter further themselves.
 
 ## IP addresses
