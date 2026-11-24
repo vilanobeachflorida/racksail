@@ -97,6 +97,9 @@ function PairCard({ pair, servers }: { pair: Standby; servers: readonly Server[]
               : t(m("cluster.standby.serving"))}
           </Alert>
         ) : null}
+        {st?.state === "standing-by" && st.down && st.reached ? (
+          <Alert tone="warning">{t(m("cluster.standby.reached"))}</Alert>
+        ) : null}
         {st?.error ? <Alert tone="danger">{st.error}</Alert> : null}
         {pair.spec.failover?.method !== "floating-ip" && !isOn(states, "dns") ? (
           <Alert tone="warning">{t(m("cluster.standby.noDns"))}</Alert>

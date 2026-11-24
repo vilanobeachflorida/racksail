@@ -700,6 +700,29 @@ describe("standby and failover", () => {
     expect(screen.queryByText(/^The DNS module is off/)).toBeNull();
   });
 
+  it("says a pair doesn't fail over on its own while the standby reaches the primary", async () => {
+    show("/cluster/standby", {
+      "GET /api/v1/cluster/standby-pairs": () =>
+        json({
+          items: [
+            {
+              ...pair,
+              status: {
+                ...pair.status,
+                phase: "degraded",
+                down: "2026-11-10T04:05:00Z",
+                reached: "2026-11-10T04:15:00Z",
+              },
+            },
+          ],
+        }),
+    });
+    expect(
+      await screen.findByText(/^The panel doesn't reach the primary, but the standby reaches/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Fail over" })).toBeInTheDocument();
+  });
+
   it("says a pair can't point records at the standby while the DNS module is off", async () => {
     const user = userEvent.setup();
     show(

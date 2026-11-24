@@ -1,0 +1,105 @@
+package cluster
+
+import (
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// A pair doesn't fail over on its own while its standby still reaches the
+// websites of the primary, which only the panel lost, since both servers
+// would then run the accounts: the pair says so, and fails over once the
+// standby doesn't reach them either.
+func TestAutomaticFailoverAsksTheStandby(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, machine := clusterOfTwo(t)
+	primary := storeServer(t, e, ServerSpec{Name: "web3", Address: "10.0.0.13", PublicAddresses: []string{"203.0.113.13"}}, true)
+	long := time.Now().UTC().Add(-time.Hour)
+	id := store.NewID(Standby.Info().Prefix)
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{
+			Meta: store.Meta{ID: id, Kind: Standby.Name(), Scope: store.ServerScope()},
+			Spec: modulestest.JSON(t, StandbySpec{Name: "web3-standby", Primary: primary, Standby: web2, Paused: true,
+				Failover: FailoverSpec{Automatic: true}}),
+			Status: modulestest.JSON(t, StandbyStatus{State: StateStandingBy, Copy: "copy", LastCopy: &long, Down: &long}),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pair := func() *store.Object[StandbySpec, StandbyStatus] {
+		t.Helper()
+		p, err := Standby.Get(ctx, e.Store, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	// web2 reaches web3's public address, though not its cluster address.
+	machine.SetReachable("203.0.113.13:443", true, "")
+	m.watchStandbys(ctx)
+	e.Settle(t)
+	p := pair()
+	if p.Status.State != StateStandingBy || p.Status.Reached == nil || p.Status.Phase != store.PhaseDegraded ||
+		!strings.Contains(p.Status.Message, "the standby reaches its websites") {
+		t.Fatalf("a pair whose standby reaches the primary's websites shows %+v", p.Status)
+	}
+	reached := *p.Status.Reached
+	m.watchStandbys(ctx)
+	e.Settle(t)
+	if p := pair(); p.Status.State != StateStandingBy || p.Status.Reached == nil || !p.Status.Reached.Equal(reached) {
+		t.Fatalf("looking again shows %+v, want it standing by, reached since %s", p.Status, reached)
+	}
+
+	machine.SetReachable("203.0.113.13:443", false, "")
+	machine.SetReachable("10.0.0.13:443", true, "")
+	m.watchStandbys(ctx)
+	e.Settle(t)
+	if p := pair(); p.Status.State != StateFailedOver || p.Status.Reached != nil {
+		t.Errorf("a pair whose standby doesn't reach the primary's websites either shows %+v", p.Status)
+	}
+}
+
+// Reaching another server's websites tries ports 443 and 80 of each
+// address and answers with the first that took the connection, in the
+// order asked, and only for other servers' addresses.
+func TestReachTriesTheWebsitesInOrder(t *testing.T) {
+	ctx := t.Context()
+	_, m, web2, machine := clusterOfTwo(t)
+	c, err := m.agentOf(ctx, web2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := netip.MustParseAddr("203.0.113.21"), netip.MustParseAddr("2001:db8::22")
+	reach := func() string {
+		t.Helper()
+		res, err := Reach.Call(ctx, c, ReachInput{Addresses: []netip.Addr{first, second}}, agent.CallOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Reached
+	}
+	if got := reach(); got != "" {
+		t.Errorf("nothing answering reached %q", got)
+	}
+	machine.SetReachable("[2001:db8::22]:443", true, "")
+	machine.SetReachable("203.0.113.21:80", true, "")
+	if got := reach(); got != "203.0.113.21:80" {
+		t.Errorf("reached %q, want the first address's port 80", got)
+	}
+	for _, in := range []ReachInput{
+		{},
+		{Addresses: []netip.Addr{netip.MustParseAddr("127.0.0.1")}},
+		{Addresses: []netip.Addr{netip.IPv6Unspecified()}},
+		{Addresses: make([]netip.Addr, maxReach+1)},
+	} {
+		if err := in.Validate(); err == nil {
+			t.Errorf("trying %v was let through", in.Addresses)
+		}
+	}
+}

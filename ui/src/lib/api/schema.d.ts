@@ -23657,7 +23657,7 @@ export interface components {
              * @description How long the primary may not answer before an automatic failover, in minutes; 5 when left out
              */
             afterMinutes?: number;
-            /** @description Fail over on its own once the primary hasn't answered for afterMinutes */
+            /** @description Fail over on its own once the primary hasn't answered for afterMinutes, unless the standby still reaches its websites */
             automatic?: boolean;
             /**
              * @description dns points the accounts' DNS records at the standby, and keeps their TTLs at 300 seconds at most while the pair stands, so resolvers soon follow; floating-ip moves a failover address to it through its provider. dns when left out
@@ -24600,6 +24600,11 @@ export interface components {
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
             /** @description The failover address's provider entry before the failover, which failing back gives back */
             provider?: string;
+            /**
+             * Format: date-time
+             * @description Since when the standby reaches the websites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own
+             */
+            reached?: string;
             /** @description What runs on the standby since it took over */
             resources?: string[] | null;
             /**

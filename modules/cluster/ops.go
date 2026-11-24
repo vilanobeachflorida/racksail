@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/netip"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -114,6 +117,79 @@ var PlaceCopy = agent.Register(agent.Def[PlaceCopyInput, PlaceCopyResult]{
 		effect.DiskBytes = res.Bytes
 		res.Result = agent.Changed(effect)
 		return res, nil
+	},
+})
+
+// ReachInput names the addresses of another server whose websites this
+// one tries to reach.
+type ReachInput struct {
+	Addresses []netip.Addr `json:"addresses" minItems:"1" maxItems:"8" doc:"The other server's addresses, those visitors reach it at"`
+}
+
+// Validate implements agent.Input.
+func (in ReachInput) Validate() error {
+	if len(in.Addresses) == 0 || len(in.Addresses) > maxReach {
+		return fmt.Errorf("give from 1 to %d addresses", maxReach)
+	}
+	for _, a := range in.Addresses {
+		if !a.IsValid() || a.IsUnspecified() || a.IsLoopback() || a.IsMulticast() {
+			return fmt.Errorf("%s isn't another server's address", a)
+		}
+	}
+	return nil
+}
+
+// ReachResult says whether the websites answered.
+type ReachResult struct {
+	// Reached is the first address and port that took the connection, in
+	// the order asked; empty when none did.
+	Reached string `json:"reached,omitempty" doc:"The first address and port that took the connection, in the order given; empty when none did"`
+}
+
+const (
+	// maxReach is how many addresses one call tries.
+	maxReach = 8
+	// reachTimeout is how long each connection may take.
+	reachTimeout = 5 * time.Second
+)
+
+// reachPorts are the websites' ports a call tries on each address.
+var reachPorts = []string{"443", "80"}
+
+// Reach has the standby of a pair try the websites of its primary when the
+// panel doesn't reach the primary: one that still takes their connections
+// serves its visitors, so the pair doesn't fail over on its own.
+var Reach = agent.Register(agent.Def[ReachInput, ReachResult]{
+	Name:     "cluster.Reach",
+	Summary:  "Try to reach another server's websites",
+	ReadOnly: true,
+	Description: "Connects to ports 443 and 80 of each address given, all at once, and says the first, in the order given, that took the connection within five seconds. " +
+		"Nothing is sent: the standby of a pair asks it of its primary when the panel doesn't reach the primary.",
+	Run: func(ctx context.Context, env *agent.Env, in ReachInput) (ReachResult, error) {
+		var targets []string
+		for _, a := range in.Addresses {
+			for _, port := range reachPorts {
+				targets = append(targets, net.JoinHostPort(a.Unmap().String(), port))
+			}
+		}
+		took := make([]bool, len(targets))
+		done := make(chan struct{}, len(targets))
+		for i, target := range targets {
+			go func() {
+				defer func() { done <- struct{}{} }()
+				res, err := env.System.Probe.Dial(ctx, system.DialRequest{Address: target, Timeout: reachTimeout})
+				took[i] = err == nil && res.Connected
+			}()
+		}
+		for range targets {
+			<-done
+		}
+		for i, target := range targets {
+			if took[i] {
+				return ReachResult{Reached: target}, nil
+			}
+		}
+		return ReachResult{}, nil
 	},
 })
 

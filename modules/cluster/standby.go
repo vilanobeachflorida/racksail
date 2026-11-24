@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"path"
 	"slices"
 	"sort"
@@ -69,7 +70,7 @@ type FailoverSpec struct {
 	Address  store.ID `json:"address,omitempty" doc:"For floating-ip, the failover address that moves to the standby"`
 	Provider store.ID `json:"provider,omitempty" doc:"For floating-ip, the failover provider entry that routes the address to the standby"`
 	// Automatic fails over when the primary stops answering.
-	Automatic bool `json:"automatic,omitempty" doc:"Fail over on its own once the primary hasn't answered for afterMinutes"`
+	Automatic bool `json:"automatic,omitempty" doc:"Fail over on its own once the primary hasn't answered for afterMinutes, unless the standby still reaches its websites"`
 	After     int  `json:"afterMinutes,omitempty" minimum:"2" maximum:"1440" doc:"How long the primary may not answer before an automatic failover, in minutes; 5 when left out"`
 }
 
@@ -87,6 +88,9 @@ type StandbyStatus struct {
 	FailedOver *time.Time        `json:"failedOver,omitempty" doc:"When the standby took over"`
 	// Down is when the primary was first seen not answering.
 	Down *time.Time `json:"down,omitempty" doc:"Since when the primary hasn't answered"`
+	// Reached is when the standby was first found to reach the websites
+	// of the primary, which doesn't answer the panel.
+	Reached *time.Time `json:"reached,omitempty" doc:"Since when the standby reaches the websites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own"`
 	// Provider is the address's provider before a failover moved it.
 	Provider store.ID `json:"provider,omitempty" doc:"The failover address's provider entry before the failover, which failing back gives back"`
 	Error    string   `json:"error,omitempty" doc:"Why the last copy, failover or failback failed"`
@@ -356,6 +360,8 @@ func standbyPhase(spec StandbySpec, st StandbyStatus) (store.Phase, string) {
 		return store.PhaseApplying, ""
 	case st.Error != "":
 		return store.PhaseDegraded, st.Error
+	case st.State == StateStandingBy && st.Down != nil && st.Reached != nil:
+		return store.PhaseDegraded, "The panel doesn't reach the primary, but the standby reaches its websites, so the pair doesn't fail over on its own."
 	case st.State == StateFailedOver:
 		return store.PhaseDegraded, "The standby serves the primary's accounts."
 	case st.LastCopy == nil && !spec.Paused:
@@ -950,7 +956,7 @@ func (m *Module) failoverWith(ctx context.Context, id store.ID, in FailoverInput
 	}
 	now := time.Now().UTC()
 	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) {
-		st.State, st.FailedOver, st.Provider, st.Down = StateFailedOver, &now, provider, nil
+		st.State, st.FailedOver, st.Provider, st.Down, st.Reached = StateFailedOver, &now, provider, nil, nil
 	}); err != nil {
 		return err
 	}
@@ -1418,8 +1424,8 @@ func (m *Module) watchStandbys(ctx context.Context) {
 		}
 		if gone := goneServer(ctx, svc.Store, p.Spec); gone != "" {
 			msg := "The server " + serverLabel(ctx, svc.Store, gone) + " was removed from the cluster, so the pair neither copies nor fails over any more. Remove the pair."
-			if p.Status.Error != msg || p.Status.Down != nil {
-				_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Error, st.Down = msg, nil })
+			if p.Status.Error != msg || p.Status.Down != nil || p.Status.Reached != nil {
+				_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Error, st.Down, st.Reached = msg, nil, nil })
 			}
 			continue
 		}
@@ -1435,12 +1441,24 @@ func (m *Module) watchStandbys(ctx context.Context) {
 				continue
 			}
 			if p.Spec.Failover.Automatic && p.Status.Copy != "" && now.Sub(*p.Status.Down) >= p.Spec.Failover.after() {
+				// A primary whose websites the standby still reaches serves
+				// its visitors: only the panel lost it, and failing over
+				// would leave both servers running the accounts.
+				if m.standbyReaches(ctx, p) {
+					if p.Status.Reached == nil {
+						_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Reached = &now })
+					}
+					continue
+				}
+				if p.Status.Reached != nil {
+					_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Reached = nil })
+				}
 				_, _ = svc.Jobs.Enqueue(ctx, jobStandbyFailover, standbyArgs{Standby: p.ID},
 					jobs.Options{Title: "Fail " + p.Spec.Name + " over to its standby", Actor: auth.System("cluster"), Resource: p.ID})
 			}
 		case p.Status.State == StateStandingBy:
-			if p.Status.Down != nil {
-				_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Down = nil })
+			if p.Status.Down != nil || p.Status.Reached != nil {
+				_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Down, st.Reached = nil, nil })
 			}
 			if !p.Spec.Paused && (p.Status.NextCopy == nil || !now.Before(*p.Status.NextCopy)) {
 				if _, busy := m.moving.Load(p.ID); !busy {
@@ -1450,6 +1468,38 @@ func (m *Module) watchStandbys(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// standbyReaches reports whether a pair's standby reaches the websites of
+// its primary at the addresses visitors reach it at: its public ones, or
+// its address when it has none.
+func (m *Module) standbyReaches(ctx context.Context, p *store.Object[StandbySpec, StandbyStatus]) bool {
+	svc := m.services()
+	s, err := Server.Get(ctx, svc.Store, p.Spec.Primary)
+	if err != nil {
+		return false
+	}
+	var addrs []netip.Addr
+	for _, v := range s.Spec.PublicAddresses {
+		if a, err := netip.ParseAddr(v); err == nil {
+			addrs = append(addrs, a)
+		}
+	}
+	if a, err := netip.ParseAddr(s.Spec.Address); err == nil && len(addrs) == 0 {
+		addrs = append(addrs, a)
+	}
+	if len(addrs) == 0 {
+		return false
+	}
+	if len(addrs) > maxReach {
+		addrs = addrs[:maxReach]
+	}
+	c, err := m.agentOf(ctx, p.Spec.Standby)
+	if err != nil {
+		return false
+	}
+	res, err := Reach.Call(ctx, c, ReachInput{Addresses: addrs}, agent.CallOptions{Owner: p.ID})
+	return err == nil && res.Reached != ""
 }
 
 // goneServer returns the server of a pair that was removed from the

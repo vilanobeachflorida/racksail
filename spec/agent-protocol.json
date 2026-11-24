@@ -3416,6 +3416,38 @@
         ],
         "type": "object"
       },
+      "ClusterReachInput": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "description": "The other server's addresses, those visitors reach it at",
+            "items": {
+              "format": "ip",
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "addresses"
+        ],
+        "type": "object"
+      },
+      "ClusterReachResult": {
+        "additionalProperties": false,
+        "properties": {
+          "reached": {
+            "description": "The first address and port that took the connection, in the order given; empty when none did",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ConfigureUpdatesInput": {
         "additionalProperties": false,
         "properties": {
@@ -46456,6 +46488,119 @@
           }
         },
         "summary": "Put a copy's files in place",
+        "tags": [
+          "cluster"
+        ]
+      }
+    },
+    "/v1/ops/cluster.Reach": {
+      "post": {
+        "description": "Connects to ports 443 and 80 of each address given, all at once, and says the first, in the order given, that took the connection within five seconds. Nothing is sent: the standby of a pair asks it of its primary when the panel doesn't reach the primary.",
+        "operationId": "cluster.Reach",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClusterReachInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterReachResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Try to reach another server's websites",
         "tags": [
           "cluster"
         ]

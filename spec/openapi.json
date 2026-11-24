@@ -10836,7 +10836,7 @@
             "type": "integer"
           },
           "automatic": {
-            "description": "Fail over on its own once the primary hasn't answered for afterMinutes",
+            "description": "Fail over on its own once the primary hasn't answered for afterMinutes, unless the standby still reaches its websites",
             "type": "boolean"
           },
           "method": {
@@ -12629,6 +12629,11 @@
           },
           "provider": {
             "description": "The failover address's provider entry before the failover, which failing back gives back",
+            "type": "string"
+          },
+          "reached": {
+            "description": "Since when the standby reaches the websites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own",
+            "format": "date-time",
             "type": "string"
           },
           "resources": {
