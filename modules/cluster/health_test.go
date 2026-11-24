@@ -65,7 +65,8 @@ func TestHealthChecks(t *testing.T) {
 // The health report says when a standby stops keeping up: the standby
 // panel's replica not arriving for ten minutes, Litestream not running on
 // the panel's server, and a pair that hasn't copied for three of its
-// intervals, unless it is paused or its standby serves already. Monitoring
+// intervals, unless it is paused or its standby serves already. It also
+// says when a pair's standby serves while its primary answers. Monitoring
 // gets how long ago each last arrived.
 func TestStandbysBehind(t *testing.T) {
 	ctx := t.Context()
@@ -99,6 +100,7 @@ func TestStandbysBehind(t *testing.T) {
 	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "daily", Standby: web2, Every: 1440}, StandbyStatus{State: StateStandingBy, LastCopy: &old})
 	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "paused", Standby: web2, Paused: true}, StandbyStatus{State: StateStandingBy, LastCopy: &old})
 	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "serving", Standby: web2}, StandbyStatus{State: StateFailedOver, LastCopy: &old})
+	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "silent", Primary: web2, Standby: "srv_other"}, StandbyStatus{State: StateFailedOver, LastCopy: &old})
 	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "fresh", Standby: web2}, StandbyStatus{State: StateStandingBy, LastCopy: &recent})
 
 	err := check()
@@ -108,10 +110,16 @@ func TestStandbysBehind(t *testing.T) {
 	if !ErrStandbyBehind.Is(err) || !strings.Contains(err.Error(), "behind hasn't copied for 120 minutes") {
 		t.Errorf("a pair two hours behind = %v", err)
 	}
-	for _, name := range []string{"daily", "paused", "serving", "fresh"} {
+	for _, name := range []string{"daily", "paused", "serving", "silent", "fresh"} {
 		if strings.Contains(err.Error(), "pair "+name+" ") {
 			t.Errorf("the pair %s counts as behind: %v", name, err)
 		}
+	}
+	if !ErrStandbyPrimaryUp.Is(err) || !strings.Contains(err.Error(), "pair serving, the panel's server, answers") {
+		t.Errorf("a pair whose standby serves while the panel's server answers = %v", err)
+	}
+	if strings.Contains(err.Error(), "pair silent,") {
+		t.Errorf("a pair whose primary doesn't answer counts as answering: %v", err)
 	}
 	if ErrLitestreamDown.Is(err) {
 		t.Errorf("Litestream counts as down while it isn't asked to run: %v", err)

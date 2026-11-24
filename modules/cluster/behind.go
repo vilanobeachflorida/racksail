@@ -26,7 +26,9 @@ const (
 // standbysBehind reports what keeps a standby from being ready to take
 // over: the standby panel's replica not arriving, Litestream not running
 // on the panel's server, and pairs that stopped copying. A paused pair, or
-// one whose standby serves already, isn't expected to copy.
+// one whose standby serves already, isn't expected to copy; one whose
+// standby serves while its primary answers is reported instead, since the
+// primary still runs what it ran for their accounts, on what it had then.
 func (m *Module) standbysBehind(ctx context.Context, svc *modules.Services) error {
 	if svc == nil || svc.Store == nil {
 		return nil
@@ -57,7 +59,21 @@ func (m *Module) standbysBehind(ctx context.Context, svc *modules.Services) erro
 		return err
 	}
 	for _, p := range pairs {
-		if p.Deleted() || p.Spec.Paused || (p.Status.State != StateStandingBy && p.Status.State != "") {
+		if p.Deleted() {
+			continue
+		}
+		if p.Status.State == StateFailedOver || p.Status.State == StateFailingBack && p.Status.Error != "" {
+			// The panel's own server answers whenever this runs.
+			up := p.Spec.Primary == ""
+			if !up {
+				up, _ = m.online(p.Spec.Primary)
+			}
+			if up {
+				behind = append(behind, ErrStandbyPrimaryUp.New("server", serverLabel(ctx, svc.Store, p.Spec.Primary), "name", p.Spec.Name))
+			}
+			continue
+		}
+		if p.Spec.Paused || (p.Status.State != StateStandingBy && p.Status.State != "") {
 			continue
 		}
 		since := p.CreatedAt
