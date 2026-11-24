@@ -748,7 +748,7 @@ func (b *builder) apps() {
 			// bridge here it would leave through this server's own
 			// connection, unseen.
 			app.Network, mapped = "bridge", false
-			b.warn(key, "%s sends its traffic through the old server's WireGuard tunnel %s, which doesn't come over: it comes over stopped and reached by no port, so its traffic doesn't go out through this server's own connection instead, until you give it a network on its page, such as a VPN container's.", t.Name, t.Network)
+			b.warn(key, "%s sends its traffic through the old server's WireGuard tunnel %s, which doesn't come over: it comes over stopped and reached by no port, rather than sending that traffic out through this server's own connection. Start it on its page if it may, or run it in a stack behind a VPN container instead.", t.Name, t.Network)
 		case capabilities.UnraidLANNetwork.MatchString(n):
 			app.Network, mapped = t.Network, false
 			b.warn(key, "%s", b.lanWords(t))
