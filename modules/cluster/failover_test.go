@@ -263,6 +263,88 @@ func moveAccount(t *testing.T, e *modulestest.Env, account, to store.ID) {
 	t.Fatalf("no move of %s", account)
 }
 
+// repointOf is the last time a move or failover pointed an account's
+// records elsewhere.
+func repointOf(t *testing.T, dns *movingDNS, account store.ID) repoint {
+	t.Helper()
+	got := dns.moves()
+	for i := len(got) - 1; i >= 0; i-- {
+		if got[i].account == account {
+			return got[i]
+		}
+	}
+	t.Fatalf("the records of %s weren't pointed anywhere: %+v", account, got)
+	return repoint{}
+}
+
+// An account moving off the standby that took it over points its records
+// away from the pair's failover address, which they point at there; one
+// of the panel's own moving onto the standby gets the standby's addresses.
+func TestMoveRepointsFromTheFailoverAddress(t *testing.T) {
+	ctx := t.Context()
+	floating, provider := store.NewID(floatingKind.Info().Prefix), store.NewID("nfprov")
+	address := netip.MustParseAddr("203.0.113.40")
+	addrs := capabilitiestest.NewAddresses(capabilities.NetworkAddress{ID: floating, IP: address, Prefix: 32, Interface: "eth0", Role: capabilities.AddressReserved})
+	dns := &movingDNS{DNS: capabilitiestest.NewDNS("example.com")}
+	e, m, web2, _ := clusterOfTwoWith(t, []capabilities.Provision{capabilities.Addresses.Provide(addrs)}, []capabilities.Provision{capabilities.DNS.Provide(dns)})
+	scope, _ := accountWithPage(t, e, "# v1\n")
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: floating, Kind: floatingKind.Name(), Scope: store.ServerScope()}, Spec: modulestest.JSON(t, pageSpec{Name: address.String()})})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	addrs.Failover(floating, provider)
+	id := pairOf(t, e, m, web2, FailoverSpec{Method: FailoverFloatingIP, Address: floating, Provider: provider})
+	if err := m.failover(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	// An account opened on the panel's own server once the standby serves.
+	other, _ := accountWithPage(t, e, "# other\n")
+
+	moveAccount(t, e, scope.ID, "")
+	if got := repointOf(t, dns, scope.ID); !slices.Contains(got.from, address) {
+		t.Errorf("moving off the standby pointed the records from %v, without the failover address %s they point at", got.from, address)
+	}
+	moveAccount(t, e, other.ID, web2)
+	if got, want := repointOf(t, dns, other.ID), m.serverAddrs(ctx, web2); !slices.Equal(got.to, want) {
+		t.Errorf("moving onto the standby pointed the records at %v, want its own %v", got.to, want)
+	}
+}
+
+// An account moving onto the primary of a pair that fails over by floating
+// IP points its records at the pair's failover address, which a failover
+// carries to the standby with the account.
+func TestMoveOntoAPrimaryPointsAtItsFailoverAddress(t *testing.T) {
+	ctx := t.Context()
+	floating, provider := store.NewID(floatingKind.Info().Prefix), store.NewID("nfprov")
+	address := netip.MustParseAddr("203.0.113.40")
+	addrs := capabilitiestest.NewAddresses(capabilities.NetworkAddress{ID: floating, IP: address, Prefix: 32, Interface: "eth0", Role: capabilities.AddressReserved})
+	dns := &movingDNS{DNS: capabilitiestest.NewDNS("example.com")}
+	e, m, web2, _ := clusterOfTwoWith(t, []capabilities.Provision{capabilities.Addresses.Provide(addrs)}, []capabilities.Provision{capabilities.DNS.Provide(dns)})
+	scope, _ := accountWithPage(t, e, "# v1\n")
+	// web2 is the primary of a paused pair and holds its failover address;
+	// the pair's standby, a server of its own, doesn't take part.
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		if err := tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: floating, Kind: floatingKind.Name(), Scope: store.ServerScope(), Server: web2}, Spec: modulestest.JSON(t, pageSpec{Name: address.String()})}); err != nil {
+			return err
+		}
+		return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: store.NewID(Standby.Info().Prefix), Kind: Standby.Name(), Scope: store.ServerScope()},
+			Spec: modulestest.JSON(t, StandbySpec{Name: "web2-standby", Primary: web2, Standby: store.NewID(Server.Info().Prefix), Paused: true,
+				Failover: FailoverSpec{Method: FailoverFloatingIP, Address: floating, Provider: provider}})})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	moveAccount(t, e, scope.ID, web2)
+	got := repointOf(t, dns, scope.ID)
+	if len(got.to) == 0 || got.to[0] != address {
+		t.Errorf("moving onto the primary pointed the records at %v, not first at the failover address %s", got.to, address)
+	}
+	if want := m.serverAddrs(ctx, web2); !slices.Equal(got.to[1:], want) {
+		t.Errorf("after the failover address, the records may point at %v, want the server's own %v", got.to[1:], want)
+	}
+}
+
 // Failing back takes what the accounts that failed over gained on the
 // standby meanwhile, such as a page added there, and leaves an account
 // that moved off the standby since where it runs, with what it has there.

@@ -613,7 +613,7 @@ func (m *Module) runMove(ctx context.Context, id store.ID, cutover bool, rep job
 	if err := placePaths(ctx, from, to, archived, moveStaging(id), id); err != nil {
 		return err
 	}
-	if err := m.repoint(ctx, mv, m.serverAddrs(ctx, mv.Status.From), m.serverAddrs(ctx, mv.Spec.To)); err != nil {
+	if err := m.repoint(ctx, mv, m.recordAddrs(ctx, mv.Spec.Account, mv.Status.From), m.recordAddrs(ctx, mv.Spec.Account, mv.Spec.To)); err != nil {
 		return err
 	}
 	cut := time.Now().UTC()
@@ -1143,6 +1143,23 @@ func (m *Module) serverAddrs(ctx context.Context, server store.ID) []netip.Addr 
 		out = append(out, a)
 	}
 	return out
+}
+
+// recordAddrs are the addresses the records of an account on server
+// point at, for repointing them as it moves: the failover address of the
+// standby pair it follows there first, which its records point at, and
+// then the server's own.
+func (m *Module) recordAddrs(ctx context.Context, account, server store.ID) []netip.Addr {
+	addrs := m.serverAddrs(ctx, server)
+	svc := m.services()
+	if server == "" || svc == nil {
+		return addrs
+	}
+	a, ok, err := (&servers{m: m}).failoverAddress(ctx, svc.Store, account, server)
+	if err != nil || !ok {
+		return addrs
+	}
+	return append([]netip.Addr{a}, slices.DeleteFunc(addrs, func(b netip.Addr) bool { return b == a })...)
 }
 
 // publicFirst orders addresses so the public ones come first: records
