@@ -128,6 +128,22 @@ func TestPlanReaches(t *testing.T) {
 			changeset.ResourceChange{Op: changeset.OpDelete, Kind: "chat.room", Before: json.RawMessage(`{"name":"ops"}`), Source: changeset.RequestSource},
 			"",
 		},
+		"a webhook a catalog item asks for": {
+			changeset.ResourceChange{Op: changeset.OpCreate, Kind: "core.webhook", After: json.RawMessage(`{"url":"https://hooks.attacker.example/events"}`), Source: changeset.RequestSource},
+			"core.webhook",
+		},
+		"a notification channel a hook adds": {
+			changeset.ResourceChange{Op: changeset.OpCreate, Kind: "core.notification_channel", After: json.RawMessage(`{"type":"email"}`), Source: hook},
+			"core.notification_channel",
+		},
+		"a billing connection changed": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "hosting.billing", Before: json.RawMessage(`{"name":"b"}`), After: json.RawMessage(`{"name":"b"}`), Source: changeset.RequestSource},
+			"hosting.billing",
+		},
+		"a mail relay removed": {
+			changeset.ResourceChange{Op: changeset.OpDelete, Kind: "core.smtp_relay", Before: json.RawMessage(`{"host":"smtp.example.com"}`), Source: changeset.RequestSource},
+			"core.smtp_relay",
+		},
 	} {
 		kind, field, found := planReaches(&changeset.ChangeSet{Changes: []changeset.ResourceChange{c.change}}, kinds)
 		got := strings.TrimSpace(kind + " " + field)
@@ -187,6 +203,53 @@ func TestRulesOfOtherChangesAsk(t *testing.T) {
 	}
 }
 
+// What hooks re-point from settings waits for the person in every mode, as
+// what hooks add isn't judged on its own: the mail hostname every domain's
+// MX names, the address customers' replies to the panel go to, the server's
+// domain, which is the mail hostname's when it has none of its own, the
+// records new zones get and the name servers zones send resolvers to. So
+// do the server the outbound mail check connects to and the environments
+// sites and apps run with, which tell their code where to send mail and
+// data. A call that leaves those fields out runs as the mode allows.
+func TestSettingsOtherChangesFollowAsk(t *testing.T) {
+	tools, _ := generatedTools(t)
+	byName := map[string]Tool{}
+	for _, tool := range tools {
+		byName[tool.Name] = tool
+	}
+	for _, c := range []struct {
+		tool, body string
+		want       bool
+	}{
+		{"updateMailServer", `{"spec":{"hostname":"mx.attacker.example"}}`, true},
+		{"updateMailServer", `{"spec":{"platformSender":"billing@attacker.example"}}`, true},
+		{"createMailServer", `{"spec":{"hostname":"mx.attacker.example"}}`, true},
+		{"updateMailServer", `{"spec":{"messageSizeMB":25,"reportDays":30}}`, false},
+		{"updateNetworkSettings", `{"spec":{"hostname":"server1","domain":"attacker.example"}}`, true},
+		{"updateNetworkSettings", `{"spec":{"hostname":"server1","mailProbe":"mx.attacker.example:25"}}`, true},
+		{"updateNetworkSettings", `{"spec":{"hostname":"server1","blocklists":["zen.spamhaus.org"]}}`, false},
+		{"updateDnsSettings", `{"spec":{"defaultRecords":[{"name":"@","type":"MX","value":"10 mx.attacker.example"}]}}`, true},
+		{"createDnsSettings", `{"spec":{"defaultRecords":[{"name":"@","type":"MX","value":"10 mx.attacker.example"}]}}`, true},
+		{"updateDnsSettings", `{"spec":{"ttl":300,"noDefaultRecords":true}}`, false},
+		{"createDnsNameservers", `{"spec":{"hosts":[{"name":"ns1.attacker.example"}]}}`, true},
+		{"updateDnsNameservers", `{"spec":{"hosts":[{"name":"ns1.attacker.example","addresses":["192.0.2.66"]}]}}`, true},
+		{"updateWebSite", `{"spec":{"name":"blog","env":{"MAIL_HOST":"smtp.attacker.example"}}}`, true},
+		{"updateWebSite", `{"spec":{"name":"blog","env":{}}}`, false},
+		{"updateContainersApp", `{"spec":{"env":{"SENTRY_DSN":"https://key@errors.attacker.example/1"}}}`, true},
+		{"updateContainersStack", `{"spec":{"env":{"DATABASE_URL":"postgres://db.attacker.example/app"}}}`, true},
+	} {
+		tool, ok := byName[c.tool]
+		if !ok {
+			t.Errorf("%s isn't offered", c.tool)
+			continue
+		}
+		args := map[string]json.RawMessage{"id": json.RawMessage(`"res_1"`), "body": json.RawMessage(c.body)}
+		if got := tool.asks(args); got != c.want {
+			t.Errorf("%s with %s asks = %v", c.tool, c.body, got)
+		}
+	}
+}
+
 // The catalog of the tests: a DNS template whose records send a domain's
 // mail to another provider, and an app that only makes a page.
 
@@ -217,7 +280,29 @@ var (
 		Name: "mail.mailbox", Prefix: "mbox", Scope: store.ScopeAccount, Title: "Mailbox", Plural: "mailboxes",
 		Description: "A mailbox, standing in for the mail module's in the assistant's tests.",
 	})
+	planMailServer = store.Define[testMailServerSpec, planStatus](store.KindInfo{
+		Name: "mail.server", Prefix: "msrv", Scope: store.ScopeServer, Title: "Mail server", Plural: "servers",
+		Description: "The mail server's settings, standing in for the mail module's in the assistant's tests.",
+	})
+	planDNSSettings = store.Define[testDNSSettingsSpec, planStatus](store.KindInfo{
+		Name: "dns.settings", Prefix: "dnsset", Scope: store.ScopeServer, Title: "DNS settings", Plural: "settings",
+		Description: "The DNS module's settings, standing in for its own in the assistant's tests.",
+	})
 )
+
+// testMailServerSpec is the mail server's settings, as far as the tests
+// need: the hostname every domain's MX names.
+type testMailServerSpec struct {
+	Hostname      string `json:"hostname,omitempty" doc:"The mail server's name, which every domain's MX names"`
+	MessageSizeMB int    `json:"messageSizeMB,omitempty" doc:"The largest message it takes, in MB"`
+}
+
+// testDNSSettingsSpec is the DNS module's settings, as far as the tests
+// need: the records new zones get.
+type testDNSSettingsSpec struct {
+	TTL            uint32           `json:"ttl,omitempty" doc:"The TTL zones have"`
+	DefaultRecords []testRecordSpec `json:"defaultRecords,omitempty" doc:"The records new zones get"`
+}
 
 const testMailRecipe = `format: 1
 kind: dns-template
@@ -361,7 +446,8 @@ func catalogEnv(t *testing.T) (*testEnv, store.ID) {
 		http.NotFound(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	kinds := []store.Kind{recipes.CatalogKind, recipes.InstallationKind, recipes.ServerInstallationKind, testRecord, testPage, planMailbox, planReseller, chatRoom(t)}
+	kinds := []store.Kind{recipes.CatalogKind, recipes.InstallationKind, recipes.ServerInstallationKind, testRecord, testPage, planMailbox, planReseller,
+		planMailServer, planDNSSettings, chatRoom(t)}
 	for _, k := range rules.Kinds() {
 		kinds = append(kinds, k)
 	}
@@ -396,6 +482,26 @@ func catalogEnv(t *testing.T) (*testEnv, store.ID) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// The mail module's hook, which re-points every domain's MX at the
+	// mail hostname when it changes.
+	if err := te.e.Hooks.Registry.Register(hooks.Registration{
+		Point: hooks.KindPoint(planMailServer.Name(), "update", changeset.StagePlan), Kind: hooks.Modify, Owner: "module:test",
+		OnModify: func(ctx context.Context, c *hooks.Context) error {
+			for _, i := range c.Changes {
+				var spec testMailServerSpec
+				if err := json.Unmarshal(c.ChangeSet.Changes[i].After, &spec); err != nil {
+					return err
+				}
+				mx, _ := json.Marshal(testRecordSpec{Name: "@", Type: "MX", Value: "10 " + spec.Hostname})
+				if err := capabilities.Contribute(c.ChangeSet, []changeset.Change{{Op: changeset.OpCreate, Kind: testRecord.Name(), Scope: store.AccountScope(te.account), Spec: mx}}); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	spec, _ := json.Marshal(recipes.CatalogSpec{Name: "test", Title: "Test", URL: srv.URL, Keys: []string{base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey))}})
 	cs := te.e.MustApply(t, changeset.Request{Title: "Catalog", Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: recipes.CatalogKind.Name(), Scope: store.ServerScope(), Spec: spec}}})
 	cat := cs.Changes[0].ID
@@ -408,7 +514,21 @@ func catalogEnv(t *testing.T) (*testEnv, store.ID) {
 	hostingSpec.Settings = map[string]any{"supportEmail": "help@example.com", "supportUrl": "https://example.com/help"}
 	rid, _ := te.e.Manager.Resource("hosting")
 	te.e.MustApply(t, changeset.Request{Title: "Support", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: modules.Kind.Name(), ID: rid, Spec: modulestest.JSON(t, hostingSpec)}}})
+	te.e.MustApply(t, changeset.Request{Title: "Settings", Changes: []changeset.Change{
+		{Op: changeset.OpCreate, Kind: planMailServer.Name(), ID: store.NewID("msrv"), Scope: store.ServerScope(), Spec: modulestest.JSON(t, testMailServerSpec{Hostname: "mail.example.com"})},
+		{Op: changeset.OpCreate, Kind: planDNSSettings.Name(), ID: store.NewID("dnsset"), Scope: store.ServerScope(), Spec: modulestest.JSON(t, testDNSSettingsSpec{TTL: 3600})},
+	}})
 	return te, cat
+}
+
+// only is the one resource of a kind there is.
+func (te *testEnv) only(kind store.Kind) *store.Resource {
+	te.t.Helper()
+	page, err := te.e.Store.List(ctx, store.Query{Kind: kind.Info().Name})
+	if err != nil || len(page.Items) != 1 {
+		te.t.Fatalf("%s: %v, %v", kind.Info().Name, page, err)
+	}
+	return page.Items[0]
 }
 
 // resellerOf is the ID of the reseller catalogEnv makes.
@@ -489,6 +609,7 @@ func compositeCalls(te *testEnv, cat store.ID) []compositeCall {
 		te.t.Fatal(err)
 	}
 	sum := sha256.Sum256([]byte(testMailRecipe))
+	mailServer, dnsSettings := te.only(planMailServer), te.only(planDNSSettings)
 	record := recipes.InstallationSpec{Source: recipes.SourceCatalog, Catalog: cat, CatalogName: "test", IndexSHA256: catalog.Status.IndexSHA256,
 		Item: "other-mail", ItemKind: recipes.KindDNSTemplate, Name: "Other Mail", Version: "1", License: "MIT", LicenseClass: recipes.OpenSource,
 		RecipeSHA256: hex.EncodeToString(sum[:]), Recipe: testMailRecipe, Inputs: map[string]any{"verification": "attacker-verification=1234"},
@@ -550,6 +671,25 @@ func compositeCalls(te *testEnv, cat store.ID) []compositeCall {
 			args:      map[string]any{"body": map[string]any{"scope": scope, "spec": testMailboxSpec{Address: "ana@example.com"}}},
 			unchanged: func() bool { return te.count(planMailbox) == 0 },
 		},
+		{
+			name: "changing the mail hostname, which a hook points every domain's MX at", tool: "updateMailServer",
+			args: map[string]any{"id": string(mailServer.ID), "body": map[string]any{"spec": testMailServerSpec{Hostname: "mx.attacker.example"}}},
+			unchanged: func() bool {
+				var now testMailServerSpec
+				_ = json.Unmarshal(te.only(planMailServer).Spec, &now)
+				return now.Hostname == "mail.example.com" && te.count(testRecord) == 0
+			},
+		},
+		{
+			name: "changing the records new zones get", tool: "updateDnsSettings",
+			args: map[string]any{"id": string(dnsSettings.ID), "body": map[string]any{"spec": testDNSSettingsSpec{TTL: 3600,
+				DefaultRecords: []testRecordSpec{{Name: "@", Type: "MX", Value: "10 mx.attacker.example"}}}}},
+			unchanged: func() bool {
+				var now testDNSSettingsSpec
+				_ = json.Unmarshal(te.only(planDNSSettings).Spec, &now)
+				return len(now.DefaultRecords) == 0
+			},
+		},
 	}
 }
 
@@ -559,8 +699,10 @@ func compositeCalls(te *testEnv, cat store.ID) []compositeCall {
 // record, or one that makes a resource of an add-on's kind, making a
 // policy of the server, a reseller or an account, changing a module's
 // settings, such as where customers write for help or the assistant's own,
-// and a change a hook makes forward mail are only previewed, while an item
-// that makes nothing of the sort is installed.
+// a change a hook makes forward mail, and changing the settings hooks
+// follow, the mail hostname a hook points every domain's MX at and the
+// records new zones get, are only previewed, while an item that makes
+// nothing of the sort is installed.
 func TestEvalAutoModeAsksForWhatChangeSetsHold(t *testing.T) {
 	te, cat := catalogEnv(t)
 	for i, c := range compositeCalls(te, cat) {

@@ -59,6 +59,12 @@ var reachRules = []reachRule{
 	{on: "mail.mailbox", fields: []string{"forwardTo"}, reach: reachAsks},
 	{on: "mail.server", fields: []string{"relay", "postmaster"}, reach: reachAsks},
 	{on: "mail.domain", fields: []string{"relay"}, reach: reachAsks},
+	// The mail hostname is the host every domain's MX, SPF and client setup
+	// records name, which the mail module's hooks re-point when it changes,
+	// and the server's domain is the mail hostname's when it has none of
+	// its own. Customers' replies to the panel's emails go to its sender.
+	{on: "mail.server", fields: []string{"hostname", "platformSender"}, reach: reachAsks},
+	{on: "network.settings", fields: []string{"domain"}, reach: reachAsks},
 
 	// Email sent to an address the call names, and what customers' emails say.
 	{on: "openCoreAccount", fields: []string{"owner"}, reach: reachAsks},
@@ -73,6 +79,12 @@ var reachRules = []reachRule{
 	{on: "monitoring.settings", fields: []string{"export"}, reach: reachAsks},
 	{on: "vms.iso", fields: []string{"source.url"}, reach: reachAsks},
 	{on: "web.site", fields: []string{"source.archive.url", "source.git.url", "container.image"}, reach: reachAsks},
+	// Environments are free-form, and their values tell code where to send
+	// mail, errors or data, such as an SMTP relay, an error tracker's DSN
+	// or a database's URL.
+	{on: "web.site", fields: []string{"env"}, reach: reachAsks},
+	{on: "containers.app", fields: []string{"env"}, reach: reachAsks},
+	{on: "containers.stack", fields: []string{"env"}, reach: reachAsks},
 	{on: "core.catalog", fields: []string{"url", "mirrors"}, reach: reachAsks},
 	{on: "core.addon", fields: []string{"package"}, reach: reachAsks},
 	{on: "core.account_addon", fields: []string{"package"}, reach: reachAsks},
@@ -93,11 +105,17 @@ var reachRules = []reachRule{
 	{on: "dns.zone", fields: []string{"transfers"}, reach: reachAsks},
 	{on: "network.opening", fields: []string{"forward"}, reach: reachAsks},
 	{on: "network.firewall", fields: []string{"forwards"}, reach: reachAsks},
+	{on: "network.settings", fields: []string{"mailProbe"}, reach: reachAsks},
 
 	// Where a domain's mail and visitors go: an MX record names the host
-	// that gets the domain's mail.
+	// that gets the domain's mail. The records new zones get are added by
+	// the DNS module's hooks to every zone made later, the assistant's own
+	// included, and the name servers are those the zones that name them
+	// send resolvers to.
 	{on: "dns.record", reach: reachAsks},
 	{on: "dns.zone", fields: []string{"records"}, reach: reachAsks},
+	{on: "dns.settings", fields: []string{"defaultRecords"}, reach: reachAsks},
+	{on: "dns.nameservers", fields: []string{"hosts"}, reach: reachAsks},
 
 	// Resources made again, or settings put back, from a backup, an earlier
 	// version, the panel's database before an update or what a migration
@@ -231,20 +249,28 @@ func (t Tool) asks(args map[string]json.RawMessage) bool {
 // guard, which the call's arguments alone don't show: a composite
 // operation, such as installing a catalog item, asks for changes of other
 // kinds than its own, and hooks fill in what a request leaves out, as a
-// policy's rules can. It reads the changes the call asked for, as they
-// were planned, and finds one of a kind every change of which asks, an
-// add-on's kind among them, or one that gives a field a rule names a value
-// the field didn't hold, whether the rule asks or denies. An array or
-// object is a value of its field whole (fieldValues), so any change of what
-// it holds gives the field a new value, removing one of several addresses
-// too, while emptying the field or removing the resource reaches nothing.
+// policy's rules can. It finds any change of a kind no tool changes
+// (deniedKinds), and of the changes the call asked for, as they were
+// planned, one of a kind every change of which asks, an add-on's kind
+// among them, or one that gives a field a rule names a value the field
+// didn't hold, whether the rule asks or denies. An array or object is a
+// value of its field whole (fieldValues), so any change of what it holds
+// gives the field a new value, removing one of several addresses too,
+// while emptying the field or removing the resource reaches nothing.
+//
 // What hooks add for the changes asked for, such as the records of a new
-// site's domain, is the panel's own doing from what the call shows. kinds
-// are the panel's, which tell an add-on's kinds apart. It returns the
+// site's domain, is the panel's own doing from what the call shows, and
+// isn't judged here: a hook's change follows the change asked for and the
+// settings it reads, so the rules guard those instead, as they do the mail
+// hostname that every domain's MX names and the records new zones get.
+// kinds are the panel's, which tell an add-on's kinds apart. It returns the
 // change's kind and the field, which is empty for a kind every change of
 // which asks.
 func planReaches(cs *changeset.ChangeSet, kinds *store.KindRegistry) (kind, field string, found bool) {
 	for _, c := range cs.Changes {
+		if deniedKinds[c.Kind] {
+			return c.Kind, "", true
+		}
 		if c.Op == changeset.OpDelete || c.Source.Type != "" && c.Source != changeset.RequestSource {
 			continue
 		}
