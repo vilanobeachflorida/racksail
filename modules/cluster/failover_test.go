@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"context"
+	"encoding/json"
 	"net/netip"
 	"slices"
 	"strings"
@@ -436,6 +437,50 @@ func TestFailbackTriedAgainTakesWhatItMoved(t *testing.T) {
 	}
 	if pair, err := Standby.Get(ctx, e.Store, id); err != nil || pair.Status.State != StateStandingBy || len(pair.Status.Resources) > 0 {
 		t.Errorf("the pair is %+v once failing back was tried again, %v", pair.Status, err)
+	}
+}
+
+// A failback that stops before it ran anything on the primary again
+// leaves the pair failed over, and accounts move meanwhile.
+func TestFailbackStoppedEarlyLeavesThePairFailedOver(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, _ := clusterOfTwo(t)
+	accountWithPage(t, e, "# v1\n")
+	id := pairOf(t, e, m, web2, FailoverSpec{})
+	if err := m.failover(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	// web2 is no longer a joined server the panel reaches.
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		r, err := tx.Get(ctx, web2)
+		if err != nil {
+			return err
+		}
+		var st ServerStatus
+		if err := json.Unmarshal(r.Status, &st); err != nil {
+			return err
+		}
+		st.JoinedAt = nil
+		raw, err := json.Marshal(st)
+		if err != nil {
+			return err
+		}
+		return tx.UpdateStatus(ctx, web2, raw)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.failback(ctx, id, nil); !ErrServerOffline.Is(err) {
+		t.Fatalf("failing back from a standby the panel doesn't reach: %v", err)
+	}
+	pair, err := Standby.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pair.Status.State != StateFailedOver || pair.Status.Error == "" {
+		t.Errorf("the pair is %s with %q after a failback that ran nothing", pair.Status.State, pair.Status.Error)
+	}
+	if name, err := pairInMotion(ctx, e.Store, web2); err != nil || name != "" {
+		t.Errorf("accounts wait for %q, %v, after a failback that ran nothing", name, err)
 	}
 }
 
