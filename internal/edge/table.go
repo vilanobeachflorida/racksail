@@ -59,6 +59,9 @@ type Handler struct {
 	Upstreams []Upstream `json:"upstreams,omitempty"`
 	// Index is the front controller for FastCGI, such as index.php.
 	Index string `json:"index,omitempty"`
+	// Fronts are other front controllers for FastCGI, each taking in
+	// Index's place the paths that don't exist below its own.
+	Fronts []Front `json:"fronts,omitempty" doc:"Other front controllers for FastCGI, each taking the paths that don't exist below its own"`
 	// SplitPath ends FastCGI script names, .php by default.
 	SplitPath []string `json:"splitPath,omitempty" doc:"Extensions that end a FastCGI script name; .php by default"`
 	// Env adds FastCGI parameters, such as APP_ENV.
@@ -80,6 +83,18 @@ type Handler struct {
 	// Preview is what a preview route shows.
 	Preview *Preview `json:"preview,omitempty" doc:"The site a preview route shows, by the names that stand for its own"`
 }
+
+// Front is a FastCGI front controller for the paths below one that don't
+// exist, such as Magento's get.php, which makes the images missing below
+// /media/ when they are first asked for.
+type Front struct {
+	// Path ends with a slash.
+	Path  string `json:"path" doc:"The path below which it takes what doesn't exist, ending with a slash" example:"/media/"`
+	Index string `json:"index" doc:"The script, a file name in the root" example:"get.php"`
+}
+
+// maxFronts bounds a handler's front controllers.
+const maxFronts = 8
 
 // TLSMode says how a route gets its certificate.
 type TLSMode string
@@ -245,6 +260,12 @@ func cleanURLPath(p string) bool {
 	return strings.HasPrefix(p, "/") && path.Clean(p) == p && !strings.ContainsAny(p, "\x00\r\n{}")
 }
 
+// scriptName reports whether s is a file name FastCGI can be given as a
+// script in a route's root.
+func scriptName(s string) bool {
+	return s != "" && !strings.ContainsAny(s, "/\x00\r\n{}") && s != "." && s != ".."
+}
+
 // cleanFSPath reports whether p is an absolute, clean filesystem path
 // without the braces of Caddy's placeholders.
 func cleanFSPath(p string) bool {
@@ -324,8 +345,19 @@ func (r Route) Validate() error {
 		if !cleanFSPath(h.Root) || len(h.Upstreams) == 0 {
 			return fmt.Errorf("route %s: FastCGI needs an absolute root and an upstream", r.ID)
 		}
-		if h.Index != "" && (strings.ContainsAny(h.Index, "/\x00\r\n{}") || h.Index == "." || h.Index == "..") {
+		if h.Index != "" && !scriptName(h.Index) {
 			return fmt.Errorf("route %s: index %q must be a file name", r.ID, h.Index)
+		}
+		if len(h.Fronts) > maxFronts {
+			return fmt.Errorf("route %s: more than %d front controllers", r.ID, maxFronts)
+		}
+		for _, f := range h.Fronts {
+			if !strings.HasSuffix(f.Path, "/") || len(f.Path) < 3 || !cleanURLPath(strings.TrimSuffix(f.Path, "/")) || strings.ContainsAny(f.Path, "*?[]\\") {
+				return fmt.Errorf("route %s: a front controller's path %q must be a path ending with a slash", r.ID, f.Path)
+			}
+			if !scriptName(f.Index) {
+				return fmt.Errorf("route %s: front controller %q must be a file name", r.ID, f.Index)
+			}
 		}
 		for _, s := range h.SplitPath {
 			if !splitPattern.MatchString(s) {

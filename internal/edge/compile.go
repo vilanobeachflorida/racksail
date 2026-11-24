@@ -428,7 +428,8 @@ func mustJSON(v any) json.RawMessage {
 
 // fastCGI builds what Caddy's php_fastcgi does: directories redirect to
 // their canonical path when they hold the index, missing files go to the
-// front controller, and scripts go to FastCGI.
+// front controller, or below a front's path to that front, and scripts go
+// to FastCGI.
 func (e *Edge) fastCGI(h Handler, fsName string) []json.RawMessage {
 	index := h.Index
 	if index == "" {
@@ -465,17 +466,30 @@ func (e *Edge) fastCGI(h Handler, fsName string) []json.RawMessage {
 				"headers":     http.Header{"Location": {"{http.request.orig_uri.path}/{http.request.orig_uri.prefixed_query}"}},
 			})},
 		},
-		{
+	}
+	// A front's missing paths go to it rather than the index, which then
+	// finds the front there.
+	for _, f := range h.Fronts {
+		routes = append(routes, caddyhttp.Route{
+			MatcherSetsRaw: matchers(obj{
+				"path": []string{f.Path + "*"},
+				"file": obj{"try_files": []string{"{http.request.uri.path}", f.Index}, "try_policy": "first_exist_fallback", "split_path": split},
+			}),
+			HandlersRaw: []json.RawMessage{module("rewrite", obj{"uri": "{http.matchers.file.relative}"})},
+		})
+	}
+	routes = append(routes,
+		caddyhttp.Route{
 			MatcherSetsRaw: matchers(obj{"file": obj{
 				"try_files": []string{"{http.request.uri.path}", dirIndex, index}, "try_policy": "first_exist_fallback", "split_path": split,
 			}}),
 			HandlersRaw: []json.RawMessage{module("rewrite", obj{"uri": "{http.matchers.file.relative}"})},
 		},
-		{
+		caddyhttp.Route{
 			MatcherSetsRaw: matchers(obj{"path": scripts}),
 			HandlersRaw:    []json.RawMessage{proxyHandler(h, transport)},
 		},
-	}
+	)
 	return []json.RawMessage{
 		// The file matchers look in the edge's view of the root; FastCGI is
 		// given the root as the PHP processes see it.

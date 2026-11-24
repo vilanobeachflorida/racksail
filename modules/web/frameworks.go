@@ -43,6 +43,9 @@ type Preset struct {
 	// own rules say, such as where the framework keeps files it hands only
 	// to those allowed through its own pages.
 	Deny []string `json:"deny,omitempty" doc:"Paths no one may open, whatever the site's own rules say, such as where the framework keeps files it hands only to those allowed through its own pages"`
+	// Fronts are PHP scripts that take, in index.php's place, the paths
+	// below their own that don't exist, such as Magento's get.php.
+	Fronts []FrontScript `json:"fronts,omitempty" doc:"PHP scripts that take, in index.php's place, the paths below their own that don't exist"`
 	// Static are directories of the release the edge serves itself.
 	Static []StaticDir `json:"static,omitempty" doc:"Directories the edge serves itself"`
 	// Copies are copied after the build when their source exists.
@@ -52,6 +55,13 @@ type Preset struct {
 
 	detect func(f fileFacts) bool
 	build  func(f fileFacts) []string
+}
+
+// FrontScript is a PHP script of the directory served that takes the
+// paths below one that don't exist, in place of index.php.
+type FrontScript struct {
+	Path   string `json:"path" doc:"The path below which it takes what doesn't exist, ending with a slash" example:"/media/"`
+	Script string `json:"script" doc:"The script, in the directory served" example:"get.php"`
 }
 
 // StaticDir is a directory of a release the edge serves at a path.
@@ -236,7 +246,10 @@ var Presets = []Preset{
 		Schedules:    []Schedule{{Name: "cron", When: "* * * * *", Command: "php bin/magento cron:run"}},
 		CacheExclude: []string{"/checkout", "/customer", "/admin"},
 		Deny:         magentoPrivate,
-		Tools:        []string{RuntimeComposer},
+		// A product image of a size not made yet goes to get.php, which
+		// makes it, as Magento's own server settings send it.
+		Fronts: []FrontScript{{Path: "/media/", Script: "get.php"}},
+		Tools:  []string{RuntimeComposer},
 		detect: func(f fileFacts) bool {
 			return f.has("bin/magento") || f.requires("magento/product-community-edition") || f.requires("magento/magento2-base")
 		},

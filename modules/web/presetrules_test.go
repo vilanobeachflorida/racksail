@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -93,6 +94,33 @@ func TestMagentoPresetClosesMagentosPrivateFiles(t *testing.T) {
 		if got := status(p); got != http.StatusOK {
 			t.Errorf("%s answered %d", p, got)
 		}
+	}
+}
+
+// A Magento site sends what doesn't exist below /media/ to get.php, which
+// makes a product image of a size not made yet, as Magento's own server
+// settings do, and the rest to index.php; a site of another framework
+// sends everything missing to index.php.
+func TestMagentoMakesMissingImagesWithGetPHP(t *testing.T) {
+	handler := func(framework string) edge.Handler {
+		t.Helper()
+		c := configFor(t, testID(40), SiteSpec{Name: "shop", Domains: []SiteDomain{{Name: "shop.example.com"}}, Stack: StackPHP, Framework: framework,
+			Runtime: RuntimeRef{Version: "8.4"}}, verified("shop.example.com"))
+		routes, err := siteRoutes(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(routes, func(r edge.Route) bool { return r.ID == "main" })
+		if i < 0 {
+			t.Fatalf("routes: %+v", routes)
+		}
+		return routes[i].Handler
+	}
+	if h := handler("magento"); h.Index != "index.php" || !slices.Equal(h.Fronts, []edge.Front{{Path: "/media/", Index: "get.php"}}) {
+		t.Errorf("Magento's handler: index %q, fronts %+v", h.Index, h.Fronts)
+	}
+	if h := handler("wordpress"); h.Index != "index.php" || len(h.Fronts) != 0 {
+		t.Errorf("WordPress's handler: index %q, fronts %+v", h.Index, h.Fronts)
 	}
 }
 

@@ -68387,6 +68387,30 @@
         ],
         "type": "object"
       },
+      "WebFrontScript": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "The path below which it takes what doesn't exist, ending with a slash",
+            "examples": [
+              "/media/"
+            ],
+            "type": "string"
+          },
+          "script": {
+            "description": "The script, in the directory served",
+            "examples": [
+              "get.php"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "script"
+        ],
+        "type": "object"
+      },
       "WebGitSource": {
         "additionalProperties": false,
         "properties": {
@@ -68865,6 +68889,16 @@
             },
             "description": "Environment variables",
             "type": "object"
+          },
+          "fronts": {
+            "description": "PHP scripts that take, in index.php's place, the paths below their own that don't exist",
+            "items": {
+              "$ref": "#/components/schemas/WebFrontScript"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "id": {
             "description": "The preset's ID",
