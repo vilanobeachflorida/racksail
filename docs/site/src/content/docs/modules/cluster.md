@@ -88,7 +88,7 @@ With the [Hosting](../hosting/) module, an account's hosting goes along: its pla
 
 Once nobody reaches the old server any more, **Finish** removes the account's old copy from it, takes its sites and apps off the old server's edge and removes the copies the move kept on the new one. Until then the old copy is still there, and the old server's edge still serves it to whoever has the old addresses.
 
-A move that fails says why on its row and can be copied again or cut over again, as can one the panel stopped in the middle of when it restarted. An account moves one move at a time, and a move can't take an account to the server it is on, nor start while a standby pair of the server the account is on, or of the one it would go to, fails over or fails back.
+A move that fails says why on its row and can be copied again or cut over again, as can one the panel stopped in the middle of when it restarted. An account moves one move at a time, and a move can't take an account to the server it is on, nor start while a standby pair of the server the account is on, or of the one it would go to, fails over or fails back, or waits for a failback that stopped half way to be tried again.
 
 ## Standby and failover
 
@@ -105,7 +105,7 @@ The pair also says how visitors reach the standby once it takes over:
 
 **Fail back**, once the server answers again, dumps the databases on the standby, copies the accounts' files back in place of what the server still had from before, runs them on the server again with their databases, sends the traffic back and takes the accounts' sites and apps off the standby's edge. What the accounts gained on the standby meanwhile goes back with them, such as a site added there or a database added on a database server that failed over; an account moved off the standby since stays where it runs, with what it has there. Copies start again from then on.
 
-A failover or failback that fails says why on the pair's card and can be tried again, as can one the panel stopped in the middle of when it restarted. Trying a failover again takes along what the first try already ran on the standby. A pair can't be removed while it copies, fails over or fails back.
+A failover or failback that fails says why on the pair's card and can be tried again, as can one the panel stopped in the middle of when it restarted. Trying a failover again takes along what the first try already ran on the standby, and trying a failback again what the first try already ran on the server again. A failback that stopped after it ran any of them there stays failing back until it is tried again, and accounts don't move to or from either server meanwhile. A pair can't be removed while it copies, fails over or fails back.
 
 When the backups module is on, a pair can also name a backups destination, such as a repository the standby keeps, which every new backup policy then sends to as well.
 

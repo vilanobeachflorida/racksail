@@ -907,11 +907,21 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 	if !canFailBack(pair.Status) {
 		return ErrStandbyState.New("state", pair.Status.State)
 	}
+	// split is whether some of what goes back may run on the primary
+	// already. A failback that stops once it moved anything stays failing
+	// back, and the one that tries it again takes that along too; one that
+	// stops before leaves the pair failed over.
+	split := pair.Status.State == StateFailingBack
 	_ = m.writeStandby(ctx, id, func(st *StandbyStatus) { st.State, st.Error = StateFailingBack, "" })
 	defer func() {
 		if err != nil {
 			msg := err.Error()
-			_ = m.writeStandby(context.WithoutCancel(ctx), id, func(st *StandbyStatus) { st.State, st.Error = StateFailedOver, msg })
+			_ = m.writeStandby(context.WithoutCancel(ctx), id, func(st *StandbyStatus) {
+				if !split {
+					st.State = StateFailedOver
+				}
+				st.Error = msg
+			})
 			m.publishStandby(context.WithoutCancel(ctx), pair, EventStandbyFailed, "Failing back from the standby "+pair.Spec.Name+" failed: "+msg)
 		}
 	}()
@@ -951,13 +961,21 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 	}
 	progress(2, 5, "Running the accounts and databases on the primary again")
 	ids := make([]store.ID, len(resources))
-	moved := &servers{m: m}
 	for i, r := range resources {
 		ids[i] = r.ID
-		if err := moved.Moved(ctx, r.ID, pair.Spec.Primary); err != nil {
+	}
+	// What goes back is recorded first, so a failback that stops half way
+	// can be tried again and take it all.
+	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) { st.Resources = ids }); err != nil {
+		return err
+	}
+	split = true
+	moved := &servers{m: m}
+	for _, rid := range ids {
+		if err := moved.Moved(ctx, rid, pair.Spec.Primary); err != nil {
 			return err
 		}
-		svc.Modules.Enqueue(r.ID, "it failed back to its server")
+		svc.Modules.Enqueue(rid, "it failed back to its server")
 	}
 	m.reconnect(ctx, resources)
 	if err := m.waitPlaced(ctx, ids, 10*time.Minute); err != nil {
@@ -1008,13 +1026,19 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 // back takes to the primary: what the failover ran there, and what its
 // accounts and database servers gained there since, such as a site or a
 // database added meanwhile. What moved on to another server since stays
-// where it runs.
+// where it runs. After a failback that stopped half way, it is what that
+// one took, which may run on the primary already, and what the standby
+// still runs for them.
 func (m *Module) failedOver(ctx context.Context, pair *store.Object[StandbySpec, StandbyStatus]) (resources, databases []*store.Resource, err error) {
 	svc := m.services()
 	standby := pair.Spec.Standby
+	split := pair.Status.State == StateFailingBack
+	on := func(r *store.Resource) bool {
+		return r.Server == standby || split && r.Server == pair.Spec.Primary
+	}
 	seen := map[store.ID]bool{}
 	add := func(r *store.Resource) {
-		if seen[r.ID] || r.Deleted() || r.Server != standby {
+		if seen[r.ID] || r.Deleted() || !on(r) {
 			return
 		}
 		seen[r.ID] = true
@@ -1032,7 +1056,7 @@ func (m *Module) failedOver(ctx context.Context, pair *store.Object[StandbySpec,
 		if err != nil {
 			return nil, nil, err
 		}
-		if r.Deleted() || r.Server != standby {
+		if r.Deleted() || !on(r) {
 			continue
 		}
 		add(r)

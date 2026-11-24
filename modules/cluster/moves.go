@@ -243,16 +243,18 @@ func (m *Module) checkMove(ctx context.Context, c *hooks.Context) error {
 }
 
 // pairInMotion names a standby pair of one of servers, the panel's own for
-// "", that is failing over or failing back now; one whose failover or
-// failback failed waits to be tried again and moves nothing meanwhile.
+// "", that is failing over or failing back now, or whose failback stopped
+// half way, leaving the accounts on both servers until it is tried again.
+// One whose failover failed waits to be tried again and moves nothing
+// meanwhile.
 func pairInMotion(ctx context.Context, rd store.Reader, servers ...store.ID) (string, error) {
 	pairs, _, err := Standby.List(ctx, rd, store.Query{Limit: store.MaxLimit})
 	if err != nil {
 		return "", err
 	}
 	for _, p := range pairs {
-		moving := p.Status.State == StateFailingOver || p.Status.State == StateFailingBack
-		if p.Deleted() || !moving || p.Status.Error != "" {
+		moving := p.Status.State == StateFailingOver && p.Status.Error == "" || p.Status.State == StateFailingBack
+		if p.Deleted() || !moving {
 			continue
 		}
 		if slices.Contains(servers, p.Spec.Primary) || slices.Contains(servers, p.Spec.Standby) {

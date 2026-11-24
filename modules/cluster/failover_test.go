@@ -398,6 +398,47 @@ func TestFailbackTakesWhatTheStandbyGained(t *testing.T) {
 	}
 }
 
+// A failback that stopped half way, once it ran the account on the
+// primary again but before it put the account's files there, stays
+// failing back; tried again, it takes that account along too, with what
+// changed on the standby.
+func TestFailbackTriedAgainTakesWhatItMoved(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, machine := clusterOfTwo(t)
+	scope, page := accountWithPage(t, e, "# v1\n")
+	panelFiles, standbyFiles := e.Machine.Backend().Files, machine.Backend().Files
+	id := pairOf(t, e, m, web2, FailoverSpec{})
+	if err := m.failover(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	write(t, standbyFiles, pageDir(page)+"/home.md", "# v2\n", 0o644, system.Owner{})
+
+	pair, err := Standby.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rid := range pair.Status.Resources {
+		if err := (&servers{m: m}).Moved(ctx, rid, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) { st.State, st.Error = StateFailingBack, "web2 didn't answer" }); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.failback(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, panelFiles, pageDir(page)+"/home.md"); got != "# v2\n" {
+		t.Errorf("the page holds %q on the panel's server once failing back was tried again", got)
+	}
+	if r, err := e.Store.Get(ctx, scope.ID); err != nil || r.Server != "" {
+		t.Errorf("the account runs on %q once failing back was tried again, %v", r.Server, err)
+	}
+	if pair, err := Standby.Get(ctx, e.Store, id); err != nil || pair.Status.State != StateStandingBy || len(pair.Status.Resources) > 0 {
+		t.Errorf("the pair is %+v once failing back was tried again, %v", pair.Status, err)
+	}
+}
+
 // A pair can't be removed while it copies, fails over or fails back, which
 // would delete the copies a failover puts in place, and can be once that
 // is done.
@@ -431,7 +472,7 @@ func TestStandbyRemovalWaitsForItsWork(t *testing.T) {
 
 // An account doesn't move while a standby pair of the server it is on, or
 // of the one it would go to, fails over or back, which moves the accounts
-// between the pair's servers itself; once that stops, it does.
+// between the pair's servers itself; once a failover stops, it does.
 func TestMoveWaitsForAFailover(t *testing.T) {
 	ctx := t.Context()
 	e, m, web2, _ := clusterOfTwo(t)
@@ -456,5 +497,13 @@ func TestMoveWaitsForAFailover(t *testing.T) {
 	}
 	if err := move(); err != nil {
 		t.Errorf("moving an account once the failover failed: %v", err)
+	}
+	// A failback that stopped half way left the accounts on both servers
+	// until it is tried again.
+	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) { st.State = StateFailingBack }); err != nil {
+		t.Fatal(err)
+	}
+	if err := move(); !ErrMoveFailover.Is(err) {
+		t.Errorf("moving an account while a failback that stopped waits: %v", err)
 	}
 }
