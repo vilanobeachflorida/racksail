@@ -238,6 +238,13 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		Point: hooks.KindPoint(modules.Kind.Name(), "update", changeset.StagePlan), Kind: hooks.Modify, Owner: hookOwner,
 		Failure: hooks.Block, Deadline: 10 * time.Second, OnModify: m.moduleOpenings,
 	})
+	// A site on another server can't run on a runtime from the builder,
+	// when the panel has web hosting's sites at all.
+	if svc != nil && svc.Kinds != nil {
+		if _, ok := svc.Kinds.Get(webSiteKind); ok {
+			regs = append(regs, validate(webSiteKind+".create.validate", m.checkBuilt), validate(webSiteKind+".update.validate", m.checkBuilt))
+		}
+	}
 	// New backup policies also back up to the standbys' destinations, when
 	// the panel has the backups module's policies at all.
 	if svc != nil && svc.Kinds != nil {

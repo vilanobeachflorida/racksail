@@ -709,11 +709,21 @@ func TestMoveStoresWhereItComesFrom(t *testing.T) {
 }
 
 // siteKind stands in for web hosting's websites, which the edge of the
-// server they run on serves.
-var siteKind = store.Define[pageSpec, store.Status](store.KindInfo{
+// server they run on serves, and which may run on a runtime from the
+// builder.
+var siteKind = store.Define[siteSpec, store.Status](store.KindInfo{
 	Name: "web.site", Prefix: "site", Scope: store.ScopeAccount,
 	Title: "Website", Plural: "websites", Description: "A website, for the cluster's tests.",
 })
+
+type siteSpec struct {
+	Name    string `json:"name"`
+	Runtime struct {
+		Version string `json:"version,omitempty"`
+		Build   string `json:"build,omitempty"`
+		Builder bool   `json:"builder,omitempty"`
+	} `json:"runtime,omitzero"`
+}
 
 type sitesModule struct {
 	modules.Base
@@ -735,11 +745,11 @@ func (s *sitesModule) Start(ctx context.Context, svc *modules.Services) error {
 // hosting does.
 type servedSite struct{ m *sitesModule }
 
-func (servedSite) Plan(ctx context.Context, obj *store.Object[pageSpec, store.Status], req reconcile.Request) (reconcile.Plan, error) {
+func (servedSite) Plan(ctx context.Context, obj *store.Object[siteSpec, store.Status], req reconcile.Request) (reconcile.Plan, error) {
 	return reconcile.Plan{}, nil
 }
 
-func (s servedSite) Apply(ctx context.Context, obj *store.Object[pageSpec, store.Status], plan reconcile.Plan, ex reconcile.Executor) (store.Status, error) {
+func (s servedSite) Apply(ctx context.Context, obj *store.Object[siteSpec, store.Status], plan reconcile.Plan, ex reconcile.Executor) (store.Status, error) {
 	st := obj.Status
 	svc := s.m.svc
 	router, err := capabilities.EdgeOf(ctx, svc.Capabilities, svc.Edge, obj.Server)

@@ -19,6 +19,8 @@
   "error.cluster.move_resource": "{resource} doesn't run on its new server: {reason}.",
   "error.cluster.move_database_server": "The account {account} has a database server of its own, {server}, which runs beside its files and doesn't move between servers. Move its databases to a shared server first, or keep the account where it is.",
   "error.cluster.move_served": "The account {account} has an app at {host} with the panel's sign-in in front, which only the panel's own server can put there, so moving it to {server} would take it offline. Publish it for everyone if it has a sign-in of its own, or keep the account on the panel's server.",
+  "error.cluster.move_built": "The account {account} has the site {site}, whose runtime comes from the builder, which builds and keeps runtimes on the panel's own server alone, so the site wouldn't start on {server}. Have the site use a stock runtime, or keep the account on the panel's server.",
+  "error.cluster.built_elsewhere": "The site {site} runs on {server}, but the builder builds and keeps runtimes on the panel's own server alone, so a runtime from it can't run the site there. Use a stock runtime, or move the account to the panel's server first.",
   "error.cluster.standby_taken": "There is already a standby pair called {value}.",
   "error.cluster.standby_paired": "One of the servers is in the standby pair {name} already; a server is in one pair at most.",
   "error.cluster.standby_state": "The standby pair can't do that while it is {state}.",

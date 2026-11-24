@@ -225,7 +225,78 @@ func (m *Module) checkMove(ctx context.Context, c *hooks.Context) error {
 	} else if host != "" {
 		return ErrMoveServed.New("account", string(spec.Account), "server", srv.Spec.Name, "host", host)
 	}
+	// The builder builds and keeps the runtimes it makes on the panel's
+	// own server alone.
+	if site, err := m.builtSite(ctx, rd, spec.Account); err != nil {
+		return err
+	} else if site != "" {
+		return ErrMoveBuilt.New("account", string(spec.Account), "server", srv.Spec.Name, "site", site)
+	}
 	return nil
+}
+
+// webSiteKind is web hosting's websites.
+const webSiteKind = "web.site"
+
+// builtRuntime reports whether a site's spec has it run on a runtime from
+// the builder, a build it names or one the builder makes for it, and says
+// what the site is called.
+func builtRuntime(spec json.RawMessage) (string, bool) {
+	var s struct {
+		Name    string `json:"name"`
+		Runtime struct {
+			Build   string `json:"build"`
+			Builder bool   `json:"builder"`
+		} `json:"runtime"`
+	}
+	if json.Unmarshal(spec, &s) != nil {
+		return "", false
+	}
+	return s.Name, s.Runtime.Builder || s.Runtime.Build != ""
+}
+
+// builtSite returns the name of one of an account's sites that runs on a
+// runtime from the builder, or "" when none does.
+func (m *Module) builtSite(ctx context.Context, rd store.Reader, account store.ID) (string, error) {
+	if _, ok := m.services().Kinds.Get(webSiteKind); !ok {
+		return "", nil
+	}
+	scope := store.AccountScope(account)
+	q := store.Query{Kind: webSiteKind, Scope: &scope, Limit: store.MaxLimit}
+	for {
+		page, err := rd.List(ctx, q)
+		if err != nil {
+			return "", err
+		}
+		for _, r := range page.Items {
+			if name, built := builtRuntime(r.Spec); built && !r.Deleted() {
+				return name, nil
+			}
+		}
+		if page.Next == "" {
+			return "", nil
+		}
+		q.Cursor = page.Next
+	}
+}
+
+// checkBuilt refuses a site on another server of the cluster that would
+// run on a runtime from the builder, which builds and keeps runtimes on
+// the panel's own server alone.
+func (m *Module) checkBuilt(ctx context.Context, c *hooks.Context) error {
+	ch := c.Change
+	if ch == nil || ch.Server == "" || (ch.Op != changeset.OpCreate && ch.Op != changeset.OpUpdate) {
+		return nil
+	}
+	name, built := builtRuntime(ch.After)
+	if !built {
+		return nil
+	}
+	server := string(ch.Server)
+	if rd := readerOf(ctx, m.services()); rd != nil {
+		server = serverLabel(ctx, rd, ch.Server)
+	}
+	return ErrBuiltElsewhere.New("site", name, "server", server)
 }
 
 // ownDatabaseServer returns the name of one of an account's own database

@@ -76,7 +76,7 @@ Each server's own web server, its edge, serves the websites and published apps t
 
 A move takes an account to another server while it keeps running. Start one from the account's **Server** tab, which says where the account runs, or from **Multi-server → Moves → Move an account**:
 
-1. Choose the account and the server it goes to, which must have joined, run the panel's release and have the web role. The panel's own server is offered too. An account with an app published behind the panel's sign-in moves only to the panel's own server, and one with a database server of its own doesn't move, since a running server's data can't be copied as files are: move its databases to a shared server first.
+1. Choose the account and the server it goes to, which must have joined, run the panel's release and have the web role. The panel's own server is offered too. An account with an app published behind the panel's sign-in moves only to the panel's own server, as does one with a site whose runtime comes from the [builder](../builder/), and one with a database server of its own doesn't move, since a running server's data can't be copied as files are: move its databases to a shared server first.
 2. Choose how short its DNS records are kept while it moves, 300 seconds unless you change it, from 30 to 3600, and whether the cutover waits for you.
 3. Check the preview and apply it.
 
@@ -140,6 +140,7 @@ The module's own records, its servers, placement settings, moves, standby pairs 
 - Moves copy directories that aren't subvolumes of their own, such as the files of an account without a disk quota, in full each time.
 - Standby pairs copy databases as dumps made with each copy, not as replicas that follow every change.
 - An app published behind the panel's sign-in is served only while it runs on the panel's own server: a move to another server refuses its account, and a failover to another server leaves it unserved until it fails back.
+- The [builder](../builder/) builds and keeps runtimes on the panel's own server alone. A site on another server runs on a stock runtime, which it installs there: one can't be given a runtime from the builder there, a move to another server refuses an account with one, and after a failover to another server such a site doesn't start until it fails back.
 - A move leaves an account's databases on their shared servers, which its sites then reach over the network, and refuses an account with a database server of its own.
 - A database on a database server that runs on another server of the cluster can't be opened in Adminer, which runs on the panel's own server, nor copied to a database server on a different server, and it imports and exports files of its account only while the account runs on the same server.
 - Sites and apps reach a database server on another server over TLS alone. PHP's MySQL clients ask for TLS only when told to, WordPress with `MYSQL_CLIENT_FLAGS` set to `MYSQLI_CLIENT_SSL`, PDO with its SSL options, so keep the shared MySQL-family server of PHP sites that don't on the servers they run on.
