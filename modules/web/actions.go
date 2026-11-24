@@ -629,7 +629,12 @@ func (r *siteReconciler) runTool(ctx context.Context, obj *store.Object[SiteSpec
 	run.Argv = append(argv, in.Args...)
 	run.Dir = strings.TrimPrefix(strings.TrimPrefix(c.Live, c.Dir), "/")
 	run.Timeout = 30 * time.Minute
-	res, err := RunTool.Call(ctx, r.m.svc().Agent, run, agent.CallOptions{Owner: obj.ID})
+	// The site's files are on the server it runs on.
+	client, err := r.m.agentOf(ctx, r.m.svc(), obj.Server)
+	if err != nil {
+		return RunOutput{}, err
+	}
+	res, err := RunTool.Call(ctx, client, run, agent.CallOptions{Owner: obj.ID})
 	if err != nil {
 		return RunOutput{}, err
 	}
