@@ -113,12 +113,14 @@ func TestOwnSubvolumes(t *testing.T) {
 }
 
 // What runs beside an account's files follows it to its server, its
-// hosting among them; what the panel serves for every account stays.
+// hosting among them; what the panel serves for every account stays, as do
+// the archives and restores backups make there.
 func TestFollowsAccount(t *testing.T) {
 	for kind, want := range map[string]bool{
 		"web.site": true, "apps.app": true, "containers.app": true, "hosting.customer": true, "monitoring.site_analytics": true,
 		"files.sftp_user": true, "files.shell": true,
 		"hosting.plan": false, "dns.zone": false, "mail.domain": false, "databases.database": false, "core.account": false,
+		"backups.archive": false, "backups.restore": false,
 	} {
 		if got := followsAccount(kind); got != want {
 			t.Errorf("followsAccount(%q) = %v", kind, got)
