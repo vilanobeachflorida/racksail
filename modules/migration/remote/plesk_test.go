@@ -30,12 +30,13 @@ func TestPleskReadsOnly(t *testing.T) {
 			t.Errorf("%q was let through", argv)
 		}
 	}
-	// A dump takes mysqldump's options that keep it to one transaction and
-	// to its output, before the database.
+	// A dump of one database takes mysqldump's options that keep it to one
+	// transaction and to its output, after the database's name, where
+	// Plesk's reference puts them.
 	for _, argv := range [][]string{
 		{"/usr/sbin/plesk", "db", "dump", "wp_example"},
-		append(append([]string{"/usr/sbin/plesk", "db", "dump"}, pleskDumpOptions...), "wp_example"),
-		{"/usr/sbin/plesk", "db", "dump", "--routines", "--single-transaction", "blog_example"},
+		append([]string{"/usr/sbin/plesk", "db", "dump", "wp_example"}, pleskDumpOptions...),
+		{"/usr/sbin/plesk", "db", "dump", "blog_example", "--routines", "--single-transaction"},
 	} {
 		if err := checkDump(argv); err != nil {
 			t.Errorf("%q: %v", argv, err)
@@ -43,14 +44,14 @@ func TestPleskReadsOnly(t *testing.T) {
 	}
 	for _, argv := range [][]string{
 		{"/usr/sbin/plesk", "db", "dump", "--result-file=/etc/passwd"},
-		{"/usr/sbin/plesk", "db", "dump", "--result-file=/etc/passwd", "wp_example"},
-		{"/usr/sbin/plesk", "db", "dump", "-r", "/etc/passwd", "wp_example"},
-		{"/usr/sbin/plesk", "db", "dump", "--tab=/tmp", "wp_example"},
-		{"/usr/sbin/plesk", "db", "dump", "--defaults-extra-file=/root/.my.cnf", "wp_example"},
-		{"/usr/sbin/plesk", "db", "dump", "--all-databases", "wp_example"},
-		{"/usr/sbin/plesk", "db", "dump", "--databases", "psa", "wp_example"},
-		{"/usr/sbin/plesk", "db", "dump", "--routines", "--routines", "wp_example"},
-		{"/usr/sbin/plesk", "db", "dump", "wp_example", "--routines"},
+		{"/usr/sbin/plesk", "db", "dump", "wp_example", "--result-file=/etc/passwd"},
+		{"/usr/sbin/plesk", "db", "dump", "wp_example", "-r", "/etc/passwd"},
+		{"/usr/sbin/plesk", "db", "dump", "wp_example", "--tab=/tmp"},
+		{"/usr/sbin/plesk", "db", "dump", "wp_example", "--defaults-extra-file=/root/.my.cnf"},
+		{"/usr/sbin/plesk", "db", "dump", "wp_example", "--all-databases"},
+		{"/usr/sbin/plesk", "db", "dump", "wp_example", "--databases", "psa"},
+		{"/usr/sbin/plesk", "db", "dump", "wp_example", "--routines", "--routines"},
+		{"/usr/sbin/plesk", "db", "dump", "--routines", "wp_example"},
 		{"/usr/sbin/plesk", "db", "dump", "--quick"},
 		{"/usr/sbin/plesk", "db", "dump"},
 		{"/usr/sbin/plesk", "db", "dump", "a", "b"},

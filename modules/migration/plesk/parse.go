@@ -47,7 +47,6 @@ type Version struct {
 	Product string
 	// Number is the version alone, such as 18.0.61.5.
 	Number string
-	OS     string
 }
 
 var versionNumber = regexp.MustCompile(`\b([0-9]{1,3}(\.[0-9]{1,5}){1,3})\b`)
@@ -63,15 +62,11 @@ func ParseVersion(data []byte) (Version, bool) {
 		if !ok {
 			continue
 		}
-		value = oneLine(value, 200)
-		switch strings.ToLower(strings.TrimSpace(label)) {
-		case "product version":
-			v.Product = value
-			if m := versionNumber.FindStringSubmatch(value); m != nil {
+		if strings.EqualFold(strings.TrimSpace(label), "product version") {
+			v.Product = oneLine(value, 200)
+			if m := versionNumber.FindStringSubmatch(v.Product); m != nil {
 				v.Number = m[1]
 			}
-		case "os version":
-			v.OS = value
 		}
 	}
 	return v, strings.Contains(strings.ToLower(v.Product), "plesk") && v.Number != ""
@@ -471,7 +466,7 @@ const scramIterations = 4096
 // hashes the bytes as they are but is salted with the role's name, for any
 // other, which SASLprep would change first.
 func PostgresPassword(role, password string) (string, error) {
-	if strings.ContainsFunc(password, func(r rune) bool { return r >= utf8.RuneSelf }) {
+	if !ascii(password) {
 		return PostgresMD5(role, password), nil
 	}
 	salt := make([]byte, 16)
@@ -479,6 +474,12 @@ func PostgresPassword(role, password string) (string, error) {
 		return "", err
 	}
 	return ScramHash(password, salt, scramIterations)
+}
+
+// ascii reports whether s is of ASCII alone, which PostgreSQL hashes as it
+// is, where it normalizes other characters with SASLprep first.
+func ascii(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return r >= utf8.RuneSelf })
 }
 
 // pgMajor is a PostgreSQL version's major release, as the version
@@ -527,19 +528,27 @@ func warningText(s string) string {
 	return s
 }
 
-// commandPaths are the paths below dir a scheduled task's command names,
-// as its words, or parts of them, such as the file a redirection writes
-// to.
-func commandPaths(command, dir string) []string {
+// commandWords are the absolute paths a scheduled task's command names,
+// cleaned, as its words, or parts of them, such as the file a redirection
+// writes to or the value of an option.
+func commandWords(command string) []string {
 	var out []string
 	words := strings.FieldsFunc(command, func(r rune) bool {
 		return unicode.IsSpace(r) || strings.ContainsRune(`'"<>|&;()=`+"`", r)
 	})
 	for _, w := range words {
-		if !strings.HasPrefix(w, dir+"/") {
-			continue
+		if path.IsAbs(w) {
+			out = append(out, path.Clean(w))
 		}
-		if p := path.Clean(w); within(p, dir) && !slices.Contains(out, p) {
+	}
+	return out
+}
+
+// commandPaths are the paths below dir a scheduled task's command names.
+func commandPaths(command, dir string) []string {
+	var out []string
+	for _, p := range commandWords(command) {
+		if within(p, dir) && !slices.Contains(out, p) {
 			out = append(out, p)
 		}
 	}

@@ -239,7 +239,7 @@ func demoPlesk() remote.MemFS {
 		"ftpUsers":     tsv([]string{"designer", home + "/httpdocs", "1"}),
 		"pgVersion":    tsv([]string{"15.8 (Ubuntu 15.8-1.pgdg22.04+1)"}),
 		"pgDatabases":  tsv([]string{"postgres", "7537167"}, []string{"studio_stats", "7954963"}),
-		"pgPasswords":  tsv([]string{"studio_stats"}),
+		"pgPasswords":  tsv([]string{"studio_stats", "md5"}),
 		"pgRoleHashes": tsv([]string{"studio_stats", plesk.PostgresMD5("studio_stats", "demo-pg-password")}),
 	}, map[string]string{
 		"studio_wp": "-- MariaDB dump of the demo studio\nCREATE TABLE `wp_options` (`option_id` bigint NOT NULL, `option_name` varchar(191), `option_value` longtext);\n" +

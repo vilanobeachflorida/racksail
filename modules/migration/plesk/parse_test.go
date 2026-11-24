@@ -28,7 +28,7 @@ func recorded(t testing.TB, name string) []byte {
 
 func TestParseVersion(t *testing.T) {
 	v, ok := ParseVersion(recorded(t, "commands/version.txt"))
-	if !ok || v.Number != "18.0.61.5" || v.Product != "Plesk Obsidian 18.0.61.5" || v.OS != "Ubuntu 22.04 x86_64" {
+	if !ok || v.Number != "18.0.61.5" || v.Product != "Plesk Obsidian 18.0.61.5" {
 		t.Errorf("version = %+v, %v", v, ok)
 	}
 	if _, ok := ParseVersion([]byte("Product version: cPanel 110.0.18\n")); ok {

@@ -439,19 +439,20 @@ func checkDump(argv []string) error {
 	args := argv[1:]
 	if path.Base(argv[0]) == "plesk" {
 		// plesk db dump runs mysqldump as Plesk's own admin, of one
-		// database, the last argument, and to its output, passing on the
-		// options before it: only those of pleskDumpOptions, each once.
+		// database and to its output, passing on the options that follow
+		// the database's name, as Plesk's reference writes them: only
+		// those of pleskDumpOptions, each once.
 		if len(args) < 3 || args[0] != "db" || args[1] != "dump" {
 			return errors.New("plesk only runs plesk db dump of one database in a dump")
 		}
-		opts, db := args[2:len(args)-1], args[len(args)-1]
+		db, opts := args[2], args[3:]
+		if !dbNamePattern.MatchString(db) || strings.HasPrefix(db, "-") {
+			return errors.New("plesk only runs plesk db dump of one database in a dump")
+		}
 		for i, o := range opts {
 			if !slices.Contains(pleskDumpOptions, o) || slices.Contains(opts[:i], o) {
 				return fmt.Errorf("plesk db dump with %q isn't how a source's database is dumped", o)
 			}
-		}
-		if !dbNamePattern.MatchString(db) || strings.HasPrefix(db, "-") {
-			return errors.New("plesk only runs plesk db dump of one database in a dump")
 		}
 		return nil
 	}

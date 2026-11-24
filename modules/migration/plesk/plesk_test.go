@@ -1,18 +1,24 @@
 package plesk
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"net/netip"
 	"path"
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -51,6 +57,77 @@ func open(t *testing.T, addr string) (*Importer, *remotetest.Source) {
 		t.Fatal(err)
 	}
 	return imp.(*Importer), src
+}
+
+// tree is the Plesk fixture as files a test can change, without those of
+// drop.
+func tree(t *testing.T, drop ...string) remote.MemFS {
+	t.Helper()
+	out := remote.MemFS{}
+	err := fs.WalkDir(fixtures.Plesk(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || slices.Contains(drop, p) {
+			return err
+		}
+		out[p], err = fs.ReadFile(fixtures.Plesk(), p)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// openTree opens the Plesk source on a simulated server made from files,
+// reachable at addr.
+func openTree(t *testing.T, addr string, files fs.FS) (*Importer, *remotetest.Source) {
+	t.Helper()
+	sim, info, err := LoadSim(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := netip.MustParseAddr(addr)
+	t.Cleanup(remote.SimulateSource(a, sim))
+	key, fp := remote.HostKeyFor(info.HostKeySeed)
+	src := &remotetest.Source{Addr: a, Sim: sim, Info: info, HostKey: key, Fingerprint: fp}
+	env := remotetest.New(t)
+	id := store.NewID("mig")
+	s, _ := source.Lookup(Name)
+	opened, err := s.Open(context.Background(), source.Env{Migration: id, Session: env.Dial(t, src, id),
+		Settings: source.Settings{SSH: &source.SSHSettings{Host: addr, User: "root", HostKey: fp}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return opened.(*Importer), src
+}
+
+// logTo has an importer log to a buffer, and returns a function that reads
+// what it logged so far, a record at a time, with its message as msg.
+func logTo(imp *Importer) func() []map[string]any {
+	var buf bytes.Buffer
+	imp.logger = slog.New(slog.NewJSONHandler(&buf, nil))
+	return func() []map[string]any {
+		var out []map[string]any
+		for _, line := range bytes.Split(bytes.TrimSpace(buf.Bytes()), []byte("\n")) {
+			var rec map[string]any
+			if json.Unmarshal(line, &rec) == nil {
+				out = append(out, rec)
+			}
+		}
+		return out
+	}
+}
+
+// logged counts the records whose message has part, about item when it
+// isn't empty.
+func logged(records []map[string]any, part, item string) int {
+	n := 0
+	for _, r := range records {
+		msg, _ := r["msg"].(string)
+		if strings.Contains(msg, part) && (item == "" || r["item"] == item) {
+			n++
+		}
+	}
+	return n
 }
 
 func find(items []capabilities.ArchiveItem, key string) *capabilities.ArchiveItem {
@@ -297,9 +374,10 @@ func TestTransfersAndSecrets(t *testing.T) {
 		t.Errorf("example.net's transfer = %+v", tr)
 	}
 	// MySQL's dump is in one transaction, with the routines, triggers and
-	// events; PostgreSQL's is pg_dump's as postgres, without the owners
-	// and grants, which are the users'.
-	mysqlDump := slices.Concat([]string{"/usr/sbin/plesk", "db", "dump"}, dumpOptions, []string{"wp_example"})
+	// events, mysqldump's options after the database's name as Plesk's
+	// reference has them; PostgreSQL's is pg_dump's as postgres, without
+	// the owners and grants, which are the users'.
+	mysqlDump := slices.Concat([]string{"/usr/sbin/plesk", "db", "dump", "wp_example"}, dumpOptions)
 	if tr := byItem["database:wp_example"]; tr.Method != hooks.TransferDump || !slices.Equal(tr.Command, mysqlDump) || tr.SizeBytes != 2097152 {
 		t.Errorf("wp_example's transfer = %+v", tr)
 	}
@@ -479,48 +557,193 @@ func TestAnswerCutShort(t *testing.T) {
 }
 
 // PostgreSQL that can't be read as postgres leaves its databases and
-// their users behind, and the plan says why.
+// their users behind, and the plan says why of each.
 func TestPostgresUnreadable(t *testing.T) {
-	tree := remote.MemFS{}
-	err := fs.WalkDir(fixtures.Plesk(), ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || p == "mysql/pgVersion.tsv" {
-			return err
-		}
-		tree[p], err = fs.ReadFile(fixtures.Plesk(), p)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sim, info, err := LoadSim(tree)
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := netip.MustParseAddr("192.0.2.36")
-	t.Cleanup(remote.SimulateSource(addr, sim))
-	key, fp := remote.HostKeyFor(info.HostKeySeed)
-	src := &remotetest.Source{Addr: addr, Sim: sim, Info: info, HostKey: key, Fingerprint: fp}
-	env := remotetest.New(t)
-	id := store.NewID("mig")
-	s, _ := source.Lookup(Name)
-	opened, err := s.Open(context.Background(), source.Env{Migration: id, Session: env.Dial(t, src, id),
-		Settings: source.Settings{SSH: &source.SSHSettings{Host: addr.String(), User: "root", HostKey: fp}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	inv, err := opened.Scan(context.Background())
+	imp, _ := openTree(t, "192.0.2.36", tree(t, "mysql/pgVersion.tsv"))
+	inv, err := imp.Scan(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	com := inv.Accounts[0].Items
-	if find(com, "database:analytics") != nil || find(com, "database_user:pg_user") != nil || find(com, "database:wp_example") == nil {
+	if find(com, "database:analytics") != nil || find(com, "database_user:pg_user") != nil || find(com, "database_user:pg_reader") != nil ||
+		find(com, "database:wp_example") == nil {
 		t.Errorf("items = %+v", com)
 	}
-	if !slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
-		return strings.Contains(w.Message, "The PostgreSQL database analytics doesn't come over") && strings.Contains(w.Message, "postgres user")
-	}) {
-		t.Errorf("warnings = %+v", inv.Warnings)
+	for _, part := range []string{
+		"The PostgreSQL database analytics doesn't come over: PostgreSQL on the Plesk server can't be read as its postgres user",
+		"The database user pg_user uses only the database analytics on Plesk, which doesn't come over, so neither does it",
+		"The database user pg_reader uses only the database analytics on Plesk, which doesn't come over, so neither does it",
+	} {
+		if !slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool { return strings.Contains(w.Message, part) }) {
+			t.Errorf("no warning says %q: %+v", part, inv.Warnings)
+		}
 	}
+}
+
+// Secrets reads as many SFTP users' hashes as are wanted, a batch to a
+// command, well short of the arguments the agent lets one have.
+func TestSecretsOfManyUsers(t *testing.T) {
+	imp, src := open(t, "192.0.2.38")
+	logs := logTo(imp)
+	var items []capabilities.ArchiveItem
+	users := []string{"examplecom", "deploy"}
+	for i := range 300 {
+		users = append(users, fmt.Sprintf("web%03d", i))
+	}
+	for _, u := range users {
+		items = append(items, capabilities.ArchiveItem{Type: capabilities.ItemSFTPUser, Key: "sftp_user:" + u, Title: u, SFTPUser: &capabilities.SFTPUserItem{Username: u}})
+	}
+	secrets, err := imp.Secrets(context.Background(), items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range secrets {
+		got = append(got, s.Item)
+	}
+	if slices.Sort(got); !slices.Equal(got, []string{"sftp_user:deploy", "sftp_user:examplecom"}) {
+		t.Errorf("secrets of %v", got)
+	}
+	var calls []int
+	for _, argv := range src.Sim.Ran() {
+		if path.Base(argv[0]) == "getent" {
+			calls = append(calls, len(argv)-2)
+		}
+	}
+	if !slices.Equal(calls, []int{200, 102}) {
+		t.Errorf("getent was given %v users at a time", calls)
+	}
+	if n := logged(logs(), "an SFTP user's password is locked on the Plesk server", ""); n != 300 {
+		t.Errorf("%d users' passwords were logged as missing", n)
+	}
+}
+
+// What copying couldn't bring beyond what the plan says is logged, by the
+// item it is of, and never with a secret: Plesk's secret key missing,
+// unusable or unreadable, a password that doesn't decrypt with it, an MD5
+// hash that comes over in its place, and every secret that wasn't found.
+func TestCopyLogs(t *testing.T) {
+	ctx := context.Background()
+	whole, err := func() (*hooks.ImportInventory, error) {
+		imp, _ := open(t, "192.0.2.40")
+		return imp.Scan(ctx)
+	}()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var items []capabilities.ArchiveItem
+	for _, a := range whole.Accounts {
+		items = append(items, a.Items...)
+	}
+	copyLogs := func(t *testing.T, addr string, files remote.MemFS, change func(*remotetest.Source)) []map[string]any {
+		t.Helper()
+		imp, src := openTree(t, addr, files)
+		if change != nil {
+			change(src)
+		}
+		logs := logTo(imp)
+		secrets, err := imp.Secrets(ctx, items)
+		if err != nil {
+			t.Fatal(err)
+		}
+		records := logs()
+		for _, r := range records {
+			line, _ := json.Marshal(r)
+			for _, s := range secrets {
+				if strings.Contains(string(line), s.Value) {
+					t.Errorf("%s's %s is logged: %s", s.Item, s.Name, line)
+				}
+			}
+			for _, typed := range []string{"info-mail-pass", "wp-db-pass", "reader-pass", "news-mail-pass", "racksail-sim-key"} {
+				if strings.Contains(string(line), typed) {
+					t.Errorf("a password or the key is logged: %s", line)
+				}
+			}
+		}
+		return records
+	}
+	missing := map[string]string{
+		"mailbox:legacy@example.net": "a mailbox's password doesn't come over",
+		"database_user:legacy_user":  "a database user's password doesn't come over",
+		"sftp_user:examplenet":       "an SFTP user's password is locked on the Plesk server",
+	}
+
+	t.Run("as it is", func(t *testing.T) {
+		records := copyLogs(t, "192.0.2.41", tree(t), nil)
+		for item, part := range missing {
+			if logged(records, part, item) != 1 {
+				t.Errorf("%s isn't logged as missing: %v", item, records)
+			}
+		}
+		if n := logged(records, "secret key", "") + logged(records, "doesn't decrypt", "") + logged(records, "MD5", ""); n != 0 || len(records) != len(missing) {
+			t.Errorf("records = %v", records)
+		}
+	})
+
+	t.Run("without the secret key", func(t *testing.T) {
+		records := copyLogs(t, "192.0.2.42", tree(t, "files"+SecretKeyFile), nil)
+		if logged(records, "Plesk's secret key isn't there, so the passwords it encrypts don't come over", "") != 1 {
+			t.Errorf("the missing key isn't logged once: %v", records)
+		}
+		// The passwords Plesk keeps encrypted don't come over, unless the
+		// database server keeps a hash of its own: pg_reader's PostgreSQL
+		// keeps MD5, which comes over in place of a SCRAM verifier.
+		for _, item := range []string{"mailbox:info@example.com", "mailbox:news@example.info", "database_user:blog_user"} {
+			if logged(records, "doesn't come over", item) != 1 {
+				t.Errorf("%s isn't logged as missing: %v", item, records)
+			}
+		}
+		if logged(records, "comes over as an MD5 hash, which is salted with its name", "database_user:pg_reader") != 1 {
+			t.Errorf("pg_reader's MD5 hash isn't logged: %v", records)
+		}
+		for _, item := range []string{"database_user:wp_user", "database_user:example_all", "database_user:pg_user", "mailbox:office@example.net"} {
+			if logged(records, "", item) != 0 {
+				t.Errorf("%s, whose password doesn't need the key, is logged: %v", item, records)
+			}
+		}
+	})
+
+	t.Run("with a key that can't be used", func(t *testing.T) {
+		files := tree(t)
+		files["files"+SecretKeyFile] = []byte("too short\n")
+		records := copyLogs(t, "192.0.2.43", files, nil)
+		if logged(records, "Plesk's secret key can't be used, so the passwords it encrypts don't come over", "") != 1 ||
+			logged(records, "doesn't come over", "mailbox:info@example.com") != 1 {
+			t.Errorf("records = %v", records)
+		}
+	})
+
+	t.Run("when the key can't be read", func(t *testing.T) {
+		records := copyLogs(t, "192.0.2.44", tree(t), func(src *remotetest.Source) {
+			inner := src.Sim.Exec
+			src.Sim.Exec = func(argv []string, stdin []byte) (remote.SimOutput, bool) {
+				if path.Base(argv[0]) == "grep" && slices.Contains(argv, SecretKeyFile) {
+					return remote.SimOutput{Code: 255, Stderr: []byte("Connection to the source closed.\n")}, true
+				}
+				return inner(argv, stdin)
+			}
+		})
+		if logged(records, "Plesk's secret key couldn't be read, so the passwords it encrypts don't come over", "") != 1 ||
+			logged(records, "doesn't come over", "database_user:blog_user") != 1 {
+			t.Errorf("records = %v", records)
+		}
+	})
+
+	t.Run("with a password that doesn't decrypt", func(t *testing.T) {
+		files := tree(t)
+		// info's password, written as encrypted with a key of 256 bits,
+		// which the server's of 128 doesn't decrypt.
+		files["mysql/mail.tsv"] = []byte(strings.Replace(string(files["mysql/mail.tsv"]), "$AES-128-CBC$Dw4NDAsKCQgHBgUEAwIBAA==$2Of/QTGG59g0R3nMsFesBQ==",
+			"$AES-256-CBC$Dw4NDAsKCQgHBgUEAwIBAA==$2Of/QTGG59g0R3nMsFesBQ==", 1))
+		records := copyLogs(t, "192.0.2.45", files, nil)
+		if logged(records, "a password Plesk keeps doesn't decrypt with its secret key, so it doesn't come over", "mailbox:info@example.com") != 1 ||
+			logged(records, "a mailbox's password doesn't come over", "mailbox:info@example.com") != 1 {
+			t.Errorf("records = %v", records)
+		}
+		if logged(records, "doesn't decrypt", "") != 1 {
+			t.Errorf("a password that decrypts is logged: %v", records)
+		}
+	})
 }
 
 // A server without Plesk is told apart before anything else is read.
@@ -683,5 +906,208 @@ func TestQueryFails(t *testing.T) {
 	Queries["domains"] = "SELECT d.id FROM domains_old d"
 	if _, err := imp.Scan(ctx); err == nil || !strings.Contains(err.Error(), "reading Plesk's domains") {
 		t.Errorf("a scan without the domains = %v", err)
+	}
+}
+
+// A scheduled task comes over with the site whose copied directory it
+// names, told apart as a whole word: a Laravel site's document root is its
+// public directory, and its tasks change to the directory above it, or run
+// artisan there, which is what is copied of it.
+func TestCronSites(t *testing.T) {
+	home := "/var/www/vhosts/example.com"
+	srv := &server{dbEngine: "mariadb",
+		subs: []subscription{{id: 1, domain: "example.com", htype: "vrt_hst", login: "examplecom", home: home, customer: "jdoe", contact: "Jane Doe"}},
+		domains: []domain{
+			{id: 1, name: "example.com", htype: "vrt_hst", root: home + "/httpdocs/public", php: true},
+			{id: 2, name: "blog.example.com", parent: 1, htype: "vrt_hst", root: home + "/httpdocs/blog", php: true},
+		},
+		crons: map[string][]byte{"examplecom": []byte("* * * * * cd " + home + "/httpdocs && php artisan schedule:run >> /dev/null 2>&1\n" +
+			"0 * * * * php " + home + "/httpdocs/artisan queue:work --stop-when-empty\n" +
+			"5 * * * * php -q " + home + "/httpdocs/blog/wp-cron.php\n" +
+			"10 * * * * " + home + "/httpdocs2/run.sh\n" +
+			"15 * * * * php '" + home + "/httpdocs.old/cron.php'\n")},
+	}
+	srv.byID = map[int64]domain{1: srv.domains[0], 2: srv.domains[1]}
+	inv, _ := srv.inventory()
+	if err := inv.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, it := range inv.Accounts[0].Items {
+		if it.Type == capabilities.ItemCronJob {
+			got = append(got, it.Key+"|"+it.CronJob.Site)
+		}
+	}
+	if want := []string{"cron_job:examplecom-1|site:example.com", "cron_job:examplecom-2|site:example.com", "cron_job:examplecom-3|site:blog.example.com",
+		"cron_job:examplecom-4|", "cron_job:examplecom-5|"}; !slices.Equal(got, want) {
+		t.Errorf("tasks = %v", got)
+	}
+	if s := find(inv.Accounts[0].Items, "site:example.com"); s == nil || s.Site.Root != "public" {
+		t.Errorf("example.com = %+v", s)
+	}
+	for i, alone := range []bool{false, false, false, true, true} {
+		key := "cron_job:examplecom-" + strconv.Itoa(i+1)
+		said := slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
+			return w.Item == key && strings.Contains(w.Message, "none of the sites' files")
+		})
+		if said != alone {
+			t.Errorf("%s: the plan says it runs no site's files: %v, %+v", key, said, inv.Warnings)
+		}
+	}
+}
+
+// A Plesk whose db_users has neither the subscription's domain nor the
+// database server, from before a user could use every database of a
+// subscription, is read by its users' databases instead; only when that
+// fails too does the plan say its users couldn't be read.
+func TestOlderDatabaseUsers(t *testing.T) {
+	ctx := context.Background()
+	imp, _ := open(t, "192.0.2.39")
+	saved := maps.Clone(Queries)
+	t.Cleanup(func() { Queries = saved })
+	Queries = maps.Clone(saved)
+	Queries["databaseUsers"] = "SELECT u.login, u.db_id, a.type, a.password, u.dom_id, u.db_server_id, s.type FROM db_users_of_another_plesk u"
+	inv, err := imp.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	com := inv.Accounts[0].Items
+	for _, login := range []string{"wp_user", "blog_user", "legacy_user", "pg_user", "pg_reader"} {
+		if find(com, "database_user:"+login) == nil {
+			t.Errorf("%s didn't come over: %+v", login, com)
+		}
+	}
+	if u := find(com, "database_user:blog_user"); u == nil || u.DatabaseUser.Grants[0].Database != "database:blog_example" {
+		t.Errorf("blog_user = %+v", u)
+	}
+	unread := func(inv *hooks.ImportInventory) bool {
+		return slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
+			return strings.HasPrefix(w.Message, "Plesk's database users couldn't be read")
+		})
+	}
+	if unread(inv) {
+		t.Errorf("warnings = %+v", inv.Warnings)
+	}
+	Queries["databaseUsersByDatabase"] = "SELECT u.login FROM db_users_of_yet_another_plesk u"
+	if inv, err = imp.Scan(ctx); err != nil || !unread(inv) || find(inv.Accounts[0].Items, "database_user:wp_user") != nil {
+		t.Errorf("without either = %v, %+v", err, inv)
+	}
+}
+
+// A PostgreSQL user whose password comes over only as an MD5 hash, salted
+// with its name, is in the plan: its password stops working if the import
+// names it otherwise.
+func TestPostgresMD5(t *testing.T) {
+	d := domain{id: 1, name: "example.com", htype: "none"}
+	srv := &server{dbEngine: "mariadb", pgVersion: "16.2",
+		subs:      []subscription{{id: 1, domain: "example.com", htype: "none", customer: "jdoe"}},
+		domains:   []domain{d},
+		byID:      map[int64]domain{1: d},
+		databases: []database{{id: 1, name: "data", engine: "postgresql", domain: 1, server: 2, host: "localhost"}},
+		dbUsers: []dbUser{
+			{login: "kept_scram", db: 1},
+			{login: "kept_md5", db: 1},
+			{login: "plain_ascii", db: 1, pwType: "plain", password: "s3cret!"},
+			{login: "plain_beyond", db: 1, pwType: "plain", password: "contraseña"},
+			{login: "encrypted", db: 1, pwType: "sym", password: "$AES-128-CBC$Dw4NDAsKCQgHBgUEAwIBAA==$UJSt6hyYqu+jl5CmXKrh4s+ctW7fOeuCLG1gecfzs64="},
+			{login: "crypt_only", db: 1, pwType: "crypt", password: "$6$salt$hash"},
+			{login: "none", db: 1},
+		},
+		pgPasswords: map[string]string{"kept_scram": hashSCRAM, "kept_md5": hashMD5, "plain_beyond": hashMD5},
+	}
+	inv, _ := srv.inventory()
+	if err := inv.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	said := map[string]string{}
+	for _, w := range inv.Warnings {
+		switch {
+		case strings.Contains(w.Message, "comes over as an MD5 hash"):
+			said[w.Item] = "md5"
+		case strings.Contains(w.Message, "isn't kept in a form Racksail can carry over"):
+			said[w.Item] = "new"
+		}
+	}
+	want := map[string]string{"database_user:kept_md5": "md5", "database_user:plain_beyond": "md5", "database_user:crypt_only": "new", "database_user:none": "new"}
+	if !maps.Equal(said, want) {
+		t.Errorf("the plan says %v, want %v: %+v", said, want, inv.Warnings)
+	}
+}
+
+// bigServer is a Plesk server with n subscriptions, each with a site and a
+// subdomain, two databases with a user of each and one of both, mailboxes,
+// a zone and an FTP user.
+func bigServer(n int) *server {
+	srv := &server{dbEngine: "mariadb", dbVersion: "10.11.6-MariaDB", byID: map[int64]domain{}, crons: map[string][]byte{}}
+	for i := range n {
+		id := int64(i*2 + 1)
+		name := fmt.Sprintf("site%04d.example", i)
+		login := fmt.Sprintf("site%04d", i)
+		home := "/var/www/vhosts/" + name
+		srv.subs = append(srv.subs, subscription{id: id, domain: name, htype: "vrt_hst", login: login, home: home, customer: "c" + login, contact: "Customer " + login})
+		for _, d := range []domain{{id: id, name: name, htype: "vrt_hst", root: home + "/httpdocs", php: true},
+			{id: id + 1, name: "blog." + name, parent: id, htype: "vrt_hst", root: home + "/blog." + name}} {
+			srv.domains = append(srv.domains, d)
+			srv.byID[d.id] = d
+		}
+		for j := range 2 {
+			db := int64(i*2 + j + 1)
+			dbName := fmt.Sprintf("%s_db%d", login, j)
+			srv.databases = append(srv.databases, database{id: db, name: dbName, engine: "mysql", domain: id, server: 1, host: "localhost"})
+			srv.dbUsers = append(srv.dbUsers, dbUser{login: dbName, db: db, pwType: "plain", password: "x"})
+		}
+		srv.dbUsers = append(srv.dbUsers, dbUser{login: login + "_all", domain: id, server: 1, serverType: "mysql", pwType: "plain", password: "x"})
+		for j := range 3 {
+			srv.mail = append(srv.mail, mailAccount{id: int64(i*3 + j + 1), name: fmt.Sprintf("box%d", j), domain: id, postbox: true, pwType: "plain", password: "x"})
+		}
+		srv.zones = append(srv.zones, zone{id: id, name: name, typ: "master", ttl: 86400})
+		srv.ftp = append(srv.ftp, ftpUser{login: login + "_ftp", home: home + "/httpdocs", domain: id})
+		srv.crons[login] = []byte("*/5 * * * * php " + home + "/httpdocs/cron.php\n")
+	}
+	return srv
+}
+
+// Making the inventory takes time in proportion to the server's size, not
+// to its subscriptions times their databases and users: a server of 3000
+// subscriptions, which that would take minutes, takes moments.
+func TestLargeInventory(t *testing.T) {
+	const n = 3000
+	srv := bigServer(n)
+	start := time.Now()
+	inv, _ := srv.inventory()
+	if took := time.Since(start); took > 30*time.Second {
+		t.Errorf("the inventory took %s", took)
+	}
+	if len(inv.Accounts) != n {
+		t.Fatalf("%d accounts", len(inv.Accounts))
+	}
+	for _, i := range []int{0, n / 2, n - 1} {
+		a := inv.Accounts[i]
+		login := fmt.Sprintf("site%04d", i)
+		// Two sites, two databases, three users, a mail domain with three
+		// mailboxes, a zone, a scheduled task and two SFTP users.
+		if len(a.Items) != 15 || a.Account.Slug != login {
+			t.Errorf("%s has %d items: %+v", a.Account.Slug, len(a.Items), a.Items)
+		}
+		if u := find(a.Items, "database_user:"+login+"_all"); u == nil || len(u.DatabaseUser.Grants) != 2 {
+			t.Errorf("the user of both databases = %+v", u)
+		}
+		if c := find(a.Items, "cron_job:"+login+"-1"); c == nil || c.CronJob.Site != "site:site"+login[4:]+".example" {
+			t.Errorf("the task = %+v", c)
+		}
+	}
+	// The plan says only what it says of every subscription: check the
+	// task's command, and the FTP user's folder.
+	for _, w := range inv.Warnings {
+		if !strings.Contains(w.Message, "check its command once it is imported") && !strings.Contains(w.Message, "used FTP, which Racksail doesn't serve") {
+			t.Errorf("warning = %+v", w)
+		}
+	}
+}
+
+func BenchmarkInventory(b *testing.B) {
+	for b.Loop() {
+		srv := bigServer(2000)
+		srv.inventory()
 	}
 }

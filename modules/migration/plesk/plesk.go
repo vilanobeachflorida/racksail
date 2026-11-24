@@ -60,7 +60,8 @@ const (
 // dumpOptions are what plesk db dump passes on to mysqldump: one
 // transaction, rather than the tables locked while the site runs, the
 // routines, triggers and events, binary columns as they are, and text in
-// the character set every table's fits in.
+// the character set every table's fits in. They follow the database's
+// name, where Plesk's command-line reference puts mysqldump's options.
 var dumpOptions = []string{"--single-transaction", "--quick", "--routines", "--triggers", "--events", "--hex-blob",
 	"--default-character-set=utf8mb4", "--no-tablespaces"}
 
@@ -92,6 +93,11 @@ var Queries = map[string]string{
 	// subscription's domain and the server instead.
 	"databaseUsers": "SELECT u.login, u.db_id, a.type, a.password, u.dom_id, u.db_server_id, s.type FROM db_users u LEFT JOIN accounts a ON a.id = u.account_id " +
 		"LEFT JOIN DatabaseServers s ON s.id = u.db_server_id ORDER BY u.login",
+	// The same of a Plesk from before users could use every database of a
+	// subscription, whose db_users has neither the domain nor the server:
+	// each user is of one database, which has both.
+	"databaseUsersByDatabase": "SELECT u.login, u.db_id, a.type, a.password, b.dom_id, b.db_server_id, s.type FROM db_users u " +
+		"LEFT JOIN accounts a ON a.id = u.account_id LEFT JOIN data_bases b ON b.id = u.db_id LEFT JOIN DatabaseServers s ON s.id = b.db_server_id ORDER BY u.login",
 	"mysqlUsers": "SELECT User, Host, authentication_string FROM mysql.user ORDER BY User, Host",
 	"grants": "SELECT User, Host, Db, Select_priv, Insert_priv, Update_priv, Delete_priv, Create_priv, Drop_priv, Grant_priv, References_priv, Index_priv, " +
 		"Alter_priv, Create_tmp_table_priv, Lock_tables_priv, Create_view_priv, Show_view_priv, Create_routine_priv, Alter_routine_priv, Execute_priv, " +
@@ -106,10 +112,18 @@ var Queries = map[string]string{
 // columns are how many columns each query answers with.
 var columns = map[string]int{
 	"version": 1, "subscriptions": 8, "plans": 2, "planLimits": 3, "domains": 9, "aliases": 4, "mail": 10, "forwards": 2,
-	"mailAliases": 2, "autoresponders": 4, "catchAll": 2, "databases": 6, "databaseSizes": 2, "databaseUsers": 7,
+	"mailAliases": 2, "autoresponders": 4, "catchAll": 2, "databases": 6, "databaseSizes": 2, "databaseUsers": 7, "databaseUsersByDatabase": 7,
 	"mysqlUsers": 3, "grants": 22, "zones": 6, "records": 6, "certificates": 3, "certificateKeys": 2, "ftpUsers": 3,
-	"pgVersion": 1, "pgDatabases": 2, "pgPasswords": 1, "pgRoleHashes": 2,
+	"pgVersion": 1, "pgDatabases": 2, "pgPasswords": 2, "pgRoleHashes": 2,
 }
+
+// fallbacks are what is asked instead of one of scanQueries that fails,
+// for a Plesk whose tables are older than the query reads.
+var fallbacks = map[string]string{"databaseUsers": "databaseUsersByDatabase"}
+
+// perCall is how many paths, users or roots one command on the source is
+// given at most, well short of the arguments the agent lets a command have.
+const perCall = 200
 
 // pageRows are the queries asked a page at a time, by their first column,
 // an ID, with how many rows a page holds: their answers could pass what is
@@ -128,9 +142,10 @@ var PostgresQueries = map[string]string{
 	"pgVersion":   "SHOW server_version",
 	"pgDatabases": "SELECT datname, pg_database_size(datname) FROM pg_database WHERE NOT datistemplate ORDER BY datname",
 	// The roles whose passwords come over as the hashes PostgreSQL keeps,
-	// without reading those while the source is scanned.
-	"pgPasswords": "SELECT rolname FROM pg_authid WHERE rolcanlogin AND NOT rolsuper AND (rolpassword LIKE 'SCRAM-SHA-256$%' OR rolpassword LIKE 'md5%') " +
-		"ORDER BY rolname",
+	// with the kind of each, without reading those while the source is
+	// scanned.
+	"pgPasswords": "SELECT rolname, CASE WHEN rolpassword LIKE 'SCRAM-SHA-256$%' THEN 'scram' ELSE 'md5' END FROM pg_authid " +
+		"WHERE rolcanlogin AND NOT rolsuper AND (rolpassword LIKE 'SCRAM-SHA-256$%' OR rolpassword LIKE 'md5%') ORDER BY rolname",
 	"pgRoleHashes": "SELECT rolname, rolpassword FROM pg_authid WHERE rolcanlogin AND NOT rolsuper AND rolpassword IS NOT NULL ORDER BY rolname",
 }
 
@@ -172,6 +187,9 @@ type Importer struct {
 	env      source.Env
 	s        *remote.Session
 	htaccess map[string]htaccess.Result
+	// logger is where copying says what it couldn't bring beyond what the
+	// plan says: slog's default when nil.
+	logger *slog.Logger
 }
 
 var (
@@ -186,7 +204,11 @@ func (im *Importer) Htaccess() map[string]htaccess.Result { return im.htaccess }
 // log says what the importer couldn't read beyond what the plan says,
 // such as a password that doesn't decrypt, with the migration it is for.
 func (im *Importer) log() *slog.Logger {
-	return slog.Default().With("source", Name, "migration", string(im.env.Migration))
+	l := im.logger
+	if l == nil {
+		l = slog.Default()
+	}
+	return l.With("source", Name, "migration", string(im.env.Migration))
 }
 
 // subscription is a subscription: its main domain, its system user when it
@@ -276,7 +298,7 @@ type site struct {
 // server is what the importer read of a Plesk server.
 type server struct {
 	version             Version
-	hostname, osName    string
+	hostname            string
 	dbEngine, dbVersion string
 	handlers            map[string]string
 	subs                []subscription
@@ -303,11 +325,11 @@ type server struct {
 	configs             map[string][]byte
 	htaccess            map[string][]htaccess.File
 	// What a scan read of the PostgreSQL server Plesk runs, or why it
-	// couldn't: its version, its databases' sizes and the roles whose
-	// passwords it keeps as hashes that come over.
+	// couldn't: its version, its databases' sizes and the kind of hash it
+	// keeps of each role's password that comes over, scram or md5.
 	pgVersion   string
 	pgSizes     map[string]int64
-	pgPasswords map[string]bool
+	pgPasswords map[string]string
 	pgError     error
 	// locked are the system and FTP users who can't sign in with a
 	// password on the Plesk server: locked, or without one.
@@ -318,6 +340,109 @@ type server struct {
 	sizes    map[string]int64
 	phpRoots map[string]bool
 	warnings []hooks.ImportWarning
+	ix       *index
+}
+
+// index is what was read, grouped by what the inventory looks each part of
+// it up by, so that making one takes time in proportion to the server's
+// size rather than to its subscriptions times their databases and users.
+// It is made once everything that goes in it has been read.
+type index struct {
+	// subs is each subscription's place in srv.subs, by its ID.
+	subs map[int64]int
+	// databases are by their ID, their name and their database server.
+	databases map[int64]database
+	dbNamed   map[string][]database
+	dbServer  map[int64][]database
+	aliases   map[int64][]alias       // by domain
+	mail      map[int64][]mailAccount // by domain
+	vacations map[int64][]vacation    // by mail account
+	zones     map[string][]zone       // by name
+	// MySQL's of each user, by its name: where it may connect from, its
+	// grants and the first of its hashes Racksail carries.
+	hosts  map[string][]string
+	grants map[string][]grant
+	hashes map[string]string
+	// What belongs to each subscription, by its ID.
+	subDomains map[int64][]domain
+	subAliases map[int64][]alias
+	subDBs     map[int64][]database
+	subUsers   map[int64][]dbUser
+	subFTP     map[int64][]ftpUser
+}
+
+// index returns the server's index, made the first time it is asked for.
+func (srv *server) index() *index {
+	if srv.ix != nil {
+		return srv.ix
+	}
+	ix := &index{subs: map[int64]int{}, databases: map[int64]database{}, dbNamed: map[string][]database{}, dbServer: map[int64][]database{},
+		aliases: map[int64][]alias{}, mail: map[int64][]mailAccount{}, vacations: map[int64][]vacation{}, zones: map[string][]zone{},
+		hosts: map[string][]string{}, grants: map[string][]grant{}, hashes: map[string]string{}, subDomains: map[int64][]domain{},
+		subAliases: map[int64][]alias{}, subDBs: map[int64][]database{}, subUsers: map[int64][]dbUser{}, subFTP: map[int64][]ftpUser{}}
+	for i, s := range srv.subs {
+		if _, ok := ix.subs[s.id]; !ok {
+			ix.subs[s.id] = i
+		}
+	}
+	for _, d := range srv.domains {
+		w := srv.webspace(d.id)
+		ix.subDomains[w] = append(ix.subDomains[w], d)
+	}
+	for _, a := range srv.aliases {
+		w := srv.webspace(a.domain)
+		ix.aliases[a.domain] = append(ix.aliases[a.domain], a)
+		ix.subAliases[w] = append(ix.subAliases[w], a)
+	}
+	for _, d := range srv.databases {
+		if _, ok := ix.databases[d.id]; !ok {
+			ix.databases[d.id] = d
+		}
+		w := srv.webspace(d.domain)
+		ix.dbNamed[d.name] = append(ix.dbNamed[d.name], d)
+		ix.dbServer[d.server] = append(ix.dbServer[d.server], d)
+		ix.subDBs[w] = append(ix.subDBs[w], d)
+	}
+	// A user of one database belongs to its database's subscription, and
+	// one of every database of a subscription to its domain's.
+	for _, u := range srv.dbUsers {
+		dom := u.domain
+		if u.db != 0 {
+			d, ok := ix.databases[u.db]
+			if !ok {
+				continue
+			}
+			dom = d.domain
+		}
+		w := srv.webspace(dom)
+		ix.subUsers[w] = append(ix.subUsers[w], u)
+	}
+	for _, m := range srv.mail {
+		ix.mail[m.domain] = append(ix.mail[m.domain], m)
+	}
+	for _, v := range srv.vacations {
+		ix.vacations[v.mail] = append(ix.vacations[v.mail], v)
+	}
+	for _, z := range srv.zones {
+		ix.zones[z.name] = append(ix.zones[z.name], z)
+	}
+	for _, m := range srv.mysqlUsers {
+		if m.host != "" && !slices.Contains(ix.hosts[m.user], m.host) {
+			ix.hosts[m.user] = append(ix.hosts[m.user], m.host)
+		}
+		if h, ok := source.DatabaseHash(m.hash); ok && ix.hashes[m.user] == "" {
+			ix.hashes[m.user] = h
+		}
+	}
+	for _, g := range srv.grants {
+		ix.grants[g.user] = append(ix.grants[g.user], g)
+	}
+	for _, u := range srv.ftp {
+		w := srv.webspace(u.domain)
+		ix.subFTP[w] = append(ix.subFTP[w], u)
+	}
+	srv.ix = ix
+	return ix
 }
 
 // warn adds a warning to the plan, made one line an inventory takes
@@ -395,7 +520,7 @@ func (im *Importer) read(ctx context.Context, full bool) (*server, error) {
 	srv := &server{dbSizes: map[string]int64{}, sizes: map[string]int64{}, plans: map[int64]string{}, limits: map[string]map[string]string{},
 		byID: map[int64]domain{}, forwards: map[int64][]string{}, mailAliases: map[int64][]string{}, catchAll: map[int64]string{},
 		records: map[int64][]Record{}, certs: map[int64][]byte{}, handlers: map[string]string{}, pgSizes: map[string]int64{},
-		pgPasswords: map[string]bool{}, locked: map[string]bool{}}
+		pgPasswords: map[string]string{}, locked: map[string]bool{}}
 	out, err := im.s.Output(ctx, pleskBin, "version")
 	if err != nil {
 		var exit *remote.ExitError
@@ -409,12 +534,11 @@ func (im *Importer) read(ctx context.Context, full bool) (*server, error) {
 		return nil, ErrNotPlesk.New("host", im.host(), "reason", "plesk version doesn't name a Plesk release")
 	}
 	srv.version = v
-	basics, err := im.s.ReadFiles(ctx, []string{"/etc/hostname", "/etc/os-release"})
+	name, _, err := im.s.ReadFile(ctx, "/etc/hostname")
 	if err != nil {
 		return nil, err
 	}
-	srv.hostname = strings.TrimSpace(string(basics["/etc/hostname"]))
-	srv.osName = source.ParseOSRelease(basics["/etc/os-release"])["PRETTY_NAME"]
+	srv.hostname = strings.TrimSpace(string(name))
 	if out, err := im.s.Output(ctx, pleskBin, "bin", "php_handler", "--list"); err == nil {
 		srv.handlers = ParsePHPHandlers(out)
 	} else {
@@ -424,6 +548,11 @@ func (im *Importer) read(ctx context.Context, full bool) (*server, error) {
 	rows := map[string][][]string{}
 	for _, name := range scanQueries {
 		r, err := im.query(ctx, name)
+		if fb := fallbacks[name]; err != nil && fb != "" && !errors.Is(err, remote.ErrOutputCut) {
+			if older, ferr := im.query(ctx, fb); ferr == nil {
+				r, err = older, nil
+			}
+		}
 		switch {
 		case err == nil:
 			rows[name] = r
@@ -577,8 +706,8 @@ func (im *Importer) readLocked(ctx context.Context, srv *server) {
 	users = slices.DeleteFunc(users, func(u string) bool { return !source.ValidUser(u) })
 	slices.Sort(users)
 	users = slices.Compact(users)
-	for start := 0; start < len(users); start += 200 {
-		batch := users[start:min(start+200, len(users))]
+	for start := 0; start < len(users); start += perCall {
+		batch := users[start:min(start+perCall, len(users))]
 		for i, u := range batch {
 			batch[i] = regexp.QuoteMeta(u)
 		}
@@ -602,9 +731,9 @@ func lockedPattern(users []string) string {
 }
 
 // readPostgres reads what a scan says of the PostgreSQL server Plesk runs
-// on the server itself: its version, its databases' sizes and which roles'
-// passwords it keeps as hashes that come over. A server that can't be read
-// leaves its databases behind, and the plan says why.
+// on the server itself: its version, its databases' sizes and which kind of
+// hash it keeps of the roles' passwords that come over. A server that can't
+// be read leaves its databases behind, and the plan says why.
 func (im *Importer) readPostgres(ctx context.Context, srv *server) {
 	rows, err := im.pgQuery(ctx, "pgVersion")
 	if err == nil && (len(rows) == 0 || pgMajor(rows[0][0]) == "") {
@@ -622,7 +751,9 @@ func (im *Importer) readPostgres(ctx context.Context, srv *server) {
 	}
 	if rows, err := im.pgQuery(ctx, "pgPasswords"); err == nil {
 		for _, r := range rows {
-			srv.pgPasswords[r[0]] = true
+			if r[1] == hashSCRAM || r[1] == hashMD5 {
+				srv.pgPasswords[r[0]] = r[1]
+			}
 		}
 	}
 }
@@ -649,8 +780,8 @@ func (im *Importer) resolveSites(ctx context.Context, srv *server) error {
 	slices.Sort(paths)
 	paths = slices.Compact(paths)
 	srv.resolved = map[string]string{}
-	for start := 0; start < len(paths); start += 200 {
-		batch := paths[start:min(start+200, len(paths))]
+	for start := 0; start < len(paths); start += perCall {
+		batch := paths[start:min(start+perCall, len(paths))]
 		out, err := im.s.Resolve(ctx, batch...)
 		if err != nil {
 			return fmt.Errorf("following the links to the sites' directories: %w", err)
@@ -677,8 +808,8 @@ func (im *Importer) readSites(ctx context.Context, srv *server) error {
 		}
 	}
 	srv.phpRoots, srv.configs, srv.htaccess = map[string]bool{}, map[string][]byte{}, map[string][]htaccess.File{}
-	for start := 0; start < len(sized); start += 200 {
-		res, err := im.s.Run(ctx, append([]string{"/usr/bin/du", "-sb"}, sized[start:min(start+200, len(sized))]...)...)
+	for start := 0; start < len(sized); start += perCall {
+		res, err := im.s.Run(ctx, append([]string{"/usr/bin/du", "-sb"}, sized[start:min(start+perCall, len(sized))]...)...)
 		if err != nil {
 			return err
 		}
@@ -686,8 +817,15 @@ func (im *Importer) readSites(ctx context.Context, srv *server) error {
 			srv.sizes[p] = n
 		}
 	}
-	for start := 0; start < len(roots); start += 100 {
-		batch := roots[start:min(start+100, len(roots))]
+	// A file is of the site whose document root is the deepest it is in,
+	// so one of a site inside another's is that site's alone, and it is
+	// taken once, though the finds of both roots find it.
+	byRoot, seen := map[string]string{}, map[string]bool{}
+	for _, s := range sites {
+		byRoot[s.docroot] = s.key
+	}
+	for start := 0; start < len(roots); start += perCall / 2 {
+		batch := roots[start:min(start+perCall/2, len(roots))]
 		res, err := im.s.Run(ctx, slices.Concat([]string{"/usr/bin/find"}, batch, []string{"-maxdepth", "2", "-type", "f", "-name", "*.php", "-print0"})...)
 		if err != nil {
 			return err
@@ -717,26 +855,19 @@ func (im *Importer) readSites(ctx context.Context, srv *server) error {
 				srv.configs[path.Dir(p)] = data
 				continue
 			}
-			for _, s := range sites {
-				if !strings.HasPrefix(p, s.docroot+"/") || nestedIn(p, s, sites) {
-					continue
+			if seen[p] {
+				continue
+			}
+			seen[p] = true
+			for dir := path.Dir(p); dir != "/" && dir != "."; dir = path.Dir(dir) {
+				if key, ok := byRoot[dir]; ok {
+					srv.htaccess[key] = append(srv.htaccess[key], htaccess.File{Path: strings.TrimPrefix(p, dir+"/"), Data: data})
+					break
 				}
-				srv.htaccess[s.key] = append(srv.htaccess[s.key], htaccess.File{Path: strings.TrimPrefix(p, s.docroot+"/"), Data: data})
 			}
 		}
 	}
 	return nil
-}
-
-// nestedIn reports whether p belongs to another site whose document root
-// is inside s's.
-func nestedIn(p string, s site, sites []site) bool {
-	for _, o := range sites {
-		if o.key != s.key && strings.HasPrefix(o.docroot, s.docroot+"/") && strings.HasPrefix(p, o.docroot+"/") {
-			return true
-		}
-	}
-	return false
 }
 
 // webspace is the subscription a domain belongs to: a subdomain's parent's,
@@ -759,8 +890,8 @@ func (srv *server) webspace(id int64) int64 {
 }
 
 func (srv *server) sub(id int64) (subscription, bool) {
-	i := slices.IndexFunc(srv.subs, func(s subscription) bool { return s.id == id })
-	if i < 0 {
+	i, ok := srv.index().subs[id]
+	if !ok {
 		return subscription{}, false
 	}
 	return srv.subs[i], true
@@ -794,7 +925,9 @@ var webRootNames = []string{"public", "web", "htdocs", "www", "html", "webroot"}
 // additional domains and its subdomains with hosting, with where their
 // files are.
 func (srv *server) sites() []site {
+	ix := srv.index()
 	var out []site
+	roots := map[string]bool{}
 	for _, d := range srv.domains {
 		if d.htype != "vrt_hst" || d.root == "" {
 			continue
@@ -808,24 +941,37 @@ func (srv *server) sites() []site {
 		if d.php {
 			s.php = HandlerVersion(d.handler, srv.handlers)
 		}
-		for _, a := range srv.aliases {
-			if a.domain == d.id && a.web && a.name != d.name && capabilities.ValidDNSName(a.name) {
+		for _, a := range ix.aliases[d.id] {
+			if a.web && a.name != d.name && capabilities.ValidDNSName(a.name) {
 				s.aliases = append(s.aliases, a.name)
 			}
 		}
+		roots[s.docroot] = true
 		out = append(out, s)
 	}
+	// The sites in the order of their document roots, where those inside
+	// a directory are next to each other.
+	byRoot := make([]int, len(out))
+	for i := range byRoot {
+		byRoot[i] = i
+	}
+	slices.SortStableFunc(byRoot, func(a, b int) int { return strings.Compare(out[a].docroot, out[b].docroot) })
 	for i := range out {
 		s := &out[i]
 		s.dir, s.root = s.docroot, ""
 		parent, base := path.Dir(s.docroot), path.Base(s.docroot)
-		if slices.Contains(webRootNames, base) && within(parent, s.home) && !isRoot(parent, out) {
+		if slices.Contains(webRootNames, base) && within(parent, s.home) && !roots[parent] {
 			s.dir, s.root = parent, base
 		}
 		s.outside = !srv.confined(s.dir, s.home)
-		for _, o := range out {
-			if o.key != s.key && strings.HasPrefix(o.docroot, s.dir+"/") {
-				s.exclude = append(s.exclude, "/"+strings.TrimPrefix(o.docroot, s.dir+"/")+"/")
+		prefix := s.dir + "/"
+		first, _ := slices.BinarySearchFunc(byRoot, prefix, func(j int, p string) int { return strings.Compare(out[j].docroot, p) })
+		for _, j := range byRoot[first:] {
+			if !strings.HasPrefix(out[j].docroot, prefix) {
+				break
+			}
+			if out[j].key != s.key {
+				s.exclude = append(s.exclude, "/"+strings.TrimPrefix(out[j].docroot, prefix)+"/")
 			}
 		}
 	}
@@ -844,10 +990,6 @@ func (srv *server) confined(dir, home string) bool {
 	h, okHome := srv.resolved[home]
 	d, okDir := srv.resolved[dir]
 	return okHome && okDir && d == h+strings.TrimPrefix(dir, home)
-}
-
-func isRoot(p string, sites []site) bool {
-	return slices.ContainsFunc(sites, func(s site) bool { return s.docroot == p })
 }
 
 // Scan implements hooks.Importer.
@@ -967,7 +1109,10 @@ func (srv *server) inventory() (*hooks.ImportInventory, map[string]htaccess.Resu
 			plans[name] = it.Key
 		}
 	}
-	sites := srv.sites()
+	sites := map[int64][]site{}
+	for _, s := range srv.sites() {
+		sites[s.sub] = append(sites[s.sub], s)
+	}
 	for _, d := range srv.domains {
 		if d.htype == "std_fwd" || d.htype == "frm_fwd" {
 			srv.warn("", "%s forwards visitors to another address on Plesk, which doesn't come over; publish a redirect for it here", d.name)
@@ -998,15 +1143,13 @@ func (srv *server) inventory() (*hooks.ImportInventory, map[string]htaccess.Resu
 		items := &acct.Items
 		dbs := srv.databaseItems(sub, clash, items, keep)
 		srv.databaseUsers(sub, dbs, clash, items, keep)
-		for _, s := range sites {
-			if s.sub == sub.id {
-				srv.siteItem(s, dbs, items, keep, reports)
-			}
+		for _, s := range sites[sub.id] {
+			srv.siteItem(s, dbs, items, keep, reports)
 		}
 		srv.mailItems(sub, items, keep)
 		srv.zoneItems(sub, items, keep)
 		if sub.login != "" {
-			srv.cronItems(sub, sites, items, keep)
+			srv.cronItems(sub, sites[sub.id], items, keep)
 			srv.sftpItems(sub, items, keep)
 		}
 		if len(acct.Items) == 0 {
@@ -1063,20 +1206,11 @@ func localDB(host string) bool {
 // table names that don't come over.
 var engineNames = map[string]string{"mssql": "Microsoft SQL Server"}
 
-func (srv *server) database(id int64) (database, bool) {
-	i := slices.IndexFunc(srv.databases, func(d database) bool { return d.id == id })
-	if i < 0 {
-		return database{}, false
-	}
-	return srv.databases[i], true
-}
-
 // engineOf is the engine a database user is of: its database's, or, for
 // one of every database of a subscription, its database server's.
 func (srv *server) engineOf(u dbUser) string {
 	if u.db != 0 {
-		d, _ := srv.database(u.db)
-		return d.engine
+		return srv.index().databases[u.db].engine
 	}
 	return u.serverType
 }
@@ -1084,18 +1218,20 @@ func (srv *server) engineOf(u dbUser) string {
 // localDatabase reports whether Plesk keeps a database of that name on the
 // server itself, of PostgreSQL or of MySQL as the engine an item names.
 func (srv *server) localDatabase(name, engine string) bool {
-	return slices.ContainsFunc(srv.databases, func(d database) bool {
-		return d.name == name && localDB(d.host) && (d.engine == enginePostgres) == (engine == enginePostgres)
+	return slices.ContainsFunc(srv.index().dbNamed[name], func(d database) bool {
+		return localDB(d.host) && (d.engine == enginePostgres) == (engine == enginePostgres)
 	})
 }
 
 // localUser reports whether a database user is of a database server Plesk
 // runs on the server itself, whose users come over.
 func (srv *server) localUser(u dbUser) bool {
-	engine := srv.engineOf(u)
-	return slices.ContainsFunc(srv.databases, func(d database) bool {
-		return (d.id == u.db || u.db == 0 && d.server == u.server) && d.engine == engine && localDB(d.host)
-	})
+	ix, engine := srv.index(), srv.engineOf(u)
+	if u.db != 0 {
+		d, ok := ix.databases[u.db]
+		return ok && d.engine == engine && localDB(d.host)
+	}
+	return slices.ContainsFunc(ix.dbServer[u.server], func(d database) bool { return d.engine == engine && localDB(d.host) })
 }
 
 // databaseItems adds a subscription's databases on the Plesk server
@@ -1103,10 +1239,7 @@ func (srv *server) localUser(u dbUser) bool {
 // each that came over, by its name.
 func (srv *server) databaseItems(sub subscription, clash clashes, items *[]capabilities.ArchiveItem, keep keeper) map[string]string {
 	out := map[string]string{}
-	for _, d := range srv.databases {
-		if srv.webspace(d.domain) != sub.id {
-			continue
-		}
+	for _, d := range srv.index().subDBs[sub.id] {
 		switch {
 		case d.engine != engineMySQL && d.engine != enginePostgres:
 			engine := engineNames[d.engine]
@@ -1151,21 +1284,20 @@ func (srv *server) databaseItems(sub subscription, clash clashes, items *[]capab
 // on those databases, or all of them when it keeps none there; a
 // PostgreSQL role with all of them, as Plesk makes it their owner.
 func (srv *server) databaseUsers(sub subscription, dbs map[string]string, clash clashes, items *[]capabilities.ArchiveItem, keep keeper) {
-	for _, u := range srv.dbUsers {
+	ix := srv.index()
+	for _, u := range ix.subUsers[sub.id] {
 		engine := srv.engineOf(u)
 		var names []string
 		if u.db != 0 {
-			d, ok := srv.database(u.db)
-			if !ok || srv.webspace(d.domain) != sub.id || dbs[d.name] != d.engine {
+			d := ix.databases[u.db]
+			if dbs[d.name] != d.engine {
+				srv.warn("", "The database user %s uses only the database %s on Plesk, which doesn't come over, so neither does it", u.login, d.name)
 				continue
 			}
 			names = []string{d.name}
 		} else {
-			if srv.webspace(u.domain) != sub.id {
-				continue
-			}
-			for _, d := range srv.databases {
-				if d.server == u.server && d.engine == engine && srv.webspace(d.domain) == sub.id && dbs[d.name] == d.engine {
+			for _, d := range ix.subDBs[sub.id] {
+				if d.server == u.server && d.engine == engine && dbs[d.name] == d.engine {
 					names = append(names, d.name)
 				}
 			}
@@ -1188,8 +1320,15 @@ func (srv *server) databaseUsers(sub subscription, dbs map[string]string, clash 
 			it = srv.mysqlUser(u.login, names)
 		}
 		key := source.Key(capabilities.ItemDatabaseUser, u.login)
-		if keep(items, capabilities.ArchiveItem{Type: capabilities.ItemDatabaseUser, Key: key, Title: u.login, DatabaseUser: it}) && !srv.passwordKnown(u, engine) {
+		if !keep(items, capabilities.ArchiveItem{Type: capabilities.ItemDatabaseUser, Key: key, Title: u.login, DatabaseUser: it}) {
+			continue
+		}
+		switch known, named := srv.password(u, engine); {
+		case !known:
 			srv.warn(key, "The database user %s's password isn't kept in a form Racksail can carry over, so it gets a new one here; put that in the settings of what signs in as it", u.login)
+		case named:
+			srv.warn(key, "The database user %s's password comes over as an MD5 hash, which PostgreSQL salts with the user's name, so it works only while the user is called %s: "+
+				"where the import names it otherwise, as on a database server accounts share, where users' names start with the account's, give it a new password", u.login, u.login)
 		}
 	}
 }
@@ -1197,14 +1336,10 @@ func (srv *server) databaseUsers(sub subscription, dbs map[string]string, clash 
 // mysqlUser is a MySQL user of the databases names, from where MySQL lets
 // it connect and what it grants it on them.
 func (srv *server) mysqlUser(login string, names []string) *capabilities.DatabaseUserItem {
-	it := &capabilities.DatabaseUserItem{Engine: srv.dbEngine, Username: login}
-	for _, m := range srv.mysqlUsers {
-		if m.user == login && m.host != "" && !slices.Contains(it.Hosts, m.host) {
-			it.Hosts = append(it.Hosts, m.host)
-		}
-	}
-	for _, g := range srv.grants {
-		if g.user != login || !slices.Contains(names, g.db) || len(g.privileges) == 0 {
+	ix := srv.index()
+	it := &capabilities.DatabaseUserItem{Engine: srv.dbEngine, Username: login, Hosts: slices.Clone(ix.hosts[login])}
+	for _, g := range ix.grants[login] {
+		if !slices.Contains(names, g.db) || len(g.privileges) == 0 {
 			continue
 		}
 		key := source.Key(capabilities.ItemDatabase, g.db)
@@ -1220,20 +1355,35 @@ func (srv *server) mysqlUser(login string, names []string) *capabilities.Databas
 	return it
 }
 
-// passwordKnown reports whether a database user's password comes over: as
-// the hash its engine keeps, when that is of a kind Racksail carries, or
-// made from the password Plesk keeps of it.
-func (srv *server) passwordKnown(u dbUser, engine string) bool {
-	if passwordReadable(u.pwType, u.password) {
-		return true
+// The kinds of hash PostgreSQL keeps of a role's password that come over,
+// as the scan's pgPasswords query names them.
+const (
+	hashSCRAM = "scram"
+	hashMD5   = "md5"
+)
+
+// password says how a database user's password comes over, as the copy
+// brings it: known is false when it doesn't at all, and named when it comes
+// over only as an MD5 hash, which PostgreSQL salts with the role's name. A
+// MySQL user's is the hash MySQL keeps when it is of a kind Racksail
+// carries, or one made from the password Plesk keeps. A PostgreSQL role's
+// is the SCRAM-SHA-256 verifier PostgreSQL keeps, or one made from Plesk's
+// password, or else the MD5 hash PostgreSQL keeps. A password Plesk keeps
+// encrypted is read only when it is copied, so one of characters beyond
+// ASCII, which comes over as MD5, is logged then instead.
+func (srv *server) password(u dbUser, engine string) (known, named bool) {
+	readable := (u.pwType == passwordPlain || u.pwType == passwordSym) && u.password != ""
+	if engine != enginePostgres {
+		return readable || srv.index().hashes[u.login] != "", false
 	}
-	if engine == enginePostgres {
-		return srv.pgPasswords[u.login]
+	kind := srv.pgPasswords[u.login]
+	switch {
+	case kind == hashSCRAM:
+		return true, false
+	case readable:
+		return true, u.pwType == passwordPlain && !ascii(u.password)
 	}
-	return slices.ContainsFunc(srv.mysqlUsers, func(m mysqlUser) bool {
-		_, ok := source.DatabaseHash(m.hash)
-		return ok && m.user == u.login
-	})
+	return kind == hashMD5, kind == hashMD5
 }
 
 func (srv *server) siteItem(s site, dbs map[string]string, items *[]capabilities.ArchiveItem, keep keeper, reports map[string]htaccess.Result) {
@@ -1291,13 +1441,10 @@ func (srv *server) siteItem(s site, dbs map[string]string, items *[]capabilities
 // mailDomains are the domains of a subscription whose mail Plesk serves:
 // those with mail accounts or a catch-all address.
 func (srv *server) mailDomains(sub subscription) []domain {
+	ix := srv.index()
 	var out []domain
-	for _, d := range srv.domains {
-		if srv.webspace(d.id) != sub.id {
-			continue
-		}
-		has := srv.catchAll[d.id] != "" || slices.ContainsFunc(srv.mail, func(m mailAccount) bool { return m.domain == d.id })
-		if has {
+	for _, d := range ix.subDomains[sub.id] {
+		if srv.catchAll[d.id] != "" || len(ix.mail[d.id]) > 0 {
 			out = append(out, d)
 		}
 	}
@@ -1305,22 +1452,23 @@ func (srv *server) mailDomains(sub subscription) []domain {
 }
 
 func (srv *server) mailItems(sub subscription, items *[]capabilities.ArchiveItem, keep keeper) {
+	ix := srv.index()
 	domains := srv.mailDomains(sub)
-	ids := map[int64]bool{}
+	var accounts []mailAccount
 	for _, d := range domains {
-		ids[d.id] = true
+		accounts = append(accounts, ix.mail[d.id]...)
 		keep(items, capabilities.ArchiveItem{Type: capabilities.ItemMailDomain, Key: source.Key(capabilities.ItemMailDomain, d.name), Title: d.name,
 			MailDomain: &capabilities.MailDomainItem{Domain: d.name, CatchAll: srv.catchAll[d.id]}})
-		for _, a := range srv.aliases {
-			if a.domain == d.id && a.mail {
+		for _, a := range ix.aliases[d.id] {
+			if a.mail {
 				srv.warn("", "%s receives %s's mail on Plesk as its alias, which doesn't come over; add it as a mail domain here", a.name, d.name)
 			}
 		}
 	}
 	boxes := map[int64]string{}
-	for _, m := range srv.mail {
+	for _, m := range accounts {
 		addr := srv.address(m)
-		if !ids[m.domain] || !capabilities.ValidEmail(addr) {
+		if !capabilities.ValidEmail(addr) {
 			continue
 		}
 		if m.postbox {
@@ -1370,16 +1518,18 @@ func (srv *server) mailItems(sub subscription, items *[]capabilities.ArchiveItem
 				MailAlias: &capabilities.MailAliasItem{Address: other, Destinations: []string{addr}}})
 		}
 	}
-	for _, v := range srv.vacations {
-		addr, ok := boxes[v.mail]
+	for _, m := range accounts {
+		addr, ok := boxes[m.id]
 		if !ok {
 			continue
 		}
-		ar := &capabilities.AutoresponderItem{Address: addr, Subject: oneLine(v.subject, 200), Body: v.body, End: dateOf(v.until)}
-		if ar.Subject == "" {
-			ar.Subject = "Automatic reply"
+		for _, v := range ix.vacations[m.id] {
+			ar := &capabilities.AutoresponderItem{Address: addr, Subject: oneLine(v.subject, 200), Body: v.body, End: dateOf(v.until)}
+			if ar.Subject == "" {
+				ar.Subject = "Automatic reply"
+			}
+			keep(items, capabilities.ArchiveItem{Type: capabilities.ItemAutoresponder, Key: source.Key(capabilities.ItemAutoresponder, addr), Title: addr, Autoresponder: ar})
 		}
-		keep(items, capabilities.ArchiveItem{Type: capabilities.ItemAutoresponder, Key: source.Key(capabilities.ItemAutoresponder, addr), Title: addr, Autoresponder: ar})
 	}
 }
 
@@ -1406,29 +1556,27 @@ func dateOf(s string) time.Time {
 	return time.Time{}
 }
 
-// zoneNames are the names of a subscription's domains and aliases, whose
-// zones it owns.
-func (srv *server) zoneNames(sub subscription) map[string]bool {
-	out := map[string]bool{}
-	for _, d := range srv.domains {
-		if srv.webspace(d.id) == sub.id {
-			out[d.name] = true
-		}
+// subZones are the zones a subscription owns, those of its domains and
+// aliases, in the order of their names.
+func (srv *server) subZones(sub subscription) []zone {
+	ix := srv.index()
+	var names []string
+	for _, d := range ix.subDomains[sub.id] {
+		names = append(names, d.name)
 	}
-	for _, a := range srv.aliases {
-		if srv.webspace(a.domain) == sub.id {
-			out[a.name] = true
-		}
+	for _, a := range ix.subAliases[sub.id] {
+		names = append(names, a.name)
+	}
+	slices.Sort(names)
+	var out []zone
+	for _, name := range slices.Compact(names) {
+		out = append(out, ix.zones[name]...)
 	}
 	return out
 }
 
 func (srv *server) zoneItems(sub subscription, items *[]capabilities.ArchiveItem, keep keeper) {
-	names := srv.zoneNames(sub)
-	for _, z := range srv.zones {
-		if !names[z.name] {
-			continue
-		}
+	for _, z := range srv.subZones(sub) {
 		key := source.Key(capabilities.ItemDNSZone, z.name)
 		switch {
 		case z.status != 0:
@@ -1455,9 +1603,9 @@ func (srv *server) zoneItems(sub subscription, items *[]capabilities.ArchiveItem
 }
 
 // cronItems adds the tasks of the subscription's system user's crontab,
-// each with the site whose files it runs, which it comes over with. Only
-// the sites' directories are copied of the subscription's home, so the
-// plan names what else of it a task runs.
+// each with the site of sites, the subscription's, whose files it runs,
+// which it comes over with. Only the sites' directories are copied of the
+// subscription's home, so the plan names what else of it a task runs.
 func (srv *server) cronItems(sub subscription, sites []site, items *[]capabilities.ArchiveItem, keep keeper) {
 	jobs, warnings := source.ParseCrontab(srv.crons[sub.login])
 	for _, w := range warnings {
@@ -1465,20 +1613,14 @@ func (srv *server) cronItems(sub subscription, sites []site, items *[]capabiliti
 	}
 	var copied []string
 	for _, s := range sites {
-		if s.sub == sub.id && !s.outside {
+		if !s.outside {
 			copied = append(copied, s.dir)
 		}
 	}
 	for i, j := range jobs {
 		key := source.Key(capabilities.ItemCronJob, sub.login+"-"+strconv.Itoa(i+1))
 		it := capabilities.ArchiveItem{Type: capabilities.ItemCronJob, Key: key, Title: j.Schedule + " " + oneLine(j.Command, 80),
-			CronJob: &capabilities.CronJobItem{Schedule: j.Schedule, Command: j.Command}}
-		for _, s := range sites {
-			if s.sub == sub.id && strings.Contains(j.Command, s.docroot+"/") {
-				it.CronJob.Site = s.key
-				break
-			}
-		}
+			CronJob: &capabilities.CronJobItem{Schedule: j.Schedule, Command: j.Command, Site: siteRun(j.Command, sites)}}
 		if !keep(items, it) {
 			continue
 		}
@@ -1508,6 +1650,26 @@ func (srv *server) cronItems(sub subscription, sites []site, items *[]capabiliti
 	}
 }
 
+// siteRun is the key of the site of sites whose files a command runs: the
+// first path the command names that is a site's copied directory or within
+// one, such as the directory a Laravel task changes to or a script below
+// it, of the site deepest in the tree when one is inside another's.
+// Paths are told apart as whole words, so /httpdocs2 isn't /httpdocs.
+func siteRun(command string, sites []site) string {
+	for _, p := range commandWords(command) {
+		key, depth := "", -1
+		for _, s := range sites {
+			if (p == s.dir || within(p, s.dir)) && len(s.dir) > depth {
+				key, depth = s.key, len(s.dir)
+			}
+		}
+		if key != "" {
+			return key
+		}
+	}
+	return ""
+}
+
 // sftpItems adds the subscription's system user, who signs in to its whole
 // home, and its additional FTP users, each kept to a directory within it.
 func (srv *server) sftpItems(sub subscription, items *[]capabilities.ArchiveItem, keep keeper) {
@@ -1516,10 +1678,7 @@ func (srv *server) sftpItems(sub subscription, items *[]capabilities.ArchiveItem
 		SFTPUser: &capabilities.SFTPUserItem{Username: sub.login}}) && srv.locked[sub.login] {
 		srv.warn(key, "%s's password is locked on the Plesk server, or it has none, so it comes over as an SFTP user without one; give it one here before it signs in", sub.login)
 	}
-	for _, u := range srv.ftp {
-		if srv.webspace(u.domain) != sub.id {
-			continue
-		}
+	for _, u := range srv.index().subFTP[sub.id] {
 		rel := ""
 		if u.home != sub.home {
 			if !within(u.home, sub.home) {
@@ -1582,7 +1741,7 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 			if !srv.localDatabase(it.Database.Name, it.Database.Engine) {
 				continue
 			}
-			cmd := slices.Concat([]string{pleskBin, "db", "dump"}, dumpOptions, []string{it.Database.Name})
+			cmd := slices.Concat([]string{pleskBin, "db", "dump", it.Database.Name}, dumpOptions)
 			if it.Database.Engine == enginePostgres {
 				// Owners and grants are the roles', which come over as the
 				// database's users.
@@ -1747,15 +1906,13 @@ func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveIte
 			}
 			add(k, "passwordHash", hash)
 			missing(k, "a database user's password doesn't come over, so it gets a new one")
+			if strings.HasPrefix(hash, "md5") {
+				log.Warn("a PostgreSQL user's password comes over as an MD5 hash, which is salted with its name, so it works only while the user keeps that name here",
+					"item", k)
+			}
 			continue
 		}
-		hash := ""
-		for _, m := range srv.mysqlUsers {
-			if h, ok := source.DatabaseHash(m.hash); ok && m.user == u.login {
-				hash = h
-				break
-			}
-		}
+		hash := srv.index().hashes[u.login]
 		if hash == "" {
 			if p, ok := plain(k, u.pwType, u.password); ok {
 				hash = NativeHash(p)
@@ -1764,10 +1921,10 @@ func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveIte
 		add(k, "passwordHash", hash)
 		missing(k, "a database user's password doesn't come over, so it gets a new one")
 	}
-	if len(logins) > 0 {
-		slices.Sort(logins)
-		logins = slices.Compact(logins)
-		res, err := im.s.Run(ctx, append([]string{getentBin, "shadow"}, logins...)...)
+	slices.Sort(logins)
+	logins = slices.Compact(logins)
+	for start := 0; start < len(logins); start += perCall {
+		res, err := im.s.Run(ctx, append([]string{getentBin, "shadow"}, logins[start:min(start+perCall, len(logins))]...)...)
 		if err != nil {
 			return nil, err
 		}
@@ -1776,9 +1933,9 @@ func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveIte
 				add(source.Key(capabilities.ItemSFTPUser, user), "passwordHash", hash)
 			}
 		}
-		for _, user := range logins {
-			missing(source.Key(capabilities.ItemSFTPUser, user), "an SFTP user's password is locked on the Plesk server, or isn't a hash Racksail reads, so it comes over without one")
-		}
+	}
+	for _, user := range logins {
+		missing(source.Key(capabilities.ItemSFTPUser, user), "an SFTP user's password is locked on the Plesk server, or isn't a hash Racksail reads, so it comes over without one")
 	}
 	if certs {
 		rows, err := im.query(ctx, "certificateKeys")

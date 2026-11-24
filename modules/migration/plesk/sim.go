@@ -139,10 +139,10 @@ func LoadSim(fixture fs.FS) (*remote.SimSource, remote.SimFixture, error) {
 		case len(args) == 3 && args[0] == "bin" && args[1] == "php_handler" && args[2] == "--list":
 			return file(fixture, "commands/php_handler.txt")
 		case len(args) >= 3 && args[0] == "db" && args[1] == "dump":
-			// plesk db dump passes the options before the database on to
-			// mysqldump, which knows only its own.
-			db := args[len(args)-1]
-			for _, o := range args[2 : len(args)-1] {
+			// plesk db dump dumps the database it is given first and passes
+			// the options after it on to mysqldump, which knows only its own.
+			db := args[2]
+			for _, o := range args[3:] {
 				if !slices.Contains(dumpOptions, o) {
 					return fail("mysqldump: unknown option '" + o + "'")
 				}
