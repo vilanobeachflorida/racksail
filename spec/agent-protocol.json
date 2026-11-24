@@ -18411,9 +18411,24 @@
             "minimum": 0,
             "type": "integer"
           },
+          "only": {
+            "description": "Only the files named as PHP (named), or only the others, read for PHP hidden in them (unnamed); every file when left out",
+            "enum": [
+              "named",
+              "unnamed"
+            ],
+            "type": "string"
+          },
           "path": {
             "description": "The archive or folder within the account's files",
             "type": "string"
+          },
+          "withinMs": {
+            "description": "How long the check reads before it stops as at its bounds, in milliseconds; as long as it takes when left out",
+            "format": "int64",
+            "maximum": 600000,
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -18446,12 +18461,12 @@
             ]
           },
           "next": {
-            "description": "When the check stopped at its bounds, the from that reads on where it stopped",
+            "description": "When the check stopped, the from that reads on where it stopped",
             "format": "int64",
             "type": "integer"
           },
           "truncated": {
-            "description": "Whether the check stopped at its bounds before reading everything",
+            "description": "Whether the check stopped at its bounds, or once its time to read was up, before reading everything",
             "type": "boolean"
           }
         },

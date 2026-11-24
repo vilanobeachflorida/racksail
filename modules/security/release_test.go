@@ -1,6 +1,8 @@
 package security
 
 import (
+	"archive/zip"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -297,6 +299,130 @@ func TestMediaHeavyReleaseIsCheckedWhole(t *testing.T) {
 	if got := e.siteObj(t, blog).Status.Release; got != live {
 		t.Fatalf("release %s went live", got)
 	}
+}
+
+// steppingClock stands in for the clock a check's time to read is measured
+// by, a second later each time it is read.
+func steppingClock(t *testing.T) {
+	t.Helper()
+	saved := scanClock
+	at := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	scanClock = func() time.Time {
+		at = at.Add(time.Second)
+		return at
+	}
+	t.Cleanup(func() { scanClock = saved })
+}
+
+// A check reads the files named as PHP, or only the others, and stops once
+// its time to read is up, saying where to read on.
+func TestReleaseCheckReadsCodeOrMediaWithinItsTime(t *testing.T) {
+	e := newWebEnv(t)
+	dir := path.Join(system.AccountDir(e.slug), "sites", "shop", "files")
+	for name, content := range map[string]string{
+		"a.php": "<?php echo 1;", "b.jpg": "\xff\xd8\xff\xe0JFIF photo", "c.jpg": "GIF89a" + evalShell, "d.png": "\x89PNG picture", "e.php": evalShell,
+	} {
+		e.write(t, path.Join(dir, name), []byte(content))
+	}
+	scan := func(in ScanReleaseInput) ScanReleaseOutput {
+		t.Helper()
+		out, err := ScanRelease.Call(ctx, e.Agent, in, agent.CallOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	matched := func(out ScanReleaseOutput) string {
+		var names []string
+		for _, m := range out.Matches {
+			names = append(names, m.Path)
+		}
+		return strings.Join(names, ",")
+	}
+	in := ScanReleaseInput{Account: e.slug, Path: "sites/shop/files", Format: "dir"}
+	named := in
+	named.Only = onlyNamed
+	if out := scan(named); out.Files != 2 || out.Truncated || matched(out) != "e.php" {
+		t.Errorf("the files named as PHP: %d read, matched %q", out.Files, matched(out))
+	}
+	unnamed := in
+	unnamed.Only = onlyUnnamed
+	if out := scan(unnamed); out.Files != 1 || out.Truncated || matched(out) != "c.jpg" {
+		t.Errorf("the other files: %d hold PHP, matched %q", out.Files, matched(out))
+	}
+
+	steppingClock(t)
+	unnamed.WithinMS = 2000
+	out := scan(unnamed)
+	if !out.Truncated || out.Next != 1 || len(out.Matches) != 0 {
+		t.Fatalf("the check with two seconds to read = %+v", out)
+	}
+	unnamed.WithinMS, unnamed.From = 0, out.Next
+	if out := scan(unnamed); out.Truncated || matched(out) != "c.jpg" {
+		t.Errorf("reading on = %+v", out)
+	}
+}
+
+// Before a deploy goes live, its files named as PHP are read whole and the
+// rest while the check has time: a release with more media than that goes
+// live, and the check once live reads the rest, rolling it back for a shell
+// hidden in an image the first check didn't reach.
+func TestMediaPastTheCheckIsReadOnceLive(t *testing.T) {
+	e := newWebEnv(t)
+	blog := e.site(t, "blog", web.SiteSource{Type: web.SourceUpload}, nil)
+	uploads := path.Join(system.AccountDir(e.slug), "sites", "blog", ".racksail", "uploads")
+	e.write(t, path.Join(uploads, "u0000000000000005.zip"), zipInOrder(t, [][2]string{{"index.php", "<?php echo 1;"}}))
+	if _, err := e.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000005.zip"}); err != nil {
+		t.Fatal(err)
+	}
+	first := e.siteObj(t, blog).Status.Release
+	e.awaitJob(t, jobRelease, "Check release "+first+" for web shells")
+
+	entries := [][2]string{{"index.php", "<?php echo 2;"}}
+	for i := range 40 {
+		entries = append(entries, [2]string{fmt.Sprintf("media/%02d.jpg", i), "\xff\xd8\xff\xe0JFIF photo"})
+	}
+	entries = append(entries, [2]string{"media/zz-shell.jpg", "GIF89a" + evalShell})
+	e.write(t, path.Join(uploads, "u0000000000000006.zip"), zipInOrder(t, entries))
+	steppingClock(t)
+	if _, err := e.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000006.zip"}); err != nil {
+		t.Fatalf("the deploy with more media than the check reads in its time = %v", err)
+	}
+	second := e.siteObj(t, blog).Status.Release
+	if second == first || second == "" {
+		t.Fatalf("live %q after the deploy", second)
+	}
+	e.awaitJob(t, jobRelease, "Check release "+second+" for web shells")
+	if check := e.releaseCheck(t, "Check release "+second+" for web shells"); check.Rollback == "" {
+		t.Fatalf("the check once live = %+v", check)
+	}
+	if got := e.siteObj(t, blog).Status.Release; got != first {
+		t.Fatalf("live %q after the check, wanted %q", got, first)
+	}
+	found := e.findings(t)
+	if len(found) != 1 || path.Base(found[0].Path) != "zz-shell.jpg" {
+		t.Fatalf("findings = %+v", found)
+	}
+}
+
+// zipInOrder is an archive of the files given, in the order given.
+func zipInOrder(t *testing.T, files [][2]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, f := range files {
+		w, err := zw.Create(f[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(f[1])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }
 
 // A site edited in place has no release to go back to: once its files are
