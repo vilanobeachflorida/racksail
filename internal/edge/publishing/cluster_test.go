@@ -2,11 +2,14 @@ package publishing
 
 import (
 	"context"
+	"net/netip"
+	"slices"
 	"sync"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
@@ -87,5 +90,61 @@ func TestPublicationOnAnotherServer(t *testing.T) {
 	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: appKind.Name(), ID: app}}})
 	if routes, _ := servers.tables[web2].Routes(ctx); len(routes) != 0 {
 		t.Errorf("web2's edge still serves %+v", routes)
+	}
+}
+
+// accountElsewhere stands in for a cluster with one account on its other
+// server, whose public addresses are given.
+type accountElsewhere struct {
+	*otherServers
+	account store.ID
+	public  []netip.Addr
+}
+
+func (a *accountElsewhere) AccountAddresses(ctx context.Context, rd store.Reader, account store.ID) ([]netip.Addr, bool, error) {
+	if account != a.account {
+		return nil, false, nil
+	}
+	return a.public, true, nil
+}
+
+// What an account publishes while it runs on another server of the
+// cluster, whose edge serves it, has its records point at that server.
+func TestPublicationRecordsOnAnotherServer(t *testing.T) {
+	ctx := context.Background()
+	dns := capabilitiestest.NewDNS()
+	servers := &accountElsewhere{
+		otherServers: &otherServers{tables: map[store.ID]*edge.Table{}},
+		public:       []netip.Addr{netip.MustParseAddr("198.51.100.12"), netip.MustParseAddr("2001:db8::12")},
+	}
+	te := newEnv(t, "server.example.test", map[string][]capabilities.Provision{
+		"dns": {capabilities.DNS.Provide(dns)}, "network": {capabilities.Addresses.Provide(capabilitiestest.NewAddresses())},
+		"cluster": {capabilities.Servers.Provide(servers)},
+	})
+	servers.agent = te.Agent
+	elsewhere, here := te.Account(t), te.Account(t)
+	servers.account = elsewhere.ID
+	edges, _ := capabilities.Edge.Get(te.Capabilities)
+	manual := func(scope store.Scope) []string {
+		t.Helper()
+		pub := web("web", capabilities.EdgePublic)
+		pub.Host = "media-" + string(scope.ID) + ".example.net"
+		owner := capabilities.Owner{ID: store.NewID("tapp"), Kind: appKind.Name(), Scope: scope}
+		plan, err := edges.Publish(ctx, te.Store, capabilities.PublishRequest{Owner: owner, Publications: []capabilities.EdgePublication{pub}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, r := range plan.Manual {
+			out = append(out, string(r.Type)+" "+r.Value)
+		}
+		slices.Sort(out)
+		return out
+	}
+	if got := manual(elsewhere); !slices.Equal(got, []string{"A 198.51.100.12", "AAAA 2001:db8::12"}) {
+		t.Errorf("the records of what an account on web2 publishes = %q", got)
+	}
+	if got := manual(here); !slices.Equal(got, []string{"A 203.0.113.10", "AAAA 2001:db8::10"}) {
+		t.Errorf("the records of what an account on the panel's own server publishes = %q", got)
 	}
 }

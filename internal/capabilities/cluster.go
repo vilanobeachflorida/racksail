@@ -63,6 +63,23 @@ type ClusterAddresses interface {
 	AccountAddresses(ctx context.Context, rd store.Reader, account store.ID) (addrs []netip.Addr, ok bool, err error)
 }
 
+// AccountAddressesOf returns where the records of an account's sites and
+// apps point while the account runs on a server of the cluster other than
+// the panel's own: that server's public addresses, or its address when it
+// has none. ok is false while the account runs on the panel's own server,
+// and while no module that keeps a cluster provides cluster.servers.
+func AccountAddressesOf(ctx context.Context, reg *Registry, rd store.Reader, account store.ID) (addrs []netip.Addr, ok bool, err error) {
+	servers, err := Servers.Get(reg)
+	if err != nil {
+		return nil, false, nil
+	}
+	c, isCluster := servers.(ClusterAddresses)
+	if !isCluster {
+		return nil, false, nil
+	}
+	return c.AccountAddresses(ctx, rd, account)
+}
+
 // PlaceOnPanelLabel on a new account keeps it, and what follows it, on the
 // panel's own server whatever the placement settings say. A migration
 // labels the accounts it brings, since it puts their data on the panel's

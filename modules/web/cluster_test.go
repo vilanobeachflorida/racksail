@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/netip"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 
@@ -46,6 +47,18 @@ func (w *web2) Agent(ctx context.Context, server store.ID) (agent.Client, error)
 
 func (w *web2) Moved(ctx context.Context, resource, server store.ID) error { return nil }
 
+// web2Public are web2's public addresses, where the records of what runs
+// there point.
+var web2Public = []netip.Addr{netip.MustParseAddr("198.51.100.12"), netip.MustParseAddr("2001:db8::12")}
+
+func (w *web2) AccountAddresses(ctx context.Context, rd store.Reader, account store.ID) ([]netip.Addr, bool, error) {
+	r, err := rd.Get(ctx, account)
+	if err != nil || r.Server != w.id {
+		return nil, false, err
+	}
+	return web2Public, true, nil
+}
+
 func (w *web2) Edge(ctx context.Context, server store.ID) (edge.Router, error) { return w.edge, nil }
 
 // addAccount adds the test account's user and directory on web2.
@@ -64,6 +77,22 @@ func (w *web2) addAccount(t *testing.T, e *testEnv) {
 		t.Fatal(err)
 	}
 	if _, err := agent.Execute(context.Background(), w.agent, steps, agent.CallOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// runOn places the test account on a server, as a move does.
+func (w *web2) runOn(t *testing.T, e *testEnv, server store.ID) {
+	t.Helper()
+	ctx := context.Background()
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		r, err := tx.Get(ctx, e.scope.ID)
+		if err != nil {
+			return err
+		}
+		r.Server = server
+		return tx.Update(ctx, r)
+	}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -248,5 +277,69 @@ func TestRuntimeInstalledOnTheSiteServer(t *testing.T) {
 	}
 	if _, err := m.Backend().Files.Stat(ctx, old); err == nil {
 		t.Error("the older Composer is still on web2")
+	}
+}
+
+// The records of a site whose account runs on another server of the
+// cluster point at that server's public addresses, and stay there as the
+// site changes; its domains point at its server when they point there,
+// and its temporary name is that server's.
+func TestRecordsPointAtTheSiteServer(t *testing.T) {
+	ctx := context.Background()
+	m := sim.New(sim.Options{Hostname: "web2"})
+	w := &web2{id: store.NewID("srv"), machine: m, agent: agent.NewLocal(m.Backend(), nil), edge: &activeEdge{fakeEdge: newFakeEdge()}}
+	e := newTestEnvWith(t, testEnvOptions{Zones: []string{"example.com"}}, modulestest.StandIn("cluster", capabilities.Servers.Provide(w)))
+	e.TurnOn(t, "cluster")
+	w.panel = e.Agent
+	w.addAccount(t, e)
+	w.runOn(t, e, w.id)
+
+	cs := e.MustApply(t, changeset.Request{Title: "Create blog", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Site.Name(), Scope: e.scope, Server: w.id,
+		Spec: modulestest.JSON(t, SiteSpec{Name: "blog", Domains: []SiteDomain{{Name: "blog.example.com"}}, Stack: StackStatic}),
+	}}})
+	id := cs.Changes[0].ID
+	if s := e.site(t, id); s.Status.Phase != store.PhaseReady {
+		t.Fatalf("the site is %s: %s", s.Status.Phase, s.Status.Message)
+	}
+	records := func() []string {
+		var out []string
+		for _, r := range e.dns.Owned(id) {
+			out = append(out, string(r.Type)+" "+r.Name+" "+r.Value)
+		}
+		slices.Sort(out)
+		return out
+	}
+	if got, want := records(), []string{"A blog.example.com 198.51.100.12", "AAAA blog.example.com 2001:db8::12"}; !slices.Equal(got, want) {
+		t.Errorf("the site's records = %q, want %q", got, want)
+	}
+
+	e.update(t, id, func(s *SiteSpec) { s.Domains = append(s.Domains, SiteDomain{Name: "news.example.com"}) })
+	want := []string{
+		"A blog.example.com 198.51.100.12", "A news.example.com 198.51.100.12",
+		"AAAA blog.example.com 2001:db8::12", "AAAA news.example.com 2001:db8::12",
+	}
+	if got := records(); !slices.Equal(got, want) {
+		t.Errorf("the site's records after an update = %q, want %q", got, want)
+	}
+	site := e.site(t, id)
+	view, err := e.mod.siteDNS(ctx, e.Services, site, false)
+	if err != nil || !slices.Equal(view.Addresses, []string{"198.51.100.12", "2001:db8::12"}) {
+		t.Errorf("the addresses the Domains tab gives = %q, %v", view.Addresses, err)
+	}
+	r := &siteReconciler{m: e.mod}
+	if own := r.ownAddresses(ctx, e.Store, e.scope); !slices.Equal(own, web2Public) {
+		t.Errorf("a domain points at the site's server when it points at %v", own)
+	}
+	owner := capabilities.Owner{ID: id, Kind: Site.Name(), Scope: e.scope}
+	if got := r.address(ctx, e.Store, owner); got != "198.51.100.12" {
+		t.Errorf("the site's temporary name resolves to %q", got)
+	}
+
+	// Back on the panel's own server, the site is reached at the panel's
+	// addresses again.
+	w.runOn(t, e, "")
+	if got := r.address(ctx, e.Store, owner); got != serverIP.String() {
+		t.Errorf("the site's temporary name on the panel's own server resolves to %q", got)
 	}
 }

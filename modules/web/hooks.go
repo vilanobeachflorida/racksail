@@ -335,11 +335,7 @@ func siteNames(spec SiteSpec) []string {
 // addressRecords are A and AAAA records pointing names at where an owner
 // is reached.
 func (m *Module) addressRecords(ctx context.Context, rd store.Reader, owner capabilities.Owner, names []string) []capabilities.DNSRecord {
-	addrs, err := capabilities.Addresses.Get(m.caps())
-	if err != nil {
-		return nil
-	}
-	list, err := addrs.For(ctx, rd, owner)
+	list, err := m.reachedAt(ctx, rd, owner)
 	if err != nil {
 		return nil
 	}
@@ -349,8 +345,7 @@ func (m *Module) addressRecords(ctx context.Context, rd store.Reader, owner capa
 			continue
 		}
 		v4, v6 := false, false
-		for _, a := range list {
-			ip := a.Reached()
+		for _, ip := range list {
 			switch {
 			case ip.Is4() && !v4:
 				out = append(out, capabilities.DNSRecord{Name: name, Type: capabilities.DNSA, Value: ip.String()})

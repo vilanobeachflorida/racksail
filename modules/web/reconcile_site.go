@@ -154,21 +154,17 @@ func findRuntime(ctx context.Context, rd store.Reader, ref string) (*store.Objec
 // address is where the world reaches a site, for its temporary name when
 // the server has no fully qualified one.
 func (r *siteReconciler) address(ctx context.Context, rd store.Reader, owner capabilities.Owner) string {
-	addrs, err := capabilities.Addresses.Get(r.m.caps())
+	list, err := r.m.reachedAt(ctx, rd, owner)
 	if err != nil {
 		return ""
 	}
-	list, err := addrs.For(ctx, rd, owner)
-	if err != nil {
-		return ""
-	}
-	for _, a := range list {
-		if ip := a.Reached(); ip.Is4() {
+	for _, ip := range list {
+		if ip.Is4() {
 			return ip.String()
 		}
 	}
 	if len(list) > 0 {
-		return list[0].Reached().String()
+		return list[0].String()
 	}
 	return ""
 }
@@ -1038,10 +1034,11 @@ func (r *siteReconciler) dropRoutes(ctx context.Context, server, owner store.ID)
 
 // verifyDomains checks the site's domains that aren't verified yet: a zone
 // of the account's served here, a TXT record or a file proves control, and
-// so does the domain pointing at this server. Checks go out from the panel
-// as anyone's would; force checks verified domains again too.
+// so does the domain pointing at the server the site runs on. Checks go
+// out from the panel as anyone's would; force checks verified domains
+// again too.
 func (r *siteReconciler) verifyDomains(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], req reconcile.Request, prev []DomainStatus, now time.Time, force bool) []DomainStatus {
-	own := r.ownAddresses(ctx, req.Read)
+	own := r.ownAddresses(ctx, req.Read, obj.Scope)
 	var out []DomainStatus
 	for _, d := range obj.Spec.Domains {
 		token := verificationToken(obj.ID, d.Name)
@@ -1096,8 +1093,19 @@ func claimedAbove(ctx context.Context, rd store.Reader, site *store.Object[SiteS
 	}
 }
 
-// ownAddresses are the server's addresses, as the world reaches them.
-func (r *siteReconciler) ownAddresses(ctx context.Context, rd store.Reader) []netip.Addr {
+// ownAddresses are the addresses of the server a site of scope runs on, as
+// the world reaches them: while its account runs on another server of the
+// cluster, that server's, and otherwise every one of this server's.
+func (r *siteReconciler) ownAddresses(ctx context.Context, rd store.Reader, scope store.Scope) []netip.Addr {
+	if scope.Level == store.ScopeAccount {
+		list, ok, err := capabilities.AccountAddressesOf(ctx, r.m.caps(), rd, scope.ID)
+		if err != nil {
+			return nil
+		}
+		if ok {
+			return list
+		}
+	}
 	addrs, err := capabilities.Addresses.Get(r.m.caps())
 	if err != nil {
 		return nil
