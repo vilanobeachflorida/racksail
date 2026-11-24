@@ -24335,7 +24335,7 @@ export interface components {
              */
             name: string;
             /**
-             * @description The addresses the server serves sites and mail at, which the DNS records of accounts moved to it point at; its address when left out
+             * @description The addresses the server serves its accounts' sites at, which the DNS records of accounts moved to it point at; its address when left out
              * @example [
              *       "203.0.113.12"
              *     ]

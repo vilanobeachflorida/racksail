@@ -34,9 +34,9 @@ type ServerSpec struct {
 	// address on a private network between them.
 	Address string   `json:"address,omitempty" maxLength:"45" doc:"Where the cluster's other servers reach this one, such as its address on a private network; virtual machines and standby copies move between servers over it" example:"10.0.0.12"`
 	Roles   []string `json:"roles,omitempty" maxItems:"5" enum:"web,database,dns,storage,vms" doc:"What the server is for: web, database, dns, storage or vms. New accounts go only to servers with the web role"`
-	// PublicAddresses are where the server serves sites and mail, which
+	// PublicAddresses are where the server serves its accounts' sites, which
 	// moved accounts' DNS records point at.
-	PublicAddresses []string `json:"publicAddresses,omitempty" maxItems:"8" doc:"The addresses the server serves sites and mail at, which the DNS records of accounts moved to it point at; its address when left out" example:"[\"203.0.113.12\"]"`
+	PublicAddresses []string `json:"publicAddresses,omitempty" maxItems:"8" doc:"The addresses the server serves its accounts' sites at, which the DNS records of accounts moved to it point at; its address when left out" example:"[\"203.0.113.12\"]"`
 	// Labels are matched by placement rules, such as region=eu.
 	Labels map[string]string `json:"labels,omitempty" doc:"Labels placement can ask for, such as region=eu or disk=ssd" example:"{\"region\":\"eu\"}"`
 	// Drain keeps new resources off the server.
@@ -146,7 +146,7 @@ func validateServer(ctx context.Context, obj, old *store.Object[ServerSpec, Serv
 	for i, r := range s.Roles {
 		switch {
 		case !slices.Contains(Roles, r):
-			f.bad(fmt.Sprintf("roles[%d]", i), "use web, database, mail, dns, storage, vms or backups")
+			f.bad(fmt.Sprintf("roles[%d]", i), "use web, database, dns, storage or vms")
 		case seen[r]:
 			f.bad(fmt.Sprintf("roles[%d]", i), "name each role once")
 		}

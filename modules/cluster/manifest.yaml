@@ -24,8 +24,9 @@ dependencies:
     address uses the network module's failover addresses. New backup policies also go to the standby
     pairs' backup destinations when the backups module is on. With the databases module, standby
     pairs copy each database server's data and moves and placement read its servers and databases; it
-    places and moves the web, hosting, mail, virtual machine and container resources accounts own,
-    and puts storage pools only on servers with the storage role.
+    places and moves the web, hosting, virtual machine and container resources accounts own, keeps
+    mail, zones and backups on the panel's own server, and puts storage pools only on servers with
+    the storage role.
 profiles: []
 hardware:
   arch: [amd64, arm64]
