@@ -58,7 +58,7 @@ var reachRules = []reachRule{
 	{on: "mail.import", reach: reachAsks},
 	{on: "mail.mailbox", fields: []string{"forwardTo"}, reach: reachAsks},
 	{on: "mail.server", fields: []string{"relay", "postmaster"}, reach: reachAsks},
-	{on: "mail.domain", fields: []string{"relay"}, reach: reachAsks},
+	{on: "mail.domain", fields: []string{"relay", "catchAll"}, reach: reachAsks},
 	// The mail hostname is the host every domain's MX, SPF and client setup
 	// records name, which the mail module's hooks re-point when it changes,
 	// and the server's domain is the mail hostname's when it has none of
@@ -116,6 +116,13 @@ var reachRules = []reachRule{
 	{on: "dns.zone", fields: []string{"records"}, reach: reachAsks},
 	{on: "dns.settings", fields: []string{"defaultRecords"}, reach: reachAsks},
 	{on: "dns.nameservers", fields: []string{"hosts"}, reach: reachAsks},
+	// The records the mail and network modules' hooks write from what a
+	// change names: the servers a domain's SPF record lets send its mail,
+	// the addresses its DMARC record has receivers report to, and the
+	// address record a nameserver's address gets, which names the address
+	// the change gives.
+	{on: "mail.domain", fields: []string{"spf.include", "spf.ips", "dmarc.reportsTo"}, reach: reachAsks},
+	{on: "network.address", fields: []string{"nameserver", "public"}, reach: reachAsks},
 
 	// Resources made again, or settings put back, from a backup, an earlier
 	// version, the panel's database before an update or what a migration

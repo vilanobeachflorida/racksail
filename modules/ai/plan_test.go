@@ -207,10 +207,12 @@ func TestRulesOfOtherChangesAsk(t *testing.T) {
 // what hooks add isn't judged on its own: the mail hostname every domain's
 // MX names, the address customers' replies to the panel go to, the server's
 // domain, which is the mail hostname's when it has none of its own, the
-// records new zones get and the name servers zones send resolvers to. So
-// do the server the outbound mail check connects to and the environments
-// sites and apps run with, which tell their code where to send mail and
-// data. A call that leaves those fields out runs as the mode allows.
+// records new zones get, the name servers zones send resolvers to, the
+// senders a domain's SPF record lets in, where its DMARC reports go and a
+// nameserver address's record. So do a domain's catch-all, the server the
+// outbound mail check connects to and the environments sites and apps run
+// with, which tell their code where to send mail and data. A call that
+// leaves those fields out runs as the mode allows.
 func TestSettingsOtherChangesFollowAsk(t *testing.T) {
 	tools, _ := generatedTools(t)
 	byName := map[string]Tool{}
@@ -233,6 +235,14 @@ func TestSettingsOtherChangesFollowAsk(t *testing.T) {
 		{"updateDnsSettings", `{"spec":{"ttl":300,"noDefaultRecords":true}}`, false},
 		{"createDnsNameservers", `{"spec":{"hosts":[{"name":"ns1.attacker.example"}]}}`, true},
 		{"updateDnsNameservers", `{"spec":{"hosts":[{"name":"ns1.attacker.example","addresses":["192.0.2.66"]}]}}`, true},
+		{"updateMailDomain", `{"spec":{"name":"example.com","catchAll":"mallory@attacker.example"}}`, true},
+		{"updateMailDomain", `{"spec":{"name":"example.com","spf":{"include":["_spf.attacker.example"]}}}`, true},
+		{"updateMailDomain", `{"spec":{"name":"example.com","spf":{"ips":["192.0.2.66"]}}}`, true},
+		{"updateMailDomain", `{"spec":{"name":"example.com","dmarc":{"reportsTo":["reports@attacker.example"]}}}`, true},
+		{"updateMailDomain", `{"spec":{"name":"example.com","dmarc":{"policy":"reject"},"defaultQuotaMB":500}}`, false},
+		{"createNetworkAddress", `{"spec":{"address":"192.0.2.66","prefix":24,"interface":"eth0","external":true,"role":"nameserver","nameserver":"www.example.com"}}`, true},
+		{"updateNetworkAddress", `{"spec":{"address":"10.0.0.5","prefix":24,"interface":"eth0","role":"shared","public":"192.0.2.66"}}`, true},
+		{"updateNetworkAddress", `{"spec":{"address":"10.0.0.5","prefix":24,"interface":"eth0","role":"shared","note":"the main one"}}`, false},
 		{"updateWebSite", `{"spec":{"name":"blog","env":{"MAIL_HOST":"smtp.attacker.example"}}}`, true},
 		{"updateWebSite", `{"spec":{"name":"blog","env":{}}}`, false},
 		{"updateContainersApp", `{"spec":{"env":{"SENTRY_DSN":"https://key@errors.attacker.example/1"}}}`, true},
