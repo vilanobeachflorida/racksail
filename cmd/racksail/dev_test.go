@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -185,4 +187,61 @@ func TestDevRecordsWhereRequestsComeFrom(t *testing.T) {
 			t.Errorf("an audit record says the developer came from %q", r.Actor.IP)
 		}
 	}
+}
+
+// --downloads makes a directory's files what the simulated server downloads,
+// at https:// and their path there, leaving hidden files out.
+func TestDevDownloadsADirectorysFiles(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	dir := shortTemp(t)
+	t.Setenv("XDG_DATA_HOME", dir)
+	cfg, err := config.Dev(dir, config.DevAddresses{Panel: "127.0.0.1:0", EdgeHTTP: "127.0.0.1:0", EdgeHTTPS: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := newDevServer(ctx, cfg, dir, false, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.close(context.Background())
+
+	files := t.TempDir()
+	for name, content := range map[string]string{
+		"example.com/releases/v1/app.zip": "a stand-in archive",
+		"example.com/.hidden":             "left out",
+		".git/config":                     "left out too",
+	} {
+		p := filepath.Join(files, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := d.addDownloads(files)
+	if err != nil || n != 1 {
+		t.Fatalf("addDownloads = %d, %v", n, err)
+	}
+	packages := d.machine.Backend().Packages
+	body, err := packages.Fetch(ctx, "https://example.com/releases/v1/app.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(body)
+	body.Close()
+	if err != nil || string(data) != "a stand-in archive" {
+		t.Errorf("the download is %q, %v", data, err)
+	}
+	for _, url := range []string{"https://example.com/.hidden", "https://.git/config"} {
+		if body, err := packages.Fetch(ctx, url); err == nil {
+			body.Close()
+			t.Errorf("%s was made downloadable", url)
+		}
+	}
+	if _, err := d.addDownloads(filepath.Join(files, "missing")); err == nil {
+		t.Error("a directory that isn't there was taken")
+	}
+
 }

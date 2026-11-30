@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -25,7 +26,7 @@ import (
 
 func newDevCommand() *cobra.Command {
 	var addrs config.DevAddresses
-	var dataDir string
+	var dataDir, downloads string
 	var fresh, signIn bool
 	cmd := &cobra.Command{
 		Use:   "dev",
@@ -36,8 +37,9 @@ func newDevCommand() *cobra.Command {
 			"installed one. The edge serves what the simulated server holds, with certificates from a local CA. " +
 			"Everyone who reaches it is signed in as the developer, an admin, unless they sign in themselves, so it only listens on loopback " +
 			"addresses; --sign-in makes it ask, as a server does. Give each " +
-			"instance its own addresses and data directory to run several side by side. `make dev` also starts the UI " +
-			"dev server with hot reload.",
+			"instance its own addresses and data directory to run several side by side. The simulated server has no " +
+			"network: it downloads what modules register, and with --downloads the files of a directory, such as stand-ins " +
+			"for the archives a catalog's items download. `make dev` also starts the UI dev server with hot reload.",
 		Example: "  racksail dev\n  racksail dev --addr 127.0.0.1:7170 --edge-http 127.0.0.1:0 --edge-https 127.0.0.1:0 --data .dev-2",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -57,6 +59,13 @@ func newDevCommand() *cobra.Command {
 				return err
 			}
 			defer d.close(context.WithoutCancel(ctx))
+			if downloads != "" {
+				n, err := d.addDownloads(downloads)
+				if err != nil {
+					return err
+				}
+				log.Info("the simulated server downloads the files of a directory", "dir", downloads, "files", n)
+			}
 			var authn auth.Authenticator = d.core.identity
 			if signIn {
 				if err := d.core.bootstrap(ctx, cmd.ErrOrStderr()); err != nil {
@@ -85,6 +94,7 @@ func newDevCommand() *cobra.Command {
 	cmd.Flags().StringVar(&dataDir, "data", "./.dev", "directory for the development state")
 	cmd.Flags().BoolVar(&fresh, "fresh", false, "start over with a newly installed simulated server and no saved state")
 	cmd.Flags().BoolVar(&signIn, "sign-in", false, "sign in as on a server instead of as the developer; the first start prints a setup code for the first admin")
+	cmd.Flags().StringVar(&downloads, "downloads", "", "directory whose files the simulated server downloads, each at https:// and its path there, such as DIR/example.com/app.zip at https://example.com/app.zip")
 	return cmd
 }
 
@@ -226,6 +236,44 @@ func (r devRouter) AccessLog(_ context.Context, owner store.ID, q edge.AccessQue
 // RouteCertificate returns a bundle route's certificate and key.
 func (r devRouter) RouteCertificate(ctx context.Context, owner store.ID, route string) (edge.ExportedCertificate, error) {
 	return r.edge.RouteCertificate(ctx, owner, route)
+}
+
+// addDownloads makes the files under dir downloadable on the simulated
+// server, each at https:// and its path under dir: dir/example.com/app.zip
+// at https://example.com/app.zip. A simulated server has no network, so
+// this is how a catalog whose items download upstream archives is tried
+// with stand-ins for them. Hidden files and directories are left out.
+func (d *devServer) addDownloads(dir string) (int, error) {
+	n := 0
+	err := filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p != dir && strings.HasPrefix(e.Name(), ".") {
+			if e.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !e.Type().IsRegular() {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		d.machine.SetDownload("https://"+filepath.ToSlash(rel), data)
+		n++
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("--downloads: %w", err)
+	}
+	return n, nil
 }
 
 // close stops the edge and the sockets, then the panel's modules, and
