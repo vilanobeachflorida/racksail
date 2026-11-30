@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -26,6 +27,18 @@ type Files struct {
 	// Disks is emhttp's disks.ini, which says which disk is in which slot
 	// of the array and the pools, by serial number.
 	Disks []byte
+	// Shares is emhttp's shares.ini, which lists every share the server
+	// has with the settings it serves it with, those whose settings were
+	// never saved, and so have no file in config/shares, among them.
+	Shares []byte
+	// Folders are the names of the folders at the top of the old disks,
+	// by the place they were listed in: user for /mnt/user over SSH, and
+	// with the flash drive here each place of the pools a copy mounted
+	// here. Unraid makes every such folder a share, whether its settings
+	// were ever saved or not. Loose is what else is there, in no share.
+	// Both are nil when nothing was listed.
+	Folders map[string][]string
+	Loose   map[string][]string
 	// Syslinux is syslinux/syslinux.cfg, whose kernel arguments say
 	// whether the server overrides PCIe ACS or binds devices to vfio-pci.
 	Syslinux []byte
@@ -74,10 +87,18 @@ type Pool struct {
 type Share struct {
 	Name    string
 	Comment string
-	// UseCache is no, yes, only or prefer: whether the share's files are
-	// written to a pool first, kept there, or kept on the array.
-	UseCache  string
-	CachePool string
+	// UseCache is no, yes, only or prefer: kept on the array, written to
+	// the primary pool and moved on to the secondary storage, kept on the
+	// pool alone, or kept there with what doesn't fit on the secondary.
+	UseCache string
+	// CachePool is the share's primary pool, and CachePool2 its secondary
+	// one, which Unraid 7 keeps what is moved on or doesn't fit on in
+	// place of the array, as on a server without one.
+	CachePool  string
+	CachePool2 string
+	// Defaults says no settings of the share were ever saved, so the
+	// server serves it with Unraid's defaults: to everyone over SMB.
+	Defaults bool
 	// Export is -, e, eh or es: not over SMB, exported, hidden or shown,
 	// with a t after it for Time Machine.
 	Export string
@@ -166,6 +187,12 @@ type Config struct {
 	Problems []string
 	// Sizes are the VMs' disk images' sizes, by their path.
 	Sizes map[string]int64
+	// Folders and Loose are what the scan listed at the top of the old
+	// disks, as Files has them, and SharesListed says it read emhttp's
+	// list of every share.
+	Folders      map[string][]string
+	Loose        map[string][]string
+	SharesListed bool
 }
 
 // Parse reads what a scan read of a server.
@@ -181,7 +208,9 @@ func Parse(f Files) (*Config, error) {
 		return nil, ErrNoAssignments.New()
 	}
 	c.ShareSettings = parseShareSettings(parseCfg(f.Config["share.cfg"]))
-	c.readShares(f.Config)
+	// shares.ini is empty while the array is stopped, which says nothing.
+	c.Folders, c.Loose, c.SharesListed = f.Folders, f.Loose, len(parseIni(f.Shares)) > 0
+	c.readShares(f.Config, f.Shares, f.Folders)
 	c.Users = parseUsers(f.Config["passwd"])
 	c.Network = parseNetwork(parseCfg(f.Config["network.cfg"]))
 	docker := parseCfg(f.Config["docker.cfg"])
@@ -268,27 +297,32 @@ func appDataDir(appData string) string {
 }
 
 // sizedPaths are what a scan over SSH measures on the server, so the plan
-// says what the copies bring: each share in /mnt/user, and the folders of
-// the apps the server still has below the apps' folder and the VMs' disk
-// images, apart, as a share may take much longer to measure.
+// says what the copies bring: each share that can come over in /mnt/user,
+// and the folders of the apps the server still has below the apps' folder
+// and the VMs' disk images, apart, as a share may take much longer to
+// measure.
 func sizedPaths(f Files) (shares, others []string) {
 	var out []string
 	dir := appDataDir(appDataPath(parseCfg(f.Config["docker.cfg"])))
+	settings, _ := shareSettings(f.Config, f.Shares, f.Folders)
+	for name := range settings {
+		if shareNamePattern.MatchString(name) {
+			shares = append(shares, userDir+"/"+name)
+		}
+	}
 	for name, data := range f.Config {
-		switch {
-		case path.Dir(name) == "shares" && strings.HasSuffix(name, ".cfg"):
-			shares = append(shares, "/mnt/user/"+strings.TrimSuffix(path.Base(name), ".cfg"))
-		case isTemplate(name):
-			t, err := parseTemplate(data)
-			if err != nil || f.ContainersKnown && !slices.Contains(f.Containers, t.Name) {
-				continue
-			}
-			for _, c := range t.Configs {
-				p := path.Clean(c.value())
-				_, rest, ok := strings.Cut(strings.TrimPrefix(p, "/mnt/"), "/")
-				if strings.EqualFold(c.Type, "path") && strings.HasPrefix(p, "/mnt/") && ok && dir != "" && strings.HasPrefix(rest, dir+"/") {
-					out = append(out, p)
-				}
+		if !isTemplate(name) {
+			continue
+		}
+		t, err := parseTemplate(data)
+		if err != nil || f.ContainersKnown && !slices.Contains(f.Containers, t.Name) {
+			continue
+		}
+		for _, c := range t.Configs {
+			p := path.Clean(c.value())
+			_, rest, ok := strings.Cut(strings.TrimPrefix(p, "/mnt/"), "/")
+			if strings.EqualFold(c.Type, "path") && strings.HasPrefix(p, "/mnt/") && ok && dir != "" && strings.HasPrefix(rest, dir+"/") {
+				out = append(out, p)
 			}
 		}
 	}
@@ -492,16 +526,75 @@ func lanNetworks(docker map[string]string) map[string]LANNetwork {
 	return out
 }
 
-// readShares reads config/shares/<name>.cfg, one file a share.
-func (c *Config) readShares(config map[string][]byte) {
-	for _, name := range sortedKeys(config) {
-		if path.Dir(name) != "shares" || !strings.HasSuffix(name, ".cfg") {
+// iniShareKeys are the settings of shares.ini the scan reads, by the names
+// config/shares/<name>.cfg keeps them under.
+var iniShareKeys = map[string]string{"comment": "shareComment", "useCache": "shareUseCache", "cachePool": "shareCachePool", "cachePool2": "shareCachePool2"}
+
+// shareSettings are the settings of every share the server has, by name:
+// those config/shares/<name>.cfg saved of a share, over those emhttp's
+// shares.ini lists of every share, and none of a folder at the top of the
+// disks found alone. saved says which shares have a file of their own.
+func shareSettings(config map[string][]byte, ini []byte, folders map[string][]string) (settings map[string]map[string]string, saved map[string]bool) {
+	settings, saved = map[string]map[string]string{}, map[string]bool{}
+	of := func(name string) map[string]string {
+		if settings[name] == nil {
+			settings[name] = map[string]string{}
+		}
+		return settings[name]
+	}
+	for _, sec := range parseIni(ini) {
+		name := sec.Name
+		if n := sec.Values["name"]; n != "" {
+			name = n
+		}
+		if !folderName(name) {
 			continue
 		}
-		v := parseCfg(config[name])
+		v := of(name)
+		for from, to := range iniShareKeys {
+			if s, ok := sec.Values[from]; ok {
+				v[to] = s
+			}
+		}
+	}
+	for _, names := range folders {
+		for _, name := range names {
+			if folderName(name) {
+				of(name)
+			}
+		}
+	}
+	for file, data := range config {
+		if path.Dir(file) != "shares" || !strings.HasSuffix(file, ".cfg") {
+			continue
+		}
+		name := strings.TrimSuffix(path.Base(file), ".cfg")
+		maps.Copy(of(name), parseCfg(data))
+		saved[name] = true
+	}
+	return settings, saved
+}
+
+// folderName says a name could be a folder's: neither empty, . nor .., and
+// without a slash or a NUL.
+func folderName(s string) bool {
+	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, "/\x00")
+}
+
+// readShares reads every share shareSettings finds, with Unraid's defaults
+// for those whose settings were never saved.
+func (c *Config) readShares(config map[string][]byte, ini []byte, folders map[string][]string) {
+	settings, saved := shareSettings(config, ini, folders)
+	for _, name := range sortedKeys(settings) {
+		v := settings[name]
+		if !saved[name] {
+			// Unraid serves such a share to everyone over SMB, and not over
+			// NFS.
+			v["shareExport"], v["shareSecurity"] = "e", "public"
+		}
 		s := Share{
-			Name: strings.TrimSuffix(path.Base(name), ".cfg"), Comment: v["shareComment"],
-			UseCache: strings.ToLower(v["shareUseCache"]), CachePool: v["shareCachePool"],
+			Name: name, Comment: v["shareComment"], Defaults: !saved[name],
+			UseCache: strings.ToLower(v["shareUseCache"]), CachePool: v["shareCachePool"], CachePool2: v["shareCachePool2"],
 			Export: v["shareExport"], Security: strings.ToLower(v["shareSecurity"]),
 			ReadList: splitList(v["shareReadList"]), WriteList: splitList(v["shareWriteList"]),
 			NFS: strings.HasPrefix(v["shareExportNFS"], "e"),

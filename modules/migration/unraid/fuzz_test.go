@@ -92,8 +92,13 @@ func FuzzParseXML(f *testing.F) {
 
 // FuzzPlan builds a server out of the fuzzer's disks.ini, a share and its
 // name, a template and a definition, and holds what the scan makes of it
-// to what the migration accepts.
+// to what the migration accepts. The share's settings stand for emhttp's
+// list of the shares too, and its name's length says whether the scan
+// listed the folders at the top of the disks, the share's among them.
 func FuzzPlan(f *testing.F) {
+	f.Add([]byte("[\"cache\"]\nid=\"M_C1\"\nsize=\"100\"\ntype=\"Cache\"\nfsType=\"btrfs\"\n[\"fast\"]\nid=\"M_F1\"\nsize=\"100\"\ntype=\"Cache\"\nfsType=\"xfs\"\n"),
+		[]byte("[\"vault\"]\nname=\"vault\"\nuseCache=\"yes\"\ncachePool=\"cache\"\ncachePool2=\"fast\"\n[\"isos\"]\nname=\"isos\"\nuseCache=\"no\"\n"),
+		[]byte("<Container/>"), []byte("<domain/>"), "", "vault")
 	f.Add([]byte("[\"disk1\"]\nid=\"M_S1\"\nsize=\"100\"\ntype=\"Data\"\nfsType=\"xfs\"\n[\"cache\"]\nid=\"M_C1\"\nsize=\"100\"\ntype=\"Cache\"\nfsType=\"btrfs\"\n"),
 		[]byte("shareUseCache=\"prefer\"\nshareCachePool=\"cache\"\nshareExport=\"e\"\nshareSecurity=\"private\"\nshareWriteList=\"jo\"\n"),
 		[]byte(`<Container><Name>Plex</Name><Repository>plexinc/pms-docker</Repository><Config Type="Path" Target="/config">/mnt/user/appdata/plex</Config><Config Type="Port" Target="32400">32400</Config></Container>`),
@@ -107,9 +112,14 @@ func FuzzPlan(f *testing.F) {
 	f.Fuzz(func(t *testing.T, disks, share, template, domain []byte, parity, shareName string) {
 		files := Files{
 			Disks:   disks,
+			Shares:  share,
 			Config:  map[string][]byte{"shares/" + shareName + ".cfg": share, "pools/cache.cfg": []byte(`diskFsType="btrfs"`), templateDir + "/my-app.xml": template, "passwd": []byte("jo:x:1000:100:Jo:/:/bin/false\n")},
 			Domains: map[string][]byte{"vm.xml": domain},
 			Sizes:   map[string]int64{"/mnt/user/media/vm.img": 1 << 30},
+		}
+		if len(shareName)%3 != 0 {
+			files.Folders = map[string][]string{"user": {shareName, "media"}, "disk1": {shareName}, "cache": {shareName, "appdata"}, "fast": {"media"}}
+			files.Loose = map[string][]string{"user": {"notes.txt"}, "cache": {shareName}}
 		}
 		c, err := Parse(files)
 		if err != nil {

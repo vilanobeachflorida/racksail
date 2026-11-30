@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
@@ -41,6 +42,21 @@ var unraidData = map[string]string{
 	"/mnt/racksail/array-disk1/media/Movies/film.mkv":            "a film",
 }
 
+// putFile writes a file of this server's, with the directories it is in.
+func putFile(t *testing.T, f *flow, p string, body []byte) {
+	t.Helper()
+	ctx := context.Background()
+	files := f.Machine.Backend().Files
+	for _, dir := range ancestorsOf(path.Dir(p)) {
+		if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !isExist(err) {
+			t.Fatal(err)
+		}
+	}
+	if err := files.WriteFile(ctx, p, body, 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // seedUnraid puts the synthetic Unraid server's flash drive at /mnt/flash,
 // as it is once racksail/ is prepared on it as the guide says, and the old
 // disks' files where the storage module mounts them.
@@ -48,14 +64,13 @@ func seedUnraid(t *testing.T, f *flow) {
 	t.Helper()
 	ctx := context.Background()
 	files := f.Machine.Backend().Files
-	put := func(p string, body []byte) {
-		for _, dir := range ancestorsOf(path.Dir(p)) {
-			if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !isExist(err) {
+	put := func(p string, body []byte) { putFile(t, f, p, body) }
+	// Every disk is mounted, those with nothing on them too.
+	for _, dir := range unraidMounts {
+		for _, d := range ancestorsOf(dir) {
+			if err := files.Mkdir(ctx, d, 0o755, system.Owner{}); err != nil && !isExist(err) {
 				t.Fatal(err)
 			}
-		}
-		if err := files.WriteFile(ctx, p, body, 0o644, system.Owner{}); err != nil {
-			t.Fatal(err)
 		}
 	}
 	src, err := fs.Sub(fixtures.Unraid(), "files")
@@ -307,11 +322,16 @@ func TestMigrationFromUnraidCopy(t *testing.T) {
 	if err := f.Machine.Backend().Files.WriteFile(ctx, "/mnt/flash/racksail/containers.txt", []byte("Plex-Media-Server\npihole\n"), 0o644, system.Owner{}); err != nil {
 		t.Fatal(err)
 	}
+	// emhttp's list of the shares, copied to the flash drive as the guide
+	// says, names isos, made with mkdir and with no settings file.
+	putFile(t, f, "/mnt/flash/racksail/shares.ini", []byte("[\"isos\"]\nname=\"isos\"\nuseCache=\"no\"\n[\"media\"]\nname=\"media\"\nuseCache=\"no\"\n"))
+	putFile(t, f, "/mnt/racksail/array/isos/debian.iso", []byte("an installer"))
 	id := createUnraidMigration(t, f, source.Settings{Mounted: &source.MountedSettings{Path: "/mnt/flash"}, Options: map[string]string{unraid.OptionDisks: "copy"}}, nil)
 	f.act(t, id, ActionScan, nil)
 	inv := f.get(t, id).Status.Inventory
 	if inv == nil || slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Key == "app:jellyfin" }) ||
-		!slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Key == "app:pihole" }) {
+		!slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Key == "app:pihole" }) ||
+		!slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Key == "share:isos" && len(it.Data) == 1 }) {
 		t.Fatalf("the inventory is %+v", inv)
 	}
 	f.act(t, id, ActionSync, nil)
@@ -326,6 +346,9 @@ func TestMigrationFromUnraidCopy(t *testing.T) {
 	if got, err := f.Machine.Backend().Files.ReadFile(ctx, serverStagedPath(t, mig, "app:plex-media-server", "config")+"/Preferences.xml", 1<<20); err != nil || string(got) != "<Preferences/>" {
 		t.Errorf("the copy of Plex's data = %q %v", got, err)
 	}
+	if got, err := f.Machine.Backend().Files.ReadFile(ctx, serverStagedPath(t, mig, "share:isos", "files")+"/debian.iso", 1<<20); err != nil || string(got) != "an installer" {
+		t.Errorf("the copy of isos = %q %v", got, err)
+	}
 	f.act(t, id, ActionFinish, nil)
 	if !slices.Equal(storage.released, []store.ID{id}) {
 		t.Errorf("finishing let go of the disks of %v", storage.released)
@@ -338,7 +361,15 @@ func TestMigrationFromUnraidCopy(t *testing.T) {
 // server serves it.
 func TestMigrationFromUnraidOverSSH(t *testing.T) {
 	storage := newUnraidStorage()
-	f := newFlowWith(t, "192.0.2.151", fixtures.Unraid(), nil, modulestest.StandIn("storage", capabilities.Storage.Provide(storage)))
+	// downloads was made with mkdir and its settings never saved, so it
+	// has no file on the flash drive: emhttp's list of the shares and
+	// /mnt/user find it.
+	fixture := withFiles(t, fixtures.Unraid(), fstest.MapFS{
+		"files/mnt/user/downloads/linux.iso": {Data: []byte("an installer\n")},
+		"files/var/local/emhttp/shares.ini": {Data: []byte("[\"downloads\"]\nname=\"downloads\"\ncomment=\"\"\nuseCache=\"no\"\n" +
+			"[\"media\"]\nname=\"media\"\ncomment=\"Movies and shows\"\nuseCache=\"no\"\n")},
+	})
+	f := newFlowWith(t, "192.0.2.151", fixture, nil, modulestest.StandIn("storage", capabilities.Storage.Provide(storage)))
 	f.TurnOn(t, "storage")
 	_, keys, err := remote.LookupHostKeys(context.Background(), f.Agent, f.src.Addr.String(), 0, nil)
 	if err != nil || len(keys) != 1 {
@@ -384,8 +415,14 @@ func TestMigrationFromUnraidOverSSH(t *testing.T) {
 			sizes[it.Key+" "+d.Name] = d.SizeBytes
 		}
 	}
-	if sizes["share:media files"] != int64(len("a film\n")) || sizes["app:plex-media-server config"] != int64(len("<Preferences/>\n")) {
+	if sizes["share:media files"] != int64(len("a film\n")) || sizes["app:plex-media-server config"] != int64(len("<Preferences/>\n")) ||
+		sizes["share:downloads files"] != int64(len("an installer\n")) {
 		t.Errorf("the data's sizes are %v", sizes)
+	}
+	if !slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
+		return strings.Contains(w.Message, "No settings of the share downloads were ever saved")
+	}) {
+		t.Errorf("nothing says downloads was served as Unraid serves a share it has no settings of: %+v", inv.Warnings)
 	}
 	if slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool { return strings.Contains(w.Message, "couldn't be measured") }) {
 		t.Errorf("the plan says sizes couldn't be measured: %+v", inv.Warnings)
@@ -410,6 +447,7 @@ func TestMigrationFromUnraidOverSSH(t *testing.T) {
 	for p, want := range map[string]string{
 		serverStagedPath(t, mig, "app:plex-media-server", "config") + "/Preferences.xml": "<Preferences/>\n",
 		serverStagedPath(t, mig, "share:media", "files") + "/Movies/film.mkv":            "a film\n",
+		serverStagedPath(t, mig, "share:downloads", "files") + "/linux.iso":              "an installer\n",
 		serverStagedPath(t, mig, "vm:Windows-11", "disk0"):                               string(disk),
 	} {
 		if got, err := files.ReadFile(ctx, p, 1<<20); err != nil || string(got) != want {
@@ -436,7 +474,7 @@ func TestDemoUnraidServer(t *testing.T) {
 	if inv == nil || inv.Source.Hostname != "Tower" || inv.Source.Version != "6.12.13" {
 		t.Fatalf("the inventory is %+v", inv)
 	}
-	for _, key := range []string{"app:uptime-kuma", "vm:Debian", "share:photos", "share:appdata", "share:domains", source.Key(capabilities.ItemShareUser, "sam")} {
+	for _, key := range []string{"app:uptime-kuma", "vm:Debian", "share:photos", "share:appdata", "share:domains", "share:isos", source.Key(capabilities.ItemShareUser, "sam")} {
 		if !slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Key == key }) {
 			t.Errorf("the demo server brings no %s: %+v", key, inv.Items)
 		}
@@ -458,10 +496,63 @@ func TestDemoUnraidServer(t *testing.T) {
 	for p, want := range map[string]string{
 		serverStagedPath(t, mig, "app:uptime-kuma", "data") + "/kuma.db":      "the demo monitors\n",
 		serverStagedPath(t, mig, "share:photos", "files") + "/2026/beach.jpg": "a demo photo\n",
+		serverStagedPath(t, mig, "share:isos", "files") + "/debian-13.iso":    "a demo installer image\n",
 		serverStagedPath(t, mig, "vm:Debian", "disk0"):                        "the demo VM's disk\n",
 	} {
 		if got, err := files.ReadFile(context.Background(), p, 1<<20); err != nil || string(got) != want {
 			t.Errorf("the copy at %s is %q: %v", p, got, err)
 		}
 	}
+}
+
+// A share whose settings were never saved has no file on the flash drive,
+// so a scan of the drive alone doesn't find it, and says so; once the
+// first sync mounted the old disks, scanning again finds it by its folder
+// on them, and it comes over where it is.
+func TestMigrationFromUnraidFindsSharesOnTheDisks(t *testing.T) {
+	storage := newUnraidStorage()
+	shares := shareImporter{&importer{types: []capabilities.ItemType{capabilities.ItemShareUser, capabilities.ItemShare}}}
+	f := newFlowWith(t, "192.0.2.154", fixtures.CWP(), nil,
+		modulestest.StandIn("storage", capabilities.Storage.Provide(storage)), modulestest.StandIn("shares", capabilities.Archive.Provide(shares)))
+	f.TurnOn(t, "storage")
+	f.TurnOn(t, "shares")
+	seedUnraid(t, f)
+	putFile(t, f, "/mnt/racksail/array/isos/debian.iso", []byte("an installer"))
+	putFile(t, f, "/mnt/racksail/array-disk2/isos/debian.iso", []byte("an installer"))
+	putFile(t, f, "/mnt/racksail/cache/notes.txt", []byte("a note"))
+	id := createUnraidMigration(t, f, source.Settings{
+		Mounted: &source.MountedSettings{Path: "/mnt/flash"}, Options: map[string]string{unraid.OptionParity: "NEWPAR01"},
+	}, nil)
+	found := func() bool {
+		return slices.ContainsFunc(f.get(t, id).Status.Inventory.Items, func(it capabilities.ArchiveItem) bool { return it.Key == "share:isos" })
+	}
+	warned := func(words string) bool {
+		return slices.ContainsFunc(f.get(t, id).Status.Plan.Warnings, func(w Warning) bool { return strings.Contains(w.Message, words) })
+	}
+
+	f.act(t, id, ActionScan, nil)
+	if found() || !warned("aren't found until the old disks are mounted here") {
+		t.Fatalf("before the disks are mounted the scan finds isos (%v), warned as %+v", found(), f.get(t, id).Status.Plan.Warnings)
+	}
+	f.act(t, id, ActionSync, nil)
+	f.act(t, id, ActionScan, nil)
+	if !found() || warned("aren't found until") || !warned("notes.txt on the pool cache") {
+		t.Fatalf("once the disks are mounted the scan finds isos (%v), warned as %+v", found(), f.get(t, id).Status.Plan.Warnings)
+	}
+	f.act(t, id, ActionSync, nil)
+	mig := f.get(t, id)
+	if tr := transferOf(mig, "share:isos"); tr.Error != "" || tr.Method != string(hooks.TransferAdopt) || tr.InPlace != "/mnt/racksail/array/isos" {
+		t.Errorf("isos comes over as %+v", tr)
+	}
+	f.importAll(t, id)
+	var got []string
+	for _, req := range shares.imports() {
+		for _, it := range req.Items {
+			got = append(got, it.Key)
+		}
+	}
+	if !slices.Contains(got, "share:isos") {
+		t.Errorf("the shares module imported %v", got)
+	}
+	f.act(t, id, ActionFinish, nil)
 }

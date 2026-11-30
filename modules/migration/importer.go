@@ -97,7 +97,7 @@ func (m *Module) open(ctx context.Context, mig *store.Object[MigrationSpec, Migr
 			Secret: func(ctx context.Context, setting hooks.SecretSetting) (string, error) {
 				return m.secret(ctx, mig, setting)
 			},
-			Room: o.room, BandwidthKiB: mig.Spec.BandwidthKiB}
+			Places: o.places, Room: o.room, BandwidthKiB: mig.Spec.BandwidthKiB}
 		connect := b.Connect
 		if connect == nil {
 			connect = source.ConnectReach
@@ -237,6 +237,20 @@ func (r reacher) API(ctx context.Context, s source.APISettings) (*source.APIClie
 // Mount opens a directory mounted on this server.
 func (r reacher) Mount(ctx context.Context, p string) (*remote.Mounted, error) {
 	return remote.OpenMounted(ctx, r.o.m.services().Agent, r.o.mig.ID, p)
+}
+
+// places opens where the storage module mounted the places of the
+// source's pools for the migration.
+func (o *opened) places(ctx context.Context) (map[string]*remote.Mounted, error) {
+	out := map[string]*remote.Mounted{}
+	for place, dir := range o.mig.Status.Mounts {
+		m, err := remote.OpenMounted(ctx, o.m.services().Agent, o.mig.ID, dir)
+		if err != nil {
+			return nil, err
+		}
+		out[place] = m
+	}
+	return out, nil
 }
 
 // dialer connects to sources' hosts at an address that isn't this

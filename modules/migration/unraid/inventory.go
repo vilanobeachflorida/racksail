@@ -100,6 +100,12 @@ type builder struct {
 	inShare map[string][]string
 	// shareKeys are the keys of the shares' items, by the shares' names.
 	shareKeys map[string]string
+	// folders are the places that come over each share's folder was found
+	// on, by its name, the array's first; listed says the scan listed
+	// every one of them, or /mnt/user over SSH, so a share without a
+	// folder there has no files to bring.
+	folders map[string][]string
+	listed  bool
 }
 
 // buildPlan makes the inventory of a server's configuration.
@@ -120,6 +126,7 @@ func buildPlan(c *Config, opts Options) (*plan, error) {
 		b.p.within[slot] = b.array
 	}
 	b.cachePools()
+	b.listFolders()
 	b.shareUsers()
 	b.shareItems()
 	b.apps()
@@ -491,24 +498,145 @@ func (b *builder) shareUsers() {
 	}
 }
 
-// placeOf is the place a share's files are in: the pool it is kept on, or
-// the array. A share kept on a pool alone has none when its pool doesn't
-// come over. Over SSH the server serves a share from all its disks and
-// pools at once, so it is always somewhere, if only in /mnt/user.
-func (b *builder) placeOf(s Share) string {
+// storage is where a share keeps files on the old server: the array, or
+// one of its pools by name, and neither for none.
+type storage struct {
+	array bool
+	pool  string
+}
+
+func (s storage) none() bool { return !s.array && s.pool == "" }
+
+// words name it as the plan's warnings do.
+func (s storage) words() string {
+	if s.array {
+		return "the array"
+	}
+	return "the pool " + s.pool
+}
+
+// storageOf is where a share's settings keep its files on the old server:
+// home, where they are kept, and other, where some may be until the mover
+// moves them. Its secondary storage is the second pool it names, as
+// Unraid 7 allows, or else the array, which a server without one lacks.
+func (b *builder) storageOf(s Share) (home, other storage) {
+	array := storage{array: slices.ContainsFunc(b.c.Array, func(d Device) bool { return d.Kind == "data" })}
+	primary, secondary := storage{pool: s.CachePool}, array
+	if s.CachePool2 != "" {
+		secondary = storage{pool: s.CachePool2}
+	}
+	switch s.UseCache {
+	case "only":
+		return primary, storage{}
+	case "prefer":
+		return primary, secondary
+	case "yes":
+		return secondary, primary
+	}
+	return array, storage{}
+}
+
+// placeIn is the place here of where a share keeps files on the old
+// server, or none when that doesn't come over.
+func (b *builder) placeIn(s storage) string {
 	switch {
-	case (s.UseCache == "only" || s.UseCache == "prefer") && b.pools[s.CachePool]:
-		return s.CachePool
-	case s.UseCache == "only" && !b.opts.Network:
-		return ""
-	case b.array != "":
+	case s.array:
 		return b.array
-	case b.pools[s.CachePool]:
-		return s.CachePool
-	case b.opts.Network:
-		return "user"
+	case s.pool != "" && s.pool != b.array && b.pools[s.pool]:
+		return s.pool
 	}
 	return ""
+}
+
+// placeWords name a place here that comes over as the plan's warnings do.
+func (b *builder) placeWords(place string) string {
+	return storage{array: place == b.array, pool: place}.words()
+}
+
+// listFolders finds which places that come over each share's folder is on,
+// from what the scan listed at the top of each, the array's data disks'
+// being the array's. It knows only once every pool that comes over was
+// listed: until then a share's files are where its settings say. Over SSH
+// /mnt/user has every share the server serves.
+func (b *builder) listFolders() {
+	f := b.c.Folders
+	b.folders = map[string][]string{}
+	if f == nil {
+		return
+	}
+	if b.opts.Network {
+		names, ok := f[userPlace]
+		for _, name := range names {
+			b.folders[name] = []string{userPlace}
+		}
+		b.listed = ok
+		return
+	}
+	here := func(place string) string {
+		switch {
+		case b.array != "" && (place == b.array || b.slots[place]):
+			return b.array
+		case b.pools[place]:
+			return place
+		}
+		return ""
+	}
+	disks := 0
+	for slot := range b.slots {
+		if _, ok := f[slot]; ok {
+			disks++
+		}
+	}
+	for pool := range b.pools {
+		if _, ok := f[pool]; !ok && (pool != b.array || disks < len(b.slots)) {
+			return
+		}
+	}
+	b.listed = len(b.pools) > 0
+	rank := func(place string) int {
+		return slices.IndexFunc(b.c.Pools, func(p Pool) bool { return p.Name == place }) + 1
+	}
+	for _, place := range sortedKeys(f) {
+		at := here(place)
+		for _, name := range f[place] {
+			if at != "" && !slices.Contains(b.folders[name], at) {
+				b.folders[name] = append(b.folders[name], at)
+			}
+		}
+	}
+	for _, at := range b.folders {
+		slices.SortFunc(at, func(x, y string) int { return rank(x) - rank(y) })
+	}
+}
+
+// placeOf is the place a share's files are in: once the scan listed where
+// its folder is, there, where its settings keep them if it is in more than
+// one place; otherwise where its settings keep them, or the other place
+// they say some may be in when that doesn't come over. A share whose
+// places don't come over has none. Over SSH the server serves a share from
+// all its disks and pools at once, so it is somewhere, if only in
+// /mnt/user, unless the scan found no folder of it there.
+func (b *builder) placeOf(s Share) string {
+	home, other := b.storageOf(s)
+	at, found := b.folders[s.Name]
+	switch {
+	case b.listed && !found:
+		return ""
+	case b.listed && !b.opts.Network:
+		for _, st := range []storage{home, other} {
+			if p := b.placeIn(st); p != "" && slices.Contains(at, p) {
+				return p
+			}
+		}
+		return at[0]
+	}
+	if p := b.placeIn(home); p != "" {
+		return p
+	}
+	if p := b.placeIn(other); p != "" || !b.opts.Network {
+		return p
+	}
+	return userPlace
 }
 
 var shareNamePattern = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9 _.+-]{0,78}[A-Za-z0-9_.+-])?$`)
@@ -570,18 +698,7 @@ func (b *builder) shareItems() {
 		}
 		it := capabilities.ArchiveItem{Type: capabilities.ItemShare, Key: key, Title: s.Name, Share: si}
 		place := b.placeOf(s)
-		// Moved, a share's files on a pool that stays behind stay with it.
-		poolGone := !b.opts.Network && s.UseCache != "no" && !b.pools[s.CachePool]
-		switch {
-		case place == "" && poolGone:
-			b.warn(key, "The share %s is kept on the pool %s, which doesn't come over, so it comes over empty.", s.Name, s.CachePool)
-		case place == "":
-			b.warn(key, "The share %s is kept on disks that don't come over, so it comes over empty.", s.Name)
-		case poolGone && s.UseCache == "prefer":
-			b.warn(key, "The share %s is kept on the pool %s, which doesn't come over: only what didn't fit there, on the array, comes over with it.", s.Name, s.CachePool)
-		case poolGone:
-			b.warn(key, "New files of the share %s land on the pool %s, which doesn't come over: run the mover on the old server before moving the disks, or what is still on the pool stays behind.", s.Name, s.CachePool)
-		}
+		b.placeWarnings(key, s, place)
 		if place != "" {
 			k := dataKey(key, "files")
 			it.Data = []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}}
@@ -601,6 +718,40 @@ func (b *builder) shareItems() {
 	}
 }
 
+// placeWarnings warns of the files of a share that don't come over with it
+// when the disks move: those on the array or a pool its settings keep it
+// on that doesn't come over, or all of them when it is in none of the
+// places that do. Over SSH the server serves every share whole.
+func (b *builder) placeWarnings(key string, s Share, place string) {
+	if b.opts.Network {
+		if place == "" {
+			b.warn(key, "The share %s has no folder on the old server, so it comes over empty.", s.Name)
+		}
+		return
+	}
+	home, other := b.storageOf(s)
+	homeGone := !home.none() && b.placeIn(home) == ""
+	otherGone := !other.none() && b.placeIn(other) == ""
+	switch {
+	case place == "" && homeGone && home.pool != "" && (other.none() || otherGone):
+		b.warn(key, "The share %s is kept on the pool %s, which doesn't come over, so it comes over empty.", s.Name, home.pool)
+	case place == "" && (homeGone || otherGone || home.none()):
+		b.warn(key, "The share %s is kept on disks that don't come over, so it comes over empty.", s.Name)
+	case place == "":
+		b.warn(key, "The share %s has no folder on the old disks, so it comes over empty.", s.Name)
+	case homeGone && s.UseCache == "prefer":
+		b.warn(key, "The share %s is kept on the pool %s, which doesn't come over: only what didn't fit there, on %s, comes over with it.", s.Name, home.pool, b.placeWords(place))
+	case homeGone && s.UseCache == "yes":
+		b.warn(key, "The mover moves the files of the share %s to %s, which doesn't come over: only what is still on %s comes over with it.", s.Name, home.words(), b.placeWords(place))
+	case homeGone:
+		b.warn(key, "The share %s is kept on %s, which doesn't come over: only what is on %s comes over with it.", s.Name, home.words(), b.placeWords(place))
+	case otherGone && s.UseCache == "yes":
+		b.warn(key, "New files of the share %s land on the pool %s, which doesn't come over: run the mover on the old server before moving the disks, or what is still on the pool stays behind.", s.Name, other.pool)
+	case otherGone:
+		b.warn(key, "Files of the share %s that didn't fit on the pool %s are on %s, which doesn't come over: run the mover on the old server before moving the disks, which moves them to the pool, or they stay behind.", s.Name, home.pool, other.words())
+	}
+}
+
 // shareWarnings warns of what a share did on the old server that it does
 // otherwise here.
 func (b *builder) shareWarnings(key string, s Share, si *capabilities.ShareItem) {
@@ -611,7 +762,10 @@ func (b *builder) shareWarnings(key string, s Share, si *capabilities.ShareItem)
 	if s.NFS {
 		b.warn(key, "The share %s was exported over NFS, which names the machines it lets in by their addresses: it is reached over SMB here until you turn NFS on on its page, naming this network's machines.", s.Name)
 	}
-	if s.Security == "public" && smb {
+	switch {
+	case s.Defaults:
+		b.warn(key, "No settings of the share %s were ever saved on the old server, which serves such a share to everyone over SMB, guests changing its files: here guests only read them, until you set who may reach it on its page.", s.Name)
+	case s.Security == "public" && smb:
 		b.warn(key, "Guests could change the files of the share %s on the old server; here they only read them, until you give its users write access or let guests write on its page.", s.Name)
 	}
 	if s.Hidden {
@@ -1191,29 +1345,54 @@ func (b *builder) vms() {
 	}
 }
 
-// splitShares warns of the shares whose files may be on the array and a
-// pool both, of which only one place's come over when the disks move.
+// splitShares warns of the shares whose files are in two places that come
+// over, the array and a pool or two pools, of which only one place's come
+// over with the share when the disks move: where the scan found its folder
+// in more than one, or where its settings say it may be until the mover
+// moves them, when the scan didn't list the places.
 func (b *builder) splitShares() {
-	if b.opts.Network || b.array == "" {
+	if b.opts.Network {
 		return
 	}
 	for _, s := range b.c.Shares {
-		if _, ok := b.shares[s.Name]; !ok || !b.pools[s.CachePool] {
+		key, ok := b.shareKeys[s.Name]
+		place, _, _ := strings.Cut(b.p.places[dataKey(key, "files")], "/")
+		if !ok || place == "" {
 			continue
 		}
+		home, other := b.storageOf(s)
 		var msg string
-		switch s.UseCache {
-		case "yes":
-			msg = fmt.Sprintf("New files of the share %s land on the pool %s and the mover moves them to the array: run the mover on the old server before moving the disks, or what is still on %s stays behind.", s.Name, s.CachePool, s.CachePool)
-		case "prefer":
-			msg = fmt.Sprintf("The share %s is kept on the pool %s, and files that didn't fit there are on the array: run the mover on the old server before moving the disks, which moves them to %s, or what is on the array stays behind.", s.Name, s.CachePool, s.CachePool)
-		default:
+		switch {
+		case b.listed:
+			var elsewhere []string
+			// The mover moves files to where the share's settings keep it.
+			mover := b.placeIn(home) == place && !other.none()
+			for _, at := range b.folders[s.Name] {
+				if at != place {
+					elsewhere = append(elsewhere, b.placeWords(at))
+					mover = mover && b.placeIn(other) == at
+				}
+			}
+			advice := "move them onto " + b.placeWords(place) + " on the old server before moving the disks"
+			if mover {
+				advice = "run the mover on the old server before moving the disks, which moves them there"
+			}
+			if len(elsewhere) > 0 {
+				msg = fmt.Sprintf("The share %s has files on %s as well as on %s, which it comes over from: %s, or they aren't in the share here.", s.Name, joinWords(elsewhere), b.placeWords(place), advice)
+			}
+		case b.placeIn(home) == "" || b.placeIn(other) == "":
+		case s.UseCache == "yes":
+			msg = fmt.Sprintf("New files of the share %s land on %s and the mover moves them to %s: run the mover on the old server before moving the disks, or what is still on %s stays behind.", s.Name, other.words(), home.words(), other.words())
+		case s.UseCache == "prefer":
+			msg = fmt.Sprintf("The share %s is kept on %s, and files that didn't fit there are on %s: run the mover on the old server before moving the disks, which moves them to %s, or what is on %s stays behind.", s.Name, home.words(), other.words(), home.words(), other.words())
+		}
+		if msg == "" {
 			continue
 		}
 		if deps := b.inShare[s.Name]; len(deps) > 0 {
 			msg += " That holds " + joinWords(deps) + "."
 		}
-		b.warn(b.shareKeys[s.Name], "%s", msg)
+		b.warn(key, "%s", msg)
 	}
 }
 
@@ -1239,6 +1418,57 @@ func (b *builder) shareSizes() {
 		}
 		_, left := excludes(b.p.places[dataKey(it.Key, "files")], map[string][]ownedData{it.Share.Name: owned}, b.opts.Network, b.p.within)
 		b.p.inv.Items[i].Data[0].SizeBytes = max(total-left, 0)
+	}
+}
+
+// maxNamed is how many of a list a warning names, the rest counted.
+const maxNamed = 10
+
+// leftOut warns of what the scan couldn't find, or found in no share: the
+// shares whose settings were never saved, while it read neither emhttp's
+// list of the shares nor the places they are in, and what is at the top of
+// the disks besides folders.
+func (b *builder) leftOut() {
+	switch {
+	case b.c.SharesListed || b.listed:
+	case b.opts.Network:
+		b.warn("", "Neither the old server's list of its shares nor /mnt/user could be read, as while its array is stopped, so shares whose settings were never saved, such as folders Docker or a plugin made, aren't found: start the array, then scan again.")
+	default:
+		b.warn("", "Shares whose settings were never saved in Unraid, such as folders Docker or a plugin made, have no file on the flash drive, so they aren't found until the old disks are mounted here: copy /var/local/emhttp/shares.ini to racksail/shares.ini on the flash drive while the server runs, as the guide to migrating from Unraid shows, or copy the data once and scan again, which finds them on the disks.")
+	}
+	seen := map[string]bool{}
+	var loose []string
+	for _, place := range sortedKeys(b.c.Loose) {
+		where := ""
+		switch {
+		case b.opts.Network && place == userPlace:
+		case b.opts.Network:
+			continue
+		case b.array != "" && (place == b.array || b.slots[place]):
+			where = " on the array"
+		case b.pools[place]:
+			where = " on the pool " + place
+		default:
+			continue
+		}
+		for _, name := range b.c.Loose[place] {
+			if entry := name + where; !seen[entry] {
+				seen[entry] = true
+				loose = append(loose, entry)
+			}
+		}
+	}
+	if len(loose) > maxNamed {
+		loose = append(loose[:maxNamed], fmt.Sprintf("%d more", len(loose)-maxNamed))
+	}
+	switch {
+	case len(loose) == 0:
+	case b.opts.Network:
+		b.warn("", "What is at the top of /mnt/user on the old server rather than in a folder is in no share, so it isn't copied and stays there: %s.", joinWords(loose))
+	case b.opts.Copy:
+		b.warn("", "What is at the top of the old disks rather than in a folder is in no share, so it isn't copied and stays on them when they are let go: %s.", joinWords(loose))
+	default:
+		b.warn("", "What is at the top of the old disks rather than in a folder is in no share, so no share has it here, though it stays where it is on its pool: %s.", joinWords(loose))
 	}
 }
 
@@ -1278,9 +1508,10 @@ func (b *builder) notes() {
 	if !b.c.ShareSettings.UserShares && len(b.c.Shares) > 0 {
 		b.warn("", "User shares were turned off on the old server, so its shares weren't in use: they come over as their settings describe them, so leave out those you don't want.")
 	}
+	b.leftOut()
 	switch {
 	case b.opts.Network:
-		b.warn("", "Read over SSH, the files are copied over the network and the disks stay in the old server. To move the disks into this server instead, with the files where they are, copy /var/local/emhttp/disks.ini to racksail/disks.ini on the flash drive, shut the server down, move its disks and flash drive here and migrate from the flash drive.")
+		b.warn("", "Read over SSH, the files are copied over the network and the disks stay in the old server. To move the disks into this server instead, with the files where they are, copy /var/local/emhttp/disks.ini and shares.ini into racksail/ on the flash drive, with the rest the guide to migrating from Unraid lists, shut the server down, move its disks and flash drive here and migrate from the flash drive.")
 	case !b.opts.Copy && len(b.p.places) > 0:
 		b.warn("", "The old disks become this server's pools read-only, and stay so until you make each writable on its page in Storage once the migration finishes, which builds the new parity. Until then the shares taken in place are read-only, and the apps whose data stays on them come over stopped: start them once their pool is writable, and turn off read-only on each share people write to.")
 	}

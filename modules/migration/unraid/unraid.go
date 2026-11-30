@@ -54,10 +54,16 @@ const (
 const (
 	bootDir      = "/boot"
 	emhttpDisks  = "/var/local/emhttp/disks.ini"
+	emhttpShares = "/var/local/emhttp/shares.ini"
 	libvirtDir   = "/etc/libvirt/qemu"
 	versionFile  = "/etc/unraid-version"
+	// userDir is where a running server serves every share, from all its
+	// disks and pools at once, and userPlace the place Files lists it as.
+	userDir      = "/mnt/user"
+	userPlace    = "user"
 	flashExtra   = "racksail"
 	flashDisks   = flashExtra + "/disks.ini"
+	flashShares  = flashExtra + "/shares.ini"
 	flashLibvirt = flashExtra + "/qemu"
 	flashSizes   = flashExtra + "/vdisks.txt"
 	// flashContainers lists the containers Docker had, as docker ps -a
@@ -87,7 +93,7 @@ func init() {
 		Open: func(_ context.Context, env source.Env) (hooks.Importer, error) {
 			switch {
 			case env.Mounted != nil:
-				return &Importer{env: env, files: mountedFiles{env.Mounted}}, nil
+				return &Importer{env: env, files: mountedFiles{m: env.Mounted, places: env.Places}}, nil
 			case env.Session != nil:
 				return &Importer{env: env, files: sshFiles{env.Session}}, nil
 			}
@@ -340,8 +346,13 @@ var configDirs = map[string]string{"shares": ".cfg", "pools": ".cfg", templateDi
 
 // mountedFiles reads the flash drive mounted on this server: config/ as
 // Unraid keeps it, and racksail/, where people copy what a running server
-// keeps only in memory and its libvirt image before they shut it down.
-type mountedFiles struct{ m *remote.Mounted }
+// keeps only in memory and its libvirt image before they shut it down;
+// and the tops of the old disks once a copy mounted them here, which
+// places opens.
+type mountedFiles struct {
+	m      *remote.Mounted
+	places func(ctx context.Context) (map[string]*remote.Mounted, error)
+}
 
 func (r mountedFiles) read(ctx context.Context) (Files, error) {
 	entries, _, err := r.m.List(ctx, "", 2)
@@ -355,7 +366,7 @@ func (r mountedFiles) read(ctx context.Context) (Files, error) {
 	if has["config"] != remote.EntryDir {
 		return Files{}, fmt.Errorf("%s isn't an Unraid flash drive: it has no config directory", r.m.Root())
 	}
-	names := []string{"syslinux/syslinux.cfg", flashDisks, flashSizes, flashContainers}
+	names := []string{"syslinux/syslinux.cfg", flashDisks, flashShares, flashSizes, flashContainers}
 	for _, n := range configFiles {
 		names = append(names, "config/"+n)
 	}
@@ -390,7 +401,7 @@ func (r mountedFiles) read(ctx context.Context) (Files, error) {
 	if err != nil {
 		return Files{}, err
 	}
-	f := Files{Config: map[string][]byte{}, Domains: map[string][]byte{}, Disks: files[flashDisks], Syslinux: files["syslinux/syslinux.cfg"]}
+	f := Files{Config: map[string][]byte{}, Domains: map[string][]byte{}, Disks: files[flashDisks], Shares: files[flashShares], Syslinux: files["syslinux/syslinux.cfg"]}
 	for name, data := range files {
 		switch {
 		case strings.HasPrefix(name, "config/"):
@@ -405,7 +416,42 @@ func (r mountedFiles) read(ctx context.Context) (Files, error) {
 	if names := parseNames(files[flashContainers]); len(names) > 0 {
 		f.Containers, f.ContainersKnown = names, true
 	}
+	if r.places != nil {
+		if f.Folders, f.Loose, err = listPlaces(ctx, r.places); err != nil {
+			return Files{}, err
+		}
+	}
 	return f, nil
+}
+
+// listPlaces lists the top of each place of the old disks mounted here,
+// where each folder is a share to Unraid; none before a copy mounted them.
+// A place with more there than a listing holds is left out, as if it
+// weren't mounted.
+func listPlaces(ctx context.Context, open func(context.Context) (map[string]*remote.Mounted, error)) (folders, loose map[string][]string, err error) {
+	places, err := open(ctx)
+	if err != nil || len(places) == 0 {
+		return nil, nil, err
+	}
+	folders, loose = map[string][]string{}, map[string][]string{}
+	for _, place := range sortedKeys(places) {
+		entries, truncated, err := places[place].List(ctx, "", 0)
+		if err != nil {
+			return nil, nil, fmt.Errorf("listing %s: %w", places[place].Root(), err)
+		}
+		if truncated {
+			continue
+		}
+		folders[place] = []string{}
+		for _, e := range entries {
+			if e.Type == remote.EntryDir {
+				folders[place] = append(folders[place], e.Name)
+			} else {
+				loose[place] = append(loose[place], e.Name)
+			}
+		}
+	}
+	return folders, loose, nil
 }
 
 // parseNames reads the containers' names people list on the flash drive,
@@ -443,7 +489,7 @@ func parseSizes(data []byte) map[string]int64 {
 type sshFiles struct{ s *remote.Session }
 
 func (r sshFiles) read(ctx context.Context) (Files, error) {
-	names := []string{emhttpDisks, bootDir + "/syslinux/syslinux.cfg", versionFile}
+	names := []string{emhttpDisks, emhttpShares, bootDir + "/syslinux/syslinux.cfg", versionFile}
 	for _, n := range configFiles {
 		names = append(names, bootDir+"/config/"+n)
 	}
@@ -463,7 +509,7 @@ func (r sshFiles) read(ctx context.Context) (Files, error) {
 	if err != nil {
 		return Files{}, err
 	}
-	f := Files{Config: map[string][]byte{}, Domains: map[string][]byte{}, Disks: files[emhttpDisks], Syslinux: files[bootDir+"/syslinux/syslinux.cfg"]}
+	f := Files{Config: map[string][]byte{}, Domains: map[string][]byte{}, Disks: files[emhttpDisks], Shares: files[emhttpShares], Syslinux: files[bootDir+"/syslinux/syslinux.cfg"]}
 	if v := parseCfg(files[versionFile])["version"]; v != "" {
 		f.Version = v
 	}
@@ -474,6 +520,9 @@ func (r sshFiles) read(ctx context.Context) (Files, error) {
 		case strings.HasPrefix(name, libvirtDir+"/"):
 			f.Domains[path.Base(name)] = data
 		}
+	}
+	if f.Folders, f.Loose, err = r.top(ctx); err != nil {
+		return Files{}, err
 	}
 	if f.Containers, f.ContainersKnown, err = r.containers(ctx); err != nil {
 		return Files{}, err
@@ -492,6 +541,40 @@ func (r sshFiles) read(ctx context.Context) (Files, error) {
 	}
 	maps.Copy(f.Sizes, sizes)
 	return f, nil
+}
+
+// top lists the top of /mnt/user, where each folder is one of the shares
+// the server serves.
+func (r sshFiles) top(ctx context.Context) (folders, loose map[string][]string, err error) {
+	res, err := r.s.Run(ctx, findBin, userDir, "-mindepth", "1", "-maxdepth", "1", "-printf", `%y %p\0`)
+	if err != nil || res.ExitCode != 0 {
+		return nil, nil, err
+	}
+	folders, loose = parseTop(res.Stdout)
+	return folders, loose, nil
+}
+
+// parseTop reads what find printed of the top of /mnt/user, a type and a
+// path each. A stopped array serves no share, leaving /mnt/user gone or
+// empty, so a listing without a folder says nothing of the shares.
+func parseTop(out []byte) (folders, loose map[string][]string) {
+	var dirs, other []string
+	for entry := range strings.SplitSeq(string(out), "\x00") {
+		kind, p, ok := strings.Cut(entry, " ")
+		switch {
+		case !ok || path.Dir(p) != userDir:
+		case kind == "d":
+			dirs = append(dirs, path.Base(p))
+		default:
+			other = append(other, path.Base(p))
+		}
+	}
+	if len(dirs) == 0 {
+		return nil, nil
+	}
+	slices.Sort(dirs)
+	slices.Sort(other)
+	return map[string][]string{userPlace: dirs}, map[string][]string{userPlace: other}
 }
 
 // duBatch is how many paths one du measures, so a batch that takes too

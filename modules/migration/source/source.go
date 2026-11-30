@@ -83,6 +83,11 @@ type Env struct {
 	API *APIClient
 	// Mounted is the source's directory mounted on this server.
 	Mounted *remote.Mounted
+	// Places opens where the places of the source's pools are mounted
+	// here, by the names transfers' paths start with, for a source that
+	// reads its disks once a copy has the storage module mount them; it
+	// opens none before.
+	Places func(ctx context.Context) (map[string]*remote.Mounted, error)
 	// Secret resolves one of the migration's secret settings to its
 	// value, such as a secret field's, OptionSecret(name).
 	Secret func(ctx context.Context, setting hooks.SecretSetting) (string, error)
