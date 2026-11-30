@@ -1,0 +1,74 @@
+# Weblate, where the panel is translated. The documentation site's
+# translations page says how a maintainer sets the project up from this
+# file, and docs/site/translations_test.go holds it to the message catalogs
+# in the repository. wlc, Weblate's command line client, reads [weblate];
+# keep API keys in your own wlc configuration, never here.
+
+[weblate]
+url = https://translate.racksail.com/api/
+translation = racksail/app
+
+# The project's first component: the shell's catalog. Weblate clones the
+# repository for it, and opens pull requests against main from its fork.
+# Every commit message ends with the author's sign-off, which the pull
+# requests' checks require, and carries no other trailer.
+[component]
+name = ui/src/app/messages
+slug = app
+vcs = github
+repo = https://github.com/vilanobeachflorida/racksail.git
+push = https://github.com/vilanobeachflorida/racksail.git
+branch = main
+push_on_commit = true
+merge_style = rebase
+file_format = json
+filemask = ui/src/app/messages/*.json
+template = ui/src/app/messages/en.json
+language_code_style = bcp
+check_flags = icu-message-format
+commit_message =
+  Translate {{ component_name }} into {{ language_name }}
+
+  Signed-off-by: {{ author }}
+add_message =
+  Add {{ language_name }} to {{ component_name }}
+
+  Signed-off-by: {{ author }}
+delete_message =
+  Remove {{ language_name }} from {{ component_name }}
+
+  Signed-off-by: {{ author }}
+addon_message =
+  Update {{ component_name }} with {{ addon_name }}
+
+  Signed-off-by: {{ author }}
+pull_message =
+  Translations made in Weblate, at {{ url }}.
+
+# The component's file format parameters: the catalogs are indented with
+# two spaces, in the order their keys were written, as the UI's formatter
+# keeps them.
+[file_format_params]
+json_indent = 2
+json_indent_style = spaces
+json_sort_keys = false
+json_use_compact_separators = false
+
+# Component discovery, installed on the first component, makes a component
+# of every other catalog: a directory of the panel's code called messages,
+# or a directory inside one, holding en.json and its translations, each
+# named after its language's tag, such as de.json or pt-BR.json.
+[addon weblate.discovery.discovery]
+match = ^(?P<component>(?:ui/src|internal|modules)/(?:[a-z0-9-]+/)*messages(?:/[a-z]+)?)/(?P<language>[^/.]+)\.json$
+file_format = json
+name_template = {{ component }}
+base_file_template = {{ component }}/en.json
+language_regex = ^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$
+copy_addons = true
+remove = true
+
+# Translations drop the messages English no longer has, and leave out the
+# ones nobody translated, which the panel then shows in English.
+[addon weblate.cleanup.generic]
+
+[addon weblate.cleanup.blank]
