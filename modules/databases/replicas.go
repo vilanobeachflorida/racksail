@@ -479,14 +479,26 @@ func (p *provisioning) source(ctx context.Context, rd store.Reader, rc *replicaC
 	return src, src.check()
 }
 
-// ReplicaState implements capabilities.DatabaseReplicas.
+// ReplicaState implements capabilities.DatabaseReplicas. A replica that
+// follows its server at an address the server doesn't listen on any more
+// stands as broken, since a sync seeds it anew, so a standby pair's copy
+// dumps its databases before the seed empties it.
 func (p *provisioning) ReplicaState(ctx context.Context, rd store.Reader, id store.ID) (capabilities.DatabaseReplica, error) {
 	rc, err := p.replicaOf(ctx, rd, id)
 	if err != nil {
 		return rc.outOrZero(), err
 	}
-	_, err = rc.read(ctx)
-	return rc.out, err
+	st, err := rc.read(ctx)
+	if err != nil {
+		return rc.out, err
+	}
+	if st.State == capabilities.ReplicaFollowing || st.State == capabilities.ReplicaConnecting {
+		if src, err := p.source(ctx, rd, rc); err == nil && st.Source != src.addr() {
+			rc.out.State, rc.out.LagSeconds = capabilities.ReplicaBroken, 0
+			rc.out.Error = "it follows its server at " + st.Source + ", where the server doesn't listen any more"
+		}
+	}
+	return rc.out, nil
 }
 
 func (rc *replicaContext) outOrZero() capabilities.DatabaseReplica {

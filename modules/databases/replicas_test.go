@@ -246,6 +246,38 @@ func TestReplicaBehindDoesntTakeOver(t *testing.T) {
 	}
 }
 
+// A replica that follows its server at an address the server doesn't
+// listen on any more stands as broken, as a sync seeds it anew, so what
+// reads how it stands knows the seed is coming.
+func TestReplicaOfAnotherAddress(t *testing.T) {
+	ctx := context.Background()
+	te, db1, machine, reps := replicasOnDB1(t)
+	srv := store.NewID(Server.Info().Prefix)
+	te.apply(t, "A shared server", create(t, Server.Name(), srv, store.ServerScope(), ServerSpec{Name: "shared", Engine: engineMariaDB, Port: 3306}, nil))
+	keepReplica(t, te, reps, db1, srv)
+	if rep, err := reps.SyncReplica(ctx, te.Store, srv); err != nil || rep.State != capabilities.ReplicaFollowing {
+		t.Fatalf("the replica seeded as %+v, %v", rep, err)
+	}
+	if rep, err := reps.ReplicaState(ctx, te.Store, srv); err != nil || rep.State != capabilities.ReplicaFollowing {
+		t.Fatalf("seeded, the replica stands as %+v, %v", rep, err)
+	}
+	const mark = "/var/lib/racksail-db/shared/replica"
+	if err := machine.Backend().Files.WriteFile(ctx, mark, []byte("10.0.0.99:3306\n"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := reps.ReplicaState(ctx, te.Store, srv)
+	if err != nil || rep.State != capabilities.ReplicaBroken || !strings.Contains(rep.Error, "10.0.0.99:3306") {
+		t.Errorf("following the server where it doesn't listen, the replica stands as %+v, %v", rep, err)
+	}
+	if rep, err := reps.SyncReplica(ctx, te.Store, srv); err != nil || rep.State != capabilities.ReplicaFollowing {
+		t.Errorf("seeded anew, the replica is %+v, %v", rep, err)
+	}
+	got, err := machine.Backend().Files.ReadFile(ctx, mark, 256)
+	if err != nil || strings.TrimSpace(string(got)) != "10.0.0.10:3306" {
+		t.Errorf("seeded anew, the replica follows %q, %v", got, err)
+	}
+}
+
 // Once its server keeps no replica there, the replica goes from the server
 // it ran on, with its data and the user it ran as, and the server lets no
 // replica in any more.
