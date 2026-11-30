@@ -1,0 +1,26 @@
+==> /etc/racksail/databases/main/my.cnf
+# Managed by Racksail. Changes made here are overwritten.
+[mysqld]
+basedir = /usr
+bind_address = 127.0.0.1
+binlog_expire_logs_seconds = 604800
+binlog_format = ROW
+character_set_server = utf8mb4
+datadir = /var/lib/racksail-db/main/data
+innodb_buffer_pool_size = 153M
+innodb_file_per_table = ON
+local_infile = OFF
+log_bin = /var/lib/racksail-db/main/log/binlog
+log_error = /var/lib/racksail-db/main/log/error.log
+log_slave_updates = ON
+log_slow_admin_statements = OFF
+max_connections = 150
+pid_file = /run/racksail-db/main/mysqld.pid
+port = 3306
+read_only = ON
+relay_log = /var/lib/racksail-db/main/log/relay
+server_id = 4104
+skip_name_resolve = ON
+slow_query_log = OFF
+slow_query_log_file = /var/lib/racksail-db/main/log/slow.log
+socket = /run/racksail-db/main/mysqld.sock

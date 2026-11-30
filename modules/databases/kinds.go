@@ -42,6 +42,16 @@ type ServerSpec struct {
 	// TCP, always has one: the module makes it when none is set.
 	Password    string `json:"password,omitempty" doc:"A reference to the password Valkey clients sign in with; Racksail makes one for a server other accounts could reach when none is set"`
 	Description string `json:"description,omitempty" maxLength:"200" doc:"What the server is for"`
+	// Replica is where the server keeps a replica of itself on another
+	// server of the cluster, which a standby pair of the server it runs
+	// on sets: MariaDB and PostgreSQL servers listening on a port keep
+	// one, and others ignore it, as does the server once it runs there.
+	Replica *ReplicaPlace `json:"replica,omitempty" doc:"Where it keeps a replica of itself on another server of the cluster, which a standby pair of the server it runs on sets; MariaDB and PostgreSQL servers on a port keep one"`
+}
+
+// ReplicaPlace is where a database server keeps its replica.
+type ReplicaPlace struct {
+	On store.ID `json:"on,omitempty" doc:"The server of the cluster the replica runs on; the panel's own when left out"`
 }
 
 // SlowQuerySettings say which queries are recorded as slow.
@@ -77,6 +87,9 @@ type ServerStatus struct {
 	SlowLogOffset int64             `json:"slowLogOffset,omitempty" doc:"How far into the slow query log the server's queries were read"`
 	SlowCheckedAt time.Time         `json:"slowCheckedAt,omitzero" doc:"When slow queries were last collected"`
 	SlowResetAt   time.Time         `json:"slowResetAt,omitzero" doc:"When PostgreSQL's statement statistics last started over"`
+	// Replica is where the server last kept its replica, which goes once
+	// it keeps none there.
+	Replica *ReplicaPlace `json:"replica,omitempty" doc:"Where the server last kept its replica"`
 }
 
 // SlowQueryDigest is one kind of slow query: the queries that differ only
@@ -152,6 +165,7 @@ var Server = store.Define[ServerSpec, ServerStatus](store.KindInfo{
 			"engine":   {CreateOnly: true, Widget: "select"},
 			"version":  {CreateOnly: true},
 			"password": {Sensitive: true},
+			"replica":  {Advanced: true},
 		},
 	},
 })
@@ -587,6 +601,9 @@ func validateServer(ctx context.Context, obj, old *store.Object[ServerSpec, Serv
 		if s.Limits.MemoryMaxMB > 0 && s.Limits.MemoryMaxMB < 64 {
 			bad("limits.memoryMaxMB", "give a database server at least 64 MB")
 		}
+	}
+	if s.Replica != nil && s.Replica.On != "" && !s.Replica.On.Valid() {
+		bad("replica.on", "name a server of the cluster")
 	}
 	if old != nil {
 		if old.Spec.Name != s.Name {

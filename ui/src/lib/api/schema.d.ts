@@ -28514,6 +28514,10 @@ export interface components {
             /** @description The problem, in English */
             message: string;
         };
+        DatabasesReplicaPlace: {
+            /** @description The server of the cluster the replica runs on; the panel's own when left out */
+            on?: string;
+        };
         DatabasesRestoreInput: {
             /**
              * @description The name of the dump to restore
@@ -28650,6 +28654,8 @@ export interface components {
             port?: number;
             /** @description Whether it listens on every address, so users allowed to connect from other machines can; the firewall still only lets their networks in */
             remoteAccess?: boolean;
+            /** @description Where it keeps a replica of itself on another server of the cluster, which a standby pair of the server it runs on sets; MariaDB and PostgreSQL servers on a port keep one */
+            replica?: components["schemas"]["DatabasesReplicaPlace"];
             /** @description Further engine settings, by the engine's name for them, such as max_allowed_packet or work_mem */
             settings?: {
                 [key: string]: string;
@@ -28701,6 +28707,8 @@ export interface components {
              * @description The TCP port it listens on
              */
             port?: number;
+            /** @description Where the server last kept its replica */
+            replica?: components["schemas"]["DatabasesReplicaPlace"];
             /** @description Whether the server was running when last checked */
             running?: boolean;
             /**

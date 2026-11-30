@@ -297,7 +297,15 @@ func (m *Manager) elsewhere(ctx context.Context, mod Module, obj *store.Object[M
 		plans[server] = merge(plans[server], extra)
 		return nil
 	}
-	for _, server := range sortedServers(placed) {
+	// What a module runs on a server outside its resources' reconciles,
+	// such as a database server's replica, starts and stops there too.
+	targets := sortedServers(placed)
+	if planner && (on || off) {
+		if targets, err = m.ranOn(ctx, rd, obj, placed); err != nil {
+			return nil, err
+		}
+	}
+	for _, server := range targets {
 		switch {
 		case on:
 			if err := plan(server, TransitionRequest{From: current, To: StateOn}); err != nil {
@@ -307,8 +315,10 @@ func (m *Manager) elsewhere(ctx context.Context, mod Module, obj *store.Object[M
 			if err := plan(server, TransitionRequest{From: current, To: StateOff}); err != nil {
 				return nil, err
 			}
-			// The cluster closes the module's ports there once it is off.
-			plans[server] = merge(plans[server], reconcile.Plan{Effects: closedPorts(man, shared)})
+			if len(placed[server]) > 0 {
+				// The cluster closes the module's ports there once it is off.
+				plans[server] = merge(plans[server], reconcile.Plan{Effects: closedPorts(man, shared)})
+			}
 		}
 	}
 	if removing {

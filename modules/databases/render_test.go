@@ -56,6 +56,25 @@ func TestRenderConfig(t *testing.T) {
 		{"postgresql-socket", ServerConfig{Server: ServerRef{Name: "quiet", Engine: enginePostgreSQL, Version: "16", Account: "acme"}}},
 		{"valkey-shared", ServerConfig{Server: ServerRef{Name: "cache", Engine: engineValkey, Version: "8.1", Port: 6379}, MemoryMB: 128, Persistence: "snapshot", Password: "shared-secret"}},
 		{"valkey-site", ServerConfig{Server: ServerRef{Name: "cache-0a1b2c3d4e", Engine: engineValkey, Version: "8.1", Account: "acme"}, MemoryMB: 64, Eviction: "allkeys-lfu"}},
+		{"mariadb-primary", ServerConfig{
+			Server: ServerRef{Name: "main", Engine: engineMariaDB, Version: "11.8", Port: 3306}, Remote: true,
+			Replication: &Replication{ID: 1729, Replicas: []string{"10.0.0.13"}},
+		}},
+		{"mariadb-replica", ServerConfig{
+			Server:      ServerRef{Name: "main", Engine: engineMariaDB, Version: "11.8", Port: 3306},
+			Replication: &Replication{ID: 4104, Source: &ReplicaSource{Host: "10.0.0.10", Port: 3306, Password: "replica-password-0123456789"}},
+		}},
+		{"postgresql-primary", ServerConfig{
+			Server: ServerRef{Name: "reports", Engine: enginePostgreSQL, Version: "17", Port: 5432}, Remote: true,
+			Rules:       []RemoteRule{{Database: "acme_stats", User: "acme_read", Network: "10.0.0.12/32"}},
+			Replication: &Replication{ID: 1729, Replicas: []string{"10.0.0.13", "2001:db8::13"}},
+		}},
+		{"postgresql-replica", ServerConfig{
+			Server: ServerRef{Name: "acme-reports", Engine: enginePostgreSQL, Version: "17", Account: "acme", Port: 5433, Replica: true},
+			Replication: &Replication{ID: 4104, Source: &ReplicaSource{
+				Host: "2001:db8::10", Port: 5433, Password: "replica-password-0123456789", Slot: "racksail_acme_reports",
+			}},
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			files, err := renderConfig(c.cfg)
@@ -88,6 +107,9 @@ func TestRenderUnits(t *testing.T) {
 		{"valkey-site", ServerConfig{Server: ServerRef{Name: "cache-0a1b2c3d4e", Engine: engineValkey, Version: "8.1", Account: "acme"}}, system.ResourceLimits{}},
 		{"memcached-shared", ServerConfig{Server: ServerRef{Name: "memo", Engine: engineMemcached, Version: "1.6", Port: 11211}, MemoryMB: 128, Settings: map[string]string{"threads": "4"}}, system.ResourceLimits{}},
 		{"memcached-site", ServerConfig{Server: ServerRef{Name: "cache-memo", Engine: engineMemcached, Version: "1.6", Account: "acme"}}, system.ResourceLimits{}},
+		// An account's server's replica runs as a system user of its own,
+		// in the servers' slice, under the server's name.
+		{"postgresql-replica", ServerConfig{Server: ServerRef{Name: "acme-reports", Engine: enginePostgreSQL, Version: "17", Account: "acme", Port: 5433, Replica: true}}, system.ResourceLimits{}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			unit, err := serverUnit(c.cfg, c.limits)

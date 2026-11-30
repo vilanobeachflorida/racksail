@@ -41,6 +41,7 @@ func init() {
 				sim.RegisterProgram(bin.Client, simPsql)
 				sim.RegisterProgram(bin.Dump, simPgDump)
 				sim.RegisterProgram(bin.Init, simInitdb)
+				sim.RegisterProgram(bin.BaseBackup, simBaseBackup)
 				for _, p := range v.Packages {
 					sim.RegisterPackage(p, sim.PackageInfo{
 						Version: v.Version + ".2-1.pgdg13+1", Origin: "apt.postgresql.org", DownloadBytes: 18 << 20, InstalledBytes: 60 << 20,
@@ -110,6 +111,23 @@ type simState struct {
 	Extension bool                   `json:"extension,omitempty"`
 	Owners    map[string]string      `json:"owners,omitempty"`
 	Extras    map[string]interface{} `json:"extras,omitempty"`
+
+	// Seq counts the writes the server took, which its log positions
+	// stand for; Applied, those of the server it follows a replica applied.
+	Seq      int64 `json:"seq,omitempty"`
+	Applied  int64 `json:"applied,omitempty"`
+	ReadOnly bool  `json:"readOnly,omitempty"`
+	// Source is the server a MariaDB replica follows, and Following
+	// whether it does.
+	Source    *simSource `json:"source,omitempty"`
+	Following bool       `json:"following,omitempty"`
+	// Reached says whether a replica reached its server when it last
+	// tried, and Unreached why it didn't.
+	Reached   bool   `json:"reached,omitempty"`
+	Unreached string `json:"unreached,omitempty"`
+	// Slots are a PostgreSQL server's replication slots, with the write
+	// each was made at.
+	Slots map[string]int64 `json:"slots,omitempty"`
 }
 
 type simDB struct {
@@ -138,7 +156,8 @@ type simUser struct {
 type simPrivs map[string][]string
 
 type simRole struct {
-	Login bool `json:"login"`
+	Login       bool `json:"login"`
+	Replication bool `json:"replication,omitempty"`
 }
 
 type simQuery struct {
@@ -148,11 +167,17 @@ type simQuery struct {
 }
 
 // simLocks keeps one server's state from being changed by two programs at
-// once.
+// once, by machine and data directory: a replica on another machine has
+// its server's.
 var simLocks sync.Map
 
-func simLock(dir string) *sync.Mutex {
-	l, _ := simLocks.LoadOrStore(dir, &sync.Mutex{})
+type simLockKey struct {
+	m   *sim.Machine
+	dir string
+}
+
+func simLock(m *sim.Machine, dir string) *sync.Mutex {
+	l, _ := simLocks.LoadOrStore(simLockKey{m, dir}, &sync.Mutex{})
 	return l.(*sync.Mutex)
 }
 
@@ -288,7 +313,7 @@ func simEngineOf(program string) (string, string) {
 	for _, e := range engines {
 		for _, v := range e.Versions {
 			b := binariesOf(e.ID, v.Version)
-			if slices.Contains([]string{b.Client, b.Dump, b.Init, b.Server}, program) {
+			if slices.Contains([]string{b.Client, b.Dump, b.Init, b.Server, b.BaseBackup}, program) {
 				return e.ID, v.Version
 			}
 		}
@@ -303,6 +328,14 @@ type simSession struct {
 	st       *simState
 	database string
 	out      strings.Builder
+	// pg is whether the server is PostgreSQL, and standby whether it runs
+	// as a replica; promote has it take over once the session ends.
+	pg, standby, promote bool
+	// columns and raw are how the MySQL client prints results: with the
+	// columns' names, and values as they are.
+	columns, raw bool
+	// before is what the server held as the session began.
+	before []byte
 }
 
 func openSession(ctx context.Context, m *sim.Machine, socket, database string, pg bool) (*simSession, *sync.Mutex, *system.Output, error) {
@@ -318,10 +351,22 @@ func openSession(ctx context.Context, m *sim.Machine, socket, database string, p
 		return nil, nil, &system.Output{ExitCode: 2, Stderr: []byte(msg + "\n")}, nil
 	}
 	dir := dataDirOf(name)
-	lock := simLock(dir)
+	lock := simLock(m, dir)
 	lock.Lock()
 	st, err := loadState(ctx, m, dir)
 	if err != nil {
+		lock.Unlock()
+		return nil, nil, nil, err
+	}
+	standby := false
+	if pg {
+		if standby, err = simStandby(ctx, m, dir); err != nil {
+			lock.Unlock()
+			return nil, nil, nil, err
+		}
+	}
+	// A replica catches up as it is used, which a real one does all along.
+	if err := simFollow(ctx, m, name, dir, st, pg, standby); err != nil {
 		lock.Unlock()
 		return nil, nil, nil, err
 	}
@@ -335,7 +380,7 @@ func openSession(ctx context.Context, m *sim.Machine, socket, database string, p
 			return nil, nil, &system.Output{ExitCode: 1, Stderr: []byte(msg + "\n")}, nil
 		}
 	}
-	return &simSession{m: m, dir: dir, st: st, database: database}, lock, nil, nil
+	return &simSession{m: m, dir: dir, st: st, database: database, pg: pg, standby: standby, before: st.content()}, lock, nil, nil
 }
 
 func (s *simSession) row(fields ...any) {
@@ -383,6 +428,7 @@ func simMySQLClient(ctx context.Context, m *sim.Machine, cmd system.Command) (sy
 		return system.Output{}, err
 	}
 	defer lock.Unlock()
+	s.columns, s.raw = !slices.Contains(cmd.Args, "--skip-column-names"), slices.Contains(cmd.Args, "--raw")
 	script := string(cmd.Stdin)
 	user := option(cmd.Args, "user")
 	if user == "root" {
@@ -414,17 +460,29 @@ func simMySQLClient(ctx context.Context, m *sim.Machine, cmd system.Command) (sy
 				return fail(1, "ERROR 1227 (42000): Access denied; you need (at least one of) the CREATE USER privilege(s) for this operation")
 			}
 		}
+		if seq, content, ok := parseFullDump(script); ok {
+			// A dump of every database with its position, as a replica's
+			// seed loads, stays out of the replica's own count of writes.
+			if user != "root" {
+				return fail(1, "ERROR 1227 (42000): Access denied; you need (at least one of) the SUPER privilege(s) for this operation")
+			}
+			if err := s.st.setContent(content); err != nil {
+				return fail(1, "ERROR 1064 (42000): %v", err)
+			}
+			s.st.Seq, s.st.Applied, s.before = seq, seq, s.st.content()
+			return system.Output{}, s.save(ctx)
+		}
 		if err := s.load(script); err != nil {
 			return fail(1, "ERROR 1064 (42000): %v", err)
 		}
-		return system.Output{}, saveState(ctx, m, s.dir, s.st)
+		return system.Output{}, s.save(ctx)
 	}
 	for _, stmt := range statements(script) {
 		if err := s.mysql(stmt); err != nil {
 			return fail(1, "ERROR 1064 (42000): %v", err)
 		}
 	}
-	if err := saveState(ctx, m, s.dir, s.st); err != nil {
+	if err := s.save(ctx); err != nil {
 		return system.Output{}, err
 	}
 	return system.Output{Stdout: []byte(s.out.String())}, nil
@@ -443,6 +501,9 @@ func mysqlColumnsOf(privs []string) []string {
 }
 
 func (s *simSession) mysql(stmt string) error {
+	if ok, err := s.mysqlReplica(stmt); ok {
+		return err
+	}
 	st := s.st
 	switch {
 	case strings.HasPrefix(stmt, "SET "), stmt == "FLUSH PRIVILEGES", stmt == "FLUSH SLOW LOGS", strings.HasPrefix(stmt, "OPTIMIZE "):
@@ -756,6 +817,9 @@ func (st *simState) dump(name string, pg bool) []byte {
 }
 
 func simMySQLDump(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+	if host := option(cmd.Args, "host"); host != "" {
+		return simRemoteDump(ctx, m, cmd, host)
+	}
 	s, lock, early, err := openSession(ctx, m, option(cmd.Args, "socket"), "", false)
 	if early != nil || err != nil {
 		if early != nil {
@@ -819,14 +883,26 @@ func simPsql(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Ou
 		if err := s.load(rest); err != nil {
 			return fail(3, "psql:<stdin>: ERROR:  %v", err)
 		}
-		return system.Output{}, saveState(ctx, m, s.dir, s.st)
+		if s.changed() && s.readOnly() {
+			return fail(3, "psql:<stdin>: ERROR:  cannot execute COPY FROM in a read-only transaction")
+		}
+		return system.Output{}, s.save(ctx)
 	}
 	for _, stmt := range statements(string(cmd.Stdin)) {
 		if err := s.postgres(stmt); err != nil {
 			return fail(3, "psql:<stdin>: ERROR:  %v", err)
 		}
 	}
-	if err := saveState(ctx, m, s.dir, s.st); err != nil {
+	if s.changed() && s.readOnly() {
+		// What changed is rolled back with the transaction that refused it.
+		return fail(3, "psql:<stdin>: ERROR:  cannot execute this statement in a read-only transaction")
+	}
+	if s.promote {
+		if err := m.Backend().Files.Remove(ctx, s.dir+"/standby.signal"); err != nil {
+			return system.Output{}, err
+		}
+	}
+	if err := s.save(ctx); err != nil {
 		return system.Output{}, err
 	}
 	return system.Output{Stdout: []byte(s.out.String())}, nil
@@ -873,6 +949,9 @@ var (
 )
 
 func (s *simSession) postgres(stmt string) error {
+	if ok, err := s.postgresReplica(stmt); ok {
+		return err
+	}
 	st := s.st
 	switch {
 	case strings.HasPrefix(stmt, "SET "), strings.HasPrefix(stmt, "SELECT pg_terminate_backend"), strings.HasPrefix(stmt, "VACUUM"),

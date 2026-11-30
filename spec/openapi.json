@@ -20617,6 +20617,16 @@
         ],
         "type": "object"
       },
+      "DatabasesReplicaPlace": {
+        "additionalProperties": false,
+        "properties": {
+          "on": {
+            "description": "The server of the cluster the replica runs on; the panel's own when left out",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "DatabasesRestoreInput": {
         "additionalProperties": false,
         "properties": {
@@ -20877,6 +20887,10 @@
             "description": "Whether it listens on every address, so users allowed to connect from other machines can; the firewall still only lets their networks in",
             "type": "boolean"
           },
+          "replica": {
+            "$ref": "#/components/schemas/DatabasesReplicaPlace",
+            "description": "Where it keeps a replica of itself on another server of the cluster, which a standby pair of the server it runs on sets; MariaDB and PostgreSQL servers on a port keep one"
+          },
           "settings": {
             "additionalProperties": {
               "type": "string"
@@ -20963,6 +20977,10 @@
             "description": "The TCP port it listens on",
             "format": "int64",
             "type": "integer"
+          },
+          "replica": {
+            "$ref": "#/components/schemas/DatabasesReplicaPlace",
+            "description": "Where the server last kept its replica"
           },
           "running": {
             "description": "Whether the server was running when last checked",

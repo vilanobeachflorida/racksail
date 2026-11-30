@@ -192,6 +192,11 @@ func (e engine) sql() bool { return e.Family != capabilities.DatabaseKeyValue }
 // mysqlFamily reports whether the engine speaks MySQL's protocol.
 func (e engine) mysqlFamily() bool { return e.Family == capabilities.DatabaseMySQL }
 
+// replicates reports whether the engine's servers keep replicas on other
+// servers of a cluster: MariaDB's by GTID replication, PostgreSQL's by
+// streaming replication.
+func (e engine) replicates() bool { return e.ID == engineMariaDB || e.ID == enginePostgreSQL }
+
 // engineTitle names an engine and version for people, such as "MariaDB 11.8".
 func engineTitle(id, version string) string {
 	e, ok := engineByID(id)
@@ -235,6 +240,9 @@ type binaries struct {
 	Client  string
 	Dump    string
 	Basedir string
+	// BaseBackup copies a PostgreSQL server over the network, which seeds
+	// a replica.
+	BaseBackup string
 	// Libraries is where a vendor's build finds the libraries Debian
 	// names differently from the distributions it was made for; empty for
 	// Debian's own builds.
@@ -281,7 +289,7 @@ func binariesOf(engineID, version string) binaries {
 		dir := "/usr/lib/postgresql/" + version + "/bin"
 		return binaries{
 			Server: dir + "/postgres", Init: dir + "/initdb", Client: dir + "/psql", Dump: dir + "/pg_dump",
-			Basedir: path.Dir(dir),
+			Basedir: path.Dir(dir), BaseBackup: dir + "/pg_basebackup",
 		}
 	case engineValkey:
 		return binaries{Server: "/usr/bin/valkey-server", Client: "/usr/bin/valkey-cli", Basedir: "/usr"}

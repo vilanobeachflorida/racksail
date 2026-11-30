@@ -5003,6 +5003,31 @@
         ],
         "type": "object"
       },
+      "DatabasesCatchUpInput": {
+        "additionalProperties": false,
+        "properties": {
+          "position": {
+            "description": "Where its server's log stood: a GTID position on MariaDB, a WAL location on PostgreSQL",
+            "type": "string"
+          },
+          "seconds": {
+            "description": "How long it may take",
+            "format": "int64",
+            "maximum": 300,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "server": {
+            "$ref": "#/components/schemas/DatabasesServerRef",
+            "description": "The replica"
+          }
+        },
+        "required": [
+          "server",
+          "seconds"
+        ],
+        "type": "object"
+      },
       "DatabasesCheckSwitchInput": {
         "additionalProperties": false,
         "properties": {
@@ -5377,6 +5402,33 @@
         ],
         "type": "object"
       },
+      "DatabasesLockInput": {
+        "additionalProperties": false,
+        "properties": {
+          "locked": {
+            "description": "Whether it stops taking writes; false lets it take them again",
+            "type": "boolean"
+          },
+          "server": {
+            "$ref": "#/components/schemas/DatabasesServerRef",
+            "description": "The server"
+          }
+        },
+        "required": [
+          "server"
+        ],
+        "type": "object"
+      },
+      "DatabasesLockOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "position": {
+            "description": "Where the server's log stood once it stopped taking writes: a GTID position on MariaDB, a WAL location on PostgreSQL",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "DatabasesMeasurement": {
         "additionalProperties": false,
         "properties": {
@@ -5477,6 +5529,127 @@
         ],
         "type": "object"
       },
+      "DatabasesReplicaOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "description": "Why it doesn't follow its server",
+            "type": "string"
+          },
+          "lagSeconds": {
+            "description": "How many seconds behind its server it is",
+            "format": "int64",
+            "type": "integer"
+          },
+          "source": {
+            "description": "The address and port of the server it follows",
+            "type": "string"
+          },
+          "state": {
+            "description": "following applies what its server writes; connecting was seeded but doesn't reach its server now; broken stopped following; missing wasn't seeded; promoted took over from its server",
+            "enum": [
+              "following",
+              "connecting",
+              "broken",
+              "missing",
+              "promoted"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
+      "DatabasesReplicaSource": {
+        "additionalProperties": false,
+        "properties": {
+          "host": {
+            "description": "The address of the server the replica follows",
+            "type": "string"
+          },
+          "password": {
+            "description": "The password the replica signs in with",
+            "type": "string"
+          },
+          "port": {
+            "description": "The port it listens on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "slot": {
+            "description": "The replication slot a PostgreSQL server keeps the replica's WAL in",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "port",
+          "password"
+        ],
+        "type": "object"
+      },
+      "DatabasesReplication": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "What tells the server apart from its replica or its source: MariaDB's server_id",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "replicas": {
+            "description": "The addresses the server's replicas connect from",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/DatabasesReplicaSource",
+            "description": "The server the replica follows"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "DatabasesReplicationInput": {
+        "additionalProperties": false,
+        "properties": {
+          "hosts": {
+            "description": "The addresses its replicas connect from; none lets no replica in any more",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "password": {
+            "description": "The password its replicas sign in with",
+            "type": "string"
+          },
+          "server": {
+            "$ref": "#/components/schemas/DatabasesServerRef",
+            "description": "The server"
+          },
+          "slot": {
+            "description": "The replication slot a PostgreSQL server keeps its replica's WAL in",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server"
+        ],
+        "type": "object"
+      },
       "DatabasesRepositoryInput": {
         "additionalProperties": false,
         "type": "object"
@@ -5529,6 +5702,24 @@
         ],
         "type": "object"
       },
+      "DatabasesSeedInput": {
+        "additionalProperties": false,
+        "properties": {
+          "server": {
+            "$ref": "#/components/schemas/DatabasesServerRef",
+            "description": "The replica, under its server's name"
+          },
+          "source": {
+            "$ref": "#/components/schemas/DatabasesReplicaSource",
+            "description": "The server it follows"
+          }
+        },
+        "required": [
+          "server",
+          "source"
+        ],
+        "type": "object"
+      },
       "DatabasesServerConfig": {
         "additionalProperties": false,
         "properties": {
@@ -5557,6 +5748,10 @@
           "remote": {
             "description": "Whether the server listens on every address for remote clients",
             "type": "boolean"
+          },
+          "replication": {
+            "$ref": "#/components/schemas/DatabasesReplication",
+            "description": "How the server keeps a replica on another server, or follows the server it is a replica of"
           },
           "rules": {
             "description": "Which users may connect to which databases from where",
@@ -5662,6 +5857,10 @@
             "description": "The TCP port it listens on; zero for one reached only on its socket",
             "format": "int64",
             "type": "integer"
+          },
+          "replica": {
+            "description": "Whether it is the replica of an account's own server, which runs as a system user of its own on a server the account doesn't run on",
+            "type": "boolean"
           },
           "version": {
             "description": "The engine's version",
@@ -49619,6 +49818,119 @@
         ]
       }
     },
+    "/v1/ops/databases.CatchUp": {
+      "post": {
+        "description": "Waits until a replica applied all its server wrote up to a position of its log, for as long as it may take, and fails once that is past.",
+        "operationId": "databases.CatchUp",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabasesCatchUpInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Wait for a database server's replica to catch up",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/v1/ops/databases.CheckSwitch": {
       "post": {
         "description": "Inspects what a server's databases use and refuses a switch to another engine or version when something can't move, or when there are warnings that weren't accepted.",
@@ -50636,6 +50948,119 @@
         ]
       }
     },
+    "/v1/ops/databases.EnsureReplication": {
+      "post": {
+        "description": "Keeps the user a server's replicas sign in as, from their addresses alone and over TLS, with what replicating and seeding a replica needs, and on PostgreSQL the replication slot that keeps the replica's WAL. With no addresses, the user and the slot go.",
+        "operationId": "databases.EnsureReplication",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabasesReplicationInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Let a database server's replicas follow it",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/v1/ops/databases.EnsureUser": {
       "post": {
         "description": "Creates a user on its server for this machine and the remote hosts it may connect from, sets its password when asked, and keeps its connection and query time limits and its access to databases, narrowed to reading and deleting where a database's writes are locked.",
@@ -50744,6 +51169,119 @@
           }
         },
         "summary": "Make a database user",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/v1/ops/databases.HandOver": {
+      "post": {
+        "description": "Stops a server whose data belongs to another user than the one it is to run as, as once the replica of an account's server took over, and gives its data and logs to that user, so it starts again as them. A server whose data is its user's is left alone.",
+        "operationId": "databases.HandOver",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabasesServerInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Give a database server's data to the user it runs as",
         "tags": [
           "databases"
         ]
@@ -51992,6 +52530,119 @@
         ]
       }
     },
+    "/v1/ops/databases.LockWrites": {
+      "post": {
+        "description": "Has a server stop taking writes before its replica takes over, and says where its log stood then, which the replica catches up to: MariaDB turns read-only, and PostgreSQL starts every transaction read-only and ends the sessions it had. Unlocked, it takes writes again.",
+        "operationId": "databases.LockWrites",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabasesLockInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabasesLockOutput"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Stop a database server taking writes, or let it again",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/v1/ops/databases.MeasureServer": {
       "post": {
         "description": "Reports how much each database of a server takes and how many clients are connected to it.",
@@ -52331,6 +52982,232 @@
         ]
       }
     },
+    "/v1/ops/databases.PromoteReplica": {
+      "post": {
+        "description": "Has a replica stop following its server and take writes: a MariaDB replica forgets its server and stops being read-only, and a PostgreSQL replica is promoted and forgets where it followed from. A replica promoted already is left alone.",
+        "operationId": "databases.PromoteReplica",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabasesServerInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Promote a database server's replica",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/v1/ops/databases.ReadReplica": {
+      "post": {
+        "description": "Says whether a replica follows its server, and how far behind it is, or why it doesn't: it wasn't seeded, it took over, or its replication stopped.",
+        "operationId": "databases.ReadReplica",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabasesServerInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabasesReplicaOutput"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Read how a database server's replica stands",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/v1/ops/databases.ReadSlowQueries": {
       "post": {
         "description": "Reads the slow query log of a MySQL-family server from where the last read stopped, starting it over once it grows large, or the statements PostgreSQL's statistics found slow.",
@@ -52552,6 +53429,119 @@
           }
         },
         "summary": "Keep a server's old data aside for a switch",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/v1/ops/databases.SeedReplica": {
+      "post": {
+        "description": "Stops a replica and empties its data directory, then copies its server into it over the network, over TLS: a MariaDB replica loads a dump of every database with the position it was made at and follows from there by GTID, and a PostgreSQL replica is a base backup that streams its server's WAL from its slot. The replica then runs read-only, following its server.",
+        "operationId": "databases.SeedReplica",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabasesSeedInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Seed a database server's replica",
         "tags": [
           "databases"
         ]

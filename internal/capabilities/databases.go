@@ -2,6 +2,8 @@ package capabilities
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
@@ -133,3 +135,82 @@ type DatabaseConnection struct {
 	// the app's configuration, and never copies into a spec.
 	Password secrets.Ref `json:"password,omitempty" doc:"A reference to the user's password, resolved where it's used"`
 }
+
+// DatabaseReplicas is what databases.provisioning also does when its
+// database servers can keep a replica on another server of a cluster, as
+// standby pairs have each server of their primary keep one on their
+// standby: MariaDB servers by GTID replication and PostgreSQL ones by
+// streaming replication. A replica runs under its server's own name, so
+// once it is promoted the server runs on from it where it is placed next.
+// The databases of servers that keep none are dumped with each copy.
+type DatabaseReplicas interface {
+	// ReplicaChanges returns the changes that have each of the database
+	// servers given keep its replica on the cluster server on, the panel's
+	// own for an empty one, with those that keep one there: one that can't
+	// keep one, or runs there itself, keeps none. Any other database server
+	// that keeps its replica there keeps none any more, as one moved off
+	// the server whose servers keep theirs there. A server's own reconcile
+	// removes a replica it doesn't keep any more from where it ran.
+	ReplicaChanges(ctx context.Context, rd store.Reader, servers []store.ID, on store.ID) ([]changeset.Change, []store.ID, error)
+	// NoReplicaChanges returns the changes that have every database server
+	// that keeps its replica on the cluster server on keep none.
+	NoReplicaChanges(ctx context.Context, rd store.Reader, on store.ID) ([]changeset.Change, error)
+	// SyncReplica has a database server's replica follow it on the server
+	// its spec names, seeding the replica anew when there is none or it
+	// stopped following, and says how it stands. A server that keeps no
+	// replica is refused (ErrNoReplica).
+	SyncReplica(ctx context.Context, rd store.Reader, server store.ID) (DatabaseReplica, error)
+	// ReplicaState says how a database server's replica stands, without
+	// seeding it.
+	ReplicaState(ctx context.Context, rd store.Reader, server store.ID) (DatabaseReplica, error)
+	// PromoteReplica has a database server's replica stop following and
+	// take writes, and says how it stood just before: following when it
+	// held all the server wrote, and otherwise only what it had when it
+	// stopped following. A server that still answers stops taking writes
+	// first, and a replica that follows it, or reaches it again, catches up
+	// with it, so nothing written to it is lost; one that doesn't within two
+	// minutes isn't promoted, and the server takes writes again. A replica
+	// that was never seeded, or of a server that keeps none, is refused
+	// (ErrNoReplica).
+	PromoteReplica(ctx context.Context, rd store.Reader, server store.ID) (DatabaseReplica, error)
+	// UnlockServer lets a database server that stopped taking writes for
+	// its replica's promotion take them again, as when what the promotion
+	// was for stopped half way.
+	UnlockServer(ctx context.Context, rd store.Reader, server store.ID) error
+}
+
+// How a database server's replica stands.
+const (
+	// ReplicaFollowing replicas apply what their server writes as it does.
+	ReplicaFollowing = "following"
+	// ReplicaConnecting replicas were seeded but don't reach their server
+	// now, and catch up once they do.
+	ReplicaConnecting = "connecting"
+	// ReplicaBroken replicas stopped following; the next copy seeds them
+	// anew.
+	ReplicaBroken = "broken"
+	// ReplicaMissing replicas weren't seeded yet.
+	ReplicaMissing = "missing"
+	// ReplicaPromoted replicas took over from their server.
+	ReplicaPromoted = "promoted"
+)
+
+// DatabaseReplica is how a database server's replica stands.
+type DatabaseReplica struct {
+	Server store.ID `json:"server" doc:"The database server"`
+	Name   string   `json:"name" doc:"The database server's name"`
+	Engine string   `json:"engine" doc:"The database server's engine"`
+	// On is the server of the cluster the replica runs on; empty for the
+	// panel's own.
+	On    store.ID `json:"on,omitempty" doc:"The server of the cluster the replica runs on; empty for the panel's own"`
+	State string   `json:"state" enum:"following,connecting,broken,missing,promoted" doc:"following applies what the server writes as it does; connecting was seeded but doesn't reach the server now; broken stopped following and is seeded anew with the next copy; missing wasn't seeded yet; promoted took over from the server"`
+	// LagSeconds is how far behind its server the replica is.
+	LagSeconds int64 `json:"lagSeconds,omitempty" doc:"How many seconds behind its server the replica is"`
+	// Error says why a replica doesn't follow.
+	Error     string    `json:"error,omitempty" doc:"Why the replica doesn't follow its server"`
+	CheckedAt time.Time `json:"checkedAt,omitzero" doc:"When the replica was last looked at"`
+}
+
+// ErrNoReplica is what working on a replica that was never seeded, or of a
+// server that keeps none, wraps.
+var ErrNoReplica = errors.New("the database server has no replica there")

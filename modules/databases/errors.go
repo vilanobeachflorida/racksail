@@ -39,4 +39,8 @@ var (
 	ErrNoClusterAddress = i18n.Define("databases.no_cluster_address", http.StatusConflict, "The server the database server {server} runs on has no address the cluster's other servers reach it at.")
 	ErrCacheElsewhere   = i18n.Define("databases.cache_elsewhere", http.StatusConflict, "The cache {server} runs on another server than what uses it, and a cache is reached beside it alone.")
 	ErrGrantTooWide     = i18n.Define("databases.grant_too_wide", http.StatusForbidden, "You may let users read {name}, but not change it, because you can't change it yourself.")
+	ErrNoReplicaWanted  = i18n.Define("databases.no_replica_wanted", http.StatusConflict, "The database server {server} keeps no replica on another server of the cluster.")
+	ErrReplicaSeed      = i18n.Define("databases.replica_seed", http.StatusConflict, "The replica of {server} couldn't be seeded: {reason}.")
+	ErrReplicaMissing   = i18n.Define("databases.replica_missing", http.StatusConflict, "The database server {server} has no replica to take over from it yet.")
+	ErrReplicaBehind    = i18n.Define("databases.replica_behind", http.StatusConflict, "The replica of {server} didn't catch up with it within two minutes, so it doesn't take over, and the server takes writes again: {reason}.")
 )
