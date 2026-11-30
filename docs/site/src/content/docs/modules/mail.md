@@ -50,6 +50,8 @@ The mail hostname, such as `mail.example.com`, is every domain's MX and the name
 
 ## Mailboxes
 
+![The list of mailboxes, with the mail each one keeps against its quota, its last sign-in and its state](../../../assets/screenshots/mailboxes.png)
+
 A mailbox has an address, which is also what its owner signs in with, a password and a quota. The password is kept in the panel's secret store, the mail service checks sign-ins against an Argon2id hash of it, and the panel never shows it again. A mailbox can also forward a copy of every message elsewhere, with or without keeping one, send no more than a number of messages an hour, and be suspended, which keeps its mail arriving but stops it signing in and sending.
 
 The mailbox's page has its usage and last sign-in, and tabs for its quarantine, filters, automatic reply, app passwords, imports and the settings mail apps need.

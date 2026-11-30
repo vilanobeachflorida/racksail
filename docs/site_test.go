@@ -184,8 +184,11 @@ func TestSidebarListsEveryPage(t *testing.T) {
 
 var (
 	markdownLink = regexp.MustCompile(`\]\(([^)\s]+)\)|\bhref="([^"]+)"`)
-	heading      = regexp.MustCompile(`(?m)^#{2,6}\s+(.+?)\s*#*\s*$`)
-	headingLink  = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
+	// Images are files beside the pages rather than pages; the site's own
+	// tests check them.
+	markdownImage = regexp.MustCompile(`!\[[^\]]*\]\([^)\s]+\)`)
+	heading       = regexp.MustCompile(`(?m)^#{2,6}\s+(.+?)\s*#*\s*$`)
+	headingLink   = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
 )
 
 // anchors returns the IDs the site gives a page's headings, as Starlight
@@ -229,7 +232,7 @@ func TestLinksLeadToPages(t *testing.T) {
 		} else {
 			self.Path += "/"
 		}
-		for _, m := range markdownLink.FindAllStringSubmatch(fencedCode.ReplaceAllString(p.body, ""), -1) {
+		for _, m := range markdownLink.FindAllStringSubmatch(markdownImage.ReplaceAllString(fencedCode.ReplaceAllString(p.body, ""), ""), -1) {
 			link := m[1] + m[2]
 			if strings.Contains(link, "://") || strings.HasPrefix(link, "mailto:") {
 				continue

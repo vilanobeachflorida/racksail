@@ -32,3 +32,9 @@
   --sl-color-gray-7: #f7f9fc;
   --sl-color-black: #ffffff;
 }
+
+/* Screenshots stand apart from the page around them, in either theme. */
+.sl-markdown-content img {
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.5rem;
+}

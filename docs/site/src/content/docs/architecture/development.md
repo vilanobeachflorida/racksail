@@ -35,7 +35,7 @@ make dev DEV_ADDR=127.0.0.1:7170 DEV_EDGE_HTTP=127.0.0.1:0 DEV_EDGE_HTTPS=127.0.
 make check
 ```
 
-It runs gofmt, go vet and staticcheck for macOS and Linux, builds for darwin, linux/amd64 and linux/arm64, and runs the Go tests, the UI's type check, lint, tests and build, the add-on SDKs' tests, the official add-ons' vet, staticcheck and tests, the FOSSBilling server manager's tests and the end-to-end suites' own tools. The Go tests include the documentation's: every page written and in the sidebar, every link leading to a page, the examples building and answering as the pages say, and the [settings file](../../install/settings/) and the [translation setup](../../community/translations/) matching the code. A pull request needs it to pass on Linux, on amd64 and arm64, and on macOS. CI also runs:
+It runs gofmt, go vet and staticcheck for macOS and Linux, builds for darwin, linux/amd64 and linux/arm64, and runs the Go tests, the UI's type check, lint, tests and build, the add-on SDKs' tests, the official add-ons' vet, staticcheck and tests, the FOSSBilling server manager's tests and the end-to-end suites' own tools. The Go tests include the documentation's: every page written and in the sidebar, every link leading to a page, every image there with alternative text, the examples building and answering as the pages say, and the [settings file](../../install/settings/) and the [translation setup](../../community/translations/) matching the code. A pull request needs it to pass on Linux, on amd64 and arm64, and on macOS. CI also runs:
 
 | Target | What it checks |
 |---|---|
@@ -59,6 +59,25 @@ Pull requests also need every commit signed off, which CI checks; see [Contribut
 Some files are generated from the code and committed: the OpenAPI documents in `spec/`, the UI's API types, its theme CSS and the built-in themes it offers, the built-in themes' `theme.yaml` in the catalog, and the logo, icons and terminal marks drawn from the artwork in `brand/gen`. After changing an API operation, an agent operation, the add-on protocol, a built-in theme or the artwork, run `make gen` and commit the result. Tests fail when they drift.
 
 Renderers have golden files in `testdata/` directories. After an intended change to what they render, rewrite them with `go test ./path/to/package -update` and review the difference.
+
+## Screenshots in the documentation
+
+The screenshots on this site and in the README are of `racksail dev`, taken with Playwright by `docs/site/screenshots/take.mjs`. When the screens they show change, take them again on a fresh simulated server, look them over and commit them:
+
+```sh
+make build
+bin/racksail dev --fresh --data .dev-docs
+```
+
+and in another terminal:
+
+```sh
+npm --prefix docs/site ci
+npm --prefix test/e2e run browsers   # Chromium for Playwright, once
+npm --prefix docs/site run screenshots
+```
+
+The script makes an account with a site, a DNS zone and mail through the API, then writes each screen to `docs/site/src/assets/screenshots/`, at 1440 by 900 in US English. For a panel on another address, set `RACKSAIL_DOCS_PANEL`, such as `http://127.0.0.1:7170`. A page shows a screenshot as a Markdown image with a path relative to the page, and the build makes the copies the site serves. The site's tests check that every image a page or the README shows is there and has alternative text that says what it shows, and that every screenshot is shown somewhere.
 
 ## End-to-end tests
 

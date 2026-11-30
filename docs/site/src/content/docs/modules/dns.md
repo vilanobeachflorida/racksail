@@ -34,6 +34,8 @@ racksail dns zone list
 
 ## Editing records
 
+![A signed zone's records, with those the mail module keeps for its domain marked as kept for another resource](../../../assets/screenshots/dns-zone.png)
+
 The **Records** tab is the zone's editor. Records are edited where they are, in the table: choose the pencil to change one, **Add a record** for a new one and the bin to mark one for deletion. Names are relative to the zone: `@` is the zone itself, `www` is `www.example.com`. Typing the full name works too; it's shortened as you leave the field. Values are written as a zone file writes them, without the final dot:
 
 | Type | Example value |
