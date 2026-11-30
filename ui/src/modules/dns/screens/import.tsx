@@ -700,6 +700,7 @@ function ImportWizard() {
       {zone ? (
         <p className="text-sm">
           <Link
+            activeOptions={{ exact: true }}
             to={`/dns/zones/${zone.id}`}
             className="rounded-sm text-primary underline-offset-4 hover:underline focus-visible:focus-ring"
           >

@@ -96,7 +96,7 @@ function ItemScreen() {
   const places = useInstallPlaces(item);
   const back = (
     <Button asChild variant="ghost" className="w-fit">
-      <Link to={paths.browse}>
+      <Link activeOptions={{ exact: true }} to={paths.browse}>
         <ArrowLeft className="rtl:rotate-180" aria-hidden="true" />
         {intl.formatMessage(m("marketplace.item.back"))}
       </Link>

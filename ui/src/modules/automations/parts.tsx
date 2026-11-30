@@ -298,6 +298,7 @@ export function SwitchRow({
 export function BackLink({ to, children }: { to: string; children: ReactNode }) {
   return (
     <Link
+      activeOptions={{ exact: true }}
       to={to}
       className="flex w-fit items-center gap-1 text-muted-foreground text-sm hover:text-foreground"
     >

@@ -357,7 +357,10 @@ function PolicyForm({ policy }: { policy?: Policy }) {
       </Card>
       <div className="flex flex-wrap justify-end gap-2">
         <Button asChild variant="outline">
-          <Link to={policy ? `${base}/policies/${policy.id}` : `${base}/policies`}>
+          <Link
+            activeOptions={{ exact: true }}
+            to={policy ? `${base}/policies/${policy.id}` : `${base}/policies`}
+          >
             {intl.formatMessage(m("backups.form.cancel"))}
           </Link>
         </Button>

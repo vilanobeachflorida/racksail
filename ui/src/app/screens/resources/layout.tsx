@@ -128,7 +128,7 @@ function ResourceGone({ kind }: { kind: Kind }) {
       </h1>
       <p className="text-muted-foreground">{intl.formatMessage(m.goneBody)}</p>
       <Button asChild>
-        <Link to={`/${kind.module}/${kind.plural}`}>
+        <Link activeOptions={{ exact: true }} to={`/${kind.module}/${kind.plural}`}>
           {intl.formatMessage(m.goneBack, { kinds: kindNouns(intl, kind) })}
         </Link>
       </Button>

@@ -274,6 +274,7 @@ export default function CustomerEditor() {
       </form>
       <p className="text-muted-foreground text-sm">
         <Link
+          activeOptions={{ exact: true }}
           to="/hosting/customers/$customerId"
           params={{ customerId }}
           className="underline-offset-4 hover:underline"

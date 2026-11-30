@@ -53,7 +53,7 @@ function CapacityTest() {
         title={intl.formatMessage(m("performance.capacityTest.missing"))}
         action={
           <Button asChild variant="outline">
-            <Link to={paths.capacity}>
+            <Link activeOptions={{ exact: true }} to={paths.capacity}>
               {intl.formatMessage(m("performance.capacityTest.back"))}
             </Link>
           </Button>

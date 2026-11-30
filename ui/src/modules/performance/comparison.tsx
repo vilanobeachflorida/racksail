@@ -70,7 +70,7 @@ function Comparison() {
         title={intl.formatMessage(m("performance.comparison.missing"))}
         action={
           <Button asChild variant="outline">
-            <Link to={paths.comparisons}>
+            <Link activeOptions={{ exact: true }} to={paths.comparisons}>
               {intl.formatMessage(m("performance.comparison.back"))}
             </Link>
           </Button>

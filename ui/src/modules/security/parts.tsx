@@ -1,4 +1,4 @@
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
@@ -37,7 +37,6 @@ function Live() {
 function Sections() {
   const intl = useIntl();
   const can = usePermission();
-  const path = useRouterState({ select: (s) => s.location.pathname });
   const sections = [
     { to: base, label: m("security.section.overview"), show: can("security.finding.read") },
     {
@@ -65,7 +64,9 @@ function Sections() {
           <Link
             key={s.to}
             to={s.to}
-            aria-current={path === s.to ? "page" : undefined}
+            // The overview is current only on its own page; a section's
+            // link stays current on the pages below it.
+            activeOptions={{ exact: s.to === base }}
             className="rounded-md px-3 py-1.5 text-sm hover:bg-muted focus-visible:focus-ring aria-[current=page]:bg-muted aria-[current=page]:font-medium"
           >
             {intl.formatMessage(s.label)}

@@ -47,6 +47,7 @@ export function ScreenHeader({
     <div className="flex flex-col gap-3">
       {back ? (
         <Link
+          activeOptions={{ exact: true }}
           to={back.to}
           className="inline-flex w-fit items-center gap-1 text-muted-foreground text-sm hover:text-foreground focus-visible:focus-ring"
         >

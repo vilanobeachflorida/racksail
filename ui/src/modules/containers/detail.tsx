@@ -131,7 +131,7 @@ export function WorkloadScreen({
           </h1>
           <p className="text-muted-foreground">{intl.formatMessage(rm.goneBody)}</p>
           <Button asChild>
-            <Link to="/containers">
+            <Link activeOptions={{ exact: true }} to="/containers">
               {intl.formatMessage(rm.goneBack, { kinds: kindNouns(intl, kind) })}
             </Link>
           </Button>

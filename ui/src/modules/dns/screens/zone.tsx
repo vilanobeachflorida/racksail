@@ -185,7 +185,9 @@ function ZoneDetail({ initialTab }: { initialTab?: Tab }) {
         <h1 className="font-semibold text-2xl">{intl.formatMessage(m("dns.zone.goneTitle"))}</h1>
         <p className="text-muted-foreground">{intl.formatMessage(m("dns.zone.goneBody"))}</p>
         <Button asChild>
-          <Link to="/dns/zones">{intl.formatMessage(m("dns.zone.goneBack"))}</Link>
+          <Link activeOptions={{ exact: true }} to="/dns/zones">
+            {intl.formatMessage(m("dns.zone.goneBack"))}
+          </Link>
         </Button>
       </div>
     ) : (

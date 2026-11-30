@@ -453,7 +453,7 @@ function Install() {
   return (
     <form className="mx-auto flex max-w-3xl flex-col gap-6" onSubmit={next} noValidate>
       <Button asChild variant="ghost" className="w-fit">
-        <Link to={paths.item(item.catalog, item.id)}>
+        <Link activeOptions={{ exact: true }} to={paths.item(item.catalog, item.id)}>
           <ArrowLeft className="rtl:rotate-180" aria-hidden="true" />
           {intl.formatMessage(m("marketplace.install.back"), { name: item.name })}
         </Link>

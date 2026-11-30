@@ -342,7 +342,7 @@ function InstallationScreen() {
   const inst = query.data;
   const back = (
     <Button asChild variant="ghost" className="w-fit">
-      <Link to={paths.installed}>
+      <Link activeOptions={{ exact: true }} to={paths.installed}>
         <ArrowLeft className="rtl:rotate-180" aria-hidden="true" />
         {intl.formatMessage(m("marketplace.installation.back"))}
       </Link>

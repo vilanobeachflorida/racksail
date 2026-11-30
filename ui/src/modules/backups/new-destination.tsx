@@ -184,7 +184,9 @@ function NewDestinationScreen() {
         </Card>
         <div className="flex flex-wrap justify-end gap-2">
           <Button asChild variant="outline">
-            <Link to={`${base}/destinations`}>{intl.formatMessage(m("backups.form.cancel"))}</Link>
+            <Link activeOptions={{ exact: true }} to={`${base}/destinations`}>
+              {intl.formatMessage(m("backups.form.cancel"))}
+            </Link>
           </Button>
           <Button
             type="submit"

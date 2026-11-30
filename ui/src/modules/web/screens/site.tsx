@@ -97,6 +97,7 @@ function SiteScreen() {
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <header className="flex flex-col gap-3">
         <Link
+          activeOptions={{ exact: true }}
           to="/web"
           className="flex w-fit items-center gap-1 text-muted-foreground text-sm hover:text-foreground"
         >

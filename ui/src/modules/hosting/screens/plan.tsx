@@ -657,7 +657,11 @@ export default function PlanEditor() {
         </Section>
       ) : (
         <p className="text-muted-foreground text-sm">
-          <Link to="/hosting/plans" className="underline-offset-4 hover:underline">
+          <Link
+            activeOptions={{ exact: true }}
+            to="/hosting/plans"
+            className="underline-offset-4 hover:underline"
+          >
             {t(m("hosting.plan.back"))}
           </Link>
         </p>

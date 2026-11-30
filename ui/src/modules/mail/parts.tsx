@@ -57,6 +57,7 @@ import { t } from "./messages";
 export function BackLink({ to, label }: { to: string; label: string }) {
   return (
     <Link
+      activeOptions={{ exact: true }}
       to={to}
       className="inline-flex items-center gap-1 self-start rounded-md text-muted-foreground text-sm hover:text-foreground focus-visible:focus-ring"
     >
