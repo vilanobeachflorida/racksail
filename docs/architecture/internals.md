@@ -7,6 +7,7 @@ How the code fits together, for people working on Racksail. The other documents 
 ```sh
 make dev                     # racksail dev on 127.0.0.1:7070 plus the UI dev server on 127.0.0.1:5173
 make check                   # what a pull request must pass; CI also runs make test-race and make docs
+make budgets                 # racksail dev held to its idle memory, start-up and API latency budgets (test/README.md)
 go run ./cmd/racksail dev    # just the panel, agent and edge, serving the embedded UI if it's built
 go test ./internal/store     # one package
 go test ./internal/system -update   # rewrite golden files after an intended change
