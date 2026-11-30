@@ -55,9 +55,10 @@ func newAddonRuntime(ctx context.Context, cfg config.Config, db *store.DB, st st
 // fetched only while the marketplace module is on; what holds data, which
 // uninstalls may keep and upgrades snapshot, is what modules back up, and
 // what else still uses a resource, which uninstalls leave, is what its
-// module says.
+// module says. Recipes' downloads and health checks reach outside the
+// server as reach says.
 func newRecipes(cfg config.Config, st store.Store, kinds *store.KindRegistry, reg *modules.Registry, manager *modules.Manager,
-	agentClient agent.Client, facts func(ctx context.Context) (system.MachineFacts, error), log *slog.Logger) (*recipes.Catalogs, *recipes.Engine, error) {
+	agentClient agent.Client, facts func(ctx context.Context) (system.MachineFacts, error), reach outside, log *slog.Logger) (*recipes.Catalogs, *recipes.Engine, error) {
 	catalogs := recipes.NewCatalogs(recipes.CatalogOptions{
 		Store: st, Cache: filepath.Join(cfg.Paths.State, "catalogs"), Logger: log,
 		Active: func() bool { return manager.State("marketplace").IsOn() },
@@ -68,8 +69,8 @@ func newRecipes(cfg config.Config, st store.Store, kinds *store.KindRegistry, re
 	}
 	data := modules.DataOf(reg)
 	engine := recipes.NewEngine(recipes.EngineOptions{
-		Store: st, Kinds: kinds, Catalogs: catalogs, Checker: reconcile.AgentChecker{Agent: agentClient}, Facts: facts, Logger: log,
-		Verifier: &recipes.Verifier{Dir: downloads, TrustedRoot: func(ctx context.Context) (*sigstore.TrustedRoot, error) {
+		Store: st, Kinds: kinds, Catalogs: catalogs, Checker: reconcile.AgentChecker{Agent: agentClient, HTTP: reach.visits}, Facts: facts, Logger: log,
+		Verifier: &recipes.Verifier{HTTP: reach.downloads, Dir: downloads, TrustedRoot: func(ctx context.Context) (*sigstore.TrustedRoot, error) {
 			root, _, err := updates.NewClient(nil).TrustedRoot(ctx, filepath.Join(cfg.Paths.State, "updates"))
 			return root, err
 		}},

@@ -2,14 +2,18 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -152,7 +156,10 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 		machine.Close()
 		return nil, err
 	}
-	if d.core, err = newCore(ctx, cfg, log, agent.NewLocalRuntime(d.runtime), devRouter{Table: table, edge: d.edge}, false); err != nil {
+	// Nothing reaches outside the simulated server: recipes' downloads come
+	// from its own, and their health checks visit sites on the edge here.
+	reach := outside{downloads: simulatedUpstream(backend), visits: edgeVisitor(d.edge)}
+	if d.core, err = newCore(ctx, cfg, log, agent.NewLocalRuntime(d.runtime), devRouter{Table: table, edge: d.edge}, false, reach); err != nil {
 		machine.Close()
 		return nil, err
 	}
@@ -192,6 +199,72 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 		}
 	}()
 	return d, nil
+}
+
+// simulatedUpstream is what the panel checks recipes' downloads with in
+// racksail dev: the simulated server's own downloads, so an install checks
+// the very file it unpacks, such as a stand-in --downloads gives.
+func simulatedUpstream(backend *system.Backend) *http.Client {
+	rq, ok := backend.Packages.(system.Requester)
+	if !ok {
+		return nil
+	}
+	return &http.Client{Transport: requesterTransport{rq}}
+}
+
+// edgeVisitor is what health checks visit sites with in racksail dev:
+// whatever name a check visits, it reaches the edge in this process, as the
+// name's DNS would send a visitor to the server, trusting the local CA the
+// edge's certificates come from. Like the checks' own client, it doesn't
+// follow redirects, so a check can expect one.
+func edgeVisitor(e *edge.Edge) *http.Client {
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		httpAddr, httpsAddr := e.Addrs()
+		target := httpAddr
+		if _, port, _ := net.SplitHostPort(addr); port == "443" {
+			target = httpsAddr
+		}
+		if target == "" {
+			return nil, errors.New("the edge doesn't serve yet")
+		}
+		return dialer.DialContext(ctx, network, target)
+	}
+	dialTLS := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, _, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		// The edge makes its CA when it first starts, after the panel.
+		root, err := e.LocalRoot()
+		if err != nil {
+			return nil, fmt.Errorf("the edge's local CA: %w", err)
+		}
+		roots := x509.NewCertPool()
+		roots.AppendCertsFromPEM(root)
+		conn, err := dial(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		tc := tls.Client(conn, &tls.Config{ServerName: host, RootCAs: roots, MinVersion: tls.VersionTLS12})
+		if err := tc.HandshakeContext(ctx); err != nil {
+			conn.Close()
+			return nil, err
+		}
+		return tc, nil
+	}
+	return &http.Client{
+		Transport:     &http.Transport{DialContext: dial, DialTLSContext: dialTLS},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+// requesterTransport sends an HTTP client's requests through a Requester.
+type requesterTransport struct{ system.Requester }
+
+// RoundTrip implements http.RoundTripper.
+func (t requesterTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return t.Do(req)
 }
 
 // devRouter is the routing table the panel writes to in racksail dev, and

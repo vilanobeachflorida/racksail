@@ -32,7 +32,7 @@ The simulated server looks like a fresh install with a few empty disks and a net
 | `--edge-http`, `--edge-https` | Where the edge serves sites once a module adds a route; port 0 picks free ports |
 | `--data` | The directory it keeps the simulated server, the panel's state and its sockets in, `.dev` by default |
 | `--fresh` | Starts over with a newly installed server and no saved state; deleting the data directory does the same |
-| `--downloads` | A directory whose files the simulated server downloads, each at `https://` and its path there, such as stand-ins for the archives a catalog's items download |
+| `--downloads` | A directory whose files the simulated server downloads, each at `https://` and its path there, such as stand-ins for the archives a catalog's items download, which installs check and unpack |
 
 To run two instances side by side, give each its own addresses and data directory:
 

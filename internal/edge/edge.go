@@ -281,6 +281,13 @@ func (e *Edge) Addrs() (httpAddr, httpsAddr string) {
 	return e.httpAddr, e.httpsAddr
 }
 
+// LocalRoot returns the PEM of the local CA's root certificate, which the
+// edge makes the first time it starts and signs development certificates
+// with.
+func (e *Edge) LocalRoot() ([]byte, error) {
+	return os.ReadFile(filepath.Join(e.opts.StateDir, caddyDir, "pki", "authorities", "local", "root.crt"))
+}
+
 // Running reports whether the edge serves.
 func (e *Edge) Running() bool {
 	e.mu.Lock()

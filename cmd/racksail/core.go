@@ -81,7 +81,16 @@ type core struct {
 // router. Resources, change sets, jobs, the timeline, the audit log and
 // webhook deliveries are kept in the panel database. socket says whether
 // the panel answers the edge on the socket systemd passed in.
-func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClient agent.Client, router edge.Router, socket bool) (c *core, err error) {
+// outside is how the panel reaches beyond the server for what catalogs'
+// recipes install: the zero value is the network, as on a server.
+type outside struct {
+	// downloads checks what recipes download.
+	downloads *http.Client
+	// visits makes the requests of their HTTP health checks.
+	visits *http.Client
+}
+
+func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClient agent.Client, router edge.Router, socket bool, reach outside) (c *core, err error) {
 	if err := checkRegistries(); err != nil {
 		return nil, err
 	}
@@ -257,7 +266,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 			return nil, err
 		}
 	}
-	catalogs, recipeEngine, err := newRecipes(cfg, st, kinds, reg, manager, agentClient, facts, log)
+	catalogs, recipeEngine, err := newRecipes(cfg, st, kinds, reg, manager, agentClient, facts, reach, log)
 	if err != nil {
 		return nil, err
 	}
