@@ -30,6 +30,8 @@ var policy = struct {
 	aptSources map[string]system.AptSource
 	// signingKeys are vendors' armored OpenPGP keys by name.
 	signingKeys map[string][]byte
+	// rendered are units modules' operations render themselves.
+	rendered []string
 }{
 	writeRoots: []string{
 		system.ConfigDir, system.StateDir, "/var/lib/racksail-db", "/srv/racksail", "/opt/racksail",
@@ -61,6 +63,13 @@ func AllowRead(root string) { allow(&policy.readRoots, root) }
 // AllowUnit lets unit operations control units matching the glob pattern,
 // such as "knot.service" or "php*-fpm.service".
 func AllowUnit(pattern string) { allow(&policy.units, pattern) }
+
+// RenderUnit marks a racksail-* unit as one a module's operation renders
+// itself from typed input, as the agent renders Racksail's own units, such
+// as a service that runs as the panel's user: the panel can neither write
+// it nor adjust it with drop-ins or resource limits. Call it from an init
+// function.
+func RenderUnit(name string) { allow(&policy.rendered, name) }
 
 // RegisterAptSource adds a vendor repository the agent may enable. The
 // panel can only refer to registered sources by name, so it can never add a
@@ -305,10 +314,16 @@ var systemUnits = []string{"systemd-networkd.service", "systemd-timesyncd.servic
 
 // agentRenderedUnit reports whether a unit is one the agent writes itself
 // from typed input, never from content the panel supplies: Racksail's
-// platform units (InstallPlatformUnits) and the add-on service family
-// (EnsureAddonService), which runs with a token credential.
+// platform units (InstallPlatformUnits), the add-on service family
+// (EnsureAddonService), which runs with a token credential, and the units
+// modules' operations render (RenderUnit).
 func agentRenderedUnit(name string) bool {
-	return system.IsPlatformUnit(name) || strings.HasPrefix(name, "racksail-addon@")
+	if system.IsPlatformUnit(name) || strings.HasPrefix(name, "racksail-addon@") {
+		return true
+	}
+	policy.RLock()
+	defer policy.RUnlock()
+	return slices.Contains(policy.rendered, name)
 }
 
 // checkAdjustableUnit validates a unit whose configuration the panel

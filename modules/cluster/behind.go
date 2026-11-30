@@ -54,7 +54,7 @@ func (m *Module) standbysBehind(ctx context.Context, svc *modules.Services) erro
 			behind = append(behind, ErrPanelStandbyBehind.New("server", serverLabel(ctx, svc.Store, ps.Spec.Server), "minutes", int(age.Minutes())))
 		}
 	}
-	if why, since := m.litestreamFailure(); why != "" && now.Sub(since) > litestreamGrace {
+	if why, since := m.litestreamFailure(ctx); why != "" && now.Sub(since) > litestreamGrace {
 		behind = append(behind, ErrLitestreamDown.New("minutes", int(now.Sub(since).Minutes()), "reason", why))
 	}
 	pairs, _, err := Standby.List(ctx, svc.Store, store.Query{Limit: store.MaxLimit})

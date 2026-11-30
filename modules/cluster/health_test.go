@@ -1,16 +1,16 @@
 package cluster
 
 import (
-	"context"
-	"errors"
 	"math"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // A join token works only before it expires, and only one the cluster
@@ -86,17 +86,19 @@ func TestStandbysBehind(t *testing.T) {
 	}
 	web2 := storeServer(t, e, ServerSpec{Name: "web2", Address: "10.0.0.12"}, true)
 	now := time.Now().UTC()
-	put := func(kind, prefix string, spec, status any) {
+	put := func(kind, prefix string, spec, status any) store.ID {
 		t.Helper()
+		id := store.NewID(prefix)
 		if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
-			return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: store.NewID(prefix), Kind: kind, Scope: store.ServerScope()},
+			return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: id, Kind: kind, Scope: store.ServerScope()},
 				Spec: modulestest.JSON(t, spec), Status: modulestest.JSON(t, status)})
 		}); err != nil {
 			t.Fatal(err)
 		}
+		return id
 	}
 	recent, stale, old := now.Add(-5*time.Minute), now.Add(-30*time.Minute), now.Add(-2*time.Hour)
-	put(PanelStandby.Name(), PanelStandby.Info().Prefix, PanelStandbySpec{Server: web2}, PanelStandbyStatus{Shipped: &stale})
+	panelStandby := put(PanelStandby.Name(), PanelStandby.Info().Prefix, PanelStandbySpec{Server: web2}, PanelStandbyStatus{Shipped: &stale})
 	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "behind", Standby: web2}, StandbyStatus{State: StateStandingBy, LastCopy: &old})
 	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "daily", Standby: web2, Every: 1440}, StandbyStatus{State: StateStandingBy, LastCopy: &old})
 	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "paused", Standby: web2, Paused: true}, StandbyStatus{State: StateStandingBy, LastCopy: &old})
@@ -159,27 +161,40 @@ func TestStandbysBehind(t *testing.T) {
 		}
 	}
 
-	// Litestream that keeps stopping counts once it hasn't run for a
-	// minute.
-	m.runLitestream = func(ctx context.Context, name string, args []string, started func()) error {
-		return errors.New("the configuration doesn't parse")
+	// Once the standby panel was set up, Litestream's service on the panel's
+	// server that stopped counts when it hasn't run for a minute, and no
+	// more once it runs again.
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.UpdateStatus(ctx, panelStandby, modulestest.JSON(t, PanelStandbyStatus{Shipped: &stale, Version: LitestreamVersion}))
+	}); err != nil {
+		t.Fatal(err)
 	}
-	m.startLitestream("/var/lib/racksail/litestream.yml", "dbs: []")
-	t.Cleanup(m.stopLitestream)
-	deadline := time.Now().Add(5 * time.Second)
-	for m.litestreamFailed() == "" {
-		if time.Now().After(deadline) {
-			t.Fatal("Litestream never stopped")
-		}
-		time.Sleep(10 * time.Millisecond)
+	if err := check(); ErrLitestreamDown.Is(err) {
+		t.Errorf("Litestream counts as down before its service could be installed: %v", err)
 	}
+	backend := e.Machine.Backend()
+	mkdirs(t, backend.Files, LitestreamDir(), system.Owner{})
+	write(t, backend.Files, LitestreamBinary(), "litestream", 0o755, system.Owner{})
+	if _, err := EnsureLitestream.Call(ctx, e.Services.Agent, LitestreamInput{Version: LitestreamVersion, SyncSeconds: 1}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(); ErrLitestreamDown.Is(err) {
+		t.Errorf("Litestream counts as down while it runs: %v", err)
+	}
+	e.Machine.CrashUnit(LitestreamUnit)
 	if err := check(); ErrLitestreamDown.Is(err) {
 		t.Errorf("Litestream counts as down at once: %v", err)
 	}
-	m.litestream.mu.Lock()
-	m.litestream.failedSince = now.Add(-3 * time.Minute)
-	m.litestream.mu.Unlock()
-	if err := check(); !ErrLitestreamDown.Is(err) || !strings.Contains(err.Error(), "for 3 minutes") || !strings.Contains(err.Error(), "doesn't parse") {
+	m.litestreamMu.Lock()
+	m.litestreamDown = now.Add(-3 * time.Minute)
+	m.litestreamMu.Unlock()
+	if err := check(); !ErrLitestreamDown.Is(err) || !strings.Contains(err.Error(), "for 3 minutes") || !strings.Contains(err.Error(), "its service is failed") {
 		t.Errorf("Litestream down for three minutes = %v", err)
+	}
+	if _, err := agent.StartUnit.Call(ctx, e.Services.Agent, agent.UnitInput{Name: LitestreamUnit}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(); ErrLitestreamDown.Is(err) {
+		t.Errorf("Litestream counts as down once it runs again: %v", err)
 	}
 }

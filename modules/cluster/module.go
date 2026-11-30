@@ -130,10 +130,10 @@ type Module struct {
 	// and done closes when it has stopped.
 	watch context.CancelFunc
 	done  chan struct{}
-	// litestream is the Litestream process the standby panel has the
-	// panel run, and runLitestream how it runs, when tests replace it.
-	litestream    litestreamProc
-	runLitestream litestreamRunner
+	// litestreamDown is since when the module has seen the standby
+	// panel's Litestream not running, while it hasn't.
+	litestreamMu   sync.Mutex
+	litestreamDown time.Time
 	// edges are the links to the joined servers' edges, which serve what
 	// runs on those servers.
 	edges edgeLinks
@@ -157,6 +157,7 @@ func New() *Module { return &Module{Base: modules.NewBase(manifest)} }
 
 func init() {
 	modules.Register(registered)
+	agent.RenderUnit(LitestreamUnit)
 }
 
 // registered is the module the binary runs.
@@ -716,7 +717,6 @@ func (m *Module) Stop(ctx context.Context) error {
 		}
 	}
 	m.stopHub()
-	m.stopLitestream()
 	m.closeEdges()
 	return nil
 }
