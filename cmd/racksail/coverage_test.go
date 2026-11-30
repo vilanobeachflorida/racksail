@@ -4,8 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,8 +17,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/vilanobeachflorida/racksail/internal/api"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/config"
@@ -27,14 +35,20 @@ import (
 // The panel as racksail dev builds it, with every module and every kind
 // of the core's, is held to what registering something promises, for
 // everything registered in it at runtime: every operation and stage of
-// every kind has its hook points; the operations it serves are those of
-// the API document, which the permission matrix covers and whose tests
-// hold every one to a summary, a description and described fields; every
-// capability a module's manifest needs is there, and what each provides is
-// what its manifest lists; every kind whose resources hold data has it
-// backed up and, when an account can own one, exported with the account's
-// archive, unless the kind says why not; and every kind has the words the
-// screens show for it in the UI's catalogs, so they can be translated.
+// every kind, and every module, has its hook points; the operations it
+// serves are those of the API document, which the permission matrix
+// covers, each with a summary, a description and a description of every
+// field it takes and answers with; every capability a module's manifest
+// needs has a provider, and of the capabilities with a contract, a module
+// provides those its manifest lists; a kind whose module contributes the
+// data its resources hold, and that an account can own, has that data
+// exported with the account's archive unless it says why not, and no kind
+// that opts out of backups has its data contributed or exported; and every
+// kind has the words the screens show for it in catalogs those screens
+// load, so they can be translated: its names, description, groups and
+// actions, what its actions' forms ask and their results say and, for
+// every kind the generic screens show, the labels, help and values of its
+// spec's and status's fields.
 func TestEverythingRegisteredIsCovered(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -116,6 +130,21 @@ func TestEverythingRegisteredIsCovered(t *testing.T) {
 		}
 		if problems := api.CheckMatrix(served, kinds); len(problems) > 0 {
 			t.Errorf("operations the permission matrix doesn't cover:\n%s", strings.Join(problems, "\n"))
+		}
+		// What the API reference, the command line's help and the
+		// assistant's tools say of an operation and of every field it takes
+		// and answers with.
+		fields := 0
+		for _, op := range served {
+			if strings.TrimSpace(op.Summary) == "" || strings.TrimSpace(op.Description) == "" {
+				t.Errorf("%s has no summary or no description", op.ID)
+			}
+			for _, field := range undescribedFields(srv.API().OpenAPI().Components, &fields, op.Request, op.Response, op.Output) {
+				t.Errorf("%s: %s has no description", op.ID, field)
+			}
+		}
+		if fields < 5000 {
+			t.Errorf("only %d fields of operations were checked", fields)
 		}
 	})
 
@@ -251,8 +280,10 @@ func TestEverythingRegisteredIsCovered(t *testing.T) {
 		}
 		for _, id := range append([]string{"core"}, all.IDs...) {
 			for _, part := range []string{"title", "description", "fields"} {
-				for _, file := range kindCatalogs(ui, id, part) {
-					load(file)
+				for _, hidden := range []bool{false, true} {
+					for _, file := range kindCatalogs(ui, id, part, hidden) {
+						load(file)
+					}
 				}
 			}
 		}
@@ -260,20 +291,26 @@ func TestEverythingRegisteredIsCovered(t *testing.T) {
 			load(filepath.Join(ui, "app", file, "en.json"))
 		}
 
+		described := describeKinds(t, d)
 		known := map[string]*store.KindInfo{}
+		shown := map[string]map[string]bool{}
+		checked := 0
 		for _, k := range kinds {
 			info := k.Info()
 			known[info.Name] = info
-			parts := []string{"title", "plural", "noun", "nouns", "description"}
-			for _, g := range info.UI.Groups {
-				parts = append(parts, "groups."+g.Name)
+			words, err := kindWords(info, described[info.Name])
+			if err != nil {
+				t.Errorf("%s: %v", info.Name, err)
+				continue
 			}
-			for _, a := range info.Actions {
-				parts = append(parts, "actions."+a.Name+".title", "actions."+a.Name+".description")
-			}
-			for _, part := range parts {
+			shown[info.Name] = words
+			for part, required := range words {
+				if !required {
+					continue
+				}
+				checked++
 				id := kindMessageID(info.Name, part)
-				files := kindCatalogs(ui, info.Module(), part)
+				files := kindCatalogs(ui, info.Module(), part, info.UI.Hidden)
 				text, found := "", false
 				for _, file := range files {
 					if s, ok := load(file)[id]; ok {
@@ -285,16 +322,17 @@ func TestEverythingRegisteredIsCovered(t *testing.T) {
 					t.Errorf("%s needs %q, which the screens show for %s", files[0], id, info.Name)
 				case strings.TrimSpace(text) == "":
 					t.Errorf("%q is blank", id)
-				case messageArgument.MatchString(text):
+				case messageArgument.MatchString(quotedLiteral.ReplaceAllString(text, "")):
 					t.Errorf("%q takes an argument or a tag, which the screens never give a kind's words: %q", id, text)
 				}
 			}
 		}
-		if len(known) == 0 {
-			t.Fatal("no kinds were checked")
+		if checked < 4000 {
+			t.Fatalf("only %d words of kinds were checked", checked)
 		}
 
-		// Words for what the panel doesn't have, or in another's catalog.
+		// Words for what the panel doesn't have or show, or in a catalog
+		// the screens that show them don't load.
 		for file, c := range catalogs {
 			for id := range c {
 				module, rest, ok := strings.Cut(id, ".kinds.")
@@ -303,30 +341,330 @@ func TestEverythingRegisteredIsCovered(t *testing.T) {
 				}
 				name, part, _ := strings.Cut(rest, ".")
 				info, ok := known[module+"."+name]
-				switch {
-				case !slices.Contains(kindCatalogs(ui, module, part), file):
-					t.Errorf("%s has %q, which belongs in %s", file, id, kindCatalogs(ui, module, part)[0])
-				case !ok:
+				if !ok {
 					t.Errorf("%s has %q, and the panel has no kind %s.%s", file, id, module, name)
-				case strings.HasPrefix(part, "actions."):
-					action, _, _ := strings.Cut(strings.TrimPrefix(part, "actions."), ".")
-					if _, ok := info.Action(action); !ok {
-						t.Errorf("%s has %q, and %s has no action %s", file, id, info.Name, action)
-					}
-				case strings.HasPrefix(part, "groups."):
-					group := strings.TrimPrefix(part, "groups.")
-					if !slices.ContainsFunc(info.UI.Groups, func(g store.FieldGroup) bool { return g.Name == group }) {
-						t.Errorf("%s has %q, and %s's form has no group %q", file, id, info.Name, group)
-					}
+					continue
+				}
+				switch _, shows := shown[info.Name][part]; {
+				case !shows:
+					t.Errorf("%s has %q, which no screen shows for %s: its fields, status, choices, groups and actions are as the API describes them", file, id, info.Name)
+				case !slices.Contains(kindCatalogs(ui, module, part, info.UI.Hidden), file):
+					t.Errorf("%s has %q, which belongs in %s", file, id, kindCatalogs(ui, module, part, info.UI.Hidden)[0])
 				}
 			}
 		}
 	})
 }
 
+// undescribedFields are the fields of the named schemas of an API
+// document's components without a description, following their references
+// once each, with checked counting every field looked at.
+func undescribedFields(components *huma.Components, checked *int, names ...string) []string {
+	schemas := components.Schemas.Map()
+	var missing []string
+	seen := map[string]bool{}
+	var schema func(s *huma.Schema, at string)
+	named := func(name string) {
+		if name == "" || seen[name] {
+			return
+		}
+		seen[name] = true
+		schema(schemas[name], name)
+	}
+	schema = func(s *huma.Schema, at string) {
+		if s == nil {
+			return
+		}
+		if s.Ref != "" {
+			named(strings.TrimPrefix(s.Ref, "#/components/schemas/"))
+			return
+		}
+		for _, key := range slices.Sorted(maps.Keys(s.Properties)) {
+			p := s.Properties[key]
+			if key == "$schema" {
+				continue
+			}
+			*checked++
+			// A reference is described where it points.
+			if p.Ref == "" && strings.TrimSpace(p.Description) == "" {
+				missing = append(missing, at+"."+key)
+			}
+			schema(p, at+"."+key)
+		}
+		schema(s.Items, at+"[]")
+		if more, ok := s.AdditionalProperties.(*huma.Schema); ok {
+			schema(more, at+"{}")
+		}
+		for _, alternatives := range [][]*huma.Schema{s.OneOf, s.AnyOf, s.AllOf} {
+			for _, alt := range alternatives {
+				schema(alt, at)
+			}
+		}
+	}
+	for _, name := range names {
+		named(name)
+	}
+	return missing
+}
+
+// commonStatus are the fields of every kind's status, which the screens
+// show in words of their own.
+var commonStatus = []string{"phase", "message", "code", "observedGeneration", "conditions"}
+
+// kindWords are the parts of a kind's words the screens may show, each
+// <module>.kinds.<name>.<part> in the UI's catalogs, and whether it must be
+// there: its names and description, its form's groups, its actions' names
+// and what their forms and results show, and, as the generic screens of a
+// kind its UI hints don't hide show them, the labels of its spec's fields
+// and of its status's, the help under the fields its form has, and the
+// names of their values. A hidden kind's own screens show what they choose
+// of its fields, so their words may be anywhere they load. Paths are as the
+// UI's catalogs name them (ui/src/app/screens/resources/words.ts), with []
+// for a list's items, whose choices are named as the list's own.
+func kindWords(info *store.KindInfo, d api.KindDescription) (map[string]bool, error) {
+	words := map[string]bool{"title": true, "plural": true, "noun": true, "nouns": true, "description": true}
+	for _, g := range info.UI.Groups {
+		words["groups."+g.Name] = true
+	}
+	visible := !info.UI.Hidden
+	add := func(schema json.RawMessage, label, help, choices string, skip []string, required bool) error {
+		fields, err := schemaFields(schema)
+		if err != nil {
+			return err
+		}
+		for _, f := range fields {
+			top, _, _ := strings.Cut(f.path, ".")
+			if slices.Contains(skip, strings.TrimSuffix(top, "[]")) {
+				continue
+			}
+			choicesAt := strings.TrimSuffix(f.path, "[]")
+			for _, v := range f.enum {
+				words[choices+"."+choicesAt+"."+v] = required
+			}
+			if strings.HasSuffix(f.path, "[]") {
+				continue
+			}
+			words[label+"."+f.path] = required
+			if help != "" && !f.readOnly {
+				words[help+"."+f.path] = required && f.described
+			}
+		}
+		return nil
+	}
+	if err := add(d.Spec, "fields", "help", "values", nil, visible); err != nil {
+		return nil, fmt.Errorf("its spec: %w", err)
+	}
+	if err := add(d.Status, "status", "", "statusValues", commonStatus, visible); err != nil {
+		return nil, fmt.Errorf("its status: %w", err)
+	}
+	for _, a := range info.Actions {
+		prefix := "actions." + a.Name + "."
+		words[prefix+"title"], words[prefix+"description"] = true, true
+		if in, ok := d.Inputs[a.Name]; ok {
+			if err := add(in, prefix+"fields", prefix+"help", prefix+"values", nil, true); err != nil {
+				return nil, fmt.Errorf("the input of %s: %w", a.Name, err)
+			}
+		}
+		if out, ok := d.Outputs[a.Name]; ok {
+			if err := add(out, prefix+"output", "", prefix+"outputValues", nil, true); err != nil {
+				return nil, fmt.Errorf("the result of %s: %w", a.Name, err)
+			}
+		}
+	}
+	return words, nil
+}
+
+// schemaField is a field of a JSON Schema as the UI's screens walk it
+// (buildField in ui/src/lib/forms/model.ts): its path, with [] for a list's
+// items, the values it may hold, and whether forms leave it out or say
+// what it is.
+type schemaField struct {
+	path      string
+	enum      []string
+	readOnly  bool
+	described bool
+}
+
+// schemaFields walks a standalone JSON Schema, as the API describes a
+// kind's, into its fields, following its references, as deep as forms go
+// and no deeper than where a schema holds itself.
+func schemaFields(doc json.RawMessage) ([]schemaField, error) {
+	if len(doc) == 0 {
+		return nil, nil
+	}
+	var root map[string]any
+	if err := json.Unmarshal(doc, &root); err != nil {
+		return nil, err
+	}
+	var out []schemaField
+	var walk func(s map[string]any, path string, depth int, refs []string) error
+	walk = func(s map[string]any, path string, depth int, refs []string) error {
+		// A schema inside itself, such as a message's digest of messages,
+		// takes the words of where it starts and is edited as JSON.
+		ref, _ := s["$ref"].(string)
+		inside := ref != "" && slices.Contains(refs, ref)
+		if ref != "" {
+			refs = append(slices.Clip(refs), ref)
+		}
+		s, err := resolveSchema(s, root)
+		if err != nil {
+			return err
+		}
+		form := schemaForm(s)
+		if depth > 8 || inside {
+			form = "json"
+		}
+		if path != "" {
+			f := schemaField{path: path}
+			if values, ok := s["enum"].([]any); ok {
+				for _, v := range values {
+					// An empty choice shows as nothing chosen.
+					if v != nil && v != "" {
+						f.enum = append(f.enum, fmt.Sprint(v))
+					}
+				}
+			}
+			f.readOnly, _ = s["readOnly"].(bool)
+			description, _ := s["description"].(string)
+			f.described = strings.TrimSpace(description) != ""
+			out = append(out, f)
+		}
+		switch form {
+		case "object":
+			properties, _ := s["properties"].(map[string]any)
+			for _, key := range slices.Sorted(maps.Keys(properties)) {
+				child, _ := properties[key].(map[string]any)
+				next := key
+				if path != "" {
+					next = path + "." + key
+				}
+				if err := walk(child, next, depth+1, refs); err != nil {
+					return err
+				}
+			}
+		case "array":
+			if items, ok := s["items"].(map[string]any); ok {
+				return walk(items, path+"[]", depth+1, refs)
+			}
+		}
+		return nil
+	}
+	return out, walk(root, "", 0, nil)
+}
+
+// resolveSchema follows a schema's local reference, keeping what is said
+// beside it, as resolveRef in ui/src/lib/schema.ts does.
+func resolveSchema(s, root map[string]any) (map[string]any, error) {
+	for range 32 {
+		ref, ok := s["$ref"].(string)
+		if !ok {
+			return s, nil
+		}
+		target, ok := any(root).(map[string]any)
+		for _, part := range strings.Split(strings.TrimPrefix(ref, "#/"), "/") {
+			part = strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")
+			if !ok {
+				break
+			}
+			target, ok = target[part].(map[string]any)
+		}
+		if !ok || !strings.HasPrefix(ref, "#/") {
+			return nil, fmt.Errorf("the reference %s points nowhere", ref)
+		}
+		merged := maps.Clone(target)
+		for k, v := range s {
+			if k != "$ref" {
+				merged[k] = v
+			}
+		}
+		s = merged
+	}
+	return s, nil
+}
+
+// schemaForm is how a form shows a schema (kindOf in
+// ui/src/lib/forms/model.ts): a choice, a value of one type, an object of
+// fields, a list, or JSON to edit as it is.
+func schemaForm(s map[string]any) string {
+	if values, ok := s["enum"].([]any); ok && len(values) > 0 {
+		return "enum"
+	}
+	var types []string
+	switch t := s["type"].(type) {
+	case string:
+		types = []string{t}
+	case []any:
+		for _, v := range t {
+			if name, ok := v.(string); ok && name != "null" {
+				types = append(types, name)
+			}
+		}
+	}
+	if len(types) == 0 {
+		if _, ok := s["properties"].(map[string]any); ok {
+			return "object"
+		}
+		return "json"
+	}
+	switch first := types[0]; first {
+	case "string", "number", "integer", "boolean", "array":
+		return first
+	case "object":
+		if len(types) > 1 {
+			return "json"
+		}
+		if _, ok := s["properties"].(map[string]any); ok {
+			return "object"
+		}
+		return "json"
+	}
+	return "json"
+}
+
+// describeKinds is every kind as the panel describes it to the UI, with its
+// schemas (GET /api/v1/kinds/{name}).
+func describeKinds(t *testing.T, d *devServer) map[string]api.KindDescription {
+	t.Helper()
+	admin := testActors{"admin": {Type: auth.ActorUser, ID: store.NewID(identity.PrefixUser), Name: "admin", Source: auth.SourceUI,
+		SessionID: string(store.NewID(identity.PrefixSession)), SteppedUpAt: time.Now(), Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}}
+	srv, err := d.core.apiServer(admin, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	h := srv.Handler()
+	get := func(path string, into any) {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.Header.Set("Authorization", "Test admin")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s: %d %s", path, w.Code, w.Body)
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), into); err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+	}
+	var list struct {
+		Kinds []api.KindDescription `json:"kinds"`
+	}
+	get("/api/v1/kinds", &list)
+	out := map[string]api.KindDescription{}
+	for _, k := range list.Kinds {
+		var full api.KindDescription
+		get("/api/v1/kinds/"+k.Name, &full)
+		out[k.Name] = full
+	}
+	return out
+}
+
 // messageArgument finds what a message formats with: an argument, or a
 // tag around some of its words.
 var messageArgument = regexp.MustCompile(`[{}]|</?[A-Za-z]`)
+
+// quotedLiteral is what a message quotes to show as it is, such as
+// '{ipv4}', which ICU message syntax doesn't format.
+var quotedLiteral = regexp.MustCompile(`'[{}<>#|][^']*'`)
 
 // kindMessageID is the id of one of a kind's words in the UI's catalogs,
 // <module>.kinds.<name>.<part>, as the screens make it (kindMessageId in
@@ -340,28 +678,33 @@ func kindMessageID(kind, part string) string {
 // a module's kinds, part being what it is, such as title, the one new
 // words go in first: the module's catalog of what its rest names, which
 // loads with every screen once the module is on, or its entry's. The
-// panel's own screens, such as the list of every kind, the search and the
-// command bar, show a kind's names, description, groups and actions
-// without the module's screens' catalogs, so only the words of its fields,
-// status and values, which its screens show, may be in those. The core's
-// kinds have a catalog of their own, which the panel's screens and the
-// home screen load, but for the descriptions of the kinds and their
-// actions, which only screens show, so they are in the screens' catalog
-// and the home screen doesn't download them.
-func kindCatalogs(ui, module, part string) []string {
+// panel's own screens, such as the list of every kind, the search, the
+// command bar and the generic screens of a kind, don't load the module's
+// screens' catalogs, so only the words of a hidden kind's fields, status
+// and values, which only its module's screens show, may be in those. The
+// core's kinds have a catalog of their own, which the panel's screens and
+// the home screen load, but for what only screens show, the descriptions
+// of the kinds and their actions and the words of their fields and
+// actions' forms and results, which are in the screens' catalog, so the
+// home screen doesn't download them.
+func kindCatalogs(ui, module, part string, hidden bool) []string {
+	section, rest, _ := strings.Cut(part, ".")
+	if section == "actions" {
+		_, section, _ = strings.Cut(rest, ".")
+		section, _, _ = strings.Cut(section, ".")
+	}
 	if module == "core" {
-		if part == "description" || strings.HasPrefix(part, "actions.") && strings.HasSuffix(part, ".description") {
-			return []string{filepath.Join(ui, "app", "screens", "messages", "en.json")}
+		if section == "title" || section == "plural" || section == "noun" || section == "nouns" || section == "groups" {
+			return []string{filepath.Join(ui, "app", "screens", "kinds", "messages", "en.json")}
 		}
-		return []string{filepath.Join(ui, "app", "screens", "kinds", "messages", "en.json")}
+		return []string{filepath.Join(ui, "app", "screens", "messages", "en.json")}
 	}
 	dir := filepath.Join(ui, "modules", module)
 	shell := []string{
 		filepath.Join(dir, "messages", "rest", "en.json"),
 		filepath.Join(dir, "messages", "en.json"),
 	}
-	section, _, _ := strings.Cut(part, ".")
-	if section != "fields" && section != "status" && section != "values" {
+	if !hidden || strings.HasPrefix(part, "actions.") || !slices.Contains([]string{"fields", "help", "values", "status", "statusValues"}, section) {
 		return shell
 	}
 	return append(shell,
