@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +26,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
 // The panel, the simulated agent and the edge run in one process, as
@@ -184,5 +186,63 @@ func TestDevRecordsWhereRequestsComeFrom(t *testing.T) {
 		if r.Actor.IP != "127.0.0.1" {
 			t.Errorf("an audit record says the developer came from %q", r.Actor.IP)
 		}
+	}
+}
+
+// The simulated agent's socket gets its server, whose API takes memory,
+// only once a tool connects, and that first connection is answered.
+func TestDevAgentSocketServesOnFirstConnection(t *testing.T) {
+	dir := shortTemp(t)
+	sock := filepath.Join(dir, "agent.sock")
+	ln, err := agent.ListenUnix(sock, 0o600, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := sim.New(sim.Options{Hostname: "racksail-dev"}).Backend()
+	built := make(chan struct{}, 2)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- serveOnFirstConnection(ctx, ln, func() *agent.Server {
+			built <- struct{}{}
+			return agent.NewServerWith(agent.ServerOptions{Backend: backend, Log: slog.New(slog.DiscardHandler)})
+		})
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if len(built) != 0 {
+		t.Fatal("the server was built before anything connected")
+	}
+	facts, err := agent.GetFacts.Call(ctx, agent.DialUnix(sock), agent.Empty{}, agent.CallOptions{})
+	if err != nil || facts.Hostname != "racksail-dev" {
+		t.Fatalf("the first call to the socket: %+v, %v", facts, err)
+	}
+	if _, err := agent.GetFacts.Call(ctx, agent.DialUnix(sock), agent.Empty{}, agent.CallOptions{}); err != nil {
+		t.Fatalf("a second call: %v", err)
+	}
+	if len(built) != 1 {
+		t.Errorf("the server was built %d times", len(built))
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("serving the socket ended with %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("serving the socket didn't stop with its context")
+	}
+
+	// Stopped before anything connected, nothing is built.
+	ln, err = agent.ListenUnix(sock, 0o600, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel = context.WithCancel(context.Background())
+	cancel()
+	if err := serveOnFirstConnection(ctx, ln, func() *agent.Server {
+		t.Error("the server was built after its context ended")
+		return nil
+	}); err != nil {
+		t.Errorf("stopping before any connection: %v", err)
 	}
 }

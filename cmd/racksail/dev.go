@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/spf13/cobra"
 
@@ -170,18 +171,65 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 		log.Warn("the edge has no admin socket", "path", cfg.Edge.Socket, "error", err)
 		admin = nil
 	}
+	// The runtime looks for drift and recovers network changes whether or
+	// not a tool ever reaches the socket.
+	if err := d.runtime.Start(runCtx); err != nil {
+		log.Warn("starting the simulated agent's runtime", "error", err)
+	}
 	go func() {
 		defer close(d.done)
 		tasks := []func() error{func() error { return d.edge.Run(runCtx, admin) }}
 		if agentLn != nil {
-			srv := agent.NewServerWith(agent.ServerOptions{Backend: backend, Runtime: d.runtime, Version: updates.Build().Version, Log: log})
-			tasks = append(tasks, func() error { return srv.Serve(runCtx, agentLn) })
+			tasks = append(tasks, func() error {
+				return serveOnFirstConnection(runCtx, agentLn, func() *agent.Server {
+					return agent.NewServerWith(agent.ServerOptions{Backend: backend, Runtime: d.runtime, Version: updates.Build().Version, Log: log})
+				})
+			})
 		}
 		if err := runAll(cancel, tasks...); err != nil {
 			log.Error("racksail dev stopped serving", "error", err)
 		}
 	}()
 	return d, nil
+}
+
+// serveOnFirstConnection serves the simulated agent's socket, building its
+// server when a tool first connects. The panel calls the agent in this
+// process, and the server's API takes memory only tools need. It returns
+// nil once ctx ends.
+func serveOnFirstConnection(ctx context.Context, ln net.Listener, build func() *agent.Server) error {
+	stop := context.AfterFunc(ctx, func() { ln.Close() })
+	conn, err := ln.Accept()
+	if !stop() {
+		// ctx ended, closing the listener.
+		if conn != nil {
+			conn.Close()
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return build().Serve(ctx, &pendingListener{Listener: ln, conn: conn})
+}
+
+// pendingListener hands out a connection accepted before it, then those
+// of its listener.
+type pendingListener struct {
+	net.Listener
+	mu   sync.Mutex
+	conn net.Conn
+}
+
+func (l *pendingListener) Accept() (net.Conn, error) {
+	l.mu.Lock()
+	conn := l.conn
+	l.conn = nil
+	l.mu.Unlock()
+	if conn != nil {
+		return conn, nil
+	}
+	return l.Listener.Accept()
 }
 
 // devRouter is the routing table the panel writes to in racksail dev, and
