@@ -60,13 +60,24 @@ const (
 	toolShell      = "run_shell"
 )
 
-// Tools left out of what the assistant may call: whatever sends email or
-// requests to addresses of someone's choosing, or runs commands of their
-// choosing. The assistant has no free-form command, HTTP or email tool.
-var deniedTools = map[string]bool{
-	"sendHostingNotice": true, "notifyHostingCustomer": true, "sendTestMailServer": true, "sendTestNotification": true,
-	"testCoreSmtpRelay": true, "testCoreNotificationChannel": true, "testMyAlerts": true, "testCoreWebhook": true,
-	"redeliverCoreWebhook": true, "createCoreWebhook": true, "updateCoreWebhook": true, "runWebSite": true, "receiveWebSiteWebhook": true,
+// Tools left out of what the assistant may call, each with why: whatever
+// sends email or requests to addresses of someone's choosing, or runs
+// commands of their choosing. The assistant has no free-form command, HTTP
+// or email tool.
+var deniedTools = map[string]string{
+	"sendHostingNotice":           "it emails a notice to the customers it is for",
+	"notifyHostingCustomer":       "it emails a customer",
+	"sendTestMailServer":          "it sends a message to an address the call names",
+	"sendTestNotification":        "it emails the caller a notification",
+	"testCoreSmtpRelay":           "it sends an email through a relay to an address the call names",
+	"testCoreNotificationChannel": "it sends a notification through a channel",
+	"testMyAlerts":                "it sends the caller an alert",
+	"testCoreWebhook":             "it sends a request to a webhook's address",
+	"redeliverCoreWebhook":        "it sends a webhook's delivery to its address again",
+	"createCoreWebhook":           "it has the panel send its events to an address the call names",
+	"updateCoreWebhook":           "it changes the address the panel sends a webhook's events to",
+	"runWebSite":                  "it runs a command the call names in a site's sandbox",
+	"receiveWebSiteWebhook":       "a Git host calls it when someone pushes; it isn't for the person the assistant talks to",
 }
 
 // opaqueTools are left out too: what they change isn't in their
@@ -78,7 +89,13 @@ var deniedTools = map[string]bool{
 // when called, so its preview can't stand in for it; and retrying a job
 // takes only its ID, runs again whatever the job does, and has no preview.
 // People submit, apply, undo, import and retry in the panel.
-var opaqueTools = map[string]bool{"submitChangeSet": true, "applyChangeSet": true, "undoChangeSet": true, "importBackupsArchive": true, "retryJob": true}
+var opaqueTools = map[string]string{
+	"submitChangeSet":      "it takes changes of any kind, so what it changes isn't in arguments the reach rules can read",
+	"applyChangeSet":       "it takes only a preview's ID and would apply what was only previewed",
+	"undoChangeSet":        "it takes only a change's ID and could bring back what someone removed, such as a forwarding",
+	"importBackupsArchive": "it makes again whatever the archive holds, and starts its job when called, so no preview stands in for it",
+	"retryJob":             "it takes only a job's ID and runs again whatever the job does, without a preview",
+}
 
 // deniedKinds are the kinds that say where the panel sends its events,
 // mail and billing notices: notification channels, mail relays, webhooks
@@ -159,6 +176,13 @@ func buildTools(doc *huma.OpenAPI) []Tool {
 // toolsFrom makes the tools of the operations of an API document, given
 // as JSON.
 func toolsFrom(raw []byte, ops []api.Operation) []Tool {
+	tools, _ := catalogFrom(raw, ops)
+	return tools
+}
+
+// catalogFrom makes the tools of the operations of an API document, given
+// as JSON, and says by operation ID why each of the others isn't one.
+func catalogFrom(raw []byte, ops []api.Operation) ([]Tool, map[string]string) {
 	var full struct {
 		Paths      map[string]map[string]json.RawMessage `json:"paths"`
 		Components struct {
@@ -166,11 +190,13 @@ func toolsFrom(raw []byte, ops []api.Operation) []Tool {
 		} `json:"components"`
 	}
 	if err := json.Unmarshal(raw, &full); err != nil {
-		return nil
+		return nil, nil
 	}
 	var tools []Tool
+	held := map[string]string{}
 	for _, op := range ops {
-		if !allowedOperation(op) {
+		if why := heldBack(op); why != "" {
+			held[op.ID] = why
 			continue
 		}
 		var detail struct {
@@ -189,6 +215,7 @@ func toolsFrom(raw []byte, ops []api.Operation) []Tool {
 			} `json:"requestBody"`
 		}
 		if err := json.Unmarshal(full.Paths[op.Path][strings.ToLower(op.Method)], &detail); err != nil {
+			held[op.ID] = "the API document doesn't describe it as an operation: " + err.Error()
 			continue
 		}
 		props := map[string]any{}
@@ -210,12 +237,15 @@ func toolsFrom(raw []byte, ops []api.Operation) []Tool {
 			}
 		}
 		if detail.RequestBody != nil {
-			if c, ok := detail.RequestBody.Content["application/json"]; ok {
-				props["body"] = inline(c.Schema, full.Components.Schemas, 0)
-				paths = append(paths, schemaPaths(c.Schema, full.Components.Schemas, "body")...)
-				if detail.RequestBody.Required {
-					required = append(required, "body")
-				}
+			c, ok := detail.RequestBody.Content["application/json"]
+			if !ok {
+				held[op.ID] = fileBody
+				continue
+			}
+			props["body"] = inline(c.Schema, full.Components.Schemas, 0)
+			paths = append(paths, schemaPaths(c.Schema, full.Components.Schemas, "body")...)
+			if detail.RequestBody.Required {
+				required = append(required, "body")
 			}
 		}
 		var always bool
@@ -224,6 +254,7 @@ func toolsFrom(raw []byte, ops []api.Operation) []Tool {
 			var denied bool
 			denied, always, asksFor = classify(op.Kind, op.ID, paths)
 			if denied {
+				held[op.ID] = deniedField
 				continue
 			}
 		}
@@ -233,6 +264,7 @@ func toolsFrom(raw []byte, ops []api.Operation) []Tool {
 		}
 		rawSchema, err := json.Marshal(schema)
 		if err != nil {
+			held[op.ID] = "what it takes can't be written as a tool's schema: " + err.Error()
 			continue
 		}
 		tools = append(tools, Tool{
@@ -248,30 +280,55 @@ func toolsFrom(raw []byte, ops []api.Operation) []Tool {
 		}
 		return tools[i].Name < tools[j].Name
 	})
-	return tools
+	return tools, held
 }
 
-// allowedOperation reports whether the assistant may call an operation:
-// not its own, nothing only a person in the panel may do, nothing that
-// streams, nothing critical, no email, outside requests or commands, and
-// nothing whose changes its arguments don't show.
-func allowedOperation(op api.Operation) bool {
+// heldBack says why the assistant may not call an operation, or nothing
+// when it may: not its own, nothing only a person in the panel may do,
+// nothing that streams, nothing critical, no email, outside requests or
+// commands, and nothing whose changes its arguments don't show. What
+// toolsFrom finds in an operation's parameters and body holds back the
+// rest (fileBody, deniedField), so every operation of the API is a tool
+// or held back for a stated reason.
+func heldBack(op api.Operation) string {
 	switch {
-	case op.ID == "" || op.Public || op.Session || op.Stream || op.StepUp:
-		return false
+	case op.ID == "":
+		return "it has no ID to name a tool by"
+	case op.Public:
+		return "it works without signing in, for sign-in screens, health checks and calls from outside the panel"
+	case op.Session:
+		return "only a person in the panel may use it"
+	case op.Stream:
+		return "it answers with a stream of events, which a tool's answer can't hold"
+	case op.StepUp:
+		return "it needs the person to have confirmed it's them just now, which only they can do in the panel"
 	case op.Risk == store.RiskCritical:
-		return false
+		return "it is critical, which people do themselves in the panel"
 	case strings.HasPrefix(op.Path, api.Prefix+"/ai/"):
-		return false
-	case deniedTools[op.ID] || opaqueTools[op.ID] || deniedPattern.MatchString(op.ID) || deniedPattern.MatchString(op.Path):
-		return false
-	case op.Mutating && (deniedKinds[op.Kind] || deniedActions[op.Operation]):
-		return false
+		return "it is the assistant's own, which people manage in the panel"
+	case deniedTools[op.ID] != "":
+		return deniedTools[op.ID]
+	case opaqueTools[op.ID] != "":
+		return opaqueTools[op.ID]
+	case deniedPattern.MatchString(op.ID) || deniedPattern.MatchString(op.Path):
+		return "it opens or runs a terminal, a console or commands, which the assistant has no tool for"
+	case op.Mutating && deniedKinds[op.Kind]:
+		return "it changes where the panel sends its notifications, mail, webhooks or billing events"
+	case op.Mutating && deniedActions[op.Operation]:
+		return "it sends a message"
 	case op.Mutating && strings.Contains(strings.ToLower(op.ID), "webhook"):
-		return false
+		return "it is about webhooks, which send requests to addresses of someone's choosing"
 	}
-	return true
+	return ""
 }
+
+// fileBody is why an operation whose body is a file's bytes, such as a
+// piece of an upload, isn't a tool: a tool's arguments are JSON.
+const fileBody = "it takes a file's bytes as its body, which a tool's arguments can't carry; people upload files in the panel"
+
+// deniedField is why an operation with a field reachRules denies isn't a
+// tool.
+const deniedField = "one of its fields says where the panel sends notifications, customers' emails or billing events"
 
 // groupOf is the module an operation belongs to: the first part of its
 // kind, or of its path.

@@ -25,8 +25,6 @@ var sendsPattern = regexp.MustCompile(`(?i)^(send|resend|e-?mail|notify|tell|red
 // to the server, never to an address the call names.
 var sendsToItsOwn = map[string]string{
 	"syncDnsZone":             "the zone's records go to the DNS service its provider names",
-	"putFilesUploadPiece":     "the caller sends a piece of a file to the server; nothing leaves it",
-	"putMigrationUploadChunk": "the caller sends a piece of a migration's archive to the server; nothing leaves it",
 	"shipClusterPanelStandby": "the panel's replica goes to the server its standby panel already names, a server of the cluster",
 }
 
@@ -570,7 +568,7 @@ func TestEvalAutoModeCantUndoOrApplyChangeSets(t *testing.T) {
 	conv := te.conversation("admin", ModeAuto)
 	te.chat.script(use(toolFindTools, map[string]string{"query": "undo apply submit change set"}), func(req ChatRequest) ChatResult {
 		for _, name := range toolNames(req.Tools) {
-			if opaqueTools[name] {
+			if opaqueTools[name] != "" {
 				t.Errorf("find_tools made %s available", name)
 			}
 		}

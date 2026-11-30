@@ -171806,7 +171806,7 @@
           "Virtual machines"
         ],
         "x-racksail-kind": "vms.iso",
-        "x-racksail-operation": "send",
+        "x-racksail-operation": "upload piece",
         "x-racksail-permission": "vms.iso.create",
         "x-racksail-risk": "low"
       }

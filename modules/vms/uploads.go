@@ -286,7 +286,7 @@ func (m *Module) registerUploads(a huma.API, svc *modules.Services) {
 			"cut off is sent again.",
 		MaxBodyBytes: uploadChunkBytes + 1<<10,
 	}
-	api.Describe(&put, api.Info{Kind: ISO.Name(), Operation: "send", Permission: string(uploadPerm), Risk: store.RiskLow})
+	api.Describe(&put, api.Info{Kind: ISO.Name(), Operation: "upload piece", Permission: string(uploadPerm), Risk: store.RiskLow})
 	huma.Register(a, put, func(ctx context.Context, in *chunkInput) (*UploadOutput, error) {
 		u, err := ownUpload(ctx, svc, in.UploadParams)
 		if err != nil {
