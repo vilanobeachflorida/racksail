@@ -643,6 +643,15 @@ function Hooks() {
     }
   };
   const list = hooks.data.hooks ?? [];
+  // A part may add more than one hook of a kind at a point, as an importer
+  // for each source, so a row's key counts the ones before it.
+  const seen = new Map<string, number>();
+  const rows = list.map((h) => {
+    const base = `${h.owner} ${h.point} ${h.kind} ${h.provider ?? ""} ${h.label ?? ""}`;
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    return { h, key: n === 0 ? base : `${base} ${n}` };
+  });
   return (
     <Card aria-labelledby="hooks-title">
       <CardHeader>
@@ -664,8 +673,8 @@ function Hooks() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {list.map((h) => (
-                <TableRow key={`${h.owner} ${h.point} ${h.kind} ${h.label ?? ""}`}>
+              {rows.map(({ h, key }) => (
+                <TableRow key={key}>
                   <TableCell>
                     <div className="flex flex-col items-start gap-0.5">
                       <span className="font-medium">{h.label || h.owner}</span>
