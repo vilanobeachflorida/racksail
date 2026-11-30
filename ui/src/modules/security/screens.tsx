@@ -258,17 +258,19 @@ function Overview() {
       <div className="grid gap-4 sm:grid-cols-3">
         <StatTile
           label={intl.formatMessage(m("security.overview.open"))}
-          value={summary.data ? String(summary.data.open) : "—"}
+          value={summary.data ? String(summary.data.open) : f.none}
           icon={ShieldAlert}
         />
         <StatTile
           label={intl.formatMessage(m("security.overview.quarantined"))}
-          value={summary.data?.quarantined === undefined ? "—" : String(summary.data.quarantined)}
+          value={
+            summary.data?.quarantined === undefined ? f.none : String(summary.data.quarantined)
+          }
           icon={ShieldCheck}
         />
         <StatTile
           label={intl.formatMessage(m("security.overview.integrity"))}
-          value={integrity.data?.baseline ? String(differs) : "—"}
+          value={integrity.data?.baseline ? String(differs) : f.none}
         />
       </div>
       <Card>
@@ -348,7 +350,7 @@ function Overview() {
                   {intl.formatMessage(m("security.engines.clamav"), {
                     version: clam.version ?? "",
                     signatures: clam.signatures ?? "",
-                    updated: clam.updated ? f.dateTime(new Date(clam.updated)) : "—",
+                    updated: clam.updated ? f.dateTime(new Date(clam.updated)) : f.none,
                   })}
                 </span>
                 {can("security.signatures.update") ? (

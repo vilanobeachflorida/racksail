@@ -284,8 +284,8 @@ function ComparisonView({
                 <code translate="no" className="font-mono text-xs">
                   {intl.formatMessage(m("performance.suggestion.change"), {
                     path: c.path,
-                    before: c.before === undefined ? "—" : JSON.stringify(c.before),
-                    after: c.after === undefined ? "—" : JSON.stringify(c.after),
+                    before: c.before === undefined ? format.none : JSON.stringify(c.before),
+                    after: c.after === undefined ? format.none : JSON.stringify(c.after),
                   })}
                 </code>
               </li>
@@ -349,14 +349,18 @@ function Results({ results }: { results: readonly MetricResult[] }) {
             <TableRow key={r.metric}>
               <TableCell>{metricName(intl, r.metric)}</TableCell>
               <TableCell className="text-end tabular-nums">
-                {r.before.samples > 0 ? formatMetric(intl, format, unit, r.before.value) : "—"}
+                {r.before.samples > 0
+                  ? formatMetric(intl, format, unit, r.before.value)
+                  : format.none}
               </TableCell>
               <TableCell className="text-end tabular-nums">
-                {r.after.samples > 0 ? formatMetric(intl, format, unit, r.after.value) : "—"}
+                {r.after.samples > 0
+                  ? formatMetric(intl, format, unit, r.after.value)
+                  : format.none}
               </TableCell>
               <TableCell className="text-end tabular-nums">
                 {r.outcome === "unknown"
-                  ? "—"
+                  ? format.none
                   : intl.formatNumber(r.changePercent / 100, {
                       style: "percent",
                       signDisplay: "exceptZero",

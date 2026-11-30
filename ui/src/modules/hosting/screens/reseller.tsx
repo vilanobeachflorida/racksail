@@ -205,7 +205,7 @@ export default function ResellerScreen() {
               <Fact label={t(m("hosting.reseller.support"))}>
                 {[r.spec.branding?.supportEmail, r.spec.branding?.supportUrl]
                   .filter(Boolean)
-                  .join(" · ") || "—"}
+                  .join(" · ") || f.none}
               </Fact>
               <Fact label={t(m("hosting.reseller.theme"))}>
                 {t(m("hosting.reseller.themeHelp"))}

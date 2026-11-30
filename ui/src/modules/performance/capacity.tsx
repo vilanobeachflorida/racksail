@@ -153,7 +153,7 @@ function Capacity() {
                             maximumFractionDigits: 1,
                           }),
                         })
-                      : "—"}
+                      : format.none}
                   </TableCell>
                   <TableCell className="text-muted-foreground">
                     {status.last ? (

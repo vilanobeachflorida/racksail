@@ -38,6 +38,8 @@ export function scaleBytes(bytes: number, base: 1000 | 1024): { value: number; e
 export function createFormatters(intl: IntlShape) {
   const digits = (v: number) => (Math.abs(v) < 10 && v !== Math.trunc(v) ? 1 : 0);
   return {
+    /** What a table or a list of facts shows for a value that isn't set or known: a dash. */
+    none: intl.formatMessage(formatMessages.none),
     number: (value: number, options?: FormatNumberOptions) => intl.formatNumber(value, options),
     /** Short forms of large numbers: 1.2K, 3.4M, in the locale's words. */
     compact: (value: number) =>

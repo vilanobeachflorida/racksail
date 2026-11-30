@@ -142,7 +142,7 @@ export default function Suspensions() {
                   <When time={c.status?.suspendedAt ?? c.status?.throttledAt} />
                 </TableCell>
                 <TableCell>
-                  {c.status?.removeAt ? f.date(new Date(c.status.removeAt)) : "—"}
+                  {c.status?.removeAt ? f.date(new Date(c.status.removeAt)) : f.none}
                 </TableCell>
                 <TableCell className="text-end">
                   {can(`hosting.customer.${releaseName(c)}`) ? (

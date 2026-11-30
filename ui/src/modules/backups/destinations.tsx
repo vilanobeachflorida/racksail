@@ -116,10 +116,10 @@ function Destinations() {
                     <DestinationState destination={d} />
                   </TableCell>
                   <TableCell className="tabular-nums">
-                    {d.status?.sizeBytes ? f.bytes(d.status.sizeBytes) : "—"}
+                    {d.status?.sizeBytes ? f.bytes(d.status.sizeBytes) : f.none}
                   </TableCell>
                   <TableCell className="tabular-nums">
-                    {d.status?.lastBackup ? f.relative(new Date(d.status.lastBackup)) : "—"}
+                    {d.status?.lastBackup ? f.relative(new Date(d.status.lastBackup)) : f.none}
                   </TableCell>
                   <TableCell>
                     <TestDot test={d.status?.check} />

@@ -275,6 +275,7 @@ export function SuggestionCard({
   showTarget?: boolean;
 }) {
   const intl = useIntl();
+  const format = useFormat();
   const api = useApi();
   const allowed = usePermission();
   const change = useChange();
@@ -317,8 +318,8 @@ export function SuggestionCard({
                 <code translate="no" className="font-mono">
                   {intl.formatMessage(m("performance.suggestion.change"), {
                     path: c.path,
-                    before: c.before === undefined ? "—" : JSON.stringify(c.before),
-                    after: c.after === undefined ? "—" : JSON.stringify(c.after),
+                    before: c.before === undefined ? format.none : JSON.stringify(c.before),
+                    after: c.after === undefined ? format.none : JSON.stringify(c.after),
                   })}
                 </code>
               </li>

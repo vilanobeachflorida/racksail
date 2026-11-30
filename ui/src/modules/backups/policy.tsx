@@ -271,16 +271,16 @@ function PolicyScreen() {
             </Fact>
             <Fact label={intl.formatMessage(m("backups.col.next"))}>
               {p.spec.paused
-                ? "—"
+                ? f.none
                 : Object.values(p.status?.next ?? {})
                     .map((t) => new Date(t).getTime())
                     .sort((a, b) => a - b)
                     .slice(0, 1)
                     .map((t) => f.dateTime(t))
-                    .join("") || "—"}
+                    .join("") || f.none}
             </Fact>
             <Fact label={intl.formatMessage(m("backups.col.lastSuccess"))}>
-              {p.status?.lastSuccess ? f.dateTime(new Date(p.status.lastSuccess)) : "—"}
+              {p.status?.lastSuccess ? f.dateTime(new Date(p.status.lastSuccess)) : f.none}
             </Fact>
           </Facts>
           <Section title={intl.formatMessage(m("backups.policy.runs"))}>

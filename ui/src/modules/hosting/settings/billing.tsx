@@ -109,7 +109,7 @@ export default function BillingSettings() {
                     })}
                   </TableCell>
                   <TableCell>
-                    {b.status?.lastSent ? f.dateTime(new Date(b.status.lastSent)) : "—"}
+                    {b.status?.lastSent ? f.dateTime(new Date(b.status.lastSent)) : f.none}
                   </TableCell>
                 </TableRow>
               ))}
