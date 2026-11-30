@@ -28,6 +28,8 @@
   "builder.kinds.recipe.actions.rebuild.description": "Compiles the recipe on this server again and swaps the new build in.",
   "builder.kinds.recipe.actions.rollback.title": "Roll back",
   "builder.kinds.recipe.actions.rollback.description": "Goes back to the build in use before the last change.",
+  "builder.kinds.recipe.groups.Build": "Build",
+  "builder.kinds.recipe.groups.Switching": "Switching",
   "builder.kinds.cache.title": "Build cache",
   "builder.kinds.cache.plural": "Build caches",
   "builder.kinds.cache.noun": "build cache",

@@ -75,6 +75,9 @@
   "monitoring.kinds.settings.values.warnings.off.error_spike": "An error spike",
   "monitoring.kinds.settings.values.warnings.off.login_attack": "A sign-in attack",
   "monitoring.kinds.settings.values.warnings.off.mail_volume": "Sudden outgoing mail",
+  "monitoring.kinds.settings.noun": "monitoring settings",
+  "monitoring.kinds.settings.nouns": "monitoring settings",
+  "monitoring.kinds.settings.description": "How long metrics and access logs are kept and, when asked, how much and how long the journals keep, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Monitoring makes them with every default the first time it runs, since the access logs are backed up with them, and doesn't make them again once they are deleted. Until the journals' limits are turned on, journald keeps its own settings.",
   "monitoring.kinds.check.title": "Check",
   "monitoring.kinds.check.plural": "Checks",
   "monitoring.kinds.check.noun": "check",
@@ -98,6 +101,7 @@
   "monitoring.kinds.check.values.type.tls": "TLS",
   "monitoring.kinds.check.values.type.dns": "DNS",
   "monitoring.kinds.check.values.type.unit": "Unit",
+  "monitoring.kinds.check.description": "A health check the panel runs on a schedule: that a page answers, with the status and text it should, that a port takes connections, that a TLS certificate is valid and not about to expire, that a DNS name resolves, or that a systemd unit runs. It is down after the failures in a row it allows, which fires the alert rules that watch it. An account's checks may only reach public addresses.",
   "monitoring.kinds.alert_rule.title": "Alert rule",
   "monitoring.kinds.alert_rule.plural": "Alert rules",
   "monitoring.kinds.alert_rule.noun": "alert rule",
@@ -157,10 +161,12 @@
   "monitoring.kinds.alert_rule.values.severity.warning": "Warning",
   "monitoring.kinds.alert_rule.values.severity.error": "Error",
   "monitoring.kinds.alert_rule.values.severity.critical": "Critical",
+  "monitoring.kinds.alert_rule.description": "When to raise an alert and who hears about it: a metric above or below a threshold for a while, a check or a service down, an early warning, events of some types, or security updates and vulnerabilities. A firing alert reaches people and notification channels by their own settings, quiet hours included, and goes to the channels the rule names. An account's rules only see the account's own.",
   "monitoring.kinds.site_analytics.title": "Site analytics",
   "monitoring.kinds.site_analytics.plural": "Site analytics",
   "monitoring.kinds.site_analytics.noun": "site analytics",
   "monitoring.kinds.site_analytics.nouns": "site analytics",
   "monitoring.kinds.site_analytics.fields.site": "Site",
-  "monitoring.kinds.site_analytics.fields.ignore": "Addresses whose visits aren't counted"
+  "monitoring.kinds.site_analytics.fields.ignore": "Addresses whose visits aren't counted",
+  "monitoring.kinds.site_analytics.description": "Visitor analytics for one site: who visits it, counted once a day each by a hash of their address and browser with a salt that changes every day, which pages they look at, where they come from, which countries they are in and what devices they use. They come from the edge's access log, with no tracking script and no cookie. An account's sites have them when its hosting plan includes analytics. Deleting it stops counting and forgets what was counted of the site's visitors; requests, bandwidth, response times and bots are recorded for every site either way."
 }

@@ -28,5 +28,9 @@
   "automations.kinds.workflow.actions.reject.title": "Reject",
   "automations.kinds.workflow.actions.reject.description": "Stops a run waiting at an approval step; it ends as rejected and changes nothing more.",
   "automations.kinds.workflow.actions.cancel.title": "Cancel run",
-  "automations.kinds.workflow.actions.cancel.description": "Stops a queued, running or waiting run before its next step. What its finished steps changed stays; each change can be undone from its change set."
+  "automations.kinds.workflow.actions.cancel.description": "Stops a queued, running or waiting run before its next step. What its finished steps changed stays; each change can be undone from its change set.",
+  "automations.kinds.workflow.groups.workflow": "Workflow",
+  "automations.kinds.workflow.groups.triggers": "Triggers",
+  "automations.kinds.workflow.groups.steps": "Steps",
+  "automations.kinds.workflow.groups.limits": "Limits"
 }
