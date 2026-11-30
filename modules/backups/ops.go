@@ -469,6 +469,13 @@ var Backup = agent.Register(agent.Def[BackupInput, BackupResult]{
 				return BackupResult{}, err
 			}
 		}
+		paths, err := present(ctx, env, in.Paths, in.Binds)
+		if err != nil {
+			return BackupResult{}, err
+		}
+		if len(paths) == 0 {
+			return BackupResult{}, ErrRestic.New("action", "back up", "destination", in.Repo.Name, "reason", "nothing it backs up is there")
+		}
 		args := []string{"backup", "--quiet", "--host=" + in.Host, "--exclude-caches", "--exclude-if-present=" + repoMarker + ":" + repoMarkerHeader, "--read-concurrency=2"}
 		// The backups' own directories are never backed up, whatever the
 		// paths given hold.
@@ -484,7 +491,7 @@ var Backup = agent.Register(agent.Def[BackupInput, BackupResult]{
 			args = append(args, "--exclude="+x)
 		}
 		args = append(args, "--")
-		args = append(args, in.Paths...)
+		args = append(args, paths...)
 		u := unitRun{
 			Unit: newUnit("backup", in.Repo.Name), Description: "Back up to " + in.Repo.Name, Repo: in.Repo,
 			Args: args, Writable: writableFor(in.Repo), Binds: in.Binds, Priority: priorityIdle,
@@ -504,6 +511,41 @@ var Backup = agent.Register(agent.Def[BackupInput, BackupResult]{
 		return BackupResult{Result: agent.Changed(effect), Summary: sum, Problems: problems}, nil
 	},
 })
+
+// present are the paths that are there to back up, looked for where restic
+// reads them. A path that isn't there holds nothing yet, as a mailbox's
+// Sieve scripts before it has any, which restic would count as a file it
+// couldn't read.
+func present(ctx context.Context, env *agent.Env, paths []string, binds []agent.Snapshot) ([]string, error) {
+	var out []string
+	for _, p := range paths {
+		at := shownAt(p, binds)
+		files, err := agent.Beneath(env, at, true)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := files.Stat(ctx, at); errors.Is(err, system.ErrNotFound) {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// shownAt is where restic finds a path: in the snapshot shown in place of
+// the subvolume that holds it, when there is one.
+func shownAt(p string, binds []agent.Snapshot) string {
+	var best *agent.Snapshot
+	for i, b := range binds {
+		if (b.Source == "/" || p == b.Source || strings.HasPrefix(p, b.Source+"/")) && (best == nil || len(b.Source) > len(best.Source)) {
+			best = &binds[i]
+		}
+	}
+	if best == nil {
+		return p
+	}
+	return path.Join(best.Path, strings.TrimPrefix(p, best.Source))
+}
 
 // ForgetInput forgets the backups no retention keeps.
 type ForgetInput struct {

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -101,4 +102,44 @@ func TestBackUpAndRestore(t *testing.T) {
 	statusOf(t, te, Destination, dest.ID, "the destination's last backup in its status", func(st DestinationStatus) bool {
 		return !st.LastBackup.IsZero()
 	})
+}
+
+// What a resource's data would be holds nothing until something is there,
+// as a mailbox's Sieve scripts before it has any: a backup goes on without
+// it and works in full, and one with nothing there at all makes no backup.
+func TestBackUpWhatIsThere(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	dest := te.destination(t, "offsite")
+	scope, slug := te.account(t)
+	te.site(t, scope, "shop", map[string]string{"index.php": "v1"})
+	te.site(t, scope, "blog", nil)
+	if te.exists(siteDir(slug, "blog")) {
+		t.Fatal("the blog has a directory")
+	}
+	pol := te.policy(t, PolicySpec{Name: "nightly", Target: Target{AllAccounts: true}, Frequency: FrequencyDaily, Destinations: []store.ID{dest.ID}})
+
+	rec := te.run(t, pol)
+	if rec.Outcome != OutcomeSucceeded || len(rec.Destinations) != 1 || len(rec.Destinations[0].Problems) != 0 {
+		t.Fatalf("the backup = %+v", rec)
+	}
+	points := te.points(t, PointFilter{Scopes: []store.Scope{scope}, Source: SourceBackup})
+	if len(points) != 1 {
+		t.Fatalf("restore points = %+v", points)
+	}
+	files, _, err := te.m.pointFiles(ctx, te.Services, points[0], siteDir(slug, "shop"), 100)
+	if err != nil || len(files) != 1 || files[0].Name != "index.php" {
+		t.Errorf("the shop's files = %+v, %v", files, err)
+	}
+
+	repo, err := te.m.repoOf(ctx, te.Services, dest.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = Backup.Call(ctx, te.Agent, BackupInput{
+		Repo: repo, Paths: []string{siteDir(slug, "blog")}, Tags: runTags(pol.ID, scope, ""), Host: "web1",
+	}, agent.CallOptions{})
+	if !ErrRestic.Is(err) {
+		t.Errorf("a backup of nothing there = %v", err)
+	}
 }
