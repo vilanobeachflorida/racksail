@@ -5,9 +5,12 @@
 // containers dockerMan added, from their templates; and the VMs libvirt
 // defines, with their disk images. It reads the flash drive, mounted on
 // this server or live over SSH from the running server, and changes
-// nothing there. The disks themselves are moved into this server, where
-// the storage module takes them in read-only, so the files stay where
-// they are; the old parity disks are left as they are.
+// nothing there. With the flash drive here, the disks themselves are
+// moved into this server, where the storage module takes them in
+// read-only: kept, the files stay where they are, and copied, they are
+// copied onto this server's pools and the disks let go. Over SSH the
+// files are copied across the network and the disks stay in the old
+// server. The old parity disks are left as they are.
 package unraid
 
 import (
@@ -68,8 +71,10 @@ const (
 func init() {
 	source.Register(source.Source{
 		Name: Name, Title: "Unraid",
-		Description: "The array, pools, shares and their users, Docker containers and VMs of an Unraid server, read from its flash drive mounted here or over SSH while it runs. The disks move into this server and keep their files.",
-		Reaches:     []source.Reach{source.ReachMounted, source.ReachSSH},
+		Description: "The array, pools, shares and their users, Docker containers and VMs of an Unraid server, read from its flash drive mounted here or over SSH while it runs. " +
+			"With the flash drive here, the old disks move into this server, which keeps them as its pools with their files or copies their files onto its own pools; " +
+			"over SSH, the files are copied across the network and the disks stay in the old server.",
+		Reaches: []source.Reach{source.ReachMounted, source.ReachSSH},
 		Fields: []source.Field{
 			{Name: OptionDisks, Title: "The old disks", Choices: []string{"keep", "copy"}, Reaches: []source.Reach{source.ReachMounted},
 				Description: "keep: the array's and pools' disks become this server's pools, read-only until you make them writable, with the files where they are. copy: their files are copied onto this server's pools, and the disks are let go when the migration finishes. keep when left out."},

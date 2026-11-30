@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -537,6 +538,36 @@ func TestValidateOptions(t *testing.T) {
 			if e.Path != "spec.settings.options.parity" {
 				t.Errorf("%q is wrong at %s", opt, e.Path)
 			}
+		}
+	}
+}
+
+// The source's description holds for every way in: the disks move in only
+// with the flash drive here, and are kept or copied, while over SSH the
+// files are copied and the disks stay. The new-migration screen says it in
+// the same words.
+func TestDescription(t *testing.T) {
+	s, ok := source.Lookup(Name)
+	if !ok {
+		t.Fatal("the source isn't registered")
+	}
+	for _, want := range []string{"flash drive here, the old disks move into this server", "keeps them as its pools", "copies their files onto its own pools",
+		"over SSH, the files are copied across the network and the disks stay in the old server"} {
+		if !strings.Contains(s.Description, want) {
+			t.Errorf("the description doesn't say %q: %s", want, s.Description)
+		}
+	}
+	raw, err := os.ReadFile("../../../ui/src/modules/migration/screens/messages/en.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog map[string]string
+	if err := json.Unmarshal(raw, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"migration.source.unraid.title": s.Title, "migration.source.unraid.description": s.Description} {
+		if got := catalog[id]; got != want {
+			t.Errorf("the screens' catalog says %q as %s, which the source says as %q", got, id, want)
 		}
 	}
 }
