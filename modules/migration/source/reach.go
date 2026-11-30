@@ -609,6 +609,17 @@ type Copier interface {
 	Copy(ctx context.Context, t hooks.ImportTransfer, to CopyTarget) (CopyStats, error)
 }
 
+// OwnerKeeper is implemented by importers whose copies keep the numeric
+// owners files have on the source, such as an app's data, which the app
+// runs as the user that owns it: KeepsOwners says which transfers. After
+// an rsync or mounted copy of one, the framework gives what it wrote those
+// owners (migration.KeepOwners), but those this server keeps for itself,
+// and gives it back to the migration's user before rsync copies it again
+// (migration.ReclaimCopy).
+type OwnerKeeper interface {
+	KeepsOwners(t hooks.ImportTransfer) bool
+}
+
 // CopyTarget is where a source's own copy goes, with what the migration
 // lends it to read from.
 type CopyTarget struct {

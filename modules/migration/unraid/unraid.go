@@ -251,6 +251,16 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 	return out, nil
 }
 
+var _ source.OwnerKeeper = (*Importer)(nil)
+
+// KeepsOwners implements source.OwnerKeeper: copied, the apps' data and
+// the shares' files keep the numeric owners they have on the server, such
+// as nobody and users (99 and 100), which its containers run as.
+func (im *Importer) KeepsOwners(t hooks.ImportTransfer) bool {
+	kind, _, _ := strings.Cut(t.Item, ":")
+	return kind == string(capabilities.ItemApp) || kind == string(capabilities.ItemShare)
+}
+
 // ownedData is data of an app or a VM that comes over on its own: where
 // it is, as a transfer's path, and its size when the scan measured it.
 type ownedData struct {

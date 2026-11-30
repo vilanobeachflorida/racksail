@@ -149,6 +149,21 @@ export function CopiesPanel(props: PanelProps) {
                       })}
                     </span>
                   ) : null}
+                  {!t.error && t.ownersKept ? (
+                    <span className="block text-muted-foreground text-sm">
+                      {intl.formatMessage(m("migration.copies.ownersKept"), {
+                        count: t.ownersKept,
+                      })}
+                    </span>
+                  ) : null}
+                  {!t.error && t.ownersRefused ? (
+                    <span className="block text-sm text-warning">
+                      {intl.formatMessage(m("migration.copies.ownersRefused"), {
+                        count: t.ownersRefused,
+                        owners: intl.formatList(list(t.refusedOwners)),
+                      })}
+                    </span>
+                  ) : null}
                 </TableCell>
                 <TableCell>{t.syncedAt ? format.dateTime(new Date(t.syncedAt)) : ""}</TableCell>
               </TableRow>

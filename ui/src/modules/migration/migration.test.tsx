@@ -164,6 +164,17 @@ const mapped: Migration = {
         unreadable: 2,
         syncedAt: "2026-10-26T10:30:00Z",
       },
+      {
+        item: "app:plex",
+        data: "config",
+        method: "rsync",
+        sizeBytes: 2048,
+        copied: 3,
+        ownersKept: 3,
+        ownersRefused: 2,
+        refusedOwners: ["990:990", "99:27"],
+        syncedAt: "2026-10-26T10:30:00Z",
+      },
     ],
   },
 } as unknown as Migration;
@@ -973,6 +984,15 @@ describe("the migrations", () => {
     // Who a copy read as, and what that user couldn't read, which stayed.
     expect(screen.getByText("Read as www-data")).toBeInTheDocument();
     expect(screen.getByText("2 files www-data couldn't read stayed behind")).toBeInTheDocument();
+    // The owners a copy kept, and those this server keeps for itself.
+    expect(
+      screen.getByText("3 files and folders have the owners they have on the old server"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "2 files and folders are the migration user's, as this server keeps their owners for itself: 990:990 and 99:27",
+      ),
+    ).toBeInTheDocument();
     expect(cap).toHaveAttribute("placeholder", "No cap");
     await user.type(cap, "2048");
     await user.click(screen.getByRole("button", { name: "Save the cap" }));

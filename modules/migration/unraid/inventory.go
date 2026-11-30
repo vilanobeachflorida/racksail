@@ -1524,9 +1524,8 @@ func (b *builder) notes() {
 	for _, p := range b.c.Problems {
 		b.warn("", "%s, so what it describes stays behind.", p)
 	}
-	// Copies are written as the migration's own user, so the owners the
-	// files had on the old server, such as Unraid's nobody and users, stay
-	// behind.
+	// Copies keep the numeric owners files have on the old server, but
+	// those this server keeps for itself, which only the copy finds.
 	if b.opts.Network || b.opts.Copy {
 		var copied []string
 		for _, it := range b.p.inv.Items {
@@ -1535,11 +1534,9 @@ func (b *builder) notes() {
 			}
 		}
 		if len(copied) > 0 {
-			msg := fmt.Sprintf("The data of %s is copied, and copies don't keep who owned the files on the old server: they come over owned by this server's migration user. Images that give their files to the user they run as when they start, as linuxserver's do with PUID and PGID, don't mind, but an app that runs as a user of its own may not be able to write its data until its files are given to that user.", joinWords(copied))
-			if !b.opts.Network {
-				msg += " Disks that stay as pools of this server's keep their files as they are, owners and all."
-			}
-			b.warn("", "%s", msg)
+			b.warn("", "The data of %s is copied with the owners its files have on the old server, such as nobody and users (99 and 100), which the apps run as. "+
+				"A file whose owner or group is one this server keeps for itself, such as one of its system users, comes over owned by its migration user instead, "+
+				"and the migration's Copies tab names those owners: give such files to the user their app runs as.", joinWords(copied))
 		}
 	}
 	if b.opts.Network {

@@ -204,6 +204,8 @@
   "migration.copies.failed": "Failed: {error}",
   "migration.copies.readAs": "Read as {user}",
   "migration.copies.unreadable": "{count, plural, one {# file {user} couldn't read stayed behind} other {# files {user} couldn't read stayed behind}}",
+  "migration.copies.ownersKept": "{count, plural, one {# file or folder has the owner it has on the old server} other {# files and folders have the owners they have on the old server}}",
+  "migration.copies.ownersRefused": "{count, plural, one {# file or folder is the migration user's, as this server keeps its owner for itself: {owners}} other {# files and folders are the migration user's, as this server keeps their owners for itself: {owners}}}",
   "migration.copies.imports": "Imports",
   "migration.copies.importAccounts": "{count, plural, one {# account} other {# accounts}}",
   "migration.copies.skipped": "Left out: {key}, {reason}",

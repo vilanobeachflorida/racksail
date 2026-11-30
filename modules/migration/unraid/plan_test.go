@@ -391,21 +391,21 @@ func TestVMsUnmeasuredOverSSH(t *testing.T) {
 	}
 }
 
-// Copies don't keep who owned the files, which the plan says of the apps'
-// data; data taken in place keeps its owners.
+// Copies keep the owners files have on the old server, but those this
+// server keeps for itself, which the plan says of the apps' data; data
+// taken in place stays as it is.
 func TestCopiedAppDataOwners(t *testing.T) {
 	f := fixtureFiles(t)
 	for _, c := range []struct {
-		opts       Options
-		warned     bool
-		inPlaceToo bool
-	}{{Options{}, false, false}, {Options{Copy: true}, true, true}, {Options{Network: true}, true, false}} {
+		opts   Options
+		warned bool
+	}{{Options{}, false}, {Options{Copy: true}, true}, {Options{Network: true}, true}} {
 		p := planOf(t, f, c.opts)
-		if got := hasWarning(p, "The data of", "Plex-Media-Server", "pihole", "copies don't keep who owned the files"); got != c.warned {
+		if got := hasWarning(p, "The data of", "Plex-Media-Server", "pihole", "copied with the owners its files have on the old server", "keeps for itself", "Copies tab"); got != c.warned {
 			t.Errorf("%+v: warned %v of the owners: %+v", c.opts, got, p.inv.Warnings)
 		}
-		if got := hasWarning(p, "Disks that stay as pools of this server's keep their files as they are"); got != c.inPlaceToo {
-			t.Errorf("%+v: says the disks may stay: %v", c.opts, got)
+		if hasWarning(p, "don't keep who owned the files") {
+			t.Errorf("%+v: says copies don't keep the owners", c.opts)
 		}
 	}
 }

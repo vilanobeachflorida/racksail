@@ -326,6 +326,18 @@ func TestMigrationFromUnraidCopy(t *testing.T) {
 	// says, names isos, made with mkdir and with no settings file.
 	putFile(t, f, "/mnt/flash/racksail/shares.ini", []byte("[\"isos\"]\nname=\"isos\"\nuseCache=\"no\"\n[\"media\"]\nname=\"media\"\nuseCache=\"no\"\n"))
 	putFile(t, f, "/mnt/racksail/array/isos/debian.iso", []byte("an installer"))
+	// The apps' data and the shares' files are nobody's and in users, 99
+	// and 100, as on Unraid; Plex's pid file is of a user this server
+	// keeps for itself.
+	putFile(t, f, "/mnt/racksail/cache/appdata/plex/plex.pid", []byte("42"))
+	racksail, err := f.Machine.Backend().Users.LookupUser(ctx, "racksail")
+	if err != nil {
+		t.Fatal(err)
+	}
+	setDiskOwners(t, f, map[string][2]int{
+		"cache/appdata/plex": {99, 100}, "cache/appdata/plex/Preferences.xml": {99, 100}, "cache/appdata/plex/plex.pid": {racksail.UID, racksail.GID},
+		"array/isos": {99, 100}, "array/isos/debian.iso": {99, 100},
+	})
 	id := createUnraidMigration(t, f, source.Settings{Mounted: &source.MountedSettings{Path: "/mnt/flash"}, Options: map[string]string{unraid.OptionDisks: "copy"}}, nil)
 	f.act(t, id, ActionScan, nil)
 	inv := f.get(t, id).Status.Inventory
@@ -349,6 +361,29 @@ func TestMigrationFromUnraidCopy(t *testing.T) {
 	if got, err := f.Machine.Backend().Files.ReadFile(ctx, serverStagedPath(t, mig, "share:isos", "files")+"/debian.iso", 1<<20); err != nil || string(got) != "an installer" {
 		t.Errorf("the copy of isos = %q %v", got, err)
 	}
+	// The copies keep the owners the disks' files have, but the one this
+	// server keeps for itself, which stays the migration user's; copied
+	// again by the agent as root, they keep them still.
+	migUser, err := f.Machine.Backend().Users.LookupUser(ctx, remote.User)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		config := serverStagedPath(t, mig, "app:plex-media-server", "config")
+		checkOwners(t, f, map[string][2]int{
+			config: {99, 100}, config + "/Preferences.xml": {99, 100}, config + "/plex.pid": {migUser.UID, migUser.GID},
+			serverStagedPath(t, mig, "share:isos", "files") + "/debian.iso": {99, 100},
+		})
+		owner := fmt.Sprintf("%d:%d", racksail.UID, racksail.GID)
+		if plex := transferOf(mig, "app:plex-media-server"); plex.OwnersKept != 2 || plex.OwnersRefused != 1 || !slices.Equal(plex.RefusedOwners, []string{owner}) {
+			t.Errorf("Plex's data kept the owners %+v", plex)
+		}
+		if isos := transferOf(mig, "share:isos"); isos.OwnersKept != 2 || isos.OwnersRefused != 0 {
+			t.Errorf("the isos share kept the owners %+v", isos)
+		}
+		f.act(t, id, ActionSync, nil)
+		mig = f.get(t, id)
+	}
 	f.act(t, id, ActionFinish, nil)
 	if !slices.Equal(storage.released, []store.ID{id}) {
 		t.Errorf("finishing let go of the disks of %v", storage.released)
@@ -371,6 +406,9 @@ func TestMigrationFromUnraidOverSSH(t *testing.T) {
 	})
 	f := newFlowWith(t, "192.0.2.151", fixture, nil, modulestest.StandIn("storage", capabilities.Storage.Provide(storage)))
 	f.TurnOn(t, "storage")
+	// Plex's data and the media share are nobody's, whom the simulated
+	// server numbers 1000.
+	f.src.Sim.Owners = map[string]string{"/mnt/user/appdata/plex": "nobody", "/mnt/user/media": "nobody"}
 	_, keys, err := remote.LookupHostKeys(context.Background(), f.Agent, f.src.Addr.String(), 0, nil)
 	if err != nil || len(keys) != 1 {
 		t.Fatalf("host keys %+v: %v", keys, err)
@@ -452,6 +490,60 @@ func TestMigrationFromUnraidOverSSH(t *testing.T) {
 	} {
 		if got, err := files.ReadFile(ctx, p, 1<<20); err != nil || string(got) != want {
 			t.Errorf("the copy at %s is %q: %v", p, got, err)
+		}
+	}
+	// The copies of the apps' data and the shares keep the owners their
+	// files have on the server, root's included; a VM's disk doesn't.
+	config := serverStagedPath(t, mig, "app:plex-media-server", "config")
+	media := serverStagedPath(t, mig, "share:media", "files")
+	checkOwners(t, f, map[string][2]int{
+		config: {1000, 1000}, config + "/Preferences.xml": {1000, 1000}, media + "/Movies/film.mkv": {1000, 1000},
+		serverStagedPath(t, mig, "share:downloads", "files") + "/linux.iso": {0, 0},
+	})
+	if plex, vm := transferOf(mig, "app:plex-media-server"), transferOf(mig, "vm:Windows-11"); plex.OwnersKept != 2 || vm.OwnersKept != 0 {
+		t.Errorf("the owners kept: Plex's data %+v, the VM's disk %+v", plex, vm)
+	}
+	// Plex wrote its database on the server: copied again, as the
+	// migration's user, the copy is given back to that user first, then
+	// the owners again.
+	fixture["files/mnt/user/appdata/plex/Plug-in Support/Databases/library.db"] = &fstest.MapFile{Data: []byte("rows\n")}
+	f.act(t, id, ActionSync, nil)
+	mig = f.get(t, id)
+	if plex := transferOf(mig, "app:plex-media-server"); plex.Error != "" || plex.OwnersKept != 5 {
+		t.Errorf("Plex's data copied again: %+v", plex)
+	}
+	checkOwners(t, f, map[string][2]int{
+		config + "/Plug-in Support/Databases/library.db": {1000, 1000}, config + "/Plug-in Support": {1000, 1000}, config: {1000, 1000},
+	})
+}
+
+// setDiskOwners gives the old disks' files, by their paths below where
+// they are mounted, numeric owners, as Unraid's are.
+func setDiskOwners(t *testing.T, f *flow, owners map[string][2]int) {
+	t.Helper()
+	tree, err := f.Machine.Backend().Files.OpenTree(context.Background(), "/mnt/racksail")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tree.Close()
+	for p, ids := range owners {
+		if err := tree.(system.TreeOwners).SetOwnerIDs(p, ids[0], ids[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// checkOwners checks the numeric owners of files of this server's.
+func checkOwners(t *testing.T, f *flow, want map[string][2]int) {
+	t.Helper()
+	for p, ids := range want {
+		info, err := f.Machine.Backend().Files.Stat(context.Background(), p)
+		if err != nil {
+			t.Errorf("%s: %v", p, err)
+			continue
+		}
+		if got := [2]int{info.UID, info.GID}; got != ids {
+			t.Errorf("%s is %v's, not %v's", p, got, ids)
 		}
 	}
 }

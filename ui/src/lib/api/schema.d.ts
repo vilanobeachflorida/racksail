@@ -37672,8 +37672,20 @@ export interface components {
             item: string;
             /** @description How it is copied */
             method: string;
+            /**
+             * Format: int64
+             * @description How many files, directories and links have the owners they have on the source
+             */
+            ownersKept?: number;
+            /**
+             * Format: int64
+             * @description How many have an owner or group this server keeps for itself, and stay the migration user's
+             */
+            ownersRefused?: number;
             /** @description The user on the source the copy read as, so it brought nothing that user couldn't read */
             readAs?: string;
+            /** @description The first of the owners refused, as uid:gid */
+            refusedOwners?: string[] | null;
             /**
              * Format: int64
              * @description What it takes here, in bytes
