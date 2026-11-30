@@ -15,7 +15,7 @@ Racksail updates itself from **Settings → Updates**. It finds releases on its 
 
 Nightly builds are named so that each sorts after everything before it and before the next release: an alpha of the next version, such as `1.5.0-alpha.nightly.20261015.42`, until its first beta, and after a beta or release candidate a build that follows it, such as `1.5.0-rc.1.nightly.20261020.47`. A server on the nightly channel therefore takes each beta, release candidate and release as it comes, and never moves backwards.
 
-A server starts on the channel it was installed with, `updates.channel` in `racksail.toml`, and you can change it in **Settings → Updates**. A server never moves backwards, so leaving the nightly channel takes effect with the next release that's newer than what's installed.
+A server starts on the channel it was installed with, `updates.channel` in [`racksail.toml`](../settings/#updates), and you can change it in **Settings → Updates**. A server never moves backwards, so leaving the nightly channel takes effect with the next release that's newer than what's installed.
 
 ## What a release contains
 

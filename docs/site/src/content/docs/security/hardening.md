@@ -7,7 +7,7 @@ Racksail starts with safe settings: passwords hashed with Argon2id, lockouts aft
 
 ## Only let your networks reach the panel
 
-The strictest setting keeps everyone else from reaching the panel at all. List the addresses and networks allowed in `racksail.toml`:
+The strictest setting keeps everyone else from reaching the panel at all. List the addresses and networks allowed in [`racksail.toml`](../../install/settings/#panel):
 
 ```toml
 [panel]
