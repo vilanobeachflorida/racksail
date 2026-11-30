@@ -772,7 +772,7 @@ func (s *SimSource) find(args []string) SimOutput {
 			}
 			f.prune = false
 			if depth >= f.minDepth {
-				expr(simEntry{path: p, d: d})
+				expr(simEntry{path: p, d: d, start: dir})
 			}
 			if f.prune && d.IsDir() {
 				return fs.SkipDir
@@ -788,10 +788,12 @@ func (s *SimSource) find(args []string) SimOutput {
 	return out
 }
 
-// simEntry is what find looks at: a path of the source and its entry.
+// simEntry is what find looks at: a path of the source and its entry,
+// and the starting point it was found under.
 type simEntry struct {
-	path string
-	d    fs.DirEntry
+	path  string
+	d     fs.DirEntry
+	start string
 }
 
 // simFind parses and runs one find expression.
@@ -934,8 +936,8 @@ func (f *simFind) primary() (simTest, error) {
 	return nil, fmt.Errorf("unknown predicate %s", op)
 }
 
-// printf writes an entry as find's -printf does, with %p, %u, %U, %g, %G,
-// %m, %s and %y, and the escapes \n, \t and \0.
+// printf writes an entry as find's -printf does, with %p, %P, %u, %U, %g,
+// %G, %m, %s and %y, and the escapes \n, \t and \0.
 func (f *simFind) printf(format string, e simEntry) string {
 	owner := f.s.owner(e.path)
 	id := strconv.Itoa(f.s.uid(owner))
@@ -950,6 +952,9 @@ func (f *simFind) printf(format string, e simEntry) string {
 		switch format[i-1 : i+1] {
 		case "%p":
 			b.WriteString(e.path)
+		case "%P":
+			// The path below the starting point, which is itself empty.
+			b.WriteString(strings.TrimPrefix(strings.TrimPrefix(e.path, path.Clean("/"+e.start)), "/"))
 		case "%u", "%g":
 			b.WriteString(owner)
 		case "%U", "%G":
@@ -1125,9 +1130,23 @@ func (s *SimSource) copyTo(ctx context.Context, files system.Files, as, src, des
 		}
 		return st, nil, nil
 	}
+	// rsync runs as User, which writes in no directory of the copy that
+	// another owns, such as one given the owners it has on the source.
+	writable := func(dir string) error {
+		if dir != dest && !strings.HasPrefix(dir, dest+"/") {
+			return nil
+		}
+		if info, err := files.Stat(ctx, dir); err == nil && info.Owner != User {
+			return fmt.Errorf("[receiver] mkstemp \"%s/.tmp\" failed: Permission denied (13)", dir)
+		}
+		return nil
+	}
 	ensureDir := func(p string) error {
 		if info, err := files.Stat(ctx, p); err == nil && info.IsDir() {
 			return nil
+		}
+		if err := writable(path.Dir(p)); err != nil {
+			return err
 		}
 		return files.Mkdir(ctx, p, 0o755, owner)
 	}
@@ -1176,6 +1195,9 @@ func (s *SimSource) copyTo(ctx context.Context, files system.Files, as, src, des
 		}
 		st.Transferred++
 		st.Sent += int64(len(data))
+		if err := writable(path.Dir(target)); err != nil {
+			return err
+		}
 		return files.WriteFile(ctx, target, data, info.Mode().Perm()&0o777, owner)
 	})
 	if err != nil {
@@ -1195,6 +1217,9 @@ func (s *SimSource) copyTo(ctx context.Context, files system.Files, as, src, des
 		for _, e := range entries {
 			rel := strings.TrimPrefix(strings.TrimPrefix(e.Path, dest), "/")
 			if !keep[e.Path] && !excluded(rel, excludes) {
+				if err := writable(dir); err != nil {
+					return err
+				}
 				if err := files.RemoveAll(ctx, e.Path); err != nil {
 					return err
 				}

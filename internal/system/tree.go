@@ -45,6 +45,16 @@ type TreeTimes interface {
 	SetModTime(name string, mtime time.Time) error
 }
 
+// TreeOwners is a Tree that gives a name in it numeric owners, never
+// following a link: a link is given them itself, and "." is the tree's own
+// directory. A copy from another server keeps with it the owners its files
+// had there, which no account here may have. A file with more than one
+// name is refused with ErrInvalid, as its other names may be outside the
+// tree, and a file given new owners loses its set-ID bits.
+type TreeOwners interface {
+	SetOwnerIDs(name string, uid, gid int) error
+}
+
 // RandomReader reads a file at any offset, as zip archives need.
 type RandomReader interface {
 	io.ReaderAt

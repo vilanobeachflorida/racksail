@@ -298,6 +298,12 @@ func demoUnraid() remote.MemFS {
 			"  <Config Name=\"Data\" Target=\"/app/data\" Default=\"/mnt/user/appdata/uptime-kuma\" Mode=\"rw\" Type=\"Path\">/mnt/user/appdata/uptime-kuma</Config>\n" +
 			"</Container>\n",
 		"var/lib/docker/containers/" + kuma + "/config.v2.json": `{"ID":"` + kuma + `","Name":"/uptime-kuma","State":{"Running":true}}`,
+		// isos was made with mkdir and its settings never saved, so only
+		// emhttp's list of the shares and its folder say it is there.
+		"var/local/emhttp/shares.ini": "[\"appdata\"]\nname=\"appdata\"\ncomment=\"Containers' own data\"\nuseCache=\"only\"\ncachePool=\"cache\"\n" +
+			"[\"domains\"]\nname=\"domains\"\ncomment=\"VMs' disks\"\nuseCache=\"only\"\ncachePool=\"cache\"\n" +
+			"[\"isos\"]\nname=\"isos\"\ncomment=\"\"\nuseCache=\"no\"\ncachePool=\"\"\n" +
+			"[\"photos\"]\nname=\"photos\"\ncomment=\"Family photos\"\nuseCache=\"no\"\ncachePool=\"\"\n",
 		"var/local/emhttp/disks.ini": "[\"parity\"]\nidx=\"0\"\nname=\"parity\"\ndevice=\"sdb\"\nid=\"DEMO_HDD_4TB_DEMOPAR1\"\nstatus=\"DISK_OK\"\n" +
 			"size=\"3907018532\"\ntype=\"Parity\"\nfsType=\"\"\n" +
 			"[\"disk1\"]\nidx=\"1\"\nname=\"disk1\"\ndevice=\"sdc\"\nid=\"DEMO_HDD_4TB_DEMODAT1\"\nstatus=\"DISK_OK\"\n" +
@@ -318,6 +324,7 @@ func demoUnraid() remote.MemFS {
 			"  </devices>\n</domain>\n",
 		"mnt/user/appdata/uptime-kuma/kuma.db": "the demo monitors\n",
 		"mnt/user/domains/Debian/vdisk1.img":   "the demo VM's disk\n",
+		"mnt/user/isos/debian-13.iso":          "a demo installer image\n",
 		"mnt/user/photos/2026/beach.jpg":       "a demo photo\n",
 	}, nil, nil)
 }

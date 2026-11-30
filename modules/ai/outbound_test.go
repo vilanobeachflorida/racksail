@@ -127,7 +127,7 @@ func TestNoToolSendsAnything(t *testing.T) {
 // addressField finds the fields whose names say they hold an address, a
 // host or what is sent somewhere.
 var addressField = regexp.MustCompile(`(?i)^(e?mails?|contacts?|supportEmail|supportUrl|forwardTo|forwards?|forwarders|relays?|postmaster|recipients?|to|cc|bcc|` +
-	`urls?|uris?|redirectUris|logoutUris|endpoints?|webhooks?|callbacks?|hosts?|hostname|address(es)?|upstreams?|targets?|registry|registryMirrors|mirrors?|image|compose)$`)
+	`urls?|uris?|redirectUris|logoutUris|endpoints?|webhooks?|callbacks?|hosts?|hostname|nameservers?|address(es)?|upstreams?|targets?|registry|registryMirrors|mirrors?|image|compose)$`)
 
 // addressFormats are the schema formats of addresses.
 var addressFormats = []string{"uri", "url", "iri", "email", "idn-email", "hostname", "idn-hostname"}

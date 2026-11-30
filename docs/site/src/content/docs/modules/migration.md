@@ -40,7 +40,7 @@ The plan's screen chooses what comes over: tick the accounts, give them other na
 
 The **Copies** tab has a **bandwidth cap**, in KiB a second, for each copy of files and each database dump, so the old server keeps serving while it is read. Mail copied over IMAP isn't capped, since `mbsync` has no such setting.
 
-Sites' files are read on the old server as the user they belong to rather than as root: a panel account's own user, or on any other server the owner of the site's directory, unless you choose another on the mapping screen. A link someone makes on the old server while the migration runs then leads nowhere that user couldn't read already. The **Copies** tab says who each copy was read as, and how many files that user couldn't read, which stayed behind.
+Sites' files are read on the old server as the user they belong to rather than as root: a panel account's own user, or on any other server the owner of the site's directory, unless you choose another on the mapping screen. A link someone makes on the old server while the migration runs then leads nowhere that user couldn't read already. The **Copies** tab says who each copy was read as, and how many files that user couldn't read, which stayed behind. Copies of an Unraid server's apps' data and shares keep the owners their files have on the old server, by number, and the tab says how many did and names the owners this server keeps for itself, whose files are the migration user's.
 
 ## What comes over, and where it goes
 

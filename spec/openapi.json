@@ -44273,9 +44273,29 @@
             "description": "How it is copied",
             "type": "string"
           },
+          "ownersKept": {
+            "description": "How many files, directories and links have the owners they have on the source",
+            "format": "int64",
+            "type": "integer"
+          },
+          "ownersRefused": {
+            "description": "How many have an owner or group this server keeps for itself, and stay the migration user's",
+            "format": "int64",
+            "type": "integer"
+          },
           "readAs": {
             "description": "The user on the source the copy read as, so it brought nothing that user couldn't read",
             "type": "string"
+          },
+          "refusedOwners": {
+            "description": "The first of the owners refused, as uid:gid",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "sizeBytes": {
             "description": "What it takes here, in bytes",

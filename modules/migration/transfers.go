@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
 	"path"
@@ -762,6 +763,26 @@ func (m *Module) copyMounted(ctx context.Context, o *opened, t hooks.ImportTrans
 	return remote.CopyMountedPath(ctx, m.services().Agent, o.mig.ID, remote.CopyMountedInput{
 		Root: root, Path: rel, Dest: dest.path, Directory: dest.dir, Exclude: t.Exclude, MaxBytes: o.room(ctx),
 	})
+}
+
+// keepMountedOwners gives what a mounted transfer's copy wrote the owners
+// its files have where its place is mounted.
+func (m *Module) keepMountedOwners(ctx context.Context, o *opened, t hooks.ImportTransfer, dest copyDest) (remote.OwnersStats, error) {
+	root, rel, err := placePath(t, o.mounts())
+	if err != nil {
+		return remote.OwnersStats{}, err
+	}
+	return remote.KeepMountedOwners(ctx, m.services().Agent, o.mig.ID, root, rel, dest.path)
+}
+
+// keptOwners records what giving a copy the owners its files have on the
+// source did, and warns of those refused.
+func keptOwners(st *TransferState, owners remote.OwnersStats, rep jobs.Reporter) {
+	st.OwnersKept, st.OwnersRefused, st.RefusedOwners = owners.Set, owners.Refused, owners.RefusedOwners
+	if owners.Refused > 0 {
+		rep.Log(slog.LevelWarn, "files whose owners this server keeps for itself stay the migration user's", "item", st.Item, "data", st.Data,
+			"files", owners.Refused, "owners", owners.RefusedOwners)
+	}
 }
 
 // checkAdopted checks an adopt transfer's data is where it says, in a

@@ -266,6 +266,8 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 	}
 	copier, _ := o.inner.(source.Copier)
 	ownCopy := func(t hooks.ImportTransfer) bool { return copier != nil && copier.Copies(t) }
+	keeper, _ := o.inner.(source.OwnerKeeper)
+	keepsOwners := func(t hooks.ImportTransfer) bool { return keeper != nil && keeper.KeepsOwners(t) }
 	dests := make([]copyDest, len(transfers))
 	states := make([]TransferState, len(transfers))
 	for i, t := range transfers {
@@ -346,7 +348,19 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 				if isPasswordData(t.Data) {
 					stats, as, err = pullPasswordFile(ctx, s, mig, t, dest)
 				} else if as, err = readAs(s, t, it.Title); err == nil {
-					stats, err = s.Pull(ctx, as, t.Path, dest, dir, t.Exclude, mig.Spec.BandwidthKiB)
+					// rsync writes as the migration's user, whom the owners
+					// the last copy kept would keep out.
+					if keepsOwners(t) {
+						_, err = remote.Reclaim(ctx, m.services().Agent, mig.ID, dest)
+					}
+					if err == nil {
+						stats, err = s.Pull(ctx, as, t.Path, dest, dir, t.Exclude, mig.Spec.BandwidthKiB)
+					}
+					if err == nil && keepsOwners(t) {
+						var owners remote.OwnersStats
+						owners, err = s.KeepOwners(ctx, t.Path, dest)
+						keptOwners(st, owners, rep)
+					}
 				}
 				if as == "" {
 					as = t.As
@@ -387,6 +401,13 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 			var stats remote.CopyStats
 			if stats, err = m.copyMounted(ctx, o, t, dests[i]); err == nil {
 				st.SizeBytes, st.Files, st.Copied = stats.Bytes, stats.Files, stats.Copied
+				// The agent copies as root, so a copy again needs nothing
+				// given back first.
+				if keepsOwners(t) {
+					var owners remote.OwnersStats
+					owners, err = m.keepMountedOwners(ctx, o, t, dests[i])
+					keptOwners(st, owners, rep)
+				}
 			}
 		case t.Method == hooks.TransferAdopt:
 			// The data stays where it is; the import reads it in place.

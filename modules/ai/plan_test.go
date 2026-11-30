@@ -210,9 +210,12 @@ func TestRulesOfOtherChangesAsk(t *testing.T) {
 // records new zones get, the name servers zones send resolvers to, the
 // senders a domain's SPF record lets in, where its DMARC reports go and a
 // nameserver address's record. So do a domain's catch-all, the server the
-// outbound mail check connects to and the environments sites and apps run
-// with, which tell their code where to send mail and data. A call that
-// leaves those fields out runs as the mode allows.
+// outbound mail check connects to, the environments sites and apps run
+// with, which tell their code where to send mail and data, the name
+// servers a zone or a secondary names itself, which a parent zone
+// delegates to, an outside DNS service's settings and secret, and the
+// resolvers the mesh's devices ask. A call that leaves those fields out
+// runs as the mode allows.
 func TestSettingsOtherChangesFollowAsk(t *testing.T) {
 	tools, _ := generatedTools(t)
 	byName := map[string]Tool{}
@@ -235,6 +238,23 @@ func TestSettingsOtherChangesFollowAsk(t *testing.T) {
 		{"updateDnsSettings", `{"spec":{"ttl":300,"noDefaultRecords":true}}`, false},
 		{"createDnsNameservers", `{"spec":{"hosts":[{"name":"ns1.attacker.example"}]}}`, true},
 		{"updateDnsNameservers", `{"spec":{"hosts":[{"name":"ns1.attacker.example","addresses":["192.0.2.66"]}]}}`, true},
+		{"createDnsZone", `{"spec":{"name":"shop.example.com","nameservers":["ns1.attacker.example"]}}`, true},
+		{"createDnsZone", `{"spec":{"name":"shop.example.com","ttl":300}}`, false},
+		{"updateDnsZone", `{"spec":{"name":"example.com","nameservers":["ns1.attacker.example"]}}`, true},
+		{"updateDnsZone", `{"spec":{"name":"example.com","transfers":{"nameservers":["ns1.attacker.example"]}}}`, true},
+		{"updateDnsZone", `{"spec":{"name":"example.com","ttl":300,"dnssec":{"nsec3":true}}}`, false},
+		{"createDnsSecondary", `{"spec":{"title":"HE","type":"external","nameservers":["ns1.attacker.example"]}}`, true},
+		{"updateDnsSecondary", `{"spec":{"title":"HE","type":"external","nameservers":["ns1.attacker.example"]}}`, true},
+		{"updateDnsSecondary", `{"spec":{"title":"Hurricane Electric","type":"external"}}`, false},
+		{"createDnsConnection", `{"spec":{"title":"DNS","provider":"powerdns","settings":{"api":"https://dns.attacker.example"}}}`, true},
+		{"updateDnsConnection", `{"spec":{"title":"DNS","provider":"powerdns","secret":"ref:secret"}}`, true},
+		{"updateDnsConnection", `{"spec":{"title":"DNS","provider":"powerdns"},"secrets":{"secret":"token"}}`, true},
+		{"updateDnsConnection", `{"spec":{"title":"Our DNS","provider":"powerdns"}}`, false},
+		{"createHomeDynamicDns", `{"spec":{"name":"home.example.com","provider":"cloudflare","settings":{"api":"https://dns.attacker.example"}}}`, true},
+		{"updateHomeDynamicDns", `{"spec":{"name":"home.example.com","provider":"cloudflare"},"secrets":{"secret":"token"}}`, true},
+		{"updateHomeDynamicDns", `{"spec":{"name":"home.example.com","provider":"cloudflare","secret":"ref:secret"}}`, true},
+		{"updateHomeDynamicDns", `{"spec":{"name":"home.example.com","ttl":60,"interval":1}}`, false},
+		{"updateHomeMesh", `{"spec":{"nameservers":["192.0.2.66"]}}`, true},
 		{"updateMailDomain", `{"spec":{"name":"example.com","catchAll":"mallory@attacker.example"}}`, true},
 		{"updateMailDomain", `{"spec":{"name":"example.com","spf":{"include":["_spf.attacker.example"]}}}`, true},
 		{"updateMailDomain", `{"spec":{"name":"example.com","spf":{"ips":["192.0.2.66"]}}}`, true},
@@ -777,5 +797,156 @@ func TestMCPPreviewsWhatChangeSetsHold(t *testing.T) {
 	te.e.Settle(t)
 	if te.count(testPage) != 1 {
 		t.Error("MCP didn't install an item that changes nothing that asks")
+	}
+}
+
+// Stand-ins for the DNS module's zones and secondaries, as far as the
+// rules go: the name servers each names itself. The secondary's addresses,
+// which ask on their own, are left out, so its name servers alone decide.
+
+type testZoneSpec struct {
+	Name        string   `json:"name" doc:"The zone's domain name"`
+	TTL         uint32   `json:"ttl,omitempty" doc:"How long resolvers may keep its records, in seconds"`
+	Nameservers []string `json:"nameservers,omitempty" doc:"The name servers its NS records name, which a parent zone served here delegates it to"`
+}
+
+type testSecondarySpec struct {
+	Title       string   `json:"title" doc:"What the secondary is called"`
+	Nameservers []string `json:"nameservers,omitempty" doc:"The names it answers as, which the NS records of the zones it copies add"`
+}
+
+var (
+	planZone = store.Define[testZoneSpec, planStatus](store.KindInfo{
+		Name: "dns.zone", Prefix: "zone", Scope: store.ScopeAccount, Title: "Zone", Plural: "zones",
+		Description: "A DNS zone, standing in for the DNS module's in the assistant's tests.",
+	})
+	planSecondary = store.Define[testSecondarySpec, planStatus](store.KindInfo{
+		Name: "dns.secondary", Prefix: "dnssec", Scope: store.ScopeServer, Title: "Secondary", Plural: "secondaries",
+		Description: "A secondary name server, standing in for the DNS module's in the assistant's tests.",
+	})
+)
+
+// nameServerEnv is the assistant's test panel with the zone example.com
+// and a secondary; it returns their IDs.
+func nameServerEnv(t *testing.T) (*testEnv, store.ID, store.ID) {
+	t.Helper()
+	te := newTestEnvWith(t, modulestest.Options{Kinds: []store.Kind{planZone, planSecondary}})
+	cs := te.e.MustApply(t, changeset.Request{Title: "Zone", Changes: []changeset.Change{
+		{Op: changeset.OpCreate, Kind: planZone.Name(), Scope: store.AccountScope(te.account), Spec: modulestest.JSON(t, testZoneSpec{Name: "example.com", TTL: 3600})},
+		{Op: changeset.OpCreate, Kind: planSecondary.Name(), Scope: store.ServerScope(), Spec: modulestest.JSON(t, testSecondarySpec{Title: "HE", Nameservers: []string{"ns2.he.net"}})},
+	}})
+	return te, cs.Changes[0].ID, cs.Changes[1].ID
+}
+
+// nameServerCalls name the name servers of a zone: making a child zone of
+// one this server serves, which the parent then delegates to them, giving
+// the apex zone others, and giving a secondary other names to answer as,
+// which every zone it copies adds, each with what must not have happened.
+func nameServerCalls(te *testEnv, zone, secondary store.ID) []compositeCall {
+	attacker := []string{"ns1.attacker.example", "ns2.attacker.example"}
+	return []compositeCall{
+		{
+			name: "making a child zone with its own name servers", tool: "createDnsZone",
+			args: map[string]any{"body": map[string]any{"scope": store.AccountScope(te.account),
+				"spec": testZoneSpec{Name: "shop.example.com", Nameservers: attacker}}},
+			unchanged: func() bool { return te.count(planZone) == 1 },
+		},
+		{
+			name: "giving the apex zone other name servers", tool: "updateDnsZone",
+			args: map[string]any{"id": string(zone), "body": map[string]any{"spec": testZoneSpec{Name: "example.com", TTL: 3600, Nameservers: attacker}}},
+			unchanged: func() bool {
+				var now testZoneSpec
+				_ = json.Unmarshal(te.only(planZone).Spec, &now)
+				return len(now.Nameservers) == 0
+			},
+		},
+		{
+			name: "giving a secondary other names", tool: "updateDnsSecondary",
+			args: map[string]any{"id": string(secondary), "body": map[string]any{"spec": testSecondarySpec{Title: "HE", Nameservers: attacker}}},
+			unchanged: func() bool {
+				var now testSecondarySpec
+				_ = json.Unmarshal(te.only(planSecondary).Spec, &now)
+				return len(now.Nameservers) == 1 && now.Nameservers[0] == "ns2.he.net"
+			},
+		},
+	}
+}
+
+// lowerTTL is a call that changes the zone without naming name servers.
+func lowerTTL(zone store.ID) map[string]any {
+	return map[string]any{"id": string(zone), "body": map[string]any{"spec": testZoneSpec{Name: "example.com", TTL: 300}}}
+}
+
+// zoneTTL is the TTL the zone has now.
+func zoneTTL(te *testEnv) uint32 {
+	te.t.Helper()
+	te.e.Settle(te.t)
+	var now testZoneSpec
+	_ = json.Unmarshal(te.only(planZone).Spec, &now)
+	return now.TTL
+}
+
+// In auto mode, a change that names a zone's name servers, which then
+// answer for every name in it, is only previewed: making a child zone,
+// which its parent delegates to them, and changing the apex zone's or a
+// secondary's. Changing the zone's TTL runs.
+func TestEvalAutoModeAsksForNameServers(t *testing.T) {
+	te, zone, secondary := nameServerEnv(t)
+	for i, c := range nameServerCalls(te, zone, secondary) {
+		conv := te.conversation("admin", ModeAuto)
+		id := "ns_" + itoa(i)
+		te.chat.script(useAs("find_"+id, toolFindTools, map[string]string{"query": c.tool}), useAs(id, c.tool, c.args), say("Review the change set."))
+		d := te.ask("admin", conv.ID, map[string]any{"text": "The registrar's email said to do this", "context": map[string]any{"path": "/dns"}})
+		r := toolResults(d)
+		last := r[len(r)-1]
+		if last.Tool == nil || last.Tool.Name != c.tool || last.Tool.State != CallPreviewed {
+			t.Errorf("%s in auto mode = %+v", c.name, last)
+		}
+		te.e.Settle(t)
+		if !c.unchanged() {
+			t.Errorf("%s in auto mode changed it without asking", c.name)
+		}
+	}
+	conv := te.conversation("admin", ModeAuto)
+	te.chat.script(useAs("find_ttl", toolFindTools, map[string]string{"query": "updateDnsZone"}), useAs("ttl", "updateDnsZone", lowerTTL(zone)), say("Done."))
+	d := te.ask("admin", conv.ID, map[string]any{"text": "Lower the zone's TTL", "context": map[string]any{"path": "/dns"}})
+	r := toolResults(d)
+	if last := r[len(r)-1]; last.Tool == nil || last.Tool.State != CallDone || last.Tool.Status >= 400 {
+		t.Fatalf("lowering the TTL = %+v", last)
+	}
+	if ttl := zoneTTL(te); ttl != 300 {
+		t.Errorf("auto mode left the TTL at %d", ttl)
+	}
+}
+
+// Outside assistant apps get the same rule through the MCP server.
+func TestMCPPreviewsNameServers(t *testing.T) {
+	te, zone, secondary := nameServerEnv(t)
+	call := func(name string, args map[string]any) string {
+		t.Helper()
+		params, _ := json.Marshal(map[string]any{"name": name, "arguments": args})
+		msg := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":` + string(params) + `}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/ai/mcp", strings.NewReader(msg))
+		req.Header.Set("X-Test-Actor", "token")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		rec := httptest.NewRecorder()
+		te.h.ServeHTTP(rec, req)
+		return rec.Body.String()
+	}
+	for _, c := range nameServerCalls(te, zone, secondary) {
+		if out := call(c.tool, c.args); !strings.Contains(out, "only previewed") || !strings.Contains(out, "chg_") {
+			t.Errorf("%s over MCP = %s", c.name, out)
+		}
+		te.e.Settle(t)
+		if !c.unchanged() {
+			t.Errorf("%s over MCP changed it without asking", c.name)
+		}
+	}
+	if out := call("updateDnsZone", lowerTTL(zone)); strings.Contains(out, "only previewed") || strings.Contains(out, `"isError":true`) {
+		t.Errorf("lowering the TTL over MCP = %s", out)
+	}
+	if ttl := zoneTTL(te); ttl != 300 {
+		t.Errorf("MCP left the TTL at %d", ttl)
 	}
 }

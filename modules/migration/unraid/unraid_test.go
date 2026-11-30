@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -541,6 +542,36 @@ func TestValidateOptions(t *testing.T) {
 	}
 }
 
+// The source's description holds for every way in: the disks move in only
+// with the flash drive here, and are kept or copied, while over SSH the
+// files are copied and the disks stay. The new-migration screen says it in
+// the same words.
+func TestDescription(t *testing.T) {
+	s, ok := source.Lookup(Name)
+	if !ok {
+		t.Fatal("the source isn't registered")
+	}
+	for _, want := range []string{"flash drive here, the old disks move into this server", "keeps them as its pools", "copies their files onto its own pools",
+		"over SSH, the files are copied across the network and the disks stay in the old server"} {
+		if !strings.Contains(s.Description, want) {
+			t.Errorf("the description doesn't say %q: %s", want, s.Description)
+		}
+	}
+	raw, err := os.ReadFile("../../../ui/src/modules/migration/screens/messages/en.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog map[string]string
+	if err := json.Unmarshal(raw, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"migration.source.unraid.title": s.Title, "migration.source.unraid.description": s.Description} {
+		if got := catalog[id]; got != want {
+			t.Errorf("the screens' catalog says %q as %s, which the source says as %q", got, id, want)
+		}
+	}
+}
+
 func TestParseCfg(t *testing.T) {
 	got := parseCfg([]byte("# comment\nNAME=\"Tower\"\nCOMMENT='it''s'\nIPADDR[0]=\"192.0.2.1\"\nbare=word # note\nquoted=\"a \\\"b\\\" c\"\nnot a setting\n=empty\nkey with space=\"x\"\n"))
 	want := map[string]string{"NAME": "Tower", "COMMENT": "it", "IPADDR[0]": "192.0.2.1", "bare": "word", "quoted": `a "b" c`}
@@ -559,7 +590,11 @@ func TestParseCfg(t *testing.T) {
 	if serialOf("WDC_WD80EFAX-68KNBN0_VAJPAR01") != "VAJPAR01" || serialOf("PLAIN") != "PLAIN" || serialOf("TRAILING_") != "TRAILING_" {
 		t.Error("serials")
 	}
-	for in, want := range map[string]int{"8388608|KiB": 8192, "2|GiB": 2048, "1073741824|b": 1024, "x|KiB": 0, "5|parsec": 0, "-1|": 0} {
+	for in, want := range map[string]int{"8388608|KiB": 8192, "2|GiB": 2048, "1073741824|b": 1024, "x|KiB": 0, "5|parsec": 0, "-1|": 0,
+		"1|TiB": 1 << 20, "2|T": 2 << 20, "1|TB": 953674, "1024|TiB": 1 << 30, "1025|TiB": 0,
+		// Values that overflow once scaled: into a negative size, or a
+		// small one that looks right.
+		"8589934593|GiB": 0, "18014398509481985|GiB": 0, "9223372037|GB": 0, "9223372036854775807|KiB": 0} {
 		v, u, _ := strings.Cut(in, "|")
 		if got := memoryMB(v, u); got != want {
 			t.Errorf("memory %s = %d, want %d", in, got, want)

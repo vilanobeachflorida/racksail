@@ -280,6 +280,13 @@ type TransferState struct {
 	// InPlace is where data that stays where it is, on a pool taken in,
 	// is read from by the import.
 	InPlace string `json:"inPlace,omitempty" doc:"Where the data is read from where it is, on one of the source's pools taken in, rather than copied"`
+	// OwnersKept counts what a copy that keeps the owners files have on
+	// the source gave them, and OwnersRefused what has an owner or group
+	// this server keeps for itself, which stays the migration user's,
+	// RefusedOwners naming the first of those as uid:gid.
+	OwnersKept    int64    `json:"ownersKept,omitempty" doc:"How many files, directories and links have the owners they have on the source"`
+	OwnersRefused int64    `json:"ownersRefused,omitempty" doc:"How many have an owner or group this server keeps for itself, and stay the migration user's"`
+	RefusedOwners []string `json:"refusedOwners,omitempty" doc:"The first of the owners refused, as uid:gid"`
 }
 
 // ImportRecord is a change set that imported accounts.

@@ -96,34 +96,44 @@ type templateXML struct {
 // would say them, but for those the template's Config elements say
 // already, as some templates keep both.
 func (t templateXML) legacyConfigs() []TemplateConfig {
-	var out []TemplateConfig
-	has := func(typ string, same func(TemplateConfig) bool) bool {
-		return slices.ContainsFunc(slices.Concat(t.Configs, out), func(c TemplateConfig) bool { return strings.EqualFold(c.Type, typ) && same(c) })
-	}
 	proto := func(mode string) string {
 		if strings.EqualFold(strings.TrimSpace(mode), "udp") {
 			return "udp"
 		}
 		return "tcp"
 	}
-	for _, p := range t.Networking.Publish.Ports {
-		target := strings.TrimSpace(p.ContainerPort)
-		if target != "" && !has("Port", func(c TemplateConfig) bool {
-			return strings.TrimSpace(c.Target) == target && proto(c.Mode) == proto(p.Protocol)
-		}) {
-			out = append(out, TemplateConfig{Type: "Port", Target: target, Mode: proto(p.Protocol), Value: strings.TrimSpace(p.HostPort)})
+	// What a setting is about: its type and target, and a port's protocol.
+	// Each is looked up in a set, as a template may hold thousands.
+	about := func(c TemplateConfig) string {
+		typ, target := strings.ToLower(c.Type), strings.TrimSpace(c.Target)
+		switch typ {
+		case "port":
+			target += "/" + proto(c.Mode)
+		case "path":
+			target = path.Clean(target)
 		}
+		return typ + "\x00" + target
+	}
+	said := make(map[string]bool, len(t.Configs))
+	for _, c := range t.Configs {
+		said[about(c)] = true
+	}
+	var out []TemplateConfig
+	add := func(c TemplateConfig) {
+		if c.Target == "" || said[about(c)] {
+			return
+		}
+		said[about(c)] = true
+		out = append(out, c)
+	}
+	for _, p := range t.Networking.Publish.Ports {
+		add(TemplateConfig{Type: "Port", Target: strings.TrimSpace(p.ContainerPort), Mode: proto(p.Protocol), Value: strings.TrimSpace(p.HostPort)})
 	}
 	for _, v := range t.Data.Volumes {
-		target := strings.TrimSpace(v.ContainerDir)
-		if target != "" && !has("Path", func(c TemplateConfig) bool { return path.Clean(strings.TrimSpace(c.Target)) == path.Clean(target) }) {
-			out = append(out, TemplateConfig{Type: "Path", Target: target, Mode: strings.TrimSpace(v.Mode), Value: strings.TrimSpace(v.HostDir)})
-		}
+		add(TemplateConfig{Type: "Path", Target: strings.TrimSpace(v.ContainerDir), Mode: strings.TrimSpace(v.Mode), Value: strings.TrimSpace(v.HostDir)})
 	}
 	for _, v := range t.Environment.Variables {
-		if name := strings.TrimSpace(v.Name); name != "" && !has("Variable", func(c TemplateConfig) bool { return strings.TrimSpace(c.Target) == name }) {
-			out = append(out, TemplateConfig{Type: "Variable", Target: name, Value: v.Value})
-		}
+		add(TemplateConfig{Type: "Variable", Target: strings.TrimSpace(v.Name), Value: v.Value})
 	}
 	return out
 }
@@ -453,33 +463,43 @@ func hexPart(s string, width int) string {
 	return fmt.Sprintf("%0*x", width, n)
 }
 
+// maxMemory is the most memory a VM's definition is read to have, in
+// bytes: a PiB, past which it is wrong rather than large.
+const maxMemory = 1 << 50
+
 // memoryMB reads libvirt's memory, in KiB unless its unit says otherwise.
 func memoryMB(value, unit string) int {
 	n, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
 	if err != nil || n <= 0 {
 		return 0
 	}
-	var bytes int64
+	var scale int64
 	switch strings.ToLower(strings.TrimSpace(unit)) {
 	case "b", "bytes":
-		bytes = n
+		scale = 1
 	case "", "k", "kib":
-		bytes = n << 10
+		scale = 1 << 10
 	case "kb":
-		bytes = n * 1000
+		scale = 1000
 	case "m", "mib":
-		bytes = n << 20
+		scale = 1 << 20
 	case "mb":
-		bytes = n * 1000 * 1000
+		scale = 1000 * 1000
 	case "g", "gib":
-		bytes = n << 30
+		scale = 1 << 30
 	case "gb":
-		bytes = n * 1000 * 1000 * 1000
+		scale = 1000 * 1000 * 1000
+	case "t", "tib":
+		scale = 1 << 40
+	case "tb":
+		scale = 1000 * 1000 * 1000 * 1000
 	default:
 		return 0
 	}
-	if bytes > 1<<50 {
+	// Bounded before it is scaled, which a larger value would overflow
+	// into a negative size, or a small one that looks right.
+	if n > maxMemory/scale {
 		return 0
 	}
-	return int(bytes >> 20)
+	return int(n * scale >> 20)
 }

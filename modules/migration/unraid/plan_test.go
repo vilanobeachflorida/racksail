@@ -2,8 +2,10 @@ package unraid
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -281,6 +283,48 @@ func TestTemplatesOfVersionOne(t *testing.T) {
 	}
 }
 
+// A template that keeps settings both as Config elements and the older
+// way reads each once, and one that holds thousands of the older ones is
+// read in memory that grows with it rather than with its square.
+func TestLegacySettingsReadOnce(t *testing.T) {
+	tmpl, err := parseTemplate([]byte(`<Container><Name>a</Name><Repository>a/a</Repository>` +
+		`<Config Type="Port" Target="8080" Mode="tcp">80</Config><Config Type="Path" Target="/config/">/mnt/user/appdata/a</Config><Config Type="Variable" Target="PUID">99</Config>` +
+		`<Networking><Publish><Port><HostPort>81</HostPort><ContainerPort>8080</ContainerPort><Protocol>tcp</Protocol></Port>` +
+		`<Port><HostPort>82</HostPort><ContainerPort>8080</ContainerPort><Protocol>udp</Protocol></Port>` +
+		`<Port><HostPort>83</HostPort><ContainerPort> 8080 </ContainerPort><Protocol>UDP</Protocol></Port></Publish></Networking>` +
+		`<Data><Volume><HostDir>/mnt/user/x</HostDir><ContainerDir>/config</ContainerDir></Volume><Volume><HostDir>/mnt/user/media</HostDir><ContainerDir>/media</ContainerDir></Volume></Data>` +
+		`<Environment><Variable><Name>PUID</Name><Value>1000</Value></Variable><Variable><Name>TZ</Name><Value>UTC</Value></Variable>` +
+		`<Variable><Name> TZ </Name><Value>CET</Value></Variable><Variable><Name> </Name><Value>x</Value></Variable></Environment></Container>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range tmpl.Configs {
+		got = append(got, c.Type+" "+c.Target+" "+c.Mode+" "+strings.TrimSpace(c.Value))
+	}
+	want := []string{"Port 8080 tcp 80", "Path /config/  /mnt/user/appdata/a", "Variable PUID  99", "Port 8080 udp 82", "Path /media  /mnt/user/media", "Variable TZ  UTC"}
+	if !slices.Equal(got, want) {
+		t.Errorf("settings %q, want %q", got, want)
+	}
+	var b strings.Builder
+	b.WriteString(`<Container><Repository>a/a</Repository><Environment>`)
+	const n = 6000
+	for i := range n {
+		fmt.Fprintf(&b, "<Variable><Name>V%d</Name><Value>x</Value></Variable>", i)
+	}
+	b.WriteString(`</Environment></Container>`)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	tmpl, err = parseTemplate([]byte(b.String()))
+	runtime.ReadMemStats(&after)
+	if err != nil || len(tmpl.Configs) != n {
+		t.Fatalf("%d settings, %v", len(tmpl.Configs), err)
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 256<<20 {
+		t.Errorf("reading %d settings took %d MiB", n, alloc>>20)
+	}
+}
+
 // An app that mounts the apps' folder itself, as a backup app does, mounts
 // the share the other apps' data is in, rather than taking all of it as
 // its own data, which would copy every app's data twice.
@@ -347,21 +391,21 @@ func TestVMsUnmeasuredOverSSH(t *testing.T) {
 	}
 }
 
-// Copies don't keep who owned the files, which the plan says of the apps'
-// data; data taken in place keeps its owners.
+// Copies keep the owners files have on the old server, but those this
+// server keeps for itself, which the plan says of the apps' data; data
+// taken in place stays as it is.
 func TestCopiedAppDataOwners(t *testing.T) {
 	f := fixtureFiles(t)
 	for _, c := range []struct {
-		opts       Options
-		warned     bool
-		inPlaceToo bool
-	}{{Options{}, false, false}, {Options{Copy: true}, true, true}, {Options{Network: true}, true, false}} {
+		opts   Options
+		warned bool
+	}{{Options{}, false}, {Options{Copy: true}, true}, {Options{Network: true}, true}} {
 		p := planOf(t, f, c.opts)
-		if got := hasWarning(p, "The data of", "Plex-Media-Server", "pihole", "copies don't keep who owned the files"); got != c.warned {
+		if got := hasWarning(p, "The data of", "Plex-Media-Server", "pihole", "copied with the owners its files have on the old server", "keeps for itself", "Copies tab"); got != c.warned {
 			t.Errorf("%+v: warned %v of the owners: %+v", c.opts, got, p.inv.Warnings)
 		}
-		if got := hasWarning(p, "Disks that stay as pools of this server's keep their files as they are"); got != c.inPlaceToo {
-			t.Errorf("%+v: says the disks may stay: %v", c.opts, got)
+		if hasWarning(p, "don't keep who owned the files") {
+			t.Errorf("%+v: says copies don't keep the owners", c.opts)
 		}
 	}
 }
@@ -435,7 +479,7 @@ func TestGuidesAssignments(t *testing.T) {
 	}
 	// The commands it gives for the flash drive write the files the scan
 	// reads there.
-	for _, file := range []string{flashDisks, flashSizes, flashContainers, flashLibvirt} {
+	for _, file := range []string{flashDisks, flashShares, flashSizes, flashContainers, flashLibvirt} {
 		if !strings.Contains(string(guide), "/boot/"+file) {
 			t.Errorf("the guide doesn't say how to write %s", file)
 		}
