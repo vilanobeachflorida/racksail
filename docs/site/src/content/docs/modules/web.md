@@ -123,7 +123,7 @@ Variables in **Settings → Environment** reach every process, build and job of 
 
 ## Staging
 
-**Make a staging copy** on a site's **Overview** makes a copy with the same settings at a temporary address, filled with production's live files and, when asked, a copy of its database in one of its own, with production's address rewritten for WordPress. Search engines are kept out. **Push to production** copies the staging site's files, its database or both back, after a snapshot of production where the storage allows one; **Copy production again** starts over.
+**Make a staging copy** on a site's **Overview** makes a copy with the same settings at a temporary address, filled with production's live files and, when asked, a copy of its database in one of its own, with production's address rewritten for WordPress. Search engines are kept out. **Push to production** copies the staging site's files, its database or both back, after a snapshot of production where the storage allows one; **Copy production again** starts over. Both are in the staging site's **More actions**. For a site with releases, the files pushed become a new release of production, which stays live until the next deploy or rollback, and undoing the push goes back to the release production ran before.
 
 ## PHP
 
