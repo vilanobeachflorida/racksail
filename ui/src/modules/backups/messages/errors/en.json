@@ -8,7 +8,7 @@
   "error.backups.destination_unknown": "{destination} isn't a destination of this server.",
   "error.backups.host_key": "{host} answered with no key, or one that isn't valid: {reason}.",
   "error.backups.import_elsewhere": "{what} runs on {server}, another server of the cluster, and archives are imported only into accounts on the panel's own server. Move the account there first.",
-  "error.backups.import_too_big":"The archive unpacks to {over, select, yes {more than {size}} other {{size}}}, and {limit, select, plan {the account's plan leaves room for {room}} other {the server has room for {room}}}.",
+  "error.backups.import_too_big": "The archive unpacks to {over, select, yes {more than {size}} other {{size}}}, and {limit, select, plan {the account's plan leaves room for {room}} other {the server has room for {room}}}.",
   "error.backups.key_managed": "The backup key is only made and replaced through the key ceremony, which shows it once.",
   "error.backups.local_elsewhere": "{what} runs on {server}, and {destination} keeps its backups on the panel's own server, out of that server's reach. Use a destination that server reaches over the network.",
   "error.backups.local_path": "{path} can't hold a repository: {reason}.",
