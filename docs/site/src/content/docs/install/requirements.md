@@ -29,15 +29,22 @@ A public IPv4 address, IPv6, or both work. Servers behind NAT, as on most clouds
 
 ## Ports
 
-Racksail's firewall denies everything by default and opens a port only while a module that needs it is active.
+Racksail's firewall denies everything by default and opens a port only while something that needs it is active.
 
 | Port | For | Open when |
 |---|---|---|
-| 22/tcp | SSH and SFTP | Open, so you can always reach the server |
-| 8443/tcp | The panel | Always |
+| 22/tcp | SSH and SFTP | Always, on the port sshd listens on, so you can always reach the server |
+| 8443/tcp | The panel, on the port [`panel.listen`](../settings/#panel) names | Always |
 | 80/tcp, 443/tcp, 443/udp | Sites, and the panel under its hostname | Web hosting is active |
-| 25, 465, 587, 993, 995/tcp | Mail | Mail is active |
+| 25, 465, 587/tcp | Mail from other servers, and mail clients sending | Mail is active |
+| 143, 993, 4190/tcp | Mail clients reading over IMAP, and their filters over ManageSieve | Mail is active |
+| 110, 995/tcp | Mail clients reading over POP3 | Mail is active and POP3 is turned on |
 | 53/tcp, 53/udp | DNS | DNS is active |
+| 445/tcp, 2049/tcp | SMB and NFS file shares, from the networks the shares allow | A share uses the protocol |
+| 5353/udp, 3702/udp, 5357/tcp | Macs and Windows finding the server's SMB shares | SMB shares are announced |
+| 8444/tcp, 8446/tcp | The cluster's hub, and virtual machines moving between servers | Another server joins the cluster, from its address |
+
+Some ports are the ones you choose, and open only from where you allow: a WireGuard VPN's, a UPS shared with other machines (3493/tcp), the mesh network's relay (3478/udp), the ports of container apps and virtual machines you open, and a database server's port for its remote users.
 
 If your provider has a firewall of its own, open 8443 there for the panel, and the others as you turn modules on.
 
