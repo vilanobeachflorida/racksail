@@ -189,8 +189,10 @@ function NewDestinationScreen() {
               {intl.formatMessage(m("backups.form.cancel"))}
             </Link>
           </Button>
+          {/* Without the backup key, making it is what the page asks first. */}
           <Button
             type="submit"
+            variant={key.data?.exists === false ? "outline" : "default"}
             disabled={!kind || name.trim() === "" || key.data?.exists === false || problem !== null}
           >
             {intl.formatMessage(m("backups.form.preview"))}

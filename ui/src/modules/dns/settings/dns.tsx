@@ -99,7 +99,13 @@ function SettingsCard({
             <Button variant="outline" onClick={onReset} disabled={!dirty}>
               {intl.formatMessage(m("dns.form.reset"))}
             </Button>
-            <Button type="submit" disabled={!dirty || invalid}>
+            {/* Each part of the settings has a card of its own: only one
+                being changed shows its preview as the primary action. */}
+            <Button
+              type="submit"
+              variant={dirty ? "default" : "outline"}
+              disabled={!dirty || invalid}
+            >
               {intl.formatMessage(m("dns.action.preview"))}
             </Button>
           </CardFooter>
