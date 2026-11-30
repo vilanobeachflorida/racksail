@@ -88,6 +88,10 @@ type PlacementRanking struct {
 	// says why, unless the cluster has none.
 	Full    bool     `json:"full,omitempty" doc:"Whether no server can take a new account; the first server listed says why, unless there is none"`
 	Servers []Ranked `json:"servers" doc:"Every server, the eligible first and best first, with why the others can't take an account"`
+	// PanelOnly is what runs on the panel's own server alone, of the
+	// modules that are on, which a resource placed on another server goes
+	// without.
+	PanelOnly []string `json:"panelOnly,omitempty" enum:"scanning,adminer,builder,mail" doc:"What a resource placed on another server than the panel's own goes without, since it runs on the panel's server alone, of the modules that are on: scanning, ClamAV's malware scans, so an account's files there are scanned with the web-shell rules alone; adminer, which doesn't open the databases of a database server there; builder, its runtimes, so an account's sites there run on stock runtimes; mail, the local mail command, so an account's sites there send their mail over SMTP"`
 }
 
 type rankingInput struct {
@@ -288,7 +292,9 @@ func (m *Module) ranking(ctx context.Context, svc *modules.Services, role string
 	if err != nil {
 		return PlacementRanking{}, err
 	}
-	out := PlacementRanking{Policy: policy}
+	out := PlacementRanking{Policy: policy, PanelOnly: goesWithout(role, func(module string) bool {
+		return svc.Modules != nil && svc.Modules.State(module).IsOn()
+	})}
 	next, ranked, err := m.Suggest(ctx, svc.Store, role)
 	out.Servers = ranked
 	if out.Servers == nil {

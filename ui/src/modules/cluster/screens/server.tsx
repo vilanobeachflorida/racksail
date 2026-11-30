@@ -14,7 +14,16 @@ import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
 import { asResource, type JoinTicket, newToken, useServer } from "../api";
 import { m } from "../m";
-import { ClusterScreen, Meter, OnlineBadge, SkewBadge, TicketView, useChange } from "../parts";
+import {
+  ClusterScreen,
+  Meter,
+  OnlineBadge,
+  PanelOnlyNote,
+  SkewBadge,
+  TicketView,
+  useChange,
+  usePanelOnly,
+} from "../parts";
 
 /** A server of the cluster: whether it answers, its release, its room and what can be done with it. */
 function ServerDetail() {
@@ -28,6 +37,7 @@ function ServerDetail() {
   const api = useApi();
   const change = useChange();
   const [ticket, setTicket] = useState<JoinTicket | null>(null);
+  const panelOnly = usePanelOnly();
 
   if (isPending || !kind) {
     return (
@@ -55,6 +65,14 @@ function ServerDetail() {
     }
   };
   const joined = Boolean(st?.joinedAt);
+  // Accounts go on a server with the web role, and database servers on
+  // one with the database role, which then goes without Adminer alone.
+  const web = (server.spec.roles ?? []).includes("web");
+  const apart = web
+    ? panelOnly
+    : (server.spec.roles ?? []).includes("database")
+      ? panelOnly.filter((item) => item === "adminer")
+      : [];
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <div>
@@ -149,6 +167,13 @@ function ServerDetail() {
         <Alert tone={st.phase === "ready" ? "info" : "warning"}>{st.message}</Alert>
       ) : null}
       {ticket ? <TicketView ticket={ticket} /> : null}
+      <PanelOnlyNote
+        title={t(m("cluster.panelOnly.server"), {
+          name: server.spec.name,
+          web: web ? "yes" : "no",
+        })}
+        items={apart}
+      />
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <CardHeader>

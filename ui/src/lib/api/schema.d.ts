@@ -24077,6 +24077,8 @@ export interface components {
             full?: boolean;
             /** @description The server the next account goes to; left out when none can take it */
             next?: components["schemas"]["ClusterRanked"];
+            /** @description What a resource placed on another server than the panel's own goes without, since it runs on the panel's server alone, of the modules that are on: scanning, ClamAV's malware scans, so an account's files there are scanned with the web-shell rules alone; adminer, which doesn't open the databases of a database server there; builder, its runtimes, so an account's sites there run on stock runtimes; mail, the local mail command, so an account's sites there send their mail over SMTP */
+            panelOnly?: ("scanning" | "adminer" | "builder" | "mail")[] | null;
             /** @description The placement settings in force, with their defaults filled in */
             policy: components["schemas"]["ClusterPlacementSpec"];
             /** @description Every server, the eligible first and best first, with why the others can't take an account */

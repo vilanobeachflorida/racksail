@@ -2,6 +2,7 @@ import { Copy } from "lucide-react";
 import { type ReactNode, useCallback, useState } from "react";
 import { type IntlShape, useIntl } from "react-intl";
 import { copyText } from "@/app/identity/util";
+import { usePermission } from "@/app/modules";
 import { ChangeDialog } from "@/app/screens/changes/dialog";
 import { type ChangeRequest, useChangeFlow } from "@/app/screens/changes/flow";
 import { useKindLabels } from "@/app/screens/resources/labels";
@@ -13,11 +14,13 @@ import {
   type HubProblem,
   type JoinTicket,
   type MoveStatus,
+  type PanelOnly,
   type Refusal,
   type Role,
   type ServerStatus,
   type StandbyStatus,
   share,
+  useRanking,
 } from "./api";
 import { ClusterMessages } from "./i18n";
 import { m } from "./m";
@@ -68,6 +71,38 @@ export function refusalText(intl: IntlShape, refusal: Refusal | undefined): stri
     count: refusal.count ?? 0,
     percent: refusal.percent ?? 0,
   });
+}
+
+/**
+ * What an account, or a resource needing role, goes without on another
+ * server than the panel's own, as the placement ranking says: what the
+ * modules that are on run on the panel's server alone. Only who may see
+ * the ranking reads it; for anyone else it is empty.
+ */
+export function usePanelOnly(role: Role = "web"): readonly PanelOnly[] {
+  const allowed = usePermission();
+  const ranking = useRanking(role, allowed("cluster.server.read"));
+  return ranking.data?.panelOnly ?? [];
+}
+
+/**
+ * A note of what runs on the panel's own server alone, which something on
+ * another server goes without; nothing when it goes without nothing.
+ */
+export function PanelOnlyNote({ title, items }: { title: string; items: readonly PanelOnly[] }) {
+  const intl = useIntl();
+  if (items.length === 0) {
+    return null;
+  }
+  return (
+    <Alert tone="info" title={title}>
+      <ul className="flex list-disc flex-col gap-1 ps-5 text-sm">
+        {items.map((item) => (
+          <li key={item}>{intl.formatMessage(m(`cluster.panelOnly.${item}`))}</li>
+        ))}
+      </ul>
+    </Alert>
+  );
 }
 
 /** What a problem the panel reports says, translated when the catalogs know its code. */

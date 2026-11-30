@@ -10,6 +10,8 @@ export type ServerSpec = Schemas["ClusterServerSpec"];
 export type ServerStatus = Schemas["ClusterServerStatus"];
 export type Ranked = Schemas["ClusterRanked"];
 export type Ranking = Schemas["ClusterPlacementRanking"];
+/** What runs on the panel's own server alone, which what is placed on another server goes without. */
+export type PanelOnly = NonNullable<Ranking["panelOnly"]>[number];
 export type HubInfo = Schemas["ClusterHubInfo"];
 export type JoinTicket = Schemas["ClusterJoinTicket"];
 export type AddServerBody = Schemas["ClusterAddServerBody"];
@@ -111,9 +113,10 @@ const keys = {
 /**
  * Where the next account, or resource needing role, goes, and why not
  * elsewhere. The stream carries the ranking for accounts; another role's is
- * read again whenever that one changes.
+ * read again whenever that one changes. Nothing is read while it isn't
+ * enabled.
  */
-export function useRanking(role: Role = "web") {
+export function useRanking(role: Role = "web", enabled = true) {
   const api = useApi();
   return useLiveQuery<Ranking, Ranking>({
     queryKey: keys.ranking(role),
@@ -121,6 +124,7 @@ export function useRanking(role: Role = "web") {
       unwrap(api.GET("/api/v1/cluster/placement/ranking", { params: { query: { role } } })),
     stream: { url: streamURL, types: ["ranking"] },
     apply: (_current, event) => (role === "web" ? event.data : undefined),
+    enabled,
   });
 }
 

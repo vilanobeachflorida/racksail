@@ -193,3 +193,59 @@ func TestClusterStream(t *testing.T) {
 		t.Errorf("ranking = %s, %v", seen["ranking"], err)
 	}
 }
+
+// The ranking says what a resource placed on another server than the
+// panel's own goes without, of what the modules that are on run on the
+// panel's server alone.
+func TestRankingSaysWhatRunsOnThePanelAlone(t *testing.T) {
+	e, m := apiEnv(t)
+	srv := serve(t, e, m, e.Admin)
+	panelOnly := func(role string) string {
+		t.Helper()
+		resp, err := http.Get(srv.URL + "/api/v1/cluster/placement/ranking?role=" + role)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var ranking PlacementRanking
+		if err := json.NewDecoder(resp.Body).Decode(&ranking); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("ranking for %s = %d, %v", role, resp.StatusCode, err)
+		}
+		return strings.Join(ranking.PanelOnly, ", ")
+	}
+	if got := panelOnly(RoleWeb); got != "" {
+		t.Errorf("with none of their modules on, an account goes without %q", got)
+	}
+	e.TurnOn(t, "mail")
+	e.TurnOn(t, "databases")
+	if got := panelOnly(RoleWeb); got != "adminer, mail" {
+		t.Errorf("an account goes without %q", got)
+	}
+	if got := panelOnly(RoleDatabase); got != "adminer" {
+		t.Errorf("a database server goes without %q", got)
+	}
+	if got := panelOnly(RoleDNS); got != "" {
+		t.Errorf("a secondary goes without %q", got)
+	}
+}
+
+// With every module behind them on, an account on another server goes
+// without all of them, and a database server without Adminer alone.
+func TestGoesWithout(t *testing.T) {
+	all := func(string) bool { return true }
+	if got := strings.Join(goesWithout(RoleWeb, all), ", "); got != "scanning, adminer, builder, mail" {
+		t.Errorf("an account goes without %q", got)
+	}
+	if got := strings.Join(goesWithout(RoleDatabase, all), ", "); got != "adminer" {
+		t.Errorf("a database server goes without %q", got)
+	}
+	for _, role := range []string{RoleDNS, RoleStorage, RoleVMs} {
+		if got := goesWithout(role, all); len(got) != 0 {
+			t.Errorf("%s goes without %q", role, got)
+		}
+	}
+	builder := func(module string) bool { return module == "builder" }
+	if got := strings.Join(goesWithout(RoleWeb, builder), ", "); got != "builder" {
+		t.Errorf("with the builder alone on, an account goes without %q", got)
+	}
+}

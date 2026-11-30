@@ -27,7 +27,7 @@ import {
 import { useFormat } from "@/lib/format";
 import { type Role, roles, usePlacement, useRanking } from "../api";
 import { m } from "../m";
-import { ClusterScreen, refusalText } from "../parts";
+import { ClusterScreen, PanelOnlyNote, refusalText } from "../parts";
 
 /** Where the next account goes, how every server ranks for it, and the settings behind it. */
 export function PlacementView() {
@@ -98,6 +98,12 @@ export function PlacementView() {
                 : t(m("cluster.placement.noServer"))}
             </Alert>
           )}
+          {ranking.data.servers?.some((r) => r.server) ? (
+            <PanelOnlyNote
+              title={t(m("cluster.panelOnly.placement"), { role })}
+              items={ranking.data.panelOnly ?? []}
+            />
+          ) : null}
           {policy ? (
             <Card>
               <CardHeader>

@@ -8,7 +8,7 @@ import { serverName, useMoves, useServers } from "./api";
 import { ClusterMessages } from "./i18n";
 import { m } from "./m";
 import { MoveForm } from "./move-form";
-import { StageBadge } from "./parts";
+import { PanelOnlyNote, StageBadge, usePanelOnly } from "./parts";
 
 /** Which server of the cluster an account runs on, and moving it to another. */
 function AccountServer({ resource }: ResourceContext) {
@@ -17,6 +17,7 @@ function AccountServer({ resource }: ResourceContext) {
   const allowed = usePermission();
   const { servers, isPending } = useServers();
   const { moves } = useMoves();
+  const panelOnly = usePanelOnly();
   const panel = t(m("cluster.moves.panel"));
   const moving = moves.find(
     (mv) => !mv.deletedAt && mv.spec.account === resource.id && mv.status?.stage !== "finished",
@@ -36,6 +37,14 @@ function AccountServer({ resource }: ResourceContext) {
               server: serverName(servers, resource.server, panel),
             })}
           </p>
+          {resource.server ? (
+            <PanelOnlyNote
+              title={t(m("cluster.panelOnly.account"), {
+                name: serverName(servers, resource.server, panel),
+              })}
+              items={panelOnly}
+            />
+          ) : null}
           {moving ? (
             <div className="flex flex-wrap items-center gap-2">
               <span>

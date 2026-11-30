@@ -484,6 +484,101 @@ describe("placement", () => {
   });
 });
 
+describe("what runs on the panel's server alone", () => {
+  const apart = { ...ranking, panelOnly: ["scanning", "builder", "mail"] };
+
+  it("says on the placement what accounts on other servers go without", async () => {
+    show("/cluster/placement", { "GET /api/v1/cluster/placement/ranking": () => json(apart) });
+    expect(
+      await screen.findByText(
+        "Accounts on servers other than the panel's own go without what runs on the panel's server alone",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "ClamAV's malware scans: files there are scanned with the web-shell rules alone",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Runtimes from the builder: sites there run on stock runtimes"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/^The local mail command/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Adminer/)).toBeNull();
+  });
+
+  it("says nothing of it while none of the modules behind it is on", async () => {
+    show("/cluster/placement");
+    expect(await screen.findByText("The next one goes to web2.")).toBeInTheDocument();
+    expect(screen.queryByText(/go without what runs on the panel's server alone/)).toBeNull();
+  });
+
+  it("says on a server's screen what accounts there go without", async () => {
+    show(`/cluster/servers/${web2.id}`, {
+      "GET /api/v1/cluster/placement/ranking": () => json(apart),
+    });
+    expect(
+      await screen.findByText("Accounts on web2 go without what runs on the panel's server alone"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/^The local mail command/)).toBeInTheDocument();
+  });
+
+  it("says on a database server's server that it goes without Adminer alone", async () => {
+    const database = { ...web2, spec: { ...web2.spec, roles: ["database"] } };
+    show(`/cluster/servers/${web2.id}`, {
+      [`GET /api/v1/cluster/servers/${web2.id}`]: () => json(database),
+      "GET /api/v1/cluster/placement/ranking": () =>
+        json({ ...apart, panelOnly: ["scanning", "adminer", "mail"] }),
+    });
+    expect(
+      await screen.findByText(
+        "Database servers on web2 go without what runs on the panel's server alone",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Adminer, which doesn't open the databases of a database server there"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^The local mail command/)).toBeNull();
+  });
+
+  it("says before a move what the account goes without on its new server", async () => {
+    const user = userEvent.setup();
+    const current = { ...web2, status: { ...web2.status, skew: "same" } };
+    show("/cluster/moves", {
+      "GET /api/v1/cluster/servers": () => json({ items: [current, web3] }),
+      "GET /api/v1/cluster/placement/ranking": () => json(apart),
+    });
+    await user.click(await screen.findByRole("button", { name: /Move an account/ }));
+    await user.click(await screen.findByRole("combobox", { name: /^Account/ }));
+    await user.click(await screen.findByRole("option", { name: "Acme (acme)" }));
+    await user.click(screen.getByRole("combobox", { name: /^Move to/ }));
+    await user.click(await screen.findByRole("option", { name: "The panel's server" }));
+    expect(screen.queryByText(/the account goes without/)).toBeNull();
+    await user.click(screen.getByRole("combobox", { name: /^Move to/ }));
+    await user.click(await screen.findByRole("option", { name: "web2" }));
+    expect(
+      await screen.findByText(
+        "On web2, the account goes without what runs on the panel's server alone",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/^ClamAV's malware scans/)).toBeInTheDocument();
+  });
+
+  it("says on an account's screen what it goes without where it runs", async () => {
+    show(`/core/accounts/${account}`, {
+      [`GET /api/v1/core/accounts/${account}`]: () => json({ ...acme, server: web2.id }),
+      [`GET /api/v1/core/accounts/${account}/history`]: () => json({ versions: [] }),
+      "GET /api/v1/operations": () => json({ operations: [] }),
+      "GET /api/v1/cluster/placement/ranking": () => json(apart),
+    });
+    await userEvent.click(await screen.findByRole("tab", { name: "Server" }));
+    expect(
+      await screen.findByText(
+        "On web2, the account goes without what runs on the panel's server alone",
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("placement when no server has room", () => {
   it("says which server comes closest and why it can't take one", async () => {
     show("/cluster/placement", {

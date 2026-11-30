@@ -14,7 +14,7 @@ import {
 import { useApi } from "@/lib/api/context";
 import { moveKind, type Server, useClusterKind } from "./api";
 import { m } from "./m";
-import { useChange } from "./parts";
+import { PanelOnlyNote, useChange, usePanelOnly } from "./parts";
 
 /** The value the server picker uses for the panel's own server. */
 const panelValue = "panel";
@@ -48,7 +48,9 @@ export function MoveForm({
   const [to, setTo] = useState("");
   const [ttl, setTtl] = useState("300");
   const [cutover, setCutover] = useState<"manual" | "auto">("manual");
+  const panelOnly = usePanelOnly();
   const joined = servers.filter((s) => !s.deletedAt && s.status?.joinedAt);
+  const target = joined.find((s) => s.id === to);
   // An account picked here may run anywhere, so the panel's own server is
   // offered too; one that runs there already is refused when previewed.
   const targets = [
@@ -131,6 +133,12 @@ export function MoveForm({
             </Select>
           )}
         </Field>
+        {target ? (
+          <PanelOnlyNote
+            title={t(m("cluster.panelOnly.account"), { name: target.spec.name })}
+            items={panelOnly}
+          />
+        ) : null}
         <div className="grid gap-5 sm:grid-cols-2">
           <Field
             label={t(m("cluster.moves.ttl"))}

@@ -809,7 +809,8 @@ func (m *Module) Hints() []modules.Hint {
 			Examples: []string{"Upgrade web-2 to the panel's release"}},
 		{Kind: Move.Name(), Description: "Moves an account to another server while it keeps running: its files are copied as often as asked with its DNS TTLs kept short, " +
 			"the cutover action copies them a last time, runs it on the new server and points its records there, and finish removes the old copy once nobody reaches it. " +
-			"The new server's edge serves its websites and apps from the cutover on; one with an app behind the panel's sign-in moves only to the panel's own server.",
+			"The new server's edge serves its websites and apps from the cutover on; one with an app behind the panel's sign-in moves only to the panel's own server. " +
+			"On another server than the panel's own, an account goes without what runs on the panel's server alone, which the placement ranking's panelOnly lists: ClamAV's scans, Adminer, the builder's runtimes and the local mail command.",
 			Examples: []string{"Move the account acme to web-2", "Cut the acme move over", "Which account moves are waiting for their cutover?"}},
 		{Kind: Standby.Name(), Description: "Keeps a warm copy of a server on another with Btrfs send and receive and database dumps every few minutes. " +
 			"failover runs the primary's accounts on the standby from the last copy, or from one it makes first with copyFirst for a planned failover, and moves their traffic by DNS or a failover address; failback returns them. " +
@@ -822,7 +823,8 @@ func (m *Module) Hints() []modules.Hint {
 			"as just before taking the panel's server down, so a promote right after misses little.",
 			Examples: []string{"Ship the panel's replica to the standby now"}},
 		{Kind: Placement.Name(), Description: "How new accounts are spread over the cluster: balanced puts each on the server with the most room, " +
-			"packed fills servers one at a time; servers short of free memory or disk, drained, offline or too far behind the panel's release are passed over.",
+			"packed fills servers one at a time; servers short of free memory or disk, drained, offline or too far behind the panel's release are passed over. " +
+			"An account placed on another server than the panel's own goes without what runs on the panel's server alone, which the ranking's panelOnly lists: ClamAV's scans, Adminer, the builder's runtimes and the local mail command.",
 			Examples: []string{"Keep accounts off the panel's own server", "Only place accounts on servers labelled region=eu"}},
 	}
 }

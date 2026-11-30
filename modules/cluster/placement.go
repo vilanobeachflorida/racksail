@@ -95,6 +95,43 @@ func (r Refusal) String() string {
 	return r.Code
 }
 
+// What runs on the panel's own server alone, which what is placed on
+// another server of the cluster goes without while the module behind it
+// is on.
+const (
+	// PanelOnlyScanning is Security scanning's ClamAV, so an account's
+	// files there are scanned with the web-shell rules alone.
+	PanelOnlyScanning = "scanning"
+	// PanelOnlyAdminer is the databases module's Adminer, which doesn't
+	// open the databases of a database server there.
+	PanelOnlyAdminer = "adminer"
+	// PanelOnlyBuilder is the builder's runtimes, so an account's sites
+	// there run on stock runtimes.
+	PanelOnlyBuilder = "builder"
+	// PanelOnlyMail is the mail module's local mail command, so an
+	// account's sites there send their mail over SMTP.
+	PanelOnlyMail = "mail"
+)
+
+// goesWithout lists what a resource that needs role goes without on another
+// server than the panel's own, of what the modules that are on run on the
+// panel's own server alone: an account all of it, its own database servers
+// among it, and a database server Adminer.
+func goesWithout(role string, on func(module string) bool) []string {
+	var out []string
+	for _, p := range [...]struct{ module, what string }{
+		{"security", PanelOnlyScanning},
+		{"databases", PanelOnlyAdminer},
+		{"builder", PanelOnlyBuilder},
+		{"mail", PanelOnlyMail},
+	} {
+		if (role == RoleWeb || (role == RoleDatabase && p.what == PanelOnlyAdminer)) && on(p.module) {
+			out = append(out, p.what)
+		}
+	}
+	return out
+}
+
 // free is the share of a total still free, or -1 when it isn't known.
 func free(avail, total int64) float64 {
 	if total <= 0 {
