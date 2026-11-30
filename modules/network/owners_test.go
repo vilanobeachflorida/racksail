@@ -243,3 +243,43 @@ func TestOwnersOpeningsOnTheirResellersAddresses(t *testing.T) {
 		t.Errorf("the panel's port on another reseller's address: %v", err)
 	}
 }
+
+// What a resource placed on another server of the cluster opens is that
+// server's to open, which the cluster module does: this server's firewall
+// leaves it out, and AllOpenings lists it with the rest, by owner.
+func TestOpeningsOfAnotherServer(t *testing.T) {
+	e, _ := started(t, modulestest.Options{})
+	ctx := context.Background()
+	fw, err := capabilities.Firewall.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	here, there := e.Account(t).ID, store.NewID(account.Kind.Info().Prefix)
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: there, Kind: account.Kind.Name(), Scope: store.AccountScope(there), Server: store.NewID("srv")},
+			Spec: modulestest.JSON(t, account.AccountSpec{Slug: "elsewhere", Name: "Elsewhere"})})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for owner, port := range map[store.ID]uint16{here: 25565, there: 25566} {
+		changes, err := fw.Open(ctx, e.Store, capabilities.OpeningsRequest{
+			Owner:    capabilities.Owner{ID: owner, Kind: account.Kind.Name(), Scope: store.AccountScope(owner)},
+			Openings: []capabilities.FirewallOpening{{Name: "game", Protocol: "tcp", Port: port, Description: "Game server"}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.MustApply(t, changeset.Request{Title: "Open a game server's port", Changes: changes})
+	}
+	ruleset, err := e.Machine.Backend().Firewall.Ruleset(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(ruleset), "25565") || strings.Contains(string(ruleset), "25566") {
+		t.Errorf("the ruleset should open what runs here alone; it has:\n%s", ruleset)
+	}
+	all, err := fw.(capabilities.AllFirewallOpenings).AllOpenings(ctx, e.Store)
+	if err != nil || len(all[here]) != 1 || len(all[there]) != 1 || all[there][0].Port != 25566 {
+		t.Errorf("every opening = %+v, %v", all, err)
+	}
+}

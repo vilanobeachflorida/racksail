@@ -10,9 +10,12 @@
 // anything else needing a role is checked against the role.
 //
 // While a server has the dns role, every zone gets a secondary there
-// through the DNS capability. Joined servers let each other through
-// Racksail's firewall. Calls to a server whose release is too far from the
-// panel's are refused, except to upgrade it, one server at a time.
+// through the DNS capability, answering at the server's public addresses.
+// Joined servers let each other through Racksail's firewall, and what runs
+// on a joined server has the ports it opens opened in that server's
+// firewall, which the cluster keeps in sets of its own there. Calls to a
+// server whose release is too far from the panel's are refused, except to
+// upgrade it, one server at a time.
 //
 // A move copies an account's files to its new server as many times as
 // asked, subvolumes of their own as Btrfs snapshots sent from the last

@@ -140,7 +140,7 @@ type Module struct {
 	// portsMu has the servers' cluster port sets synced once at a time,
 	// and opened holds what each server's sets were last synced to.
 	portsMu sync.Mutex
-	opened  map[store.ID][]string
+	opened  map[store.ID][]portElement
 	// ttlsKept is when the DNS records of each standby pair's accounts
 	// were last kept short.
 	ttlsKept sync.Map
@@ -474,7 +474,9 @@ func (m *Module) checkRemovable(ctx context.Context, c *hooks.Context) error {
 // serverSecondaries keeps a secondary of every zone on each joined server
 // with the dns role, through the DNS module, and removes it when the
 // server loses the role or leaves. The secondary copies the zones from the
-// panel's own address on the network the servers share.
+// panel's own address on the network the servers share, and answers on the
+// server's address and its public addresses, where resolvers reach it;
+// the cluster opens DNS there to everyone (placedPorts).
 func (m *Module) serverSecondaries(ctx context.Context, c *hooks.Context) error {
 	svc := m.services()
 	rd, ok := store.ReaderFrom(ctx)
@@ -504,9 +506,16 @@ func (m *Module) serverSecondaries(ctx context.Context, c *hooks.Context) error 
 		addr, addrErr := netip.ParseAddr(spec.Address)
 		var changes []changeset.Change
 		if ch.Op != changeset.OpDelete && joined && addrErr == nil && slices.Contains(spec.Roles, RoleDNS) {
+			// Its address first, which copies the zones.
+			addresses := []netip.Addr{addr}
+			for _, v := range spec.PublicAddresses {
+				if a, err := netip.ParseAddr(v); err == nil && !slices.Contains(addresses, a) {
+					addresses = append(addresses, a)
+				}
+			}
 			changes, err = secondaries.Secondary(ctx, rd, capabilities.DNSSecondaryRequest{
 				Owner: capabilities.Owner{ID: ch.ID, Kind: Server.Name(), Scope: ch.Scope}, Server: ch.ID,
-				Title: "Cluster server " + spec.Name, Addresses: []netip.Addr{addr}, Primaries: primaries,
+				Title: "Cluster server " + spec.Name, Addresses: addresses, Primaries: primaries,
 			})
 		} else {
 			changes, err = secondaries.DropSecondary(ctx, rd, ch.ID)

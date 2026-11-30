@@ -293,6 +293,16 @@ type FirewallOpenings interface {
 	Openings(ctx context.Context, rd store.Reader, owner store.ID) ([]FirewallOpening, error)
 }
 
+// AllFirewallOpenings is what network.firewall also does for the cluster
+// module. The provider's firewall is the panel's own server's, so it leaves
+// out what an owner placed on another server of the cluster opens, which
+// the cluster opens in that server's firewall instead, and the cluster
+// reads all of them at once.
+type AllFirewallOpenings interface {
+	// AllOpenings returns every owner's openings, by owner.
+	AllOpenings(ctx context.Context, rd store.Reader) (map[store.ID][]FirewallOpening, error)
+}
+
 // FirewallOpening lets traffic to a port in.
 type FirewallOpening struct {
 	// Name tells the owner's openings apart, such as "smtp".

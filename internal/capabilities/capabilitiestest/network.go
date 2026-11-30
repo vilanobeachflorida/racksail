@@ -368,7 +368,24 @@ type Firewall struct {
 	routes   map[store.ID][]capabilities.FirewallRoute
 }
 
-var _ capabilities.FirewallOpenings = (*Firewall)(nil)
+var (
+	_ capabilities.FirewallOpenings    = (*Firewall)(nil)
+	_ capabilities.AllFirewallOpenings = (*Firewall)(nil)
+)
+
+// AllOpenings implements capabilities.AllFirewallOpenings.
+func (f *Firewall) AllOpenings(ctx context.Context, rd store.Reader) (map[store.ID][]capabilities.FirewallOpening, error) {
+	if f.Err != nil {
+		return nil, f.Err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make(map[store.ID][]capabilities.FirewallOpening, len(f.openings))
+	for owner, list := range f.openings {
+		out[owner] = slices.Clone(list)
+	}
+	return out, nil
+}
 
 // NewFirewall returns a fake with nothing open.
 func NewFirewall() *Firewall {

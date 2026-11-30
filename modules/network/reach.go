@@ -20,6 +20,8 @@ type ownerInfo struct {
 	Scope store.Scope
 	// Reseller is the reseller of the account it belongs to, if any.
 	Reseller store.ID
+	// Server is the server of the cluster it runs on; "" for this one.
+	Server store.ID
 }
 
 // tenant reports whether the owner is an account's or a reseller's, whose
@@ -37,7 +39,7 @@ func ownerOf(ctx context.Context, rd store.Reader, id store.ID) (ownerInfo, bool
 	if err != nil {
 		return ownerInfo{}, false, err
 	}
-	info := ownerInfo{Scope: r.Scope}
+	info := ownerInfo{Scope: r.Scope, Server: r.Server}
 	if r.Scope.Level == store.ScopeAccount {
 		if acct, err := account.Kind.Get(ctx, rd, r.Scope.ID); err == nil {
 			info.Reseller = acct.Spec.Reseller

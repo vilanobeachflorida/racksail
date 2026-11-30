@@ -338,7 +338,8 @@ func ValidSetElement(v string) bool {
 
 // ValidPortElement reports whether v is something a set of networks and
 // ports holds, such as ClusterTCPSet's: an address or a network, a dot and
-// a port, as nft writes them, such as 10.0.0.12 . 3306.
+// a port or a range of ports, as nft writes them, such as 10.0.0.12 . 3306
+// or 0.0.0.0/0 . 8000-8010.
 func ValidPortElement(v string) bool {
 	addr, port, ok := strings.Cut(v, " . ")
 	if !ok || strings.Contains(port, " ") {
@@ -351,8 +352,20 @@ func ValidPortElement(v string) bool {
 	} else if _, err := netip.ParsePrefix(addr); err != nil {
 		return false
 	}
-	n, err := strconv.Atoi(port)
-	return err == nil && n > 0 && n <= 65535 && strconv.Itoa(n) == port
+	first, last, isRange := strings.Cut(port, "-")
+	lo, ok := portNumber(first)
+	if !isRange {
+		return ok
+	}
+	hi, hiOK := portNumber(last)
+	return ok && hiOK && lo < hi
+}
+
+// portNumber reads a port as nft writes one: 1 to 65535, without signs or
+// leading zeros.
+func portNumber(s string) (int, bool) {
+	n, err := strconv.Atoi(s)
+	return n, err == nil && n > 0 && n <= 65535 && strconv.Itoa(n) == s
 }
 
 // cgroupNamePattern is one control group of a path, as systemd names

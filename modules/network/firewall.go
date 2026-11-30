@@ -190,6 +190,11 @@ func (c *netConfig) firewallPolicy(in firewallInputs) (system.FirewallPolicy, []
 
 	var owned []ownedPort
 	for _, o := range c.openings {
+		if c.owners[o.Spec.Owner].Server != "" {
+			// It runs on another server of the cluster, whose firewall the
+			// cluster opens for it (capabilities.AllFirewallOpenings).
+			continue
+		}
 		// What an account's resource opens to every address is open on the
 		// addresses the account is reached at, never on another's.
 		reached := c.reachedAt(o.Spec.Owner)

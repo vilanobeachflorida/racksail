@@ -240,9 +240,13 @@ func (p FirewallPolicy) Render() ([]byte, error) {
 	writeIntervalSet(&b, "cluster_v6", "ipv6_addr", nil)
 	// And the networks and ports of these, each opening one TCP port to
 	// one network, such as a database server's to the server whose sites
-	// use it (ClusterTCPSet). nft merges no intervals of concatenations.
-	for _, typ := range []string{"ipv4_addr", "ipv6_addr"} {
-		fmt.Fprintf(&b, "\tset %s_v%s {\n\t\ttype %s . inet_service\n\t\tflags interval\n\t}\n", ClusterTCPSet, typ[3:4], typ)
+	// use it (ClusterTCPSet), and of the ports what runs on the server
+	// opens to whom it asks, as the open ports are (ClusterOpenTCPSet and
+	// ClusterOpenUDPSet). nft merges no intervals of concatenations.
+	for _, set := range ClusterPortSets() {
+		for _, typ := range []string{"ipv4_addr", "ipv6_addr"} {
+			fmt.Fprintf(&b, "\tset %s_v%s {\n\t\ttype %s . inet_service\n\t\tflags interval\n\t}\n", set, typ[3:4], typ)
+		}
 	}
 
 	seen := map[string]bool{}
@@ -372,6 +376,12 @@ func (p FirewallPolicy) Render() ([]byte, error) {
 		for _, l := range lines {
 			fmt.Fprintf(&b, "\t\t%s\n", l)
 		}
+	}
+	// What the cluster opens for what runs on a server of it, once the
+	// incoming chain let the sender past its lists, bans and limits, as the
+	// open ports above.
+	for _, p := range [][2]string{{"tcp", ClusterOpenTCPSet}, {"udp", ClusterOpenUDPSet}} {
+		fmt.Fprintf(&b, "\t\tip saddr . %[1]s dport @%[2]s_v4 accept\n\t\tip6 saddr . %[1]s dport @%[2]s_v6 accept\n", p[0], p[1])
 	}
 	if p.LogDrops {
 		b.WriteString("\t\tlimit rate 5/minute burst 10 packets log prefix \"racksail drop: \" level info\n")
@@ -853,6 +863,39 @@ func ClusterPorts() []ClusterPort {
 // element is a network and a port, such as 10.0.0.12 . 3306
 // (ValidPortElement).
 const ClusterTCPSet = "cluster_tcp"
+
+// ClusterOpenTCPSet and ClusterOpenUDPSet name the sets of the ports a
+// joined server of a cluster opens for what runs there, which the cluster
+// module keeps as the network module keeps the open ports of the panel's
+// own server: what a resource placed there opens, such as an account's
+// app's port, to the networks it names or to everyone, and the ports of
+// the modules that run something there, such as DNS for a secondary. Each
+// element is a network and a port or a range of ports, such as
+// 0.0.0.0/0 . 53 or 192.0.2.0/24 . 8000-8010 (ValidPortElement). Their
+// rules come after the incoming chain, as the open ports do, so the deny
+// list, bans, blocked networks, rate limits and the admin's own rules
+// still apply.
+const (
+	ClusterOpenTCPSet = "cluster_open_tcp"
+	ClusterOpenUDPSet = "cluster_open_udp"
+)
+
+// ClusterPortSets are the cluster's sets of networks and ports, by the
+// name FirewallSet takes.
+func ClusterPortSets() []string {
+	return []string{ClusterTCPSet, ClusterOpenTCPSet, ClusterOpenUDPSet}
+}
+
+// PortSet reports whether a set, by its full name such as cluster_tcp_v4,
+// holds networks and ports rather than addresses.
+func PortSet(name string) bool {
+	for _, base := range ClusterPortSets() {
+		if name == base+"_v4" || name == base+"_v6" {
+			return true
+		}
+	}
+	return false
+}
 
 // clusterPorts is a protocol's ClusterPorts as a rule matches them; ""
 // when it has none.

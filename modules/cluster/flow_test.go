@@ -123,20 +123,29 @@ func withStandIns(mods []modules.Module) []modules.Module {
 }
 
 // clusterOfTwoWith is clusterOfTwo with more of what the network and DNS
-// modules provide, and more modules.
+// modules provide, and more modules, which may take the place of the
+// network and DNS modules.
 func clusterOfTwoWith(t *testing.T, network, dns []capabilities.Provision, more ...modules.Module) (*modulestest.Env, *Module, store.ID, *sim.Machine) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	m := testModule()
 	network = append([]capabilities.Provision{capabilities.Firewall.Provide(capabilitiestest.NewFirewall())}, network...)
+	var mods []modules.Module
+	for _, standIn := range []modules.Module{modulestest.StandIn("network", network...), modulestest.StandIn("dns", dns...)} {
+		id := standIn.Manifest().ID
+		if !slices.ContainsFunc(more, func(mod modules.Module) bool { return mod.Manifest().ID == id }) {
+			mods = append(mods, standIn)
+		}
+	}
+	mods = append(mods, newPagesModule(), m)
 	e := modulestest.New(t, modulestest.Options{
 		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
 			// The panel's own server's edge.
 			svc.Edge = edge.NewTable()
 			return []reconcile.Reconciler{reconcile.Typed(account.Kind, readyAccount{})}
 		},
-	}, withStandIns(append([]modules.Module{modulestest.StandIn("network", network...), modulestest.StandIn("dns", dns...), newPagesModule(), m}, more...))...)
+	}, withStandIns(append(mods, more...))...)
 	e.TurnOn(t, "network")
 	if len(dns) > 0 {
 		e.TurnOn(t, "dns")

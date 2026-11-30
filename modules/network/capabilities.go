@@ -471,7 +471,25 @@ func ulaSubnet(cfg *netConfig, taken []netip.Prefix) netip.Prefix {
 // firewallOpenings implements network.firewall.
 type firewallOpenings struct{ m *Module }
 
-var _ capabilities.FirewallOpenings = (*firewallOpenings)(nil)
+var (
+	_ capabilities.FirewallOpenings    = (*firewallOpenings)(nil)
+	_ capabilities.AllFirewallOpenings = (*firewallOpenings)(nil)
+)
+
+// AllOpenings implements capabilities.AllFirewallOpenings.
+func (f *firewallOpenings) AllOpenings(ctx context.Context, rd store.Reader) (map[store.ID][]capabilities.FirewallOpening, error) {
+	list, err := listAll(ctx, rd, Opening)
+	if err != nil {
+		return nil, err
+	}
+	out := map[store.ID][]capabilities.FirewallOpening{}
+	for _, o := range list {
+		if len(o.Spec.Openings) > 0 {
+			out[o.Spec.Owner] = append(out[o.Spec.Owner], o.Spec.Openings...)
+		}
+	}
+	return out, nil
+}
 
 func openingOf(ctx context.Context, rd store.Reader, owner store.ID) (*store.Object[OpeningSpec, OpeningStatus], error) {
 	page, _, err := Opening.List(ctx, rd, store.Query{Index: map[string]string{"owner": string(owner)}, Limit: 1})
