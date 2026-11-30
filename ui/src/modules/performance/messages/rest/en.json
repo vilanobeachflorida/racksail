@@ -58,5 +58,17 @@
   "performance.kinds.object_cache.fields.memoryMB": "Memory, in MB",
   "performance.kinds.image_optimization.fields.paths": "Folders",
   "performance.kinds.image_optimization.fields.lossy": "Recompress JPEG images",
-  "performance.kinds.image_optimization.fields.webp": "Write WebP copies"
+  "performance.kinds.image_optimization.fields.webp": "Write WebP copies",
+  "performance.kinds.capacity_test.title": "Capacity test",
+  "performance.kinds.capacity_test.plural": "Capacity tests",
+  "performance.kinds.capacity_test.noun": "capacity test",
+  "performance.kinds.capacity_test.nouns": "capacity tests",
+  "performance.kinds.image_optimization.title": "Image optimization",
+  "performance.kinds.image_optimization.plural": "Image optimizations",
+  "performance.kinds.image_optimization.noun": "image optimization",
+  "performance.kinds.image_optimization.nouns": "image optimizations",
+  "performance.kinds.object_cache.title": "Object cache",
+  "performance.kinds.object_cache.plural": "Object caches",
+  "performance.kinds.object_cache.noun": "object cache",
+  "performance.kinds.object_cache.nouns": "object caches"
 }

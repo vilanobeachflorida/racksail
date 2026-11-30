@@ -20,5 +20,21 @@
   "ai.slash.index": "Suggest indexes for a database's slow queries",
   "ai.slash.diagnose": "Check a site that is down or slow, mail, DNS, certificates or the disk",
   "ai.slash.docs": "Search the documentation",
-  "ai.slash.new": "Start a new conversation"
+  "ai.slash.new": "Start a new conversation",
+  "ai.kinds.access.title": "Assistant access rule",
+  "ai.kinds.access.plural": "Assistant access rules",
+  "ai.kinds.access.noun": "assistant access rule",
+  "ai.kinds.access.nouns": "assistant access rules",
+  "ai.kinds.local.title": "Local model service",
+  "ai.kinds.local.plural": "Local model services",
+  "ai.kinds.local.noun": "local model service",
+  "ai.kinds.local.nouns": "local model services",
+  "ai.kinds.model.title": "Local model",
+  "ai.kinds.model.plural": "Local models",
+  "ai.kinds.model.noun": "local model",
+  "ai.kinds.model.nouns": "local models",
+  "ai.kinds.provider.title": "Model provider",
+  "ai.kinds.provider.plural": "Model providers",
+  "ai.kinds.provider.noun": "model provider",
+  "ai.kinds.provider.nouns": "model providers"
 }
