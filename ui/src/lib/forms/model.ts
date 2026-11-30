@@ -304,13 +304,58 @@ export function setAt(value: unknown, path: string, next: unknown): unknown {
   return write(value, 0);
 }
 
-/** A property name as a label when the schema has no title: tlsMode becomes "Tls mode". */
+/**
+ * How English writes the words that property names spell in small letters:
+ * abbreviations in capitals and units as they're written, so a label made
+ * from a name reads "Vendor ID" and "Upload KiB" rather than "Vendor id".
+ */
+const spellings: Record<string, string> = {
+  ...Object.fromEntries(
+    (
+      "ai api b2 cidr cors cpu css dhcp dkim dmarc dns dnssec ftp gid gpu hsts html http https imap " +
+      "iommu ip iso json jwt lan ldap lvm mac mtu mx nat nfs ntp numa oidc os pci php pop3 ra raid ram " +
+      "rps s3 sftp smb smtp soa spf sql ssd ssh ssl sso tcp tls totp tpm tsig ttl udp uefi ui uid ups " +
+      "uri url usb utc vlan vm vpn waf wan yaml zfs"
+    )
+      .split(" ")
+      .map((w) => [w, w.toUpperCase()]),
+  ),
+  ids: "IDs",
+  id: "ID",
+  io: "I/O",
+  ips: "IPs",
+  ipv4: "IPv4",
+  ipv6: "IPv6",
+  nvme: "NVMe",
+  sha256: "SHA-256",
+  uris: "URIs",
+  urls: "URLs",
+  vms: "VMs",
+  kb: "KB",
+  mb: "MB",
+  gb: "GB",
+  tb: "TB",
+  kib: "KiB",
+  mib: "MiB",
+  gib: "GiB",
+  tib: "TiB",
+  kbps: "kbps",
+  mbps: "Mbps",
+  gbps: "Gbps",
+};
+
+/** A property name as a label when the schema has no title: tlsMode becomes "TLS mode". */
 export function humanize(key: string): string {
   const words = key
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    // Splitting at capitals splits KiB, MiB and the like in two.
+    .replace(/\b([KMGT]i) B\b/g, "$1B")
     .replace(/[_-]+/g, " ")
     .trim()
-    .toLowerCase();
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => (Object.hasOwn(spellings, w) ? spellings[w] : w))
+    .join(" ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
