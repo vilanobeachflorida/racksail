@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -127,6 +127,15 @@ describe("module registry", () => {
           expect(Object.hasOwn(words, id), `${id} in ${module.id}`).toBe(true);
         }
       }
+    }
+  });
+
+  it("checks every screen of each module, as a new server shows them", () => {
+    for (const id of moduleIds) {
+      expect(
+        existsSync(join(repo, "ui/src/modules", id, "screens.test.tsx")),
+        `${id}/screens.test.tsx`,
+      ).toBe(true);
     }
   });
 
