@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"os"
 	"path"
 	"slices"
@@ -374,9 +375,10 @@ func parseNftElement(raw json.RawMessage) (system.SetElement, bool) {
 		return e, ok
 	case len(obj.Concat) == 2:
 		network, ok := parseNftElement(obj.Concat[0])
-		if from, to, isRange := strings.Cut(network.Value, "-"); isRange && from == to {
-			// An interval set lists one address as a range of it.
-			network.Value = from
+		if from, to, isRange := strings.Cut(network.Value, "-"); isRange {
+			// An interval set may list one address, or a network, as the
+			// range of addresses it spans.
+			network.Value = rangeNetwork(from, to)
 		}
 		port, portOK := nftPort(obj.Concat[1])
 		v := network.Value + " . " + port
@@ -385,8 +387,38 @@ func parseNftElement(raw json.RawMessage) (system.SetElement, bool) {
 	return system.SetElement{}, false
 }
 
+// rangeNetwork writes a range of addresses as the cluster module writes
+// what it adds: one address, or the network the range spans exactly; the
+// range itself otherwise.
+func rangeNetwork(from, to string) string {
+	if from == to {
+		return from
+	}
+	a, errA := netip.ParseAddr(from)
+	b, errB := netip.ParseAddr(to)
+	if errA != nil || errB != nil || a.Is4() != b.Is4() {
+		return from + "-" + to
+	}
+	for bits := 0; bits < a.BitLen(); bits++ {
+		if p := netip.PrefixFrom(a, bits); p.Masked().Addr() == a && lastAddress(p) == b {
+			return p.String()
+		}
+	}
+	return from + "-" + to
+}
+
+// lastAddress is the last address of a network.
+func lastAddress(p netip.Prefix) netip.Addr {
+	raw := p.Masked().Addr().AsSlice()
+	for i := p.Bits(); i < len(raw)*8; i++ {
+		raw[i/8] |= 0x80 >> (i % 8)
+	}
+	a, _ := netip.AddrFromSlice(raw)
+	return a
+}
+
 // nftPort reads the port of an element of a set of networks and ports: a
-// number, or a range of one port, as an interval set lists it.
+// number, or a range of one port or more, as an interval set lists them.
 func nftPort(raw json.RawMessage) (string, bool) {
 	var n int
 	if json.Unmarshal(raw, &n) == nil {
@@ -395,8 +427,11 @@ func nftPort(raw json.RawMessage) (string, bool) {
 	var r struct {
 		Range []int `json:"range"`
 	}
-	if json.Unmarshal(raw, &r) == nil && len(r.Range) == 2 && r.Range[0] == r.Range[1] {
+	if json.Unmarshal(raw, &r) != nil || len(r.Range) != 2 || r.Range[0] > r.Range[1] {
+		return "", false
+	}
+	if r.Range[0] == r.Range[1] {
 		return strconv.Itoa(r.Range[0]), true
 	}
-	return "", false
+	return strconv.Itoa(r.Range[0]) + "-" + strconv.Itoa(r.Range[1]), true
 }

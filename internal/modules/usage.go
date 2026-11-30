@@ -3,6 +3,7 @@ package modules
 import (
 	"context"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -73,6 +74,8 @@ func (m *Manager) RefreshUsage(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	m.statusMu.Lock()
+	defer m.statusMu.Unlock()
 	obj, err := Kind.Get(ctx, svc.Store, rid)
 	if err != nil {
 		return err
@@ -85,14 +88,15 @@ func (m *Manager) RefreshUsage(ctx context.Context, id string) error {
 			state = StateActive
 		}
 	}
-	if state == st.State && reflect.DeepEqual(usage, st.Usage) {
+	servers := m.serversOf(id)
+	if state == st.State && reflect.DeepEqual(usage, st.Usage) && slices.Equal(servers, st.Servers) {
 		return nil
 	}
 	if state != st.State {
 		now := m.opts.Now().UTC()
 		st.Since = &now
 	}
-	st.State, st.Usage = state, usage
+	st.State, st.Usage, st.Servers = state, usage, servers
 	m.setState(id, state)
 	return store.SetStatus(ctx, svc.Store, rid, st)
 }

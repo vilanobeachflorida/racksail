@@ -290,19 +290,32 @@ func (r *scheduleReconciler) Plan(ctx context.Context, obj *store.Object[Schedul
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
-	var steps []agent.Step
-	var seen []string
-	for _, s := range sets {
-		for _, p := range s.Points {
-			for _, mt := range p.Mounts {
-				if !slices.Contains(seen, mt.Path) {
-					seen = append(seen, mt.Path)
-					steps = append(steps, agent.DeleteSubvolume.Titled("Delete the snapshot of "+mt.Source, agent.SubvolumeInput{Path: mt.Path}))
-				}
+	// Snapshots on the panel's own server go as the plan's steps, and
+	// those on other servers of a cluster there, once the steps ran.
+	var plan reconcile.Plan
+	mounts := mountsByServer(scheduleMounts(sets))
+	for _, server := range sortedServers(mounts) {
+		for _, mt := range mounts[server] {
+			if server == "" {
+				plan.Steps = append(plan.Steps, agent.DeleteSubvolume.Titled("Delete the snapshot of "+mt.Source, agent.SubvolumeInput{Path: mt.Path}))
+				continue
 			}
+			plan.Effects = append(plan.Effects, system.Effect{Type: system.EffectStorage, Action: "delete", Target: mt.Path, Detail: "the snapshot of " + mt.Source,
+				Destructive: true, Server: string(server)})
 		}
 	}
-	return reconcile.Plan{Steps: steps}, nil
+	return plan, nil
+}
+
+// scheduleMounts are the snapshots of a schedule's labels.
+func scheduleMounts(sets []labelSet) []agent.Snapshot {
+	var out []agent.Snapshot
+	for _, s := range sets {
+		for _, p := range s.Points {
+			out = append(out, p.Mounts...)
+		}
+	}
+	return out
 }
 
 func (r *scheduleReconciler) Apply(ctx context.Context, obj *store.Object[ScheduleSpec, ScheduleStatus], plan reconcile.Plan, ex reconcile.Executor) (ScheduleStatus, error) {
@@ -317,15 +330,22 @@ func (r *scheduleReconciler) Apply(ctx context.Context, obj *store.Object[Schedu
 			return st, err
 		}
 		var ids []string
-		var mounts []agent.Snapshot
 		for _, s := range sets {
 			for _, p := range s.Points {
 				ids = append(ids, p.ID)
-				mounts = append(mounts, p.Mounts...)
 			}
 		}
 		if svc := r.m.services(); svc != nil {
-			removeEmpty(ctx, svc.Agent, snapshotDirs(mounts), obj.ID)
+			mounts := mountsByServer(scheduleMounts(sets))
+			removeEmpty(ctx, svc.Agent, snapshotDirs(mounts[""]), obj.ID)
+			delete(mounts, "")
+			var away []agent.Snapshot
+			for _, list := range mounts {
+				away = append(away, list...)
+			}
+			if err := r.m.dropMounts(ctx, svc, away, obj.ID); err != nil {
+				return st, err
+			}
 		}
 		if err := r.m.records().DeletePoints(ctx, ids); err != nil {
 			return st, err
@@ -511,12 +531,18 @@ func (r *replicationReconciler) Plan(ctx context.Context, obj *store.Object[Repl
 		}
 		var plan reconcile.Plan
 		for _, s := range subvolumes {
-			if s.Copy != "" {
+			switch {
+			case s.Copy == "":
+			case s.Server == "":
 				plan.Steps = append(plan.Steps, agent.DeleteSubvolume.Titled("Delete the snapshot of "+s.Source+" the next copy would have been sent from", agent.SubvolumeInput{Path: s.Copy}))
+			default:
+				// Those on other servers go there, once the steps ran.
+				plan.Effects = append(plan.Effects, system.Effect{Type: system.EffectStorage, Action: "delete", Target: s.Copy,
+					Detail: "the snapshot of " + s.Source + " the next copy would have been sent from", Destructive: true, Server: string(s.Server)})
 			}
 		}
-		if f.Dir != "" {
-			plan.Effects = append(plan.Effects, system.Effect{Type: system.EffectStorage, Action: "delete", Target: string(obj.Spec.To) + ":" + f.Dir,
+		for _, dir := range f.allDirs() {
+			plan.Effects = append(plan.Effects, system.Effect{Type: system.EffectStorage, Action: "delete", Target: string(obj.Spec.To) + ":" + dir,
 				Detail: "the copies the standby keeps", Destructive: true})
 		}
 		return plan, nil
@@ -553,6 +579,24 @@ func (r *replicationReconciler) Apply(ctx context.Context, obj *store.Object[Rep
 			}
 		}
 		removeEmpty(ctx, svc.Agent, dirs, obj.ID)
+		// The snapshots on other servers of the cluster go there.
+		f, _, err := factsOf[replicationFacts](ctx, r.m.records(), obj.ID)
+		if err != nil {
+			return st, err
+		}
+		subvolumes := f.Subvolumes
+		if len(subvolumes) == 0 {
+			subvolumes = obj.Status.Subvolumes
+		}
+		var away []agent.Snapshot
+		for _, s := range subvolumes {
+			if s.Copy != "" && s.Server != "" {
+				away = append(away, agent.Snapshot{Source: s.Source, Path: s.Copy, Server: string(s.Server)})
+			}
+		}
+		if err := r.m.dropMounts(ctx, svc, away, obj.ID); err != nil {
+			return st, err
+		}
 		// The standby's copies go last: until they have, deleting is
 		// tried again, and the facts still say where they are.
 		if err := r.m.dropReplicas(ctx, svc, obj); err != nil {

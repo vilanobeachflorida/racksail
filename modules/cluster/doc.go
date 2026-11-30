@@ -10,9 +10,12 @@
 // anything else needing a role is checked against the role.
 //
 // While a server has the dns role, every zone gets a secondary there
-// through the DNS capability. Joined servers let each other through
-// Racksail's firewall. Calls to a server whose release is too far from the
-// panel's are refused, except to upgrade it, one server at a time.
+// through the DNS capability, answering at the server's public addresses.
+// Joined servers let each other through Racksail's firewall, and what runs
+// on a joined server has the ports it opens opened in that server's
+// firewall, which the cluster keeps in sets of its own there. Calls to a
+// server whose release is too far from the panel's are refused, except to
+// upgrade it, one server at a time.
 //
 // A move copies an account's files to its new server as many times as
 // asked, subvolumes of their own as Btrfs snapshots sent from the last
@@ -21,9 +24,10 @@
 // records pointed there. A standby pair copies a server's data subvolumes to another with
 // Btrfs send and receive, with dumps of its databases, and fails over by
 // DNS or by moving a failover address, and back. A standby panel streams
-// the panel's database with Litestream to a server, with the panel's
-// secrets and their key, which `racksail agent promote` turns into the
-// panel.
+// the panel's database with Litestream, a service the agent runs beside
+// the panel, to a server, with the panel's secrets and their key, which
+// `racksail agent promote` turns into the panel through the agent's
+// operations.
 //
 // Its screens live in ui/src/modules/cluster and its documentation in
 // docs/site/src/content/docs/modules/cluster.md.

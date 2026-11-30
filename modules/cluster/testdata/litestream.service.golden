@@ -1,0 +1,48 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Racksail standby panel's Litestream
+Documentation=https://github.com/vilanobeachflorida/racksail
+After=racksail-panel.service
+
+[Service]
+Type=exec
+ExecStart=/opt/racksail/runtimes/litestream/0.5.17/litestream replicate -config /var/lib/racksail/litestream.yml
+User=racksail
+Group=racksail
+Slice=racksail.slice
+Restart=always
+RestartSec=5s
+MemoryMax=256M
+ReadWritePaths=/var/lib/racksail
+PrivateNetwork=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+KeyringMode=private
+UMask=0027
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

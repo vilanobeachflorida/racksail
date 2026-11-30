@@ -35,12 +35,25 @@ func TestClusterPortElements(t *testing.T) {
 	if _, err := AddFirewallElements.Call(ctx, c, add, CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
+	// What runs on the server opens its ports to everyone, or ranges of
+	// them, in the open sets, which take nothing but networks and ports.
+	open := system.FirewallSet(system.ClusterOpenUDPSet, true)
+	if err := (SetElementsInput{Set: open, Elements: []system.SetElement{{Value: "2001:db8::1"}}}).Validate(); err == nil {
+		t.Error("the open set took an address without a port")
+	}
+	opened := SetElementsInput{Set: open, Elements: []system.SetElement{{Value: "::/0 . 53"}, {Value: "2001:db8::/64 . 60000-61000"}}}
+	if _, err := AddFirewallElements.Call(ctx, c, opened, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
 	if err := m.Backend().Firewall.Apply(ctx, ruleset); err != nil {
 		t.Fatal(err)
 	}
 	list, err := ListFirewallElements.Call(ctx, c, SetRefInput{Set: ports}, CallOptions{})
 	if err != nil || len(list.Elements) != 2 {
 		t.Fatalf("after applying the ruleset again = %+v, %v", list, err)
+	}
+	if list, err := ListFirewallElements.Call(ctx, c, SetRefInput{Set: open}, CallOptions{}); err != nil || len(list.Elements) != 2 {
+		t.Fatalf("the open set after applying the ruleset again = %+v, %v", list, err)
 	}
 	if _, err := PersistFirewall.Call(ctx, c, Empty{}, CallOptions{}); err != nil {
 		t.Fatal(err)

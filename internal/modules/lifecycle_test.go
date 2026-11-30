@@ -61,6 +61,7 @@ type pageSpec struct {
 
 var pageKind = store.Define[pageSpec, store.Status](store.KindInfo{
 	Name: "web.page", Prefix: "page", Scope: store.ScopeServer, Title: "Page", Plural: "pages", Description: "A page the web server serves.",
+	UI: store.UIHints{TitleField: "path"},
 })
 
 const pagesDir = "/srv/racksail/pages"

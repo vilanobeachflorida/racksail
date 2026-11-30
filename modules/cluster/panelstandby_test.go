@@ -8,6 +8,7 @@ import (
 	"path"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -66,6 +67,13 @@ func TestShipPanel(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := e.Runner.Reconcile(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	if !litestreamRuns(t, e) {
+		t.Fatal("Litestream doesn't run on the panel's server")
+	}
 
 	m.shipPanel(ctx)
 	ps, err := PanelStandby.Get(ctx, e.Store, id)
@@ -89,6 +97,29 @@ func TestShipPanel(t *testing.T) {
 	}
 	if got := unseal(web2Agent, system.SecretsCredential); !bytes.Equal(got, ownKey) {
 		t.Errorf("web2's own panel's key became %x", got)
+	}
+
+	// Litestream's service that stopped and stays down, which systemd
+	// would have started again, makes the standby panel say so; once it
+	// runs again the next shipment clears that.
+	e.Machine.CrashUnit(LitestreamUnit)
+	m.shipPanel(ctx)
+	if ps, err := PanelStandby.Get(ctx, e.Store, id); err != nil || ps.Status.Error != "" {
+		t.Errorf("Litestream down a moment: %+v, %v; want nothing said yet", ps.Status, err)
+	}
+	m.litestreamMu.Lock()
+	m.litestreamDown = time.Now().Add(-3 * time.Minute)
+	m.litestreamMu.Unlock()
+	m.shipPanel(ctx)
+	if ps, err := PanelStandby.Get(ctx, e.Store, id); err != nil || ps.Status.Phase != store.PhaseDegraded || !strings.Contains(ps.Status.Error, "Litestream isn't running") {
+		t.Errorf("Litestream down three minutes: %+v, %v", ps.Status, err)
+	}
+	if _, err := agent.StartUnit.Call(ctx, e.Services.Agent, agent.UnitInput{Name: LitestreamUnit}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	m.shipPanel(ctx)
+	if ps, err := PanelStandby.Get(ctx, e.Store, id); err != nil || ps.Status.Error != "" || ps.Status.Phase != store.PhaseReady {
+		t.Errorf("Litestream running again: %+v, %v", ps.Status, err)
 	}
 
 	// A secret that changes reaches web2 with the next shipment, and of
@@ -139,16 +170,25 @@ func TestShipPanel(t *testing.T) {
 	if got := unseal(web2Agent, system.SecretsCredential); !bytes.Equal(got, ownKey) {
 		t.Errorf("web2's own panel's key became %x", got)
 	}
-	if litestreamRuns(m) {
-		t.Error("Litestream still runs beside the panel")
+	if _, err := e.Machine.Backend().Units.ReadUnit(ctx, LitestreamUnit); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("Litestream's service stayed on the panel's server: %v", err)
+	}
+	if _, err := panel.Stat(ctx, litestreamConfigPath(system.StateDir)); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("Litestream's configuration stayed on the panel's server: %v", err)
 	}
 }
 
-// litestreamRuns reports whether the module has the panel run Litestream.
-func litestreamRuns(m *Module) bool {
-	m.litestream.mu.Lock()
-	defer m.litestream.mu.Unlock()
-	return m.litestream.cancel != nil
+// litestreamRuns reports whether Litestream's service runs on the panel's
+// server, as the panel's user.
+func litestreamRuns(t *testing.T, e *modulestest.Env) bool {
+	t.Helper()
+	backend := e.Machine.Backend()
+	st, err := backend.Units.Status(t.Context(), LitestreamUnit)
+	if err != nil || !st.Active() {
+		return false
+	}
+	procs, err := backend.Processes.List(t.Context(), system.ProcessFilter{Unit: LitestreamUnit})
+	return err == nil && len(procs) == 1 && procs[0].User == panelUser
 }
 
 // On a standby that promoting made the panel, the standby panel restored
@@ -184,8 +224,8 @@ func TestPromotedPanel(t *testing.T) {
 	if info, err := panel.Stat(ctx, replica); err != nil || info.Owner != panelUser {
 		t.Errorf("the replica's directory: %+v, %v", info, err)
 	}
-	if !litestreamRuns(m) {
-		t.Error("the panel doesn't run Litestream")
+	if !litestreamRuns(t, e) {
+		t.Error("Litestream doesn't run on the panel's server")
 	}
 	// Litestream is already on web2, so shipping there wouldn't download it.
 	mkdirs(t, standby, LitestreamDir(), system.Owner{})
@@ -298,7 +338,9 @@ func TestPanelStandbyNeedsJoinedServer(t *testing.T) {
 // racksail dev keeps the panel's state in its data directory, where the
 // agent writes nothing, so the standby panel's replica and Litestream's
 // configuration go in the platform's state directory all the same, and
-// setting one up there works.
+// setting one up there works. Litestream's service, which the agent
+// renders from typed input alone, streams the platform's database, where
+// an installed panel keeps it.
 func TestPanelStandbyInDev(t *testing.T) {
 	ctx := t.Context()
 	e, _, web2, _ := clusterOfTwo(t)
@@ -321,7 +363,7 @@ func TestPanelStandbyInDev(t *testing.T) {
 	}
 	panel := e.Machine.Backend().Files
 	got := read(t, panel, litestreamConfigPath(system.StateDir))
-	if !strings.Contains(got, `"`+panelReplica(system.StateDir)+`"`) || !strings.Contains(got, `"/home/dev/racksail/devdata/state/state.db"`) {
+	if !strings.Contains(got, `"`+panelReplica(system.StateDir)+`"`) || !strings.Contains(got, `"/var/lib/racksail/state.db"`) {
 		t.Errorf("Litestream's configuration in racksail dev:\n%s", got)
 	}
 }

@@ -1,0 +1,49 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=PostgreSQL 17 database server acme-reports
+After=network.target
+PartOf=racksail-databases.slice
+
+[Service]
+Type=notify
+ExecStart=/usr/lib/postgresql/17/bin/postgres -D /var/lib/racksail-db/acme-reports/data -c config_file=/etc/racksail/databases/acme-reports/postgresql.conf
+ExecReload=/usr/bin/kill -s HUP $MAINPID
+KillMode=mixed
+KillSignal=INT
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=300s
+TimeoutStopSec=600s
+LimitNOFILE=65536
+RuntimeDirectory=racksail-db/acme-reports
+SyslogIdentifier=racksail-db-acme-reports
+Slice=racksail-databases.slice
+RuntimeDirectoryMode=0755
+User=racksail-db-acme-reports
+Group=racksail-db-acme-reports
+ProtectSystem=strict
+ReadWritePaths=/var/lib/racksail-db/acme-reports/data /var/lib/racksail-db/acme-reports/log
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+InaccessiblePaths=-/run/racksail
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

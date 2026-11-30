@@ -69,15 +69,8 @@ var InitServer = agent.Register(agent.Def[ServerInput, agent.Result]{
 		var cmd *system.Command
 		switch e := s.engine(); {
 		case s.Engine == engineMariaDB:
-			cmd = &system.Command{Path: bin.Init, Args: []string{
-				"--defaults-file=" + s.ConfigDir() + "/my.cnf", "--user=" + s.OSUser(), "--datadir=" + s.DataDir(),
-				"--auth-root-authentication-method=socket", "--skip-test-db",
-			}}
-			if bin.Basedir != "/usr" {
-				// A version from MariaDB's archives finds its server and
-				// files where it was unpacked.
-				cmd.Args = append(cmd.Args, "--basedir="+bin.Basedir)
-			}
+			c := mariadbInit(s)
+			cmd = &c
 		case e.mysqlFamily():
 			// root signs in by who runs the client from the start: the
 			// data directory never has an administrator without one.
@@ -105,6 +98,22 @@ var InitServer = agent.Register(agent.Def[ServerInput, agent.Result]{
 		return agent.Changed(effect), env.System.Files.Beneath(s.Root()).WriteFile(ctx, initializedFile(s), []byte(engineMark(s)+"\n"), 0o644, system.Owner{})
 	},
 })
+
+// mariadbInit makes a MariaDB server's data directory with root signing in
+// by who runs the client over the socket.
+func mariadbInit(s ServerRef) system.Command {
+	bin := binariesOf(s.Engine, s.Version)
+	cmd := system.Command{Path: bin.Init, Args: []string{
+		"--defaults-file=" + s.ConfigDir() + "/my.cnf", "--user=" + s.OSUser(), "--datadir=" + s.DataDir(),
+		"--auth-root-authentication-method=socket", "--skip-test-db",
+	}}
+	if bin.Basedir != "/usr" {
+		// A version from MariaDB's archives finds its server and files
+		// where it was unpacked.
+		cmd.Args = append(cmd.Args, "--basedir="+bin.Basedir)
+	}
+	return cmd
+}
 
 // takeOver gives a server's data and logs to the user it runs as, when
 // they belong to another: a server that comes back after its module was
@@ -139,11 +148,9 @@ func takeOver(ctx context.Context, env *agent.Env, s ServerRef) (agent.Result, e
 }
 
 // chownTree gives a directory and everything in it to owner, leaving links
-// alone.
+// alone. The directory itself goes last, so one whose owner is right was
+// given away whole.
 func chownTree(ctx context.Context, files system.Files, dir string, owner system.Owner) error {
-	if err := files.Chown(ctx, dir, owner); err != nil {
-		return err
-	}
 	entries, err := files.ReadDir(ctx, dir)
 	if err != nil {
 		return err
@@ -161,7 +168,7 @@ func chownTree(ctx context.Context, files system.Files, dir string, owner system
 			}
 		}
 	}
-	return nil
+	return files.Chown(ctx, dir, owner)
 }
 
 // ConfigureInput is a server's configuration.
@@ -212,7 +219,11 @@ var ConfigureServer = agent.Register(agent.Def[ConfigureInput, agent.Result]{
 		for _, f := range rendered {
 			have, err := files.ReadFile(ctx, f.Path, 1<<20)
 			if err == nil && bytes.Equal(have, f.Content) {
-				continue
+				// A file a replica of the server's left, run as another
+				// user, changes hands with the same content.
+				if info, err := files.Stat(ctx, f.Path); err != nil || info.Group == s.OSUser() {
+					continue
+				}
 			}
 			changed = append(changed, f)
 			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: f.Path})

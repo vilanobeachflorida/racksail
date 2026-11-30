@@ -116,7 +116,15 @@ With the [multi-server module](../cluster/), a replication copies the subvolumes
 
 ## On a cluster
 
-Backups run on the panel's own server, and policies, snapshot schedules, replications, restores and account archives work with what is there. With the [multi-server module](../cluster/), what an account runs on another server of the cluster, such as its sites and its SFTP users' folders, is on that server instead, as are the databases of a database server there. A backup leaves those out and says so: the run ends partial, and its problems name each one and the server it runs on. The account's settings are still in its backup, so what it runs can be made again from it. Snapshot schedules and replications leave those out too, an account's archive keeps what they are without their data and lists them among what it couldn't take, and a restore or an import of what runs on another server is refused rather than put on the panel's own server.
+With the [multi-server module](../cluster/), what an account runs on another server of the cluster, such as its sites and its SFTP users' folders, is on that server, as are the databases of a database server there. Policies, snapshot schedules, replications, restores and account archives reach it there, through that server's agent:
+
+- **A backup** runs restic on each server an account's data is on, installing it there the first time, and makes a backup of its own there at each destination, which the run counts. A local destination is a folder of the panel's own server, out of the other servers' reach, so what runs on them goes only to destinations reached over the network, such as S3, SFTP or a rest-server: a run that also backs up to a local destination ends partial, its problems naming what it left out there and the server it runs on. A server that can't be reached is named among the problems too, and the rest is backed up.
+- **A snapshot schedule** takes the snapshots of what runs on each server there, and deletes them there as it stops keeping them. While a server is down, the schedule takes the others' and says what it went without, and the snapshots that server keeps go once it answers again.
+- **A replication** sends the subvolumes of every server to the standby, which keeps those of each server apart. While one of them can't be reached, it sends nothing, so the standby's copies are all of the same moment.
+- **A restore** puts the data back on the server each resource runs on now, and an account's files on the account's server, taking a snapshot of what it replaces there first. A snapshot comes back only on the server it was taken on: once what it holds moved to another server, restore it from a backup.
+- **An account's archive** writes the data of what runs on another server there, and brings it into the archive on the panel's own server.
+
+An archive is imported only into an account on the panel's own server, so move the account there first. Restoring the whole server puts back what ran on the panel's own server: what runs on the other servers is still there, and isn't put back over. Removing the backups module deletes what it left on the other servers too, as on the panel's own.
 
 ## Restore the whole server
 

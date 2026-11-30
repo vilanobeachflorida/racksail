@@ -22,14 +22,14 @@ import (
 )
 
 // A standby panel keeps what a server of the cluster needs to become the
-// panel: Litestream, which the panel runs beside it, streams the panel's
-// database into a replica directory in the panel's state directory as it
-// changes, the module ships the replica and the panel's encrypted
-// secrets to the standby every minute, and the key the secrets are
-// encrypted with goes there once, sealed for that server under a name of
-// its own, since the standby's own panel has a key too. On the standby,
-// sudo racksail agent promote restores the database from the replica, puts
-// the secrets and their key in place and starts the panel.
+// panel: Litestream, a service of its own beside the panel, streams the
+// panel's database into a replica directory in the panel's state
+// directory as it changes, the module ships the replica and the panel's
+// encrypted secrets to the standby every minute, and the key the secrets
+// are encrypted with goes there once, sealed for that server under a name
+// of its own, since the standby's own panel has a key too. On the standby,
+// sudo racksail agent promote has the agent restore the database from the
+// replica, put the secrets and their key in place and start the panel.
 
 // LitestreamVersion is the release of Litestream the module installs.
 const LitestreamVersion = "0.5.17"
@@ -73,7 +73,8 @@ const (
 func LitestreamDir() string    { return modules.RuntimeDir("litestream", LitestreamVersion) }
 func LitestreamBinary() string { return LitestreamDir() + "/litestream" }
 
-// panelUser is the user the panel runs as, and Litestream with it.
+// panelUser is the user the panel runs as, and Litestream's service with
+// it.
 const panelUser = "racksail"
 
 // panelReplica is where Litestream writes the replica on the panel's
@@ -167,13 +168,15 @@ func (s PanelStandbySpec) sync() time.Duration {
 }
 
 // panelStandbyReconciler installs Litestream on the panel's server and has
-// the panel run it.
+// it run there as a service.
 type panelStandbyReconciler struct{ m *Module }
 
 func (r *panelStandbyReconciler) Plan(ctx context.Context, obj *store.Object[PanelStandbySpec, PanelStandbyStatus], req reconcile.Request) (reconcile.Plan, error) {
 	state := system.StateDir
 	if obj.Deleted() {
 		return reconcile.Plan{Steps: []agent.Step{
+			// Stopped first, so nothing writes the replica while it goes.
+			agent.RemoveUnit.Titled("Stop and remove Litestream's service", agent.UnitInput{Name: LitestreamUnit}),
 			agent.RemovePath.Titled("Delete Litestream's configuration", agent.RemovePathInput{Path: litestreamConfigPath(state)}),
 			agent.RemovePath.Titled("Delete the replica of the panel's database", agent.RemovePathInput{Path: panelReplica(state), Recursive: true}),
 			// What this server kept while it stood by for another panel,
@@ -192,22 +195,9 @@ func (r *panelStandbyReconciler) Plan(ctx context.Context, obj *store.Object[Pan
 	owner := system.Owner{User: panelUser, Group: panelUser}
 	steps = append(steps,
 		agent.EnsureDir.Titled("Make the replica's directory", agent.EnsureDirInput{Path: panelReplica(state), Mode: 0o700, Owner: owner}),
-		agent.WriteFile.Titled("Configure Litestream", agent.WriteFileInput{
-			Path: litestreamConfigPath(state), Content: litestreamConfigFile(panelDatabase(r.m.services()), panelReplica(state), obj.Spec.sync()), Mode: 0o644,
-		}),
+		EnsureLitestream.Titled("Run Litestream beside the panel", LitestreamInput{Version: LitestreamVersion, SyncSeconds: int(obj.Spec.sync() / time.Second)}),
 	)
-	return reconcile.Plan{
-		Steps:   steps,
-		Effects: []system.Effect{{Type: system.EffectProcess, Action: "run", Target: "Litestream", MemoryBytes: 40 << 20}},
-	}, nil
-}
-
-// panelDatabase is the panel's database.
-func panelDatabase(svc *modules.Services) string {
-	if svc != nil && svc.Config.Paths.State != "" {
-		return svc.Config.Paths.Database()
-	}
-	return system.StateDir + "/state.db"
+	return reconcile.Plan{Steps: steps}, nil
 }
 
 func (r *panelStandbyReconciler) Apply(ctx context.Context, obj *store.Object[PanelStandbySpec, PanelStandbyStatus], plan reconcile.Plan, ex reconcile.Executor) (PanelStandbyStatus, error) {
@@ -217,10 +207,6 @@ func (r *panelStandbyReconciler) Apply(ctx context.Context, obj *store.Object[Pa
 			st = fresh.Status
 		}
 	}
-	if obj.Deleted() {
-		// Stopped first, so nothing writes the replica while it goes.
-		r.m.stopLitestream()
-	}
 	if err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now()); err != nil {
 		return st, err
 	}
@@ -228,8 +214,6 @@ func (r *panelStandbyReconciler) Apply(ctx context.Context, obj *store.Object[Pa
 		r.m.dropPanelCopies(ctx, obj.ID, obj.Spec.Server, st.KeyServer)
 		return st, nil
 	}
-	state := system.StateDir
-	r.m.startLitestream(litestreamConfigPath(state), string(litestreamConfigFile(panelDatabase(r.m.services()), panelReplica(state), obj.Spec.sync())))
 	st.Version = LitestreamVersion
 	st.Status.Phase, st.Status.Message = panelStandbyPhase(obj.Spec, st)
 	return st, nil
@@ -370,6 +354,12 @@ func (m *Module) shipStandbyPanel(ctx context.Context) error {
 		return nil
 	}
 	sent, keyed, err := m.ship(ctx, ps)
+	// systemd starts Litestream again by itself, so only one that stays
+	// down counts, as in the health report.
+	down, since := m.litestreamFailure(ctx)
+	if down != "" && time.Since(since) <= litestreamGrace {
+		down = ""
+	}
 	now := time.Now().UTC()
 	_ = svc.Store.Write(ctx, store.WriteMeta{Actor: "module:cluster"}, func(tx store.Tx) error {
 		cur, err2 := PanelStandby.Get(ctx, tx, ps.ID)
@@ -386,8 +376,8 @@ func (m *Module) shipStandbyPanel(ctx context.Context) error {
 			st.Status.Phase, st.Status.Message = store.PhaseDegraded, "The replica didn't reach the standby: "+st.Error
 		} else {
 			st.Error, st.Shipped, st.Bytes, st.PromotedServer = "", &now, sent, ""
-			if why := m.litestreamFailed(); why != "" {
-				st.Error = "Litestream isn't running on the panel's server, so the replica doesn't follow the panel's database: " + why
+			if down != "" {
+				st.Error = "Litestream isn't running on the panel's server, so the replica doesn't follow the panel's database: " + down
 				st.Status.Phase, st.Status.Message = store.PhaseDegraded, st.Error
 			} else if st.Status.Phase == store.PhasePending || st.Status.Phase == store.PhaseDegraded {
 				st.Status.Phase, st.Status.Message = store.PhaseReady, ""

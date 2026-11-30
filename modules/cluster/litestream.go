@@ -1,200 +1,244 @@
 package cluster
 
 import (
+	"bytes"
 	"context"
 	"errors"
-	"io"
-	"io/fs"
-	"log/slog"
-	"os/exec"
-	"strings"
-	"sync"
-	"syscall"
+	"fmt"
+	"path"
+	"regexp"
+	"strconv"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-// The panel runs Litestream itself, as a process beside it with the
-// panel's user and sandbox: only that user may open the panel's database,
-// and no service the panel installs may run as that user. Litestream stops
-// with the panel, and starts again with it once the module starts and
-// reconciles the standby panel. It is one of the exceptions to running
-// programs only through agent operations that decision L5 holds for the
-// maintainers' approval.
+// On the panel's server Litestream runs as a service of its own, which the
+// agent installs and systemd keeps running: as the panel's user, the only
+// one that may open the panel's database, in the panel's sandbox and
+// without a network. EnsureUnit refuses services that run as a platform
+// user, so EnsureLitestream renders this one itself from typed input, as
+// the agent renders Racksail's own units, and the agent's policy keeps the
+// panel's unit files, drop-ins and limits away from it, so nothing the
+// panel supplies reaches what it runs.
 
-// litestreamProc is the Litestream process the module runs.
-type litestreamProc struct {
-	// run has it started and stopped one caller at a time.
-	run sync.Mutex
-	// mu guards the rest, and is never held while waiting for the process.
-	mu sync.Mutex
-	// config is what the process was started with.
-	config string
-	cancel context.CancelFunc
-	done   chan struct{}
-	// failed is why the process last stopped, until it runs again, and
-	// failedSince when it stopped without having run for a while since.
-	failed      string
-	failedSince time.Time
+// LitestreamUnit is Litestream's service on the panel's server.
+const LitestreamUnit = "racksail-litestream.service"
+
+// litestreamMemory is what Litestream takes, for the preview.
+const litestreamMemory = 40 << 20
+
+// LitestreamInput is the Litestream that streams the panel's database.
+type LitestreamInput struct {
+	Version     string `json:"version" doc:"The installed release of Litestream that runs, such as 0.5.17"`
+	SyncSeconds int    `json:"syncSeconds" minimum:"1" maximum:"60" doc:"How often Litestream writes what changed in the panel's database to the replica, in seconds"`
 }
 
-// litestreamRunner runs a program until it exits or ctx is done, calling
-// started once it runs.
-type litestreamRunner func(ctx context.Context, name string, args []string, started func()) error
+var litestreamVersionPattern = regexp.MustCompile(`^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$`)
 
-// execLitestream runs Litestream as a child of the panel, with its output
-// in the panel's log, and asks it to stop with SIGTERM, so it finishes
-// writing what it was writing.
-func execLitestream(log *slog.Logger) litestreamRunner {
-	return func(ctx context.Context, name string, args []string, started func()) error {
-		cmd := exec.CommandContext(ctx, name, args...)
-		w := &logLines{log: log}
-		cmd.Stdout, cmd.Stderr = w, w
-		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-		cmd.WaitDelay = 10 * time.Second
-		if err := cmd.Start(); err != nil {
-			return err
+// Validate implements agent.Input.
+func (in LitestreamInput) Validate() error {
+	if !litestreamVersionPattern.MatchString(in.Version) {
+		return fmt.Errorf("%q isn't a release of Litestream, such as %s", in.Version, LitestreamVersion)
+	}
+	if in.SyncSeconds < 1 || in.SyncSeconds > 60 {
+		return fmt.Errorf("the sync interval is 1 to 60 seconds, not %d", in.SyncSeconds)
+	}
+	return nil
+}
+
+// isDir reports whether p is a directory.
+func isDir(ctx context.Context, files system.Files, p string) bool {
+	info, err := files.Stat(ctx, p)
+	return err == nil && info.IsDir()
+}
+
+// litestreamBinaryOf is the program of an installed release.
+func litestreamBinaryOf(version string) string {
+	return modules.RuntimeDir("litestream", version) + "/litestream"
+}
+
+// panelDatabasePath is the panel's database on an installed server, the
+// only state directory the panel's sandbox lets it write.
+func panelDatabasePath() string { return path.Join(system.StateDir, "state.db") }
+
+// litestreamUnitFile renders Litestream's service.
+func litestreamUnitFile(version string) ([]byte, error) {
+	start, err := system.QuoteExec([]string{litestreamBinaryOf(version), "replicate", "-config", litestreamConfigPath(system.StateDir)})
+	if err != nil {
+		return nil, err
+	}
+	var u system.UnitFile
+	u.Section("Unit").Add("Description", "Racksail standby panel's Litestream").
+		Add("Documentation", "https://github.com/vilanobeachflorida/racksail").
+		Add("After", system.PanelUnit)
+	u.Section("Service").
+		Add("Type", "exec").
+		Add("ExecStart", start).
+		Add("User", panelUser).Add("Group", panelUser).
+		Add("Slice", system.PlatformSlice).
+		// Five seconds after it stops, as the health report expects.
+		Add("Restart", "always").Add("RestartSec", "5s").
+		Add("MemoryMax", "256M").
+		Add("ReadWritePaths", system.StateDir).
+		// The replica is a directory, so nothing it does needs a network.
+		Add("PrivateNetwork", "yes").
+		Add("CapabilityBoundingSet", "").
+		AddEntries(system.PlatformHardening()...)
+	u.Section("Install").Add("WantedBy", "multi-user.target")
+	return u.Render()
+}
+
+// EnsureLitestream has the standby panel's Litestream run on the panel's
+// server: it writes Litestream's configuration and service, and starts
+// the service, or starts it again when either changed.
+var EnsureLitestream = agent.Register(agent.Def[LitestreamInput, agent.Result]{
+	Name:    "cluster.EnsureLitestream",
+	Summary: "Run Litestream for the standby panel",
+	Description: "Writes the configuration that streams the panel's database into the replica directory in the panel's state directory, and " +
+		LitestreamUnit + ", which runs the given installed release of Litestream as the panel's user, in the panel's sandbox and without a network, " +
+		"then starts the service, or restarts it when either changed. systemd starts it again five seconds after it stops.",
+	Effects: func(in LitestreamInput) []system.Effect {
+		return []system.Effect{
+			{Type: system.EffectFile, Action: "write", Target: litestreamConfigPath(system.StateDir)},
+			{Type: system.EffectFile, Action: "write", Target: system.UnitDir + "/" + LitestreamUnit},
+			{Type: system.EffectService, Action: "start", Target: LitestreamUnit, MemoryBytes: litestreamMemory},
 		}
-		started()
-		return cmd.Wait()
-	}
-}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in LitestreamInput) (agent.Result, error) {
+		files, units := env.System.Files, env.System.Units
+		// Installing a release makes its directory, which holds the program.
+		if dir := modules.RuntimeDir("litestream", in.Version); !isDir(ctx, files, dir) {
+			return agent.Result{}, fmt.Errorf("release %s of Litestream isn't installed in %s: %w", in.Version, dir, system.ErrNotFound)
+		}
+		config := litestreamConfigFile(panelDatabasePath(), panelReplica(system.StateDir), time.Duration(in.SyncSeconds)*time.Second)
+		unit, err := litestreamUnitFile(in.Version)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		configPath := litestreamConfigPath(system.StateDir)
+		cur, err := files.ReadFile(ctx, configPath, 64<<10)
+		if err != nil && !errors.Is(err, system.ErrNotFound) {
+			return agent.Result{}, err
+		}
+		newConfig := !bytes.Equal(cur, config)
+		curUnit, err := units.ReadUnit(ctx, LitestreamUnit)
+		if err != nil && !errors.Is(err, system.ErrNotFound) {
+			return agent.Result{}, err
+		}
+		newUnit := !bytes.Equal(curUnit, unit)
+		st := system.UnitState{}
+		if !newUnit {
+			if st, err = units.Status(ctx, LitestreamUnit); err != nil {
+				return agent.Result{}, err
+			}
+		}
+		var effects []system.Effect
+		if newConfig {
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: configPath, DiskBytes: int64(len(config))})
+		}
+		if newUnit {
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: system.UnitDir + "/" + LitestreamUnit, DiskBytes: int64(len(unit))})
+		}
+		restart := st.Active() && (newConfig || newUnit)
+		switch {
+		case restart:
+			effects = append(effects, system.Effect{Type: system.EffectService, Action: "restart", Target: LitestreamUnit})
+		case !st.Active():
+			effects = append(effects, system.Effect{Type: system.EffectService, Action: "start", Target: LitestreamUnit, MemoryBytes: litestreamMemory})
+		}
+		if st.UnitFileState != "enabled" {
+			effects = append(effects, system.Effect{Type: system.EffectService, Action: "enable", Target: LitestreamUnit})
+		}
+		if len(effects) == 0 {
+			return agent.Unchanged(), nil
+		}
+		if env.Check {
+			return agent.Changed(effects...), nil
+		}
+		if newConfig {
+			if err := files.WriteFile(ctx, configPath, config, 0o644, system.Owner{}); err != nil {
+				return agent.Result{}, err
+			}
+		}
+		if newUnit {
+			if err := units.WriteUnit(ctx, LitestreamUnit, unit); err != nil {
+				return agent.Result{}, err
+			}
+			if err := units.DaemonReload(ctx); err != nil {
+				return agent.Result{}, err
+			}
+		}
+		if st.UnitFileState != "enabled" {
+			if err := units.Enable(ctx, LitestreamUnit); err != nil {
+				return agent.Changed(effects...), err
+			}
+		}
+		if restart {
+			return agent.Changed(effects...), units.Restart(ctx, LitestreamUnit)
+		}
+		if !st.Active() {
+			return agent.Changed(effects...), units.Start(ctx, LitestreamUnit)
+		}
+		return agent.Changed(effects...), nil
+	},
+})
 
-// startLitestream has Litestream run with the configuration at path,
-// which holds config, and starts it again when config changed since.
-func (m *Module) startLitestream(path, config string) {
-	p := &m.litestream
-	p.run.Lock()
-	defer p.run.Unlock()
-	p.mu.Lock()
-	same := p.cancel != nil && p.config == config
-	p.mu.Unlock()
-	if same {
-		return
-	}
-	// Never two of them on one database.
-	p.stop()
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	p.mu.Lock()
-	p.config, p.cancel, p.done, p.failed, p.failedSince = config, cancel, done, "", time.Time{}
-	p.mu.Unlock()
-	go m.superviseLitestream(ctx, path, done)
-}
-
-// stopLitestream stops Litestream and waits for it.
-func (m *Module) stopLitestream() {
-	p := &m.litestream
-	p.run.Lock()
-	defer p.run.Unlock()
-	p.stop()
-}
-
-func (p *litestreamProc) stop() {
-	p.mu.Lock()
-	cancel, done := p.cancel, p.done
-	p.config, p.cancel, p.done, p.failed, p.failedSince = "", nil, nil, "", time.Time{}
-	p.mu.Unlock()
-	if cancel != nil {
-		cancel()
-		<-done
-	}
-}
-
-// litestreamFailed says why Litestream isn't running when it should, or
-// "" while it runs or isn't asked to.
-func (m *Module) litestreamFailed() string {
-	why, _ := m.litestreamFailure()
-	return why
-}
-
-// litestreamFailure is litestreamFailed with since when Litestream hasn't
-// run, counting the runs too short to count as running again, as those of
-// a Litestream that stops each time it starts.
-func (m *Module) litestreamFailure() (string, time.Time) {
-	p := &m.litestream
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.cancel == nil {
+// litestreamFailure says why Litestream doesn't run on the panel's server
+// while the standby panel needs it, and since when the module has seen it
+// so: "" while it runs, and while no standby panel needs it. One that keeps
+// stopping, which systemd starts again each time, counts as not running
+// until it has run for a while.
+func (m *Module) litestreamFailure(ctx context.Context) (string, time.Time) {
+	svc := m.services()
+	if svc == nil || svc.Store == nil || svc.Agent == nil {
 		return "", time.Time{}
 	}
-	return p.failed, p.failedSince
+	list, _, err := PanelStandby.List(ctx, svc.Store, store.Query{Limit: 1})
+	if err != nil {
+		return "", time.Time{}
+	}
+	needed := false
+	for _, ps := range list {
+		// Litestream runs once the standby panel was set up.
+		needed = needed || !ps.Deleted() && ps.Status.Version != "" && !promotedHere(ps.Spec, ps.Status)
+	}
+	if !needed {
+		return m.litestreamSeen("")
+	}
+	st, err := agent.UnitStatus.Call(ctx, svc.Agent, agent.UnitStatusInput{Name: LitestreamUnit}, agent.CallOptions{})
+	why := ""
+	switch {
+	case err != nil:
+		why = "its service can't be read: " + i18n.From(err).Message
+	case st.LoadState == "not-found":
+		why = "its service isn't installed"
+	case !st.Active():
+		why = "its service is " + st.ActiveState
+		if st.SubState != "" && st.SubState != st.ActiveState {
+			why += " (" + st.SubState + ")"
+		}
+	case st.Restarts > 0 && !st.ActiveSince.IsZero() && time.Since(st.ActiveSince) < litestreamGrace:
+		why = "it keeps stopping: systemd started it again " + strconv.Itoa(st.Restarts) + " times"
+	}
+	return m.litestreamSeen(why)
 }
 
-// superviseLitestream runs Litestream until ctx is done, starting it again
-// when it stops: soon after a crash, later when it can't be found.
-func (m *Module) superviseLitestream(ctx context.Context, path string, done chan struct{}) {
-	defer close(done)
-	svc := m.services()
-	var log *slog.Logger
-	if svc != nil {
-		log = svc.Log
+// litestreamSeen records what the module saw of Litestream, and returns
+// it with since when it hasn't run.
+func (m *Module) litestreamSeen(why string) (string, time.Time) {
+	m.litestreamMu.Lock()
+	defer m.litestreamMu.Unlock()
+	if why == "" {
+		m.litestreamDown = time.Time{}
+		return "", time.Time{}
 	}
-	run := m.runLitestream
-	if run == nil {
-		run = execLitestream(log)
+	if m.litestreamDown.IsZero() {
+		m.litestreamDown = time.Now().UTC()
 	}
-	for {
-		began := time.Now()
-		err := run(ctx, LitestreamBinary(), []string{"replicate", "-config", path}, func() {
-			m.litestream.mu.Lock()
-			m.litestream.failed = ""
-			m.litestream.mu.Unlock()
-		})
-		if ctx.Err() != nil {
-			return
-		}
-		why := "it stopped"
-		if err != nil {
-			why = err.Error()
-		}
-		m.litestream.mu.Lock()
-		m.litestream.failed = why
-		if m.litestream.failedSince.IsZero() || time.Since(began) >= litestreamGrace {
-			m.litestream.failedSince = time.Now().UTC()
-		}
-		m.litestream.mu.Unlock()
-		if log != nil {
-			log.Warn("Litestream stopped", "error", why)
-		}
-		wait := 5 * time.Second
-		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
-			wait = time.Minute
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(wait):
-		}
-	}
-}
-
-// logLines writes what a program prints to the panel's log, a line at a
-// time.
-type logLines struct {
-	log  *slog.Logger
-	mu   sync.Mutex
-	rest string
-}
-
-var _ io.Writer = (*logLines)(nil)
-
-func (l *logLines) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.rest += string(p)
-	for {
-		i := strings.IndexByte(l.rest, '\n')
-		if i < 0 {
-			break
-		}
-		if line := strings.TrimSpace(l.rest[:i]); line != "" && l.log != nil {
-			l.log.Info(line, "program", "litestream")
-		}
-		l.rest = l.rest[i+1:]
-	}
-	// A line that never ends isn't kept without bound.
-	if len(l.rest) > 4096 {
-		l.rest = l.rest[len(l.rest)-4096:]
-	}
-	return len(p), nil
+	return why, m.litestreamDown
 }

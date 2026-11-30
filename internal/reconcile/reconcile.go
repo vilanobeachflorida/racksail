@@ -64,6 +64,14 @@ type Executor interface {
 	Run(ctx context.Context, steps []agent.Step) ([]agent.StepResult, error)
 }
 
+// ServerExecutor is what an Executor also does when it can run the same
+// resource's steps on another server of a cluster, reporting their progress
+// to the same job, as the runner's does: a module's transition changes what
+// its resources run on other servers too.
+type ServerExecutor interface {
+	OnServer(ctx context.Context, server store.ID) (Executor, error)
+}
+
 // Reconciler keeps resources of one kind in line with their desired state.
 type Reconciler interface {
 	Kind() string

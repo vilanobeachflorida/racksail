@@ -57,6 +57,7 @@ var (
 	ErrAlreadyOn       = i18n.Define("modules.already_on", http.StatusConflict, "{module} is already on.")
 	ErrAlreadyOff      = i18n.Define("modules.already_off", http.StatusConflict, "{module} is already off.")
 	ErrHasResources    = i18n.Define("modules.has_resources", http.StatusConflict, "{module} still has {count} resources, and it can't keep them while it is off. Delete them first, or remove the module with its data.")
+	ErrElsewhere       = i18n.Define("modules.elsewhere", http.StatusConflict, "{module} can't stop what it runs on other servers of the cluster: {resources}. Delete them or move them to the panel's own server first, or remove the module with its data.")
 	ErrRemoveResources = i18n.Define("modules.remove_resources", http.StatusConflict, "Removing {module} deletes its {count} resources. Remove it with its data, or keep the data.")
 	ErrConfirm         = i18n.Define("modules.confirm", http.StatusUnprocessableEntity, "Type {name} to confirm removing it.")
 	ErrNotDeletable    = i18n.Define("modules.not_deletable", http.StatusConflict, "Modules come with Racksail and can't be deleted. Turn {module} off or remove it instead.")
@@ -118,8 +119,14 @@ type Manager struct {
 	failed  map[string]error
 	// kinds maps every module kind to its module.
 	kinds map[string]string
+	// servers are the other servers of a cluster each module ran something
+	// on, as their statuses keep them (ModuleStatus.Servers).
+	servers map[string][]store.ID
 	// refresh asks the usage watcher to count a module's resources again.
 	refresh chan string
+	// statusMu keeps the manager's own writes of module statuses, each a
+	// read and a write, from undoing each other.
+	statusMu sync.Mutex
 }
 
 // NewManager returns a manager. Until Boot loads the states kept in the
@@ -136,7 +143,8 @@ func NewManager(reg *Registry, opts ManagerOptions) *Manager {
 	}
 	m := &Manager{
 		reg: reg, opts: opts, ids: map[string]store.ID{}, enabled: map[string]bool{}, states: map[string]State{},
-		started: map[string]bool{}, failed: map[string]error{}, kinds: map[string]string{}, refresh: make(chan string, 64),
+		started: map[string]bool{}, failed: map[string]error{}, kinds: map[string]string{}, servers: map[string][]store.ID{},
+		refresh: make(chan string, 64),
 	}
 	for _, mod := range reg.All() {
 		man := mod.Manifest()
@@ -246,6 +254,55 @@ func (m *Manager) setState(id string, s State) {
 	m.states[id] = s
 }
 
+// serversOf returns the other servers of a cluster a module ran something
+// on since it was last removed.
+func (m *Manager) serversOf(id string) []store.ID {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.servers[id])
+}
+
+// RanOn records that a module ran something on another server of a
+// cluster, where it may have installed its software, so removing the
+// module uninstalls it there too. The manager records it for the
+// resources its reconcilers set up there; a module that runs something
+// there itself, outside its resources' reconciles, tells it here.
+func (m *Manager) RanOn(ctx context.Context, id string, server store.ID) error {
+	if m == nil || server == "" {
+		return nil
+	}
+	m.mu.Lock()
+	known := slices.Contains(m.servers[id], server)
+	m.mu.Unlock()
+	rid, ok := m.Resource(id)
+	if known || !ok || m.opts.Services.Store == nil {
+		return nil
+	}
+	m.statusMu.Lock()
+	defer m.statusMu.Unlock()
+	m.mu.Lock()
+	if !slices.Contains(m.servers[id], server) {
+		m.servers[id] = append(m.servers[id], server)
+		slices.Sort(m.servers[id])
+	}
+	m.mu.Unlock()
+	obj, err := Kind.Get(ctx, m.opts.Services.Store, rid)
+	if err != nil {
+		return err
+	}
+	st := obj.Status
+	st.Servers = m.serversOf(id)
+	return store.SetStatus(ctx, m.opts.Services.Store, rid, st)
+}
+
+// forgetServers clears what a module ran on other servers, once removing
+// it uninstalled its software there.
+func (m *Manager) forgetServers(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.servers, id)
+}
+
 // systemActor is who the manager acts as.
 func systemActor() *auth.Actor { return auth.System("modules") }
 
@@ -272,6 +329,9 @@ func (m *Manager) Boot(ctx context.Context) error {
 				continue
 			}
 			m.remember(obj)
+			m.mu.Lock()
+			m.servers[obj.Spec.Module] = slices.Clone(obj.Status.Servers)
+			m.mu.Unlock()
 			known[obj.Spec.Module] = true
 		}
 		if next == "" {

@@ -132,7 +132,7 @@ func (m *Machine) rulesetHasSet(key string) bool {
 // or a control group of a set of cgroups, and a network and a port in the
 // cluster's sets of them alone, as nft refuses an element of another type.
 func validElement(set, v string) bool {
-	if strings.HasPrefix(set, system.ClusterTCPSet+"_") {
+	if system.PortSet(set) {
 		return system.ValidPortElement(v)
 	}
 	return system.ValidSetElement(v) || system.ValidCgroupPath(v)

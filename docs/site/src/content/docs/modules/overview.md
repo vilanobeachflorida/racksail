@@ -35,6 +35,8 @@ A module whose hardware requirements this server doesn't meet, such as virtual m
 
 Modules can share software: mail keeps Rspamd's statistics in Valkey, which the databases module also runs for sites. What another module still uses stays when a module is turned off or removed: its packages, its package repositories, its services and its ports. A module uses its software while it is on, and while it keeps the resources it was turned off with. The preview lists what stays and which module still uses it, and removing the last module that uses something uninstalls it.
 
+On a [multi-server](../cluster/) installation, a module's resources may run on other servers of the cluster. Turning the module off stops what they run there too, its ports there close, and turning it on starts them again; removing it uninstalls its software from every server it ran something on, as from the panel's own, and the preview says what happens on which server. A module that can't stop what it runs on another server, as only the [databases](../databases/) module can so far, can't be turned off, or removed keeping its data, while its resources run there: the preview names them, and you delete them, move them to the panel's own server or remove the module with its data.
+
 ## Profiles
 
 A profile turns on several modules at once, as the setup wizard does. Modules this server's hardware can't run are left off and listed.

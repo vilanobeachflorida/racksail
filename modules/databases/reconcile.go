@@ -128,6 +128,10 @@ func (m *Module) serverConfig(ctx context.Context, rd store.Reader, sec secrets.
 		// remote clients do.
 		cfg.Remote = true
 	}
+	if r := cluster.replication(srv); r != nil {
+		// So does its replica, from the server of the cluster it runs on.
+		cfg.Remote, cfg.Replication = true, r
+	}
 	if ref.engine().sql() && !s.SlowQueries.Disabled {
 		cfg.SlowQueryMS = s.SlowQueries.ThresholdMS
 		if cfg.SlowQueryMS == 0 {
@@ -288,6 +292,11 @@ func (r *serverReconciler) Plan(ctx context.Context, obj *store.Object[ServerSpe
 		return reconcile.Plan{}, err
 	}
 	steps = append(steps, install...)
+	if ref.dedicated() {
+		// A replica of the server that took over here ran as a system user
+		// of its own.
+		steps = append(steps, HandOver.Titled("Give the data of "+ref.Name+" to the account", ServerInput{Server: ref}))
+	}
 	owner := system.Owner{User: ref.OSUser(), Group: ref.OSUser()}
 	if ref.Account == "" {
 		steps = append(steps,
@@ -326,6 +335,11 @@ func (r *serverReconciler) Plan(ctx context.Context, obj *store.Object[ServerSpe
 		agent.StartUnit.Titled("Start "+ref.Name, agent.UnitInput{Name: ref.Unit()}),
 		PrepareServer.Titled("Wait for "+ref.Name+" to answer", ServerInput{Server: ref}),
 	)
+	more, err := r.m.replicationSteps(ctx, req.Secrets, obj, ref, cfg.Replication, r.m.cluster(ctx, req.Read).joined())
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	steps = append(steps, more...)
 	if switching {
 		more, err := r.m.rebuildSteps(ctx, req.Read, req.Secrets, obj.ID, ref)
 		if err != nil {
@@ -392,7 +406,7 @@ func removeServer(ref ServerRef) reconcile.Plan {
 		agent.RemovePath.Titled("Remove the configuration of "+ref.Name, agent.RemovePathInput{Path: ref.ConfigDir(), Recursive: true}),
 		agent.RemovePath.Titled("Remove the data of "+ref.Name, agent.RemovePathInput{Path: ref.Root(), Recursive: true}),
 	}
-	if ref.Account == "" {
+	if !ref.dedicated() {
 		steps = append(steps,
 			agent.DeleteUser.Titled("Remove the user "+ref.Name+" ran as", agent.DeleteUserInput{Name: ref.OSUser()}),
 			agent.DeleteGroup.Step(agent.NameInput{Name: ref.OSUser()}),
@@ -406,6 +420,9 @@ func removeServer(ref ServerRef) reconcile.Plan {
 func (r *serverReconciler) Apply(ctx context.Context, obj *store.Object[ServerSpec, ServerStatus], plan reconcile.Plan, ex reconcile.Executor) (ServerStatus, error) {
 	st := obj.Status
 	err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now())
+	if err == nil {
+		st.Replica = r.m.dropReplicas(ctx, obj, ex)
+	}
 	if err == nil && !obj.Deleted() {
 		ref := ServerRef{Name: obj.Spec.Name, Engine: obj.Spec.Engine, Version: obj.Spec.Version, Port: obj.Spec.Port}
 		st.Engine, st.Version = obj.Spec.Engine, obj.Spec.Version

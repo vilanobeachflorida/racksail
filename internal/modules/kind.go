@@ -61,6 +61,10 @@ type ModuleStatus struct {
 	// Uninstalled says the software of a removed module was uninstalled,
 	// so the resync doesn't uninstall it again.
 	Uninstalled bool `json:"uninstalled,omitempty" doc:"Whether the software of a removed module was uninstalled"`
+	// Servers are the other servers of a cluster the module ran something
+	// on since it was last removed, where its software may be installed:
+	// removing it uninstalls it there too.
+	Servers []store.ID `json:"servers,omitempty" doc:"The other servers of a cluster the module ran something on since it was last removed, which removing it uninstalls its software from too"`
 	// Software is what the server last said of the module's software, which
 	// previews of turning it on list.
 	Software []FoundSoftware `json:"software,omitempty" doc:"What the server last said of the module's software: whether it is there, and what installing it downloads and takes"`

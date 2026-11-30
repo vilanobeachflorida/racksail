@@ -298,7 +298,10 @@ type placement struct {
 	Owner system.Owner
 }
 
-// restore does the work of a restore.
+// restore does the work of a restore. Data goes back on the server each
+// resource runs on now, the files of an account's on the account's: from
+// a backup through restic on that server, and from a snapshot only on the
+// server the snapshot is on.
 func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.Object[RestoreSpec, RestoreStatus], r jobs.Reporter) (restored, error) {
 	var out restored
 	point, err := m.pointOf(ctx, svc, svc.Store, obj.Spec.Point)
@@ -308,24 +311,15 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 	if obj.Scope.Level == store.ScopeAccount && point.Scope != obj.Scope {
 		return out, ErrPointOf.New("point", point.ID)
 	}
-	// An account's files are put back on the panel's own server, so they
-	// aren't for an account that runs on another server of the cluster.
-	if len(obj.Spec.Paths) > 0 && point.Scope.Level == store.ScopeAccount {
-		if acct, err := svc.Store.Get(ctx, point.Scope.ID); err == nil {
-			if err := onPanel(ctx, svc, acct); err != nil {
-				return out, err
-			}
-		}
-	}
 	data, err := capabilities.Data.Get(svc.Capabilities)
 	if err != nil {
 		return out, err
 	}
 	home := ""
 	var owner system.Owner
+	var acct *store.Object[account.AccountSpec, account.AccountStatus]
 	if obj.Scope.Level == store.ScopeAccount {
-		acct, err := account.Kind.Get(ctx, svc.Store, obj.Scope.ID)
-		if err != nil {
+		if acct, err = account.Kind.Get(ctx, svc.Store, obj.Scope.ID); err != nil {
 			return out, err
 		}
 		home = accountHome(acct.Spec.Slug)
@@ -333,13 +327,15 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 			owner = system.Owner{User: acct.Spec.Slug, Group: acct.Spec.Slug}
 		}
 	}
-	var places []placement
-	type load struct {
-		Resource *store.Resource
-		Backup   capabilities.Backup
-		Dumps    string
+	work := map[store.ID]*serverRestore{}
+	on := func(server store.ID) *serverRestore {
+		if w, ok := work[server]; ok {
+			return w
+		}
+		w := &serverRestore{}
+		work[server] = w
+		return w
 	}
-	var loads []load
 	for _, p := range obj.Spec.Paths {
 		if !pointHoldsPath(point, p) {
 			return out, ErrNotInPoint.New("point", point.ID, "what", p)
@@ -347,7 +343,10 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 		if home != "" && !underAny(p, []string{home}) {
 			return out, ErrNotInPoint.New("point", point.ID, "what", p)
 		}
-		places = append(places, placement{From: p, To: restoreTarget(obj, p, home), Owner: owner})
+		server, what := m.pathServer(ctx, svc, point, acct, p)
+		w := on(server)
+		w.places = append(w.places, placement{From: p, To: restoreTarget(obj, p, home), Owner: owner})
+		w.what = firstNonEmpty(w.what, what)
 	}
 	for _, rr := range obj.Spec.Resources {
 		pr, ok := point.Holds(rr.ID)
@@ -362,9 +361,6 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 		if err != nil {
 			return out, err
 		}
-		if err := onPanel(ctx, svc, target); err != nil {
-			return out, err
-		}
 		b, ok := data.Backup(target.Kind)
 		if !ok {
 			return out, ErrRestoreTo.New("reason", target.Kind+" holds no data of its own")
@@ -375,6 +371,8 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 				return out, err
 			}
 		}
+		w := on(target.Server)
+		w.what = firstNonEmpty(w.what, resourceWhat(svc, target))
 		for i, from := range pr.Paths {
 			to := from
 			if into != rr.ID {
@@ -383,22 +381,127 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 				}
 				to = targetPaths[i]
 			}
-			places = append(places, placement{From: from, To: to})
+			w.places = append(w.places, placement{From: from, To: to})
 		}
 		if pr.Dumps != "" && b.Restore != nil {
-			loads = append(loads, load{Resource: target, Backup: b, Dumps: pr.Dumps})
+			w.loads = append(w.loads, load{Resource: target, Backup: b, Dumps: pr.Dumps})
 		}
+	}
+	// Where the data comes from is checked on every server before any of
+	// them changes.
+	var repo Repo
+	local := false
+	if point.Source == SourceBackup {
+		d, err := Destination.Get(ctx, svc.Store, point.Destination)
+		if err != nil {
+			return out, err
+		}
+		if repo, err = m.repoOf(ctx, svc, point.Destination); err != nil {
+			return out, err
+		}
+		local = d.Spec.Type == TypeLocal
+	}
+	servers := sortedServers(work)
+	for _, server := range servers {
+		w := work[server]
+		switch {
+		case point.Source == SourceBackup:
+			if local && server != "" {
+				return out, localElsewhere(ctx, svc, w.what, server, repo.Name)
+			}
+		default:
+			for _, pl := range w.places {
+				if _, ok := inSnapshot(point, server, pl.From); ok {
+					continue
+				}
+				if at, ok := snapshotServer(point, pl.From); ok {
+					return out, ErrSnapshotAway.New("server", serverName(ctx, svc, at), "what", w.what, "target", serverName(ctx, svc, server))
+				}
+			}
+			if len(w.loads) > 0 && point.Server != server {
+				return out, ErrSnapshotAway.New("server", serverName(ctx, svc, point.Server), "what", w.what, "target", serverName(ctx, svc, server))
+			}
+		}
+	}
+	for i, server := range servers {
+		client, err := m.reach(ctx, svc, server)
+		if err != nil {
+			return out, err
+		}
+		if point.Source == SourceBackup {
+			if err := m.withRestic(ctx, svc, server, client); err != nil {
+				return out, err
+			}
+		}
+		got, err := m.restoreOn(ctx, svc, client, server, obj, point, repo, work[server], r, i, len(servers))
+		out.Files += got.Files
+		out.Bytes += got.Bytes
+		out.Snapshot = firstNonEmpty(out.Snapshot, got.Snapshot)
+		if err != nil {
+			return out, err
+		}
+	}
+	r.Progress(3, 3, "Restored")
+	return out, nil
+}
+
+// serverRestore is what a restore puts back on one server: files, and
+// dumps to load. what names the first of it, for messages.
+type serverRestore struct {
+	places []placement
+	loads  []load
+	what   string
+}
+
+// load is a resource's dumps a restore loads back.
+type load struct {
+	Resource *store.Resource
+	Backup   capabilities.Backup
+	Dumps    string
+}
+
+// pathServer is the server a restored path goes back on, with what it
+// belongs to, for messages: that of the resource whose data it is, where
+// the resource runs now, or the account's when the resource is gone, and
+// the server the point was taken on for the server's further paths.
+func (m *Module) pathServer(ctx context.Context, svc *modules.Services, point Point, acct *store.Object[account.AccountSpec, account.AccountStatus], p string) (store.ID, string) {
+	best, holder := "", store.ID("")
+	for _, pr := range point.Resources {
+		for _, have := range pr.Paths {
+			if (p == have || strings.HasPrefix(p, strings.TrimSuffix(have, "/")+"/")) && len(have) > len(best) {
+				best, holder = have, pr.ID
+			}
+		}
+	}
+	if holder != "" {
+		if res, err := svc.Store.Get(ctx, holder); err == nil && !res.Deleted() {
+			return res.Server, resourceWhat(svc, res)
+		}
+	}
+	if acct != nil {
+		return acct.Server, "Account " + acct.Spec.Slug
+	}
+	return point.Server, p
+}
+
+// restoreOn puts back what a restore restores on one server, step of
+// steps, through its agent.
+func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client agent.Client, server store.ID, obj *store.Object[RestoreSpec, RestoreStatus], point Point, repo Repo, w *serverRestore, r jobs.Reporter, step, steps int) (restored, error) {
+	var out restored
+	where := ""
+	if server != "" {
+		where = " on " + serverName(ctx, svc, server)
 	}
 	// What is there now is kept as a restore point first, so the restore
 	// can be put back the same way.
 	if !obj.Spec.NoSnapshot {
 		var targets []string
-		for _, pl := range places {
+		for _, pl := range w.places {
 			targets = append(targets, pl.To)
 		}
 		if len(targets) > 0 {
-			label := requestLabel(obj.ID, obj.Generation, "before restore")
-			res, err := TakeSnapshot.Call(ctx, svc.Agent, TakeSnapshotInput{Label: label, Point: PointFile{
+			label := requestLabel(obj.ID, obj.Generation, "before restore"+string(server))
+			res, err := TakeSnapshot.Call(ctx, client, TakeSnapshotInput{Label: label, Point: PointFile{
 				Scope: obj.Scope, Reason: "Before restoring from " + pointReason(point), Paths: existingParents(targets),
 				Keep: int64(m.settingsOf(ctx).SnapshotKeepDays) * 24 * 3600,
 			}}, agent.CallOptions{Owner: obj.ID})
@@ -412,51 +515,47 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 	}
 	staging := restoreStaging(obj.ID)
 	defer func() {
-		_, _ = agent.RemovePath.Call(context.WithoutCancel(ctx), svc.Agent, agent.RemovePathInput{Path: staging, Recursive: true}, agent.CallOptions{})
+		_, _ = agent.RemovePath.Call(context.WithoutCancel(ctx), client, agent.RemovePathInput{Path: staging, Recursive: true}, agent.CallOptions{})
 	}()
 	sources := map[string]string{}
 	switch point.Source {
 	case SourceBackup:
-		repo, err := m.repoOf(ctx, svc, point.Destination)
-		if err != nil {
-			return out, err
-		}
 		var include []string
-		for _, pl := range places {
+		for _, pl := range w.places {
 			include = append(include, pl.From)
 		}
-		for _, l := range loads {
+		for _, l := range w.loads {
 			include = append(include, l.Dumps)
 		}
-		r.Progress(0, 3, "Bringing the data back from "+repo.Name)
-		res, err := RestoreFiles.Call(ctx, svc.Agent, RestoreInput{Repo: repo, Snapshot: point.Snapshot, Include: dedupe(include), Target: staging, Verify: true, Foreground: true}, agent.CallOptions{Owner: obj.ID})
+		r.Progress(int64(3*step), int64(3*steps), "Bringing the data back from "+repo.Name+where)
+		res, err := RestoreFiles.Call(ctx, client, RestoreInput{Repo: repo, Snapshot: point.Snapshot, Include: dedupe(include), Target: staging, Verify: true, Foreground: true}, agent.CallOptions{Owner: obj.ID})
 		if err != nil {
 			return out, err
 		}
 		r.Log(slog.LevelInfo, "Brought the data back", "files", res.Summary.FilesRestored, "bytes", res.Summary.BytesRestored)
-		for _, pl := range places {
+		for _, pl := range w.places {
 			sources[pl.From] = staging + pl.From
 		}
-		for _, l := range loads {
+		for _, l := range w.loads {
 			sources[l.Dumps] = staging + l.Dumps
 		}
 	default:
-		for _, pl := range places {
-			from, ok := inSnapshot(point, pl.From)
+		for _, pl := range w.places {
+			from, ok := inSnapshot(point, server, pl.From)
 			if !ok {
 				return out, ErrNotInPoint.New("point", point.ID, "what", pl.From)
 			}
 			sources[pl.From] = from
 		}
-		for _, l := range loads {
+		for _, l := range w.loads {
 			sources[l.Dumps] = l.Dumps
 		}
 	}
-	r.Progress(1, 3, "Putting the data in place")
-	for _, pl := range places {
+	r.Progress(int64(3*step+1), int64(3*steps), "Putting the data in place"+where)
+	for _, pl := range w.places {
 		// A path the restore point holds nothing at, such as a directory
 		// made after it was taken, is left as it is.
-		st, err := agent.StatPath.Call(ctx, svc.Agent, agent.PathInput{Path: sources[pl.From]}, agent.CallOptions{})
+		st, err := agent.StatPath.Call(ctx, client, agent.PathInput{Path: sources[pl.From]}, agent.CallOptions{})
 		if err != nil && !errors.Is(err, system.ErrNotFound) && !agent.ErrNotFound.Is(err) {
 			return out, err
 		}
@@ -464,26 +563,25 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 			r.Log(slog.LevelWarn, "The restore point holds nothing at a path", "path", pl.From)
 			continue
 		}
-		res, err := PlaceFiles.Call(ctx, svc.Agent, PlaceInput{From: sources[pl.From], To: pl.To, Replace: obj.Spec.Replace, Owner: pl.Owner}, agent.CallOptions{Owner: obj.ID})
+		res, err := PlaceFiles.Call(ctx, client, PlaceInput{From: sources[pl.From], To: pl.To, Replace: obj.Spec.Replace, Owner: pl.Owner}, agent.CallOptions{Owner: obj.ID})
 		if err != nil {
 			return out, err
 		}
 		out.Files += res.Files
 		out.Bytes += res.Bytes
 	}
-	r.Progress(2, 3, "Loading the dumps")
-	for _, l := range loads {
+	r.Progress(int64(3*step+2), int64(3*steps), "Loading the dumps"+where)
+	for _, l := range w.loads {
 		steps, err := l.Backup.Restore(ctx, l.Resource, sources[l.Dumps])
 		if err != nil {
 			return out, err
 		}
-		if _, err := agent.Execute(ctx, svc.Agent, steps, agent.CallOptions{Owner: l.Resource.ID}, func(i int, s agent.Step) {
+		if _, err := agent.Execute(ctx, client, steps, agent.CallOptions{Owner: l.Resource.ID}, func(i int, s agent.Step) {
 			r.Log(slog.LevelInfo, firstNonEmpty(s.Title, s.Op))
 		}); err != nil {
 			return out, err
 		}
 	}
-	r.Progress(3, 3, "Restored")
 	return out, nil
 }
 
@@ -510,15 +608,29 @@ func pointHoldsPath(p Point, want string) bool {
 	return false
 }
 
-// inSnapshot is where a path is inside one of a point's snapshots.
-func inSnapshot(p Point, want string) (string, bool) {
+// inSnapshot is where a path is inside one of a point's snapshots on a
+// server.
+func inSnapshot(p Point, server store.ID, want string) (string, bool) {
 	best, at := "", ""
 	for _, mt := range p.Mounts {
+		if store.ID(mt.Server) != server {
+			continue
+		}
 		if loc, ok := snapshotLocation(mt, want); ok && len(mt.Source) >= len(best) {
 			best, at = mt.Source, loc
 		}
 	}
 	return at, at != ""
+}
+
+// snapshotServer is the server one of a point's snapshots of a path is on.
+func snapshotServer(p Point, want string) (store.ID, bool) {
+	for _, mt := range p.Mounts {
+		if _, ok := snapshotLocation(mt, want); ok {
+			return store.ID(mt.Server), true
+		}
+	}
+	return "", false
 }
 
 // repoOf is how restic reaches a destination, for work outside its

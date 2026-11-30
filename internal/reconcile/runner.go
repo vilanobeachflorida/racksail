@@ -123,6 +123,21 @@ type executor struct {
 	owner    store.ID
 	progress Progress
 	changed  []string
+	// agents reaches the other servers of a cluster, for OnServer.
+	agents func(ctx context.Context, server store.ID) (agent.Client, error)
+}
+
+// OnServer implements ServerExecutor: the steps it runs go to another
+// server's agent, for the same resource and job.
+func (e *executor) OnServer(ctx context.Context, server store.ID) (Executor, error) {
+	if e.agents == nil {
+		return nil, fmt.Errorf("reconcile: the server %s can't be reached from here", server)
+	}
+	client, err := e.agents(ctx, server)
+	if err != nil {
+		return nil, err
+	}
+	return &executor{client: client, owner: e.owner, progress: e.progress, agents: e.agents}, nil
 }
 
 func (e *executor) Run(ctx context.Context, steps []agent.Step) ([]agent.StepResult, error) {
@@ -245,7 +260,7 @@ func (r *Runner) reconcileResource(ctx context.Context, res *store.Resource, rec
 	if err != nil {
 		return r.fail(ctx, res, fmt.Errorf("reaching the server %s: %w", res.Server, err), "ReconcileFailed")
 	}
-	ex := &executor{client: client, owner: res.ID, progress: progress}
+	ex := &executor{client: client, owner: res.ID, progress: progress, agents: r.AgentFor}
 	status, applyErr := rec.Apply(ctx, req, plan, ex)
 	drifted := inSync && applyErr == nil && len(ex.changed) > 0
 	if status != nil {

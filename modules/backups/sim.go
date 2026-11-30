@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -29,11 +30,12 @@ import (
 // The simulated server runs restic as the real one would, against
 // repositories it keeps as files: a local repository in its directory, and
 // one elsewhere under simRemotes, as storage reached over the network
-// would keep it. Backups hold the files they read, deduplicated by their
-// contents; restores write them back with their modes and owners; keys,
-// retention, checks and locks behave as restic's do, and so do its exit
-// codes and its JSON output. ssh-keyscan answers for every host with a key
-// of the host's own.
+// would keep it, on the disk of the server whose network it shares.
+// Backups hold the files they read, deduplicated by their contents;
+// restores write them back with their modes and owners; keys, retention,
+// checks and locks behave as restic's do, and so do its exit codes and its
+// JSON output. ssh-keyscan answers for every host with a key of the host's
+// own.
 func init() {
 	sim.RegisterTransient(unitPrefix, simRestic)
 	sim.RegisterProgram("/usr/bin/ssh-keyscan", simKeyscan)
@@ -43,11 +45,34 @@ func init() {
 // over the network.
 const simRemotes = "/var/lib/racksail-sim/remote"
 
-// simRepo is a repository as the simulated restic keeps it.
+// simNetworks links simulated servers to the one whose disk keeps the
+// repositories they reach over the network, as the servers of a cluster
+// reach the same remote destinations.
+var simNetworks sync.Map
+
+// simShareRemotes has m reach over the network the repositories that the
+// server with reaches.
+func simShareRemotes(m, with *sim.Machine) {
+	simNetworks.Store(m, with)
+}
+
+// simNetworkOf is the server whose disk keeps the repositories m reaches
+// over the network: m's own unless it shares another's.
+func simNetworkOf(m *sim.Machine) *sim.Machine {
+	if with, ok := simNetworks.Load(m); ok {
+		return with.(*sim.Machine)
+	}
+	return m
+}
+
+// simRepo is a repository as the simulated restic keeps it: on the disk of
+// store, which is the machine restic runs on, m, unless the repository is
+// reached over the network.
 type simRepo struct {
-	m    *sim.Machine
-	root string
-	loc  string
+	m     *sim.Machine
+	store *sim.Machine
+	root  string
+	loc   string
 }
 
 type simConfig struct {
@@ -113,7 +138,10 @@ func simRestic(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system
 	if out, ok, err := simReach(ctx, files, loc, env, flags); !ok || err != nil {
 		return out, err
 	}
-	repo := simRepo{m: m, root: simRoot(loc), loc: loc}
+	repo := simRepo{m: m, store: m, root: simRoot(loc), loc: loc}
+	if !path.IsAbs(loc) {
+		repo.store = simNetworkOf(m)
+	}
 	binds := simBinds(u.Properties["BindReadOnlyPaths"])
 	cmd, rest := args[0], args[1:]
 	if cmd == "init" {
@@ -161,7 +189,7 @@ func simRestic(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system
 	case "key":
 		return repo.key(ctx, rest, keyID)
 	case "unlock":
-		return system.Output{}, files.RemoveAll(ctx, repo.root+"/locks")
+		return system.Output{}, repo.files().RemoveAll(ctx, repo.root+"/locks")
 	}
 	return simExitCode(1, "Fatal: unknown command %q", cmd)
 }
@@ -278,7 +306,10 @@ func readPath(p string, binds map[string]string) string {
 	return path.Join(binds[best], strings.TrimPrefix(p, best))
 }
 
-func (r simRepo) files() system.Files { return r.m.Backend().Files }
+// files are the repository's disk, and local those of the machine restic
+// runs on, whose files it backs up and restores.
+func (r simRepo) files() system.Files { return r.store.Backend().Files }
+func (r simRepo) local() system.Files { return r.m.Backend().Files }
 
 func (r simRepo) config(ctx context.Context) (simConfig, error) {
 	var cfg simConfig
@@ -442,7 +473,7 @@ func markedDir(ctx context.Context, files system.Files, dir string, markers []st
 
 func (r simRepo) backup(ctx context.Context, args []string, binds map[string]string) (system.Output, error) {
 	flags, paths := flagValues(args)
-	files := r.files()
+	files, local := r.files(), r.local()
 	all, err := r.snapshots(ctx)
 	if err != nil {
 		return system.Output{}, err
@@ -483,7 +514,7 @@ func (r simRepo) backup(ctx context.Context, args []string, binds map[string]str
 		if excluded(p, flags["exclude"]) {
 			return nil
 		}
-		info, err := files.Stat(ctx, readPath(p, binds))
+		info, err := local.Stat(ctx, readPath(p, binds))
 		if err != nil {
 			problems = append(problems, p)
 			return nil
@@ -491,13 +522,13 @@ func (r simRepo) backup(ctx context.Context, args []string, binds map[string]str
 		switch {
 		case info.IsDir():
 			addDir(p, info)
-			children, err := files.ReadDir(ctx, readPath(p, binds))
+			children, err := local.ReadDir(ctx, readPath(p, binds))
 			if err != nil {
 				return err
 			}
 			// A directory with a marker restic is told about keeps only
 			// the marker.
-			if marker, ok := markedDir(ctx, files, readPath(p, binds), flags["exclude-if-present"]); ok {
+			if marker, ok := markedDir(ctx, local, readPath(p, binds), flags["exclude-if-present"]); ok {
 				return walk(path.Join(p, marker))
 			}
 			for _, c := range children {
@@ -508,7 +539,7 @@ func (r simRepo) backup(ctx context.Context, args []string, binds map[string]str
 		case info.IsSymlink():
 			entries = append(entries, simEntry{Path: p, Type: "symlink", Mode: uint32(info.Mode), MTime: info.ModTime, UID: info.UID, GID: info.GID, User: info.Owner, Group: info.Group, Target: info.Target})
 		default:
-			data, err := files.ReadFile(ctx, readPath(p, binds), 0)
+			data, err := local.ReadFile(ctx, readPath(p, binds), 0)
 			if err != nil {
 				problems = append(problems, p)
 				return nil
@@ -539,7 +570,7 @@ func (r simRepo) backup(ctx context.Context, args []string, binds map[string]str
 	for _, p := range paths {
 		// restic keeps the directories above what it backs up.
 		for d := path.Dir(p); d != "/" && d != "."; d = path.Dir(d) {
-			if info, err := files.Stat(ctx, readPath(d, binds)); err == nil {
+			if info, err := local.Stat(ctx, readPath(d, binds)); err == nil {
 				addDir(d, info)
 			}
 		}
@@ -786,7 +817,7 @@ func (r simRepo) restore(ctx context.Context, args []string) (system.Output, err
 	}
 	target := flags["target"][0]
 	includes := flags["include"]
-	files := r.files()
+	files := r.local()
 	var sum RestoreSummary
 	wanted := func(p string) bool {
 		if len(includes) == 0 {
@@ -822,7 +853,7 @@ func (r simRepo) restore(ctx context.Context, args []string) (system.Output, err
 			sum.TotalFiles++
 			sum.FilesRestored++
 		default:
-			data, err := files.ReadFile(ctx, r.root+"/data/"+e.Content, 0)
+			data, err := r.files().ReadFile(ctx, r.root+"/data/"+e.Content, 0)
 			if err != nil {
 				return simExitCode(1, "Fatal: restoring %s: blob %s not found", e.Path, e.Content[:8])
 			}
@@ -895,7 +926,7 @@ func (r simRepo) key(ctx context.Context, args []string, current string) (system
 		if v := flags["new-password-file"]; len(v) > 0 {
 			file = v[0]
 		}
-		data, err := files.ReadFile(ctx, file, 1<<16)
+		data, err := r.local().ReadFile(ctx, file, 1<<16)
 		if err != nil {
 			return simExitCode(1, "Fatal: unable to read the new password file: %v", err)
 		}

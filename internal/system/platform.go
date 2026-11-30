@@ -56,6 +56,11 @@ var serviceHardening = []UnitEntry{
 	{"SystemCallErrorNumber", "EPERM"},
 }
 
+// PlatformHardening returns the confinement of the unprivileged platform
+// services, for a service the agent renders to run beside the panel as
+// its user, such as the standby panel's Litestream.
+func PlatformHardening() []UnitEntry { return slices.Clone(serviceHardening) }
+
 // agentHardening is what the agent can bear. It runs as root and runs
 // apt, dpkg maintainer scripts, mkfs and the rest, so it keeps its
 // capabilities, its devices and can write the system; it is shielded from

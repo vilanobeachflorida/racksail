@@ -164,11 +164,26 @@ func TestValidCgroupPath(t *testing.T) {
 func TestValidPortElement(t *testing.T) {
 	for v, want := range map[string]bool{
 		"10.0.0.12 . 3306": true, "10.0.1.0/24 . 5432": true, "2001:db8::12 . 3306": true, "2001:db8::/64 . 1": true, "10.0.0.12 . 65535": true,
+		"0.0.0.0/0 . 53": true, "::/0 . 53": true, "192.0.2.0/24 . 8000-8010": true, "::/0 . 1-65535": true,
 		"10.0.0.12": false, "10.0.0.12 . 0": false, "10.0.0.12 . 65536": false, "10.0.0.12 . 03306": false, "10.0.0.12 . 3306 }": false,
 		"10.0.0.12 .3306": false, "10.0.0.1-10.0.0.9 . 3306": false, "fe80::1%eth0 . 3306": false, "example.com . 3306": false, " . 3306": false,
+		"10.0.0.12 . 8010-8000": false, "10.0.0.12 . 8000-8000": false, "10.0.0.12 . 0-80": false, "10.0.0.12 . 80-": false, "10.0.0.12 . -80": false,
+		"10.0.0.12 . 80-90-100": false, "10.0.0.12 . 80-65536": false,
 	} {
 		if got := ValidPortElement(v); got != want {
 			t.Errorf("ValidPortElement(%q) = %v", v, got)
+		}
+	}
+}
+
+// The cluster's sets of networks and ports, and no other set, take them.
+func TestPortSet(t *testing.T) {
+	for name, want := range map[string]bool{
+		"cluster_tcp_v4": true, "cluster_tcp_v6": true, "cluster_open_tcp_v4": true, "cluster_open_udp_v6": true,
+		"cluster_v4": false, "cluster_tcp": false, "cluster_open_udp": false, "cluster_tcp_v4x": false, "ban_ssh_v4": false, "allow_v6": false,
+	} {
+		if got := PortSet(name); got != want {
+			t.Errorf("PortSet(%q) = %v", name, got)
 		}
 	}
 }

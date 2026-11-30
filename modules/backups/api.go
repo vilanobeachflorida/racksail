@@ -78,6 +78,7 @@ type PointView struct {
 	Paths           []string        `json:"paths,omitempty" doc:"Further directories it holds"`
 	Manifest        bool            `json:"manifest,omitempty" doc:"Whether it holds the settings of the account's resources, so deleted ones can be made again"`
 	Panel           bool            `json:"panel,omitempty" doc:"Whether it holds the panel's settings and secrets, for restoring the whole server"`
+	Server          store.ID        `json:"server,omitempty" doc:"The other server of the cluster its data was taken on; empty for the panel's own"`
 }
 
 // viewOf describes a point for the time browser, with the names of what
@@ -85,7 +86,7 @@ type PointView struct {
 func viewOf(ctx context.Context, rd store.Reader, kinds *store.KindRegistry, p Point) PointView {
 	v := PointView{
 		ID: p.ID, Source: p.Source, Time: p.Time, Scope: p.Scope, Reason: pointReason(p), Origin: p.Origin, Destination: p.Destination,
-		SizeBytes: p.SizeBytes, Expires: p.Expires, Resources: p.Resources, Paths: p.Paths, Manifest: p.Manifest, Panel: p.Panel,
+		SizeBytes: p.SizeBytes, Expires: p.Expires, Resources: p.Resources, Paths: p.Paths, Manifest: p.Manifest, Panel: p.Panel, Server: p.Server,
 	}
 	if p.Origin != "" && p.Source != SourceChange {
 		if r, err := rd.Get(ctx, p.Origin); err == nil {
@@ -322,7 +323,12 @@ func (m *Module) pointFiles(ctx context.Context, svc *modules.Services, p Point,
 		}
 		return res.Entries, res.Truncated, nil
 	}
-	at, ok := inSnapshot(p, dir)
+	// The snapshot is read on the server it is on.
+	server, ok := snapshotServer(p, dir)
+	if !ok {
+		server = p.Server
+	}
+	at, ok := inSnapshot(p, server, dir)
 	if !ok {
 		// Dumps of a snapshot taken on request are files of their own.
 		if p.Source == SourceRequest && underAny(dir, []string{PointsDir}) {
@@ -331,7 +337,11 @@ func (m *Module) pointFiles(ctx context.Context, svc *modules.Services, p Point,
 			return nil, false, ErrNotInPoint.New("point", p.ID, "what", dir)
 		}
 	}
-	list, err := agent.ListDir.Call(ctx, svc.Agent, agent.PathInput{Path: at}, agent.CallOptions{})
+	client, err := agentOn(ctx, svc, server)
+	if err != nil {
+		return nil, false, err
+	}
+	list, err := agent.ListDir.Call(ctx, client, agent.PathInput{Path: at}, agent.CallOptions{})
 	if err != nil {
 		return nil, false, err
 	}

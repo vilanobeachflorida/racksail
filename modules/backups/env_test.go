@@ -355,20 +355,27 @@ func (te *testEnv) account(t *testing.T) (store.Scope, string) {
 	t.Helper()
 	scope := te.Account(t)
 	slug := slugOf(ctx, te.Store, scope)
+	te.home(t, te.Agent, slug)
+	return scope, slug
+}
+
+// home makes an account's user and group, and its directory as a
+// subvolume of its own, on the server client reaches.
+func (te *testEnv) home(t *testing.T, client agent.Client, slug string) {
+	t.Helper()
 	te.mu.Lock()
 	te.uids++
 	uid := system.AccountUIDMin + te.uids
 	te.mu.Unlock()
-	if _, err := agent.EnsureGroup.Call(ctx, te.Agent, agent.EnsureGroupInput{Name: slug, GID: uid}, agent.CallOptions{}); err != nil {
+	if _, err := agent.EnsureGroup.Call(ctx, client, agent.EnsureGroupInput{Name: slug, GID: uid}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := agent.EnsureUser.Call(ctx, te.Agent, agent.EnsureUserInput{Name: slug, UID: uid, GID: uid, Home: accountHome(slug)}, agent.CallOptions{}); err != nil {
+	if _, err := agent.EnsureUser.Call(ctx, client, agent.EnsureUserInput{Name: slug, UID: uid, GID: uid, Home: accountHome(slug)}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := agent.EnsureSubvolume.Call(ctx, te.Agent, agent.SubvolumeInput{Path: accountHome(slug)}, agent.CallOptions{}); err != nil {
+	if _, err := agent.EnsureSubvolume.Call(ctx, client, agent.SubvolumeInput{Path: accountHome(slug)}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	return scope, slug
 }
 
 // site makes a site with files.
@@ -395,12 +402,18 @@ func (te *testEnv) database(t *testing.T, scope store.Scope, name string) store.
 // write writes files below a directory.
 func (te *testEnv) write(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
+	writeOn(t, te.Agent, dir, files)
+}
+
+// writeOn writes files below a directory of the server client reaches.
+func writeOn(t *testing.T, client agent.Client, dir string, files map[string]string) {
+	t.Helper()
 	for name, content := range files {
 		p := path.Join(dir, name)
-		if _, err := agent.EnsureDir.Call(ctx, te.Agent, agent.EnsureDirInput{Path: path.Dir(p), Mode: 0o755, Parents: true}, agent.CallOptions{}); err != nil {
+		if _, err := agent.EnsureDir.Call(ctx, client, agent.EnsureDirInput{Path: path.Dir(p), Mode: 0o755, Parents: true}, agent.CallOptions{}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := agent.WriteFile.Call(ctx, te.Agent, agent.WriteFileInput{Path: p, Content: []byte(content), Mode: 0o644}, agent.CallOptions{}); err != nil {
+		if _, err := agent.WriteFile.Call(ctx, client, agent.WriteFileInput{Path: p, Content: []byte(content), Mode: 0o644}, agent.CallOptions{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -523,10 +536,17 @@ func owner(scope store.Scope) *auth.Actor {
 func (te *testEnv) standby(t *testing.T, name string) (store.ID, *agent.Local) {
 	t.Helper()
 	m := newMachine()
+	// It reaches the same remote destinations as the panel's own server.
+	simShareRemotes(m, te.Machine)
 	client := agent.NewLocal(m.Backend(), quiet)
+	return te.join(name, client), client
+}
+
+// join joins a server to the cluster with the agent that answers for it.
+func (te *testEnv) join(name string, client agent.Client) store.ID {
 	id := store.NewID("srv")
 	te.cluster.Join(capabilities.ClusterServer{ID: id, Name: name, Address: netip.MustParseAddr("10.0.0.2"), Online: true}, client)
-	return id, client
+	return id
 }
 
 // mustJSON encodes a spec for a change.

@@ -23,10 +23,11 @@ dependencies:
     lower an account's TTLs and point its records at the server it runs on; failover by a floating
     address uses the network module's failover addresses. New backup policies also go to the standby
     pairs' backup destinations when the backups module is on. With the databases module, standby
-    pairs copy each database server's data and moves and placement read its servers and databases; it
-    places and moves the web, hosting, virtual machine and container resources accounts own, keeps
-    mail, zones and backups on the panel's own server, and puts storage pools only on servers with
-    the storage role.
+    pairs have each MariaDB and PostgreSQL server keep a replica on the standby through its
+    provisioning, copy dumps of the other databases, and promote the replicas when they fail over or
+    back, and moves and placement read its servers and databases; it places and moves the web,
+    hosting, virtual machine and container resources accounts own, keeps mail, zones and backups on
+    the panel's own server, and puts storage pools only on servers with the storage role.
 profiles: []
 hardware:
   arch: [amd64, arm64]
@@ -42,9 +43,15 @@ cost:
     Racksail's agent, which keeps a few connections open to it. Moves and standby copies stream
     archives and Btrfs snapshots through the panel at the lowest priority, about 60 MB while one runs,
     and take the space of an account's data again on the server they go to until a move finishes or a
-    pair keeps its last few copies. A standby panel has the panel run Litestream beside it, as a
-    process of its own within the panel's limits, up to about 40 MB of memory, and installs it on the
-    standby to restore from; the replica takes about the size of the panel's database on each.
+    pair keeps its last few copies. A standby panel runs Litestream on the panel's server as a
+    service of its own, as the panel's user and in Racksail's slice, up to about 40 MB of memory, and
+    installs it on the standby to restore from; the replica takes about the size of the panel's
+    database on each.
+services:
+  - unit: racksail-litestream.service
+    description: >-
+      Runs Litestream on the panel's server while a standby panel is set up, as the panel's user,
+      streaming the panel's database into the replica that goes to the standby.
 upstream:
   - id: litestream
     name: Litestream

@@ -41,6 +41,11 @@ type ServerRef struct {
 	// Port is where it listens on TCP; zero for a server reached only on
 	// its socket.
 	Port int `json:"port,omitempty" doc:"The TCP port it listens on; zero for one reached only on its socket"`
+	// Replica is set for the replica of an account's own server on a
+	// server of the cluster the account doesn't run on, which has no user
+	// of the account's: it runs as a system user of its own there, as a
+	// shared server does, until the server runs there.
+	Replica bool `json:"replica,omitempty" doc:"Whether it is the replica of an account's own server, which runs as a system user of its own on a server the account doesn't run on"`
 }
 
 var accountSlugPattern = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}$`)
@@ -70,23 +75,31 @@ func (s ServerRef) engine() engine {
 // Unit is the server's systemd unit.
 func (s ServerRef) Unit() string { return "racksail-db-" + s.Name + ".service" }
 
+// dedicated reports whether the server runs as its account, in the
+// account's slice: an account's own server does, but not its replica.
+func (s ServerRef) dedicated() bool { return s.Account != "" && !s.Replica }
+
 // OSUser is the user the server runs as: its own system user for a shared
-// server, the account's for a dedicated one.
+// server and a replica, the account's for a dedicated one.
 func (s ServerRef) OSUser() string {
-	if s.Account != "" {
+	if s.dedicated() {
 		return s.Account
 	}
 	return "racksail-db-" + s.Name
 }
 
 // Superuser is who the agent administers a server as: root over the socket
-// for MySQL-family engines, and the role named after the user the server
-// runs as for PostgreSQL, which signs in by who runs the client.
+// for MySQL-family engines, and for PostgreSQL the role named after the
+// user the server runs as, which signs in by who runs the client. A
+// replica holds its server's roles, so it keeps its server's.
 func (s ServerRef) Superuser() string {
 	if s.engine().mysqlFamily() {
 		return "root"
 	}
-	return s.OSUser()
+	if s.Account != "" {
+		return s.Account
+	}
+	return "racksail-db-" + s.Name
 }
 
 // ConfigDir holds the server's configuration.
@@ -157,6 +170,9 @@ type ServerConfig struct {
 	// policy once full.
 	Persistence string `json:"persistence,omitempty" doc:"What Valkey keeps on disk: none, snapshot or log"`
 	Eviction    string `json:"eviction,omitempty" doc:"What Valkey drops once its memory is full"`
+	// Replication is set for a server that keeps a replica on another
+	// server of a cluster, or is one.
+	Replication *Replication `json:"replication,omitempty" doc:"How the server keeps a replica on another server, or follows the server it is a replica of"`
 }
 
 // RemoteRule lets a user reach a database from a network.
@@ -255,6 +271,9 @@ func (c ServerConfig) Validate() error {
 	if c.Eviction != "" && !slices.Contains(evictionPolicies, c.Eviction) {
 		return fmt.Errorf("eviction %q; use %s", c.Eviction, strings.Join(evictionPolicies, ", "))
 	}
+	if c.Replication != nil {
+		return c.Replication.check(c.Server)
+	}
 	return nil
 }
 
@@ -279,11 +298,17 @@ func renderConfig(c ServerConfig) ([]ConfigFile, error) {
 	case e.mysqlFamily():
 		return []ConfigFile{{Path: s.ConfigDir() + "/my.cnf", Content: renderMyCnf(c), Restart: true}}, nil
 	case s.Engine == enginePostgreSQL:
-		return []ConfigFile{
+		files := []ConfigFile{
 			{Path: s.ConfigDir() + "/postgresql.conf", Content: renderPostgresConf(c), Restart: true},
 			{Path: s.ConfigDir() + "/pg_hba.conf", Content: renderPgHba(c)},
 			{Path: s.ConfigDir() + "/pg_ident.conf", Content: renderPgIdent(c)},
-		}, nil
+		}
+		if c.Replication != nil && c.Replication.Source != nil {
+			// The source's password stays out of the file every
+			// configuration change shows.
+			files = append(files, ConfigFile{Path: s.replicaConf(), Content: renderReplicaConf(c), Secret: true})
+		}
+		return files, nil
 	case s.Engine == engineValkey:
 		return []ConfigFile{{Path: s.ConfigDir() + "/valkey.conf", Content: renderValkeyConf(c), Restart: true, Secret: c.Password != ""}}, nil
 	}
@@ -356,6 +381,7 @@ func renderMyCnf(c ServerConfig) []byte {
 			settings["mysql_native_password"] = "ON"
 		}
 	}
+	mysqlReplication(c, settings)
 	maps.Copy(settings, c.Settings)
 	var b bytes.Buffer
 	b.WriteString(system.GeneratedHeader + "\n[mysqld]\n")
@@ -414,6 +440,7 @@ func renderPostgresConf(c ServerConfig) []byte {
 	if c.SlowQueryMS > 0 {
 		settings["log_min_duration_statement"] = strconv.Itoa(c.SlowQueryMS)
 	}
+	postgresReplication(c, settings)
 	maps.Copy(settings, c.Settings)
 	var b bytes.Buffer
 	b.WriteString(system.GeneratedHeader + "\n")
@@ -449,6 +476,11 @@ func renderPgHba(c ServerConfig) []byte {
 		prefixes, _ := remotePrefixes([]string{r.Network})
 		for _, p := range prefixes {
 			fmt.Fprintf(&b, "%s %s %s %s %s\n", remote, db, r.User, p, pgPasswordMethod)
+		}
+	}
+	if c.Replication != nil {
+		for _, p := range c.Replication.replicaNetworks() {
+			fmt.Fprintf(&b, "hostssl replication %s %s %s\n", replicationUser, p, pgPasswordMethod)
 		}
 	}
 	return b.Bytes()
@@ -572,7 +604,7 @@ func serverUnit(c ServerConfig, limits system.ResourceLimits) ([]byte, error) {
 	unit := u.Section("Unit").
 		Add("Description", engineTitle(s.Engine, s.Version)+" database server "+s.Name).
 		Add("After", "network.target")
-	if s.Account == "" {
+	if !s.dedicated() {
 		unit.Add("PartOf", serversSlice)
 	}
 	svc := u.Section("Service").Add("Type", typ).Add("ExecStart", start)
@@ -592,7 +624,7 @@ func serverUnit(c ServerConfig, limits system.ResourceLimits) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.Account != "" {
+	if s.dedicated() {
 		svc.Add("Slice", system.AccountSlice(s.Account))
 		svc.Add("RuntimeDirectoryMode", "0750")
 		sandbox := system.Sandbox{

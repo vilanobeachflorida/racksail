@@ -5,8 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
+	"io/fs"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -23,56 +23,77 @@ var (
 	ownKey   = bytes.Repeat([]byte{2}, 32)
 )
 
-// standby lays out a standby panel's server: its own panel's database,
-// secrets and key file, the replica and the panel's secrets shipped
-// there, and both keys sealed.
-func standby(t *testing.T) (promotion, *[]string) {
+// aside is what promoting at 2026-11-16 23:00 adds to the names of what
+// it keeps aside.
+const aside = ".before-promote-20261116T230000Z"
+
+// standby lays out a simulated standby panel's server: its own panel's
+// database, secrets and key file, the replica and the panel's secrets
+// shipped there, Litestream, and both keys sealed.
+func standby(t *testing.T) (promotion, *sim.Machine) {
 	t.Helper()
-	dir := t.TempDir()
-	state := filepath.Join(dir, "state")
-	p := promotion{
-		Database: filepath.Join(state, "state.db"), Replica: filepath.Join(dir, "replica"), Litestream: filepath.Join(dir, "litestream"),
-		Secrets: filepath.Join(state, "secrets"), KeyFile: filepath.Join(state, "secrets.key"), Shipped: filepath.Join(dir, "shipped"),
-		Promoted: filepath.Join(state, cluster.PromotedFile), Now: time.Date(2026, 11, 16, 23, 0, 0, 0, time.UTC),
-	}
-	for _, d := range []string{p.Replica, filepath.Join(p.Shipped, "acct_1"), filepath.Join(p.Secrets, "acct_9")} {
-		if err := os.MkdirAll(d, 0o700); err != nil {
-			t.Fatal(err)
-		}
+	machine := sim.New(sim.Options{Hostname: "web2"})
+	files := machine.Backend().Files
+	panelUser := system.Owner{User: "racksail", Group: "racksail"}
+	state := system.StateDir
+	for _, d := range []struct {
+		dir   string
+		owner system.Owner
+	}{
+		{cluster.ReplicaDir + "/ltx", system.Owner{}}, {cluster.SecretsDir + "/acct_1", system.Owner{}},
+		{state + "/secrets/acct_9", panelUser}, {cluster.LitestreamDir(), system.Owner{}},
+	} {
+		mkdirAllSim(t, files, d.dir, d.owner)
 	}
 	for f, content := range map[string]string{
-		p.Litestream: "", p.Database: "own", p.Database + "-wal": "own", p.KeyFile: "own key",
-		filepath.Join(p.Secrets, "key-check"): "own", filepath.Join(p.Secrets, "acct_9", "password"): "own secret",
-		filepath.Join(p.Shipped, "key-check"): "panel", filepath.Join(p.Shipped, "acct_1", "password"): "panel secret",
+		cluster.LitestreamBinary(): "litestream",
+		state + "/state.db":        "own", state + "/state.db-wal": "own", state + "/secrets.key": "own key",
+		state + "/secrets/key-check": "own", state + "/secrets/acct_9/password": "own secret",
+		cluster.SecretsDir + "/key-check": "panel", cluster.SecretsDir + "/acct_1/password": "panel secret",
+		cluster.ReplicaDir + "/ltx/0001.ltx": "older", cluster.ReplicaDir + "/ltx/0002.ltx": "restored",
 	} {
-		if err := os.WriteFile(f, []byte(content), 0o600); err != nil {
+		owner := system.Owner{}
+		if strings.HasPrefix(f, state+"/") {
+			owner = panelUser
+		}
+		if err := files.WriteFile(t.Context(), f, []byte(content), 0o600, owner); err != nil {
 			t.Fatal(err)
 		}
 	}
-	p.Agent = agent.NewLocal(sim.New(sim.Options{Hostname: "web2"}).Backend(), nil)
+	p := promotion{State: state, Agent: agent.NewLocal(machine.Backend(), nil), Now: time.Date(2026, 11, 16, 23, 0, 0, 0, time.UTC)}
 	for name, key := range map[string][]byte{cluster.KeyCredential: panelKey, system.SecretsCredential: ownKey} {
 		if _, err := agent.SealCredential.Call(t.Context(), p.Agent, agent.SealCredentialInput{Name: name, Value: key}, agent.CallOptions{}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	ran := &[]string{}
-	p.Run = func(ctx context.Context, name string, args ...string) error {
-		*ran = append(*ran, filepath.Base(name)+" "+strings.Join(args, " "))
-		if filepath.Base(name) == "litestream" {
-			return os.WriteFile(p.Database, []byte("restored"), 0o600)
-		}
-		return nil
-	}
-	return p, ran
+	machine.ResetCalls()
+	return p, machine
 }
 
-func readFile(t *testing.T, name string) string {
+func mkdirAllSim(t *testing.T, files system.Files, dir string, owner system.Owner) {
 	t.Helper()
-	b, err := os.ReadFile(name)
+	if _, err := files.Stat(t.Context(), dir); err == nil {
+		return
+	}
+	mkdirAllSim(t, files, path.Dir(dir), system.Owner{})
+	if err := files.Mkdir(t.Context(), dir, 0o700, owner); err != nil && !errors.Is(err, system.ErrExists) {
+		t.Fatal(err)
+	}
+}
+
+func readSim(t *testing.T, m *sim.Machine, name string) string {
+	t.Helper()
+	b, err := m.Backend().Files.ReadFile(t.Context(), name, 1<<20)
 	if err != nil {
 		t.Errorf("%s: %v", name, err)
 	}
 	return string(b)
+}
+
+func there(t *testing.T, m *sim.Machine, name string) bool {
+	t.Helper()
+	_, err := m.Backend().Files.Stat(t.Context(), name)
+	return err == nil
 }
 
 func credential(t *testing.T, c agent.Client, name string) []byte {
@@ -84,98 +105,143 @@ func credential(t *testing.T, c agent.Client, name string) []byte {
 	return v.Value
 }
 
-// ownPanel fails the test unless the server's own panel's database,
-// secrets, key file and key are where they were.
-func ownPanel(t *testing.T, p promotion) {
+// ran is what promoting did to the panel's service and when it ran
+// Litestream, in order.
+func ran(m *sim.Machine) []string {
+	var out []string
+	for _, c := range m.Calls() {
+		switch {
+		case c.Area == "units" && (c.Op == "start" || c.Op == "stop") && c.Target == system.PanelUnit,
+			c.Area == "exec" && c.Op == "run" && path.Base(c.Target) == "litestream":
+			out = append(out, c.Op+" "+path.Base(c.Target))
+		}
+	}
+	return out
+}
+
+func panelActive(t *testing.T, m *sim.Machine) bool {
 	t.Helper()
-	if got := readFile(t, p.Database); got != "own" {
+	st, err := m.Backend().Units.Status(t.Context(), system.PanelUnit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st.Active()
+}
+
+// ownPanel fails the test unless the server's own panel's database,
+// secrets, key file and key are where they were, with nothing left aside.
+func ownPanel(t *testing.T, p promotion, m *sim.Machine) {
+	t.Helper()
+	state := p.State
+	if got := readSim(t, m, state+"/state.db"); got != "own" {
 		t.Errorf("the database holds %q, want the server's own", got)
 	}
-	if got := readFile(t, filepath.Join(p.Secrets, "acct_9", "password")); got != "own secret" {
+	if got := readSim(t, m, state+"/state.db-wal"); got != "own" {
+		t.Errorf("the database's log holds %q, want the server's own", got)
+	}
+	if got := readSim(t, m, state+"/secrets/acct_9/password"); got != "own secret" {
 		t.Errorf("the secrets hold %q, want the server's own", got)
 	}
-	if _, err := os.Stat(filepath.Join(p.Secrets, "acct_1")); err == nil {
+	if there(t, m, state+"/secrets/acct_1") {
 		t.Error("the panel's secrets were left beside the server's own")
 	}
-	if got := readFile(t, p.KeyFile); got != "own key" {
+	if got := readSim(t, m, state+"/secrets.key"); got != "own key" {
 		t.Errorf("the key file holds %q, want the server's own", got)
 	}
 	if got := credential(t, p.Agent, system.SecretsCredential); !bytes.Equal(got, ownKey) {
 		t.Errorf("the panel's credential holds %x, want the server's own key", got)
 	}
-	if _, err := os.Stat(p.Promoted); err == nil {
+	if there(t, m, state+"/"+cluster.PromotedFile) {
 		t.Error("the server's own panel would take itself for a promoted one")
+	}
+	for _, f := range []string{"state.db" + aside, "secrets" + aside, "secrets.key" + aside} {
+		if there(t, m, state+"/"+f) {
+			t.Errorf("%s is still kept aside", f)
+		}
 	}
 }
 
-// TestPromote restores the database from the replica and puts the panel's
-// secrets and key in place between stopping and starting the panel,
-// keeping the server's own aside.
+// TestPromote has the agent restore the database from the replica and put
+// the panel's secrets and key in place between stopping and starting the
+// panel, keeping the server's own aside.
 func TestPromote(t *testing.T) {
-	p, ran := standby(t)
+	p, m := standby(t)
 	var out bytes.Buffer
 	if err := promote(t.Context(), &out, p); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{
-		"systemctl stop racksail-panel.service",
-		"litestream restore -o " + p.Database + " file://" + p.Replica,
-		"systemctl start racksail-panel.service",
+	if got, want := ran(m), []string{"stop racksail-panel.service", "run litestream", "start racksail-panel.service"}; !slices.Equal(got, want) {
+		t.Errorf("ran %q, want %q", got, want)
 	}
-	if !slices.Equal(*ran, want) {
-		t.Errorf("ran %q, want %q", *ran, want)
+	if !panelActive(t, m) {
+		t.Error("the panel doesn't run")
 	}
-	if got := readFile(t, p.Database); got != "restored" {
-		t.Errorf("the database holds %q, want the restored one", got)
+	state := p.State
+	if got := readSim(t, m, state+"/state.db"); got != "restored" {
+		t.Errorf("the database holds %q, want the newest of the replica", got)
 	}
-	if got := readFile(t, filepath.Join(p.Secrets, "acct_1", "password")); got != "panel secret" {
+	files := m.Backend().Files
+	if info, err := files.Stat(t.Context(), state+"/state.db"); err != nil || info.Owner != "racksail" {
+		t.Errorf("the restored database: %+v, %v; want it the panel's user's", info, err)
+	}
+	if got := readSim(t, m, state+"/secrets/acct_1/password"); got != "panel secret" {
 		t.Errorf("the secrets hold %q, want the panel's", got)
 	}
-	if info, err := os.Stat(filepath.Join(p.Secrets, "acct_1", "password")); err != nil || info.Mode().Perm() != 0o600 {
-		t.Errorf("a secret's file: %v, %v; want it readable by the panel's user alone", info, err)
+	if info, err := files.Stat(t.Context(), state+"/secrets/acct_1/password"); err != nil || info.Mode.Perm() != 0o600 || info.Owner != "racksail" {
+		t.Errorf("a secret's file: %+v, %v; want it readable by the panel's user alone", info, err)
 	}
-	if _, err := os.Stat(filepath.Join(p.Secrets, "acct_9")); err == nil {
+	if info, err := files.Stat(t.Context(), state+"/secrets/acct_1"); err != nil || info.Mode.Perm() != fs.FileMode(0o700) || info.Owner != "racksail" {
+		t.Errorf("a secret's directory: %+v, %v; want it the panel's user's alone", info, err)
+	}
+	if there(t, m, state+"/secrets/acct_9") {
 		t.Error("the server's own secrets were left beside the panel's")
 	}
 	if got := credential(t, p.Agent, system.SecretsCredential); !bytes.Equal(got, panelKey) {
 		t.Errorf("the panel's credential holds %x, want the lost panel's key", got)
 	}
-	if got := readFile(t, p.Promoted); got != "2026-11-16T23:00:00Z\n" {
+	if got := readSim(t, m, state+"/"+cluster.PromotedFile); got != "2026-11-16T23:00:00Z\n" {
 		t.Errorf("the note for the restored panel holds %q", got)
 	}
+	if info, err := files.Stat(t.Context(), state+"/"+cluster.PromotedFile); err != nil || info.Owner != "racksail" {
+		t.Errorf("the note for the restored panel: %+v, %v; want the panel to be able to remove it", info, err)
+	}
 
-	stamp := ".before-promote-20261116T230000Z"
 	for f, want := range map[string]string{
-		p.Database + stamp: "own", p.Database + stamp + "-wal": "own", p.KeyFile + stamp: "own key",
-		filepath.Join(p.Secrets+stamp, "acct_9", "password"): "own secret",
+		"state.db" + aside: "own", "state.db" + aside + "-wal": "own", "secrets.key" + aside: "own key",
+		"secrets" + aside + "/acct_9/password": "own secret",
 	} {
-		if got := readFile(t, f); got != want {
+		if got := readSim(t, m, state+"/"+f); got != want {
 			t.Errorf("%s holds %q, want the server's own %q", f, got, want)
 		}
 	}
 	if got := credential(t, p.Agent, "racksail-secrets-key-before-promote-20261116t230000z"); !bytes.Equal(got, ownKey) {
 		t.Errorf("the credential kept aside holds %x, want the server's own key", got)
 	}
+	// What the person reads names each step.
+	for _, step := range []string{"Stopping this server's panel", "Restoring the panel's database", "Starting the panel"} {
+		if !strings.Contains(out.String(), step) {
+			t.Errorf("the output doesn't say %q:\n%s", step, out.String())
+		}
+	}
 }
 
 // A failed restore gives the server its own panel back, and leaves it
 // stopped.
 func TestPromoteFailedRestore(t *testing.T) {
-	p, ran := standby(t)
-	p.Run = func(ctx context.Context, name string, args ...string) error {
-		*ran = append(*ran, filepath.Base(name))
-		if filepath.Base(name) == "litestream" {
-			return errors.New("no snapshots")
-		}
-		return nil
-	}
+	p, m := standby(t)
+	m.SetProgram(cluster.LitestreamBinary(), func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+		return system.Output{Stderr: []byte("no snapshots available\n"), ExitCode: 1}, nil
+	})
 	var out bytes.Buffer
-	if err := promote(t.Context(), &out, p); err == nil || !strings.Contains(err.Error(), "no snapshots") {
+	if err := promote(t.Context(), &out, p); err == nil || !strings.Contains(err.Error(), "no snapshots") || !strings.Contains(err.Error(), "systemctl start "+system.PanelUnit) {
 		t.Fatalf("a failed restore: %v", err)
 	}
-	ownPanel(t, p)
-	if want := []string{"systemctl", "litestream"}; !slices.Equal(*ran, want) {
-		t.Errorf("after a failed restore ran %q, want %q: the panel stays stopped", *ran, want)
+	ownPanel(t, p, m)
+	if got, want := ran(m), []string{"stop racksail-panel.service", "run litestream"}; !slices.Equal(got, want) {
+		t.Errorf("after a failed restore ran %q, want %q: the panel stays stopped", got, want)
+	}
+	if panelActive(t, m) {
+		t.Error("the panel started after a failed restore")
 	}
 }
 
@@ -193,42 +259,54 @@ func (f failingSeal) Call(ctx context.Context, op string, input json.RawMessage,
 // A key that can't be sealed puts everything back once the database was
 // already restored and the secrets copied.
 func TestPromoteFailedSeal(t *testing.T) {
-	p, ran := standby(t)
+	p, m := standby(t)
 	p.Agent = failingSeal{p.Agent}
 	var out bytes.Buffer
 	if err := promote(t.Context(), &out, p); err == nil || !strings.Contains(err.Error(), "TPM is busy") {
 		t.Fatalf("a key that can't be sealed: %v", err)
 	}
-	ownPanel(t, p)
-	if _, err := os.Stat(p.Database + "-wal"); err != nil {
-		t.Errorf("the server's own database lost what was beside it: %v", err)
-	}
-	if slices.Contains(*ran, "systemctl start racksail-panel.service") {
-		t.Errorf("ran %q: the panel started with half of what it needs", *ran)
+	ownPanel(t, p, m)
+	if slices.Contains(ran(m), "start racksail-panel.service") || panelActive(t, m) {
+		t.Errorf("ran %q: the panel started with half of what it needs", ran(m))
 	}
 }
 
 // Nothing changes, the panel isn't even stopped, on a server that isn't
-// the standby or doesn't have the panel's key.
+// the standby, doesn't have the panel's key or lacks Litestream.
 func TestPromoteRefuses(t *testing.T) {
+	ctx := t.Context()
 	var out bytes.Buffer
-	p, ran := standby(t)
-	if _, err := agent.RemoveCredential.Call(t.Context(), p.Agent, agent.CredentialInput{Name: cluster.KeyCredential}, agent.CallOptions{}); err != nil {
+	p, m := standby(t)
+	files := m.Backend().Files
+	if _, err := agent.RemoveCredential.Call(ctx, p.Agent, agent.CredentialInput{Name: cluster.KeyCredential}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := promote(t.Context(), &out, p); err == nil || !strings.Contains(err.Error(), cluster.KeyCredential) {
+	if err := promote(ctx, &out, p); err == nil || !strings.Contains(err.Error(), cluster.KeyCredential) {
 		t.Errorf("without the panel's key: %v", err)
 	}
-	p.Shipped = filepath.Join(filepath.Dir(p.Shipped), "missing")
-	if err := promote(t.Context(), &out, p); err == nil || !strings.Contains(err.Error(), "never reached") {
+	if err := files.RemoveAll(ctx, cluster.LitestreamDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := promote(ctx, &out, p); err == nil || !strings.Contains(err.Error(), "no Litestream") {
+		t.Errorf("without Litestream: %v", err)
+	}
+	if err := files.RemoveAll(ctx, cluster.SecretsDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := promote(ctx, &out, p); err == nil || !strings.Contains(err.Error(), "never reached") {
 		t.Errorf("without the panel's secrets: %v", err)
 	}
-	p.Replica = filepath.Join(filepath.Dir(p.Replica), "missing")
-	if err := promote(t.Context(), &out, p); err == nil || !strings.Contains(err.Error(), "no replica") {
+	if err := files.RemoveAll(ctx, cluster.ReplicaDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := promote(ctx, &out, p); err == nil || !strings.Contains(err.Error(), "no replica") {
 		t.Errorf("without a replica: %v", err)
 	}
-	if len(*ran) != 0 {
-		t.Errorf("ran %q", *ran)
+	if got := ran(m); len(got) != 0 {
+		t.Errorf("ran %q", got)
 	}
-	ownPanel(t, p)
+	if !panelActive(t, m) {
+		t.Error("the panel was stopped")
+	}
+	ownPanel(t, p, m)
 }

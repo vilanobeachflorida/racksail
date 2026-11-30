@@ -226,9 +226,9 @@ func (v clusterView) rules(ctx context.Context, rd store.Reader, srv *store.Obje
 
 // ClusterPorts implements capabilities.ClusterPorts: the port of each
 // database server that sites and apps on other servers use, opened to
-// those servers, and, on a server of the cluster other than the panel's,
-// whose firewall the network module doesn't keep, to the networks its
-// users may connect from too.
+// those servers and to the server its replica runs on, and, on a server of
+// the cluster other than the panel's, whose firewall the network module
+// doesn't keep, to the networks its users may connect from too.
 func (p *provisioning) ClusterPorts(ctx context.Context, rd store.Reader) ([]capabilities.ClusterPort, error) {
 	v := p.m.cluster(ctx, rd)
 	if !v.joined() {
@@ -248,6 +248,10 @@ func (p *provisioning) ClusterPorts(ctx context.Context, rd store.Reader) ([]cap
 		var from []netip.Prefix
 		for _, addr := range clients {
 			from = append(from, netip.PrefixFrom(addr, addr.BitLen()))
+		}
+		if r := v.replication(srv); r != nil {
+			// Its replica follows it from the server it runs on.
+			from = append(from, r.replicaNetworks()...)
 		}
 		if srv.Server != "" && srv.Spec.RemoteAccess {
 			users, err := listOf(ctx, rd, User, map[string]string{"onServer": string(srv.ID)})
