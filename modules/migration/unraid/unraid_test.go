@@ -559,7 +559,11 @@ func TestParseCfg(t *testing.T) {
 	if serialOf("WDC_WD80EFAX-68KNBN0_VAJPAR01") != "VAJPAR01" || serialOf("PLAIN") != "PLAIN" || serialOf("TRAILING_") != "TRAILING_" {
 		t.Error("serials")
 	}
-	for in, want := range map[string]int{"8388608|KiB": 8192, "2|GiB": 2048, "1073741824|b": 1024, "x|KiB": 0, "5|parsec": 0, "-1|": 0} {
+	for in, want := range map[string]int{"8388608|KiB": 8192, "2|GiB": 2048, "1073741824|b": 1024, "x|KiB": 0, "5|parsec": 0, "-1|": 0,
+		"1|TiB": 1 << 20, "2|T": 2 << 20, "1|TB": 953674, "1024|TiB": 1 << 30, "1025|TiB": 0,
+		// Values that overflow once scaled: into a negative size, or a
+		// small one that looks right.
+		"8589934593|GiB": 0, "18014398509481985|GiB": 0, "9223372037|GB": 0, "9223372036854775807|KiB": 0} {
 		v, u, _ := strings.Cut(in, "|")
 		if got := memoryMB(v, u); got != want {
 			t.Errorf("memory %s = %d, want %d", in, got, want)

@@ -2,8 +2,10 @@ package unraid
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -278,6 +280,48 @@ func TestTemplatesOfVersionOne(t *testing.T) {
 	}
 	if i := slices.IndexFunc(ts, func(tr hooks.ImportTransfer) bool { return tr.Item == "share:appdata" }); i < 0 || !slices.Contains(ts[i].Exclude, "/couchpotato") {
 		t.Errorf("the appdata share's copy brings CouchPotato's data again: %+v", ts)
+	}
+}
+
+// A template that keeps settings both as Config elements and the older
+// way reads each once, and one that holds thousands of the older ones is
+// read in memory that grows with it rather than with its square.
+func TestLegacySettingsReadOnce(t *testing.T) {
+	tmpl, err := parseTemplate([]byte(`<Container><Name>a</Name><Repository>a/a</Repository>` +
+		`<Config Type="Port" Target="8080" Mode="tcp">80</Config><Config Type="Path" Target="/config/">/mnt/user/appdata/a</Config><Config Type="Variable" Target="PUID">99</Config>` +
+		`<Networking><Publish><Port><HostPort>81</HostPort><ContainerPort>8080</ContainerPort><Protocol>tcp</Protocol></Port>` +
+		`<Port><HostPort>82</HostPort><ContainerPort>8080</ContainerPort><Protocol>udp</Protocol></Port>` +
+		`<Port><HostPort>83</HostPort><ContainerPort> 8080 </ContainerPort><Protocol>UDP</Protocol></Port></Publish></Networking>` +
+		`<Data><Volume><HostDir>/mnt/user/x</HostDir><ContainerDir>/config</ContainerDir></Volume><Volume><HostDir>/mnt/user/media</HostDir><ContainerDir>/media</ContainerDir></Volume></Data>` +
+		`<Environment><Variable><Name>PUID</Name><Value>1000</Value></Variable><Variable><Name>TZ</Name><Value>UTC</Value></Variable>` +
+		`<Variable><Name> TZ </Name><Value>CET</Value></Variable><Variable><Name> </Name><Value>x</Value></Variable></Environment></Container>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range tmpl.Configs {
+		got = append(got, c.Type+" "+c.Target+" "+c.Mode+" "+strings.TrimSpace(c.Value))
+	}
+	want := []string{"Port 8080 tcp 80", "Path /config/  /mnt/user/appdata/a", "Variable PUID  99", "Port 8080 udp 82", "Path /media  /mnt/user/media", "Variable TZ  UTC"}
+	if !slices.Equal(got, want) {
+		t.Errorf("settings %q, want %q", got, want)
+	}
+	var b strings.Builder
+	b.WriteString(`<Container><Repository>a/a</Repository><Environment>`)
+	const n = 6000
+	for i := range n {
+		fmt.Fprintf(&b, "<Variable><Name>V%d</Name><Value>x</Value></Variable>", i)
+	}
+	b.WriteString(`</Environment></Container>`)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	tmpl, err = parseTemplate([]byte(b.String()))
+	runtime.ReadMemStats(&after)
+	if err != nil || len(tmpl.Configs) != n {
+		t.Fatalf("%d settings, %v", len(tmpl.Configs), err)
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 256<<20 {
+		t.Errorf("reading %d settings took %d MiB", n, alloc>>20)
 	}
 }
 
