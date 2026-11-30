@@ -24,6 +24,7 @@ import {
 } from "./kinds";
 import { useKindLabels } from "./labels";
 import { SchemaFields } from "./values";
+import { actionFormWords, outputWords } from "./words";
 
 /** A delete, or one of a kind's actions, on one resource or several. */
 export interface Launch {
@@ -95,6 +96,7 @@ function ActionInput({
   return (
     <SchemaForm
       schema={schema}
+      {...actionFormWords(intl, kind.name, action.name)}
       {...(value === undefined ? {} : { initialValue: value })}
       submitLabel={intl.formatMessage(m.preview)}
       busy={busy}
@@ -257,7 +259,13 @@ export function useResourceChanges(): { launch: (launch: Launch) => void; dialog
           value={change.output}
           schema={output}
           base=""
-          context={{ kind, kinds: [], root: output ?? {}, hints: {} }}
+          context={{
+            kind,
+            kinds: [],
+            root: output ?? {},
+            hints: {},
+            ...(action ? { words: outputWords(intl, kind.name, action.name) } : {}),
+          }}
         />
       )}
     />

@@ -6,15 +6,13 @@ import { useChangeFlow } from "@/app/screens/changes/flow";
 import { formMessages } from "@/app/screens/messages";
 import { createResource, updateResource } from "@/app/screens/resources/api";
 import {
-  fieldLabel,
   formHints,
-  groupLabel,
   type Resource,
   sensitivePaths,
   useKindSchemas,
-  valueLabel,
 } from "@/app/screens/resources/kinds";
 import { useKindLabels } from "@/app/screens/resources/labels";
+import { kindFormWords } from "@/app/screens/resources/words";
 import { SchemaForm } from "@/design/components/schema-form";
 import { Alert } from "@/design/components/ui/display";
 import { Skeleton } from "@/design/components/ui/skeleton";
@@ -94,9 +92,7 @@ export function SettingsForm({
         {...(resource ? { initialValue: resource.spec } : {})}
         mode={resource ? "update" : "create"}
         problems={problems}
-        label={(field) => fieldLabel(intl, kind.name, field.path)}
-        groupLabel={(name) => groupLabel(intl, kind.name, name)}
-        optionLabel={(field, value) => valueLabel(intl, kind.name, field.path, value)}
+        {...kindFormWords(intl, kind.name)}
         submitLabel={submitLabel ?? intl.formatMessage(formMessages.review)}
         busy={flow.state.step === "previewing"}
         onSubmit={({ spec, secrets }) => {

@@ -43,6 +43,7 @@ import {
 import { useRouteKind } from "./layout";
 import { useResource } from "./queries";
 import { PhaseBadge, SchemaFields, type ValueContext, When } from "./values";
+import { statusWords } from "./words";
 
 /** The status fields every kind shares, which the status tab shows on their own. */
 const commonFields = new Set(["phase", "message", "code", "observedGeneration", "conditions"]);
@@ -412,7 +413,12 @@ export default function ResourceDetail() {
                   schema={statusSchema}
                   base=""
                   only={extraStatus}
-                  context={{ ...context, root: statusSchema ?? {}, hints: {}, labels: "status" }}
+                  context={{
+                    ...context,
+                    root: statusSchema ?? {},
+                    hints: {},
+                    words: statusWords(intl, kind.name),
+                  }}
                 />
               </CardContent>
             </Card>

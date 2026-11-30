@@ -4,15 +4,10 @@ import { usePermission } from "@/app/modules";
 import { ChangeDialog } from "@/app/screens/changes/dialog";
 import { useChangeFlow } from "@/app/screens/changes/flow";
 import { createResource, updateResource } from "@/app/screens/resources/api";
-import {
-  fieldLabel,
-  formHints,
-  groupLabel,
-  useKindSchemas,
-  valueLabel,
-} from "@/app/screens/resources/kinds";
+import { formHints, useKindSchemas } from "@/app/screens/resources/kinds";
 import { useKindLabels } from "@/app/screens/resources/labels";
 import { useResourceList } from "@/app/screens/resources/queries";
+import { kindFormWords } from "@/app/screens/resources/words";
 import { SchemaForm } from "@/design/components/schema-form";
 import { Card, CardContent } from "@/design/components/ui/card";
 import { Alert } from "@/design/components/ui/display";
@@ -87,12 +82,7 @@ function Settings() {
             {...(hints ? { hints } : {})}
             initialValue={settings?.spec ?? {}}
             mode={current ? "update" : "create"}
-            label={(field) => fieldLabel(intl, kind.name, field.path)}
-            groupLabel={(name) => groupLabel(intl, kind.name, name)}
-            // A list's choices are its items', named as the list's own.
-            optionLabel={(field, value) =>
-              valueLabel(intl, kind.name, field.path.replace(/\[\]$/, ""), value)
-            }
+            {...kindFormWords(intl, kind.name)}
             submitLabel={intl.formatMessage(m("monitoring.settings.review"))}
             busy={flow.state.step === "previewing"}
             onSubmit={(result) => {

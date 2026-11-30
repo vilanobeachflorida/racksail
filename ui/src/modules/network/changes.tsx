@@ -11,9 +11,7 @@ import {
 import {
   actionSummary,
   actionTitle,
-  fieldLabel,
   formHints,
-  groupLabel,
   type Kind,
   kindDescription,
   kindNoun,
@@ -21,9 +19,9 @@ import {
   resourceTitle,
   sensitivePaths,
   useKindSchemas,
-  valueLabel,
 } from "@/app/screens/resources/kinds";
 import { useKindLabels } from "@/app/screens/resources/labels";
+import { kindFormWords } from "@/app/screens/resources/words";
 import { type FormResult, SchemaForm } from "@/design/components/schema-form";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ApiError, type Problem } from "@/lib/api/client";
@@ -177,9 +175,7 @@ export function useNetworkChanges(): { start: (task: Task) => void; dialog: Reac
         initialValue={given ?? resource?.spec ?? task.initial}
         mode={resource ? "update" : "create"}
         problems={problems}
-        label={(field) => fieldLabel(intl, kind.name, field.path)}
-        groupLabel={(name) => groupLabel(intl, kind.name, name)}
-        optionLabel={(field, value) => valueLabel(intl, kind.name, field.path, value)}
+        {...kindFormWords(intl, kind.name)}
         submitLabel={intl.formatMessage(m("network.change.review"))}
         busy={flow.state.step === "previewing"}
         onSubmit={submit}

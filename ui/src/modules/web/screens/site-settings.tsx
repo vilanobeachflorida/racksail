@@ -3,13 +3,8 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
 import { updateResource } from "@/app/screens/resources/api";
-import {
-  fieldLabel,
-  formHints,
-  type Kind,
-  useKindSchemas,
-  valueLabel,
-} from "@/app/screens/resources/kinds";
+import { formHints, type Kind, useKindSchemas } from "@/app/screens/resources/kinds";
+import { kindFormWords } from "@/app/screens/resources/words";
 import { ChangeDialog, type ChangeFlow, useChangeFlow } from "@/app/settings/change-flow";
 import { SchemaForm } from "@/design/components/schema-form";
 import { Button } from "@/design/components/ui/button";
@@ -111,8 +106,7 @@ export function Settings({ site, kind }: { site: Site; kind: Kind }) {
               hints={formHints(kind)}
               initialValue={pick(site.spec, p.fields)}
               mode="update"
-              label={(field) => fieldLabel(intl, kind.name, field.path)}
-              optionLabel={(field, value) => valueLabel(intl, kind.name, field.path, value)}
+              {...kindFormWords(intl, kind.name)}
               submitLabel={intl.formatMessage(m("web.settings.review"))}
               busy={flow.busy}
               onSubmit={(result) => (mayUpdate ? save(p.fields, result.spec) : undefined)}

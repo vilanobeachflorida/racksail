@@ -6,18 +6,11 @@ import { usePermission } from "@/app/modules";
 import { ChangeDialog } from "@/app/screens/changes/dialog";
 import { useChangeFlow } from "@/app/screens/changes/flow";
 import { updateResource } from "@/app/screens/resources/api";
-import {
-  fieldLabel,
-  formHints,
-  groupLabel,
-  type Kind,
-  useKindSchemas,
-  useKinds,
-  valueLabel,
-} from "@/app/screens/resources/kinds";
+import { formHints, type Kind, useKindSchemas, useKinds } from "@/app/screens/resources/kinds";
 import { useKindLabels } from "@/app/screens/resources/labels";
 import { resourcesKey } from "@/app/screens/resources/queries";
 import { SchemaFields } from "@/app/screens/resources/values";
+import { kindFormWords } from "@/app/screens/resources/words";
 import { SchemaForm } from "@/design/components/schema-form";
 import { Button } from "@/design/components/ui/button";
 import {
@@ -55,14 +48,6 @@ export function specProblems(error: unknown): { fields: FieldProblem[]; other: b
     }
   }
   return { fields, other };
-}
-
-/**
- * A field's path without the places of list items, as the catalogs name
- * fields: the form asks for disks[1].sizeGB, the catalog has disks[].sizeGB.
- */
-export function shape(path: string): string {
-  return path.replace(/\[\d+\]/g, "[]");
 }
 
 function isConflict(error: unknown): boolean {
@@ -180,9 +165,7 @@ function SettingsForm({
         initialValue={opened.spec}
         mode="update"
         problems={problems}
-        label={(field) => fieldLabel(intl, kind.name, shape(field.path))}
-        groupLabel={(name) => groupLabel(intl, kind.name, name)}
-        optionLabel={(field, value) => valueLabel(intl, kind.name, shape(field.path), value)}
+        {...kindFormWords(intl, kind.name)}
         submitLabel={intl.formatMessage(m("vms.settings.review"))}
         busy={flow.state.step === "previewing"}
         onSubmit={({ spec }) => void submit(spec)}

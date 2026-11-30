@@ -43,9 +43,7 @@ import { createResource, listResources, updateResource } from "./api";
 import { diffSpecs } from "./diff";
 import { newResourceID } from "./ids";
 import {
-  fieldLabel,
   formHints,
-  groupLabel,
   type Kind,
   kindDescription,
   kindNoun,
@@ -55,11 +53,11 @@ import {
   resourceTitle,
   sensitivePaths,
   useKindSchemas,
-  valueLabel,
 } from "./kinds";
 import { useKindLabels } from "./labels";
 import { useRouteKind } from "./layout";
 import { resourcesKey, useResource } from "./queries";
+import { kindFormWords } from "./words";
 
 type FieldProblem = NonNullable<Problem["errors"]>[number];
 
@@ -573,9 +571,7 @@ export function ResourceForm({
         {...(resource ? { initialValue: resource.spec } : {})}
         mode={resource ? "update" : "create"}
         problems={problems?.fields ?? []}
-        label={(field) => fieldLabel(intl, kind.name, field.path)}
-        groupLabel={(name) => groupLabel(intl, kind.name, name)}
-        optionLabel={(field, value) => valueLabel(intl, kind.name, field.path, value)}
+        {...kindFormWords(intl, kind.name)}
         resourceOptions={choices.choices}
         submitLabel={intl.formatMessage(m.review)}
         busy={flow.state.step === "previewing"}

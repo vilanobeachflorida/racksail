@@ -9,7 +9,8 @@ import type { FieldHint } from "@/lib/forms/model";
 import { humanize } from "@/lib/forms/model";
 import { type JSONSchema, resolveRef, schemaTypes } from "@/lib/schema";
 import { resourceMessages as m } from "../messages";
-import { fieldLabel, type Kind, kindOfId, type Phase, resourcePath, valueLabel } from "./kinds";
+import { type Kind, kindOfId, type Phase, resourcePath } from "./kinds";
+import { specWords, type ValueWords } from "./words";
 
 const phaseStatus: Record<Phase, Status> = {
   pending: "pending",
@@ -156,8 +157,8 @@ export interface ValueContext {
   /** The document $refs resolve against. */
   root: JSONSchema;
   hints: Record<string, FieldHint>;
-  /** Whose labels the fields take in the kind's catalog: the spec's, or the status's. */
-  labels?: "fields" | "status";
+  /** Whose words the fields take in the kind's catalog: the spec's unless said otherwise. */
+  words?: ValueWords;
 }
 
 /**
@@ -168,17 +169,28 @@ export interface ValueContext {
 export function SchemaValue({
   value,
   schema,
-  path,
+  path: at,
   context,
+  refs = {},
 }: {
   value: unknown;
   schema: JSONSchema | undefined;
   path: string;
   context: ValueContext;
+  /** Where each $ref this value is inside starts. */
+  refs?: Readonly<Record<string, string>>;
 }): ReactNode {
   const intl = useIntl();
   const f = useFormat();
+  // A schema inside itself, such as a message's digest of messages, takes
+  // the words and hints of where it starts.
+  const ref = schema?.$ref;
+  const start = ref === undefined ? undefined : refs[ref];
+  const path = start ?? at;
+  const within = ref === undefined || start !== undefined ? refs : { ...refs, [ref]: path };
   const hint = context.hints[path] ?? {};
+  const choice = (v: string) =>
+    (context.words ?? specWords(intl, context.kind.name)).choice(path, v);
   if (hint.sensitive) {
     return (
       <span className="text-muted-foreground italic">
@@ -221,11 +233,7 @@ export function SchemaValue({
         </pre>
       );
     }
-    const choice =
-      s?.enum && context.labels !== "status"
-        ? valueLabel(intl, context.kind.name, path, value)
-        : undefined;
-    return <span className="break-words">{choice ?? value}</span>;
+    return <span className="break-words">{(s?.enum && choice(value)) || value}</span>;
   }
   if (typeof value === "number") {
     if (hint.widget === "size") {
@@ -242,17 +250,30 @@ export function SchemaValue({
   if (Array.isArray(value)) {
     const item = s?.items;
     if (value.every((v) => typeof v !== "object")) {
+      let choices = false;
+      try {
+        choices = item ? Boolean(resolveRef(item, context.root).enum) : false;
+      } catch {
+        choices = false;
+      }
       return (
         <ul className="flex flex-wrap gap-1">
-          {value.map((v, i) => (
-            // Values can repeat, so their place keeps them apart.
-            // biome-ignore lint/suspicious/noArrayIndexKey: items have no identity of their own
-            <li key={i}>
-              <Badge variant="neutral" className="font-mono">
-                {String(v)}
-              </Badge>
-            </li>
-          ))}
+          {value.map((v, i) => {
+            const named = choices ? choice(String(v)) : undefined;
+            return (
+              // Values can repeat, so their place keeps them apart.
+              // biome-ignore lint/suspicious/noArrayIndexKey: items have no identity of their own
+              <li key={i}>
+                {named ? (
+                  <Badge variant="neutral">{named}</Badge>
+                ) : (
+                  <Badge variant="neutral" className="font-mono" translate="no">
+                    {String(v)}
+                  </Badge>
+                )}
+              </li>
+            );
+          })}
         </ul>
       );
     }
@@ -261,14 +282,20 @@ export function SchemaValue({
         {value.map((v, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: items have no identity of their own
           <li key={i} className="rounded-md border border-border p-2">
-            <SchemaValue value={v} schema={item} path={`${path}[]`} context={context} />
+            <SchemaValue
+              value={v}
+              schema={item}
+              path={`${path}[]`}
+              context={context}
+              refs={within}
+            />
           </li>
         ))}
       </ol>
     );
   }
   if (typeof value === "object") {
-    return <SchemaFields value={value} schema={s} base={path} context={context} />;
+    return <SchemaFields value={value} schema={s} base={path} context={context} refs={within} />;
   }
   return <PlainValue value={value} />;
 }
@@ -280,6 +307,7 @@ export function SchemaFields({
   base,
   context,
   only,
+  refs,
 }: {
   value: unknown;
   schema: JSONSchema | undefined;
@@ -287,6 +315,8 @@ export function SchemaFields({
   context: ValueContext;
   /** Shows just these properties, in this order. */
   only?: readonly string[];
+  /** Where each $ref the fields are inside starts. */
+  refs?: Readonly<Record<string, string>>;
 }) {
   const intl = useIntl();
   const record =
@@ -306,14 +336,20 @@ export function SchemaFields({
         const path = join(base, key);
         const child = properties[key];
         const label =
-          fieldLabel(intl, context.kind.name, path, context.labels) ??
+          (context.words ?? specWords(intl, context.kind.name)).label(path) ??
           (child && !schemaTypes(child).includes("object") ? child.title : undefined) ??
           humanize(key);
         return (
           <div key={path} className="contents">
             <dt className="font-medium text-muted-foreground text-sm">{label}</dt>
             <dd className="min-w-0 text-sm">
-              <SchemaValue value={record[key]} schema={child} path={path} context={context} />
+              <SchemaValue
+                value={record[key]}
+                schema={child}
+                path={path}
+                context={context}
+                {...(refs ? { refs } : {})}
+              />
             </dd>
           </div>
         );

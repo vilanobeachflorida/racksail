@@ -274,36 +274,6 @@ export function actionSummary(
   );
 }
 
-/**
- * A field's label when a catalog has one, a spec field's or, with
- * part status, a status field's; forms fall back on the schema.
- */
-export function fieldLabel(
-  intl: IntlShape,
-  kind: string,
-  path: string,
-  part: "fields" | "status" = "fields",
-): string | undefined {
-  const id = kindMessageId(kind, `${part}.${path}`);
-  return Object.hasOwn(intl.messages, id) ? intl.formatMessage({ id }) : undefined;
-}
-
-/** The name of one of a field's choices when a catalog has one, such as a severity's. */
-export function valueLabel(
-  intl: IntlShape,
-  kind: string,
-  path: string,
-  value: string,
-): string | undefined {
-  const id = kindMessageId(kind, `values.${path}.${value}`);
-  return Object.hasOwn(intl.messages, id) ? intl.formatMessage({ id }) : undefined;
-}
-
-/** A field group's name. */
-export function groupLabel(intl: IntlShape, kind: string, group: string): string {
-  return kindText(intl, kind, `groups.${group}`, group);
-}
-
 /** What a module is called: its UI's name, the panel's own word for the core, or its id. */
 export function moduleName(
   intl: IntlShape,

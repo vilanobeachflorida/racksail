@@ -17,6 +17,7 @@ import { useStepUp } from "../identity/step-up";
 import { isOn, useModuleStates } from "../modules";
 import { createResource } from "../screens/resources/api";
 import { formHints, useKindSchemas } from "../screens/resources/kinds";
+import { kindFormWords } from "../screens/resources/words";
 import { ChangeDialog, useChangeFlow } from "../settings/change-flow";
 import { onboardingMessages as m } from "./messages";
 import type { StepProps } from "./step";
@@ -42,6 +43,7 @@ function Destination() {
       <SchemaForm
         schema={destinationKind.spec as JSONSchema}
         hints={hints}
+        {...kindFormWords(intl, destinationKind.name)}
         submitLabel={intl.formatMessage(m.backupsAddDestination)}
         busy={flow.busy}
         onSubmit={({ spec, secrets }) =>
