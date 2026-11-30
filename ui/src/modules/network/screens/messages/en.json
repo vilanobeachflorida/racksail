@@ -201,6 +201,7 @@
   "network.settings.rolled_back": "The last network change was rolled back",
   "network.settings.rolled_back_description": "Nobody kept it in time, so the server went back to the configuration before {when}. Undo the change, or apply it again.",
   "network.settings.apply_again": "Apply again",
+  "network.settings.missing": "The server's network settings aren't there yet",
   "network.providers.title": "Failover providers",
   "network.providers.description": "Cloud accounts whose floating or failover addresses can be moved to this server: Hetzner Cloud or Robot, DigitalOcean, Vultr or Linode. Their tokens are kept as secrets.",
   "network.providers.add": "Add a provider",
