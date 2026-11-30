@@ -285,7 +285,7 @@ export function DestinationFields({
         type={options.type ?? "text"}
         required={options.required ?? false}
         {...(options.placeholder ? { placeholder: options.placeholder } : {})}
-        {...(options.mono ? { className: "font-mono" } : {})}
+        {...(options.mono ? { className: "font-mono", translate: "no" as const } : {})}
         onChange={(e) => set(k, e.target.value)}
       />
     </Field>

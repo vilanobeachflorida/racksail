@@ -1,6 +1,7 @@
 {
   "hosting.action": "{action, select, suspend {Suspend} unsuspend {Unsuspend} reinstate {Reinstate} terminate {Terminate} throttle {Slow down} unthrottle {Back to full speed} notify {Email the customer} change_plan {Change plan} other {{action}}}",
   "hosting.billing.add": "Connect a billing system",
+  "hosting.billing.apiCall": "{call} — {what}",
   "hosting.billing.apiChange": "suspends, unsuspends, terminates or reinstates an account, or moves it to another plan",
   "hosting.billing.apiGet": "shows an account's plan, state, usage and owners",
   "hosting.billing.apiOpen": "opens an account on a plan, with its owner",

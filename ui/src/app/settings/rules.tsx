@@ -466,6 +466,7 @@ function Tester({ owner }: { owner: Owner }) {
               <Label htmlFor={`${id}-kinds`}>{intl.formatMessage(m.rulesKinds)}</Label>
               <Input
                 id={`${id}-kinds`}
+                translate="no"
                 placeholder="web.site"
                 value={rule.kinds}
                 onChange={(e) => setRule({ ...rule, kinds: e.target.value })}
@@ -536,6 +537,7 @@ function Tester({ owner }: { owner: Owner }) {
               <Input
                 id={`${id}-kind`}
                 required
+                translate="no"
                 placeholder="web.site"
                 value={change.kind}
                 onChange={(e) => setChange({ ...change, kind: e.target.value })}
@@ -751,6 +753,7 @@ function Points() {
           <Input
             id={`${id}-prefix`}
             className="font-mono"
+            translate="no"
             placeholder="web.site."
             value={prefix}
             onChange={(e) => setPrefix(e.target.value.trim())}

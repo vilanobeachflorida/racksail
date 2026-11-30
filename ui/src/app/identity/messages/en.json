@@ -516,6 +516,7 @@
   "identity.userKeysDescription": "Their keys for SSH and SFTP.",
   "identity.userKeysYoursDescription": "Your keys for SSH and SFTP.",
   "identity.userLastSignIn": "Last signed in",
+  "identity.userLastSignInAt": "Last signed in: {time}",
   "identity.userLocked": "Locked out for now",
   "identity.userMustChange": "Ask them to choose a new password when they next sign in",
   "identity.userMustChangeHelp": "Until they do, they can't do anything else in the panel.",

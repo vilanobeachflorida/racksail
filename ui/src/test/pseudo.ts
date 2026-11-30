@@ -30,8 +30,13 @@ const textAttributes = [
 ];
 
 // Dates and times come from the browser's Intl, in the locale's words, and
-// a text area's text is the value being edited.
-const skipped = "style, script, noscript, template, time, textarea";
+// a text area's text is the value being edited. What's marked
+// translate="no" is a value, such as a domain, a path or a record type,
+// rather than language, to the browser suite and the browser's own
+// translation alike. The select Radix hides in a form for autofill, which
+// nobody sees or hears, repeats its items' text without those marks.
+const skipped =
+  "style, script, noscript, template, time, textarea, [translate='no'], select[aria-hidden='true']";
 
 // Punctuation that joins two messages, as in "[Jobs], [2 running]". The
 // punctuation of numbers is allowed outside messages, so a separator

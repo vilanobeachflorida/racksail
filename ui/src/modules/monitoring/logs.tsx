@@ -193,6 +193,7 @@ function Journal() {
           <Input
             value={units}
             onChange={(e) => setUnits(e.target.value)}
+            translate="no"
             placeholder="ssh.service"
           />
         </Field>

@@ -164,6 +164,12 @@ function Editor() {
           title={intl.formatMessage(m("files.account.none"))}
           description={intl.formatMessage(m("files.account.noneHelp"))}
         />
+      ) : path === "" ? (
+        // An address without a file's path, which nothing would load.
+        <EmptyState
+          title={intl.formatMessage(m("files.editor.noFile"))}
+          description={intl.formatMessage(m("files.editor.noFileHelp"))}
+        />
       ) : text.isPending ? (
         <ListSkeleton rows={10} />
       ) : text.isError ? (

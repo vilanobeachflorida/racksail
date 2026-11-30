@@ -122,22 +122,28 @@ export default function BillingSettings() {
         description={t(m("hosting.billing.provisioningHelp"))}
       >
         <ul className="flex flex-col gap-2 text-sm">
-          <li>
-            <code className="font-mono text-xs">POST /api/v1/hosting/provisioning/accounts</code>
-            <span className="text-muted-foreground"> — {t(m("hosting.billing.apiOpen"))}</span>
-          </li>
-          <li>
-            <code className="font-mono text-xs">
-              GET /api/v1/hosting/provisioning/accounts/{"{ref}"}
-            </code>
-            <span className="text-muted-foreground"> — {t(m("hosting.billing.apiGet"))}</span>
-          </li>
-          <li>
-            <code className="font-mono text-xs">
-              POST /api/v1/hosting/provisioning/accounts/{"{ref}"}
-            </code>
-            <span className="text-muted-foreground"> — {t(m("hosting.billing.apiChange"))}</span>
-          </li>
+          {(
+            [
+              ["POST /api/v1/hosting/provisioning/accounts", "hosting.billing.apiOpen"],
+              ["GET /api/v1/hosting/provisioning/accounts/{ref}", "hosting.billing.apiGet"],
+              ["POST /api/v1/hosting/provisioning/accounts/{ref}", "hosting.billing.apiChange"],
+            ] as const
+          ).map(([call, what]) => (
+            <li key={call}>
+              {t(m("hosting.billing.apiCall"), {
+                call: (
+                  <code key="call" translate="no" className="font-mono text-xs">
+                    {call}
+                  </code>
+                ),
+                what: (
+                  <span key="what" className="text-muted-foreground">
+                    {t(m(what))}
+                  </span>
+                ),
+              })}
+            </li>
+          ))}
         </ul>
         <Alert tone="info">{t(m("hosting.billing.fossbilling"))}</Alert>
         <p className="text-sm">

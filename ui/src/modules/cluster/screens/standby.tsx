@@ -307,7 +307,10 @@ function PanelStandbyCard({ servers }: { servers: readonly Server[] }) {
             {standby.status?.error ? <Alert tone="danger">{standby.status.error}</Alert> : null}
             <div className="flex flex-col gap-2">
               <p>{t(m("cluster.panelStandby.promote"))}</p>
-              <pre className="overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs">
+              <pre
+                translate="no"
+                className="overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs"
+              >
                 {promoteCommand}
               </pre>
               <div className="flex flex-wrap gap-2">

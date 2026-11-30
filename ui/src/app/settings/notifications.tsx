@@ -244,6 +244,7 @@ function MyPreferences() {
               <Label htmlFor={`${id}-events`}>{intl.formatMessage(m.notifyEvents)}</Label>
               <Input
                 id={`${id}-events`}
+                translate="no"
                 placeholder="*.failed, security.*"
                 value={events}
                 onChange={(e) => setEvents(e.target.value)}

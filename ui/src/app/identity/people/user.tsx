@@ -618,7 +618,9 @@ function User({ id }: { id: string }) {
             <UserStatus user={u} />
             <span>{intl.formatMessage(u.twoFactor ? t.userTwoFactorOn : t.userTwoFactorOff)}</span>
             <span>
-              {intl.formatMessage(t.userLastSignIn)}: <TimeText value={u.lastSignInAt} />
+              {intl.formatMessage(t.userLastSignInAt, {
+                time: <TimeText key="time" value={u.lastSignInAt} />,
+              })}
             </span>
           </span>
         }

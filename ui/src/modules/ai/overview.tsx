@@ -219,8 +219,10 @@ function Overview() {
               <CardHeader>
                 <CardTitle>{intl.formatMessage(m("ai.mode.label"))}</CardTitle>
                 <CardDescription>
-                  {intl.formatMessage(m("ai.mode"), { mode: data.mode })}:{" "}
-                  {intl.formatMessage(m("ai.mode.description"), { mode: data.mode })}
+                  {intl.formatMessage(m("ai.mode.summary"), {
+                    mode: intl.formatMessage(m("ai.mode"), { mode: data.mode }),
+                    description: intl.formatMessage(m("ai.mode.description"), { mode: data.mode }),
+                  })}
                 </CardDescription>
               </CardHeader>
             </Card>
@@ -255,7 +257,10 @@ function Overview() {
                 <KeyRound className="size-4 text-muted-foreground" aria-hidden="true" />
                 {intl.formatMessage(m("ai.mcp.token"))}
               </span>
-              <code className="break-all rounded bg-muted px-2 py-1 font-mono text-xs">
+              <code
+                translate="no"
+                className="break-all rounded bg-muted px-2 py-1 font-mono text-xs"
+              >
                 {`${origin}/api/v1/ai/mcp`}
               </code>
             </div>

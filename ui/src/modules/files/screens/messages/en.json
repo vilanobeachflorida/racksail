@@ -123,6 +123,8 @@
   "files.editor.keepMine": "Save mine anyway",
   "files.editor.useTheirs": "Load theirs",
   "files.editor.loadFailed": "The file couldn't be opened",
+  "files.editor.noFile": "No file to open",
+  "files.editor.noFileHelp": "Choose a file in the folder to open it here.",
   "files.editor.binary": "This file doesn't hold text",
   "files.editor.tooLarge": "This file is too large to edit here",
   "files.editor.downloadHelp": "It is {size}. Download it to look at it, or open it in a terminal.",

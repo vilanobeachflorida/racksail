@@ -25,4 +25,13 @@ describe("the untranslated text sweep", () => {
       `aria-label="[Ĵóóbš]: [2 ŕúúññíñĝ]" on <button>`,
     ]);
   });
+
+  it("passes values marked as not to translate, and only those", () => {
+    document.body.innerHTML =
+      "<p>[Ţýþéš] <span translate='no'>AAAA</span></p>" +
+      "<input translate='no' placeholder='example.com'>" +
+      "<select aria-hidden='true'><option>CNAME</option></select>" +
+      "<p translate='yes'>MX</p><select><option>TXT</option></select>";
+    expect(untranslatedText()).toEqual(['text "MX" in <p>', 'text "TXT" in <option>']);
+  });
 });

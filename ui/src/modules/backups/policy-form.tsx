@@ -170,7 +170,7 @@ function PolicyForm({ policy }: { policy?: Policy }) {
               required
               readOnly={policy !== undefined}
               pattern="[a-z][a-z0-9\-]{0,39}"
-              placeholder="nightly"
+              placeholder={intl.formatMessage(m("backups.policyForm.namePlaceholder"))}
               onChange={(e) => setName(e.target.value.toLowerCase())}
             />
           </Field>

@@ -261,7 +261,13 @@ export default function CodeEditor({
         indentWithTab,
       ]),
       editorTheme,
-      EditorView.contentAttributes.of({ "aria-label": label, "aria-describedby": hintId }),
+      // Code, and the example a placeholder shows, aren't language for the
+      // browser's translation to rewrite.
+      EditorView.contentAttributes.of({
+        "aria-label": label,
+        "aria-describedby": hintId,
+        translate: "no",
+      }),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) {
           callbacks.current.onChange?.(update.state.doc.toString());
