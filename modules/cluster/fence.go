@@ -4,8 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -20,6 +24,11 @@ import (
 // or moving one of the accounts there meanwhile, thaws them before it
 // runs the accounts there again. A freeze doesn't last past a restart, so
 // the watch freezes them again once the primary answers after one.
+//
+// Deleting what the standby runs from such an old copy removes it from the
+// standby alone, and once it is gone nothing knows what the old copy holds
+// any more, so the old copy would stay on the primary and run again there
+// after a restart or a failback. Such a deletion waits for the failback.
 
 // accountSlices are the slices of the accounts among ids that keep
 // passes. What else a pair runs, such as sites and databases, is left out
@@ -105,6 +114,83 @@ func (m *Module) freezeFailedOver(ctx context.Context, pair, primary store.ID, i
 	if why != was {
 		_ = m.writeStandby(ctx, pair, func(st *StandbyStatus) { st.Unfrozen = why })
 	}
+}
+
+// checkOldCopy refuses deleting what a standby pair keeps another copy of
+// until it fails back: what its failover took to the standby, while it
+// runs there, and while the pair fails back, what it takes back, on
+// either server.
+func (m *Module) checkOldCopy(ctx context.Context, c *hooks.Context) error {
+	ch := c.Change
+	if ch == nil || ch.Op != changeset.OpDelete {
+		return nil
+	}
+	svc := m.services()
+	rd := readerOf(ctx, svc)
+	if rd == nil {
+		return nil
+	}
+	pairs, _, err := Standby.List(ctx, rd, store.Query{Limit: store.MaxLimit})
+	if err != nil {
+		return err
+	}
+	for _, p := range pairs {
+		other, ok := otherCopy(p, ch.ID, ch.Server)
+		if !ok {
+			continue
+		}
+		reg := store.Kinds()
+		if svc != nil && svc.Kinds != nil {
+			reg = svc.Kinds
+		}
+		return ErrStandbyOldCopy.New("resource", changeLabel(reg, ch), "server", serverLabel(ctx, rd, other), "name", p.Spec.Name)
+	}
+	return nil
+}
+
+// otherCopy returns the server of a pair that keeps another copy of a
+// resource that runs on server, which deleting the resource would leave
+// there: the primary, of what the failover took to the standby, and while
+// the pair fails back, the server it doesn't run on of what goes back.
+func otherCopy(p *store.Object[StandbySpec, StandbyStatus], id, server store.ID) (store.ID, bool) {
+	if p.Deleted() || !slices.Contains(p.Status.Resources, id) {
+		return "", false
+	}
+	switch p.Status.State {
+	case StateFailingOver, StateFailedOver:
+		if server == p.Spec.Standby {
+			return p.Spec.Primary, true
+		}
+	case StateFailingBack:
+		switch server {
+		case p.Spec.Standby:
+			return p.Spec.Primary, true
+		case p.Spec.Primary:
+			return p.Spec.Standby, true
+		}
+	}
+	return "", false
+}
+
+// changeLabel names the resource of a change for a message, such as the
+// account Acme: its kind's title with its title field, or its ID.
+func changeLabel(reg *store.KindRegistry, ch *changeset.ResourceChange) string {
+	title, name := ch.Kind, string(ch.ID)
+	if k, ok := reg.Get(ch.Kind); ok {
+		info := k.Info()
+		title = strings.ToLower(info.Title)
+		spec := ch.Before
+		if len(spec) == 0 {
+			spec = ch.After
+		}
+		var fields map[string]any
+		if f := info.UI.TitleField; f != "" && json.Unmarshal(spec, &fields) == nil {
+			if v, ok := fields[f].(string); ok && v != "" {
+				name = v
+			}
+		}
+	}
+	return "the " + title + " " + name
 }
 
 // thawOldCopies thaws on a server the slices of the accounts among ids,

@@ -220,8 +220,9 @@ func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 }
 
 // Hooks implements modules.HookProvider: whatever is placed on a server of
-// the cluster by hand must go where it can run, and a server that still
-// hosts accounts can't be removed.
+// the cluster by hand must go where it can run, a server that still hosts
+// accounts can't be removed, and what a standby pair keeps another copy of
+// can't be deleted until it fails back.
 func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	m.use(svc)
 	validate := func(point string, fn func(ctx context.Context, c *hooks.Context) error) hooks.Registration {
@@ -236,6 +237,7 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		validate("cluster.standby.create.validate", m.checkStandby),
 		validate("cluster.standby.update.validate", m.checkStandby),
 		validate("cluster.standby.delete.validate", m.checkStandbyRemoval),
+		validate("*.*.delete.validate", m.checkOldCopy),
 		validate("cluster.panel_standby.create.validate", m.checkPanelStandbyHook),
 		validate("cluster.panel_standby.update.validate", m.checkPanelStandbyHook),
 	}

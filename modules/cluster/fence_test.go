@@ -7,6 +7,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -141,5 +142,103 @@ func TestFailedOverPrimaryKeepsItsOldCopiesFrozen(t *testing.T) {
 	}
 	if why := unfrozen(); why != "" {
 		t.Errorf("failing back left %q on the pair", why)
+	}
+}
+
+// What a failed-over pair's primary keeps an old copy of can't be deleted
+// until the pair fails back, since its old copy would stay on the primary
+// and run there again; what the account gained on the standby meanwhile
+// can, and so can the rest once the pair failed back.
+func TestOldCopiesWaitForTheFailback(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, _ := clusterOfTwo(t)
+	scope, page := accountWithPage(t, e, "# v1\n")
+	id := pairOf(t, e, m, web2, FailoverSpec{})
+	remove := func(kind string, rid store.ID) error {
+		t.Helper()
+		_, err := e.Submit(t, changeset.Request{Title: "Delete it", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: kind, ID: rid}}})
+		e.Settle(t)
+		return err
+	}
+	if err := m.failover(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := e.Store.Get(ctx, page); err != nil || r.Server != web2 {
+		t.Fatalf("the page runs on %q after the failover, %v", r.Server, err)
+	}
+	err := remove(pageKind.Name(), page)
+	if !ErrStandbyOldCopy.Is(err) {
+		t.Fatalf("deleting the page while the standby serves it = %v", err)
+	}
+	if msg := err.Error(); !strings.Contains(msg, "the page "+string(page)) || !strings.Contains(msg, "the panel's server") || !strings.Contains(msg, "panel-standby") {
+		t.Errorf("the refusal says %q", msg)
+	}
+	if err := remove(account.Kind.Name(), scope.ID); !ErrStandbyOldCopy.Is(err) || !strings.Contains(err.Error(), "the account ") {
+		t.Errorf("deleting the account while the standby serves it = %v", err)
+	}
+
+	// A page added while the standby serves has no old copy.
+	e.MustApply(t, changeset.Request{Title: "Add a page", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: pageKind.Name(), Scope: scope, Spec: modulestest.JSON(t, pageSpec{Name: "news"}),
+	}}})
+	pages, _, err := pageKind.List(ctx, e.Store, store.Query{Scope: &scope, Limit: store.MaxLimit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range pages {
+		if p.Spec.Name != "news" {
+			continue
+		}
+		if err := remove(pageKind.Name(), p.ID); err != nil {
+			t.Errorf("deleting the page added on the standby = %v", err)
+		}
+	}
+
+	if err := m.failback(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := remove(pageKind.Name(), page); err != nil {
+		t.Errorf("deleting the page once the pair failed back = %v", err)
+	}
+	if _, err := e.Store.Get(ctx, page); !store.ErrNotFound.Is(err) {
+		t.Errorf("the page is still there once deleted: %v", err)
+	}
+}
+
+// While a failback that stopped half way leaves what goes back on both
+// servers, deleting it on either would leave it on the other.
+func TestOtherCopy(t *testing.T) {
+	const page, web1, web2 = store.ID("npage_1"), store.ID("srv_1"), store.ID("srv_2")
+	pair := func(state string) *store.Object[StandbySpec, StandbyStatus] {
+		return &store.Object[StandbySpec, StandbyStatus]{
+			Spec:   StandbySpec{Name: "web1-standby", Primary: web1, Standby: web2},
+			Status: StandbyStatus{State: state, Resources: []store.ID{page}},
+		}
+	}
+	for _, c := range []struct {
+		state  string
+		server store.ID
+		other  store.ID
+		ok     bool
+	}{
+		{StateStandingBy, web1, "", false},
+		{StateFailingOver, web1, "", false},
+		{StateFailingOver, web2, web1, true},
+		{StateFailedOver, web2, web1, true},
+		// One moved back to the primary on its own runs there alone.
+		{StateFailedOver, web1, "", false},
+		{StateFailingBack, web2, web1, true},
+		{StateFailingBack, web1, web2, true},
+		// One moved on to a third server is no longer the pair's to take
+		// back.
+		{StateFailingBack, "srv_3", "", false},
+	} {
+		other, ok := otherCopy(pair(c.state), page, c.server)
+		if other != c.other || ok != c.ok {
+			t.Errorf("%s on %s: otherCopy = %q, %v; want %q, %v", c.state, c.server, other, ok, c.other, c.ok)
+		}
+	}
+	if _, ok := otherCopy(pair(StateFailedOver), "npage_2", web2); ok {
+		t.Error("a resource the failover didn't take has another copy")
 	}
 }
