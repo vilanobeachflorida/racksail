@@ -35,8 +35,9 @@ type fakeReplicas struct {
 	seeded map[store.ID]store.ID
 	// standing is how a seeded replica stands, in place of following.
 	standing map[store.ID]capabilities.DatabaseReplica
-	// failSeed and failPromote fail seeding or promoting a replica.
-	failSeed, failPromote map[store.ID]error
+	// failRead, failSeed and failPromote fail reading, seeding or
+	// promoting a replica.
+	failRead, failSeed, failPromote map[store.ID]error
 	// promotedAs is how a replica stood as it took over, in place of how
 	// it stands.
 	promotedAs map[store.ID]string
@@ -49,7 +50,8 @@ func newFakeReplicas() *fakeReplicas {
 	return &fakeReplicas{
 		Databases: capabilitiestest.NewDatabases(),
 		seeded:    map[store.ID]store.ID{}, standing: map[store.ID]capabilities.DatabaseReplica{},
-		failSeed: map[store.ID]error{}, failPromote: map[store.ID]error{}, promotedAs: map[store.ID]string{},
+		failRead: map[store.ID]error{}, failSeed: map[store.ID]error{}, failPromote: map[store.ID]error{},
+		promotedAs: map[store.ID]string{},
 	}
 }
 
@@ -160,6 +162,9 @@ func (f *fakeReplicas) ReplicaState(ctx context.Context, rd store.Reader, id sto
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.failRead[id]; err != nil {
+		return out, err
+	}
 	return f.stands(out), nil
 }
 
@@ -680,9 +685,17 @@ func TestReadingReplicas(t *testing.T) {
 	reps.set(func(f *fakeReplicas) {
 		f.standing[shared] = capabilities.DatabaseReplica{State: capabilities.ReplicaFollowing, LagSeconds: 420}
 	})
-	if r := readNow().Status.Replicas; len(r) != 1 || r[0].LagSeconds != 420 || r[0].State != capabilities.ReplicaFollowing {
-		t.Errorf("a replica seven minutes behind is recorded as %+v", r)
+	seen := readNow().Status.Replicas
+	if len(seen) != 1 || seen[0].LagSeconds != 420 || seen[0].State != capabilities.ReplicaFollowing {
+		t.Fatalf("a replica seven minutes behind is recorded as %+v", seen)
 	}
+	// One that can't be read now stands as it was last seen, with why.
+	reps.set(func(f *fakeReplicas) { f.failRead[shared] = errors.New("web2 doesn't answer") })
+	if r := readNow().Status.Replicas; len(r) != 1 || r[0].State != capabilities.ReplicaFollowing || r[0].LagSeconds != 420 ||
+		r[0].Error != "web2 doesn't answer" || !r[0].CheckedAt.Equal(seen[0].CheckedAt) {
+		t.Errorf("a replica that couldn't be read is recorded as %+v, last seen as %+v", r, seen)
+	}
+	reps.set(func(f *fakeReplicas) { delete(f.failRead, shared) })
 	changes, err := reps.NoReplicaChanges(ctx, e.Store, web2)
 	if err != nil {
 		t.Fatal(err)

@@ -315,8 +315,13 @@ func (m *Module) readReplicas(ctx context.Context, p *store.Object[StandbySpec, 
 			changed = true
 			continue
 		case err != nil:
+			// It stands as it was last seen, which a failover goes by, with
+			// why it couldn't be read now.
 			rep = was
 			rep.Error = err.Error()
+			changed = changed || rep.Error != was.Error
+			out = append(out, rep)
+			continue
 		}
 		if rep.State != was.State || rep.LagSeconds != was.LagSeconds || rep.Error != was.Error || rep.On != was.On || now.Sub(was.CheckedAt) >= replicaRecheck {
 			changed = true
