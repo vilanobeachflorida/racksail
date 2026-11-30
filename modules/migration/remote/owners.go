@@ -154,8 +154,8 @@ func (in KeepOwnersInput) Validate() error {
 type OwnersStats struct {
 	Set int64 `json:"set" doc:"Files, directories and links that have the owners asked for"`
 	// Refused counts what has an owner or group this server keeps for
-	// itself, which stays the migration user's.
-	Refused int64 `json:"refused,omitempty" doc:"What has an owner or group this server keeps for itself, which stays the migration user's"`
+	// itself, which is the migration user's.
+	Refused int64 `json:"refused,omitempty" doc:"What has an owner or group this server keeps for itself, which is the migration user's"`
 	// Skipped counts what the source lists that isn't reached in the copy
 	// without following a link, has other names or is neither a file, a
 	// directory nor a link; Missing what the copy doesn't have.
@@ -172,7 +172,7 @@ var KeepOwners = agent.Register(agent.Def[KeepOwnersInput, OwnersStats]{
 	Description: "Gives what a copy wrote into a migration's staging directory the numeric owners its files, directories and links have on " +
 		"the source, as find lists them there over SSH, as the migration's own user, or a mounted directory's tree has them, through a " +
 		"tree of the copy that follows no link: a link is given owners itself, and what the source lists through one is left alone, as is " +
-		"a file with other names. Owners this server keeps for itself are refused, and what has one stays the migration user's: a user or " +
+		"a file with other names. Owners this server keeps for itself are refused, and what has one is the migration user's: a user or " +
 		"group below 100 that this server has, but the users group, those from 100 to 999, which packages' users and groups are given, one " +
 		"from 1000 on that is a system account's or has a reserved name, the accounts' IDs, and those from 60000 on, nobody's among them. " +
 		"Root is kept where the source has it, and a file given owners loses its set-ID bits.",
@@ -188,12 +188,16 @@ var KeepOwners = agent.Register(agent.Def[KeepOwnersInput, OwnersStats]{
 		if err != nil {
 			return OwnersStats{}, err
 		}
+		u, err := env.System.Users.LookupUser(ctx, User)
+		if err != nil {
+			return OwnersStats{}, fmt.Errorf("looking up %s: %w", User, err)
+		}
 		c, err := openCopy(ctx, env, in.Dest)
 		if err != nil {
 			return OwnersStats{}, err
 		}
 		defer c.close()
-		c.policy = &policy
+		c.policy, c.mine = &policy, [2]int{u.UID, u.GID}
 		if in.Conn != nil {
 			err = c.fromSSH(ctx, env, in)
 		} else {
@@ -261,7 +265,10 @@ type ownedCopy struct {
 	// file is the name of the file a copy of one is, in its directory.
 	file   string
 	policy *ownerPolicy
-	st     OwnersStats
+	// mine is the migration user's IDs, which what has an owner this
+	// server keeps for itself is given.
+	mine [2]int
+	st   OwnersStats
 }
 
 func openCopy(ctx context.Context, env *agent.Env, dest string) (*ownedCopy, error) {
@@ -316,30 +323,46 @@ func (c *ownedCopy) set(rel string, uid, gid int) error {
 		c.st.Missing++
 		return nil
 	}
-	if !c.policy.userKept(uid) || !c.policy.groupKept(gid) {
-		c.st.Refused++
-		if owner := strconv.Itoa(uid) + ":" + strconv.Itoa(gid); len(c.st.RefusedOwners) < maxRefusedNamed && !slices.Contains(c.st.RefusedOwners, owner) {
-			c.st.RefusedOwners = append(c.st.RefusedOwners, owner)
-		}
-		return nil
+	if c.policy.userKept(uid) && c.policy.groupKept(gid) {
+		return c.own(name, uid, gid)
 	}
-	return c.own(name, uid, gid)
+	// Given the migration user, as a copy again leaves an unchanged file
+	// with the owners an earlier one kept.
+	given, err := c.give(name, c.mine[0], c.mine[1])
+	if !given {
+		return err
+	}
+	c.st.Refused++
+	if owner := strconv.Itoa(uid) + ":" + strconv.Itoa(gid); len(c.st.RefusedOwners) < maxRefusedNamed && !slices.Contains(c.st.RefusedOwners, owner) {
+		c.st.RefusedOwners = append(c.st.RefusedOwners, owner)
+	}
+	return nil
 }
 
 // own gives one name of the tree owners, counting what it couldn't.
 func (c *ownedCopy) own(name string, uid, gid int) error {
+	given, err := c.give(name, uid, gid)
+	if given {
+		c.st.Set++
+	}
+	return err
+}
+
+// give gives one name of the tree owners and says whether it did,
+// counting what the copy doesn't have and what it leaves alone.
+func (c *ownedCopy) give(name string, uid, gid int) (bool, error) {
 	err := c.owners.SetOwnerIDs(name, uid, gid)
 	switch {
 	case err == nil:
-		c.st.Set++
+		return true, nil
 	case errors.Is(err, system.ErrNotFound):
 		c.st.Missing++
 	case errors.Is(err, system.ErrInvalid):
 		c.st.Skipped++
 	default:
-		return err
+		return false, err
 	}
-	return nil
+	return false, nil
 }
 
 // fromSSH gives the copy the owners find lists on the source, read as it

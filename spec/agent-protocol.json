@@ -13744,7 +13744,7 @@
             "type": "integer"
           },
           "refused": {
-            "description": "What has an owner or group this server keeps for itself, which stays the migration user's",
+            "description": "What has an owner or group this server keeps for itself, which is the migration user's",
             "format": "int64",
             "type": "integer"
           },
@@ -62364,7 +62364,7 @@
     },
     "/v1/ops/migration.KeepOwners": {
       "post": {
-        "description": "Gives what a copy wrote into a migration's staging directory the numeric owners its files, directories and links have on the source, as find lists them there over SSH, as the migration's own user, or a mounted directory's tree has them, through a tree of the copy that follows no link: a link is given owners itself, and what the source lists through one is left alone, as is a file with other names. Owners this server keeps for itself are refused, and what has one stays the migration user's: a user or group below 100 that this server has, but the users group, those from 100 to 999, which packages' users and groups are given, one from 1000 on that is a system account's or has a reserved name, the accounts' IDs, and those from 60000 on, nobody's among them. Root is kept where the source has it, and a file given owners loses its set-ID bits.",
+        "description": "Gives what a copy wrote into a migration's staging directory the numeric owners its files, directories and links have on the source, as find lists them there over SSH, as the migration's own user, or a mounted directory's tree has them, through a tree of the copy that follows no link: a link is given owners itself, and what the source lists through one is left alone, as is a file with other names. Owners this server keeps for itself are refused, and what has one is the migration user's: a user or group below 100 that this server has, but the users group, those from 100 to 999, which packages' users and groups are given, one from 1000 on that is a system account's or has a reserved name, the accounts' IDs, and those from 60000 on, nobody's among them. Root is kept where the source has it, and a file given owners loses its set-ID bits.",
         "operationId": "migration.KeepOwners",
         "parameters": [
           {

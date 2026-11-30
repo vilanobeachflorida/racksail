@@ -94,6 +94,37 @@ func TestReadListing(t *testing.T) {
 	}
 }
 
+// What has an owner this server keeps for itself is given the migration
+// user, as an earlier copy may have left it with other owners, and is
+// counted refused only when the copy has it.
+func TestRefusedOwnersAreTheMigrationUsers(t *testing.T) {
+	policy := &ownerPolicy{users: map[int]system.User{}, groups: map[int]system.Group{}}
+	got := recordOwners{}
+	c := &ownedCopy{owners: got, policy: policy, mine: [2]int{990, 990}}
+	for _, e := range []struct {
+		rel      string
+		uid, gid int
+	}{{"", 99, 99}, {"app.pid", 500, 500}, {"run/app.sock", 20001, 99}, {"again.pid", 500, 500}} {
+		if err := c.set(e.rel, e.uid, e.gid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string][2]int{".": {99, 99}, "app.pid": {990, 990}, "run/app.sock": {990, 990}, "again.pid": {990, 990}}
+	for name, ids := range want {
+		if got[name] != ids {
+			t.Errorf("%q has %v, not %v", name, got[name], ids)
+		}
+	}
+	if c.st.Set != 1 || c.st.Refused != 3 || len(c.st.RefusedOwners) != 2 || c.st.RefusedOwners[0] != "500:500" || c.st.RefusedOwners[1] != "20001:99" {
+		t.Errorf("stats = %+v", c.st)
+	}
+	// What the copy left out isn't named among the owners refused.
+	gone := &ownedCopy{owners: missingOwners{}, policy: policy, mine: [2]int{990, 990}}
+	if err := gone.set("cache/thumb.jpg", 500, 500); err != nil || gone.st.Missing != 1 || gone.st.Refused != 0 || len(gone.st.RefusedOwners) != 0 {
+		t.Errorf("what the copy doesn't have: %+v, %v", gone.st, err)
+	}
+}
+
 // recordOwners is a tree that only notes the owners asked for.
 type recordOwners map[string][2]int
 
@@ -101,3 +132,8 @@ func (r recordOwners) SetOwnerIDs(name string, uid, gid int) error {
 	r[name] = [2]int{uid, gid}
 	return nil
 }
+
+// missingOwners is a tree that has none of the names asked for.
+type missingOwners struct{}
+
+func (missingOwners) SetOwnerIDs(string, int, int) error { return system.ErrNotFound }

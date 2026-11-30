@@ -3,6 +3,7 @@ package remote_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -255,6 +256,46 @@ func TestKeepOwnersFromMounted(t *testing.T) {
 	if got := ownersOf(t, env, dest+"/Library/db"); got != [2]int{1600, 1600} {
 		t.Errorf("the link's target became %v's", got)
 	}
+
+	// On the disk Preferences.xml became an account's user's, unchanged
+	// otherwise, and a cache came that a copy again leaves out. The copy
+	// left Preferences.xml as it was, with the owners the first kept,
+	// which it now has the migration user's in place of, and the cache
+	// isn't counted refused.
+	if err := owners.SetOwnerIDs("appdata/plex/Preferences.xml", 20002, 20002); err != nil {
+		t.Fatal(err)
+	}
+	mkdirs(t, env, data+"/cache")
+	if err := files.WriteFile(ctx, data+"/cache/thumb.jpg", []byte("jpeg"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"cache", "cache/thumb.jpg"} {
+		if err := owners.SetOwnerIDs(path.Join("appdata/plex", p), 20003, 20003); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copied, err := remote.CopyMountedPath(ctx, env.Agent, migID, remote.CopyMountedInput{
+		Root: root, Path: "appdata/plex", Dest: dest, Directory: true, Exclude: []string{"cache"}, MaxBytes: 1 << 20,
+	})
+	if err != nil || copied.Copied != 0 {
+		t.Fatalf("copied again %+v: %v", copied, err)
+	}
+	if got := ownersOf(t, env, dest+"/Preferences.xml"); got != [2]int{99, 100} {
+		t.Fatalf("the copy again rewrote Preferences.xml, now %v's", got)
+	}
+	stats, err = remote.KeepMountedOwners(ctx, env.Agent, migID, root, "appdata/plex", dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Set != int64(len(onDisk)-len(refused)-1) || stats.Refused != int64(len(refused)+1) || stats.Missing != 2 || stats.Skipped != 0 {
+		t.Errorf("copied again: stats = %+v", stats)
+	}
+	if got := ownersOf(t, env, dest+"/Preferences.xml"); got != mig {
+		t.Errorf("Preferences.xml, an account user's on the disk, is %v's", got)
+	}
+	if !slices.Contains(stats.RefusedOwners, "20002:20002") || slices.Contains(stats.RefusedOwners, "20003:20003") {
+		t.Errorf("the owners refused are %v", stats.RefusedOwners)
+	}
 }
 
 // The owners are read over SSH or from a mounted disk, of what a copy
@@ -334,22 +375,37 @@ func TestKeepOwnersOnLinux(t *testing.T) {
 	if err := os.Symlink(out, host(dest+"/Library")); err != nil {
 		t.Fatal(err)
 	}
-	// The disk's files are in a group the copy isn't in, which the tests'
-	// user can give: any as root, otherwise one it is in.
+	// The disk's files are in a group the copy isn't in, which a copy may
+	// keep and the tests' user can give: any as root, otherwise one it is
+	// in.
 	uid, had := os.Getuid(), gidOf(dest+"/Preferences.xml")
+	keepable := func(g int) bool { return g > 0 && g <= 100 || g >= 1000 && g < system.AccountUIDMin }
 	gid := -1
 	if uid == 0 {
 		gid = 4242
 	} else if groups, err := os.Getgroups(); err == nil {
 		for _, g := range groups {
-			if g != had && g != gidOf("/etc/outside/db/plex.db") {
+			if g != had && g != gidOf("/etc/outside/db/plex.db") && keepable(g) {
 				gid = g
 				break
 			}
 		}
 	}
 	if gid < 0 {
-		t.Skip("the tests' user is in no group but its own")
+		t.Skip("the tests' user is in no group but its own that a copy may keep")
+	}
+	// A user ID from 100 to 999, as a workstation may give the tests' user,
+	// is one packages are given here, which the copy refuses whoever has
+	// it: what has it is given the migration's user, the tests' own then,
+	// which needs no root.
+	refused := uid >= 100 && uid < 1000 || uid >= system.AccountUIDMin
+	mine := [2]int{4243, 4243}
+	if refused {
+		mine = [2]int{uid, had}
+	}
+	passwd := fmt.Sprintf("root:x:0:0:root:/root:/bin/bash\n%s:x:%d:%d::/nonexistent:/usr/sbin/nologin\n", remote.User, mine[0], mine[1])
+	if err := os.WriteFile(host("/etc/passwd"), []byte(passwd), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	for _, p := range []string{"", "/Preferences.xml", "/Library", "/Library/db", "/Library/db/plex.db"} {
 		if err := os.Lchown(host("/mnt/olddisk/appdata/plex"+p), uid, gid); err != nil {
@@ -361,12 +417,10 @@ func TestKeepOwnersOnLinux(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A user ID from 100 to 999, as a workstation may give the tests' user,
-	// is one packages are given here, which the copy refuses whoever has
-	// it: what has it keeps the copy's owners.
-	refused := uid >= 100 && uid < 1000
+	// The copy's directory, file and link are refused then, and what the
+	// disk has below Library the copy reaches only through its link.
 	switch {
-	case refused && (stats.Set != 0 || stats.Refused != 5):
+	case refused && (stats.Set != 0 || stats.Refused != 3 || stats.Skipped != 2):
 		t.Errorf("stats with the user ID %d refused = %+v", uid, stats)
 	case !refused && (stats.Set != 3 || stats.Skipped != 2 || stats.Refused != 0):
 		t.Errorf("stats = %+v", stats)
