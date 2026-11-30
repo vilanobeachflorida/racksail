@@ -98,6 +98,74 @@ describe("the setup wizard", () => {
     expect(saved).toEqual([{ steps: [{ id: "name", state: "skipped" }] }]);
   });
 
+  it("finishes the profile step when the chosen profile's modules are on already", async () => {
+    const user = userEvent.setup();
+    const saved: unknown[] = [];
+    let state = wizard();
+    const api = fakeApi({
+      "GET /api/v1/setup": () => json(state),
+      "PUT /api/v1/setup": async (request) => {
+        const body = (await request.json()) as { steps: { id: StepId; state: string }[] };
+        saved.push(body);
+        state = wizard({ [body.steps[0]?.id ?? "profile"]: body.steps[0]?.state });
+        return json(state);
+      },
+      "GET /api/v1/modules/profiles": () =>
+        json({
+          profiles: [
+            { id: "minimal", name: "Minimal", description: "Only the network module.", modules: ["network"] },
+          ],
+        }),
+      "POST /api/v1/modules/profiles/minimal": () =>
+        json(
+          {
+            status: 409,
+            title: "Conflict",
+            code: "modules.nothing_to_turn_on",
+            detail: "Every module of the Minimal profile that can run here is already on.",
+            params: { profile: "Minimal" },
+          },
+          409,
+        ),
+      "GET /api/v1/network/settings": () => json(settings),
+      "POST /api/v1/setup/checks": () =>
+        json({ addresses: publicAddresses, checkedAt: "2026-11-16T00:00:00Z" }),
+    });
+    renderShell({ modules: [], messages: shellMessages, api, path: "/welcome", states: {} });
+    await user.click(await screen.findByRole("radio", { name: /^Minimal/ }));
+    await user.click(screen.getByRole("button", { name: "Preview and apply" }));
+    // There is nothing to preview, and the wizard goes on to the next step.
+    expect(await screen.findByRole("heading", { name: "Names" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(saved).toEqual([{ steps: [{ id: "profile", state: "done" }] }]);
+  });
+
+  it("makes the backup key before it asks where backups go", async () => {
+    const api = fakeApi({
+      "GET /api/v1/setup": () =>
+        json(wizard({ profile: "done", name: "done", network: "done", assistant: "skipped" })),
+      "GET /api/v1/backups/destinations": () => json({ items: [] }),
+      "GET /api/v1/backups/key": () => json({ exists: false }),
+    });
+    renderShell({
+      modules: [],
+      messages: shellMessages,
+      api,
+      path: "/welcome",
+      states: { backups: "on" },
+    });
+    const key = await screen.findByRole("heading", { name: "The backup key" });
+    const destination = screen.getByRole("heading", { name: "Where backups go" });
+    expect(key.compareDocumentPosition(destination) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Make the backup key" })).toBeInTheDocument();
+    // The panel refuses a destination until there is a key, so it isn't asked for yet.
+    expect(
+      screen.getByText(/a destination comes once the key is kept/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Preview and add" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  });
+
   it("says what NAT, a blocked port 25 and missing reverse DNS need", async () => {
     const user = userEvent.setup();
     const saved: unknown[] = [];

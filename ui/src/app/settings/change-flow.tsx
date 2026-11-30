@@ -15,7 +15,10 @@ import type { ChangeSet } from "@/lib/changes";
 import { errorMessage } from "@/lib/errors";
 import { settingsChangeMessages as m } from "../screens/messages";
 
-/** Sends a change, as a preview when dryRun is true. */
+/**
+ * Sends a change, as a preview when dryRun is true. A preview that finds
+ * nothing to change answers null, and nothing is shown.
+ */
 export type ChangeRequest = (dryRun: boolean) => Promise<unknown>;
 
 interface Pending {
@@ -50,8 +53,10 @@ export function useChangeFlow({ onApplied }: { onApplied?: () => void } = {}) {
   const preview = async (request: ChangeRequest, options: PreviewOptions = {}) => {
     setBusy(true);
     try {
-      const cs = (await request(true)) as ChangeSet;
-      setPending({ preview: cs, request, resend: options.resend ?? false });
+      const cs = (await request(true)) as ChangeSet | null;
+      if (cs !== null) {
+        setPending({ preview: cs, request, resend: options.resend ?? false });
+      }
     } catch (error) {
       toast.error(errorMessage(intl, error));
     } finally {
