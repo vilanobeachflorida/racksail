@@ -2,6 +2,7 @@ package linux
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -226,6 +227,93 @@ func (t *tree) SetModTime(name string, mtime time.Time) error {
 	defer dir.close()
 	ts := []unix.Timespec{unix.NsecToTimespec(time.Now().UnixNano()), unix.NsecToTimespec(mtime.UnixNano())}
 	return mapErr("set the time of", dir.full(last), unix.UtimesNanoAt(dir.fd, last, ts, unix.AT_SYMLINK_NOFOLLOW))
+}
+
+var _ system.TreeOwners = (*tree)(nil)
+
+// SetOwnerIDs implements system.TreeOwners. The directories on the way are
+// opened one at a time without following a link; a file or directory is
+// then opened itself, and what the open file is checked and owned, so
+// nothing swapped in meanwhile is; a link is owned with fchownat and
+// AT_SYMLINK_NOFOLLOW on the directory held open.
+func (t *tree) SetOwnerIDs(name string, uid, gid int) error {
+	if uid < 0 || gid < 0 {
+		return fmt.Errorf("owner %d:%d: %w", uid, gid, system.ErrInvalid)
+	}
+	parts, err := nameParts(name)
+	if err != nil {
+		return err
+	}
+	if len(parts) == 0 {
+		return ownOpen(t.d.fd, t.d.path, uid, gid)
+	}
+	dir, last, err := t.d.parent(parts)
+	if err != nil {
+		return err
+	}
+	defer dir.close()
+	full := dir.full(last)
+	var st unix.Stat_t
+	if err := unix.Fstatat(dir.fd, last, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return mapErr("chown", full, err)
+	}
+	flags := readFlags
+	switch uint32(st.Mode) & unix.S_IFMT {
+	case unix.S_IFLNK:
+		if st.Nlink > 1 {
+			return fmt.Errorf("%s has other names, which may be outside the tree: %w", full, system.ErrInvalid)
+		}
+		if int(st.Uid) == uid && int(st.Gid) == gid {
+			return nil
+		}
+		return mapErr("chown", full, unix.Fchownat(dir.fd, last, uid, gid, unix.AT_SYMLINK_NOFOLLOW))
+	case unix.S_IFDIR:
+		flags |= unix.O_DIRECTORY
+	case unix.S_IFREG:
+	default:
+		return fmt.Errorf("%s isn't a file, a directory or a link: %w", full, system.ErrInvalid)
+	}
+	fd, err := unix.Openat(dir.fd, last, flags, 0)
+	if err != nil {
+		if errors.Is(err, unix.ELOOP) || errors.Is(err, unix.EMLINK) || errors.Is(err, unix.ENOTDIR) {
+			return fmt.Errorf("%s changed while it was given its owners: %w", full, system.ErrInvalid)
+		}
+		return mapErr("chown", full, err)
+	}
+	defer unix.Close(fd)
+	return ownOpen(fd, full, uid, gid)
+}
+
+// ownOpen gives an open file or directory numeric owners, refusing a file
+// with more than one name and anything else.
+func ownOpen(fd int, full string, uid, gid int) error {
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		return mapErr("chown", full, err)
+	}
+	file := false
+	switch uint32(st.Mode) & unix.S_IFMT {
+	case unix.S_IFDIR:
+	case unix.S_IFREG:
+		if st.Nlink > 1 {
+			return fmt.Errorf("%s has other names, which may be outside the tree: %w", full, system.ErrInvalid)
+		}
+		file = true
+	default:
+		return fmt.Errorf("%s isn't a file or a directory: %w", full, system.ErrInvalid)
+	}
+	if int(st.Uid) == uid && int(st.Gid) == gid {
+		return nil
+	}
+	if err := unix.Fchown(fd, uid, gid); err != nil {
+		return mapErr("chown", full, err)
+	}
+	// Linux drops a file's set-ID bits on chown; whatever the file system
+	// does, they never pass to the new owners.
+	if setID := uint32(unix.S_ISUID | unix.S_ISGID); file && uint32(st.Mode)&setID != 0 {
+		return mapErr("chmod", full, unix.Fchmod(fd, uint32(st.Mode)&0o7777&^setID))
+	}
+	return nil
 }
 
 func (t *tree) Remove(name string) error {

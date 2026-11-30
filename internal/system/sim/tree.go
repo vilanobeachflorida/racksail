@@ -325,6 +325,44 @@ func (t *simTree) SetModTime(name string, mtime time.Time) error {
 	return nil
 }
 
+var _ system.TreeOwners = (*simTree)(nil)
+
+// SetOwnerIDs implements system.TreeOwners: a name that passes through a
+// link is refused, and a link is given the owners itself.
+func (t *simTree) SetOwnerIDs(name string, uid, gid int) error {
+	if uid < 0 || gid < 0 {
+		return invalid("owner %d:%d", uid, gid)
+	}
+	full, err := t.full(name)
+	if err != nil {
+		return err
+	}
+	m := t.m
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := t.through(full); err != nil {
+		return err
+	}
+	n, ok := m.files[full]
+	if !ok {
+		return notFound(full)
+	}
+	if n.mode.Type()&^(fs.ModeDir|fs.ModeSymlink) != 0 {
+		return invalid("%s isn't a file, a directory or a link", full)
+	}
+	if err := m.record("files", "chown", full); err != nil {
+		return err
+	}
+	if n.uid != uid || n.gid != gid {
+		n.uid, n.gid = uid, gid
+		if n.mode.IsRegular() {
+			// As chown on Linux, a file's set-ID bits don't pass to new owners.
+			n.mode &^= fs.ModeSetuid | fs.ModeSetgid
+		}
+	}
+	return nil
+}
+
 func (t *simTree) Remove(name string) error {
 	full, err := t.full(name)
 	if err != nil {

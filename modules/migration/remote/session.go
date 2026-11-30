@@ -607,6 +607,13 @@ func (s *Session) Dump(ctx context.Context, argv []string, dest string, bandwidt
 	return out.SizeBytes, err
 }
 
+// KeepOwners gives what a copy of src wrote at dest the owners its files
+// have on the source, as find lists them there.
+func (s *Session) KeepOwners(ctx context.Context, src, dest string) (OwnersStats, error) {
+	conn := s.conn
+	return KeepOwners.Call(ctx, s.client, KeepOwnersInput{Conn: &conn, Source: src, Dest: dest}, s.opts())
+}
+
 // UpdateZone writes a zone file on the source and has it loaded.
 func (s *Session) UpdateZone(ctx context.Context, zone, file string, content []byte) error {
 	_, err := UpdateZone.Call(ctx, s.client, UpdateZoneInput{Conn: s.conn, Zone: zone, Path: file, Content: content}, s.opts())
