@@ -300,6 +300,7 @@
   "migration.plan.items": "What comes over",
   "migration.plan.itemsDescription": "Untick what stays behind on the old server.",
   "migration.plan.itemsOf": "{account}: {count} of {total}",
+  "migration.plan.serverItemsOf": "The server's own: {count} of {total}",
   "migration.plan.domains": "Domains",
   "migration.plan.domainsDescription": "Give a domain another name here, and the names under it change with it. Leave it empty to keep its name.",
   "migration.plan.where": "Where the accounts go",

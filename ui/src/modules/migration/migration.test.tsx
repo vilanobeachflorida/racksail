@@ -231,6 +231,31 @@ const switched: Migration = {
   },
 } as unknown as Migration;
 
+// A home server, whose shares and virtual machines are its own, with no
+// accounts to hold them.
+const tower: Migration = {
+  ...scanned,
+  id: "mig_01k00000000000000000000006",
+  spec: {
+    name: "Tower",
+    source: "unraid",
+    settings: { ssh: { host: "tower.example.net", user: "root", hostKey: "SHA256:abc" } },
+  },
+  status: {
+    phase: "ready",
+    stage: "synced",
+    inventory: {
+      source: { product: "unraid" },
+      accounts: [],
+      items: [
+        { key: "share:photos", type: "share", title: "photos" },
+        { key: "vm:Debian", type: "vm", title: "Debian" },
+      ],
+    },
+    plan: { accounts: [], server: ["share:photos", "vm:Debian"] },
+  },
+} as unknown as Migration;
+
 function panel() {
   const sent: { method: string; path: string; body: unknown }[] = [];
   const preview = (id: string) =>
@@ -257,6 +282,15 @@ function panel() {
         body: await request.json(),
       });
       return preview(mapped.id);
+    },
+    [`GET /api/v1/migration/migrations/${tower.id}`]: () => json(tower),
+    [`PUT /api/v1/migration/migrations/${tower.id}`]: async (request) => {
+      sent.push({
+        method: "PUT",
+        path: new URL(request.url).pathname + new URL(request.url).search,
+        body: await request.json(),
+      });
+      return preview(tower.id);
     },
     "GET /api/v1/kinds": () => json({ kinds: [migrationKind] }),
     "GET /api/v1/kinds/migration.migration": () => json(migrationKind),
@@ -480,6 +514,27 @@ describe("what comes next", () => {
         cutover: { preparedAt: "2026-10-26T10:00:00Z", lowerByHand: ["example.com"] },
       }),
     ).toBe("cutover");
+    // A home server's own items, with no accounts, are imported too, once.
+    const server = {
+      stage: "synced",
+      inventory: { accounts: [] },
+      plan: { server: ["share:photos", "vm:Debian"] },
+    };
+    expect(at(server)).toBe("import");
+    expect(
+      at({
+        ...server,
+        stage: "imported",
+        imports: [{ accounts: {}, serverItems: ["share:photos", "vm:Debian"], state: "loaded" }],
+      }),
+    ).toBe("prepare");
+    expect(
+      at({
+        ...server,
+        stage: "imported",
+        imports: [{ accounts: {}, serverItems: ["share:photos"], state: "failed" }],
+      }),
+    ).toBe("import");
     expect(at({ stage: "cutover", inventory: { accounts: [] } })).toBe("finish");
     expect(at({ stage: "finished", inventory: { accounts: [] } })).toBeNull();
     expect(
@@ -1001,6 +1056,28 @@ describe("the migrations", () => {
     expect(sent[0]?.path).toContain("dryRun=true");
     expect(body.spec.bandwidthKiB).toBe(2048);
     expect(body.spec.name).toBe("Old VPS");
+  });
+
+  it("leave a home server's own items behind when people untick them", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: `/migration/${tower.id}`,
+      api,
+      states: { migration: "on" },
+    });
+    await screen.findByRole("heading", { level: 1, name: "Tower" });
+    expect(screen.getByRole("button", { name: "Import the accounts" })).toBeInTheDocument();
+    await user.click(screen.getByText("The server's own: 2 of 2"));
+    await user.click(screen.getByRole("checkbox", { name: "Debian virtual machines" }));
+    expect(screen.getByText("The server's own: 1 of 2")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save the choices" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    const body = sent[0]?.body as { spec: { selection: { skip?: string[] } } };
+    expect(sent[0]?.path).toContain("dryRun=true");
+    expect(body.spec.selection.skip).toEqual(["vm:Debian"]);
   });
 
   it("say where to lower the TTLs when the switch was prepared by hand", async () => {
