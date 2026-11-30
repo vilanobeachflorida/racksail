@@ -23,7 +23,34 @@ import (
 // matters to the simulation and uv installs Python. Deploys can be tried,
 // and tested, end to end that way.
 
+// DemoRepository is the repository racksail dev deploys from: a static
+// site whose main branch has its first page and whose next branch a newer
+// one, so a deploy, a rollback and a staging copy on another branch can be
+// tried in development. The address is for documentation, which no real
+// server answers, and only simulated machines reach it.
+const DemoRepository = "https://git.example.com/demo/site.git"
+
+// demoBranches are the demo repository's branches.
+func demoBranches() map[string]SimCommit {
+	page := func(title, text string) string {
+		return "<!doctype html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><title>" + title + "</title></head>\n" +
+			"<body><h1>" + title + "</h1><p>" + text + "</p></body>\n</html>\n"
+	}
+	robots := "User-agent: *\nAllow: /\n"
+	return map[string]SimCommit{
+		"main": {Author: "Dana Demo", Message: "Add the first page", Files: map[string]string{
+			"index.html": page("Demo site", "The first version, from the main branch."),
+			"robots.txt": robots,
+		}},
+		"next": {Author: "Dana Demo", Message: "Write the next version of the page", Files: map[string]string{
+			"index.html": page("Demo site, next", "The next version, from the next branch."),
+			"robots.txt": robots,
+		}},
+	}
+}
+
 func init() {
+	SimulateRepository(DemoRepository, demoBranches())
 	sim.RegisterProgram("/usr/bin/systemd-run", simSystemdRun)
 	sim.RegisterProgram("/usr/bin/setfacl", func(context.Context, *sim.Machine, system.Command) (system.Output, error) {
 		return system.Output{}, nil
