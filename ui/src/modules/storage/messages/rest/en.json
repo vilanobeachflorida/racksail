@@ -25,6 +25,8 @@
   "storage.kinds.pool.noun": "pool",
   "storage.kinds.pool.nouns": "pools",
   "storage.kinds.pool.plural": "Pools",
+  "storage.kinds.settings.noun": "storage settings",
+  "storage.kinds.settings.nouns": "storage settings",
   "storage.kinds.settings.plural": "Storage settings",
   "storage.kinds.settings.title": "Storage settings",
   "storage.kinds.volume.noun": "volume",

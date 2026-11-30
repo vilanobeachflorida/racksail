@@ -283,16 +283,17 @@ function kindsFromDocument(): KindDescription[] {
 }
 
 /**
- * A module's kinds as an empty panel lists them: their plurals, whether
- * they can be made, and the schemas of their settings and status.
+ * A module's kinds as an empty panel lists them: their names and plurals,
+ * whether they can be made, and the schemas of their settings and status.
  */
 export function emptyPanelKinds(
   module: string,
-): { plural: string; creatable: boolean; spec: unknown; status: unknown }[] {
+): { name: string; plural: string; creatable: boolean; spec: unknown; status: unknown }[] {
   const doc = apiDocument();
   return kindsFromDocument()
     .filter((k) => k.module === module)
     .map((k) => ({
+      name: k.name,
       plural: k.plural,
       creatable: Boolean(doc.paths[k.path]?.post),
       spec: k.spec,

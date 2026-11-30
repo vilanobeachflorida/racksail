@@ -33,6 +33,8 @@
   "monitoring.hints.analytics.bots": "How much of this site's traffic is AI crawlers?",
   "monitoring.kinds.settings.title": "Monitoring settings",
   "monitoring.kinds.settings.plural": "Monitoring settings",
+  "monitoring.kinds.settings.noun": "monitoring settings",
+  "monitoring.kinds.settings.nouns": "monitoring settings",
   "monitoring.kinds.settings.groups.Metrics": "Metrics",
   "monitoring.kinds.settings.groups.Logs": "Logs",
   "monitoring.kinds.settings.groups.Analytics": "Visitor analytics",
