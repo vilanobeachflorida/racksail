@@ -277,3 +277,36 @@ func TestRemovingReachesWhereItRan(t *testing.T) {
 		t.Error("removing web reached a server that left the cluster")
 	}
 }
+
+// dataWeb keeps its pages' directory on the other servers of a cluster
+// when it is removed keeping its data.
+type dataWeb struct{ serverWeb }
+
+func (w dataWeb) PlanServerTransition(ctx context.Context, req modules.TransitionRequest) (reconcile.Plan, error) {
+	if req.Remove && req.KeepData {
+		return reconcile.Plan{}, nil
+	}
+	return w.serverWeb.PlanServerTransition(ctx, req)
+}
+
+// Removing a module keeping its data keeps it on every server it ran
+// something on, as on the panel's own, even where none of its resources
+// runs any more; removing it with its data deletes it there too.
+func TestRemovingKeepsDataElsewhere(t *testing.T) {
+	for _, keep := range []bool{true, false} {
+		e, _, web2, machine := clusterEnv(t, dataWeb{serverWeb{newWeb()}})
+		cs := e.MustApply(t, changeset.Request{Changes: []changeset.Change{pageOn(t, web2, "a.html", "A"), page(t, "b.html", "B")}})
+		e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: cs.Changes[0].Kind, ID: cs.Changes[0].ID}}})
+		if !exists(machine, pagesDir) {
+			t.Fatal("web2 has no pages' directory")
+		}
+
+		e.Remove(t, "web", keep)
+		if installed(t, machine, "webd") {
+			t.Errorf("keep %v: webd is still installed on web2", keep)
+		}
+		if got := exists(machine, pagesDir); got != keep {
+			t.Errorf("keep %v: the pages' directory is on web2: %v", keep, got)
+		}
+	}
+}

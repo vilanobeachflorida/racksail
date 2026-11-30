@@ -316,10 +316,17 @@ func (m *Manager) elsewhere(ctx context.Context, mod Module, obj *store.Object[M
 		if err != nil {
 			return nil, err
 		}
+		// The data is kept wherever it is when the module keeps its
+		// resources, as on the panel's own server, even what it keeps on
+		// a server none of them runs on, such as its snapshots there.
+		usage, err := m.usage(ctx, rd, man.ID)
+		if err != nil {
+			return nil, err
+		}
 		for _, server := range servers {
 			plans[server] = merge(plans[server], UninstallPlan(man, shared))
 			if planner {
-				if err := plan(server, TransitionRequest{From: current, To: StateOff, Remove: true, KeepData: len(placed[server]) > 0}); err != nil {
+				if err := plan(server, TransitionRequest{From: current, To: StateOff, Remove: true, KeepData: usage.Resources > 0}); err != nil {
 					return nil, err
 				}
 			}
