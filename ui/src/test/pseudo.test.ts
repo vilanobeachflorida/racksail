@@ -12,16 +12,33 @@ describe("the untranslated text sweep", () => {
     expect(untranslatedText()).toEqual([]);
   });
 
+  it("passes code and what's marked as the same in every language", () => {
+    document.body.innerHTML =
+      "<p><code>racksail theme validate</code></p><kbd>Ctrl</kbd>" +
+      "<span translate='no'>CNAME</span>" +
+      "<label>[Ðóɱááíñ] <input translate='no' placeholder='example.com'></label>";
+    expect(untranslatedText()).toEqual([]);
+  });
+
+  it("passes a dash that stands for a value there isn't", () => {
+    document.body.innerHTML =
+      "<dl><dt>[Ŝííźéé]</dt><dd>—</dd><dt>[Ļáášţ]</dt><dd>–</dd></dl>" +
+      "<form><select aria-hidden='true'><option>ED25519</option></select></form>";
+    expect(untranslatedText()).toEqual([]);
+  });
+
   it("finds words and punctuation that join two messages", () => {
     document.body.innerHTML =
       "<p><span>[Ĵóóbš]</span>, <span>[2 ŕúúññíñĝ]</span></p>" +
       "<button aria-label='[Ĵóóbš]: [2 ŕúúññíñĝ]'></button>" +
-      "<p>[Ďóññé] · [Šííţéš]</p><p>Saved</p>";
+      "<p>[Ďóññé] · [Šííţéš]</p><p>Saved</p><p><span>[Ă]</span> — <span>[Ɓ]</span></p>";
     expect(untranslatedText()).toEqual([
       '"," joins two messages in <p>',
       '"·" joins two messages in <p>',
       'text "·" in <p>',
       'text "Saved" in <p>',
+      'text "—" in <p>',
+      '"—" joins two messages in <p>',
       `aria-label="[Ĵóóbš]: [2 ŕúúññíñĝ]" on <button>`,
     ]);
   });

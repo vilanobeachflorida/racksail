@@ -194,6 +194,7 @@ function HostKeyField({
           value={value}
           required
           placeholder="ssh-ed25519 AAAA..."
+          translate="no"
           onChange={(e) => onChange(e.target.value)}
         />
       </Field>
@@ -284,7 +285,10 @@ export function DestinationFields({
         value={f[k] ?? ""}
         type={options.type ?? "text"}
         required={options.required ?? false}
-        {...(options.placeholder ? { placeholder: options.placeholder } : {})}
+        // The examples are addresses, paths and names, the same in every language.
+        {...(options.placeholder
+          ? { placeholder: options.placeholder, translate: "no" as const }
+          : {})}
         {...(options.mono ? { className: "font-mono" } : {})}
         onChange={(e) => set(k, e.target.value)}
       />

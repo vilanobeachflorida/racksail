@@ -291,6 +291,7 @@ function NewSite() {
               autoComplete="off"
               spellCheck={false}
               placeholder="shop.example.com"
+              translate="no"
               onChange={(e) => {
                 const v = e.target.value.trim().toLowerCase();
                 setDomain(v);
@@ -328,6 +329,7 @@ function NewSite() {
                   autoComplete="off"
                   spellCheck={false}
                   placeholder="git@github.com:example/site.git"
+                  translate="no"
                   onChange={(e) => setURL(e.target.value.trim())}
                 />
               </Field>
@@ -335,6 +337,7 @@ function NewSite() {
                 <Input
                   value={branch}
                   placeholder="main"
+                  translate="no"
                   spellCheck={false}
                   onChange={(e) => setBranch(e.target.value.trim())}
                 />

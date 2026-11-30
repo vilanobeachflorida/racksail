@@ -219,6 +219,7 @@ function Secrets({ site, flow }: { site: Site; flow: ChangeFlow }) {
           value={name}
           onChange={(e) => setName(e.target.value.trim())}
           placeholder="API_KEY"
+          translate="no"
           aria-label={intl.formatMessage(m("web.secrets.name"))}
           aria-invalid={invalid}
         />

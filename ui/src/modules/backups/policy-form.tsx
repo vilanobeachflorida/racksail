@@ -171,6 +171,7 @@ function PolicyForm({ policy }: { policy?: Policy }) {
               readOnly={policy !== undefined}
               pattern="[a-z][a-z0-9\-]{0,39}"
               placeholder="nightly"
+              translate="no"
               onChange={(e) => setName(e.target.value.toLowerCase())}
             />
           </Field>
@@ -242,6 +243,7 @@ function PolicyForm({ policy }: { policy?: Policy }) {
                 className="font-mono"
                 value={paths}
                 placeholder="/mnt/racksail/tank/media"
+                translate="no"
                 onChange={(e) => setPaths(e.target.value)}
               />
             </Field>
@@ -254,6 +256,7 @@ function PolicyForm({ policy }: { policy?: Policy }) {
                 className="font-mono"
                 value={exclude}
                 placeholder="*.tmp"
+                translate="no"
                 onChange={(e) => setExclude(e.target.value)}
               />
             </Field>

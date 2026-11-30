@@ -245,6 +245,7 @@ function MyPreferences() {
               <Input
                 id={`${id}-events`}
                 placeholder="*.failed, security.*"
+                translate="no"
                 value={events}
                 onChange={(e) => setEvents(e.target.value)}
               />

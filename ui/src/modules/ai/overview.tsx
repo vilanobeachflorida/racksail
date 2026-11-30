@@ -219,8 +219,10 @@ function Overview() {
               <CardHeader>
                 <CardTitle>{intl.formatMessage(m("ai.mode.label"))}</CardTitle>
                 <CardDescription>
-                  {intl.formatMessage(m("ai.mode"), { mode: data.mode })}:{" "}
-                  {intl.formatMessage(m("ai.mode.description"), { mode: data.mode })}
+                  {intl.formatMessage(m("ai.mode.withDescription"), {
+                    mode: intl.formatMessage(m("ai.mode"), { mode: data.mode }),
+                    description: intl.formatMessage(m("ai.mode.description"), { mode: data.mode }),
+                  })}
                 </CardDescription>
               </CardHeader>
             </Card>

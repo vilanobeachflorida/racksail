@@ -349,6 +349,7 @@ export function MappingPanel({ mig, kind, change, editable }: PanelProps) {
                       value={s.root}
                       disabled={!editable}
                       placeholder="public"
+                      translate="no"
                       onChange={(e) => setSite(i, { root: e.target.value })}
                     />
                   </Field>
@@ -465,6 +466,7 @@ export function MappingPanel({ mig, kind, change, editable }: PanelProps) {
                 <Input
                   value={newPath}
                   placeholder="/home/acme/shop.example.com"
+                  translate="no"
                   className="font-mono"
                   onChange={(e) => setNewPath(e.target.value)}
                   onKeyDown={(e) => {

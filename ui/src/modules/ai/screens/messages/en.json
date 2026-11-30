@@ -20,6 +20,7 @@
   "ai.model.none": "No model",
   "ai.mode.label": "Permission mode",
   "ai.mode": "{mode, select, ask {Ask first} auto {Auto} other {Read only}}",
+  "ai.mode.withDescription": "{mode}: {description}",
   "ai.mode.description": "{mode, select, ask {Asks before every change} auto {Applies changes that can be undone, asks for the rest} other {Only looks, never changes anything}}",
   "ai.usage.used": "{used} tokens this month",
   "ai.usage.budget": "{used} of {budget} tokens this month",

@@ -207,6 +207,7 @@ function NewGrant({ onAdd }: { onAdd: (grant: Grant) => void }) {
                 value={target}
                 onChange={(e) => setTarget(e.target.value)}
                 placeholder="acct_…"
+                translate="no"
                 spellCheck={false}
               />
             )}

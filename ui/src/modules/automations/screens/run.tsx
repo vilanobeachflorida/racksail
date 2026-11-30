@@ -274,12 +274,16 @@ function RunScreen() {
             })}
           </Fact>
           <Fact label={intl.formatMessage(m("automations.runs.started"))}>
-            {format.dateTime(new Date(run.started ?? run.queued))}
+            <time dateTime={run.started ?? run.queued}>
+              {format.dateTime(new Date(run.started ?? run.queued))}
+            </time>
           </Fact>
           <Fact label={intl.formatMessage(m("automations.run.ended"))}>
-            {run.ended
-              ? format.dateTime(new Date(run.ended))
-              : intl.formatMessage(m("automations.run.notEnded"))}
+            {run.ended ? (
+              <time dateTime={run.ended}>{format.dateTime(new Date(run.ended))}</time>
+            ) : (
+              intl.formatMessage(m("automations.run.notEnded"))
+            )}
           </Fact>
         </dl>
 

@@ -23,6 +23,7 @@
   "backups.archives.plainWarning": "Anyone who gets the archive can read its passwords and keys. Keep it on the server, or somewhere only you can reach.",
   "backups.archives.ready": "Ready",
   "backups.archives.recipients": "Encrypt to these keys",
+  "backups.archives.recipientsExample": "age1… or ssh-ed25519 AAAA…",
   "backups.archives.recipientsAdminHelp": "age recipients or SSH public keys, one a line. Left empty, the secrets are encrypted to this server's backup key.",
   "backups.archives.recipientsHelp": "Your age recipient or SSH public key, one a line. Only the matching private key opens the archive's passwords and keys.",
   "backups.archives.secrets": "Passwords and keys",

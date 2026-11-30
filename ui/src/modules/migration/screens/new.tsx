@@ -523,6 +523,7 @@ function NewMigration({ kind }: { kind: Kind }) {
                   value={path}
                   onChange={(e) => setPath(e.target.value)}
                   placeholder="/mnt/old-server"
+                  translate="no"
                   autoComplete="off"
                   spellCheck={false}
                 />
@@ -664,6 +665,7 @@ function HTTPSFields({
             value={value.header}
             onChange={(e) => set({ header: e.target.value })}
             placeholder="Authorization"
+            translate="no"
             autoComplete="off"
             spellCheck={false}
           />
@@ -676,6 +678,7 @@ function HTTPSFields({
             value={value.prefix}
             onChange={(e) => set({ prefix: e.target.value })}
             placeholder="Bearer "
+            translate="no"
             autoComplete="off"
             spellCheck={false}
           />

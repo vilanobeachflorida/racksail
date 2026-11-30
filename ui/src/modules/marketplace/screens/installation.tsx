@@ -543,7 +543,9 @@ function InstallationScreen() {
             <dt className="text-muted-foreground">
               {intl.formatMessage(m("marketplace.installation.since"))}
             </dt>
-            <dd>{f.dateTime(new Date(inst.createdAt))}</dd>
+            <dd>
+              <time dateTime={inst.createdAt}>{f.dateTime(new Date(inst.createdAt))}</time>
+            </dd>
           </dl>
           {Object.keys(inst.inputs ?? {}).length > 0 ? (
             <div className="mt-4 flex flex-col gap-2">

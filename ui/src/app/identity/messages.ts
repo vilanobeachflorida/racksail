@@ -522,6 +522,7 @@ export const t = {
   userKeysDescription: m("identity.userKeysDescription"),
   userKeysYoursDescription: m("identity.userKeysYoursDescription"),
   userLastSignIn: m("identity.userLastSignIn"),
+  userLastSignedIn: m("identity.userLastSignedIn"),
   userLocked: m("identity.userLocked"),
   userMustChange: m("identity.userMustChange"),
   userMustChangeHelp: m("identity.userMustChangeHelp"),

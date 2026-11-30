@@ -322,6 +322,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
                 <Input
                   id={`${id}-tz`}
                   placeholder="UTC"
+                  translate="no"
                   value={window?.timeZone ?? ""}
                   onChange={(e) =>
                     setSpec({

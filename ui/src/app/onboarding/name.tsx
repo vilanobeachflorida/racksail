@@ -89,6 +89,7 @@ export default function NameStep({ wizard, onDone }: StepProps) {
             value={fqdn}
             onChange={(e) => setFqdn(e.target.value)}
             placeholder="server1.example.com"
+            translate="no"
             autoCapitalize="none"
             spellCheck={false}
           />

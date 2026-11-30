@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useMemo } from "react";
 import { IntlProvider, useIntl } from "react-intl";
-import { ScreenSkeleton } from "@/app/screens/catalog";
+import { ScreenMessages, ScreenSkeleton } from "@/app/screens/catalog";
 import { defaultLocale, useShownLocale } from "@/lib/i18n";
 import type { Messages } from "@/lib/messages";
 import { isPseudoLocale } from "@/lib/pseudo-locales";
@@ -35,8 +35,27 @@ export async function loadClusterMessages(locale: string): Promise<Messages> {
   return Object.assign({}, ...loaded);
 }
 
-/** Shows its children with the module's screens' words beside the rest, once they have loaded. */
+/**
+ * Shows its children with the module's screens' words beside the rest,
+ * once they have loaded, and the panel's screens' words, which the parts
+ * the module's screens share with the panel's use, such as a resource's
+ * phase.
+ */
 export function ClusterMessages({
+  children,
+  fallback = <ScreenSkeleton />,
+}: {
+  children: ReactNode;
+  fallback?: ReactNode;
+}) {
+  return (
+    <ScreenMessages fallback={fallback}>
+      <ClusterCatalog fallback={fallback}>{children}</ClusterCatalog>
+    </ScreenMessages>
+  );
+}
+
+function ClusterCatalog({
   children,
   fallback = <ScreenSkeleton />,
 }: {
