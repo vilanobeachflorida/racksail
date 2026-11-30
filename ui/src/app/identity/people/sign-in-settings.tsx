@@ -407,7 +407,7 @@ function Providers() {
     : null;
   const add =
     can("core.signin_provider.create") && form ? (
-      <Button onClick={() => setEditing("new")}>
+      <Button variant="outline" onClick={() => setEditing("new")}>
         <Plus aria-hidden="true" />
         {intl.formatMessage(t.providerAdd)}
       </Button>

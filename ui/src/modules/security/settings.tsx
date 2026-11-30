@@ -214,7 +214,7 @@ function OptIn({
                 {intl.formatMessage(m("security.settings.stop"), { name: u.name })}
               </Button>
             ) : (
-              <Button onClick={onAllow}>
+              <Button variant="outline" onClick={onAllow}>
                 {intl.formatMessage(m("security.settings.allow"), { name: u.name })}
               </Button>
             )}

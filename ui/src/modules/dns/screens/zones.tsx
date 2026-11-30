@@ -443,16 +443,21 @@ function Zones({ start }: { start?: "new" | "reverse" }) {
         <div className="flex flex-wrap gap-2">
           {mayCreate ? (
             <>
-              <Button onClick={() => setDialog("new")}>
-                <Plus aria-hidden="true" />
-                {intl.formatMessage(m("dns.zones.add"))}
-              </Button>
-              <Button variant="outline" asChild>
-                <Link to="/dns/import">
-                  <FileInput aria-hidden="true" />
-                  {intl.formatMessage(m("dns.zones.import"))}
-                </Link>
-              </Button>
+              {/* With no zones, adding or importing one is the empty list's step. */}
+              {zones.isError || list.length > 0 ? (
+                <>
+                  <Button onClick={() => setDialog("new")}>
+                    <Plus aria-hidden="true" />
+                    {intl.formatMessage(m("dns.zones.add"))}
+                  </Button>
+                  <Button variant="outline" asChild>
+                    <Link to="/dns/import">
+                      <FileInput aria-hidden="true" />
+                      {intl.formatMessage(m("dns.zones.import"))}
+                    </Link>
+                  </Button>
+                </>
+              ) : null}
               {mayReverse ? (
                 <Button variant="outline" onClick={() => setDialog("reverse")}>
                   {intl.formatMessage(m("dns.zones.addReverse"))}

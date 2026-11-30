@@ -126,7 +126,7 @@ function Overview() {
             {...(allowed("databases.server.create")
               ? {
                   action: (
-                    <Button asChild>
+                    <Button asChild variant="outline">
                       <Link to={`${paths.servers}/new`}>
                         {intl.formatMessage(m("databases.overview.newServer"))}
                       </Link>
@@ -433,6 +433,7 @@ function AdminerCard() {
               ? {
                   action: (
                     <Button
+                      variant="outline"
                       onClick={() => {
                         const kind = kinds.adminer;
                         if (!kind) {

@@ -370,7 +370,7 @@ function ZFSSettings() {
               </p>
             ))}
             {!st.allowed && canAllow ? (
-              <Button className="w-fit" onClick={allow}>
+              <Button className="w-fit" variant="outline" onClick={allow}>
                 {intl.formatMessage(m("storage.zfs.allow"))}
               </Button>
             ) : null}

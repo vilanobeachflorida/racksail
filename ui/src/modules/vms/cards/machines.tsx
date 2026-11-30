@@ -66,7 +66,7 @@ function Machines() {
               {intl.formatMessage(m("vms.cards.none"))}
             </p>
             {allowed(`${machineKind}.create`) ? (
-              <Button asChild size="sm">
+              <Button asChild size="sm" variant="outline">
                 <Link to="/vms/machines/new">
                   <Plus aria-hidden="true" />
                   {intl.formatMessage(m("vms.machines.new"))}

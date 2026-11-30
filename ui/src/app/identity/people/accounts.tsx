@@ -418,7 +418,8 @@ function Accounts() {
       <PageHeader
         title={intl.formatMessage(t.accountsTitle)}
         description={intl.formatMessage(t.accountsDescription)}
-        actions={open}
+        // With no accounts, opening one is the empty list's one step.
+        actions={accounts.isError || (accounts.data?.length ?? 0) > 0 ? open : null}
       />
       {accounts.isError ? (
         <ErrorState

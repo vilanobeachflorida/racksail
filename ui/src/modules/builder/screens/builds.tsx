@@ -37,12 +37,15 @@ function BuildsScreen() {
             {intl.formatMessage(m("builder.builds.intro"))}
           </p>
         </div>
-        <Button asChild>
-          <Link to="/builder/new">
-            <Plus aria-hidden="true" />
-            {intl.formatMessage(m("builder.builds.new"))}
-          </Link>
-        </Button>
+        {/* With no builds, starting one is the empty list's one step. */}
+        {recipes.isError || (recipes.data?.length ?? 0) > 0 ? (
+          <Button asChild>
+            <Link to="/builder/new">
+              <Plus aria-hidden="true" />
+              {intl.formatMessage(m("builder.builds.new"))}
+            </Link>
+          </Button>
+        ) : null}
       </header>
       {recipes.isPending ? (
         <div className="flex flex-col gap-2" aria-busy="true">

@@ -809,7 +809,8 @@ describe("reverse zones", () => {
       });
     const owner = shown(who({ level: "account", id: account }), "/dns/zones/reverse");
     expect(await screen.findByRole("heading", { level: 1, name: "DNS zones" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add a zone" })).toBeInTheDocument();
+    // With no zones yet, the empty list offers adding the first.
+    expect(await screen.findByRole("button", { name: "Add a zone" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add a reverse zone" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     // The command bar's command, which a permission can't keep from them,

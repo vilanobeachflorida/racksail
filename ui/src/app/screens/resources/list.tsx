@@ -310,7 +310,8 @@ export default function KindList() {
           <h1 className="font-semibold text-2xl">{plural}</h1>
           <p className="max-w-prose text-muted-foreground">{kindDescription(intl, kind)}</p>
         </div>
-        {create}
+        {/* With nothing to list, creating the first is the empty list's one step. */}
+        {list.isError || items.length > 0 ? create : null}
       </header>
       {list.data?.truncated ? (
         <Alert tone="info">{intl.formatMessage(m.truncated, { count: listCap })}</Alert>
