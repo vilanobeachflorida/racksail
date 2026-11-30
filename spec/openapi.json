@@ -5103,6 +5103,10 @@
       "BackupInfo": {
         "additionalProperties": false,
         "properties": {
+          "archiveReason": {
+            "description": "Why the portable account archive lists the kind's resources without their data, which backups and restores take",
+            "type": "string"
+          },
           "covered": {
             "description": "Whether backups, restores and the portable account archive cover the kind",
             "type": "boolean"

@@ -139,6 +139,8 @@ var Server = store.Define[ServerSpec, ServerStatus](store.KindInfo{
 		{Name: "port", Path: "port", Unique: true, Conflict: ErrPortTaken},
 	},
 	Risks: store.Risks{Create: store.RiskMedium, Update: store.RiskMedium, Delete: store.RiskCritical},
+	Backup: store.Backup{ArchiveExclude: true, ArchiveReason: "The archive carries a server's databases and users as items of their own, which an import puts on a server where the archive goes; " +
+		"what a server keeps itself is configuration made from its settings and, for Valkey, a snapshot of its cache."},
 	Actions: []store.Action{
 		{
 			Name: "restart", Title: "Restart", Summary: "Restart the database server",

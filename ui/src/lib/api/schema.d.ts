@@ -20870,6 +20870,8 @@ export interface components {
             version: string;
         };
         BackupInfo: {
+            /** @description Why the portable account archive lists the kind's resources without their data, which backups and restores take */
+            archiveReason?: string;
             /** @description Whether backups, restores and the portable account archive cover the kind */
             covered: boolean;
             /** @description Why the kind isn't backed up */

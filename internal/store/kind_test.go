@@ -90,6 +90,21 @@ func TestDefineRejectsBadDefinitions(t *testing.T) {
 			i.Actions = []Action{{Name: "go", Summary: "x", Risk: RiskLow}, {Name: "go", Summary: "x", Risk: RiskLow}}
 		}, "twice"},
 		{"backup reason", func(i *KindInfo) { i.Backup = Backup{Exclude: true} }, "reason"},
+		{"archive reason", func(i *KindInfo) {
+			i.Levels = []ScopeLevel{ScopeAccount}
+			i.Backup = Backup{ArchiveExclude: true, ArchiveReason: " "}
+		}, "needs a reason"},
+		{"archive reason alone", func(i *KindInfo) {
+			i.Levels = []ScopeLevel{ScopeAccount}
+			i.Backup = Backup{ArchiveReason: "Made again."}
+		}, "which the kind doesn't"},
+		{"archive and backups left out", func(i *KindInfo) {
+			i.Levels = []ScopeLevel{ScopeAccount}
+			i.Backup = Backup{Exclude: true, Reason: "Settings only.", ArchiveExclude: true, ArchiveReason: "Made again."}
+		}, "out of the account archive already"},
+		{"archive of a kind no account owns", func(i *KindInfo) {
+			i.Backup = Backup{ArchiveExclude: true, ArchiveReason: "Made again."}
+		}, "only kinds an account can own"},
 		{"kind without the resource widget", func(i *KindInfo) {
 			i.UI.Fields = map[string]FieldHint{"database": {Kind: "databases.database"}}
 		}, "doesn't show resources"},
@@ -112,6 +127,12 @@ func TestDefineRejectsBadDefinitions(t *testing.T) {
 	}
 	if err := Define[testSiteSpec, Status](good).Err(); err != nil {
 		t.Errorf("plain Status should be accepted: %v", err)
+	}
+	archived := good
+	archived.Levels = []ScopeLevel{ScopeAccount}
+	archived.Backup = Backup{ArchiveExclude: true, ArchiveReason: "Its data goes with what it was made for."}
+	if err := Define[testSiteSpec, Status](archived).Err(); err != nil {
+		t.Errorf("leaving data out of the account archive with a reason should be accepted: %v", err)
 	}
 	// A resource field may name its kind, for forms to list its resources,
 	// or leave it out and take an ID.

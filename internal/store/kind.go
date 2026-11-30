@@ -178,6 +178,13 @@ type FieldHint struct {
 type Backup struct {
 	Exclude bool
 	Reason  string
+	// ArchiveExclude leaves the data of an account's resources of the kind
+	// out of the portable account archive, which still lists their
+	// settings, while backups and restores take it; ArchiveReason says why.
+	// A kind whose module contributes data and that an account can own is
+	// exported by its module's archive contribution unless it says so.
+	ArchiveExclude bool
+	ArchiveReason  string
 }
 
 // Risks gives the risk of creating, updating and deleting resources of a
@@ -720,6 +727,16 @@ func checkKind(info *KindInfo, spec, status reflect.Type) error {
 	}
 	if info.Backup.Exclude && strings.TrimSpace(info.Backup.Reason) == "" {
 		bad("opting out of backups needs a reason")
+	}
+	switch {
+	case info.Backup.ArchiveExclude && strings.TrimSpace(info.Backup.ArchiveReason) == "":
+		bad("leaving data out of the account archive needs a reason")
+	case !info.Backup.ArchiveExclude && info.Backup.ArchiveReason != "":
+		bad("an archive reason is for leaving data out of the account archive, which the kind doesn't")
+	case info.Backup.ArchiveExclude && info.Backup.Exclude:
+		bad("a kind backups leave out is out of the account archive already")
+	case info.Backup.ArchiveExclude && !info.OwnedAt(ScopeAccount):
+		bad("only kinds an account can own are in its archive")
 	}
 	for _, path := range SensitiveFields(info) {
 		if len(path) > maxSensitivePath || !sensitivePathPattern.MatchString(path) {

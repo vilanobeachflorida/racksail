@@ -676,6 +676,9 @@ type IndexInfo struct {
 type BackupInfo struct {
 	Covered bool   `json:"covered" doc:"Whether backups, restores and the portable account archive cover the kind"`
 	Reason  string `json:"reason,omitempty" doc:"Why the kind isn't backed up"`
+	// ArchiveReason is set for a kind backups take whose data the account
+	// archive leaves out.
+	ArchiveReason string `json:"archiveReason,omitempty" doc:"Why the portable account archive lists the kind's resources without their data, which backups and restores take"`
 }
 
 // pathOf is where a kind's operations are: those generated for it, or for
@@ -693,7 +696,7 @@ func describeKind(k store.Kind) KindDescription {
 		Name: info.Name, Module: info.Module(), Title: info.Title, Plural: info.Plural, Description: info.Description,
 		Prefix: info.Prefix, Scope: info.Scope, Levels: info.Levels, Path: pathOf(k), Singleton: info.Singleton, Confirm: info.Confirm, UI: info.UI,
 		Risks:   KindRisks{Create: info.Risks.Create, Update: info.Risks.Update, Delete: info.Risks.Delete},
-		Backup:  BackupInfo{Covered: !info.Backup.Exclude, Reason: info.Backup.Reason},
+		Backup:  BackupInfo{Covered: !info.Backup.Exclude, Reason: info.Backup.Reason, ArchiveReason: info.Backup.ArchiveReason},
 		Actions: []ActionInfo{}, Indexes: []IndexInfo{}, Events: []string{},
 	}
 	for _, a := range info.Actions {

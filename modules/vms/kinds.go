@@ -830,6 +830,8 @@ var ISO = store.Define[ISOSpec, ISOStatus](store.KindInfo{
 		"checked against its checksum, or uploaded from the browser piece by piece. Windows installation media can have the virtio drivers put into it.",
 	Indexes: []store.Index{{Name: "name", Path: "name", Unique: true, PerScope: true, Fold: true}},
 	Risks:   store.Risks{Create: store.RiskLow, Update: store.RiskLow, Delete: store.RiskMedium},
+	Backup: store.Backup{ArchiveExclude: true, ArchiveReason: "Installation media stay out of the archive: they are large, a machine installed from one carries its own disks, " +
+		"and an image is downloaded or uploaded again where it is needed."},
 	UI: store.UIHints{
 		Icon: "disc-3", TitleField: "name", SubtitleField: "description",
 		Columns: []store.Column{{Field: "spec.os", Format: "badge"}, {Field: "status.sizeBytes", Format: "bytes"}, {Field: "status.phase", Format: "status"}, {Field: "createdAt", Format: "date"}},
