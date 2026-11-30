@@ -11,6 +11,7 @@ Racksail builds and runs on macOS and Linux without root and without a Debian se
 - Node.js 22.22.2 or later with npm (24.15 or later on Node.js 24)
 - git and make
 - Python 3.11 or later, for the Python add-on SDK's tests. macOS's own `python3` is 3.9, which is too old; `make check` uses the newest `python3.x` on your `PATH` that is new enough, or else one that uv or pyenv installed, or the one `PYTHON` names
+- PHP 8.1 or later, for the tests of the FOSSBilling server manager in `integrations/fossbilling`; `make check` uses the `php` on your `PATH`, or the one `PHP` names
 
 The product is pure Go with CGO turned off, so every binary cross-compiles from any machine.
 
@@ -34,7 +35,7 @@ make dev DEV_ADDR=127.0.0.1:7170 DEV_EDGE_HTTP=127.0.0.1:0 DEV_EDGE_HTTPS=127.0.
 make check
 ```
 
-It runs gofmt, go vet and staticcheck for macOS and Linux, builds for darwin, linux/amd64 and linux/arm64, runs the Go tests, the UI's type check, lint, tests and build, and the add-on SDKs' tests. A pull request needs it to pass on Linux, on amd64 and arm64, and on macOS. CI also runs:
+It runs gofmt, go vet and staticcheck for macOS and Linux, builds for darwin, linux/amd64 and linux/arm64, and runs the Go tests, the UI's type check, lint, tests and build, the add-on SDKs' tests, the official add-ons' vet, staticcheck and tests, the FOSSBilling server manager's tests and the end-to-end suites' own tools. The Go tests include the documentation's: every page written and in the sidebar, every link leading to a page, every image there with alternative text, the examples building and answering as the pages say, and the [settings file](../../install/settings/) and the [translation setup](../../community/translations/) matching the code. A pull request needs it to pass on Linux, on amd64 and arm64, and on macOS. CI also runs:
 
 | Target | What it checks |
 |---|---|
@@ -45,7 +46,7 @@ It runs gofmt, go vet and staticcheck for macOS and Linux, builds for darwin, li
 | `make vulncheck` | Known vulnerabilities, with govulncheck for the Go code and osv-scanner for every lockfile; advisories that don't affect Racksail are listed with their reasons in `packaging/osv-scanner.toml` |
 | `make docs` | That this site builds |
 | `make catalog-check` | Every item of the official catalog |
-| `make e2e-local` | The end-to-end suites against `racksail dev`, comparing every screen with its visual baseline |
+| `make e2e-local` | The end-to-end suites against `racksail dev`; CI also compares every screen with its visual baseline |
 | `make e2e-pseudo` | Every screen in the pseudo-locales en-XA and ar-XB: text that skipped the message catalogs, layouts that can't take longer text, and right-to-left layouts that don't mirror |
 | `make ci-lint` | The workflows, with actionlint, and the shell scripts, with shellcheck |
 
@@ -58,6 +59,25 @@ Pull requests also need every commit signed off, which CI checks; see [Contribut
 Some files are generated from the code and committed: the OpenAPI documents in `spec/`, the UI's API types, its theme CSS and the built-in themes it offers, the built-in themes' `theme.yaml` in the catalog, and the logo, icons and terminal marks drawn from the artwork in `brand/gen`. After changing an API operation, an agent operation, the add-on protocol, a built-in theme or the artwork, run `make gen` and commit the result. Tests fail when they drift.
 
 Renderers have golden files in `testdata/` directories. After an intended change to what they render, rewrite them with `go test ./path/to/package -update` and review the difference.
+
+## Screenshots in the documentation
+
+The screenshots on this site and in the README are of `racksail dev`, taken with Playwright by `docs/site/screenshots/take.mjs`. When the screens they show change, take them again on a fresh simulated server, look them over and commit them:
+
+```sh
+make build
+bin/racksail dev --fresh --data .dev-docs
+```
+
+and in another terminal:
+
+```sh
+npm --prefix docs/site ci
+npm --prefix test/e2e run browsers   # Chromium for Playwright, once
+npm --prefix docs/site run screenshots
+```
+
+The script makes an account with a site, a DNS zone and mail through the API, then writes each screen to `docs/site/src/assets/screenshots/`, at 1440 by 900 in US English. For a panel on another address, set `RACKSAIL_DOCS_PANEL`, such as `http://127.0.0.1:7170`. A page shows a screenshot as a Markdown image with a path relative to the page, and the build makes the copies the site serves. The site's tests check that every image a page or the README shows is there and has alternative text that says what it shows, and that every screenshot is shown somewhere.
 
 ## End-to-end tests
 
@@ -73,7 +93,7 @@ make e2e-local
 
 Besides each module's flows, the browser suite holds every panel to the rules in the [conventions](https://github.com/vilanobeachflorida/racksail/blob/main/docs/architecture/conventions.md): every screen meets WCAG 2.2 AA as far as axe can tell, on a desktop and on a phone: the first screen, each one the navigation reaches, a module's included, the panel's own screens, such as jobs, events, changes and a kind's list and form, and the page for addresses that don't exist. The first screen also loads within the bundle budget of 250 KB of code and styles, compressed, which `npm run build` checks too. A module's tests run axe the same way on what the navigation doesn't reach, such as a detail page or a dialog. The generic screens' flows create a webhook through its form and change preview, edit it, undo the edit from its notification and from its history, run its actions from the command bar, find it on the home screen among what needs attention once its deliveries keep failing, and delete it.
 
-In CI, the suite also compares every screen with a screenshot from before, so a change that moves or restyles something shows up for review. The baselines are rendered on CI's Linux runner: when you change screens on purpose, run the **Screenshots** workflow on your branch, which commits the new ones, and check them in the pull request. `make e2e-pseudo` shows every screen in two pseudo-locales, an accented one a third longer than English and a right-to-left one, and fails on text that didn't come from a message catalog, on text that doesn't fit, and on layouts that don't mirror right to left. [test/README.md](https://github.com/vilanobeachflorida/racksail/blob/main/test/README.md) has the details of both.
+In CI, the suite also compares every screen with a screenshot from before, so a change that moves or restyles something shows up for review. The baselines are rendered on CI's Linux runner: when you change screens on purpose, run the **Screenshots** workflow on your branch, which commits the new ones, and check them in the pull request. There are no baselines in the repository yet: until a maintainer runs the workflow on `main` and reviews what it commits, CI compares no screens and says so in a warning. `make e2e-pseudo` shows every screen in two pseudo-locales, an accented one a third longer than English and a right-to-left one, and fails on text that didn't come from a message catalog, on text that doesn't fit, and on layouts that don't mirror right to left. [test/README.md](https://github.com/vilanobeachflorida/racksail/blob/main/test/README.md) has the details of both.
 
 On Linux with KVM, the QEMU harness installs Racksail from the ISO onto a virtual machine, checks that Racksail's own services idle within the memory budget, 100 MiB with every module off, and runs the same suites against the real thing:
 

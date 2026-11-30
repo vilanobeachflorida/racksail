@@ -5,6 +5,8 @@ description: "The icon rail, the command bar, the home screen, resources, change
 
 The panel is one page with the same frame around every screen.
 
+![The home screen: the icon rail on the left, the search box of the command bar at the top, and the attention inbox with suggestions for a new server](../../../assets/screenshots/home.png)
+
 ## The frame
 
 - **The icon rail** on the left has a button for each module that's on: sites, mail, DNS, apps, storage and the rest. Modules that are off don't appear.
@@ -51,6 +53,8 @@ Everything Racksail manages is a resource of some kind: a site, a mailbox, a DNS
 
 When you save a form, delete something or run an action, you see the **change preview** before anything happens: the fields that change, and what happens on the server, such as downloads with their sizes, services started and ports opened. Contributions from rules and add-ons are labelled with their source. Choose **Apply** to go ahead. If something changed while you looked at the preview, the panel shows you what the change would do now, so you apply what you saw.
 
+![The preview of adding a DNS zone: the zone and the records the DNS module adds to it, each field it sets, the change's risk and the disk it takes](../../../assets/screenshots/change-preview.png)
+
 ## Undo
 
 Applied changes run as jobs, and a notification follows each one: how far it got, and how it ended. When it's done, the notification offers **Undo**. You can also undo a change later from the resource's history, from the **Changes** screen, or from the command bar. Undoing something that would delete what the change created shows you its preview first. Undo shows when your role allows what it takes: undoing a creation deletes what was made, and undoing a deletion creates it again.
@@ -61,9 +65,13 @@ Applied changes run as jobs, and a notification follows each one: how far it got
 - The **Changes** screen lists every change made through the panel, the API, the `racksail` command and the assistant: who made it, what it touched, how risky it was, and **Undo** while it can be undone. It can also list previews that were never applied, to apply one later. Previews don't keep secret values, so one that carried a secret, such as a webhook's signing secret, can't be applied later; its screen links to the form to make the change again.
 - The **Events** screen is the timeline of everything that happened that you can see, newest first and live. Narrow it by how urgent, by kind, by event type, by resource or by time; the address keeps your filters, so you can share the view.
 
+![The Changes screen, listing the changes made to the server, newest first, with who made them and how risky they were](../../../assets/screenshots/changes.png)
+
 ## Your settings
 
 **Settings → General** holds your language, the time zone and clock times show in, whether single-key shortcuts such as <kbd>G</kbd> then <kbd>H</kbd> are on (turn them off if they get in the way of speech input or a screen reader), and whether the command bar remembers what you opened. **Settings → Appearance** holds light, dark or the system's choice, high contrast, density, text size and reduced motion, and shows the themes in effect: Racksail's, the server's and your reseller's when there are any, with your choices on top.
+
+![The home screen in the dark appearance, with the attention inbox and the panel's status](../../../assets/screenshots/home-dark.png)
 
 Once you're signed in, these settings are kept with your account as well as in the browser, so they follow you to every browser you sign in on. What the command bar remembers you opened, and the views you save of lists, stay in each browser. The panel shows your profile's language, unless you choose another one for a browser in **Settings → General**; saving your profile makes that browser follow the profile again.
 

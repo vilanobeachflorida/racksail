@@ -12,12 +12,16 @@
     "dev": "ASTRO_TELEMETRY_DISABLED=1 astro dev",
     "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
     "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview",
-    "check": "ASTRO_TELEMETRY_DISABLED=1 astro check"
+    "check": "ASTRO_TELEMETRY_DISABLED=1 astro check",
+    "screenshots": "node screenshots/take.mjs"
   },
   "dependencies": {
     "@astrojs/starlight": "0.42.6",
     "@fontsource-variable/inter": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "astro": "7.4.0"
+  },
+  "devDependencies": {
+    "playwright": "1.64.1"
   }
 }

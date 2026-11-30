@@ -16,7 +16,7 @@ make build
 bin/racksail dev
 ```
 
-Open http://127.0.0.1:7070. You're signed in as the admin of the simulated server.
+Open http://127.0.0.1:7070. You're signed in as the developer, an admin of the simulated server.
 
 To work on Racksail itself, `make dev` runs the same thing plus the UI's development server with hot reload on http://127.0.0.1:5173.
 
@@ -32,6 +32,7 @@ The simulated server looks like a fresh install with a few empty disks and a net
 | `--edge-http`, `--edge-https` | Where the edge serves sites once a module adds a route; port 0 picks free ports |
 | `--data` | The directory it keeps the simulated server, the panel's state and its sockets in, `.dev` by default |
 | `--fresh` | Starts over with a newly installed server and no saved state; deleting the data directory does the same |
+| `--sign-in` | Asks you to sign in, as a server does, instead of signing you in as the developer. The first start prints a setup code for making the first admin |
 
 To run two instances side by side, give each its own addresses and data directory:
 
@@ -41,4 +42,4 @@ bin/racksail dev --addr 127.0.0.1:7170 --edge-http 127.0.0.1:0 --edge-https 127.
 
 ## Limits
 
-`racksail dev` signs everyone who reaches it in as the admin, so it only listens on loopback addresses: 127.0.0.1, ::1 or localhost. It refuses anything else. Use a real install for anything other people reach.
+`racksail dev` signs everyone who reaches it in as the developer, an admin, unless they sign in themselves, so it only listens on loopback addresses: 127.0.0.1, ::1 or localhost. It refuses anything else, `--sign-in` or not. Use a real install for anything other people reach.

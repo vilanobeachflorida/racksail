@@ -9,7 +9,17 @@ Yes, all of it. The code is licensed under the GNU Affero General Public License
 
 ## Does it send anything about my server anywhere?
 
-No telemetry, ever. The panel contacts the internet for what you can see it doing: GitHub, or the mirrors you list, once a day to look for new Racksail releases; the catalogs you trust, only while the marketplace module is on; Debian's mirrors and the sources of the software you install, each download shown with its source before it happens. The web panel loads nothing from anywhere but your server, fonts included.
+No telemetry, ever. The panel contacts the internet only for what you can see it doing:
+
+- GitHub, or the mirrors you list, once a day to look for new Racksail releases, and Sigstore's public trust root to check their signatures;
+- the catalogs you trust, only while the marketplace module is on;
+- Debian's mirrors and the sources of the software you install, each download shown with its source before it happens;
+- Let's Encrypt, or ZeroSSL if you choose it, for your sites' certificates;
+- the network module's daily checks: the DNS blocklists listed in **Settings → Network**, a mail server's port 25, Gmail's unless you name another, and the regional internet registries' address lists while you block countries;
+- an address echo service, icanhazip.com or else ipify.org, when the setup wizard or a dynamic DNS name needs the address the internet sees the server at;
+- the registries' address lists once a week while analytics count visitors, to tell which countries they come from.
+
+The web panel loads nothing from anywhere but your server, fonts included.
 
 ## What does it run on?
 
@@ -57,7 +67,7 @@ From **Settings → Updates**, on the stable, beta or nightly channel. The panel
 
 ## Where is my data?
 
-Each account's files are under `/srv/racksail/accounts/<account>/`, the panel's state in `/var/lib/racksail/`, and the settings file in `/etc/racksail/racksail.toml`. Everything Racksail generates is in `/etc/racksail/generated/` and is never edited by hand.
+Each account's files are under `/srv/racksail/accounts/<account>/`, the panel's state in `/var/lib/racksail/`, and the [settings file](../install/settings/) in `/etc/racksail/racksail.toml`. Everything Racksail generates is in `/etc/racksail/generated/` and is never edited by hand.
 
 ## How do I report a security problem?
 

@@ -105,6 +105,8 @@ When the DNS module hosts the zone, the site's records are made there, pointing 
 
 ## How a site is doing
 
+![A site's screen: its state and main domain, its tabs, what it uses right now, its uptime and where it lives](../../../assets/screenshots/site.png)
+
 The **Overview** tab shows what the site uses while you look: its memory and CPU next to its limits or its account's, its requests a minute, how many of its processes run and what its files take, with how each went over the last minutes. The uptime strip below has a bar a day for the last 30 days. A site that sleeps until visited counts as up while it sleeps. When what answers its visitors stops running, the site needs attention, says which unit stopped, and the timeline says `web.site.unreachable`.
 
 An account's own screen has a **Sites** tab with its sites side by side, next to what the whole account uses and may use.

@@ -180,7 +180,7 @@ Events and log lines carry an ID. A client that reconnects with a `Last-Event-ID
 
 ## Limits
 
-Each user and each token may make 600 requests a minute, and each address without credentials 120. `rate_limit` and `anonymous_rate_limit` under `[api]` in `racksail.toml` change them. Requests come out of a bucket that holds a quarter of a minute's requests and ten more, 160 for a user, and refills at the steady rate, so short bursts are fine. Every answer says where you stand:
+Each user and each token may make 600 requests a minute, and each address without credentials 120. `rate_limit` and `anonymous_rate_limit` under `[api]` in [`racksail.toml`](../../install/settings/#api) change them. Requests come out of a bucket that holds a quarter of a minute's requests and ten more, 160 for a user, and refills at the steady rate, so short bursts are fine. Every answer says where you stand:
 
 ```
 RateLimit-Limit: 160

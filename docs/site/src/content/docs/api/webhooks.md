@@ -50,7 +50,7 @@ To change the secret, update the webhook with the new value in `secrets`. Delive
 
 Deliveries only go to public addresses. A URL that points at the server itself, at its private network or at a cloud's metadata service, such as `http://localhost:8080`, `http://10.0.0.5` or `http://169.254.169.254`, is refused when you save it, and a name that turns out to lead to such an address is refused when a delivery is sent. Otherwise a webhook could read the server's own services, since every answer's start is kept in the delivery log.
 
-To send events to a receiver on your own network, list its network under `[webhooks]` in `racksail.toml`:
+To send events to a receiver on your own network, list its network under `[webhooks]` in [`racksail.toml`](../../install/settings/#webhooks):
 
 ```toml
 [webhooks]
@@ -158,4 +158,4 @@ After five failed attempts in a row the webhook shows as degraded, and the first
 | `POST /api/v1/core/webhooks/{id}/actions/test` | Sends a `core.webhook.ping` event right away and reports how the receiver answered. Tests aren't tried again, and a webhook that is turned off sends nothing |
 | `POST /api/v1/core/webhooks/{id}/actions/redeliver` | Sends an earlier delivery's event again, given as `{"delivery": "dlv_…"}`, as a new delivery with the usual retries; the way to send what was given up while the webhook was off |
 
-Deliveries are kept for 30 days; `deliveries` under `[retention]` in `racksail.toml` changes that.
+Deliveries are kept for 30 days; `deliveries` under `[retention]` in [`racksail.toml`](../../install/settings/#retention) changes that.

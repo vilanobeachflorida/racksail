@@ -23,6 +23,8 @@ The `x-racksail-` extensions on each operation in the document say the same in a
 | `x-racksail-destructive` | It deletes data, so the panel asks you to type a confirmation |
 | `x-racksail-reversible` | It can be undone |
 | `x-racksail-stream` | It answers with Server-Sent Events |
+| `x-racksail-step-up` | It needs the person in the panel to have confirmed it's them recently, whatever its risk; see [Confirming it's you](../../security/sign-in/#confirming-its-you) |
+| `x-racksail-session` | Only a person signed in to the panel may use it, never an API token, which gets `auth.panel_only`; see [What tokens can't do](../../security/api-tokens/#what-tokens-cant-do) |
 | `x-racksail-output` | The schema of what an action returns in its change set's `output` |
 
 <ApiOperations />

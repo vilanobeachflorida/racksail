@@ -18,7 +18,7 @@ Racksail keeps every version of every spec, so you can see who changed what and 
 
 ## Desired state
 
-You never edit configuration files or run commands on the server. You change a resource's spec, and Racksail makes the machine match it: it writes the configuration, installs what's missing, starts or stops services. It checks again every few minutes and puts back anything that drifted, so the server stays the way you described it.
+You never edit configuration files or run commands on the server. You change a resource's spec, and Racksail makes the machine match it: it writes the configuration, installs what's missing, starts or stops services. It checks again when the panel starts and every 15 minutes after, and puts back anything that drifted, so the server stays the way you described it.
 
 ## Change sets
 

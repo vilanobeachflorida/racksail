@@ -28,6 +28,7 @@ const sidebar = [
       "install/cloud-images",
       "install/console",
       "install/updates",
+      "install/settings",
     ],
   },
   {
