@@ -103,6 +103,13 @@ var reachRules = []reachRule{
 	{on: "dns.settings", fields: []string{"resolver.forwarders"}, reach: reachAsks},
 	{on: "dns.secondary", fields: []string{"addresses"}, reach: reachAsks},
 	{on: "dns.zone", fields: []string{"transfers"}, reach: reachAsks},
+	// An outside DNS service's settings are its provider's own, free-form,
+	// and can say where its API is, which gets the secret the connection
+	// refers to: the service's token, and the zones' records.
+	{on: "dns.connection", fields: []string{"settings", "secret"}, reach: reachAsks},
+	{on: "home.dynamic_dns", fields: []string{"settings", "secret"}, reach: reachAsks},
+	// The resolvers the mesh's devices ask every name they look up.
+	{on: "home.mesh", fields: []string{"nameservers"}, reach: reachAsks},
 	{on: "network.opening", fields: []string{"forward"}, reach: reachAsks},
 	{on: "network.firewall", fields: []string{"forwards"}, reach: reachAsks},
 	{on: "network.settings", fields: []string{"mailProbe"}, reach: reachAsks},
@@ -116,6 +123,11 @@ var reachRules = []reachRule{
 	{on: "dns.zone", fields: []string{"records"}, reach: reachAsks},
 	{on: "dns.settings", fields: []string{"defaultRecords"}, reach: reachAsks},
 	{on: "dns.nameservers", fields: []string{"hosts"}, reach: reachAsks},
+	// The name servers a zone or a secondary names itself, which the zone's
+	// NS records add and which a parent zone this server serves delegates
+	// a child zone to, so they answer for every name in it.
+	{on: "dns.zone", fields: []string{"nameservers"}, reach: reachAsks},
+	{on: "dns.secondary", fields: []string{"nameservers"}, reach: reachAsks},
 	// The records the mail and network modules' hooks write from what a
 	// change names: the servers a domain's SPF record lets send its mail,
 	// the addresses its DMARC record has receivers report to, and the
