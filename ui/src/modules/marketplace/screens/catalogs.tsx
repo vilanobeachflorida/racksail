@@ -4,6 +4,7 @@ import { Library, Plus, RefreshCw, ShieldCheck, Store, Trash2 } from "lucide-rea
 import { type FormEvent, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
+import { useInSettingsFrame } from "@/app/settings/frame";
 import { Button } from "@/design/components/ui/button";
 import {
   Card,
@@ -21,6 +22,7 @@ import { unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
 import { useFormat } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { type Catalog, paths, useCatalogs } from "../api";
 import { withMarketplaceMessages } from "../catalog";
 import { m } from "../messages";
@@ -473,17 +475,25 @@ function Catalogs() {
   const catalogs = useCatalogs();
   const change = useChange({ onApplied: () => setAdding(false) });
   const list = catalogs.data ?? [];
+  const inSettings = useInSettingsFrame();
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="font-semibold text-2xl">
-            {intl.formatMessage(m("marketplace.catalogs.title"))}
-          </h1>
-          <p className="text-muted-foreground">
-            {intl.formatMessage(m("marketplace.catalogs.description"))}
-          </p>
-        </div>
+      <header
+        className={cn(
+          "flex flex-wrap items-start justify-between gap-4",
+          inSettings && "justify-end empty:hidden",
+        )}
+      >
+        {inSettings ? null : (
+          <div className="flex min-w-0 flex-col gap-1">
+            <h1 className="font-semibold text-2xl">
+              {intl.formatMessage(m("marketplace.catalogs.title"))}
+            </h1>
+            <p className="text-muted-foreground">
+              {intl.formatMessage(m("marketplace.catalogs.description"))}
+            </p>
+          </div>
+        )}
         {allowed("core.catalog.create") && !adding ? (
           <Button onClick={() => setAdding(true)}>
             <Plus aria-hidden="true" />

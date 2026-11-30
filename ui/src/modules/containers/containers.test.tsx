@@ -1105,7 +1105,7 @@ describe("the engine settings", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Container engine" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("The engine runs with its defaults")).toBeInTheDocument();
+    expect(await screen.findByText("The engine runs with its defaults")).toBeInTheDocument();
     const engines = await screen.findByRole("table", { name: "Engines" });
     expect(within(engines).getByText("Docker Engine")).toBeInTheDocument();
     expect(within(engines).getByText("27.3.1")).toBeInTheDocument();

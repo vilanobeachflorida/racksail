@@ -437,7 +437,6 @@
   "storage.settings.smartd": "Watch every disk with smartd",
   "storage.settings.smartdHelp": "Without it, disks are only checked when Racksail reads their health.",
   "storage.settings.testHour": "Hour self-tests start at",
-  "storage.settings.title": "Storage",
   "storage.settings.warnC": "Warning temperature, °C",
   "storage.snapshot.created": "Taken",
   "storage.snapshot.delete": "Delete",

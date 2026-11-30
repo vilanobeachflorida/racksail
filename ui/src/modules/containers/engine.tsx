@@ -182,11 +182,7 @@ function EngineSettings() {
   const prune = kind?.actions?.find((a) => a.name === "prune");
   const hours = spec.noUpdateChecks ? 0 : (spec.updateCheckHours ?? 12);
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-6">
-      <div className="flex flex-col gap-1">
-        <h1 className="font-semibold text-2xl">{intl.formatMessage(m.settingsEngine)}</h1>
-        <p className="text-muted-foreground">{intl.formatMessage(m.settingsEngineHelp)}</p>
-      </div>
+    <div className="flex flex-col gap-6">
       <Card>
         <CardHeader>
           <CardTitle>{intl.formatMessage(m.engineSettings)}</CardTitle>

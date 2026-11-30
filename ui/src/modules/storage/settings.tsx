@@ -457,23 +457,10 @@ function ZFSSettings() {
 export default function StorageSettingsPage() {
   return (
     <StorageScreen>
-      <div className="mx-auto flex max-w-3xl flex-col gap-6">
-        <SettingsHeading />
+      <div className="flex flex-col gap-6">
         <MonitoringSettings />
         <ZFSSettings />
       </div>
     </StorageScreen>
-  );
-}
-
-function SettingsHeading() {
-  const intl = useIntl();
-  return (
-    <div className="flex flex-col gap-1">
-      <h1 className="font-semibold text-2xl">{intl.formatMessage(m("storage.settings.title"))}</h1>
-      <p className="text-muted-foreground">
-        {intl.formatMessage(m("storage.settings.description"))}
-      </p>
-    </div>
   );
 }

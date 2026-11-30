@@ -32,7 +32,7 @@ function byChip(readings: readonly SensorReading[]): [string, SensorReading[]][]
  * power by chip, with the limits the chips report and the alerts set on
  * them.
  */
-function Readings({ embedded = false }: { embedded?: boolean }) {
+function Readings() {
   const intl = useIntl();
   const allowed = usePermission();
   const sensors = useSensors();
@@ -68,24 +68,6 @@ function Readings({ embedded = false }: { embedded?: boolean }) {
   const readings = view.readings ?? [];
   return (
     <div className="flex flex-col gap-4">
-      {!embedded ? (
-        <header className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-col gap-1">
-            <h1 className="font-semibold text-2xl">
-              {intl.formatMessage(m("home.sensors.title"))}
-            </h1>
-            <p className="text-muted-foreground text-sm">
-              {intl.formatMessage(m("home.sensors.lead"))}
-            </p>
-          </div>
-          <Button asChild variant="outline" size="sm">
-            <Link to={paths.sensorSettings}>
-              <Settings2 aria-hidden="true" />
-              {intl.formatMessage(m("home.sensors.settings"))}
-            </Link>
-          </Button>
-        </header>
-      ) : null}
       {!view.installed ? (
         <Alert tone="info">{intl.formatMessage(m("home.sensors.installing"))}</Alert>
       ) : null}
@@ -170,11 +152,42 @@ function Readings({ embedded = false }: { embedded?: boolean }) {
   );
 }
 
+/**
+ * The sensors screen's title, which shows while the readings load or
+ * fail too. Until the sensors are set up, the screen's one step is
+ * setting them up, so the link to their settings waits until then.
+ */
+function SensorsHeader() {
+  const intl = useIntl();
+  const sensors = useSensors();
+  return (
+    <header className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-col gap-1">
+        <h1 className="font-semibold text-2xl">{intl.formatMessage(m("home.sensors.title"))}</h1>
+        <p className="text-muted-foreground text-sm">
+          {intl.formatMessage(m("home.sensors.lead"))}
+        </p>
+      </div>
+      {sensors.data?.setUp ? (
+        <Button asChild variant="outline" size="sm">
+          <Link to={paths.sensorSettings}>
+            <Settings2 aria-hidden="true" />
+            {intl.formatMessage(m("home.sensors.settings"))}
+          </Link>
+        </Button>
+      ) : null}
+    </header>
+  );
+}
+
 /** The sensors screen, from the module's rail. */
 export default function SensorsScreen() {
   return (
     <HomeMessages>
-      <Readings />
+      <div className="flex flex-col gap-4">
+        <SensorsHeader />
+        <Readings />
+      </div>
     </HomeMessages>
   );
 }
@@ -183,7 +196,7 @@ export default function SensorsScreen() {
 export function SensorsTab() {
   return (
     <HomeMessages>
-      <Readings embedded />
+      <Readings />
     </HomeMessages>
   );
 }

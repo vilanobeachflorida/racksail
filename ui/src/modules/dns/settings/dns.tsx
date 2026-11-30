@@ -706,16 +706,11 @@ function DnsSettings() {
           void settings.refetch();
           void nameservers.refetch();
         }}
-        headingLevel={1}
       />
     );
   }
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="font-semibold text-2xl">{intl.formatMessage(m("dns.server.title"))}</h1>
-        <p className="text-muted-foreground">{intl.formatMessage(m("dns.server.description"))}</p>
-      </header>
+    <div className="flex flex-col gap-6">
       <ServerNameservers current={nameservers.data ?? undefined} />
       <ZoneDefaults settings={settings.data} />
       <DefaultRecords settings={settings.data} />

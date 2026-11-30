@@ -500,8 +500,8 @@ describe("the server's DNS settings", () => {
     });
     render("/settings/dns/server", api);
     expect(await screen.findByRole("heading", { level: 1, name: "DNS" })).toBeInTheDocument();
+    const defaults = (await screen.findByText("Zone defaults")).closest("form") as HTMLElement;
     expect(await axeViolations(document.body)).toEqual([]);
-    const defaults = screen.getByText("Zone defaults").closest("form") as HTMLElement;
     await user.type(within(defaults).getByRole("textbox", { name: /^TTL/ }), "600");
     await user.click(within(defaults).getByRole("button", { name: "Preview" }));
     await waitFor(() =>

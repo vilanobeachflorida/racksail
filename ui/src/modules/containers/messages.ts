@@ -19,8 +19,6 @@ export const messages = {
   routeApp: m("containers.route.app"),
   routeStack: m("containers.route.stack"),
   routeAddStack: m("containers.route.addStack"),
-  settingsEngine: m("containers.settings.engine"),
-  settingsEngineHelp: m("containers.settings.engine.description"),
   commandInstall: m("containers.command.install"),
   commandCompose: m("containers.command.compose"),
   commandTemplate: m("containers.command.template"),

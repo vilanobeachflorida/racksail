@@ -3,6 +3,7 @@ import { Settings2 } from "lucide-react";
 import { useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
+import { useInSettingsFrame } from "@/app/settings/frame";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Alert, Badge } from "@/design/components/ui/display";
@@ -25,6 +26,7 @@ import {
   TableRow,
 } from "@/design/components/ui/table";
 import { useFormat } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { type Role, roles, usePlacement, useRanking } from "../api";
 import { m } from "../m";
 import { ClusterScreen, PanelOnlyNote, refusalText } from "../parts";
@@ -42,13 +44,21 @@ export function PlacementView() {
     ? `/cluster/placement/${encodeURIComponent(placement.id)}/edit`
     : "/cluster/placement/new";
   const policy = ranking.data?.policy;
+  const inSettings = useInSettingsFrame();
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h1 className="font-semibold text-2xl">{t(m("cluster.placement.title"))}</h1>
-          <p className="text-muted-foreground text-sm">{t(m("cluster.placement.description"))}</p>
-        </div>
+      <header
+        className={cn(
+          "flex flex-wrap items-start justify-between gap-4",
+          inSettings && "justify-end empty:hidden",
+        )}
+      >
+        {inSettings ? null : (
+          <div className="flex flex-col gap-1">
+            <h1 className="font-semibold text-2xl">{t(m("cluster.placement.title"))}</h1>
+            <p className="text-muted-foreground text-sm">{t(m("cluster.placement.description"))}</p>
+          </div>
+        )}
         {allowed(placement ? "cluster.placement.update" : "cluster.placement.create") ? (
           <Button asChild variant="outline">
             <Link to={settingsPath}>

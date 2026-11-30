@@ -613,7 +613,6 @@
   "mail.sending.notSetUp": "This server's mail server isn't set up, so the panel needs a relay above to send mail.",
   "mail.sending.settings": "Mail server settings",
   "mail.server.certificate": "Certificate",
-  "mail.server.description": "The mail hostname, the relay outgoing mail goes through, how much may go out, spam filtering and the protocols mail apps reach the server with.",
   "mail.server.direct": "Delivered straight to the recipients' servers",
   "mail.server.hostname": "Mail hostname",
   "mail.server.loadFailed": "The mail server's settings couldn't be loaded",
@@ -628,7 +627,6 @@
   "mail.server.services": "Services",
   "mail.server.settings": "Settings",
   "mail.server.state": "How it stands",
-  "mail.server.title": "Mail server",
   "mail.server.trusted": "Trusted, until {date}",
   "mail.server.viaRelay": "Through {host}",
   "mail.setup.autoconfig": "Thunderbird and others find these at",
@@ -724,7 +722,6 @@
   "mail.trace.spamScore": "Score {score} of {required}: {action, select, no_action {not spam} greylist {greylisted} add_header {marked as spam} rewrite_subject {marked as spam} soft_reject {put off as likely spam} reject {refused} other {{action}}}",
   "mail.trace.status": "{status, select, delivered {Delivered} deferred {Waiting} bounced {Bounced} held {Held} rejected {Refused} discarded {Discarded} other {In the queue}}",
   "mail.trace.title": "Message trace",
-  "mail.webmail.description": "Roundcube, which the mail module keeps as a site: the panel's sign-in opens a mailbox in it, and it takes your theme's colors.",
   "mail.webmail.loadFailed": "Webmail's settings couldn't be loaded",
   "mail.webmail.needsServer": "The mail server sets itself up with the first mail domain; webmail can be set up after that.",
   "mail.webmail.notSetUp": "Webmail isn't set up",
@@ -735,6 +732,5 @@
   "mail.webmail.setUp": "Set up webmail",
   "mail.webmail.settings": "Settings",
   "mail.webmail.state": "How it stands",
-  "mail.webmail.title": "Webmail",
   "mail.webmail.urls": "Where it answers"
 }
