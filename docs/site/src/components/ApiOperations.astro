@@ -21,14 +21,51 @@ type Operation = {
 type Entry = { path: string; method: string; op: Operation };
 
 const methods = ["get", "post", "put", "patch", "delete"];
-const groups = new Map<string, Entry[]>();
+const operations: Entry[] = [];
 for (const [path, item] of Object.entries(doc.paths as unknown as Record<string, Record<string, Operation>>)) {
   for (const method of methods) {
     const op = item[method];
-    if (!op) continue;
-    const tag = op.tags?.[0] ?? "Other";
-    groups.set(tag, [...(groups.get(tag) ?? []), { path, method, op }]);
+    if (op) operations.push({ path, method, op });
   }
+}
+
+// Every module's operations sit under /api/v1/<module>/, and most carry
+// the module's title as their tag; the few a module adds by hand, such as
+// an overview, may carry a shorter one. They're shown with the rest of the
+// module, under the title most of them carry. The core's operations, under
+// /api/v1/core/ and paths of their own, keep the groups their tags make.
+const segment = (path: string) => path.split("/")[3] ?? "";
+const modules = new Set(
+  operations
+    .map(({ op }) => String(op["x-racksail-kind"] ?? "").split(".")[0])
+    .filter((id) => id && id !== "core"),
+);
+const titles = new Map<string, Map<string, number>>();
+for (const { path, op } of operations) {
+  if (!modules.has(segment(path))) continue;
+  const counts = titles.get(segment(path)) ?? new Map<string, number>();
+  const tag = op.tags?.[0] ?? "Other";
+  counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  titles.set(segment(path), counts);
+}
+const moduleTitle = (id: string) => [...titles.get(id)!.entries()].sort((a, b) => b[1] - a[1])[0][0];
+
+// The core's resources are tagged by their plural in one word, such as
+// SigninPolicies; written out, that's Sign-in policies.
+const words: Record<string, string> = { addons: "add-ons", signin: "sign-in" };
+const written = (tag: string) => {
+  if (!/^[A-Z][a-z]+([A-Z][a-z]+)*$/.test(tag)) return tag;
+  const out = tag
+    .split(/(?=[A-Z])/)
+    .map((word) => words[word.toLowerCase()] ?? word.toLowerCase())
+    .join(" ");
+  return out.charAt(0).toUpperCase() + out.slice(1);
+};
+
+const groups = new Map<string, Entry[]>();
+for (const entry of operations) {
+  const group = modules.has(segment(entry.path)) ? moduleTitle(segment(entry.path)) : written(entry.op.tags?.[0] ?? "Other");
+  groups.set(group, [...(groups.get(group) ?? []), entry]);
 }
 for (const entries of groups.values()) {
   entries.sort((a, b) => a.path.localeCompare(b.path) || methods.indexOf(a.method) - methods.indexOf(b.method));
@@ -61,6 +98,8 @@ const traits = (op: Operation) => {
   if (op["x-racksail-destructive"]) out.push("destructive");
   if (op["x-racksail-reversible"]) out.push("can be undone");
   if (op["x-racksail-stream"]) out.push("Server-Sent Events");
+  if (op["x-racksail-step-up"]) out.push("asks the person to confirm it's them");
+  if (op["x-racksail-session"]) out.push("only in the panel, never with an API token");
   return out;
 };
 ---
@@ -84,6 +123,8 @@ const traits = (op: Operation) => {
         const risk = op["x-racksail-risk"] as string | undefined;
         const permission = op["x-racksail-permission"] as string | undefined;
         const signIn = (op.security?.length ?? 0) > 0;
+        const kind = op["x-racksail-kind"] as string | undefined;
+        const output = schemaName(op["x-racksail-output"] as Schema | undefined);
         const notes = traits(op);
         return (
           <article class="api-operation" id={op.operationId}>
@@ -105,12 +146,28 @@ const traits = (op: Operation) => {
                   <dd>{risk}</dd>
                 </>
               )}
+              {kind && (
+                <>
+                  <dt>Kind</dt>
+                  <dd>
+                    <code>{kind}</code>
+                  </dd>
+                </>
+              )}
               <dt>Permission</dt>
               <dd>{signIn ? (permission ? <code>{permission}</code> : "any signed-in user") : "none; no sign-in needed"}</dd>
               {notes.length > 0 && (
                 <>
                   <dt>Behaviour</dt>
                   <dd>{notes.join(", ")}</dd>
+                </>
+              )}
+              {output && (
+                <>
+                  <dt>Output</dt>
+                  <dd>
+                    <code>{output}</code> in the change set's <code>output</code>
+                  </dd>
                 </>
               )}
             </dl>

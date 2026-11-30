@@ -1,12 +1,14 @@
 name: Docs
 
 # Publishes the documentation site to GitHub Pages from main. Pull requests
-# build it in the CI workflow.
+# build it in the CI workflow. The API reference is built from the OpenAPI
+# document, so a change to it publishes the site too.
 on:
   push:
     branches: [main]
     paths:
       - docs/site/**
+      - spec/openapi.json
       - .github/workflows/docs.yml
   workflow_dispatch:
 
