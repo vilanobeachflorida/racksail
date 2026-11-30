@@ -136,6 +136,7 @@
   "error.modules.confirm": "Type {name} to confirm removing it.",
   "error.modules.created_by_system": "Modules come with Racksail; the panel adds them itself.",
   "error.modules.dependency": "{module} needs {needs} to be on first.",
+  "error.modules.elsewhere": "{module} can't stop what it runs on other servers of the cluster: {resources}. Delete them or move them to the panel's own server first, or remove the module with its data.",
   "error.modules.hardware": "{module} can't be turned on here: {reason}.",
   "error.modules.has_resources": "{module} still has {count} resources, and it can't keep them while it is off. Delete them first, or remove the module with its data.",
   "error.modules.in_use": "{module} can't be turned off while {dependents} need it.",

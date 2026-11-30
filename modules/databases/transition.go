@@ -10,18 +10,23 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
+var (
+	_ modules.TransitionPlanner       = (*Module)(nil)
+	_ modules.ServerTransitionPlanner = (*Module)(nil)
+)
+
 // PlanTransition implements modules.TransitionPlanner. Turning the module
 // off stops its servers and Adminer and keeps their data; turning it on
 // again starts them. Removing it also uninstalls what the manifest names
 // with patterns, the PostgreSQL versions it installed, and what it wrote
 // for PostgreSQL's packages and vendors' keys; servers' data goes with
-// their resources unless it is kept. A transition runs on the panel's own
-// server, so the servers that run on another server of a cluster are left
-// to it.
+// their resources unless it is kept. It plans for the server the request
+// names, the panel's own when it names none, and the database servers that
+// run there; Adminer runs on the panel's own alone.
 func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionRequest) (reconcile.Plan, error) {
 	var units, users []string
 	if err := eachServer(ctx, req.Read, func(s *store.Object[ServerSpec, ServerStatus]) {
-		if s.Server != "" {
+		if s.Server != req.Server {
 			return
 		}
 		if s.Status.Unit != "" {
@@ -33,14 +38,16 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 	}); err != nil {
 		return reconcile.Plan{}, err
 	}
-	adminers, _, err := Adminer.List(ctx, req.Read, store.Query{Limit: 1})
-	if err != nil {
-		return reconcile.Plan{}, err
-	}
-	for _, a := range adminers {
-		if !a.Deleted() && a.Status.Phase != "" {
-			units = append(units, adminerUnit)
-			users = append(users, adminerOSUser)
+	if req.Server == "" {
+		adminers, _, err := Adminer.List(ctx, req.Read, store.Query{Limit: 1})
+		if err != nil {
+			return reconcile.Plan{}, err
+		}
+		for _, a := range adminers {
+			if !a.Deleted() && a.Status.Phase != "" {
+				units = append(units, adminerUnit)
+				users = append(users, adminerOSUser)
+			}
 		}
 	}
 	var plan reconcile.Plan
@@ -98,4 +105,13 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 		agent.RemovePath.Titled("Remove the servers' configuration and the vendors' keys", agent.RemovePathInput{Path: configRoot, Recursive: true}),
 		agent.RemovePath.Step(agent.RemovePathInput{Path: clusterConfigPath}),
 	), Effects: plan.Effects}, nil
+}
+
+// PlanServerTransition implements modules.ServerTransitionPlanner: on
+// another server of a cluster, as on the panel's own, turning the module
+// off stops the database servers that run there, turning it on starts
+// them, and removing it removes them with the software and configuration
+// it put there.
+func (m *Module) PlanServerTransition(ctx context.Context, req modules.TransitionRequest) (reconcile.Plan, error) {
+	return m.PlanTransition(ctx, req)
 }

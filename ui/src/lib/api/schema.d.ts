@@ -39550,6 +39550,8 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The other servers of a cluster the module ran something on since it was last removed, which removing it uninstalls its software from too */
+            servers?: string[] | null;
             /**
              * Format: date-time
              * @description When the module last changed state

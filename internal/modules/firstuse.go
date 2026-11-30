@@ -397,6 +397,13 @@ func (m *Manager) turnOffEffects(man *Manifest, current State, shared Shared) []
 		}
 		effects = append(effects, system.Effect{Type: system.EffectService, Action: "stop", Target: s.Unit, Detail: s.Description})
 	}
+	return append(effects, closedPorts(man, shared)...)
+}
+
+// closedPorts are the ports of a module's manifest that turning it off
+// closes, those another module still uses kept.
+func closedPorts(man *Manifest, shared Shared) []system.Effect {
+	var effects []system.Effect
 	for _, p := range man.Ports {
 		if by, ok := shared.Port(portName(p)); ok {
 			effects = append(effects, kept(system.EffectPort, portName(p), by))

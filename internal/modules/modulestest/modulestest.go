@@ -458,8 +458,15 @@ var managedRoots = []string{system.ConfigDir, system.StateDir, system.RuntimesDi
 // packages to look for, such as everything the module's manifest names.
 func (e *Env) Footprint(t testing.TB, packages ...string) Footprint {
 	t.Helper()
+	return MachineFootprint(t, e.Machine, packages...)
+}
+
+// MachineFootprint records what is on a simulated server now, such as
+// another server of a cluster, as Footprint does for the panel's own.
+func MachineFootprint(t testing.TB, m *sim.Machine, packages ...string) Footprint {
+	t.Helper()
 	ctx := context.Background()
-	b := e.Machine.Backend()
+	b := m.Backend()
 	var fp Footprint
 	if len(packages) > 0 {
 		installed, err := b.Packages.Installed(ctx, packages...)

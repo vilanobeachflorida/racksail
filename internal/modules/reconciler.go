@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -29,9 +31,26 @@ type TransitionPlanner interface {
 	PlanTransition(ctx context.Context, req TransitionRequest) (reconcile.Plan, error)
 }
 
+// ServerTransitionPlanner is implemented by modules whose resources may
+// run on other servers of a cluster: it plans a transition for one of
+// them, as PlanTransition does for the panel's own, with the request's
+// Server set and its Usage counting what runs there, and the steps run on
+// that server's agent after the panel's. Removing the module also
+// uninstalls there what UninstallPlan does here, from every server it ran
+// something on. A module without one can't be turned off, or removed
+// keeping its data, while its resources run on another server, since
+// nothing would stop them there; removing it with its data deletes them
+// there, as their reconcilers do, and uninstalls its software.
+type ServerTransitionPlanner interface {
+	PlanServerTransition(ctx context.Context, req TransitionRequest) (reconcile.Plan, error)
+}
+
 // TransitionRequest is what a TransitionPlanner plans for.
 type TransitionRequest struct {
 	Module *Manifest
+	// Server is the other server of a cluster a ServerTransitionPlanner
+	// plans for; empty for the panel's own.
+	Server store.ID
 	// From is the state the module is in, and To the one it goes to: on or
 	// off. Remove says the module's software is being uninstalled.
 	From, To State
@@ -59,6 +78,27 @@ func (m *Manager) Reconciler() reconcile.Reconciler {
 type moduleReconciler struct{ m *Manager }
 
 func (r moduleReconciler) Plan(ctx context.Context, obj *store.Object[ModuleSpec, ModuleStatus], req reconcile.Request) (reconcile.Plan, error) {
+	plan, err := r.planHere(ctx, obj, req)
+	if err != nil || obj.Deleted() {
+		return plan, err
+	}
+	mod, _ := r.m.reg.Get(obj.Spec.Module)
+	elsewhere, err := r.m.elsewhere(ctx, mod, obj, req.Read)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	for _, sp := range elsewhere {
+		effects, err := sp.effects()
+		if err != nil {
+			return reconcile.Plan{}, err
+		}
+		plan.Effects = append(plan.Effects, effects...)
+	}
+	return plan, nil
+}
+
+// planHere plans what a transition does on the panel's own server.
+func (r moduleReconciler) planHere(ctx context.Context, obj *store.Object[ModuleSpec, ModuleStatus], req reconcile.Request) (reconcile.Plan, error) {
 	m := r.m
 	if obj.Deleted() {
 		return reconcile.Plan{}, nil
@@ -187,6 +227,287 @@ func merge(plan, extra reconcile.Plan) reconcile.Plan {
 	return plan
 }
 
+// serverPlan is what a module's transition does on another server of a
+// cluster, whose agent runs its steps.
+type serverPlan struct {
+	server store.ID
+	plan   reconcile.Plan
+}
+
+// effects describe what the plan does there, for the preview.
+func (sp serverPlan) effects() ([]system.Effect, error) {
+	steps, err := agent.PlannedEffects(sp.plan.Steps)
+	if err != nil {
+		return nil, err
+	}
+	out := append(slices.Clone(sp.plan.Effects), steps...)
+	for i := range out {
+		out[i].Server = string(sp.server)
+	}
+	return out, nil
+}
+
+// elsewhere plans what a module's transition does on the other servers of
+// a cluster: its ServerTransitionPlanner starts and stops what its
+// resources run there, and removing it uninstalls its software from every
+// server it ran something on, what another module still uses kept. The
+// steps of each server run after those of the panel's own, in the order
+// of the servers.
+func (m *Manager) elsewhere(ctx context.Context, mod Module, obj *store.Object[ModuleSpec, ModuleStatus], rd store.Reader) ([]serverPlan, error) {
+	if mod == nil || obj.Deleted() {
+		return nil, nil
+	}
+	man := mod.Manifest()
+	current := obj.Status.State
+	if current == "" {
+		current = StateOff
+	}
+	on := obj.Spec.Enabled && !current.IsOn()
+	off := !obj.Spec.Enabled && current.IsOn()
+	removing := !obj.Spec.Enabled && obj.Spec.Removed && !obj.Status.Uninstalled
+	if !on && !off && !removing {
+		return nil, nil
+	}
+	placed, err := m.placed(ctx, rd, man.ID)
+	if err != nil {
+		return nil, err
+	}
+	stp, planner := mod.(ServerTransitionPlanner)
+	if on && !planner {
+		// What its resources run there comes back as they are reconciled
+		// again, once the module is on.
+		return nil, nil
+	}
+	if !on && len(placed) > 0 && !planner {
+		return nil, ErrElsewhere.New("module", man.Name, "resources", m.describe(ctx, rd, placed))
+	}
+	var shared Shared
+	if !on {
+		if shared, err = m.shared(ctx, rd, man.ID); err != nil {
+			return nil, err
+		}
+	}
+	plans := map[store.ID]reconcile.Plan{}
+	plan := func(server store.ID, req TransitionRequest) error {
+		req.Module, req.Server, req.Usage, req.Shared, req.Read = man, server, usageOf(placed[server]), shared, rd
+		extra, err := stp.PlanServerTransition(ctx, req)
+		if err != nil {
+			return err
+		}
+		plans[server] = merge(plans[server], extra)
+		return nil
+	}
+	for _, server := range sortedServers(placed) {
+		switch {
+		case on:
+			if err := plan(server, TransitionRequest{From: current, To: StateOn}); err != nil {
+				return nil, err
+			}
+		case off:
+			if err := plan(server, TransitionRequest{From: current, To: StateOff}); err != nil {
+				return nil, err
+			}
+			// The cluster closes the module's ports there once it is off.
+			plans[server] = merge(plans[server], reconcile.Plan{Effects: closedPorts(man, shared)})
+		}
+	}
+	if removing {
+		servers, err := m.ranOn(ctx, rd, obj, placed)
+		if err != nil {
+			return nil, err
+		}
+		for _, server := range servers {
+			plans[server] = merge(plans[server], UninstallPlan(man, shared))
+			if planner {
+				if err := plan(server, TransitionRequest{From: current, To: StateOff, Remove: true, KeepData: len(placed[server]) > 0}); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	var out []serverPlan
+	for _, server := range sortedServers(plans) {
+		if p := plans[server]; len(p.Steps) > 0 || len(p.Effects) > 0 {
+			out = append(out, serverPlan{server: server, plan: p})
+		}
+	}
+	return out, nil
+}
+
+// placed lists the module's resources that run on other servers of a
+// cluster, by server.
+func (m *Manager) placed(ctx context.Context, rd store.Reader, id string) (map[store.ID][]*store.Resource, error) {
+	out := map[store.ID][]*store.Resource{}
+	for _, kind := range m.KindsOf(id) {
+		if err := m.each(ctx, rd, kind, func(r *store.Resource) {
+			if r.Server != "" {
+				out[r.Server] = append(out[r.Server], r)
+			}
+		}); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// ranOn lists the other servers of a cluster a module's software may be
+// installed on: those its resources run on, and those it ran something on
+// before that are still in the cluster.
+func (m *Manager) ranOn(ctx context.Context, rd store.Reader, obj *store.Object[ModuleSpec, ModuleStatus], placed map[store.ID][]*store.Resource) ([]store.ID, error) {
+	servers := sortedServers(placed)
+	before := append(slices.Clone(obj.Status.Servers), m.serversOf(obj.Spec.Module)...)
+	if len(before) == 0 {
+		return servers, nil
+	}
+	cluster, err := m.clusterServers(ctx, rd)
+	if err != nil {
+		return nil, err
+	}
+	for _, server := range before {
+		// A server that left the cluster took what it had with it.
+		if _, joined := cluster[server]; joined && !slices.Contains(servers, server) {
+			servers = append(servers, server)
+		}
+	}
+	slices.Sort(servers)
+	return servers, nil
+}
+
+// clusterServers names the other servers of a cluster by ID: none while
+// no module provides cluster.servers.
+func (m *Manager) clusterServers(ctx context.Context, rd store.Reader) (map[store.ID]string, error) {
+	reg := m.opts.Services.Capabilities
+	if reg == nil {
+		return nil, nil
+	}
+	servers, err := capabilities.Servers.Get(reg)
+	if err != nil {
+		return nil, nil
+	}
+	list, err := servers.Servers(ctx, rd)
+	if err != nil {
+		return nil, err
+	}
+	out := map[store.ID]string{}
+	for _, s := range list {
+		if s.ID != "" {
+			out[s.ID] = s.Name
+		}
+	}
+	return out, nil
+}
+
+// usageOf counts resources by kind.
+func usageOf(resources []*store.Resource) Usage {
+	u := Usage{}
+	for _, r := range resources {
+		if u.Kinds == nil {
+			u.Kinds = map[string]int{}
+		}
+		u.Kinds[r.Kind]++
+		u.Resources++
+	}
+	return u
+}
+
+func sortedServers[T any](by map[store.ID]T) []store.ID {
+	out := slices.Collect(maps.Keys(by))
+	slices.Sort(out)
+	return out
+}
+
+// describe names a module's resources on other servers for a message,
+// such as "database server shared on db1", the first few of them.
+func (m *Manager) describe(ctx context.Context, rd store.Reader, placed map[store.ID][]*store.Resource) string {
+	const most = 5
+	cluster, _ := m.clusterServers(ctx, rd)
+	var names []string
+	for _, server := range sortedServers(placed) {
+		where := cluster[server]
+		if where == "" {
+			where = string(server)
+		}
+		var here []string
+		for _, r := range placed[server] {
+			here = append(here, m.kindTitle(r.Kind)+" "+m.title(r)+" on "+where)
+		}
+		slices.Sort(here)
+		names = append(names, here...)
+	}
+	if len(names) > most {
+		return strings.Join(names[:most], ", ") + fmt.Sprintf(" and %d more", len(names)-most)
+	}
+	return strings.Join(names, ", ")
+}
+
+// kindTitle is what people call a kind's resources, such as "site".
+func (m *Manager) kindTitle(kind string) string {
+	if k, ok := m.kindRegistry().Get(kind); ok {
+		return strings.ToLower(k.Info().Title)
+	}
+	return kind
+}
+
+// title is what a resource is called: its kind's title field, or its ID.
+func (m *Manager) title(r *store.Resource) string {
+	k, ok := m.kindRegistry().Get(r.Kind)
+	if !ok || k.Info().UI.TitleField == "" {
+		return string(r.ID)
+	}
+	var v any
+	if json.Unmarshal(r.Spec, &v) != nil {
+		return string(r.ID)
+	}
+	for _, key := range strings.Split(k.Info().UI.TitleField, ".") {
+		fields, _ := v.(map[string]any)
+		v = fields[key]
+	}
+	if list, ok := v.([]any); ok && len(list) > 0 {
+		v = list[0]
+	}
+	if name, ok := v.(string); ok && name != "" {
+		return name
+	}
+	return string(r.ID)
+}
+
+// kindRegistry is the panel's kinds.
+func (m *Manager) kindRegistry() *store.KindRegistry {
+	if kinds := m.opts.Services.Kinds; kinds != nil {
+		return kinds
+	}
+	return store.Kinds()
+}
+
+// onServer runs a module's steps on another server of a cluster: through
+// the executor, which reports them to the job, when it reaches other
+// servers, and straight to the server's agent otherwise.
+type onServer struct {
+	m      *Manager
+	ex     reconcile.Executor
+	owner  store.ID
+	server store.ID
+}
+
+func (o onServer) Run(ctx context.Context, steps []agent.Step) ([]agent.StepResult, error) {
+	if len(steps) == 0 {
+		return nil, nil
+	}
+	if se, ok := o.ex.(reconcile.ServerExecutor); ok {
+		ex, err := se.OnServer(ctx, o.server)
+		if err != nil {
+			return nil, fmt.Errorf("reaching the server %s: %w", o.server, err)
+		}
+		return ex.Run(ctx, steps)
+	}
+	svc := o.m.opts.Services
+	client, err := capabilities.AgentOf(ctx, svc.Capabilities, svc.Agent, o.server)
+	if err != nil {
+		return nil, fmt.Errorf("reaching the server %s: %w", o.server, err)
+	}
+	return agent.Execute(ctx, client, steps, agent.CallOptions{Owner: o.owner}, nil)
+}
+
 // name returns a module's name, or its id when it isn't registered.
 func (m *Manager) name(id string) string {
 	if man, err := m.manifest(id); err == nil {
@@ -273,21 +594,40 @@ func (r moduleReconciler) Apply(ctx context.Context, obj *store.Object[ModuleSpe
 		_ = m.stop(ctx, id)
 		return st, nil
 	}
+	// What the transition does on other servers of a cluster runs after
+	// what it does here.
+	elsewhere, err := m.elsewhere(ctx, mod, obj, m.opts.Services.Store)
+	if err != nil {
+		e := i18n.From(err)
+		st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
+		return st, err
+	}
 	// The way to the new state is shown while it takes time.
 	removing := obj.Spec.Removed && !st.Uninstalled
+	busy := len(plan.Steps) > 0 || len(elsewhere) > 0
 	switch {
-	case !obj.Spec.Enabled && removing && len(plan.Steps) > 0:
+	case !obj.Spec.Enabled && removing && busy:
 		m.writeState(ctx, obj, StateRemoving)
-	case !obj.Spec.Enabled && from.IsOn() && len(plan.Steps) > 0:
+	case !obj.Spec.Enabled && from.IsOn() && busy:
 		m.writeState(ctx, obj, StateStopping)
 	}
-	err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, now)
+	err = reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, now)
+	for i := 0; err == nil && i < len(elsewhere); i++ {
+		sp := elsewhere[i]
+		err = reconcile.ApplySteps(ctx, obj.Generation, sp.plan, onServer{m: m, ex: ex, owner: obj.ID, server: sp.server}, &st.Status, now)
+	}
 	if err != nil {
 		// The status recorded keeps the state it was in.
 		m.remember(&store.Object[ModuleSpec, ModuleStatus]{Meta: obj.Meta, Spec: obj.Spec, Status: obj.Status})
+		st.Servers = m.serversOf(id)
 		return st, err
 	}
 	st.Uninstalled = obj.Spec.Removed
+	if removing && !obj.Spec.Enabled {
+		// Its software is gone from every server it ran something on.
+		m.forgetServers(id)
+	}
+	st.Servers = m.serversOf(id)
 	usage, uerr := m.usage(ctx, m.opts.Services.Store, id)
 	if uerr == nil {
 		st.Usage = usage
@@ -350,6 +690,9 @@ func (m *Manager) writeState(ctx context.Context, obj *store.Object[ModuleSpec, 
 	if m.opts.Services.Store == nil {
 		return
 	}
+	m.statusMu.Lock()
+	defer m.statusMu.Unlock()
+	st.Servers = m.serversOf(obj.Spec.Module)
 	if err := store.SetStatus(context.WithoutCancel(ctx), m.opts.Services.Store, obj.ID, st); err != nil {
 		m.opts.Log.Warn("recording a module's state", "module", obj.Spec.Module, "error", err)
 	}
@@ -474,6 +817,15 @@ func (g *gated) Apply(ctx context.Context, req reconcile.Request, plan reconcile
 			status = json.RawMessage("{}")
 		}
 		return status, nil
+	}
+	// What runs on another server of a cluster may install the module's
+	// software there, which removing the module uninstalls.
+	if res := req.Resource; res != nil && res.Server != "" && !res.Deleted() && len(plan.Steps) > 0 {
+		if id, ok := g.m.ModuleOf(res.Kind); ok {
+			if err := g.m.RanOn(ctx, id, res.Server); err != nil {
+				g.m.opts.Log.Warn("recording where a module runs something", "module", id, "server", res.Server, "error", err)
+			}
+		}
 	}
 	return g.rec.Apply(ctx, req, plan, ex)
 }

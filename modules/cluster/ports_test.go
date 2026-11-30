@@ -134,6 +134,40 @@ func TestPortsOpenOnceTheirUsersChange(t *testing.T) {
 	opens("10.0.0.10 . 5432")
 }
 
+// Turning off the module whose servers take other servers' connections
+// closes their ports, as what provides them goes with it.
+func TestPortsCloseWithTheirModule(t *testing.T) {
+	ctx := t.Context()
+	ports := &portsOf{}
+	e, _, web2, machine := clusterOfTwoWith(t, nil, nil, modulestest.StandIn("databases", capabilities.Databases.Provide(ports)))
+	e.TurnOn(t, "databases")
+	remote := agent.NewLocal(machine.Backend(), nil)
+	if _, err := agent.ApplyFirewall.Call(ctx, remote, agent.ApplyFirewallInput{Ruleset: racksailRuleset(t)}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	opens := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			got := strings.Join(setElements(t, remote, system.ClusterTCPSet, false), ", ")
+			if got == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("web2 opens %q, want %q", got, want)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	ports.set(capabilities.ClusterPort{Server: web2, Port: 3306, From: []netip.Prefix{single("10.0.0.10")}})
+	if err := e.Events.Publish(ctx, events.Event{Type: "databases.user.created", Severity: events.SeverityInfo, Message: "A user was made."}); err != nil {
+		t.Fatal(err)
+	}
+	opens("10.0.0.10 . 3306")
+	e.TurnOff(t, "databases")
+	opens("")
+}
+
 // databaseServerStandIn stands in for the databases module's servers.
 var databaseServerStandIn = store.Define[serverStandInSpec, store.Status](store.KindInfo{
 	Name: databaseServerKind, Prefix: "tdbserver", Scope: store.ScopeServer, Levels: []store.ScopeLevel{store.ScopeAccount},

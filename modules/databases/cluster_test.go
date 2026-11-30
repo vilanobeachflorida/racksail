@@ -206,8 +206,8 @@ func (c *db1Apart) Agent(ctx context.Context, server store.ID) (agent.Client, er
 func (c *db1Apart) Moved(ctx context.Context, resource, server store.ID) error { return nil }
 
 // Turning the module off and on again stops and starts the servers on the
-// panel's own server, where its transitions run, and leaves the one that
-// runs on another server of the cluster running there.
+// panel's own server and the one that runs on another server of the
+// cluster alike, each on its own server.
 func TestTurnOffInACluster(t *testing.T) {
 	ctx := context.Background()
 	machine := sim.New(sim.Options{Hostname: "db1"})
@@ -232,10 +232,11 @@ func TestTurnOffInACluster(t *testing.T) {
 
 	te.TurnOff(t, "databases")
 	te.RequireUnit(t, "racksail-db-main.service", "inactive")
-	if !running("racksail-db-shared.service") {
-		t.Error("turning the module off stopped the server on db1")
+	if running("racksail-db-shared.service") {
+		t.Error("turning the module off left the server on db1 running")
 	}
 	te.TurnOn(t, "databases")
+	te.Settle(t)
 	te.RequireUnit(t, "racksail-db-main.service", "active")
 	if !running("racksail-db-shared.service") {
 		t.Error("the server on db1 doesn't run after turning the module on")
