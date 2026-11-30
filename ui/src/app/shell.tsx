@@ -5,7 +5,10 @@ import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { Toaster } from "@/design/components/ui/toaster";
+import { streams } from "@/lib/api/operations";
 import { jobDone } from "@/lib/changes";
+import type { TimelineEvent } from "@/lib/events";
+import { useLiveEvents } from "@/lib/live";
 import { useMediaQuery } from "@/lib/media";
 import { AddonEntriesWatch } from "./addons";
 import { AssistantDock } from "./assistant-dock";
@@ -13,6 +16,7 @@ import { BrandMark, useBrandName } from "./brand";
 import { ChangeTrackerProvider } from "./changes/tracker";
 import { RouteAnnouncer, useRouteFocus } from "./focus";
 import { ImpersonationBanner } from "./identity/banner";
+import { useSession } from "./identity/session";
 import { useJobs } from "./jobs";
 import { messages } from "./messages";
 import {
@@ -126,6 +130,30 @@ function WithRests({ children }: { children: ReactNode }) {
   return useRestsReady(useActiveModules()) ? children : null;
 }
 
+/**
+ * Reads the session again when a module is turned on, off or removed, by
+ * anyone and from anywhere, a profile included: the session says which
+ * modules are on, and with them what the rail, routes, cards and screens
+ * offer. The timeline reports it once the change has applied, when the
+ * session has the module's new state, which a read right after asking for
+ * the change would miss. It listens on the stream the jobs follow already.
+ */
+function ModuleStatesWatch() {
+  const { refresh } = useSession();
+  const reload = () => void refresh();
+  useLiveEvents<TimelineEvent>(
+    streams.events,
+    ["event"],
+    (event) => {
+      if (event.data.kind === "core.module") {
+        reload();
+      }
+    },
+    reload,
+  );
+  return null;
+}
+
 function Frame() {
   const intl = useIntl();
   const shell = useShell();
@@ -225,6 +253,7 @@ function Frame() {
         </Suspense>
       ) : null}
       <AddonEntriesWatch />
+      <ModuleStatesWatch />
       <ModuleOverlays />
       <RouteAnnouncer text={announcement} />
       <Toaster />
