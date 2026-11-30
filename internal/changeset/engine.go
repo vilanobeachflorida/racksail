@@ -1728,10 +1728,23 @@ func (e *Engine) Apply(ctx context.Context, req ApplyRequest) (*ChangeSet, error
 
 // samePlan reports whether a new plan does what a preview showed: the same
 // changes to the same resources, the same specs, and the same effects on the
-// machine. Changes hooks added are compared without the IDs they chose for
-// new resources, which differ every time.
+// machine. The IDs hooks chose for the resources they add differ every time,
+// so they are compared by their place among those resources, wherever they
+// appear: a certificate a hook adds for a server it adds names the server.
 func samePlan(preview, now *ChangeSet) bool {
 	return bytes.Equal(fingerprint(preview), fingerprint(now))
+}
+
+// addedIDs replaces the IDs of the resources hooks add with their place
+// among them.
+func addedIDs(cs *ChangeSet) *strings.Replacer {
+	var pairs []string
+	for _, c := range cs.Changes {
+		if c.Source != RequestSource && c.Op == OpCreate && c.ID != "" {
+			pairs = append(pairs, string(c.ID), fmt.Sprintf("added-%d", len(pairs)/2))
+		}
+	}
+	return strings.NewReplacer(pairs...)
 }
 
 func fingerprint(cs *ChangeSet) []byte {
@@ -1754,15 +1767,11 @@ func fingerprint(cs *ChangeSet) []byte {
 	}
 	var changes []change
 	for _, c := range cs.Changes {
-		id := c.ID
-		if c.Source != RequestSource && c.Op == OpCreate {
-			id = ""
-		}
 		after, _ := decodeAny(c.After)
 		input, _ := decodeAny(c.Input)
 		steps, _ := decodeAny(c.Steps)
 		changes = append(changes, change{
-			Op: string(c.Op), Action: c.Action, Kind: c.Kind, ID: id, Scope: c.Scope, Server: c.Server,
+			Op: string(c.Op), Action: c.Action, Kind: c.Kind, ID: c.ID, Scope: c.Scope, Server: c.Server,
 			Labels: c.Labels, After: after, Input: input, Source: c.Source, Steps: steps,
 		})
 	}
@@ -1778,5 +1787,6 @@ func fingerprint(cs *ChangeSet) []byte {
 		Effects   []effect
 		Conflicts int
 	}{changes, effects, len(cs.Conflicts)})
-	return raw
+	// IDs are letters, digits and underscores, which JSON leaves as they are.
+	return []byte(addedIDs(cs).Replace(string(raw)))
 }
