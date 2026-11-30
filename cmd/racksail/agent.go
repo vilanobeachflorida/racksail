@@ -49,6 +49,7 @@ func newAgentCommand() *cobra.Command {
 			if err := checkRegistries(); err != nil {
 				return err
 			}
+			started := startingUp()
 			if socket != "" && !simulated {
 				// The panel, the agent's unit and the add-ons' sandboxes only
 				// know the standard socket.
@@ -117,6 +118,7 @@ func newAgentCommand() *cobra.Command {
 
 			ctx, cancel := context.WithCancel(cmd.Context())
 			defer cancel()
+			started(ctx)
 			var tasks []func() error
 			tasks = append(tasks, func() error { return srv.Serve(ctx, ln) })
 			if joined {

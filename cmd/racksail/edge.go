@@ -34,6 +34,7 @@ func newEdgeCommand() *cobra.Command {
 				return err
 			}
 			log := useLogger(os.Stderr, cfg.Log)
+			started := startingUp()
 			admin, activated, err := adminListener(socket, log)
 			if err != nil {
 				return err
@@ -53,6 +54,7 @@ func newEdgeCommand() *cobra.Command {
 				return err
 			}
 			log.Info("edge waiting for routes", "socket", admin.Addr().String(), "state", stateDir)
+			started(cmd.Context())
 			return e.Run(cmd.Context(), admin)
 		},
 	}

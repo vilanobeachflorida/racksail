@@ -53,6 +53,7 @@ func newDevCommand() *cobra.Command {
 			}
 			log := useLogger(os.Stderr, cfg.Log)
 			ctx := cmd.Context()
+			started := startingUp()
 			d, err := newDevServer(ctx, cfg, dataDir, fresh, log)
 			if err != nil {
 				return err
@@ -76,6 +77,7 @@ func newDevCommand() *cobra.Command {
 				return err
 			}
 			srv := newHTTPServer(cfg.Panel.Listen, d.core.handler(apiServer), apiServer, log)
+			started(ctx)
 			log.Info("racksail dev is running", "panel", "http://"+cfg.Panel.Listen, "data", dataDir, "edge", "https://"+cfg.Edge.HTTPS)
 			return serveUntilDone(ctx, srv, false)
 		},

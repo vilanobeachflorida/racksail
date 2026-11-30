@@ -36,6 +36,7 @@ func newPanelCommand() *cobra.Command {
 			}
 			log := useLogger(os.Stderr, cfg.Log)
 			ctx := cmd.Context()
+			started := startingUp()
 			// The edge reaches the panel over the Unix socket systemd passes
 			// in, where requests carry a forwarded client address the panel
 			// believes. Started by hand, or by units from before the socket,
@@ -71,6 +72,7 @@ func newPanelCommand() *cobra.Command {
 				servePanelSocket(ctx, socket, c.handler(apiServer), log)
 			}
 			srv := newHTTPServer(cfg.Panel.Listen, c.handler(apiServer), apiServer, log)
+			started(ctx)
 			if cfg.Panel.Insecure {
 				return serveUntilDone(ctx, srv, false)
 			}
