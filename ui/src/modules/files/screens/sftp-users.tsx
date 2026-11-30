@@ -201,6 +201,7 @@ function UserForm({
                   {...control}
                   value={directory}
                   placeholder="sites/example.com"
+                  translate="no"
                   onChange={(e) => setDirectory(e.target.value)}
                 />
               )}
@@ -242,6 +243,7 @@ function UserForm({
                   className="font-mono text-xs"
                   value={keys}
                   placeholder="ssh-ed25519 AAAA… name@laptop"
+                  translate="no"
                   onChange={(e) => setKeys(e.target.value)}
                 />
               )}
