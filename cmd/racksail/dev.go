@@ -22,10 +22,12 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
+	"github.com/vilanobeachflorida/racksail/modules/dns"
 )
 
 func newDevCommand() *cobra.Command {
@@ -159,6 +161,13 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 	// Nothing reaches outside the simulated server: recipes' downloads come
 	// from its own, and their health checks visit sites on the edge here.
 	reach := outside{downloads: simulatedUpstream(backend), visits: edgeVisitor(d.edge)}
+	// What the world's DNS answers, which deliverability and propagation
+	// checks ask, is what the simulated server's name server serves.
+	if m, ok := modules.Default().Get("dns"); ok {
+		if names, ok := m.(*dns.Module); ok {
+			names.UseResolver(dns.SimulatedWorld(machine))
+		}
+	}
 	if d.core, err = newCore(ctx, cfg, log, agent.NewLocalRuntime(d.runtime), devRouter{Table: table, edge: d.edge}, false, reach); err != nil {
 		machine.Close()
 		return nil, err

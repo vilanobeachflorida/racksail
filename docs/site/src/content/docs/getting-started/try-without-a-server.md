@@ -22,7 +22,7 @@ To work on Racksail itself, `make dev` runs the same thing plus the UI's develop
 
 ## What's simulated
 
-The simulated server looks like a fresh install with a few empty disks and a network interface. When the panel installs a package, writes a file, starts a service or creates a disk pool, the simulated server changes the way a real one would, so previews, jobs, health checks and undo all behave as they do on a server. It also takes about as long as a small real server to install packages and start services. What reaches the outside world, such as certificates and email delivery, is simulated too.
+The simulated server looks like a fresh install with a few empty disks and a network interface. When the panel installs a package, writes a file, starts a service or creates a disk pool, the simulated server changes the way a real one would, so previews, jobs, health checks and undo all behave as they do on a server. It also takes about as long as a small real server to install packages and start services. What reaches the outside world, such as certificates and email delivery, is simulated too, and the world's DNS answers with what the simulated server's own name server serves, so checks of a domain's records find what it publishes.
 
 ## Options
 
