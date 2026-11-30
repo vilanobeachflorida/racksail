@@ -110,6 +110,28 @@ export async function accountZone(request: APIRequestContext, account: string, n
     .toBe("ready");
 }
 
+/** How far along a resource is, as an answer of the API says. */
+async function phase(request: APIRequestContext, path: string): Promise<string> {
+  const answer = await request.get(path);
+  return answer.ok() ? (((await answer.json()) as { status?: { phase?: string } }).status?.phase ?? "") : "";
+}
+
+/**
+ * Makes a resource through the API, for journeys that need one their own
+ * journey makes in the panel, and returns its ID once it reaches a phase:
+ * ready, unless it waits for something more, as a site from Git waits for
+ * its first deploy.
+ */
+export async function make(request: APIRequestContext, path: string, kind: string, body: object, reached = "ready"): Promise<string> {
+  const answer = await request.post(path, { data: body });
+  expect(answer.ok(), await answer.text()).toBe(true);
+  const { changes } = (await answer.json()) as { changes: { kind: string; id: string }[] };
+  const id = changes.find((c) => c.kind === kind)?.id ?? "";
+  expect(id, `the ${kind}'s ID`).not.toBe("");
+  await expect.poll(() => phase(request, `${path}/${id}`), { timeout: 120_000, message: `${id} is ${reached}` }).toBe(reached);
+  return id;
+}
+
 /** The ID at the end of the address on screen, such as a resource's after its page opened. */
 export function lastSegment(page: Page): string {
   return new URL(page.url()).pathname.split("/").filter(Boolean).at(-1) ?? "";
