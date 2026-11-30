@@ -168,11 +168,30 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		Config: cfg, Store: st, Kinds: kinds, Jobs: queue, Events: timeline, Audit: timeline,
 		Agent: agentClient, Edge: router, Secrets: vault, Log: log,
 	}
-	manager := modules.NewManager(reg, modules.ManagerOptions{Facts: facts, Services: svc, Enqueue: runner.Enqueue, Log: log})
+	manager := modules.NewManager(reg, modules.ManagerOptions{Facts: facts, Services: svc, Enqueue: runner.Enqueue, Unplace: runner.Unplace, Log: log})
 	svc.Modules = manager
 	// What modules provide each other is available while the module that
 	// provides it is on; they provide it once every service is built.
 	svc.Capabilities = modules.NewCapabilities(manager)
+	// Resources placed on other servers of a cluster reconcile through
+	// those servers' agents, which the cluster module reaches.
+	runner.Agents = func(ctx context.Context, server store.ID) (agent.Client, error) {
+		servers, err := capabilities.Servers.Get(svc.Capabilities)
+		if err != nil {
+			return nil, err
+		}
+		return servers.Agent(ctx, server)
+	}
+	runner.Facts = func(ctx context.Context, server store.ID) (system.MachineFacts, error) {
+		if server == "" {
+			return facts(ctx)
+		}
+		client, err := runner.AgentFor(ctx, server)
+		if err != nil {
+			return system.MachineFacts{}, err
+		}
+		return agent.GetFacts.Call(ctx, client, agent.Empty{}, agent.CallOptions{})
+	}
 	if err := recs.Register(manager.Reconciler()); err != nil {
 		return nil, err
 	}
@@ -269,6 +288,8 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		Store: st, Kinds: kinds, Runner: runner, Jobs: queue, Events: timeline, Audit: timeline,
 		Hooks: hookRunner, Authorizer: authorizer, Secrets: vault, Storage: changeSets,
 		Retention: changeset.Retention{Finished: time.Duration(keep.ChangeSets)}, Log: log,
+		// New resources go where the cluster's placement puts them.
+		Place: capabilities.Placer(svc.Capabilities),
 	})
 	if err != nil {
 		return nil, err

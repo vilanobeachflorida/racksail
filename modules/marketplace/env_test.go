@@ -290,7 +290,7 @@ func shortTemp(t *testing.T) string {
 	return dir
 }
 
-func newEnv(t *testing.T) *testEnv {
+func newEnv(t *testing.T, extra ...modules.Module) *testEnv {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
 	te := &testEnv{t: t, mod: New(), catalog: newCatalogServer(t), sockets: shortTemp(t), places: accountPlaces{}}
@@ -332,7 +332,7 @@ func newEnv(t *testing.T) *testEnv {
 			svc.Addons = runtime
 			return slices.Concat(svc.Recipes.Reconcilers(), []reconcile.Reconciler{svc.Catalogs.Reconciler()}, runtime.Reconcilers())
 		},
-	}, newNotesModule(), te.mod)
+	}, append([]modules.Module{newNotesModule(), te.mod}, extra...)...)
 	te.Env, te.runtime = e, runtime
 	// As the panel does, installations are held to their catalog, add-ons
 	// to what was approved and themes to their files.

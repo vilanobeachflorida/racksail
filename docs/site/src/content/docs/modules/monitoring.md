@@ -22,6 +22,8 @@ Every minute, monitoring records:
 - **The edge**: each site's and app's requests, bandwidth, server errors and response times.
 - **Each module's own figures**, such as a database server's connections or the mail queue's length, from every module that is on.
 
+On a [cluster](../cluster/), what the edge of every server serves is counted: a site that runs on another server has its requests, bandwidth and analytics read from that server's edge and its access log. The server's own metrics, what runs, and the journals are those of the panel's own server; the Cluster module records whether each other server answers and how much room it has.
+
 Values are kept per minute for 2 days, rolled up per hour for 90 days and per day after that. Charts of a longer range use the coarser values, each point with its average, lowest and highest value. The settings change how long each is kept.
 
 ## The timeline

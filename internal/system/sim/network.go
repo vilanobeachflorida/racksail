@@ -83,10 +83,15 @@ func (f simFirewall) Apply(ctx context.Context, ruleset []byte) error {
 	}
 	m.ruleset = bytes.Clone(ruleset)
 	// As nft replaces Racksail's tables: the sets whose addresses expire,
-	// such as bans, keep them when the new ruleset declares them too, and
-	// every other set starts empty, to be filled again by what fills it.
+	// such as bans, keep them when the new ruleset declares them too, as do
+	// the cluster's sets, and every other set starts empty, to be filled
+	// again by what fills it.
 	for key := range m.sets {
-		if !slices.ContainsFunc(kept, func(ref system.SetRef) bool { return setKey(ref) == key }) {
+		cluster := false
+		if parts := strings.Fields(key); len(parts) == 3 {
+			cluster = strings.HasPrefix(parts[2], "cluster_") && m.rulesetHasSet(key)
+		}
+		if !cluster && !slices.ContainsFunc(kept, func(ref system.SetRef) bool { return setKey(ref) == key }) {
 			delete(m.sets, key)
 		}
 	}
@@ -124,8 +129,14 @@ func (m *Machine) rulesetHasSet(key string) bool {
 }
 
 // validElement reports whether a set may hold v: an address or a network,
-// or a control group of a set of cgroups.
-func validElement(v string) bool { return system.ValidSetElement(v) || system.ValidCgroupPath(v) }
+// or a control group of a set of cgroups, and a network and a port in the
+// cluster's sets of them alone, as nft refuses an element of another type.
+func validElement(set, v string) bool {
+	if strings.HasPrefix(set, system.ClusterTCPSet+"_") {
+		return system.ValidPortElement(v)
+	}
+	return system.ValidSetElement(v) || system.ValidCgroupPath(v)
+}
 
 func (f simFirewall) AddElements(ctx context.Context, set system.SetRef, elems ...system.SetElement) error {
 	if !set.Valid() {
@@ -147,7 +158,7 @@ func (f simFirewall) AddElements(ctx context.Context, set system.SetRef, elems .
 		m.sets[key] = map[string]time.Time{}
 	}
 	for _, e := range elems {
-		if !validElement(e.Value) {
+		if !validElement(set.Set, e.Value) {
 			return invalid("set element %q", e.Value)
 		}
 		var expires time.Time

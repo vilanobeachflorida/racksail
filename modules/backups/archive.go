@@ -112,6 +112,14 @@ func (m *Module) exportAccount(ctx context.Context, svc *modules.Services, scope
 			if !withData {
 				continue
 			}
+			// The data of what runs on another server of the cluster is
+			// there, out of the archive's reach.
+			if len(ex.Steps) > 0 || len(ex.Contents) > 0 {
+				if err := onPanel(ctx, svc, res); err != nil {
+					out.Skipped = append(out.Skipped, string(res.ID)+": "+i18n.From(err).Message)
+					continue
+				}
+			}
 			out.Manifest.Contents = append(out.Manifest.Contents, ex.Contents...)
 			out.Steps = append(out.Steps, ex.Steps...)
 			if data != nil {
@@ -608,6 +616,10 @@ func (m *Module) planImport(ctx context.Context, svc *modules.Services, scope st
 		}
 		if !underAny(req.Path, []string{accountHome(acct.Spec.Slug)}) && !serverAdmin(ctx, svc) {
 			return nil, ErrBadArchive.New("reason", "an account's archive is imported from its own directory")
+		}
+		// What an import puts in place goes on the panel's own server.
+		if acct.Server != "" {
+			return nil, otherServer(serverNames(ctx, svc), "Account "+acct.Spec.Slug, acct.Server)
 		}
 	}
 	room, err := roomForImport(ctx, svc, scope)

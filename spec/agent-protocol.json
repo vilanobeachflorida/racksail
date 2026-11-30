@@ -3358,6 +3358,96 @@
         ],
         "type": "object"
       },
+      "ClusterPlaceCopyInput": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "A file or directory inside a copy this server received for a standby pair or a move, under the cluster's directory",
+            "type": "string"
+          },
+          "to": {
+            "description": "Where it goes on this server; made when missing",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "ClusterPlaceCopyResult": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "description": "Bytes placed",
+            "format": "int64",
+            "type": "integer"
+          },
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "files": {
+            "description": "Files placed",
+            "format": "int64",
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "Links that would have pointed outside where they were placed, which were left out",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "bytes",
+          "changed"
+        ],
+        "type": "object"
+      },
+      "ClusterReachInput": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "description": "The other server's addresses, those visitors reach it at",
+            "items": {
+              "format": "ip",
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "addresses"
+        ],
+        "type": "object"
+      },
+      "ClusterReachResult": {
+        "additionalProperties": false,
+        "properties": {
+          "reached": {
+            "description": "The first address and port that took the connection, in the order given; empty when none did",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ConfigureUpdatesInput": {
         "additionalProperties": false,
         "properties": {
@@ -7239,6 +7329,53 @@
         ],
         "type": "object"
       },
+      "EdgeAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "description": "The answer's JSON body"
+          },
+          "status": {
+            "description": "The answer's HTTP status",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "EdgeRequestInput": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "description": "The request's JSON body"
+          },
+          "method": {
+            "description": "The request's method",
+            "enum": [
+              "GET",
+              "PUT",
+              "POST",
+              "DELETE"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "description": "The admin API's path, with its query",
+            "examples": [
+              "/routes"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "path"
+        ],
+        "type": "object"
+      },
       "Effect": {
         "additionalProperties": false,
         "properties": {
@@ -7272,6 +7409,10 @@
             "description": "Estimated memory use in bytes",
             "format": "int64",
             "type": "integer"
+          },
+          "server": {
+            "description": "The cluster server it happens on; empty for the panel's own server",
+            "type": "string"
           },
           "source": {
             "description": "Where a download comes from",
@@ -19714,6 +19855,10 @@
             "description": "Where the snapshot is",
             "type": "string"
           },
+          "server": {
+            "description": "The cluster server the snapshot is on, as the panel records it; empty for the panel's own server",
+            "type": "string"
+          },
           "source": {
             "description": "The subvolume, such as /srv/racksail",
             "type": "string"
@@ -23193,7 +23338,7 @@
   "info": {
     "description": "The typed operations the panel can ask the agent to run. Every operation validates its input and is idempotent; with check=true it reports what it would change without changing anything. Every call is recorded in the agent's audit trail. Streams move data too large for JSON, such as Btrfs send streams.",
     "title": "Racksail agent protocol",
-    "version": "2.0.0"
+    "version": "2.1.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -27416,6 +27561,119 @@
           }
         },
         "summary": "Read a disk's health",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/EdgeRequest": {
+      "post": {
+        "description": "Sends one request to the admin API of the server's edge, on its socket, and returns the answer unchanged; systemd starts the edge on the first request. The panel of a cluster sets the routes of what runs on another server on that server's edge this way, and answers the questions the edge asks. Only the routing table, the questions and answers, the cache, the access logs and what the edge reports may be reached, never its settings or the keys it keeps. The edge checks every route it is given.",
+        "operationId": "EdgeRequest",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EdgeRequestInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EdgeAnswer"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Send a request to the edge",
         "tags": [
           "core"
         ]
@@ -46119,6 +46377,232 @@
         "summary": "Switch to a runtime build",
         "tags": [
           "builder"
+        ]
+      }
+    },
+    "/v1/ops/cluster.PlaceCopy": {
+      "post": {
+        "description": "Copies a file or directory out of a copy this server received from another server, for a standby pair or a move, into where it belongs here, replacing what is there, with the modes and owners the files had. Symbolic links are copied as links, never followed, and those that would point outside are left out.",
+        "operationId": "cluster.PlaceCopy",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClusterPlaceCopyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterPlaceCopyResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Put a copy's files in place",
+        "tags": [
+          "cluster"
+        ]
+      }
+    },
+    "/v1/ops/cluster.Reach": {
+      "post": {
+        "description": "Connects to ports 443 and 80 of each address given, all at once, and says the first, in the order given, that took the connection within five seconds. Nothing is sent: the standby of a pair asks it of its primary when the panel doesn't reach the primary.",
+        "operationId": "cluster.Reach",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClusterReachInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterReachResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Try to reach another server's websites",
+        "tags": [
+          "cluster"
         ]
       }
     },

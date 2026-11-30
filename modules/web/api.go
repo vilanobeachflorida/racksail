@@ -205,6 +205,10 @@ func (m *Module) readLogs(ctx context.Context, svc *modules.Services, site *stor
 	}
 	sd := SiteDir{Account: acct, Name: site.Spec.Name}
 	out := []LogLine{}
+	client, err := m.agentOf(ctx, svc, site.Server)
+	if err != nil {
+		return nil, err
+	}
 	switch in.Source {
 	case LogPHP, LogDeploy:
 		name := "php-error.log"
@@ -218,7 +222,7 @@ func (m *Module) readLogs(ctx context.Context, svc *modules.Services, site *stor
 			}
 			name = "deploy-" + release + ".log"
 		}
-		res, err := ReadLog.Call(ctx, svc.Agent, ReadLogInput{Site: sd, Name: name, Lines: lines, Grep: in.Grep}, agent.CallOptions{Owner: site.ID})
+		res, err := ReadLog.Call(ctx, client, ReadLogInput{Site: sd, Name: name, Lines: lines, Grep: in.Grep}, agent.CallOptions{Owner: site.ID})
 		if err != nil {
 			return nil, err
 		}
@@ -233,7 +237,11 @@ func (m *Module) readLogs(ctx context.Context, svc *modules.Services, site *stor
 			out = append(out, line)
 		}
 	case LogAccess:
-		reader, ok := m.edge().(edge.AccessLogReader)
+		router, err := m.edgeOf(ctx, site.Server)
+		if err != nil {
+			return nil, err
+		}
+		reader, ok := router.(edge.AccessLogReader)
 		if !ok {
 			return out, nil
 		}
@@ -246,7 +254,7 @@ func (m *Module) readLogs(ctx context.Context, svc *modules.Services, site *stor
 			out = append(out, LogLine{Time: e.Time, Source: LogAccess, Message: fmt.Sprintf("%s %s %s %d", e.IP, e.Method, e.Host+e.Path, e.Status), Access: &entries[i]})
 		}
 	default:
-		page, err := agent.ReadJournal.Call(ctx, svc.Agent, agent.ReadJournalInput{Query: system.JournalQuery{
+		page, err := agent.ReadJournal.Call(ctx, client, agent.ReadJournalInput{Query: system.JournalQuery{
 			Units: siteServiceUnits(site.Status.Units), Namespace: acct, Since: in.Since, Grep: in.Grep, Limit: lines, Newest: true,
 		}}, agent.CallOptions{Owner: site.ID})
 		if err != nil {
@@ -335,13 +343,14 @@ func (m *Module) siteUsage(ctx context.Context, svc *modules.Services, site *sto
 	return all[0], nil
 }
 
-// sitesUsage measures sites: their units with one call to the agent and
-// their requests with one read of the edge's activity.
+// sitesUsage measures sites: their units with one call to the agent of
+// each server they run on, and their requests with one read of the
+// activity of each server's edge.
 func (m *Module) sitesUsage(ctx context.Context, svc *modules.Services, sites []*store.Object[SiteSpec, SiteStatus]) ([]SiteUsage, error) {
 	now := time.Now().UTC()
 	out := make([]SiteUsage, len(sites))
 	limits := map[store.ID][2]int64{}
-	var units []string
+	units := map[store.ID][]string{}
 	for i, site := range sites {
 		out[i] = SiteUsage{At: now, DiskBytes: site.Status.DiskBytes, MemoryLimitBytes: int64(site.Spec.Limits.MemoryMB) << 20, CPULimitPercent: site.Spec.Limits.CPUPercent}
 		if _, ok := limits[site.Scope.ID]; !ok {
@@ -353,26 +362,35 @@ func (m *Module) sitesUsage(ctx context.Context, svc *modules.Services, sites []
 		out[i].AccountMemoryMax, out[i].AccountCPUPercent = l[0], int(l[1])
 		own := siteServiceUnits(site.Status.Units)
 		out[i].Units = len(own)
-		units = append(units, own...)
+		units[site.Server] = append(units[site.Server], own...)
 	}
-	measured := map[string]system.UnitMetrics{}
-	if len(units) > 0 {
-		res, err := agent.GetMetrics.Call(ctx, svc.Agent, agent.MetricsInput{Units: units}, agent.CallOptions{})
-		if err != nil {
-			return nil, err
+	measured := map[store.ID]map[string]system.UnitMetrics{}
+	activity := map[store.ID][]edge.RouteActivity{}
+	for server, list := range units {
+		measured[server] = map[string]system.UnitMetrics{}
+		if len(list) > 0 {
+			client, err := m.agentOf(ctx, svc, server)
+			if err != nil {
+				return nil, err
+			}
+			res, err := agent.GetMetrics.Call(ctx, client, agent.MetricsInput{Units: list}, agent.CallOptions{})
+			if err != nil {
+				return nil, err
+			}
+			for _, um := range res.Units {
+				measured[server][um.Unit] = um
+			}
 		}
-		for _, um := range res.Units {
-			measured[um.Unit] = um
+		if router, err := m.edgeOf(ctx, server); err == nil {
+			if reader, ok := router.(edge.ActivityReader); ok {
+				activity[server], _ = reader.Activity(ctx)
+			}
 		}
-	}
-	var activity []edge.RouteActivity
-	if reader, ok := m.edge().(edge.ActivityReader); ok {
-		activity, _ = reader.Activity(ctx)
 	}
 	for i, site := range sites {
 		u := &out[i]
 		for _, name := range siteServiceUnits(site.Status.Units) {
-			um, ok := measured[name]
+			um, ok := measured[site.Server][name]
 			if !ok {
 				continue
 			}
@@ -383,7 +401,7 @@ func (m *Module) sitesUsage(ctx context.Context, svc *modules.Services, sites []
 				u.Running++
 			}
 		}
-		for _, a := range activity {
+		for _, a := range activity[site.Server] {
 			if a.Owner == site.ID {
 				u.Requests += a.Requests
 				if a.LastRequest.After(u.LastRequest) {
@@ -586,7 +604,11 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		res, err := Inspect.Call(ctx, svc.Agent, InspectInput{Site: SiteDir{Account: acct, Name: site.Spec.Name}}, agent.CallOptions{Owner: site.ID})
+		client, err := m.agentOf(ctx, svc, site.Server)
+		if err != nil {
+			return nil, err
+		}
+		res, err := Inspect.Call(ctx, client, InspectInput{Site: SiteDir{Account: acct, Name: site.Spec.Name}}, agent.CallOptions{Owner: site.ID})
 		return &detectOutput{Body: res}, err
 	})
 
@@ -773,12 +795,16 @@ func (m *Module) upload(ctx context.Context, svc *modules.Services, site *store.
 	if err != nil {
 		return nil, err
 	}
-	streamer, ok := svc.Agent.(agent.Streamer)
+	client, err := m.agentOf(ctx, svc, site.Server)
+	if err != nil {
+		return nil, err
+	}
+	streamer, ok := client.(agent.Streamer)
 	if !ok {
 		return nil, i18n.ErrUnavailable.New("what", "Uploading to the server")
 	}
 	dir := path.Join(siteDirOf(acct, site.Spec.Name), ".racksail", "uploads")
-	if _, err := agent.EnsureDir.Call(ctx, svc.Agent, agent.EnsureDirInput{Path: dir, Mode: 0o700, Owner: system.Owner{User: acct, Group: acct}, Parents: true}, agent.CallOptions{Owner: site.ID}); err != nil {
+	if _, err := agent.EnsureDir.Call(ctx, client, agent.EnsureDirInput{Path: dir, Mode: 0o700, Owner: system.Owner{User: acct, Group: acct}, Parents: true}, agent.CallOptions{Owner: site.ID}); err != nil {
 		return nil, err
 	}
 	err = streamer.Upload(ctx, agent.UploadInput{Path: path.Join(dir, name), Mode: 0o600, Owner: system.Owner{User: acct, Group: acct}}, bytes.NewReader(body))

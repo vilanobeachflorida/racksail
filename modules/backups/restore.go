@@ -308,6 +308,15 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 	if obj.Scope.Level == store.ScopeAccount && point.Scope != obj.Scope {
 		return out, ErrPointOf.New("point", point.ID)
 	}
+	// An account's files are put back on the panel's own server, so they
+	// aren't for an account that runs on another server of the cluster.
+	if len(obj.Spec.Paths) > 0 && point.Scope.Level == store.ScopeAccount {
+		if acct, err := svc.Store.Get(ctx, point.Scope.ID); err == nil {
+			if err := onPanel(ctx, svc, acct); err != nil {
+				return out, err
+			}
+		}
+	}
 	data, err := capabilities.Data.Get(svc.Capabilities)
 	if err != nil {
 		return out, err
@@ -351,6 +360,9 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 		}
 		target, err := svc.Store.Get(ctx, into)
 		if err != nil {
+			return out, err
+		}
+		if err := onPanel(ctx, svc, target); err != nil {
 			return out, err
 		}
 		b, ok := data.Backup(target.Kind)

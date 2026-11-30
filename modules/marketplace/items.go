@@ -148,7 +148,7 @@ func itemDetail(ctx context.Context, svc *modules.Services, catalog store.ID, it
 	if place == "" {
 		place = store.ScopeServer
 	}
-	if out.Fit, err = fit(ctx, svc, r.Requires, place); err != nil {
+	if out.Fit, err = fit(ctx, svc, r.Requires, place, ""); err != nil {
 		return nil, err
 	}
 	if out.Installed, err = installedOf(ctx, svc, it.Catalog, it.ID); err != nil {

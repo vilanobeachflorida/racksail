@@ -205,8 +205,13 @@ func (m *Module) measure(ctx context.Context, sub *store.Object[CustomerSpec, Cu
 		return nil, err
 	}
 	values := map[string]int64{}
-	if svc.Agent != nil {
-		got, err := MeasureAccount.Call(ctx, svc.Agent, MeasureAccountInput{Slug: acct.Spec.Slug}, agent.CallOptions{Owner: sub.ID})
+	// The account's files and slice are on the server it runs on.
+	client, err := m.agentOn(ctx, acct.Server)
+	if err != nil {
+		return nil, err
+	}
+	if client != nil {
+		got, err := MeasureAccount.Call(ctx, client, MeasureAccountInput{Slug: acct.Spec.Slug}, agent.CallOptions{Owner: sub.ID})
 		if err != nil {
 			return nil, err
 		}
@@ -224,7 +229,7 @@ func (m *Module) measure(ctx context.Context, sub *store.Object[CustomerSpec, Cu
 		}
 		values[MeterBandwidth] = served
 	}
-	if view.domains != nil {
+	if view.domains != nil && !view.unread.has(acct.Server) {
 		values[MeterDomains] = int64(len(view.domains[sub.Scope.ID]))
 	}
 	for _, p := range capabilities.Usage.All(svc.Capabilities) {

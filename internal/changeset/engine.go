@@ -71,8 +71,13 @@ type Options struct {
 	// storage live in the same database.
 	DB        *store.DB
 	Retention Retention
-	Log       *slog.Logger
-	Now       func() time.Time
+	// Place chooses the cluster server a new resource goes on when its
+	// change names none, as the cluster's placement does; an empty answer,
+	// or no Place, keeps it on the panel's own server. rd is the state the
+	// change set leaves so far.
+	Place func(ctx context.Context, rd store.Reader, r *store.Resource) (store.ID, error)
+	Log   *slog.Logger
+	Now   func() time.Time
 }
 
 // Engine is the default Pipeline.
@@ -347,6 +352,13 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 		if err := kind.Default(ctx, next); err != nil {
 			return err
 		}
+		if next.Server == "" && e.opts.Place != nil {
+			server, err := e.opts.Place(ctx, p.view, next)
+			if err != nil {
+				return err
+			}
+			next.Server = server
+		}
 	case OpUpdate, OpDelete, OpAction:
 		r, err := p.view.Get(ctx, ch.ID)
 		if err != nil {
@@ -488,7 +500,8 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 			return err
 		}
 	}
-	pc.actions = e.stepEffects(ctx, change.Steps, next.ID)
+	pc.action = onServer(pc.action, next.Server)
+	pc.actions = onServer(e.stepEffects(ctx, change.Steps, next.ID, next.Server), next.Server)
 	pc.state = next.Clone()
 	p.planned = append(p.planned, pc)
 	cs.Effects = append(cs.Effects, pc.effects()...)
@@ -518,7 +531,19 @@ func (e *Engine) planEffects(ctx context.Context, p *draft, view store.Reader, r
 	if err != nil {
 		return nil, err
 	}
-	return append(slices.Clone(plan.Effects), e.stepEffects(ctx, plan.Steps, r.ID)...), nil
+	return onServer(append(slices.Clone(plan.Effects), e.stepEffects(ctx, plan.Steps, r.ID, r.Server)...), r.Server), nil
+}
+
+// onServer marks effects as happening on the cluster server a resource is
+// placed on.
+func onServer(effects []system.Effect, server store.ID) []system.Effect {
+	if server == "" {
+		return effects
+	}
+	for i := range effects {
+		effects[i].Server = string(server)
+	}
+	return effects
 }
 
 // planContext is the context a change is validated in. A kind's
@@ -673,11 +698,16 @@ func (e *Engine) facts(ctx context.Context, server store.ID) system.MachineFacts
 // stepEffects asks the agent what each step would change. Steps that can't
 // be checked yet, because an earlier step must run first, fall back to the
 // operation's own description.
-func (e *Engine) stepEffects(ctx context.Context, steps []agent.Step, owner store.ID) []system.Effect {
+func (e *Engine) stepEffects(ctx context.Context, steps []agent.Step, owner, server store.ID) []system.Effect {
 	var out []system.Effect
+	var client agent.Client
+	if e.opts.Runner != nil && e.opts.Runner.Agent != nil {
+		// A server that can't be reached is described from the steps alone.
+		client, _ = e.opts.Runner.AgentFor(ctx, server)
+	}
 	for _, s := range steps {
-		if e.opts.Runner != nil && e.opts.Runner.Agent != nil {
-			results, err := agent.Execute(ctx, e.opts.Runner.Agent, []agent.Step{s}, agent.CallOptions{Check: true, Owner: owner}, nil)
+		if client != nil {
+			results, err := agent.Execute(ctx, client, []agent.Step{s}, agent.CallOptions{Check: true, Owner: owner}, nil)
 			if err == nil {
 				if len(results) == 1 && results[0].Result != nil {
 					out = append(out, results[0].Result.Effects...)
@@ -1204,7 +1234,11 @@ func (e *Engine) applyChange(ctx context.Context, c ResourceChange, r jobs.Repor
 		if runner == nil || runner.Agent == nil {
 			return nil, errors.New("changeset: there is no agent to run the action's steps")
 		}
-		if _, err := agent.Execute(ctx, runner.Agent, c.Steps, agent.CallOptions{Owner: c.ID}, func(i int, s agent.Step) { progress(c.ID, i, s) }); err != nil {
+		client, err := runner.AgentFor(ctx, c.Server)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := agent.Execute(ctx, client, c.Steps, agent.CallOptions{Owner: c.ID}, func(i int, s agent.Step) { progress(c.ID, i, s) }); err != nil {
 			return nil, err
 		}
 	}

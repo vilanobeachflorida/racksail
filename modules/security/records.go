@@ -108,6 +108,9 @@ type QuarantinedFile struct {
 	By      string      `json:"by,omitempty" doc:"Who quarantined it; the scan when it did so itself"`
 	// Expires is when it is deleted for good.
 	Expires time.Time `json:"expires" doc:"When it is deleted for good"`
+	// Server is the server of a cluster it is kept on, the one its
+	// account ran on; empty for the panel's own.
+	Server store.ID `json:"server,omitempty" doc:"The server of the cluster it is kept on, the one its account ran on; empty for the panel's own"`
 }
 
 // Run is one run of a scan.

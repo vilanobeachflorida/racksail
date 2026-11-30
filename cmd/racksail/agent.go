@@ -150,7 +150,7 @@ func newAgentCommand() *cobra.Command {
 	cmd.Flags().StringVar(&socket, "socket", "", "with --sim, the Unix socket to listen on instead of one in a directory of your own")
 	cmd.Flags().StringVar(&listenTLS, "listen-tls", "", "also accept the panel with mutual TLS on this address, such as [::]:8445")
 	cmd.Flags().StringVar(&clusterFile, "cluster-file", system.AgentClusterFile, "where `racksail agent join` keeps the hub and certificate")
-	cmd.AddCommand(newAgentJoinCommand())
+	cmd.AddCommand(newAgentJoinCommand(), newAgentPromoteCommand())
 	return cmd
 }
 

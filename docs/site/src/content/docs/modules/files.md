@@ -83,6 +83,10 @@ The terminal log keeps what a root terminal showed, up to 4 MiB of it, and **Pla
 
 While the [Hosting](../hosting/) module holds an account back, such as when it is suspended, its SFTP users and its shell can't sign in, their open sessions and terminals end, and no terminal of the account opens. Reinstating the account lets them back in, with the settings they had.
 
+## On a cluster
+
+With the [Multi-server](../cluster/) module, an account's files are on the server it runs on, and so is everything here: the file manager and the account's terminal open its files there, its SFTP users and its shell are set up there, and they connect to that server's address. When the account moves to another server, its SFTP users and shell go along, and their sign-ins work at the new server's address once it runs there.
+
 ## On a hosting plan
 
 When the hosting module is on, an account's [plan](../hosting/#plans) decides two things here: **Shell access**, without which turning on an account's shell is refused and its people get SFTP alone, and **SSH keys**, without which turning on SSH for the shell and giving an SFTP user keys are refused. What an account had before its plan changed keeps working until someone changes it.

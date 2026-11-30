@@ -16,6 +16,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/notify"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -81,6 +82,13 @@ func newTestEnv(t *testing.T) *testEnv {
 // notification channels.
 func newTestEnvWith(t *testing.T, kinds ...store.Kind) *testEnv {
 	t.Helper()
+	return newTestEnvOf(t, nil, kinds...)
+}
+
+// newTestEnvOf builds the panel with more modules, such as stand-ins, and
+// more of the core's kinds.
+func newTestEnvOf(t *testing.T, more []modules.Module, kinds ...store.Kind) *testEnv {
+	t.Helper()
 	te := &testEnv{
 		edge: newFakeEdge(), plans: capabilitiestest.NewPlans(), targets: &fakeTargets{}, mail: &fakeTargets{}, sent: &fakeSender{}, now: start,
 		sites: capabilitiestest.NewArchive([]string{webSiteKind}, capabilities.ItemSite),
@@ -92,12 +100,12 @@ func newTestEnvWith(t *testing.T, kinds ...store.Kind) *testEnv {
 	m.alerts.send = te.sent
 	te.m = m
 	machine := sim.New(sim.Options{Clock: te.clock})
-	e := modulestest.New(t, modulestest.Options{Machine: machine, Kinds: append([]store.Kind{siteKind}, kinds...)},
+	mods := append([]modules.Module{
 		modulestest.StandIn("web", capabilities.Monitoring.Provide(te.targets), capabilities.Archive.Provide(te.sites)),
 		modulestest.StandIn("mail", capabilities.Monitoring.Provide(te.mail)),
 		modulestest.StandIn("hosting", capabilities.Plans.Provide(te.plans)),
-		m,
-	)
+	}, more...)
+	e := modulestest.New(t, modulestest.Options{Machine: machine, Kinds: append([]store.Kind{siteKind}, kinds...)}, append(mods, m)...)
 	e.Services.Edge = te.edge
 	te.Env = e
 	te.scope = e.Account(t)

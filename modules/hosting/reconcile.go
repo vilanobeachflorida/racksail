@@ -309,8 +309,12 @@ func (r *customerReconciler) Apply(ctx context.Context, obj *store.Object[Custom
 		defer r.m.recount(ctx, svc.Store, obj.Scope.ID, st.Plan.ID, obj.Spec.Plan)
 	}
 	if obj.Deleted() {
-		if svc != nil && svc.Edge != nil {
-			if err := svc.Edge.DeleteRoutes(ctx, obj.ID); err != nil {
+		router, err := r.m.edgeOf(ctx, obj)
+		if err != nil {
+			return st, err
+		}
+		if router != nil {
+			if err := router.DeleteRoutes(ctx, obj.ID); err != nil {
 				return st, err
 			}
 		}
@@ -383,22 +387,23 @@ func (r *customerReconciler) Apply(ctx context.Context, obj *store.Object[Custom
 }
 
 // applySuspensionPage puts the suspension page in front of a suspended or
-// terminated account's sites, or takes it away, and returns the names it
-// covers.
+// terminated account's sites, on the edge that serves them, or takes it
+// away, and returns the names it covers.
 func (m *Module) applySuspensionPage(ctx context.Context, obj *store.Object[CustomerSpec, CustomerStatus], state State) ([]string, error) {
 	svc := m.services()
-	if svc == nil || svc.Edge == nil {
-		return nil, nil
+	router, err := m.edgeOf(ctx, obj)
+	if err != nil || router == nil {
+		return nil, err
 	}
 	if state == StateActive {
-		return nil, svc.Edge.DeleteRoutes(ctx, obj.ID)
+		return nil, router.DeleteRoutes(ctx, obj.ID)
 	}
-	hosts, err := accountHosts(ctx, svc.Edge, svc.Store, obj.Scope.ID, obj.ID)
+	hosts, err := accountHosts(ctx, router, svc.Store, obj.Scope.ID, obj.ID)
 	if err != nil {
 		return nil, err
 	}
 	if len(hosts) == 0 {
-		return nil, svc.Edge.DeleteRoutes(ctx, obj.ID)
+		return nil, router.DeleteRoutes(ctx, obj.ID)
 	}
 	c, err := m.addresseeOf(ctx, svc.Store, obj)
 	if err != nil {
@@ -413,7 +418,7 @@ func (m *Module) applySuspensionPage(ctx context.Context, obj *store.Object[Cust
 	for h := range hosts {
 		names = append(names, h)
 	}
-	return sortedStrings(names), svc.Edge.SetRoutes(ctx, obj.ID, routes)
+	return sortedStrings(names), router.SetRoutes(ctx, obj.ID, routes)
 }
 
 // dedicatedAddresses lists the addresses the network module dedicated to

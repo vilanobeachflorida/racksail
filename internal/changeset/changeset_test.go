@@ -1191,6 +1191,55 @@ func TestSnapshotsBeforeRemovingData(t *testing.T) {
 	}
 }
 
+// TestSnapshotsOnTheServerAResourceIsOn takes the snapshot before removing
+// a resource placed on another server of a cluster through that server's
+// agent, never the panel's, and drops it there once its change set is no
+// longer kept.
+func TestSnapshotsOnTheServerAResourceIsOn(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, Retention{MaxFinished: 2}, nil)
+	web2 := sim.New(sim.Options{Hostname: "web2"})
+	web2ID := store.NewID("srv")
+	e.engine.opts.Runner.Agents = func(ctx context.Context, server store.ID) (agent.Client, error) {
+		if server != web2ID {
+			return nil, errors.New("no such server")
+		}
+		return agent.NewLocal(web2.Backend(), nil), nil
+	}
+	read := func(m *sim.Machine, p string) string {
+		data, err := m.Backend().Files.ReadFile(ctx, p, 0)
+		if err != nil {
+			return ""
+		}
+		return string(data)
+	}
+	create := e.createPage(pageSpec{Path: "far.html", Content: "far news"})
+	create.Server = web2ID
+	page := e.submit(t, false, create)
+	if read(web2, pagesDir+"/far.html") != "far news" || e.file(pagesDir+"/far.html") != "" {
+		t.Fatal("the page should be written on the server it is placed on")
+	}
+
+	del := e.submit(t, false, Change{Op: OpDelete, Kind: "test.page", ID: page.Changes[0].ID})
+	if del.State != StateApplied || len(del.Snapshots) != 1 || del.Snapshots[0].Server != string(web2ID) {
+		t.Fatalf("delete = %+v", del)
+	}
+	snap := del.Snapshots[0].Path
+	if got := read(web2, snap+"/pages/far.html"); got != "far news" {
+		t.Errorf("the snapshot on web2 keeps what the delete removed: %q", got)
+	}
+	if _, err := e.sim.Backend().Files.Stat(ctx, snap); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the panel's server took a snapshot of what it doesn't hold: %v", err)
+	}
+
+	for i := range 3 {
+		e.submit(t, false, e.createPage(pageSpec{Path: fmt.Sprintf("p%d.html", i), Content: "x"}))
+	}
+	if _, err := web2.Backend().Files.Stat(ctx, snap); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the snapshot is deleted on web2 once its change set isn't kept: %v", err)
+	}
+}
+
 // Snapshots taken before changes that no kept change set lists are deleted:
 // those of a change whose writes never committed and of a preview whose
 // apply stopped, as a panel that stopped in between leaves them, and, after

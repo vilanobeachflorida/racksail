@@ -150,10 +150,12 @@ type scanRun struct {
 	s     settings
 	run   Run
 	// seen are the findings this run found again, by id; covered are the
-	// accounts it read whole.
-	seen    map[string]bool
-	covered map[store.ID]bool
-	actor   string
+	// accounts it read whole; unclammed are the accounts ClamAV didn't
+	// read, as they run on another server of a cluster.
+	seen      map[string]bool
+	covered   map[store.ID]bool
+	unclammed map[store.ID]bool
+	actor     string
 }
 
 // runScan runs a scan: Racksail's rules over each PHP file and small file
@@ -179,7 +181,7 @@ func (m *Module) runScan(ctx context.Context, job *jobs.Job, raw json.RawMessage
 	now := m.clock()
 	sr := &scanRun{
 		m: m, svc: svc, scan: obj, args: args, r: r, s: m.settingsOf(ctx),
-		seen: map[string]bool{}, covered: map[store.ID]bool{}, actor: args.Actor,
+		seen: map[string]bool{}, covered: map[store.ID]bool{}, unclammed: map[store.ID]bool{}, actor: args.Actor,
 		run: Run{RunSummary: RunSummary{Run: string(store.NewID("secrun")), Started: now}, Scan: obj.ID, Scope: obj.Scope, Job: job.ID, Trigger: args.Trigger},
 	}
 	if sr.run.Trigger == "" {
@@ -331,6 +333,13 @@ func (sr *scanRun) scanAccount(ctx context.Context, acct store.ID) error {
 		sr.covered[acct] = true
 	}
 	if sr.scan.Spec.Malware && len(clam) > 0 {
+		if server := accountServer(ctx, sr.svc.Store, acct); server != "" {
+			// ClamAV runs on the panel's own server, and the account's
+			// files are on another.
+			sr.r.Log(slog.LevelWarn, "ClamAV runs on the panel's own server alone, so the files of an account on another server of the cluster are read with the rules alone", "account", acct)
+			sr.unclammed[acct] = true
+			return nil
+		}
 		return sr.clamScan(ctx, acct, scope, slug, clam)
 	}
 	return nil
@@ -495,7 +504,7 @@ func (sr *scanRun) resolveGone(ctx context.Context) {
 			continue
 		}
 		// Only what this run's engines could have found again.
-		if (f.Engine == "clamav" && !sr.scan.Spec.Malware) || (f.Engine == "rules" && !sr.scan.Spec.WebShells) {
+		if (f.Engine == "clamav" && (!sr.scan.Spec.Malware || sr.unclammed[f.Account])) || (f.Engine == "rules" && !sr.scan.Spec.WebShells) {
 			continue
 		}
 		f.State, f.By, f.Changed = StateResolved, "scan "+sr.scan.Spec.Name, sr.m.clock()
@@ -652,7 +661,11 @@ func (m *Module) forgetAccount(ctx context.Context, acct store.ID) error {
 	svc := m.services()
 	for _, q := range decodeRows[QuarantinedFile](rows) {
 		if svc != nil && svc.Agent != nil {
-			if _, err := Purge.Call(ctx, svc.Agent, PurgeInput{ID: q.ID}, agent.CallOptions{}); err != nil {
+			client, err := agentOn(ctx, svc, q.Server)
+			if err != nil {
+				return err
+			}
+			if _, err := Purge.Call(ctx, client, PurgeInput{ID: q.ID}, agent.CallOptions{}); err != nil {
 				return err
 			}
 		}
@@ -697,15 +710,22 @@ func (m *Module) quarantine(ctx context.Context, f *Finding, by string) (Quarant
 	if err != nil {
 		return QuarantinedFile{}, err
 	}
+	// The file is on the server the account runs on, and its quarantined
+	// copy is kept there.
+	server := accountServer(ctx, svc.Store, f.Account)
+	client, err := agentOn(ctx, svc, server)
+	if err != nil {
+		return QuarantinedFile{}, err
+	}
 	id := newQuarantineID()
-	out, err := Quarantine.Call(ctx, svc.Agent, QuarantineInput{ID: id, Account: slug, Path: f.Path, SHA256: f.SHA256}, agent.CallOptions{})
+	out, err := Quarantine.Call(ctx, client, QuarantineInput{ID: id, Account: slug, Path: f.Path, SHA256: f.SHA256}, agent.CallOptions{})
 	if err != nil {
 		return QuarantinedFile{}, err
 	}
 	now := m.clock()
 	qf := QuarantinedFile{
 		ID: id, Account: f.Account, Scope: f.Scope, Path: f.Path, Size: out.Size, SHA256: out.SHA256, Mode: out.Mode,
-		Reason: f.Title, Finding: f.ID, At: now, By: by, Expires: now.AddDate(0, 0, m.settingsOf(ctx).QuarantineDays),
+		Reason: f.Title, Finding: f.ID, At: now, By: by, Expires: now.AddDate(0, 0, m.settingsOf(ctx).QuarantineDays), Server: server,
 	}
 	row, err := encodeRow(recQuarantine, id, string(f.Account), "", f.ID, now, qf)
 	if err != nil {
@@ -736,14 +756,19 @@ func (m *Module) previewQuarantine(ctx context.Context, f Finding) (QuarantinedF
 	if err != nil {
 		return QuarantinedFile{}, err
 	}
-	out, err := Quarantine.Call(ctx, svc.Agent, QuarantineInput{ID: newQuarantineID(), Account: slug, Path: f.Path, SHA256: f.SHA256}, agent.CallOptions{Check: true})
+	server := accountServer(ctx, svc.Store, f.Account)
+	client, err := agentOn(ctx, svc, server)
+	if err != nil {
+		return QuarantinedFile{}, err
+	}
+	out, err := Quarantine.Call(ctx, client, QuarantineInput{ID: newQuarantineID(), Account: slug, Path: f.Path, SHA256: f.SHA256}, agent.CallOptions{Check: true})
 	if err != nil {
 		return QuarantinedFile{}, err
 	}
 	now := m.clock()
 	return QuarantinedFile{
 		Account: f.Account, Scope: f.Scope, Path: f.Path, Size: out.Size, SHA256: f.SHA256, Mode: out.Mode,
-		Reason: f.Title, Finding: f.ID, At: now, Expires: now.AddDate(0, 0, m.settingsOf(ctx).QuarantineDays),
+		Reason: f.Title, Finding: f.ID, At: now, Expires: now.AddDate(0, 0, m.settingsOf(ctx).QuarantineDays), Server: server,
 	}, nil
 }
 

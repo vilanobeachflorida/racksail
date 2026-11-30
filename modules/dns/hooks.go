@@ -115,6 +115,15 @@ func (m *Module) addDefaultRecords(ctx context.Context, c *hooks.Context) error 
 				return err
 			}
 		}
+		// An account that runs on another server of the cluster is reached
+		// there.
+		if zc.Scope.Level == store.ScopeAccount {
+			if list, ok, err := m.clusterAddresses(ctx, rd, zc.Scope.ID); err != nil {
+				return err
+			} else if ok {
+				addrs = list
+			}
+		}
 		values := environment{hostname: hostname}.templateFor(spec.Name, addrs)
 		var changes []changeset.Change
 		for _, t := range template {

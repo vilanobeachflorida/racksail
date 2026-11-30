@@ -387,55 +387,19 @@ func runningContainers(ctx context.Context, rd store.Reader) (map[string][]strin
 	return out, nil
 }
 
-// enginesInUse are the engines apps, stacks and networks run in.
+// enginesInUse are the engines apps, stacks and networks run in on the
+// panel's own server, which the module's transitions start, stop and
+// remove: an account's engine on another server of the cluster is that
+// server's.
 func enginesInUse(ctx context.Context, rd store.Reader) ([]system.EngineRef, error) {
-	seen := map[string]bool{}
+	placed, err := placedEngines(ctx, rd)
+	if err != nil {
+		return nil, err
+	}
 	var out []system.EngineRef
-	add := func(scope store.Scope) error {
-		e, err := engineOf(ctx, rd, scope)
-		if err != nil {
-			if store.ErrNotFound.Is(err) {
-				return nil
-			}
-			return err
-		}
-		if !seen[e.String()] {
-			seen[e.String()] = true
-			out = append(out, e)
-		}
-		return nil
-	}
-	apps, err := listAll(ctx, rd, AppKind, store.Query{})
-	if err != nil {
-		return nil, err
-	}
-	for _, a := range apps {
-		if !a.Deleted() {
-			if err := add(a.Scope); err != nil {
-				return nil, err
-			}
-		}
-	}
-	stacks, err := listAll(ctx, rd, StackKind, store.Query{})
-	if err != nil {
-		return nil, err
-	}
-	for _, s := range stacks {
-		if !s.Deleted() {
-			if err := add(s.Scope); err != nil {
-				return nil, err
-			}
-		}
-	}
-	nets, err := listAll(ctx, rd, NetworkKind, store.Query{})
-	if err != nil {
-		return nil, err
-	}
-	for _, n := range nets {
-		if !n.Deleted() {
-			if err := add(n.Scope); err != nil {
-				return nil, err
-			}
+	for _, p := range placed {
+		if p.Server == "" {
+			out = append(out, p.EngineRef)
 		}
 	}
 	return out, nil

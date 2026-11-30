@@ -31,7 +31,11 @@ func (m *Module) held(ctx context.Context, acctID store.ID, state string) {
 		return
 	}
 	closed := m.terminals.closeAccount(acct.ID, "suspended", "The account was suspended.")
-	res, err := EndSessions.Call(ctx, svc.Agent, EndSessionsInput{Account: acct.Spec.Slug}, agent.CallOptions{Owner: acct.ID})
+	var res SessionsEnded
+	client, err := agentFor(ctx, svc, acct)
+	if err == nil {
+		res, err = EndSessions.Call(ctx, client, EndSessionsInput{Account: acct.Spec.Slug}, agent.CallOptions{Owner: acct.ID})
+	}
 	if err != nil {
 		m.log().Warn("ending a suspended account's sessions", "account", acct.Spec.Slug, "error", err)
 	}
@@ -109,7 +113,12 @@ func (m *Module) sweep(ctx context.Context) {
 		if err != nil || acct.Status.UID == 0 {
 			return
 		}
-		res, err := EmptyTrash.Call(ctx, svc.Agent, EmptyTrashInput{accountInput: accountInput{Account: acct.Spec.Slug}, Before: before}, agent.CallOptions{Owner: acct.ID})
+		client, err := agentFor(ctx, svc, acct)
+		if err != nil {
+			m.log().Warn("emptying old trash", "account", acct.Spec.Slug, "error", err)
+			return
+		}
+		res, err := EmptyTrash.Call(ctx, client, EmptyTrashInput{accountInput: accountInput{Account: acct.Spec.Slug}, Before: before}, agent.CallOptions{Owner: acct.ID})
 		if err != nil {
 			m.log().Warn("emptying old trash", "account", acct.Spec.Slug, "error", err)
 			return

@@ -268,12 +268,25 @@ func (p *provisioning) choice(ctx context.Context, rd store.Reader, req capabili
 		return "", "", ErrNoEngine.New("engine", string(family))
 	}
 	version := mustEngine(engineID).defaultVersion().Version
+	// The default server of the family is one for the whole cluster.
 	err := eachServer(ctx, rd, func(s *store.Object[ServerSpec, ServerStatus]) {
-		if s.Spec.Default && s.Scope.Level == store.ScopeServer && familyOf(s.Spec.Engine) == family && s.Server == req.Server {
+		if s.Spec.Default && s.Scope.Level == store.ScopeServer && familyOf(s.Spec.Engine) == family {
 			engineID, version = s.Spec.Engine, s.Spec.Version
 		}
 	})
 	return engineID, version, err
+}
+
+// ownerServer is the server of a cluster a request's owner runs on: the
+// one the request names, or its account's.
+func ownerServer(ctx context.Context, rd store.Reader, req capabilities.DatabaseRequest) store.ID {
+	if req.Server != "" || req.Owner.Scope.Level != store.ScopeAccount {
+		return req.Server
+	}
+	if r, err := rd.Get(ctx, req.Owner.Scope.ID); err == nil {
+		return r.Server
+	}
+	return ""
 }
 
 // shortEngine names an engine and version in a server's name.
@@ -287,24 +300,37 @@ func shortEngine(engineID, version string) string {
 
 // serverFor finds the server a request's database goes on: the account's
 // own for a dedicated one, or the shared one of its engine and version,
-// preferring the default; it makes one when there is none.
+// preferring one on the server the owner runs on, then the default; it
+// makes one when there is none, which the cluster's placement puts on a
+// server with the databases role.
 func (p *provisioning) server(ctx context.Context, rd store.Reader, req capabilities.DatabaseRequest, engineID, version, slug string) (*store.Object[ServerSpec, ServerStatus], []changeset.Change, error) {
 	scope := store.ServerScope()
 	if req.Dedicated && req.Owner.Scope.Level == store.ScopeAccount {
 		scope = req.Owner.Scope
+	}
+	from := ownerServer(ctx, rd, req)
+	rank := func(s *store.Object[ServerSpec, ServerStatus]) int {
+		n := 0
+		if s.Server == from {
+			n += 2
+		}
+		if s.Spec.Default {
+			n++
+		}
+		return n
 	}
 	var best *store.Object[ServerSpec, ServerStatus]
 	names := map[string]bool{}
 	defaultTaken := false
 	if err := eachServer(ctx, rd, func(s *store.Object[ServerSpec, ServerStatus]) {
 		names[s.Spec.Name] = true
-		if s.Spec.Default && sameFamily(s.Spec.Engine, engineID) && s.Scope.Level == store.ScopeServer && s.Server == req.Server {
+		if s.Spec.Default && sameFamily(s.Spec.Engine, engineID) && s.Scope.Level == store.ScopeServer {
 			defaultTaken = true
 		}
-		if s.Scope != scope || s.Server != req.Server || s.Spec.Engine != engineID || s.Spec.Version != version || s.Labels[capabilities.OwnerLabel] != "" {
+		if s.Scope != scope || s.Spec.Engine != engineID || s.Spec.Version != version || s.Labels[capabilities.OwnerLabel] != "" {
 			return
 		}
-		if best == nil || (s.Spec.Default && !best.Spec.Default) {
+		if best == nil || rank(s) > rank(best) {
 			best = s
 		}
 	}); err != nil {
@@ -321,11 +347,11 @@ func (p *provisioning) server(ctx context.Context, rd store.Reader, req capabili
 		name = strings.TrimSuffix(truncate(name, 17), "-") + fmt.Sprintf("-%d", i)
 	}
 	spec := ServerSpec{Name: name, Engine: engineID, Version: version, Default: scope.Level == store.ScopeServer && !defaultTaken}
-	from := store.ID("")
+	anchor := store.ID("")
 	if scope.Level == store.ScopeAccount {
-		from = scope.ID
+		anchor = scope.ID
 	}
-	id := derivedID(Server.Info().Prefix, from, "server", engineID, version, string(req.Server))
+	id := derivedID(Server.Info().Prefix, anchor, "server", engineID, version, string(req.Server))
 	obj := &store.Object[ServerSpec, ServerStatus]{Meta: store.Meta{ID: id, Kind: Server.Name(), Scope: scope, Server: req.Server}, Spec: spec}
 	raw, err := json.Marshal(spec)
 	if err != nil {
@@ -553,13 +579,13 @@ func (p *provisioning) Connection(ctx context.Context, rd store.Reader, database
 		if err != nil {
 			return capabilities.DatabaseConnection{}, err
 		}
-		return connectionOf(ref, "", "", passwordOf(srv)), nil
+		return p.m.cluster(ctx, rd).reach(ctx, rd, connectionOf(ref, "", "", passwordOf(srv)), srv, srv.Meta)
 	}
 	db, err := Database.Get(ctx, rd, database)
 	if err != nil {
 		return capabilities.DatabaseConnection{}, err
 	}
-	_, ref, err := serverOf(ctx, rd, db.Spec.Server)
+	srv, ref, err := serverOf(ctx, rd, db.Spec.Server)
 	if err != nil {
 		return capabilities.DatabaseConnection{}, err
 	}
@@ -578,8 +604,9 @@ func (p *provisioning) Connection(ctx context.Context, rd store.Reader, database
 			pick = u
 		}
 	}
-	if pick == nil {
-		return connectionOf(ref, db.Spec.Name, "", ""), nil
+	conn := connectionOf(ref, db.Spec.Name, "", "")
+	if pick != nil {
+		conn = connectionOf(ref, db.Spec.Name, pick.Spec.Username, secrets.Ref(pick.Spec.Password))
 	}
-	return connectionOf(ref, db.Spec.Name, pick.Spec.Username, secrets.Ref(pick.Spec.Password)), nil
+	return p.m.cluster(ctx, rd).reach(ctx, rd, conn, srv, db.Meta)
 }

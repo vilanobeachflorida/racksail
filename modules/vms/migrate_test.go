@@ -82,12 +82,17 @@ func TestMigrationRefused(t *testing.T) {
 	s.Disks = append(s.Disks, Disk{Name: "data", SizeGB: 5})
 	obj := te.create(t, s)
 	plain := te.create(t, debian("plain"))
+	te.bridge(t, "rsbr0")
+	carded := debian("carded")
+	carded.Networks = []NIC{{Name: "eth0", Mode: "nat"}}
+	nic := te.create(t, carded)
 	for name, c := range map[string]struct {
 		id   store.ID
 		in   MigrateInput
 		want string
 	}{
 		"extra disk":   {obj.ID, MigrateInput{Server: web2.ID}, "disks besides its root disk"},
+		"network card": {nic.ID, MigrateInput{Server: web2.ID}, "bridges, which the Network module makes on the panel's own server alone"},
 		"live off":     {plain.ID, MigrateInput{Server: web2.ID, Live: true}, "live migration is off"},
 		"same server":  {plain.ID, MigrateInput{}, "runs there already"},
 		"no such host": {plain.ID, MigrateInput{Server: store.NewID("srv")}, "isn't a server of the cluster"},

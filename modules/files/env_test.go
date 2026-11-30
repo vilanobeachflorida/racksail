@@ -19,6 +19,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -44,14 +45,15 @@ type testEnv struct {
 	accounts int
 }
 
-func newEnv(t *testing.T) *testEnv {
+func newEnv(t *testing.T, more ...modules.Module) *testEnv {
 	t.Helper()
 	plans, held := capabilitiestest.NewPlans(), capabilitiestest.NewSuspensions()
 	mod := New()
-	e := modulestest.New(t, modulestest.Options{Kinds: []store.Kind{identity.UserKind}},
+	mods := append([]modules.Module{
 		modulestest.StandIn("hosting", capabilities.Plans.Provide(plans), capabilities.Suspensions.Provide(held)),
 		modulestest.StandIn("backups"),
-		mod)
+	}, more...)
+	e := modulestest.New(t, modulestest.Options{Kinds: []store.Kind{identity.UserKind}}, append(mods, mod)...)
 	te := &testEnv{Env: e, mod: mod, plans: plans, held: held}
 	e.TurnOn(t, "files")
 	e.SetAvailable(t, "hosting", true)

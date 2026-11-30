@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 
@@ -422,8 +423,8 @@ func (s *Service) publicationOpenings(ctx context.Context, rd store.Reader, owne
 
 // publicationRecords adds the changes that keep each publication's host
 // pointing at where its owner is reached, in zones this server serves, and
-// the records to make elsewhere for the rest. Without DNS records or
-// addresses on the server, there is nothing to keep.
+// the records to make elsewhere for the rest. Without DNS records, or
+// without addresses on the server or the cluster, there is nothing to keep.
 func (s *Service) publicationRecords(ctx context.Context, rd store.Reader, owner capabilities.Owner, kept []*publication, gone []store.ID, plan *capabilities.PublishPlan) error {
 	dns, err := capabilities.DNS.Get(s.opts.Capabilities)
 	if err != nil {
@@ -436,12 +437,8 @@ func (s *Service) publicationRecords(ctx context.Context, rd store.Reader, owner
 		}
 		plan.Changes = append(plan.Changes, changes...)
 	}
-	addresses, err := capabilities.Addresses.Get(s.opts.Capabilities)
-	if err != nil {
-		return nil
-	}
-	reached, err := addresses.For(ctx, rd, owner)
-	if err != nil {
+	reached, ok, err := s.reachedAt(ctx, rd, owner)
+	if err != nil || !ok {
 		return err
 	}
 	for _, p := range kept {
@@ -453,7 +450,7 @@ func (s *Service) publicationRecords(ctx context.Context, rd store.Reader, owner
 		var records []capabilities.DNSRecord
 		seen := map[string]bool{}
 		for _, a := range reached {
-			ip := a.Reached().Unmap()
+			ip := a.Unmap()
 			if !ip.IsValid() || seen[ip.String()] {
 				continue
 			}
@@ -474,6 +471,32 @@ func (s *Service) publicationRecords(ctx context.Context, rd store.Reader, owner
 		plan.Manual = append(plan.Manual, recordsPlan.Manual...)
 	}
 	return nil
+}
+
+// reachedAt are the addresses an owner's publications are reached at:
+// while the owner's account runs on another server of the cluster, whose
+// edge serves them, that server's, and otherwise those the network gives
+// the owner here. ok is false when neither knows any.
+func (s *Service) reachedAt(ctx context.Context, rd store.Reader, owner capabilities.Owner) ([]netip.Addr, bool, error) {
+	if owner.Scope.Level == store.ScopeAccount {
+		list, ok, err := capabilities.AccountAddressesOf(ctx, s.opts.Capabilities, rd, owner.Scope.ID)
+		if err != nil || ok {
+			return list, ok, err
+		}
+	}
+	addresses, err := capabilities.Addresses.Get(s.opts.Capabilities)
+	if err != nil {
+		return nil, false, nil
+	}
+	list, err := addresses.For(ctx, rd, owner)
+	if err != nil {
+		return nil, false, err
+	}
+	out := make([]netip.Addr, 0, len(list))
+	for _, a := range list {
+		out = append(out, a.Reached())
+	}
+	return out, true, nil
 }
 
 // publicationURL is where people reach a publication.

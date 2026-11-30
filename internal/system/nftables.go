@@ -234,6 +234,16 @@ func (p FirewallPolicy) Render() ([]byte, error) {
 	writeIntervalSet(&b, "allow_v6", "ipv6_addr", allow6)
 	writeIntervalSet(&b, "deny_v4", "ipv4_addr", deny4)
 	writeIntervalSet(&b, "deny_v6", "ipv6_addr", deny6)
+	// The cluster module keeps the addresses of a cluster's other servers
+	// in these, on each server, which let them reach ClusterPorts only.
+	writeIntervalSet(&b, "cluster_v4", "ipv4_addr", nil)
+	writeIntervalSet(&b, "cluster_v6", "ipv6_addr", nil)
+	// And the networks and ports of these, each opening one TCP port to
+	// one network, such as a database server's to the server whose sites
+	// use it (ClusterTCPSet). nft merges no intervals of concatenations.
+	for _, typ := range []string{"ipv4_addr", "ipv6_addr"} {
+		fmt.Fprintf(&b, "\tset %s_v%s {\n\t\ttype %s . inet_service\n\t\tflags interval\n\t}\n", ClusterTCPSet, typ[3:4], typ)
+	}
 
 	seen := map[string]bool{}
 	for _, ban := range p.Bans {
@@ -289,6 +299,12 @@ func (p FirewallPolicy) Render() ([]byte, error) {
 	// mistyping a password.
 	b.WriteString("\t\tip saddr @deny_v4 drop\n\t\tip6 saddr @deny_v6 drop\n")
 	b.WriteString("\t\tip saddr @allow_v4 accept\n\t\tip6 saddr @allow_v6 accept\n")
+	for _, proto := range []string{"tcp", "udp"} {
+		if ports := clusterPorts(proto); ports != "" {
+			fmt.Fprintf(&b, "\t\tip saddr @cluster_v4 %s dport %s accept\n\t\tip6 saddr @cluster_v6 %s dport %s accept\n", proto, ports, proto, ports)
+		}
+	}
+	fmt.Fprintf(&b, "\t\tip saddr . tcp dport @%s_v4 accept\n\t\tip6 saddr . tcp dport @%s_v6 accept\n", ClusterTCPSet, ClusterTCPSet)
 	for _, ban := range p.Bans {
 		fmt.Fprintf(&b, "\t\tip saddr @ban_%s_v4 drop\n\t\tip6 saddr @ban_%s_v6 drop\n", ban.Name, ban.Name)
 	}
@@ -810,6 +826,50 @@ func writeIntervalSet(b *bytes.Buffer, name, typ string, elems []string) {
 		fmt.Fprintf(b, "\t\telements = { %s }\n", strings.Join(elems, ", "))
 	}
 	b.WriteString("\t}\n")
+}
+
+// ClusterPort is a port a server lets the other servers of its cluster
+// reach, from the addresses in its cluster sets.
+type ClusterPort struct {
+	Protocol string
+	Port     uint16
+}
+
+// ClusterPorts are what a server lets the other servers of its cluster
+// reach: Incus's port, which a virtual machine moving between two of them
+// goes through, and DNS, which a primary tells a secondary its zones
+// changed through. Nothing else of a server is open to all the others for
+// being in the cluster: what runs on it opens its ports to the servers
+// that use it alone (ClusterTCPSet), and what they reach besides, they
+// reach as anyone does.
+func ClusterPorts() []ClusterPort {
+	return []ClusterPort{{"tcp", 53}, {"udp", 53}, {"tcp", MigrationPort}}
+}
+
+// ClusterTCPSet names the sets of the TCP ports a server of a cluster
+// opens to single networks, which the cluster module keeps for what runs
+// there: a database server's port to the servers whose sites and apps use
+// its databases, and to the networks its users may connect from. Each
+// element is a network and a port, such as 10.0.0.12 . 3306
+// (ValidPortElement).
+const ClusterTCPSet = "cluster_tcp"
+
+// clusterPorts is a protocol's ClusterPorts as a rule matches them; ""
+// when it has none.
+func clusterPorts(proto string) string {
+	var list []string
+	for _, p := range ClusterPorts() {
+		if p.Protocol == proto {
+			list = append(list, strconv.Itoa(int(p.Port)))
+		}
+	}
+	switch len(list) {
+	case 0:
+		return ""
+	case 1:
+		return list[0]
+	}
+	return "{ " + strings.Join(list, ", ") + " }"
 }
 
 // FirewallSet returns the reference of one of the policy's sets, such as

@@ -157,6 +157,10 @@ The **Logs** tab shows the application's log, PHP's errors, the edge's log of vi
 
 When the hosting business module is on, a site is held to the [plan](../hosting/#plans) its account is on. Turning on what the plan doesn't include, such as **Always on**, deploys from Git, a staging copy, scheduled jobs, a custom build of a runtime, a container image, the firewall or the page cache, is refused with the field that asks for it. On a plan that keeps accounts in containers, or in a system container or VM, sites run container images or Incus instances, or serve static files, and nothing that would build or run on the server itself is allowed. What a site had before its account moved to a smaller plan keeps working until someone turns it off.
 
+## On a cluster
+
+With the [Multi-server](../cluster/) module, a site runs on the server its account runs on: its releases, processes and jobs run there, and that server's edge serves it. Its DNS records, and those its **Domains** tab lists, point at that server's public addresses, or at its address when it has none, and its domains are verified once they point there. The runtimes and tools it needs are installed there too, and removed from every server that answers once no site needs them. When Node.js, Bun, Deno, uv, Composer or WP-CLI moves to a new patch release, so do the sites on other servers; runtimes from the system's packages follow each server's own updates. A site there runs on a stock runtime, since the [builder](../builder/) builds runtimes on the panel's own server alone. What a site's screens show and do reach it there, from its logs, the requests it answered and what it uses to the uploads its deploys take, its cache purges and what **Run a tool** runs. The requests each server's edge answers are measured for [Monitoring](../monitoring/) with that server's name.
+
 ## For administrators
 
 - A site's files are in `/srv/racksail/accounts/<account>/sites/<name>`: `releases`, `shared`, `logs`, `tmp` and the `current` link, or `files` for a site edited in place. Its generated configuration is in `/etc/racksail/generated/web/<site>`.

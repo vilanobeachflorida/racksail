@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"net/netip"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
@@ -16,7 +17,35 @@ import (
 // dedicates an address to a site, its account or its account's reseller,
 // or frees one, whichever change did it, the site's records point its names
 // at where it is reached now, and it is reconciled again, so what it serves
-// listens there too.
+// listens there too. A site whose account runs on another server of the
+// cluster is reached at that server's public addresses instead, which a
+// move points its records at.
+
+// reachedAt are the addresses the world reaches an owner at: while its
+// account runs on another server of the cluster, that server's, and
+// otherwise those the network gives it here. Without the network module
+// there are none.
+func (m *Module) reachedAt(ctx context.Context, rd store.Reader, owner capabilities.Owner) ([]netip.Addr, error) {
+	if owner.Scope.Level == store.ScopeAccount {
+		list, ok, err := capabilities.AccountAddressesOf(ctx, m.caps(), rd, owner.Scope.ID)
+		if err != nil || ok {
+			return list, err
+		}
+	}
+	addrs, err := capabilities.Addresses.Get(m.caps())
+	if err != nil {
+		return nil, nil
+	}
+	list, err := addrs.For(ctx, rd, owner)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]netip.Addr, 0, len(list))
+	for _, a := range list {
+		out = append(out, a.Reached())
+	}
+	return out, nil
+}
 
 // followAddresses follows the network's assignments of addresses while the
 // module runs.

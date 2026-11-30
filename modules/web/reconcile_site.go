@@ -154,21 +154,17 @@ func findRuntime(ctx context.Context, rd store.Reader, ref string) (*store.Objec
 // address is where the world reaches a site, for its temporary name when
 // the server has no fully qualified one.
 func (r *siteReconciler) address(ctx context.Context, rd store.Reader, owner capabilities.Owner) string {
-	addrs, err := capabilities.Addresses.Get(r.m.caps())
+	list, err := r.m.reachedAt(ctx, rd, owner)
 	if err != nil {
 		return ""
 	}
-	list, err := addrs.For(ctx, rd, owner)
-	if err != nil {
-		return ""
-	}
-	for _, a := range list {
-		if ip := a.Reached(); ip.Is4() {
+	for _, ip := range list {
+		if ip.Is4() {
 			return ip.String()
 		}
 	}
 	if len(list) > 0 {
-		return list[0].Reached().String()
+		return list[0].String()
 	}
 	return ""
 }
@@ -229,6 +225,14 @@ func connectionEnv(c capabilities.DatabaseConnection, password string) map[strin
 	}
 	url += "/" + c.Database
 	switch {
+	case c.Socket == "" && c.TLS:
+		// A database server on another server of a cluster takes the site
+		// over TLS alone, which DB_SSLMODE asks for, as Laravel's does,
+		// and libpq's URLs carry.
+		env["DB_SSLMODE"] = "require"
+		if c.Family == capabilities.DatabasePostgreSQL {
+			url += "?sslmode=require"
+		}
 	case c.Socket == "":
 	case c.Family == capabilities.DatabasePostgreSQL:
 		// libpq and the drivers that read its URLs refuse a socket
@@ -288,6 +292,16 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 	c, in, err := r.config(ctx, obj, req)
 	if err != nil {
 		return reconcile.Plan{}, err
+	}
+	// stale are the patches of runtimes a site on another server of the
+	// cluster replaces there.
+	var stale []agent.Step
+	if obj.Server != "" {
+		missing, replaced, err := r.missingOn(ctx, obj, req, in.Missing)
+		if err != nil {
+			return reconcile.Plan{}, err
+		}
+		in.Missing, stale = append(in.Missing, missing...), replaced
 	}
 	out, hookEffects, err := r.m.render(ctx, c)
 	if err != nil {
@@ -408,19 +422,72 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 		steps = append(steps, clone...)
 		runsNow = true
 	}
-	if runsNow && len(in.Missing) > 0 {
+	if (runsNow || obj.Server != "") && len(in.Missing) > 0 {
 		// The runtimes come in the same change as the site, after it: the
 		// site installs them first, and their own reconcile finds them in
-		// place.
+		// place. On another server of the cluster, nothing else installs
+		// them.
 		install, err := missingRuntimes(in.Missing, req.Facts.Arch)
 		if err != nil {
 			return reconcile.Plan{}, err
 		}
-		steps = append(install, steps...)
+		steps = append(append(install, stale...), steps...)
 	}
 	steps = append(steps, r.observeSteps(obj, c, site)...)
 	effects := append(append(routeEffects(out.Routes), hookEffects...), waitEffects...)
 	return reconcile.Plan{Steps: steps, Effects: effects}, nil
+}
+
+// missingOn lists the runtimes and tools a site on another server of the
+// cluster needs that aren't installed there, besides those known to be
+// missing, with the steps that remove the patches they replace: their own
+// reconcile installs and updates them on the panel's own server alone, so
+// the site installs them there, at the patch the panel's own server runs.
+// Builds of a runtime come from the builder.
+func (r *siteReconciler) missingOn(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], req reconcile.Request, known []RuntimeSpec) ([]RuntimeSpec, []agent.Step, error) {
+	wanted := needed([]*store.Object[SiteSpec, SiteStatus]{obj})
+	if len(wanted) == 0 {
+		return nil, nil, nil
+	}
+	client, err := r.m.agentOf(ctx, r.m.svc(), obj.Server)
+	if err != nil {
+		return nil, nil, err
+	}
+	var out []RuntimeSpec
+	var stale []agent.Step
+	for _, ref := range slices.Sorted(maps.Keys(wanted)) {
+		spec := wanted[ref]
+		if spec.Build != "" || slices.ContainsFunc(known, func(k RuntimeSpec) bool { return k.Ref == ref }) {
+			continue
+		}
+		info, ok := runtimeInfo(spec.Name)
+		if !ok {
+			return nil, nil, fmt.Errorf("unknown runtime %s", spec.Name)
+		}
+		if info.Source == "archive" || info.Source == "file" {
+			rt, err := findRuntime(ctx, req.Read, ref)
+			if err != nil {
+				return nil, nil, err
+			}
+			if rt != nil {
+				spec.Patch = patchOf(rt.Spec, rt.Status)
+			} else {
+				spec.Patch = patchOf(spec, RuntimeStatusFull{})
+			}
+		}
+		there, old, err := runtimeInPlace(ctx, client, spec)
+		if err != nil {
+			return nil, nil, err
+		}
+		if there {
+			continue
+		}
+		out = append(out, spec)
+		if old != "" && path.Base(old) == old && old != "." && old != ".." {
+			stale = append(stale, agent.RemovePath.Titled("Remove "+info.Title+" "+old, agent.RemovePathInput{Path: runtimeDir(spec.Name, old), Recursive: true}))
+		}
+	}
+	return out, stale, nil
 }
 
 // runtimeTitle names a runtime and its version, such as PHP 8.4.
@@ -676,7 +743,7 @@ func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan 
 	results, runErr := ex.Run(ctx, plan.Steps)
 	if obj.Deleted() {
 		if runErr == nil {
-			r.dropRoutes(ctx, obj.ID)
+			r.dropRoutes(ctx, obj.Server, obj.ID)
 		}
 		err := reconcile.ApplySteps(ctx, obj.Generation, reconcile.Plan{}, failedRun{runErr}, &st.Status, now)
 		return st, err
@@ -897,7 +964,7 @@ func (r *siteReconciler) finish(ctx context.Context, obj *store.Object[SiteSpec,
 	if err != nil {
 		return err
 	}
-	if err := r.setRoutes(ctx, obj.ID, out.Routes); err != nil {
+	if err := r.setRoutes(ctx, obj.Server, obj.ID, out.Routes); err != nil {
 		return err
 	}
 	st.URL = "https://" + c.Temp
@@ -937,9 +1004,14 @@ func (r *siteReconciler) wantedUnits(c *siteConfig, out *rendered) []string {
 	return slices.Compact(units)
 }
 
-// setRoutes gives the edge a site's routes, when the panel runs one.
-func (r *siteReconciler) setRoutes(ctx context.Context, owner store.ID, routes []edge.Route) error {
-	router := r.m.edge()
+// setRoutes gives the edge of the server a site runs on its routes, when
+// the panel runs one: the site's services are on that server, which only
+// its own edge reaches.
+func (r *siteReconciler) setRoutes(ctx context.Context, server, owner store.ID, routes []edge.Route) error {
+	router, err := r.m.edgeOf(ctx, server)
+	if err != nil {
+		return fmt.Errorf("giving the edge the site's routes: %w", err)
+	}
 	if router == nil {
 		return nil
 	}
@@ -949,21 +1021,24 @@ func (r *siteReconciler) setRoutes(ctx context.Context, owner store.ID, routes [
 	return nil
 }
 
-// dropRoutes takes a site off the edge.
-func (r *siteReconciler) dropRoutes(ctx context.Context, owner store.ID) {
-	if router := r.m.edge(); router != nil {
-		if err := router.DeleteRoutes(ctx, owner); err != nil {
-			r.m.log().Warn("taking a site off the edge", "site", owner, "error", err)
-		}
+// dropRoutes takes a site off the edge of the server it runs on.
+func (r *siteReconciler) dropRoutes(ctx context.Context, server, owner store.ID) {
+	router, err := r.m.edgeOf(ctx, server)
+	if err == nil && router != nil {
+		err = router.DeleteRoutes(ctx, owner)
+	}
+	if err != nil {
+		r.m.log().Warn("taking a site off the edge", "site", owner, "error", err)
 	}
 }
 
 // verifyDomains checks the site's domains that aren't verified yet: a zone
 // of the account's served here, a TXT record or a file proves control, and
-// so does the domain pointing at this server. Checks go out from the panel
-// as anyone's would; force checks verified domains again too.
+// so does the domain pointing at the server the site runs on. Checks go
+// out from the panel as anyone's would; force checks verified domains
+// again too.
 func (r *siteReconciler) verifyDomains(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], req reconcile.Request, prev []DomainStatus, now time.Time, force bool) []DomainStatus {
-	own := r.ownAddresses(ctx, req.Read)
+	own := r.ownAddresses(ctx, req.Read, obj.Scope)
 	var out []DomainStatus
 	for _, d := range obj.Spec.Domains {
 		token := verificationToken(obj.ID, d.Name)
@@ -1018,8 +1093,19 @@ func claimedAbove(ctx context.Context, rd store.Reader, site *store.Object[SiteS
 	}
 }
 
-// ownAddresses are the server's addresses, as the world reaches them.
-func (r *siteReconciler) ownAddresses(ctx context.Context, rd store.Reader) []netip.Addr {
+// ownAddresses are the addresses of the server a site of scope runs on, as
+// the world reaches them: while its account runs on another server of the
+// cluster, that server's, and otherwise every one of this server's.
+func (r *siteReconciler) ownAddresses(ctx context.Context, rd store.Reader, scope store.Scope) []netip.Addr {
+	if scope.Level == store.ScopeAccount {
+		list, ok, err := capabilities.AccountAddressesOf(ctx, r.m.caps(), rd, scope.ID)
+		if err != nil {
+			return nil
+		}
+		if ok {
+			return list
+		}
+	}
 	addrs, err := capabilities.Addresses.Get(r.m.caps())
 	if err != nil {
 		return nil

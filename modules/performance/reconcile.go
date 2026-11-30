@@ -329,8 +329,14 @@ func (r *capacityReconciler) ApplyAction(ctx context.Context, req reconcile.Acti
 	if err != nil {
 		return nil, err
 	}
+	// The test loads the edge of the server the site runs on, where its
+	// load generator is installed.
+	client, err := r.m.agentOn(ctx, obj.Server)
+	if err != nil {
+		return nil, err
+	}
 	started := r.m.now()
-	res, err := RunLoadTest.Call(ctx, svc.Agent, in, agent.CallOptions{Owner: obj.ID})
+	res, err := RunLoadTest.Call(ctx, client, in, agent.CallOptions{Owner: obj.ID})
 	if err != nil {
 		r.recordRunFailure(ctx, obj.ID, err)
 		return nil, err
@@ -531,7 +537,11 @@ func (r *imagesReconciler) ApplyAction(ctx context.Context, req reconcile.Action
 	if err != nil {
 		return nil, err
 	}
-	run, err := OptimizeImages.Call(ctx, svc.Agent, in, agent.CallOptions{Owner: obj.ID})
+	client, err := r.m.agentOn(ctx, obj.Server)
+	if err != nil {
+		return nil, err
+	}
+	run, err := OptimizeImages.Call(ctx, client, in, agent.CallOptions{Owner: obj.ID})
 	if err != nil {
 		if store.ErrNotFound.Is(err) || i18n.From(err).Code == "core.not_found" {
 			return nil, ErrNoSiteFiles.New("site", in.Account+"/"+in.Site)

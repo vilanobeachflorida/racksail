@@ -17,6 +17,7 @@
   "error.backups.no_standby": "{server} isn't a server of the cluster. Choose one of the servers that joined it.",
   "error.backups.not_in_point": "The restore point {point} doesn't hold {what}.",
   "error.backups.nothing_to_back_up": "The {what} takes nothing. Choose the server, accounts, resources or paths.",
+  "error.backups.other_server": "{what} runs on {server}, another server of the cluster, and backups, restores and archives reach only the panel's own server.",
   "error.backups.point_not_found": "There's no restore point {point}.",
   "error.backups.point_scope": "The restore point {point} holds another account's data, which this restore can't use.",
   "error.backups.policy_taken": "There is already a policy called {value}.",

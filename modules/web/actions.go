@@ -555,7 +555,11 @@ func (r *siteReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRe
 		if err := decodeInput(req.Input, &in); err != nil {
 			return nil, err
 		}
-		purger, ok := r.m.edge().(edge.CachePurger)
+		router, err := r.m.edgeOf(ctx, obj.Server)
+		if err != nil {
+			return nil, err
+		}
+		purger, ok := router.(edge.CachePurger)
 		if !ok {
 			return PurgeOutput{}, nil
 		}
@@ -625,7 +629,12 @@ func (r *siteReconciler) runTool(ctx context.Context, obj *store.Object[SiteSpec
 	run.Argv = append(argv, in.Args...)
 	run.Dir = strings.TrimPrefix(strings.TrimPrefix(c.Live, c.Dir), "/")
 	run.Timeout = 30 * time.Minute
-	res, err := RunTool.Call(ctx, r.m.svc().Agent, run, agent.CallOptions{Owner: obj.ID})
+	// The site's files are on the server it runs on.
+	client, err := r.m.agentOf(ctx, r.m.svc(), obj.Server)
+	if err != nil {
+		return RunOutput{}, err
+	}
+	res, err := RunTool.Call(ctx, client, run, agent.CallOptions{Owner: obj.ID})
 	if err != nil {
 		return RunOutput{}, err
 	}

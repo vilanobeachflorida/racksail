@@ -115,7 +115,7 @@ func (m *Module) readUploadManifest(ctx context.Context, f fileOp, id string) (u
 	if !uploadIDPattern.MatchString(id) {
 		return uploadManifest{}, store.ErrNotFound.New("what", id)
 	}
-	raw, err := agent.ReadFile.Call(ctx, f.svc.Agent, agent.ReadFileInput{Path: uploadManifestPath(id), MaxBytes: 64 << 10}, agent.CallOptions{})
+	raw, err := agent.ReadFile.Call(ctx, f.client, agent.ReadFileInput{Path: uploadManifestPath(id), MaxBytes: 64 << 10}, agent.CallOptions{})
 	if err != nil {
 		return uploadManifest{}, store.ErrNotFound.New("what", id)
 	}
@@ -129,7 +129,7 @@ func (m *Module) readUploadManifest(ctx context.Context, f fileOp, id string) (u
 // uploadStatus says which of an upload's pieces the server has.
 func uploadStatus(ctx context.Context, f fileOp, u uploadManifest) (*Upload, error) {
 	out := &Upload{ID: u.ID, Path: u.Path, Size: u.Size, Replace: u.Replace, PieceBytes: uploadPieceBytes, Pieces: u.pieces(), Received: []int{}, CreatedAt: u.CreatedAt}
-	list, err := agent.ListDir.Call(ctx, f.svc.Agent, agent.PathInput{Path: UploadDir(u.ID)}, agent.CallOptions{})
+	list, err := agent.ListDir.Call(ctx, f.client, agent.PathInput{Path: UploadDir(u.ID)}, agent.CallOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -173,11 +173,11 @@ func (m *Module) registerUploads(a huma.API) {
 			}
 			// Where it goes is checked now, so an upload that can't land isn't
 			// sent first.
-			if _, err := Stat.Call(ctx, f.svc.Agent, f.path(parentOf(p)), agent.CallOptions{}); err != nil {
+			if _, err := Stat.Call(ctx, f.client, f.path(parentOf(p)), agent.CallOptions{}); err != nil {
 				return nil, err
 			}
 			if !in.Body.Replace {
-				if _, err := Stat.Call(ctx, f.svc.Agent, f.path(p), agent.CallOptions{}); err == nil {
+				if _, err := Stat.Call(ctx, f.client, f.path(p), agent.CallOptions{}); err == nil {
 					return nil, ErrFileExists.New("path", p)
 				}
 			}
@@ -194,7 +194,7 @@ func (m *Module) registerUploads(a huma.API) {
 					agent.EnsureDir.Step(agent.EnsureDirInput{Path: UploadDir(u.ID), Mode: 0o700, Parents: true}),
 					agent.WriteFile.Step(agent.WriteFileInput{Path: uploadManifestPath(u.ID), Content: raw, Mode: 0o600}),
 				}
-				if _, err := agent.Execute(ctx, f.svc.Agent, steps, agent.CallOptions{}, nil); err != nil {
+				if _, err := agent.Execute(ctx, f.client, steps, agent.CallOptions{}, nil); err != nil {
 					return nil, err
 				}
 				out, err := uploadStatus(ctx, f, u)
@@ -243,7 +243,7 @@ func (m *Module) registerUploads(a huma.API) {
 		}
 		return api.Keyed(ctx, "putFilesUploadPiece", in.KeyedParams, func() (*uploadOutput, error) {
 			if !in.DryRun {
-				streamer, ok := f.svc.Agent.(agent.Streamer)
+				streamer, ok := f.client.(agent.Streamer)
 				if !ok {
 					return nil, errors.New("files: the agent can't take uploads")
 				}
@@ -278,7 +278,7 @@ func (m *Module) registerUploads(a huma.API) {
 					err = ErrUpload.New("reason", fmt.Sprintf("the server has %d of its %d pieces", len(st.Received), st.Pieces))
 				}
 				if err == nil {
-					e, err = FinishUpload.Call(ctx, f.svc.Agent, FinishUploadInput{
+					e, err = FinishUpload.Call(ctx, f.client, FinishUploadInput{
 						accountInput: f.input(), Upload: u.ID, Pieces: u.pieces(), Size: u.Size, Path: u.Path, Replace: u.Replace,
 					}, agent.CallOptions{Check: in.DryRun})
 				}
@@ -314,7 +314,7 @@ func (m *Module) registerUploads(a huma.API) {
 					return nil, err
 				}
 				if !in.DryRun {
-					if _, err := agent.RemovePath.Call(ctx, f.svc.Agent, agent.RemovePathInput{Path: UploadDir(u.ID), Recursive: true}, agent.CallOptions{}); err != nil {
+					if _, err := agent.RemovePath.Call(ctx, f.client, agent.RemovePathInput{Path: UploadDir(u.ID), Recursive: true}, agent.CallOptions{}); err != nil {
 						return nil, err
 					}
 				}
@@ -323,22 +323,25 @@ func (m *Module) registerUploads(a huma.API) {
 		})
 }
 
-// forgetUploads removes uploads left unfinished for a day.
+// forgetUploads removes uploads left unfinished for a day, on every server
+// accounts' files are on.
 func (m *Module) forgetUploads(ctx context.Context) {
 	svc := m.services()
-	if svc == nil || svc.Agent == nil {
+	if svc == nil {
 		return
 	}
-	list, err := agent.ListDir.Call(ctx, svc.Agent, agent.PathInput{Path: UploadsDir}, agent.CallOptions{})
-	if err != nil {
-		return
-	}
-	for _, e := range list.Entries {
-		if !e.IsDir() || !uploadIDPattern.MatchString(path.Base(e.Path)) || time.Since(e.ModTime) < uploadMaxAge {
+	for _, c := range serverAgents(ctx, svc) {
+		list, err := agent.ListDir.Call(ctx, c, agent.PathInput{Path: UploadsDir}, agent.CallOptions{})
+		if err != nil {
 			continue
 		}
-		if _, err := agent.RemovePath.Call(ctx, svc.Agent, agent.RemovePathInput{Path: e.Path, Recursive: true}, agent.CallOptions{}); err != nil {
-			m.log().Warn("removing an unfinished upload", "upload", path.Base(e.Path), "error", err)
+		for _, e := range list.Entries {
+			if !e.IsDir() || !uploadIDPattern.MatchString(path.Base(e.Path)) || time.Since(e.ModTime) < uploadMaxAge {
+				continue
+			}
+			if _, err := agent.RemovePath.Call(ctx, c, agent.RemovePathInput{Path: e.Path, Recursive: true}, agent.CallOptions{}); err != nil {
+				m.log().Warn("removing an unfinished upload", "upload", path.Base(e.Path), "error", err)
+			}
 		}
 	}
 }

@@ -290,7 +290,10 @@ func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpe
 			return nil, err
 		}
 		scope := store.AccountScope(id)
-		add([]changeset.Change{{Op: changeset.OpCreate, Kind: account.Kind.Name(), ID: id, Scope: scope, Spec: raw}})
+		// Its data goes on the panel's own server, so in a cluster it
+		// starts there.
+		add([]changeset.Change{{Op: changeset.OpCreate, Kind: account.Kind.Name(), ID: id, Scope: scope, Spec: raw,
+			Labels: map[string]string{capabilities.PlaceOnPanelLabel: "true"}}})
 		p.record.Accounts[a.source] = id
 		owner, err := ownerOf(ctx, overlay, a, scope)
 		if err != nil {

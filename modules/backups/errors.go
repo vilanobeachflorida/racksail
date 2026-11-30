@@ -36,6 +36,7 @@ var (
 	ErrNoServers     = i18n.Define("backups.no_servers", http.StatusConflict, "Replication reaches other servers through Multi-server, which is off. Turn on Multi-server to replicate.")
 	ErrSameServer    = i18n.Define("backups.same_server", http.StatusUnprocessableEntity, "A replica goes to another server than the one it comes from.")
 	ErrNoStandby     = i18n.Define("backups.no_standby", http.StatusUnprocessableEntity, "{server} isn't a server of the cluster. Choose one of the servers that joined it.")
+	ErrOtherServer   = i18n.Define("backups.other_server", http.StatusConflict, "{what} runs on {server}, another server of the cluster, and backups, restores and archives reach only the panel's own server.")
 	ErrNotReady      = i18n.Define("backups.archive_not_ready", http.StatusConflict, "The archive isn't ready yet. It can be downloaded once it is made.")
 	ErrBadArchive    = i18n.Define("backups.bad_archive", http.StatusUnprocessableEntity, "The archive can't be read: {reason}.")
 	ErrProvider      = i18n.Define("backups.provider", http.StatusUnprocessableEntity, "The destination's provider {provider} answered with what Racksail can't use: {reason}.")

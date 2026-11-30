@@ -15,10 +15,15 @@ import (
 // again starts them. Removing it also uninstalls what the manifest names
 // with patterns, the PostgreSQL versions it installed, and what it wrote
 // for PostgreSQL's packages and vendors' keys; servers' data goes with
-// their resources unless it is kept.
+// their resources unless it is kept. A transition runs on the panel's own
+// server, so the servers that run on another server of a cluster are left
+// to it.
 func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionRequest) (reconcile.Plan, error) {
 	var units, users []string
 	if err := eachServer(ctx, req.Read, func(s *store.Object[ServerSpec, ServerStatus]) {
+		if s.Server != "" {
+			return
+		}
 		if s.Status.Unit != "" {
 			units = append(units, s.Status.Unit)
 		}

@@ -15,6 +15,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -140,18 +141,53 @@ func (t monitoringTargets) Collect(ctx context.Context) ([]capabilities.MetricSa
 	for _, phase := range []string{"pending", "applying", "ready", "degraded", "failed", "deleting"} {
 		out = append(out, capabilities.MetricSample{Name: "racksail_web_sites", Help: "Sites, by the state they are in", Labels: map[string]string{"phase": phase}, Value: phases[phase]})
 	}
-	if reader, ok := t.m.edge().(edge.ActivityReader); ok {
+	// Each server's edge answers for the sites that run there; what
+	// another server's edge answered is labelled with that server.
+	for _, server := range edgeServers(ctx, svc) {
+		router, err := t.m.edgeOf(ctx, server.ID)
+		if err != nil {
+			continue
+		}
+		reader, ok := router.(edge.ActivityReader)
+		if !ok {
+			continue
+		}
 		activity, err := reader.Activity(ctx)
-		if err == nil {
-			for _, a := range activity {
-				out = append(out, capabilities.MetricSample{
-					Name: "racksail_web_requests_total", Help: "Requests the edge answered for a site since it started", Counter: true,
-					Labels: map[string]string{"route": a.Route}, Value: float64(a.Requests), Resource: a.Owner,
-				})
+		if err != nil {
+			continue
+		}
+		for _, a := range activity {
+			labels := map[string]string{"route": a.Route}
+			if server.ID != "" {
+				labels["server"] = server.Name
 			}
+			out = append(out, capabilities.MetricSample{
+				Name: "racksail_web_requests_total", Help: "Requests the edge answered for a site since it started", Counter: true,
+				Labels: labels, Value: float64(a.Requests), Resource: a.Owner,
+			})
 		}
 	}
 	return out, nil
+}
+
+// edgeServers are the servers whose edges serve sites: the panel's own,
+// and with the Multi-server module every server joined to it.
+func edgeServers(ctx context.Context, svc *modules.Services) []capabilities.ClusterServer {
+	out := []capabilities.ClusterServer{{}}
+	cluster, err := capabilities.Servers.Get(svc.Capabilities)
+	if err != nil {
+		return out
+	}
+	list, err := cluster.Servers(ctx, svc.Store)
+	if err != nil {
+		return out
+	}
+	for _, s := range list {
+		if s.ID != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // usageReporter implements capabilities.UsageReporter.

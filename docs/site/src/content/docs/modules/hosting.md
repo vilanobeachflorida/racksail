@@ -209,6 +209,8 @@ The server's admins do everything. Resellers manage their own plans, customers, 
 
 An account's plan and its hosting go with it in the account's portable archive, so an account moved to another Racksail server keeps its plan and limits there, under whoever sells it on the new server.
 
+With the [Multi-server](../cluster/) module, an account runs on one server of the cluster and its hosting runs there with it, and goes along when the account moves to another: its disk quota, slowdown and suspension apply on that server, the suspension page is served by that server's edge, and its disk, memory and CPU use and its domains are read there. Bandwidth counts what the edge of every server of the cluster sends for the account, so what its sites served before a move still counts for the month. A round that can't reach a server's edge counts what that edge sent once it reaches it again.
+
 ## Hooks
 
 Besides the hook points every kind has, such as `hosting.customer.suspend.validate`, the module adds two:

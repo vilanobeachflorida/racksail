@@ -90,6 +90,10 @@ type ManagerOptions struct {
 	// queue's Enqueue does; a module turned on again has what it kept while
 	// it was off put back. Nil skips it.
 	Enqueue func(id store.ID, reason string)
+	// Unplace undoes on a server what a resource set up there, as the
+	// reconcile runner's Unplace does, once it moved to another server.
+	// Nil leaves the server as it is.
+	Unplace func(ctx context.Context, id, from store.ID) error
 	Log     *slog.Logger
 	Now     func() time.Time
 }
@@ -205,6 +209,15 @@ func (m *Manager) Enqueue(id store.ID, reason string) {
 	if m != nil && m.opts.Enqueue != nil {
 		m.opts.Enqueue(id, reason)
 	}
+}
+
+// Unplace undoes on the server a resource ran on what it set up there,
+// once it runs on another server of the cluster.
+func (m *Manager) Unplace(ctx context.Context, id, from store.ID) error {
+	if m == nil || m.opts.Unplace == nil {
+		return nil
+	}
+	return m.opts.Unplace(ctx, id, from)
 }
 
 // Resource returns the ID of a module's core.module resource.

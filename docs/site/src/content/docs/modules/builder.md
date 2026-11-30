@@ -93,6 +93,8 @@ A site can instead name a build by its hash: copy the hash from a recipe's page 
 
 A site may name a build no recipe here makes, such as one copied from another server. Its **Runtime build** tab then asks Racksail's registry, whose builds say which recipe they were made from: when the registry has the build and its recipe gives the same hash here, **Make its recipe** makes that recipe, after a preview, which installs the registry's build with its signature checked, as for any prebuilt recipe. A build another release of Racksail made can have a recipe that hashes differently here; the tab then says so.
 
+With the [Multi-server](../cluster/) module, the builder builds and keeps its builds on the panel's own server, so only a site there runs on one: a site on another server can't ask for one or name one, and an account with such a site moves only to the panel's own server.
+
 A build a site runs stays while the site runs it, even when no recipe uses it any more: the cache's cleanup leaves alone every build a Racksail service runs from. Other builds no recipe uses are removed once the cache's days for unused builds are up, so keep the recipe of a build you may want to go back to.
 
 Other modules can ask the builder for a recipe of their own the same way, through its `builder.runtimes` capability, and run what they make from the recipe's link, so a change of the recipe switches them to the new build with its checks and rollback, as described above. A recipe made for something that was deleted while the builder was off is removed once the builder is on again.

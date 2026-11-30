@@ -2,6 +2,7 @@ package sim
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -96,6 +97,8 @@ type Machine struct {
 	offerOrigins map[string]string
 	// logins is what the server keeps of logins besides their users.
 	logins *loginState
+	// edgeRoutes are the routes the edge serves, by owner.
+	edgeRoutes map[string][]json.RawMessage
 	// store keeps the machine on disk when it was opened from a
 	// directory; nil for machines that live in memory only.
 	store *store
@@ -198,6 +201,7 @@ func (m *Machine) Backend() *system.Backend {
 		Containers: simContainers{m},
 		Logins:     simLogins{m},
 		Terminals:  simTerminals{m},
+		Edge:       simEdge{m},
 	}
 }
 

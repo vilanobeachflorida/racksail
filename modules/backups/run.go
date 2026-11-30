@@ -193,6 +193,7 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 	if len(args.Scopes) > 0 {
 		work = slices.DeleteFunc(work, func(w scopeWork) bool { return !slices.Contains(args.Scopes, w.Scope) })
 	}
+	away := leaveOut(ctx, svc, work)
 	for _, w := range work {
 		rec.Scopes = append(rec.Scopes, w.Scope)
 	}
@@ -255,6 +256,15 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 	for _, w := range work {
 		if err := ctx.Err(); err != nil {
 			return out, err
+		}
+		for _, p := range away[w.Scope] {
+			for _, d := range dests {
+				d.Run.Problems = appendProblem(d.Run.Problems, w.Slug+": "+p)
+				if d.Run.Outcome == OutcomeRunning {
+					d.Run.Outcome = OutcomePartial
+				}
+			}
+			r.Log(slog.LevelWarn, "Leaving out what runs on another server of the cluster", "of", w.Slug, "reason", p)
 		}
 		label := labelRun + idPart(rec.ID) + "_" + strings.ReplaceAll(w.Slug, "-", "_")
 		binds, staged, err := m.prepare(ctx, svc, w, label, r)
@@ -337,6 +347,10 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 	for _, d := range dests {
 		switch {
 		case d.Run.Outcome == OutcomeFailed:
+		case d.Run.Snapshots == 0 && empty == len(work) && len(d.Run.Problems) > 0:
+			// Nothing was there to take on the panel's own server, and
+			// what runs on another was left out.
+			d.Run.Outcome = OutcomePartial
 		case d.Run.Snapshots == 0 && empty == len(work):
 			d.Run.Outcome = OutcomeSucceeded
 		case d.Run.Snapshots == 0:

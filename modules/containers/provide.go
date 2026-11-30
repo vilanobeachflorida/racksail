@@ -155,13 +155,23 @@ func (t *monitoringTargets) Collect(ctx context.Context) ([]capabilities.MetricS
 	if err != nil {
 		return nil, nil
 	}
-	engines, err := enginesInUse(ctx, svc.store)
+	engines, err := placedEngines(ctx, svc.store)
 	if err != nil {
 		return nil, err
 	}
 	var out []capabilities.MetricSample
-	for _, e := range engines {
-		list, err := InspectContainers.Call(ctx, svc.agent, InspectInput{Engine: e}, agent.CallOptions{})
+	for _, p := range engines {
+		e := p.EngineRef
+		// The engines of a server of the cluster that can't be reached
+		// now are measured once it can.
+		client, err := svc.agentOn(ctx, p.Server)
+		if err != nil {
+			continue
+		}
+		list, err := InspectContainers.Call(ctx, client, InspectInput{Engine: e}, agent.CallOptions{})
+		if err != nil && p.Server != "" {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -189,7 +199,10 @@ func (t *monitoringTargets) Collect(ctx context.Context) ([]capabilities.MetricS
 		for len(names) > 0 {
 			batch := names[:min(64, len(names))]
 			names = names[len(batch):]
-			stats, err := ContainerStats.Call(ctx, svc.agent, StatsInput{Engine: e, Names: batch}, agent.CallOptions{})
+			stats, err := ContainerStats.Call(ctx, client, StatsInput{Engine: e, Names: batch}, agent.CallOptions{})
+			if err != nil && p.Server != "" {
+				break
+			}
 			if err != nil {
 				return nil, err
 			}

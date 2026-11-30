@@ -54,6 +54,42 @@ func packagesOf(spec RuntimeSpec) []string {
 	return slices.Clone(debianPackages[spec.Name])
 }
 
+// runtimeInPlace reports whether a runtime or tool is installed on the
+// server an agent runs on: its packages, or the directory its version
+// points at, at spec's patch when it names one. When another patch is
+// there, it says which.
+func runtimeInPlace(ctx context.Context, client agent.Client, spec RuntimeSpec) (bool, string, error) {
+	info, ok := runtimeInfo(spec.Name)
+	if !ok {
+		return false, "", fmt.Errorf("unknown runtime %s", spec.Name)
+	}
+	at := runtimeDir(spec.Name, spec.Version)
+	switch info.Source {
+	case "apt":
+		pkgs := packagesOf(spec)
+		q, err := agent.QueryPackages.Call(ctx, client, agent.QueryPackagesInput{Names: pkgs}, agent.CallOptions{})
+		if err != nil {
+			return false, "", err
+		}
+		for _, name := range pkgs {
+			if !slices.ContainsFunc(q.Installed, func(p system.Package) bool { return p.Name == name }) {
+				return false, "", nil
+			}
+		}
+		return true, "", nil
+	case "uv":
+		at = path.Join(at, "current")
+	}
+	st, err := agent.StatPath.Call(ctx, client, agent.PathInput{Path: at}, agent.CallOptions{})
+	if err != nil || !st.Exists {
+		return false, "", err
+	}
+	if spec.Patch != "" && st.Info.IsSymlink() && st.Info.Target != spec.Patch {
+		return false, st.Info.Target, nil
+	}
+	return true, "", nil
+}
+
 // QuietUnitsInput names units packages start that Racksail keeps stopped.
 type QuietUnitsInput struct {
 	Units []string `json:"units" doc:"The units"`
@@ -293,6 +329,9 @@ func (r *runtimeReconciler) Apply(ctx context.Context, req reconcile.Request, pl
 	now := time.Now()
 	results, runErr := ex.Run(ctx, plan.Steps)
 	if obj.Deleted() {
+		if runErr == nil {
+			r.removeElsewhere(ctx, obj, plan.Steps)
+		}
 		err := reconcile.ApplySteps(ctx, obj.Generation, reconcile.Plan{}, failedRun{runErr}, &st.Status, now)
 		return st, err
 	}
@@ -349,6 +388,46 @@ func (r *runtimeReconciler) Apply(ctx context.Context, req reconcile.Request, pl
 		r.m.svc().Modules.Enqueue(obj.ID, info.Title+" "+next+" is out")
 	}
 	return st, nil
+}
+
+// removeElsewhere takes a runtime no site needs any more off the other
+// servers of the cluster, where their sites installed it, as steps took it
+// off the panel's own server: for a runtime kept in a directory per patch
+// release, with the release a server's line still leads to when that is
+// an older one. A server that doesn't answer keeps it.
+func (r *runtimeReconciler) removeElsewhere(ctx context.Context, obj *store.Object[RuntimeSpec, RuntimeStatusFull], steps []agent.Step) {
+	svc := r.m.svc()
+	if svc == nil || svc.Capabilities == nil || len(steps) == 0 {
+		return
+	}
+	info, _ := runtimeInfo(obj.Spec.Name)
+	for _, server := range edgeServers(ctx, svc) {
+		if server.ID == "" {
+			continue
+		}
+		if !server.Online {
+			r.m.log().Warn("leaving a runtime no site needs on a server that doesn't answer", "runtime", obj.ID, "server", server.Name)
+			continue
+		}
+		client, err := r.m.agentOf(ctx, svc, server.ID)
+		if err != nil {
+			r.m.log().Warn("removing a runtime no site needs from another server", "runtime", obj.ID, "server", server.Name, "error", err)
+			continue
+		}
+		run := steps
+		if info.Source == "archive" || info.Source == "file" {
+			spec := obj.Spec
+			if spec.Patch = obj.Status.Patch; spec.Patch == "" {
+				spec.Patch = patchOf(obj.Spec, obj.Status)
+			}
+			if in, old, err := runtimeInPlace(ctx, client, spec); err == nil && !in && old != "" && path.Base(old) == old && old != "." && old != ".." {
+				run = append([]agent.Step{agent.RemovePath.Titled("Remove "+info.Title+" "+old, agent.RemovePathInput{Path: runtimeDir(spec.Name, old), Recursive: true})}, steps...)
+			}
+		}
+		if _, err := agent.Execute(ctx, client, run, agent.CallOptions{Owner: obj.ID}, nil); err != nil {
+			r.m.log().Warn("removing a runtime no site needs from another server", "runtime", obj.ID, "server", server.Name, "error", err)
+		}
+	}
 }
 
 // learnReleases records what the vendor's list of releases said.

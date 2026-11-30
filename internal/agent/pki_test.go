@@ -423,3 +423,53 @@ func TestHubKeepsFewConnectionsPerServer(t *testing.T) {
 		t.Errorf("connected after removal = %+v", got)
 	}
 }
+
+// TestHubJoinChecksRequestFirstAndLimitsAttempts refuses a certificate
+// request the CA couldn't sign before the token is spent on it, and an
+// address that keeps trying once it has had its attempts.
+func TestHubJoinChecksRequestFirstAndLimitsAttempts(t *testing.T) {
+	c := newTestCluster(t)
+	tokens := &joinTokens{tokens: map[string]string{"tok-1": "web-1"}}
+	members := &clusterMembers{servers: map[string]bool{}}
+	hub, err := NewHub(HubOptions{CA: c.ca, Credentials: c.panel, Tokens: tokens.check, Members: members.check})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	hub.now = func() time.Time { return now }
+	post := func(remote, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/join", strings.NewReader(body))
+		req.RemoteAddr = remote
+		rec := httptest.NewRecorder()
+		hub.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+
+	// "bm90IGEgcmVxdWVzdA==" is "not a request".
+	if rec := post("192.0.2.1:4000", `{"token":"tok-1","csr":"bm90IGEgcmVxdWVzdA==","hostname":"web-1"}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("a bad certificate request: %d %s", rec.Code, rec.Body)
+	}
+	tokens.mu.Lock()
+	_, kept := tokens.tokens["tok-1"]
+	tokens.mu.Unlock()
+	if !kept {
+		t.Error("a bad certificate request used the join token up")
+	}
+
+	for i := 2; i <= joinLimit; i++ {
+		if rec := post("192.0.2.1:4000", `{"token":"wrong"}`); rec.Code == http.StatusTooManyRequests {
+			t.Fatalf("attempt %d was refused for too many attempts", i)
+		}
+	}
+	rec := post("192.0.2.1:4001", `{"token":"wrong"}`)
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "60" {
+		t.Errorf("an attempt beyond the limit: %d, retry after %q", rec.Code, rec.Header().Get("Retry-After"))
+	}
+	if rec := post("198.51.100.7:4000", `{"token":"wrong"}`); rec.Code == http.StatusTooManyRequests {
+		t.Error("another address was refused for the first one's attempts")
+	}
+	now = now.Add(joinWindow)
+	if rec := post("192.0.2.1:4000", `{"token":"wrong"}`); rec.Code == http.StatusTooManyRequests {
+		t.Error("an address was still refused a window later")
+	}
+}

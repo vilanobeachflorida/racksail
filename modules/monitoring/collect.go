@@ -11,6 +11,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -41,11 +42,13 @@ type counterMark struct {
 type collector struct {
 	m *Module
 
-	mu       sync.Mutex
-	prev     *agent.MachineMetrics
-	prevAt   time.Time
-	traffic  *edge.Traffic
-	trafficT time.Time
+	mu     sync.Mutex
+	prev   *agent.MachineMetrics
+	prevAt time.Time
+	// traffic is what each server's edge said it served at the last
+	// round, by server, "" for the panel's own.
+	traffic  map[store.ID]*edge.Traffic
+	trafficT map[store.ID]time.Time
 	counters map[seriesKey]counterMark
 	latest   map[seriesKey]latestValue
 	// samples are the modules' own metrics as they reported them, for the
@@ -290,43 +293,87 @@ func (c *collector) machineSamples(mm agent.MachineMetrics, targets []watched, n
 	return out
 }
 
-// trafficSamples are the requests and bytes the edge served for each
-// owner since the round before.
+// trafficSamples are the requests and bytes the edges served for each
+// owner since the round before: the panel's own server's edge, and that of
+// every other server of the cluster, each against what it said the round
+// before.
 func (c *collector) trafficSamples(ctx context.Context, now time.Time) []sample {
 	svc := c.m.services()
-	reader, ok := svc.Edge.(edge.TrafficReader)
-	if !ok || svc.Edge == nil {
-		return nil
+	sums := map[seriesKey]*sample{}
+	var order []seriesKey
+	add := func(s sample) {
+		if have, ok := sums[s.Key]; ok {
+			have.Value += s.Value
+			return
+		}
+		sums[s.Key] = &s
+		order = append(order, s.Key)
 	}
-	tr, err := reader.Traffic(ctx)
-	if err != nil {
-		return nil
-	}
-	c.mu.Lock()
-	prev, prevAt := c.traffic, c.trafficT
-	c.traffic, c.trafficT = &tr, now
-	c.mu.Unlock()
-	if prev == nil || !prev.Since.Equal(tr.Since) {
-		return nil
-	}
-	before := map[store.ID]edge.OwnerTraffic{}
-	for _, o := range prev.Owners {
-		before[o.Owner] = o
-	}
-	dt := now.Sub(prevAt)
-	var out []sample
 	scopes := newScopeCache(svc.Store)
-	for _, o := range tr.Owners {
-		p := before[o.Owner]
-		scope, ok := scopes.of(ctx, o.Owner)
+	for _, server := range edgeServers(ctx, svc) {
+		router, err := capabilities.EdgeOf(ctx, svc.Capabilities, svc.Edge, server)
+		if err != nil {
+			continue
+		}
+		reader, ok := router.(edge.TrafficReader)
 		if !ok {
 			continue
 		}
-		if r, ok := rate(float64(o.Requests), float64(p.Requests), dt); ok {
-			out = append(out, sample{Key: seriesKey{Name: MetricRequests, Target: string(o.Owner)}, Scope: scope, Resource: o.Owner, Value: r})
+		tr, err := reader.Traffic(ctx)
+		if err != nil {
+			continue
 		}
-		if r, ok := rate(float64(o.Bytes), float64(p.Bytes), dt); ok {
-			out = append(out, sample{Key: seriesKey{Name: MetricBandwidth, Target: string(o.Owner)}, Scope: scope, Resource: o.Owner, Value: r})
+		c.mu.Lock()
+		if c.traffic == nil {
+			c.traffic, c.trafficT = map[store.ID]*edge.Traffic{}, map[store.ID]time.Time{}
+		}
+		prev, prevAt := c.traffic[server], c.trafficT[server]
+		c.traffic[server], c.trafficT[server] = &tr, now
+		c.mu.Unlock()
+		if prev == nil || !prev.Since.Equal(tr.Since) {
+			continue
+		}
+		before := map[store.ID]edge.OwnerTraffic{}
+		for _, o := range prev.Owners {
+			before[o.Owner] = o
+		}
+		dt := now.Sub(prevAt)
+		for _, o := range tr.Owners {
+			p := before[o.Owner]
+			scope, ok := scopes.of(ctx, o.Owner)
+			if !ok {
+				continue
+			}
+			if r, ok := rate(float64(o.Requests), float64(p.Requests), dt); ok {
+				add(sample{Key: seriesKey{Name: MetricRequests, Target: string(o.Owner)}, Scope: scope, Resource: o.Owner, Value: r})
+			}
+			if r, ok := rate(float64(o.Bytes), float64(p.Bytes), dt); ok {
+				add(sample{Key: seriesKey{Name: MetricBandwidth, Target: string(o.Owner)}, Scope: scope, Resource: o.Owner, Value: r})
+			}
+		}
+	}
+	out := make([]sample, 0, len(order))
+	for _, k := range order {
+		out = append(out, *sums[k])
+	}
+	return out
+}
+
+// edgeServers are the servers whose edges serve sites: the panel's own,
+// "", and every other server of the cluster.
+func edgeServers(ctx context.Context, svc *modules.Services) []store.ID {
+	out := []store.ID{""}
+	cluster, err := capabilities.Servers.Get(svc.Capabilities)
+	if err != nil {
+		return out
+	}
+	list, err := cluster.Servers(ctx, svc.Store)
+	if err != nil {
+		return out
+	}
+	for _, s := range list {
+		if s.ID != "" {
+			out = append(out, s.ID)
 		}
 	}
 	return out

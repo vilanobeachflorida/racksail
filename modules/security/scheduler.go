@@ -287,10 +287,14 @@ func (m *Module) expireQuarantine(ctx context.Context, now time.Time) {
 	}
 }
 
-// purge deletes a quarantined file for good.
+// purge deletes a quarantined file for good, on the server it is kept on.
 func (m *Module) purge(ctx context.Context, q QuarantinedFile, by string) error {
 	svc := m.services()
-	if _, err := Purge.Call(ctx, svc.Agent, PurgeInput{ID: q.ID}, agent.CallOptions{}); err != nil {
+	client, err := agentOn(ctx, svc, q.Server)
+	if err != nil {
+		return err
+	}
+	if _, err := Purge.Call(ctx, client, PurgeInput{ID: q.ID}, agent.CallOptions{}); err != nil {
 		return err
 	}
 	if err := m.records().remove(ctx, recQuarantine, q.ID); err != nil {

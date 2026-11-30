@@ -145,7 +145,7 @@ func New(t testing.TB, opts Options, mods ...modules.Module) *Env {
 		Store: st, Agent: client, Registry: reconcile.NewRegistry(), Secrets: vault, Events: bus, Log: log,
 		Facts: func(ctx context.Context, server store.ID) (system.MachineFacts, error) { return facts(ctx) },
 	}
-	manager := modules.NewManager(reg, modules.ManagerOptions{Facts: facts, Services: svc, Enqueue: runner.Enqueue, Log: log})
+	manager := modules.NewManager(reg, modules.ManagerOptions{Facts: facts, Services: svc, Enqueue: runner.Enqueue, Unplace: runner.Unplace, Log: log})
 	svc.Modules = manager
 	e := &Env{off: map[string]bool{}}
 	// A module of the test provides while the manager has it on, and a
@@ -158,6 +158,25 @@ func New(t testing.TB, opts Options, mods ...modules.Module) *Env {
 		defer e.mu.Unlock()
 		return !e.off[id]
 	}})
+	// Resources placed on other servers of a cluster reconcile through
+	// those servers' agents, as the panel has them.
+	runner.Agents = func(ctx context.Context, server store.ID) (agent.Client, error) {
+		servers, err := capabilities.Servers.Get(svc.Capabilities)
+		if err != nil {
+			return nil, err
+		}
+		return servers.Agent(ctx, server)
+	}
+	runner.Facts = func(ctx context.Context, server store.ID) (system.MachineFacts, error) {
+		if server == "" {
+			return facts(ctx)
+		}
+		client, err := runner.AgentFor(ctx, server)
+		if err != nil {
+			return system.MachineFacts{}, err
+		}
+		return agent.GetFacts.Call(ctx, client, agent.Empty{}, agent.CallOptions{})
+	}
 	if err := runner.Registry.Register(manager.Reconciler()); err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +198,7 @@ func New(t testing.TB, opts Options, mods ...modules.Module) *Env {
 	}
 	pipeline, err := changeset.NewEngine(changeset.Options{
 		Store: st, Kinds: kinds, Runner: runner, Jobs: queue, Events: bus, Audit: bus, Hooks: hookRunner,
-		Authorizer: svc.Authorizer, Secrets: vault, Log: log,
+		Authorizer: svc.Authorizer, Secrets: vault, Log: log, Place: capabilities.Placer(svc.Capabilities),
 	})
 	if err != nil {
 		t.Fatal(err)

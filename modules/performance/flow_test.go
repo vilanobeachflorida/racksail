@@ -323,8 +323,14 @@ func TestMeasuringNowAnswersForItsTargetAlone(t *testing.T) {
 // where it is.
 func (e *env) accessLog(t *testing.T, site, content string) string {
 	t.Helper()
+	return e.accessLogOn(t, e.Machine, site, content)
+}
+
+// accessLogOn writes a site's PHP access log on a simulated server.
+func (e *env) accessLogOn(t *testing.T, machine *sim.Machine, site, content string) string {
+	t.Helper()
 	ctx := context.Background()
-	files := e.Machine.Backend().Files
+	files := machine.Backend().Files
 	owner := system.Owner{User: e.slug, Group: e.slug}
 	dir := siteDirOf(e.slug, site)
 	for _, d := range []string{path.Dir(dir), dir, path.Join(dir, "logs")} {

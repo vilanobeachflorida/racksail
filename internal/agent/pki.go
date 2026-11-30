@@ -3,8 +3,10 @@ package agent
 import (
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -211,6 +213,24 @@ func (c *CA) Issue(id Identity, pub crypto.PublicKey, now time.Time) ([]byte, er
 // for id over its key. What the request asks for is ignored: the panel
 // decides the identity.
 func (c *CA) SignCSR(csrPEM []byte, id Identity, now time.Time) ([]byte, error) {
+	csr, err := parseCSR(csrPEM)
+	if err != nil {
+		return nil, err
+	}
+	return c.Issue(id, csr.PublicKey, now)
+}
+
+// CheckCSR says whether SignCSR could sign a certificate request, so a bad
+// one is refused before anything is spent on it, such as a one-time join
+// token.
+func CheckCSR(csrPEM []byte) error {
+	_, err := parseCSR(csrPEM)
+	return err
+}
+
+// parseCSR reads a PEM certificate request signed by its own key, for a key
+// the CA can certify.
+func parseCSR(csrPEM []byte) (*x509.CertificateRequest, error) {
 	block, _ := pem.Decode(csrPEM)
 	if block == nil || block.Type != "CERTIFICATE REQUEST" {
 		return nil, errors.New("no PEM certificate request")
@@ -222,7 +242,12 @@ func (c *CA) SignCSR(csrPEM []byte, id Identity, now time.Time) ([]byte, error) 
 	if err := csr.CheckSignature(); err != nil {
 		return nil, fmt.Errorf("the certificate request isn't signed by its key: %w", err)
 	}
-	return c.Issue(id, csr.PublicKey, now)
+	switch csr.PublicKey.(type) {
+	case *ecdsa.PublicKey, ed25519.PublicKey, *rsa.PublicKey:
+	default:
+		return nil, fmt.Errorf("the certificate request's %T key can't be certified", csr.PublicKey)
+	}
+	return csr, nil
 }
 
 // Verify checks that a certificate chains to the CA, is valid now and

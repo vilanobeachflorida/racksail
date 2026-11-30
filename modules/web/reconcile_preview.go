@@ -229,7 +229,7 @@ func (r *previewReconciler) Apply(ctx context.Context, req reconcile.Request, pl
 	results, runErr := ex.Run(ctx, plan.Steps)
 	if p.Deleted() {
 		if runErr == nil {
-			r.site.dropRoutes(ctx, p.ID)
+			r.site.dropRoutes(ctx, p.Server, p.ID)
 		}
 		return st, reconcile.ApplySteps(ctx, p.Generation, reconcile.Plan{}, failedRun{runErr}, &st.Status, now)
 	}
@@ -257,7 +257,7 @@ func (r *previewReconciler) Apply(ctx context.Context, req reconcile.Request, pl
 			c.Release = st.Release
 			out, _, err := r.site.m.render(ctx, c)
 			if err == nil {
-				err = r.site.setRoutes(ctx, p.ID, out.Routes)
+				err = r.site.setRoutes(ctx, p.Server, p.ID, out.Routes)
 			}
 			runErr = err
 			st.URL, st.Dir = "https://"+c.Temp, c.Dir

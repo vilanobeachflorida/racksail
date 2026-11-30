@@ -115,7 +115,7 @@ func declares(tables []RulesetTable, ref SetRef) bool {
 }
 
 func bootElement(e SetElement) (string, error) {
-	if !ValidSetElement(e.Value) {
+	if !ValidSetElement(e.Value) && !ValidPortElement(e.Value) {
 		return "", fmt.Errorf("set element %q: %w", e.Value, ErrInvalid)
 	}
 	if e.Timeout <= 0 {

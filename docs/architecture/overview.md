@@ -121,7 +121,7 @@ Modules are compiled into the binary and are dormant until turned on. Each decla
 
 ## Panel state
 
-SQLite in WAL mode with migrations embedded per module. Litestream can stream the database to S3-compatible storage or to a standby server. All timestamps are UTC.
+SQLite in WAL mode with migrations embedded per module. With the cluster module, Litestream streams the database to a standby server that can be promoted to the panel. All timestamps are UTC.
 
 ## UI
 
