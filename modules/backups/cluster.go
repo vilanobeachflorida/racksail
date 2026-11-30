@@ -2,75 +2,181 @@ package backups
 
 import (
 	"context"
-	"log/slog"
 	"slices"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
-	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // In a cluster, what an account runs, such as its sites and its SFTP
 // users, is on the server the account runs on, and a database is on its
 // database server's. Backups, snapshots, replicas, restores and archives
-// work with the panel's own server: what runs on another server is left
-// out of them, and said to be, rather than taken from where it isn't.
+// take and put back each resource's data there, through that server's
+// agent: restic, dumps and snapshots run where the data is, and the
+// restore points they make say which server they were taken on. A local
+// destination is a directory of the panel's own server, out of the other
+// servers' reach, so what runs on them goes only to the destinations they
+// reach over the network.
 
-// leaveOut takes what runs on another server of the cluster out of each
-// scope's work, and says what each scope left out.
-func leaveOut(ctx context.Context, svc *modules.Services, work []scopeWork) map[store.Scope][]string {
-	out := map[store.Scope][]string{}
-	var names map[store.ID]string
-	for i := range work {
-		w := &work[i]
-		w.Resources = slices.DeleteFunc(w.Resources, func(r workResource) bool {
-			if r.Resource.Server == "" {
-				return false
-			}
-			if names == nil {
-				names = serverNames(ctx, svc)
-			}
-			out[w.Scope] = append(out[w.Scope], otherServer(names, kindTitle(svc.Kinds, r.Resource.Kind)+" "+r.Title, r.Resource.Server).Error())
-			return true
-		})
+// agentOn returns the agent of a server of the cluster, the panel's own
+// for the empty ID.
+func agentOn(ctx context.Context, svc *modules.Services, server store.ID) (agent.Client, error) {
+	if server == "" {
+		return svc.Agent, nil
+	}
+	client, err := capabilities.AgentOf(ctx, svc.Capabilities, svc.Agent, server)
+	if err != nil {
+		return nil, ErrUnreachable.New("server", serverName(ctx, svc, server), "reason", reasonOf(err))
+	}
+	return client, nil
+}
+
+// reach is agentOn for work that leaves something on the server, such as
+// restic or snapshots, and records that the module runs something on
+// another server, so removing the module reaches it too.
+func (m *Module) reach(ctx context.Context, svc *modules.Services, server store.ID) (agent.Client, error) {
+	client, err := agentOn(ctx, svc, server)
+	if err != nil || server == "" {
+		return client, err
+	}
+	if err := svc.Modules.RanOn(ctx, m.Manifest().ID, server); err != nil && svc.Log != nil {
+		svc.Log.Warn("recording a server backups run something on", "server", server, "error", err)
+	}
+	return client, nil
+}
+
+// withRestic installs restic on another server of the cluster the first
+// time a backup or a restore there needs it; the panel's own has it from
+// its first destination.
+func (m *Module) withRestic(ctx context.Context, svc *modules.Services, server store.ID, client agent.Client) error {
+	if server == "" {
+		return nil
+	}
+	facts, err := agent.GetFacts.Call(ctx, client, agent.Empty{}, agent.CallOptions{})
+	if err != nil {
+		return err
+	}
+	steps, err := m.installSteps(ctx, svc.Store, facts)
+	if err != nil {
+		return err
+	}
+	_, err = agent.Execute(ctx, client, steps, agent.CallOptions{}, nil)
+	return err
+}
+
+// byServer splits a scope's work by the server each of its resources runs
+// on, the panel's own first. The server's further paths and the panel's
+// state are the panel's own server's, and an account whose resources hold
+// no data still has the settings of its resources kept, there too.
+func byServer(w scopeWork) []scopeWork {
+	parts := map[store.ID]*scopeWork{}
+	var order []store.ID
+	part := func(server store.ID) *scopeWork {
+		if p, ok := parts[server]; ok {
+			return p
+		}
+		p := &scopeWork{Scope: w.Scope, Slug: w.Slug, Server: server}
+		parts[server] = p
+		order = append(order, server)
+		return p
+	}
+	if len(w.Paths) > 0 || w.Panel || len(w.Resources) == 0 {
+		p := part("")
+		p.Paths, p.Panel = w.Paths, w.Panel
+	}
+	for _, r := range w.Resources {
+		p := part(r.Resource.Server)
+		p.Resources = append(p.Resources, r)
+	}
+	slices.Sort(order)
+	out := make([]scopeWork, 0, len(order))
+	for _, server := range order {
+		out = append(out, *parts[server])
 	}
 	return out
 }
 
-// logLeftOut tells a job's log what of the work it left out.
-func logLeftOut(r jobs.Reporter, away map[store.Scope][]string) {
-	for _, list := range away {
-		for _, p := range list {
-			r.Log(slog.LevelWarn, "Leaving out what runs on another server of the cluster", "reason", p)
+// pathsByServer gathers the paths of work, as snapshots take them, by the
+// server they are on.
+func pathsByServer(work []scopeWork, withState bool) map[store.ID][]string {
+	out := map[store.ID][]string{}
+	for _, w := range work {
+		for _, p := range byServer(w) {
+			paths := p.allPaths(false)
+			if withState && p.Panel {
+				paths = append(paths, system.StateDir)
+			}
+			if len(paths) > 0 {
+				out[p.Server] = dedupe(append(out[p.Server], paths...))
+			}
 		}
 	}
+	return out
 }
 
-// onPanel says why what is restored or archived of a resource can't be
-// put back or read: it runs on another server of the cluster. It is nil
-// for what runs on the panel's own server.
-func onPanel(ctx context.Context, svc *modules.Services, res *store.Resource) error {
-	if res.Server == "" {
-		return nil
+// sortedServers lists the servers of a map, the panel's own first.
+func sortedServers[T any](by map[store.ID]T) []store.ID {
+	out := make([]store.ID, 0, len(by))
+	for server := range by {
+		out = append(out, server)
 	}
-	what := kindTitle(svc.Kinds, res.Kind) + " " + titleOf(svc.Kinds, res)
+	slices.Sort(out)
+	return out
+}
+
+// onServer marks snapshots taken on a server as its, as the panel keeps
+// them.
+func onServer(snaps []agent.Snapshot, server store.ID) []agent.Snapshot {
+	out := slices.Clone(snaps)
+	for i := range out {
+		out[i].Server = string(server)
+	}
+	return out
+}
+
+// mountsByServer gathers snapshots by the server they are on.
+func mountsByServer(snaps []agent.Snapshot) map[store.ID][]agent.Snapshot {
+	out := map[store.ID][]agent.Snapshot{}
+	for _, s := range snaps {
+		server := store.ID(s.Server)
+		if !slices.ContainsFunc(out[server], func(x agent.Snapshot) bool { return x.Path == s.Path }) {
+			out[server] = append(out[server], s)
+		}
+	}
+	return out
+}
+
+// localElsewhere says why what runs on another server isn't backed up to,
+// or restored from, a local destination: the destination's directory is
+// on the panel's own server.
+func localElsewhere(ctx context.Context, svc *modules.Services, what string, server store.ID, destination string) error {
+	return ErrLocalAway.New("what", what, "server", serverName(ctx, svc, server), "destination", destination)
+}
+
+// resourceWhat names a resource for messages, as its kind's screens do.
+func resourceWhat(svc *modules.Services, res *store.Resource) string {
 	if res.Kind == account.Kind.Name() {
 		if acct, err := account.Kind.Decode(res); err == nil {
-			what = "Account " + acct.Spec.Slug
+			return "Account " + acct.Spec.Slug
 		}
 	}
-	return otherServer(serverNames(ctx, svc), what, res.Server)
+	return kindTitle(svc.Kinds, res.Kind) + " " + titleOf(svc.Kinds, res)
 }
 
-// otherServer is the error that what runs on a server of the cluster.
-func otherServer(names map[store.ID]string, what string, server store.ID) error {
-	name := names[server]
-	if name == "" {
-		name = string(server)
+// serverName is what the cluster calls a server: its name, or its ID when
+// it has left; the panel's own is the panel's own server.
+func serverName(ctx context.Context, svc *modules.Services, server store.ID) string {
+	if server == "" {
+		return "the panel's own server"
 	}
-	return ErrOtherServer.New("what", what, "server", name)
+	if name := serverNames(ctx, svc)[server]; name != "" {
+		return name
+	}
+	return string(server)
 }
 
 // serverNames names the cluster's other servers by their IDs; it is empty
@@ -90,6 +196,27 @@ func serverNames(ctx context.Context, svc *modules.Services) map[store.ID]string
 			out[s.ID] = s.Name
 		}
 	}
+	return out
+}
+
+// joinedServers lists the cluster's other servers whose agents answer;
+// none when Multi-server is off.
+func joinedServers(ctx context.Context, svc *modules.Services) []store.ID {
+	cluster, err := capabilities.Servers.Get(svc.Capabilities)
+	if err != nil {
+		return nil
+	}
+	list, err := cluster.Servers(ctx, svc.Store)
+	if err != nil {
+		return nil
+	}
+	var out []store.ID
+	for _, s := range list {
+		if s.ID != "" && s.Online {
+			out = append(out, s.ID)
+		}
+	}
+	slices.Sort(out)
 	return out
 }
 

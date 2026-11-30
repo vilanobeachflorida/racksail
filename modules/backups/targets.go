@@ -27,6 +27,9 @@ type scopeWork struct {
 	Paths []string
 	// Panel says the panel's own state goes with it.
 	Panel bool
+	// Server is the other server of a cluster the work's resources run
+	// on, once byServer split it; empty for the panel's own.
+	Server store.ID
 }
 
 // workResource is one resource whose data is taken, with what its module

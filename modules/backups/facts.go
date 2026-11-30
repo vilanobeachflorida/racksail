@@ -83,7 +83,42 @@ type replicationFacts struct {
 	Sent       int64          `json:"sent,omitempty"`
 	Error      string         `json:"error,omitempty"`
 	Subvolumes []ReplicaState `json:"subvolumes,omitempty"`
-	Dir        string         `json:"dir,omitempty"`
+	// Dir is where the standby keeps the copies from the panel's own
+	// server, and Dirs those from other servers of the cluster, by server.
+	Dir  string              `json:"dir,omitempty"`
+	Dirs map[store.ID]string `json:"dirs,omitempty"`
+}
+
+// dirOf is where the standby keeps the copies from a server.
+func (f replicationFacts) dirOf(server store.ID) string {
+	if server == "" {
+		return f.Dir
+	}
+	return f.Dirs[server]
+}
+
+// setDir records where the standby keeps the copies from a server.
+func (f *replicationFacts) setDir(server store.ID, dir string) {
+	if server == "" {
+		f.Dir = dir
+		return
+	}
+	if f.Dirs == nil {
+		f.Dirs = map[store.ID]string{}
+	}
+	f.Dirs[server] = dir
+}
+
+// allDirs are every directory the standby keeps copies in.
+func (f replicationFacts) allDirs() []string {
+	var out []string
+	if f.Dir != "" {
+		out = append(out, f.Dir)
+	}
+	for _, server := range sortedServers(f.Dirs) {
+		out = append(out, f.Dirs[server])
+	}
+	return out
 }
 
 func replicationFactsOf(st ReplicationStatus) replicationFacts {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"path"
 	"slices"
 	"sort"
@@ -28,6 +29,9 @@ import (
 // the panel, which reaches both agents over their mutual TLS. Here the
 // last snapshot stays, to send the next copy from; the standby keeps as
 // many copies as the replication says, each in a directory of its own.
+// What runs on another server of the cluster is copied from there the
+// same way, into directories of that server's own on the standby, and
+// what runs on the standby itself has no copy to go to.
 
 // replicateArgs are what a copy job copies.
 type replicateArgs struct {
@@ -135,9 +139,8 @@ func (m *Module) replicate(ctx context.Context, svc *modules.Services, rp *store
 	if err != nil {
 		return 0, nil, err
 	}
-	from, ok := svc.Agent.(agent.Streamer)
-	to, ok2 := remote.(agent.Streamer)
-	if !ok || !ok2 {
+	to, ok := remote.(agent.Streamer)
+	if !ok {
 		return 0, nil, errors.New("the agents can't stream snapshots here")
 	}
 	data, err := capabilities.Data.Get(svc.Capabilities)
@@ -148,16 +151,15 @@ func (m *Module) replicate(ctx context.Context, svc *modules.Services, rp *store
 	if err != nil {
 		return 0, nil, err
 	}
-	logLeftOut(r, leaveOut(ctx, svc, work))
 	prev, _, err := factsOf[replicationFacts](ctx, m.records(), rp.ID)
 	if err != nil {
 		return 0, nil, err
 	}
-	var paths []string
-	for _, w := range work {
-		paths = append(paths, w.allPaths(false)...)
+	paths := pathsByServer(work, false)
+	if len(paths[target.ID]) > 0 {
+		r.Log(slog.LevelWarn, "Leaving out what runs on the standby itself", "server", target.Name)
+		delete(paths, target.ID)
 	}
-	paths = dedupe(paths)
 	if len(paths) == 0 {
 		return 0, nil, ErrNothing.New("what", "replication")
 	}
@@ -165,84 +167,143 @@ func (m *Module) replicate(ctx context.Context, svc *modules.Services, rp *store
 	stamp := now.Format("20060102T150405")
 	label := labelReplica + idPart(rp.ID) + "_" + strings.ToLower(stamp)
 	r.Progress(0, 3, "Taking the snapshots to copy")
-	snaps, err := agent.SnapshotPaths.Call(ctx, svc.Agent, agent.SnapshotPathsInput{Paths: paths, Label: label}, agent.CallOptions{Owner: rp.ID})
-	if err != nil {
-		return 0, nil, err
+	// Each server's snapshots are taken first, so a server that can't be
+	// reached stops the copy before anything is sent.
+	type source struct {
+		client agent.Client
+		from   agent.Streamer
+		snaps  []agent.Snapshot
 	}
-	// Snapshots of the system's own subvolumes can't be sent, so they go
-	// at once rather than pin what the system holds.
-	var sealed []agent.Snapshot
-	snaps.Snapshots = slices.DeleteFunc(snaps.Snapshots, func(s agent.Snapshot) bool {
-		if agent.CheckRead(s.Path) != nil {
-			sealed = append(sealed, s)
-			return true
+	sources := map[store.ID]*source{}
+	var taken []agent.Snapshot
+	undo := func() {
+		_ = m.dropMounts(context.WithoutCancel(ctx), svc, taken, rp.ID)
+	}
+	for _, server := range sortedServers(paths) {
+		client, err := m.reach(ctx, svc, server)
+		if err != nil {
+			undo()
+			return 0, nil, err
 		}
-		return false
-	})
-	dropSnapshots(ctx, svc.Agent, sealed, rp.ID)
-	if len(snaps.Snapshots) == 0 {
+		from, ok := client.(agent.Streamer)
+		if !ok {
+			undo()
+			return 0, nil, errors.New("the agents can't stream snapshots here")
+		}
+		snaps, err := agent.SnapshotPaths.Call(ctx, client, agent.SnapshotPathsInput{Paths: paths[server], Label: label}, agent.CallOptions{Owner: rp.ID})
+		if err != nil {
+			undo()
+			return 0, nil, err
+		}
+		// Snapshots of the system's own subvolumes can't be sent, so they
+		// go at once rather than pin what the system holds.
+		var sealed []agent.Snapshot
+		snaps.Snapshots = slices.DeleteFunc(snaps.Snapshots, func(s agent.Snapshot) bool {
+			if agent.CheckRead(s.Path) != nil {
+				sealed = append(sealed, s)
+				return true
+			}
+			return false
+		})
+		dropSnapshots(ctx, client, sealed, rp.ID)
+		if len(snaps.Snapshots) == 0 {
+			continue
+		}
+		sources[server] = &source{client: client, from: from, snaps: onServer(snaps.Snapshots, server)}
+		taken = append(taken, sources[server].snaps...)
+	}
+	if len(sources) == 0 {
 		return 0, nil, ErrNothing.New("what", "replication")
 	}
-	base := prev.Dir
-	if base == "" {
-		base = replicaDir(hostnameOf(ctx, svc), rp.ID)
+	// Until the standby has the copy, the directories it goes to are
+	// where the next copy goes from.
+	dirs := map[store.ID]string{}
+	for server, s := range sources {
+		dirs[server] = prev.dirOf(server)
+		if dirs[server] == "" {
+			from := idPart(server)
+			if server == "" {
+				from = hostnameOf(ctx, s.client)
+			}
+			dirs[server] = replicaDir(from, rp.ID)
+		}
 	}
-	// Until the standby has the copy, it is where the next copy goes from.
-	found(ctx, m, rp.ID, func(f *replicationFacts) { f.Dir = base })
-	dest := base + "/" + stamp
-	if _, err := agent.EnsureDir.Call(ctx, remote, agent.EnsureDirInput{Path: dest, Mode: 0o700, Parents: true}, agent.CallOptions{Owner: rp.ID}); err != nil {
-		return 0, nil, err
+	found(ctx, m, rp.ID, func(f *replicationFacts) {
+		for server, dir := range dirs {
+			f.setDir(server, dir)
+		}
+	})
+	var made []string
+	for _, server := range sortedServers(sources) {
+		dest := dirs[server] + "/" + stamp
+		if _, err := agent.EnsureDir.Call(ctx, remote, agent.EnsureDirInput{Path: dest, Mode: 0o700, Parents: true}, agent.CallOptions{Owner: rp.ID}); err != nil {
+			undo()
+			return 0, nil, err
+		}
+		made = append(made, dest)
 	}
 	var sent int64
 	var states []ReplicaState
 	limit := int64(rp.Spec.UploadKiB) << 10
-	for i, s := range snaps.Snapshots {
-		r.Progress(int64(i), int64(len(snaps.Snapshots)), "Sending "+s.Source)
-		parent := ""
-		for _, p := range prev.Subvolumes {
-			if p.Source == s.Source && p.Copy != "" {
-				parent = p.Copy
+	i, count := 0, len(taken)
+	for _, server := range sortedServers(sources) {
+		s := sources[server]
+		dest := dirs[server] + "/" + stamp
+		for _, snap := range s.snaps {
+			r.Progress(int64(i), int64(count), "Sending "+snap.Source)
+			i++
+			parent := ""
+			for _, p := range prev.Subvolumes {
+				if p.Server == server && p.Source == snap.Source && p.Copy != "" {
+					parent = p.Copy
+				}
 			}
-		}
-		if parent != "" {
-			if st, err := agent.StatPath.Call(ctx, svc.Agent, agent.PathInput{Path: parent}, agent.CallOptions{}); err != nil || !st.Exists {
-				parent = ""
+			if parent != "" {
+				if st, err := agent.StatPath.Call(ctx, s.client, agent.PathInput{Path: parent}, agent.CallOptions{}); err != nil || !st.Exists {
+					parent = ""
+				}
 			}
+			pr, pw := io.Pipe()
+			counted := &countingReader{r: throttled(ctx, pr, limit)}
+			go func() {
+				pw.CloseWithError(s.from.SendSnapshot(ctx, agent.SnapshotStreamInput{Snapshot: snap.Path, Parent: parent}, pw))
+			}()
+			err := to.ReceiveSnapshot(ctx, dest, counted)
+			pr.CloseWithError(err)
+			if err != nil {
+				// The copy goes, here and what the standby received of it;
+				// the last copy's snapshots stay to send the next from.
+				undo()
+				for _, d := range made {
+					_ = dropCopy(context.WithoutCancel(ctx), remote, d, rp.ID)
+				}
+				return sent, nil, err
+			}
+			sent += counted.n
+			states = append(states, ReplicaState{Source: snap.Source, Copy: snap.Path, Taken: now, Server: server})
 		}
-		pr, pw := io.Pipe()
-		counted := &countingReader{r: throttled(ctx, pr, limit)}
-		go func() {
-			pw.CloseWithError(from.SendSnapshot(ctx, agent.SnapshotStreamInput{Snapshot: s.Path, Parent: parent}, pw))
-		}()
-		err := to.ReceiveSnapshot(ctx, dest, counted)
-		pr.CloseWithError(err)
-		if err != nil {
-			// The copy goes, here and what the standby received of it;
-			// the last copy's snapshots stay to send the next from.
-			dropSnapshots(context.WithoutCancel(ctx), svc.Agent, snaps.Snapshots, rp.ID)
-			_ = dropCopy(context.WithoutCancel(ctx), remote, dest, rp.ID)
-			return sent, nil, err
-		}
-		sent += counted.n
-		states = append(states, ReplicaState{Source: s.Source, Copy: s.Path, Taken: now})
 	}
 	r.Progress(1, 3, "Deleting what the next copy no longer needs")
-	// Here only the newest snapshot of each subvolume stays, to send the
-	// next copy from.
+	// Only the newest snapshot of each subvolume stays, to send the next
+	// copy from.
 	var old []agent.Snapshot
 	for _, p := range prev.Subvolumes {
-		if p.Copy != "" && !slices.ContainsFunc(states, func(st ReplicaState) bool { return st.Copy == p.Copy }) {
-			old = append(old, agent.Snapshot{Source: p.Source, Path: p.Copy})
+		if p.Copy != "" && !slices.ContainsFunc(states, func(st ReplicaState) bool { return st.Server == p.Server && st.Copy == p.Copy }) {
+			old = append(old, agent.Snapshot{Source: p.Source, Path: p.Copy, Server: string(p.Server)})
 		}
 	}
-	dropSnapshots(ctx, svc.Agent, old, rp.ID)
+	if err := m.dropMounts(ctx, svc, old, rp.ID); err != nil && svc.Log != nil {
+		svc.Log.Warn("deleting the snapshots a copy no longer needs", "replication", rp.ID, "error", err)
+	}
 	r.Progress(2, 3, "Keeping as many copies on the standby as the replication says")
 	keep := rp.Spec.Keep
 	if keep <= 0 {
 		keep = 3
 	}
-	if err := pruneReplicas(ctx, remote, base, keep, rp.ID); err != nil {
-		return sent, states, err
+	for _, server := range sortedServers(sources) {
+		if err := pruneReplicas(ctx, remote, dirs[server], keep, rp.ID); err != nil {
+			return sent, states, err
+		}
 	}
 	r.Progress(3, 3, "Done")
 	return sent, states, nil
@@ -329,7 +390,7 @@ func dropCopy(ctx context.Context, remote agent.Client, dir string, owner store.
 // keeps them: nothing here reaches them, and its own people decide.
 func (m *Module) dropReplicas(ctx context.Context, svc *modules.Services, rp *store.Object[ReplicationSpec, ReplicationStatus]) error {
 	f, _, err := factsOf[replicationFacts](ctx, m.records(), rp.ID)
-	if err != nil || f.Dir == "" {
+	if err != nil || len(f.allDirs()) == 0 {
 		return err
 	}
 	servers, err := capabilities.Servers.Get(svc.Capabilities)
@@ -347,7 +408,12 @@ func (m *Module) dropReplicas(ctx context.Context, svc *modules.Services, rp *st
 	if err != nil {
 		return err
 	}
-	return pruneReplicas(ctx, remote, f.Dir, 0, rp.ID)
+	for _, dir := range f.allDirs() {
+		if err := pruneReplicas(ctx, remote, dir, 0, rp.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // throttled reads from r at most limit bytes a second; without a limit

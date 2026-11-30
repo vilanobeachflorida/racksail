@@ -376,4 +376,6 @@ type ReplicaState struct {
 	Source string    `json:"source" doc:"The subvolume on this server" example:"/srv/racksail"`
 	Copy   string    `json:"copy" doc:"Its last copy on the standby"`
 	Taken  time.Time `json:"taken" doc:"When the copy was taken"`
+	// Server is the other server of a cluster the subvolume is on.
+	Server store.ID `json:"server,omitempty" doc:"The other server of the cluster the subvolume is on; empty for the panel's own"`
 }

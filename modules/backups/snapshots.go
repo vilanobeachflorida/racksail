@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path"
 	"regexp"
 	"slices"
@@ -303,9 +304,28 @@ func (s *snapshotRequests) Restore(ctx context.Context, rd store.Reader, snapsho
 }
 
 // syncRequests lists the snapshots taken on request as restore points,
-// from what each describes beside its dumps.
+// from what each describes beside its dumps, on the panel's own server
+// and on every other server of the cluster, where those of what runs
+// there are taken.
 func (m *Module) syncRequests(ctx context.Context, svc *modules.Services) error {
-	list, err := agent.ListDir.Call(ctx, svc.Agent, agent.PathInput{Path: PointsDir}, agent.CallOptions{})
+	if err := m.syncRequestsOn(ctx, svc, "", svc.Agent); err != nil {
+		return err
+	}
+	for _, server := range joinedServers(ctx, svc) {
+		client, err := agentOn(ctx, svc, server)
+		if err == nil {
+			err = m.syncRequestsOn(ctx, svc, server, client)
+		}
+		if err != nil && svc.Log != nil {
+			svc.Log.Warn("reading the snapshots taken on request on another server", "server", server, "error", err)
+		}
+	}
+	return nil
+}
+
+// syncRequestsOn lists the snapshots taken on request on one server.
+func (m *Module) syncRequestsOn(ctx context.Context, svc *modules.Services, server store.ID, client agent.Client) error {
+	list, err := agent.ListDir.Call(ctx, client, agent.PathInput{Path: PointsDir}, agent.CallOptions{})
 	if err != nil {
 		if errors.Is(err, system.ErrNotFound) || store.ErrNotFound.Is(err) || strings.Contains(err.Error(), "not found") {
 			return nil
@@ -322,7 +342,7 @@ func (m *Module) syncRequests(ctx context.Context, svc *modules.Services) error 
 		if _, err := m.records().Point(ctx, id); err == nil {
 			continue
 		}
-		raw, err := agent.ReadFile.Call(ctx, svc.Agent, agent.ReadFileInput{Path: pointDir(label) + "/point.json", MaxBytes: 1 << 20}, agent.CallOptions{})
+		raw, err := agent.ReadFile.Call(ctx, client, agent.ReadFileInput{Path: pointDir(label) + "/point.json", MaxBytes: 1 << 20}, agent.CallOptions{})
 		if err != nil {
 			continue
 		}
@@ -332,11 +352,18 @@ func (m *Module) syncRequests(ctx context.Context, svc *modules.Services) error 
 		}
 		points = append(points, Point{
 			ID: id, Source: SourceRequest, Time: pf.Taken, Scope: pf.Scope, Origin: pf.Resource, Snapshot: label, Expires: pf.Expires, Reason: pf.Reason,
-			Resources: []PointResource{{ID: pf.Resource, Kind: pf.Kind, Title: pf.Title, Paths: pf.Paths, Dumps: pf.Dumps}}, Mounts: pf.Mounts,
+			Resources: []PointResource{{ID: pf.Resource, Kind: pf.Kind, Title: pf.Title, Paths: pf.Paths, Dumps: pf.Dumps}}, Mounts: onServer(pf.Mounts, server),
+			Server: server,
 		})
 	}
 	if len(points) == 0 {
 		return nil
+	}
+	// Removing the module deletes them there too.
+	if server != "" {
+		if err := svc.Modules.RanOn(ctx, m.Manifest().ID, server); err != nil && svc.Log != nil {
+			svc.Log.Warn("recording a server backups run something on", "server", server, "error", err)
+		}
 	}
 	return m.records().PutPoints(ctx, points)
 }
@@ -395,32 +422,58 @@ func (m *Module) runSnapshot(ctx context.Context, job *jobs.Job, raw json.RawMes
 	if err != nil {
 		return fail(err)
 	}
-	logLeftOut(r, leaveOut(ctx, svc, work))
-	var paths []string
-	for _, w := range work {
-		paths = append(paths, w.allPaths(false)...)
-		if w.Panel {
-			paths = append(paths, system.StateDir)
-		}
-	}
-	paths = dedupe(paths)
+	paths := pathsByServer(work, true)
 	if len(paths) == 0 {
 		return fail(ErrNothing.New("what", "schedule"))
 	}
 	label := labelSchedule + idPart(sch.ID) + "_" + now.Format("200601021504")
 	ev.Label = label
 	r.Progress(0, 2, "Taking the snapshots")
-	res, err := agent.SnapshotPaths.Call(ctx, svc.Agent, agent.SnapshotPathsInput{Paths: paths, Label: label}, agent.CallOptions{Owner: sch.ID})
-	if err != nil {
-		return fail(err)
+	// Each server takes the snapshots of what is on it. One that can't be
+	// reached leaves the others' snapshots be, and the schedule says why
+	// it went without its own.
+	taken := map[store.ID][]agent.Snapshot{}
+	var unprotected []string
+	var failed []string
+	var firstErr error
+	for _, server := range sortedServers(paths) {
+		client, err := m.reach(ctx, svc, server)
+		var res agent.SnapshotResult
+		if err == nil {
+			res, err = agent.SnapshotPaths.Call(ctx, client, agent.SnapshotPathsInput{Paths: paths[server], Label: label}, agent.CallOptions{Owner: sch.ID})
+		}
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			failed = append(failed, serverName(ctx, svc, server)+": "+i18n.From(err).Message)
+			r.Log(slog.LevelError, "Couldn't take the snapshots of a server", "server", serverName(ctx, svc, server), "error", i18n.From(err).Message)
+			continue
+		}
+		taken[server] = onServer(res.Snapshots, server)
+		ev.Snapshots += len(res.Snapshots)
+		unprotected = append(unprotected, res.Unprotected...)
 	}
-	ev.Snapshots, ev.Skipped = len(res.Snapshots), res.Unprotected
+	if len(taken) == 0 {
+		return fail(firstErr)
+	}
+	ev.Skipped = unprotected
 	var points []Point
 	for _, w := range work {
-		points = append(points, Point{
-			ID: SourceSnapshot + ":" + label + "_" + scopePart(w.Scope), Source: SourceSnapshot, Time: now, Scope: w.Scope, Origin: sch.ID,
-			Snapshot: label, Resources: w.points(false), Paths: w.Paths, Mounts: res.Snapshots,
-		})
+		for _, part := range byServer(w) {
+			mounts, ok := taken[part.Server]
+			if !ok {
+				continue
+			}
+			id := SourceSnapshot + ":" + label + "_" + scopePart(w.Scope)
+			if part.Server != "" {
+				id += "_" + idPart(part.Server)
+			}
+			points = append(points, Point{
+				ID: id, Source: SourceSnapshot, Time: now, Scope: w.Scope, Origin: sch.ID,
+				Snapshot: label, Resources: part.points(false), Paths: part.Paths, Mounts: mounts, Server: part.Server,
+			})
+		}
 	}
 	if err := m.records().PutPoints(ctx, points); err != nil {
 		return fail(err)
@@ -428,18 +481,28 @@ func (m *Module) runSnapshot(ctx context.Context, job *jobs.Job, raw json.RawMes
 	r.Progress(1, 2, "Deleting the snapshots the schedule no longer keeps")
 	removed, err := m.expireSchedule(ctx, svc, sch)
 	if err != nil {
-		return fail(err)
+		// The snapshots were taken. Those it no longer keeps on a server
+		// that can't be reached go the next time.
+		failed = append(failed, i18n.From(err).Message)
+		r.Log(slog.LevelError, "Couldn't delete the snapshots the schedule no longer keeps", "error", i18n.From(err).Message)
 	}
 	ev.Removed = removed
 	kept, err := m.scheduleLabels(ctx, sch.ID)
 	if err != nil {
 		return fail(err)
 	}
+	problem := strings.Join(failed, "; ")
 	found(ctx, m, sch.ID, func(f *scheduleFacts) {
-		f.Last, f.Tried, f.Error, f.Unprotected, f.Snapshots = now, now, "", res.Unprotected, len(kept)
+		f.Last, f.Tried, f.Error, f.Unprotected, f.Snapshots = now, now, problem, unprotected, len(kept)
 	})
-	publish(ctx, svc, events.Event{Type: EventSnapshotTaken, Severity: events.SeverityInfo, Subject: sch.ID, Kind: Schedule.Name(), Scope: sch.Scope,
-		Actor: job.Actor, Message: "Snapshots of " + sch.Spec.Name + " were taken."}, ev)
+	if problem != "" {
+		ev.Message = problem
+		publish(ctx, svc, events.Event{Type: EventSnapshotFailed, Severity: events.SeverityError, Subject: sch.ID, Kind: Schedule.Name(), Scope: sch.Scope,
+			Actor: job.Actor, Message: "The snapshot of " + sch.Spec.Name + " failed in part: " + problem}, ev)
+	} else {
+		publish(ctx, svc, events.Event{Type: EventSnapshotTaken, Severity: events.SeverityInfo, Subject: sch.ID, Kind: Schedule.Name(), Scope: sch.Scope,
+			Actor: job.Actor, Message: "Snapshots of " + sch.Spec.Name + " were taken."}, ev)
+	}
 	r.Progress(2, 2, "Done")
 	return ev, nil
 }
@@ -503,41 +566,98 @@ func (m *Module) expireSchedule(ctx context.Context, svc *modules.Services, sch 
 	}
 	kept := keepOf(all, sch.Spec.Keep)
 	removed := 0
+	var errs []error
 	for _, s := range sets {
 		if kept[s.Label] {
 			continue
 		}
 		if err := m.dropLabel(ctx, svc, s); err != nil {
-			return removed, err
+			errs = append(errs, err)
+			continue
 		}
 		removed++
 	}
-	return removed, nil
+	return removed, errors.Join(errs...)
 }
 
 // dropLabel deletes the snapshots of a label, and its points.
 func (m *Module) dropLabel(ctx context.Context, svc *modules.Services, s labelSet) error {
-	var mounts []agent.Snapshot
-	var ids []string
+	// Each server's restore points go with its snapshots, so one that
+	// can't be reached keeps its own until it can.
+	on := map[store.ID][]Point{}
 	for _, p := range s.Points {
-		ids = append(ids, p.ID)
-		for _, mt := range p.Mounts {
-			if !slices.Contains(mounts, mt) {
-				mounts = append(mounts, mt)
+		on[p.Server] = append(on[p.Server], p)
+	}
+	var errs []error
+	for _, server := range sortedServers(on) {
+		var mounts []agent.Snapshot
+		var ids []string
+		for _, p := range on[server] {
+			ids = append(ids, p.ID)
+			mounts = append(mounts, p.Mounts...)
+		}
+		if err := m.dropMounts(ctx, svc, mounts, ""); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if err := m.records().DeletePoints(ctx, ids); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// dropMounts deletes snapshots on the servers they are on, and then the
+// directories of their labels once those are empty. The snapshots of a
+// server that left the cluster went with it; a server that can't be
+// reached keeps them, which deleting them again once it can finishes,
+// and holds back none of the others'.
+func (m *Module) dropMounts(ctx context.Context, svc *modules.Services, mounts []agent.Snapshot, owner store.ID) error {
+	by := mountsByServer(mounts)
+	var names map[store.ID]string
+	var errs []error
+	for _, server := range sortedServers(by) {
+		if server != "" {
+			if names == nil {
+				names = serverNames(ctx, svc)
+			}
+			if _, ok := names[server]; !ok {
+				continue
 			}
 		}
-	}
-	var steps []agent.Step
-	for _, mt := range mounts {
-		steps = append(steps, agent.DeleteSubvolume.Titled("Delete the snapshot of "+mt.Source, agent.SubvolumeInput{Path: mt.Path}))
-	}
-	if len(steps) > 0 {
-		if _, err := agent.Execute(ctx, svc.Agent, steps, agent.CallOptions{}, nil); err != nil {
-			return err
+		client, err := agentOn(ctx, svc, server)
+		if err != nil {
+			errs = append(errs, err)
+			continue
 		}
-		removeEmpty(ctx, svc.Agent, snapshotDirs(mounts), "")
+		var steps []agent.Step
+		for _, mt := range by[server] {
+			steps = append(steps, agent.DeleteSubvolume.Titled("Delete the snapshot of "+mt.Source, agent.SubvolumeInput{Path: mt.Path}))
+		}
+		if _, err := agent.Execute(ctx, client, steps, agent.CallOptions{Owner: owner}, nil); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		removeEmpty(ctx, client, snapshotDirs(by[server]), owner)
 	}
-	return m.records().DeletePoints(ctx, ids)
+	return errors.Join(errs...)
+}
+
+// dropPointDir deletes what describes a snapshot taken on request, with
+// its dumps, on the server it was taken on; a server that left the cluster
+// took them with it.
+func (m *Module) dropPointDir(ctx context.Context, svc *modules.Services, p Point) error {
+	if p.Server != "" {
+		if _, ok := serverNames(ctx, svc)[p.Server]; !ok {
+			return nil
+		}
+	}
+	client, err := agentOn(ctx, svc, p.Server)
+	if err != nil {
+		return err
+	}
+	_, err = agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: pointDir(p.Snapshot), Recursive: true}, agent.CallOptions{})
+	return err
 }
 
 // snapshotDirs are the directories of snapshots' labels.
@@ -561,28 +681,30 @@ func (m *Module) expirePoints(ctx context.Context, svc *modules.Services) error 
 	if err != nil {
 		return err
 	}
+	// A point on a server that can't be reached stays until it can, and
+	// holds back none of the others.
+	var errs []error
 	for _, p := range expired {
-		var steps []agent.Step
-		// The snapshots of a change set go with it, as the change
-		// pipeline deletes them; only the point is the module's.
-		for _, mt := range p.Mounts {
-			if p.Source == SourceChange {
-				break
-			}
-			steps = append(steps, agent.DeleteSubvolume.Titled("Delete the snapshot of "+mt.Source, agent.SubvolumeInput{Path: mt.Path}))
+		if err := m.expirePoint(ctx, svc, p); err != nil {
+			errs = append(errs, err)
 		}
-		if p.Source == SourceRequest {
-			steps = append(steps, agent.RemovePath.Titled("Delete the snapshot's dumps", agent.RemovePathInput{Path: pointDir(p.Snapshot), Recursive: true}))
-		}
-		if _, err := agent.Execute(ctx, svc.Agent, steps, agent.CallOptions{}, nil); err != nil {
-			return err
-		}
-		if p.Source != SourceChange {
-			removeEmpty(ctx, svc.Agent, snapshotDirs(p.Mounts), "")
-		}
-		if err := m.records().DeletePoints(ctx, []string{p.ID}); err != nil {
+	}
+	return errors.Join(errs...)
+}
+
+// expirePoint deletes a restore point past its time, with its snapshots.
+func (m *Module) expirePoint(ctx context.Context, svc *modules.Services, p Point) error {
+	// The snapshots of a change set go with it, as the change pipeline
+	// deletes them; only the point is the module's.
+	if p.Source != SourceChange {
+		if err := m.dropMounts(ctx, svc, p.Mounts, ""); err != nil {
 			return err
 		}
 	}
-	return nil
+	if p.Source == SourceRequest {
+		if err := m.dropPointDir(ctx, svc, p); err != nil {
+			return err
+		}
+	}
+	return m.records().DeletePoints(ctx, []string{p.ID})
 }

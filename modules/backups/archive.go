@@ -43,11 +43,23 @@ import (
 // archives.
 
 // exported is what the modules that keep an account's things said of it.
+// Steps write the files of the data of what runs on the panel's own
+// server, and Away those of what runs on another server of a cluster,
+// there.
 type exported struct {
 	Manifest capabilities.ArchiveManifest
 	Secrets  []capabilities.ArchiveSecret
 	Steps    []agent.Step
+	Away     map[store.ID]*awayExport
 	Skipped  []string
+}
+
+// awayExport is what an archive takes on another server of a cluster: the
+// steps that write the files of its resources' data, between the pauses
+// their modules ask for, and those files, by their paths in the archive.
+type awayExport struct {
+	Steps, quiesce, resume []agent.Step
+	Files                  []string
 }
 
 // exportAccount asks every module that keeps an account's things what an
@@ -61,9 +73,9 @@ func (m *Module) exportAccount(ctx context.Context, svc *modules.Services, scope
 	}
 	out := exported{Manifest: capabilities.ArchiveManifest{
 		Format: capabilities.ArchiveFormat, CreatedAt: m.clock(),
-		Source:  capabilities.ArchiveSource{Product: capabilities.ProductRacksail, Version: updates.Build().Version, Hostname: hostnameOf(ctx, svc)},
+		Source:  capabilities.ArchiveSource{Product: capabilities.ProductRacksail, Version: updates.Build().Version, Hostname: hostnameOf(ctx, svc.Agent)},
 		Account: capabilities.ArchivedAccount{Slug: acct.Spec.Slug, Name: lineOf(acct.Spec.Name, 200)},
-	}}
+	}, Away: map[store.ID]*awayExport{}}
 	providers := capabilities.Archive.Every(svc.Capabilities)
 	byKind := map[string]capabilities.AccountArchive{}
 	for _, p := range providers {
@@ -112,30 +124,39 @@ func (m *Module) exportAccount(ctx context.Context, svc *modules.Services, scope
 			if !withData {
 				continue
 			}
-			// The data of what runs on another server of the cluster is
-			// there, out of the archive's reach.
-			if len(ex.Steps) > 0 || len(ex.Contents) > 0 {
-				if err := onPanel(ctx, svc, res); err != nil {
-					out.Skipped = append(out.Skipped, string(res.ID)+": "+i18n.From(err).Message)
-					continue
-				}
-			}
 			out.Manifest.Contents = append(out.Manifest.Contents, ex.Contents...)
-			out.Steps = append(out.Steps, ex.Steps...)
+			var q, rs []agent.Step
 			if data != nil {
 				if b, ok := data.Backup(res.Kind); ok {
 					if b.Quiesce != nil {
 						if s, err := b.Quiesce(ctx, res); err == nil {
-							quiesce = append(quiesce, s...)
+							q = s
 						}
 					}
 					if b.Resume != nil {
 						if s, err := b.Resume(ctx, res); err == nil {
-							resume = append(resume, s...)
+							rs = s
 						}
 					}
 				}
 			}
+			// The data of what runs on another server of the cluster is
+			// written there, and brought into the archive after.
+			if res.Server != "" && (len(ex.Steps) > 0 || len(ex.Contents) > 0) {
+				a := out.Away[res.Server]
+				if a == nil {
+					a = &awayExport{}
+					out.Away[res.Server] = a
+				}
+				a.Steps = append(a.Steps, ex.Steps...)
+				a.quiesce, a.resume = append(a.quiesce, q...), append(a.resume, rs...)
+				for _, c := range ex.Contents {
+					a.Files = append(a.Files, c.Path)
+				}
+				continue
+			}
+			out.Steps = append(out.Steps, ex.Steps...)
+			quiesce, resume = append(quiesce, q...), append(resume, rs...)
 		}
 	}
 	for _, it := range out.Manifest.Items {
@@ -145,8 +166,64 @@ func (m *Module) exportAccount(ctx context.Context, svc *modules.Services, scope
 	}
 	if withData {
 		out.Steps = append(append(quiesce, out.Steps...), resume...)
+		for _, a := range out.Away {
+			a.Steps = append(append(a.quiesce, a.Steps...), a.resume...)
+		}
 	}
 	return out, nil
+}
+
+// exportAway writes the files of the data of what an archive takes on
+// another server of a cluster there, in a directory of the archive's own
+// like the one on the panel's own server, and brings them into the
+// archive, through the panel, which reaches both agents.
+func (m *Module) exportAway(ctx context.Context, svc *modules.Services, arc store.ID, dir string, server store.ID, a *awayExport, r jobs.Reporter) error {
+	client, err := m.reach(ctx, svc, server)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_, _ = agent.RemovePath.Call(context.WithoutCancel(ctx), client, agent.RemovePathInput{Path: dir, Recursive: true}, agent.CallOptions{Owner: arc})
+	}()
+	if _, err := agent.Execute(ctx, client, []agent.Step{
+		agent.RemovePath.Step(agent.RemovePathInput{Path: dir, Recursive: true}),
+		agent.EnsureDir.Step(agent.EnsureDirInput{Path: dir + "/data", Mode: 0o700, Parents: true}),
+	}, agent.CallOptions{Owner: arc}, nil); err != nil {
+		return err
+	}
+	name := serverName(ctx, svc, server)
+	if _, err := agent.Execute(ctx, client, a.Steps, agent.CallOptions{Owner: arc}, func(i int, s agent.Step) {
+		r.Log(slog.LevelInfo, firstNonEmpty(s.Title, s.Op), "server", name)
+	}); err != nil {
+		return err
+	}
+	return copyFiles(ctx, client, svc.Agent, dir, a.Files, arc)
+}
+
+// copyFiles copies files below dir on one server to the same place on
+// another, streamed through the panel.
+func copyFiles(ctx context.Context, from, to agent.Client, dir string, names []string, owner store.ID) error {
+	src, ok := from.(agent.Streamer)
+	dst, ok2 := to.(agent.Streamer)
+	if !ok || !ok2 {
+		return errors.New("the agents can't stream files here")
+	}
+	for _, name := range names {
+		p := path.Join(dir, name)
+		if _, err := agent.EnsureDir.Call(ctx, to, agent.EnsureDirInput{Path: path.Dir(p), Mode: 0o700, Parents: true}, agent.CallOptions{Owner: owner}); err != nil {
+			return err
+		}
+		pr, pw := io.Pipe()
+		go func() {
+			pw.CloseWithError(src.Download(ctx, p, pw))
+		}()
+		err := dst.Upload(ctx, agent.UploadInput{Path: p, Mode: 0o600}, pr)
+		pr.CloseWithError(err)
+		if err != nil {
+			return fmt.Errorf("copying %s: %w", name, err)
+		}
+	}
+	return nil
 }
 
 // lineOf keeps text to one line of at most n characters.
@@ -251,8 +328,9 @@ func decryptSecrets(data []byte, ids ...age.Identity) (capabilities.ArchiveSecre
 }
 
 // writeManifest keeps the settings of an account's resources, and the
-// secrets they need encrypted to the backup key, in its backup's staging.
-func (m *Module) writeManifest(ctx context.Context, svc *modules.Services, w scopeWork, dir string) error {
+// secrets they need encrypted to the backup key, in its backup's staging
+// on the server client reaches.
+func (m *Module) writeManifest(ctx context.Context, svc *modules.Services, client agent.Client, w scopeWork, dir string) error {
 	ex, err := m.exportAccount(ctx, svc, w.Scope, dir, false)
 	if err != nil {
 		return err
@@ -279,7 +357,7 @@ func (m *Module) writeManifest(ctx context.Context, svc *modules.Services, w sco
 		}
 		steps = append(steps, WriteSecrets.Titled("Keep the secrets of "+w.Slug+"'s resources", SecretsInput{Path: dir + "/" + capabilities.SecretsFileAge, Content: sealed}))
 	}
-	_, err = agent.Execute(ctx, svc.Agent, steps, agent.CallOptions{}, nil)
+	_, err = agent.Execute(ctx, client, steps, agent.CallOptions{}, nil)
 	return err
 }
 
@@ -341,6 +419,11 @@ func (m *Module) runArchive(ctx context.Context, job *jobs.Job, raw json.RawMess
 		r.Log(slog.LevelInfo, firstNonEmpty(s.Title, s.Op))
 	}); err != nil {
 		return nil, err
+	}
+	for _, server := range sortedServers(ex.Away) {
+		if err := m.exportAway(ctx, svc, arc.ID, dir, server, ex.Away[server], r); err != nil {
+			return nil, fmt.Errorf("writing the data of what runs on %s: %w", serverName(ctx, svc, server), err)
+		}
 	}
 	var names []string
 	for _, c := range ex.Manifest.Contents {
@@ -619,7 +702,7 @@ func (m *Module) planImport(ctx context.Context, svc *modules.Services, scope st
 		}
 		// What an import puts in place goes on the panel's own server.
 		if acct.Server != "" {
-			return nil, otherServer(serverNames(ctx, svc), "Account "+acct.Spec.Slug, acct.Server)
+			return nil, ErrImportAway.New("what", "Account "+acct.Spec.Slug, "server", serverName(ctx, svc, acct.Server))
 		}
 	}
 	room, err := roomForImport(ctx, svc, scope)

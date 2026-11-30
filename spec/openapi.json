@@ -5755,7 +5755,7 @@
             "type": "integer"
           },
           "snapshots": {
-            "description": "How many backups it made there, one for each account and one for the server",
+            "description": "How many backups it made there: one for each account and one for the server, on each server of the cluster their data is on",
             "format": "int64",
             "type": "integer"
           }
@@ -6649,6 +6649,10 @@
             "$ref": "#/components/schemas/Scope",
             "description": "Whose data it holds: an account's, or the server's"
           },
+          "server": {
+            "description": "The other server of the cluster its data was taken on; empty for the panel's own",
+            "type": "string"
+          },
           "sizeBytes": {
             "description": "What it added when it was taken, in bytes",
             "format": "int64",
@@ -7067,6 +7071,10 @@
         "properties": {
           "copy": {
             "description": "Its last copy on the standby",
+            "type": "string"
+          },
+          "server": {
+            "description": "The other server of the cluster the subvolume is on; empty for the panel's own",
             "type": "string"
           },
           "source": {

@@ -8,6 +8,12 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+var (
+	_ modules.TransitionPlanner       = (*Module)(nil)
+	_ modules.ServerTransitionPlanner = (*Module)(nil)
 )
 
 // PlanTransition implements modules.TransitionPlanner. Turning the module
@@ -17,7 +23,8 @@ import (
 // and on request, with what describes them and the archives it made.
 // Repositories stay where they are, at their destinations and on this
 // server's disks alike: they are the backups, which may be all that is
-// left of something.
+// left of something. It plans for the server the request names, the
+// panel's own when it names none.
 func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionRequest) (reconcile.Plan, error) {
 	if !req.Remove {
 		return reconcile.Plan{}, nil
@@ -42,7 +49,7 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 			}
 			for _, p := range points {
 				for _, mt := range p.Mounts {
-					if !ownSnapshot(mt.Path) || slices.Contains(seen, mt.Path) {
+					if store.ID(mt.Server) != req.Server || !ownSnapshot(mt.Path) || slices.Contains(seen, mt.Path) {
 						continue
 					}
 					seen = append(seen, mt.Path)
@@ -59,6 +66,14 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 	remove("Delete the account archives", ArchivesDir)
 	remove("Delete the backups' own directory", WorkDir)
 	return plan, nil
+}
+
+// PlanServerTransition implements modules.ServerTransitionPlanner: on
+// another server of a cluster, where backups, snapshots, restores and
+// archives of what runs there ran, removing the module deletes what they
+// left there as on the panel's own server.
+func (m *Module) PlanServerTransition(ctx context.Context, req modules.TransitionRequest) (reconcile.Plan, error) {
+	return m.PlanTransition(ctx, req)
 }
 
 // ownSnapshot reports whether a snapshot is one the module took itself,

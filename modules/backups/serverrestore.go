@@ -143,7 +143,9 @@ func (m *Module) serverBackups(ctx context.Context, svc *modules.Services, src S
 	}
 	var out []ServerBackup
 	for _, s := range list.Snapshots {
-		if !slices.Contains(s.Paths, stagingOf(store.ServerScope())) {
+		// What of the server's runs on another server of a cluster is
+		// backed up there, apart, and restores none of the panel.
+		if !slices.Contains(s.Paths, stagingOf(store.ServerScope())) || s.tagValue("server") != "" {
 			continue
 		}
 		out = append(out, ServerBackup{Snapshot: s.ID, Time: s.Time, Host: s.Hostname, Policy: s.tagValue("policy")})
@@ -305,7 +307,9 @@ func (m *Module) finishServerRestore(ctx context.Context, svc *modules.Services)
 			return
 		}
 		for _, p := range page {
-			if p.Scope.Level != store.ScopeAccount {
+			// What ran on the cluster's other servers is still there, and
+			// isn't put back over with what a backup took of it.
+			if p.Scope.Level != store.ScopeAccount || p.Server != "" {
 				continue
 			}
 			if have, ok := newest[p.Scope]; !ok || p.Time.After(have.Time) {

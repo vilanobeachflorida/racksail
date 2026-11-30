@@ -193,7 +193,6 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 	if len(args.Scopes) > 0 {
 		work = slices.DeleteFunc(work, func(w scopeWork) bool { return !slices.Contains(args.Scopes, w.Scope) })
 	}
-	away := leaveOut(ctx, svc, work)
 	for _, w := range work {
 		rec.Scopes = append(rec.Scopes, w.Scope)
 	}
@@ -240,62 +239,99 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 		}
 		svc.Hooks.Notify(ctx, pointRunBefore, job.Actor, hookData)
 	}
-	host := hostnameOf(ctx, svc)
 	own := m.ownDirs(ctx, svc)
-	total := int64(len(work) * len(dests))
-	step := int64(0)
-	// Scopes that turn out to hold nothing, such as the server's on a
-	// server whose panel keeps its state elsewhere, are left out.
-	empty := 0
 	// Accounts go first and the server last, so the copy of the panel's
 	// state the server's backup holds lists every account's backup of
 	// this run.
 	slices.SortStableFunc(work, func(a, b scopeWork) int {
 		return boolCmp(a.Scope.Level == store.ScopeServer, b.Scope.Level == store.ScopeServer)
 	})
+	// Each scope is backed up on every server its resources run on, as a
+	// backup of its own there.
+	var parts []scopeWork
 	for _, w := range work {
+		parts = append(parts, byServer(w)...)
+	}
+	total := int64(len(parts) * len(dests))
+	step := int64(0)
+	// Work that turns out to hold nothing, such as the server's on a
+	// server whose panel keeps its state elsewhere, is left out.
+	empty := 0
+	problem := func(d *destinationAccess, p string) {
+		d.Run.Problems = appendProblem(d.Run.Problems, p)
+		if d.Run.Outcome == OutcomeRunning {
+			d.Run.Outcome = OutcomePartial
+		}
+	}
+	hosts := map[store.ID]string{}
+	for _, w := range parts {
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
-		for _, p := range away[w.Scope] {
-			for _, d := range dests {
-				d.Run.Problems = appendProblem(d.Run.Problems, w.Slug+": "+p)
-				if d.Run.Outcome == OutcomeRunning {
-					d.Run.Outcome = OutcomePartial
-				}
-			}
-			r.Log(slog.LevelWarn, "Leaving out what runs on another server of the cluster", "of", w.Slug, "reason", p)
+		client, err := m.reach(ctx, svc, w.Server)
+		if err == nil {
+			err = m.withRestic(ctx, svc, w.Server, client)
 		}
-		label := labelRun + idPart(rec.ID) + "_" + strings.ReplaceAll(w.Slug, "-", "_")
-		binds, staged, err := m.prepare(ctx, svc, w, label, r)
 		if err != nil {
 			for _, d := range dests {
-				d.Run.Problems = appendProblem(d.Run.Problems, w.Slug+": "+i18n.From(err).Message)
-				if d.Run.Outcome == OutcomeRunning {
-					d.Run.Outcome = OutcomePartial
+				problem(d, w.Slug+": "+i18n.From(err).Message)
+			}
+			r.Log(slog.LevelError, "Couldn't back up what runs on another server of the cluster", "of", w.Slug, "server", serverName(ctx, svc, w.Server), "error", i18n.From(err).Message)
+			step += int64(len(dests))
+			continue
+		}
+		// What runs on another server goes to the destinations it reaches.
+		to := dests
+		if w.Server != "" {
+			to = nil
+			for _, d := range dests {
+				if d.Object.Spec.Type != TypeLocal {
+					to = append(to, d)
+					continue
 				}
+				for _, res := range w.Resources {
+					problem(d, w.Slug+": "+i18n.From(localElsewhere(ctx, svc, kindTitle(svc.Kinds, res.Resource.Kind)+" "+res.Title, w.Server, d.Object.Spec.Name)).Message)
+				}
+				r.Log(slog.LevelWarn, "Leaving what runs on another server of the cluster out of a local destination", "of", w.Slug,
+					"server", serverName(ctx, svc, w.Server), "destination", d.Object.Spec.Name)
+				step++
+			}
+			if len(to) == 0 {
+				continue
+			}
+		}
+		host, ok := hosts[w.Server]
+		if !ok {
+			host = hostnameOf(ctx, client)
+			hosts[w.Server] = host
+		}
+		label := labelRun + idPart(rec.ID) + "_" + strings.ReplaceAll(w.Slug, "-", "_")
+		binds, staged, err := m.prepare(ctx, svc, client, w, label, r)
+		if err != nil {
+			for _, d := range to {
+				problem(d, w.Slug+": "+i18n.From(err).Message)
 			}
 			r.Log(slog.LevelError, "Couldn't prepare a backup", "of", w.Slug, "error", i18n.From(err).Message)
-			m.cleanup(ctx, svc, w, binds)
-			step += int64(len(dests))
+			m.cleanup(ctx, svc, client, w, binds)
+			step += int64(len(to))
 			continue
 		}
 		paths := w.allPaths(staged)
 		if len(paths) == 0 {
 			r.Log(slog.LevelInfo, "Nothing to back up", "of", w.Slug)
-			m.cleanup(ctx, svc, w, binds)
-			step += int64(len(dests))
+			m.cleanup(ctx, svc, client, w, binds)
+			step += int64(len(to))
 			empty++
 			continue
 		}
-		for _, d := range dests {
+		for _, d := range to {
 			step++
 			r.Progress(step, total, "Backing up "+w.Slug+" to "+d.Object.Spec.Name)
 			if d.Repo.Location == "" || d.Run.Outcome == OutcomeFailed && d.Run.Snapshots == 0 && d.Run.Message != "" {
 				continue
 			}
-			res, err := Backup.Call(ctx, svc.Agent, BackupInput{
-				Repo: d.Repo, Paths: paths, Exclude: append(w.excludes(pol.Spec.Target.Exclude), own...), Tags: runTags(pol.ID, w.Scope), Host: host, Binds: binds,
+			res, err := Backup.Call(ctx, client, BackupInput{
+				Repo: d.Repo, Paths: paths, Exclude: append(w.excludes(pol.Spec.Target.Exclude), own...), Tags: runTags(pol.ID, w.Scope, w.Server), Host: host, Binds: binds,
 			}, agent.CallOptions{Owner: pol.ID})
 			if err != nil {
 				d.Run.Problems = appendProblem(d.Run.Problems, w.Slug+": "+i18n.From(err).Message)
@@ -313,13 +349,14 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 				ID: backupPointID(d.Object.ID, res.Summary.SnapshotID), Source: SourceBackup, Time: m.clock(), Scope: w.Scope,
 				Origin: pol.ID, Destination: d.Object.ID, Run: rec.ID, Snapshot: res.Summary.SnapshotID, SizeBytes: res.Summary.DataAddedPacked,
 				Resources: w.points(true), Paths: w.Paths, Manifest: w.Scope.Level == store.ScopeAccount && staged, Panel: w.Panel && m.hasPanelState(svc),
+				Server: w.Server,
 			}
 			if err := m.records().PutPoints(ctx, []Point{point}); err != nil {
 				return out, err
 			}
 			r.Log(slog.LevelInfo, "Backed up", "of", w.Slug, "to", d.Object.Spec.Name, "files", res.Summary.TotalFilesProcessed, "added", res.Summary.DataAddedPacked)
 		}
-		m.cleanup(ctx, svc, w, binds)
+		m.cleanup(ctx, svc, client, w, binds)
 		syncDests()
 		_ = m.records().PutRun(ctx, *rec)
 	}
@@ -347,18 +384,16 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 	for _, d := range dests {
 		switch {
 		case d.Run.Outcome == OutcomeFailed:
-		case d.Run.Snapshots == 0 && empty == len(work) && len(d.Run.Problems) > 0:
-			// Nothing was there to take on the panel's own server, and
-			// what runs on another was left out.
+		case d.Run.Snapshots == 0 && empty == len(parts) && len(d.Run.Problems) > 0:
 			d.Run.Outcome = OutcomePartial
-		case d.Run.Snapshots == 0 && empty == len(work):
+		case d.Run.Snapshots == 0 && empty == len(parts):
 			d.Run.Outcome = OutcomeSucceeded
 		case d.Run.Snapshots == 0:
 			d.Run.Outcome = OutcomeFailed
 			if d.Run.Message == "" && len(d.Run.Problems) > 0 {
 				d.Run.Message = d.Run.Problems[0]
 			}
-		case d.Run.Snapshots < len(work)-empty || len(d.Run.Problems) > 0:
+		case d.Run.Snapshots < len(parts)-empty || len(d.Run.Problems) > 0:
 			d.Run.Outcome = OutcomePartial
 		default:
 			d.Run.Outcome = OutcomeSucceeded
@@ -442,9 +477,14 @@ func backupPointID(dest store.ID, snapshot string) string {
 }
 
 // runTags are the tags of a policy's backup of a scope, which keep each
-// account's backups apart for retention.
-func runTags(policy store.ID, scope store.Scope) []string {
-	return []string{"racksail", tag("policy", string(policy)), tag("scope", scopeTag(scope))}
+// account's backups apart for retention, and what of it runs on each
+// server of a cluster apart too.
+func runTags(policy store.ID, scope store.Scope, server store.ID) []string {
+	tags := []string{"racksail", tag("policy", string(policy)), tag("scope", scopeTag(scope))}
+	if server != "" {
+		tags = append(tags, tag("server", idPart(server)))
+	}
+	return tags
 }
 
 // forgetGroups are the groups of a policy's backups of the scopes of work
@@ -553,19 +593,20 @@ func (m *Module) planPolicies(ctx context.Context, svc *modules.Services, pol *s
 // settings of an account's resources, the panel's state, and the dumps of
 // what isn't plain files, with writes paused around them as each module
 // says. It then takes read-only snapshots of the subvolumes the scope's
-// data is on, which the backup reads in their place. staged says the
+// data is on, which the backup reads in their place. All of it happens on
+// the server the work's resources run on, through client. staged says the
 // scope's staging directory holds something to back up.
-func (m *Module) prepare(ctx context.Context, svc *modules.Services, w scopeWork, label string, r jobs.Reporter) (binds []agent.Snapshot, staged bool, err error) {
+func (m *Module) prepare(ctx context.Context, svc *modules.Services, client agent.Client, w scopeWork, label string, r jobs.Reporter) (binds []agent.Snapshot, staged bool, err error) {
 	dir := stagingOf(w.Scope)
 	steps := []agent.Step{
 		agent.RemovePath.Titled("Clear the staging of "+w.Slug, agent.RemovePathInput{Path: dir, Recursive: true}),
 		agent.EnsureDir.Titled("Make the staging of "+w.Slug, agent.EnsureDirInput{Path: dir, Mode: 0o700, Parents: true}),
 	}
-	if _, err := agent.Execute(ctx, svc.Agent, steps, agent.CallOptions{}, nil); err != nil {
+	if _, err := agent.Execute(ctx, client, steps, agent.CallOptions{}, nil); err != nil {
 		return nil, false, err
 	}
 	if w.Scope.Level == store.ScopeAccount {
-		if err := m.writeManifest(ctx, svc, w, dir); err != nil {
+		if err := m.writeManifest(ctx, svc, client, w, dir); err != nil {
 			r.Log(slog.LevelWarn, "Couldn't keep the settings of an account's resources with its backup", "account", w.Slug, "error", i18n.From(err).Message)
 		} else {
 			staged = true
@@ -611,25 +652,25 @@ func (m *Module) prepare(ctx context.Context, svc *modules.Services, w scopeWork
 	paths := w.allPaths(false)
 	runQuiesced := func() error {
 		if len(quiesce) > 0 {
-			if _, err := agent.Execute(ctx, svc.Agent, quiesce, agent.CallOptions{}, nil); err != nil {
+			if _, err := agent.Execute(ctx, client, quiesce, agent.CallOptions{}, nil); err != nil {
 				return err
 			}
 		}
 		var errs []error
 		if len(dumps) > 0 {
-			if _, err := agent.Execute(ctx, svc.Agent, dumps, agent.CallOptions{}, nil); err != nil {
+			if _, err := agent.Execute(ctx, client, dumps, agent.CallOptions{}, nil); err != nil {
 				errs = append(errs, err)
 			}
 		}
 		if len(paths) > 0 && labelPattern.MatchString(label) {
-			res, err := agent.SnapshotPaths.Call(ctx, svc.Agent, agent.SnapshotPathsInput{Paths: paths, Label: label}, agent.CallOptions{})
+			res, err := agent.SnapshotPaths.Call(ctx, client, agent.SnapshotPathsInput{Paths: paths, Label: label}, agent.CallOptions{})
 			if err != nil {
 				errs = append(errs, err)
 			}
 			binds = res.Snapshots
 		}
 		if len(resume) > 0 {
-			if _, err := agent.Execute(context.WithoutCancel(ctx), svc.Agent, resume, agent.CallOptions{}, nil); err != nil {
+			if _, err := agent.Execute(context.WithoutCancel(ctx), client, resume, agent.CallOptions{}, nil); err != nil {
 				errs = append(errs, err)
 			}
 		}
@@ -649,24 +690,24 @@ func (m *Module) prepare(ctx context.Context, svc *modules.Services, w scopeWork
 		}
 		return false
 	})
-	dropSnapshots(context.WithoutCancel(ctx), svc.Agent, sealed, "")
+	dropSnapshots(context.WithoutCancel(ctx), client, sealed, "")
 	return binds, staged, nil
 }
 
 // cleanup deletes the snapshots a scope's backup took and empties its
-// staging, which dumps make large.
-func (m *Module) cleanup(ctx context.Context, svc *modules.Services, w scopeWork, binds []agent.Snapshot) {
+// staging, which dumps make large, on the server it ran on.
+func (m *Module) cleanup(ctx context.Context, svc *modules.Services, client agent.Client, w scopeWork, binds []agent.Snapshot) {
 	ctx = context.WithoutCancel(ctx)
-	dropSnapshots(ctx, svc.Agent, binds, "")
+	dropSnapshots(ctx, client, binds, "")
 	steps := []agent.Step{agent.RemovePath.Titled("Clear the staging of "+w.Slug, agent.RemovePathInput{Path: stagingOf(w.Scope), Recursive: true})}
-	if _, err := agent.Execute(ctx, svc.Agent, steps, agent.CallOptions{}, nil); err != nil && svc.Log != nil {
+	if _, err := agent.Execute(ctx, client, steps, agent.CallOptions{}, nil); err != nil && svc.Log != nil {
 		svc.Log.Warn("cleaning up after a backup", "of", w.Slug, "error", err)
 	}
 }
 
-// hostnameOf is the server's name, which backups are taken as.
-func hostnameOf(ctx context.Context, svc *modules.Services) string {
-	facts, err := agent.GetFacts.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
+// hostnameOf is a server's name, which backups are taken as.
+func hostnameOf(ctx context.Context, client agent.Client) string {
+	facts, err := agent.GetFacts.Call(ctx, client, agent.Empty{}, agent.CallOptions{})
 	if err == nil && hostnamePattern.MatchString(facts.Hostname) {
 		return facts.Hostname
 	}

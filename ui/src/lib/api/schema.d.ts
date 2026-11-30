@@ -21201,7 +21201,7 @@ export interface components {
             processedBytes?: number;
             /**
              * Format: int64
-             * @description How many backups it made there, one for each account and one for the server
+             * @description How many backups it made there: one for each account and one for the server, on each server of the cluster their data is on
              */
             snapshots?: number;
         };
@@ -21630,6 +21630,8 @@ export interface components {
             resources?: components["schemas"]["BackupsPointResource"][] | null;
             /** @description Whose data it holds: an account's, or the server's */
             scope: components["schemas"]["Scope"];
+            /** @description The other server of the cluster its data was taken on; empty for the panel's own */
+            server?: string;
             /**
              * Format: int64
              * @description What it added when it was taken, in bytes
@@ -21839,6 +21841,8 @@ export interface components {
         BackupsReplicaState: {
             /** @description Its last copy on the standby */
             copy: string;
+            /** @description The other server of the cluster the subvolume is on; empty for the panel's own */
+            server?: string;
             /**
              * @description The subvolume on this server
              * @example /srv/racksail
