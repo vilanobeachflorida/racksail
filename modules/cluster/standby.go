@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,9 +29,11 @@ import (
 
 // A standby pair keeps a warm copy of a server on another one: every few
 // minutes the primary's data subvolumes go to the standby with Btrfs send
-// and receive, only what changed since the last copy, and with them a dump
-// of every database the primary serves. Failing over has the primary's
-// accounts and database servers run on the standby from the last copy and
+// and receive, only what changed since the last copy. The primary's
+// MariaDB and PostgreSQL servers keep replicas on the standby that follow
+// every change, and the copies carry a dump of each other database the
+// primary serves. Failing over has the primary's accounts and database
+// servers run on the standby from the last copy and the replicas, and
 // sends their traffic there, by DNS or by moving a failover address;
 // failing back copies what changed on the standby back and returns them.
 
@@ -83,9 +86,13 @@ type StandbyStatus struct {
 	Bytes      int64             `json:"bytes,omitempty" doc:"What the last copy sent, in bytes"`
 	Copy       string            `json:"copy,omitempty" doc:"Where the last copy is on the standby"`
 	Subvolumes []CopiedSubvolume `json:"subvolumes,omitempty" doc:"The subvolumes copied, with the last copy of each"`
-	Databases  []store.ID        `json:"databases,omitempty" doc:"The databases whose dumps the last copy holds"`
-	Resources  []store.ID        `json:"resources,omitempty" doc:"What runs on the standby since it took over"`
-	FailedOver *time.Time        `json:"failedOver,omitempty" doc:"When the standby took over"`
+	Databases  []store.ID        `json:"databases,omitempty" doc:"The databases whose dumps the last copy holds, which a failover loads: those of database servers that keep no replica on the standby, or whose replica doesn't follow them"`
+	// Replicas are how the replicas the primary's database servers keep on
+	// the standby stand, and while the pair fails back, those the standby's
+	// keep on the primary.
+	Replicas   []capabilities.DatabaseReplica `json:"replicas,omitempty" doc:"How the replicas the primary's database servers keep on the standby stand, as the last copy left them and as read every minute since; while the pair fails back, those kept on the primary"`
+	Resources  []store.ID                     `json:"resources,omitempty" doc:"What runs on the standby since it took over"`
+	FailedOver *time.Time                     `json:"failedOver,omitempty" doc:"When the standby took over"`
 	// Down is when the primary was first seen not answering.
 	Down *time.Time `json:"down,omitempty" doc:"Since when the primary hasn't answered"`
 	// Reached is when the standby was first found to reach the websites
@@ -121,26 +128,30 @@ var Standby = store.Define[StandbySpec, StandbyStatus](store.KindInfo{
 	Name: "cluster.standby", Prefix: "standby", Scope: store.ScopeServer,
 	Title: "Standby pair", Plural: "standby-pairs",
 	Description: "Keeps a warm copy of a server on another one: its data subvolumes go to the standby with Btrfs send and receive every few minutes, " +
-		"only what changed, with a dump of every database it serves. Failing over runs its accounts and database servers on the standby from the last copy " +
-		"and sends their traffic there by DNS or by moving a failover address; failing back copies what changed back and returns them.",
+		"only what changed. Its MariaDB and PostgreSQL servers keep replicas on the standby that follow every change, and each copy carries a dump of every other database it serves. " +
+		"Failing over runs its accounts and database servers on the standby from the last copy and the replicas, and sends their traffic there by DNS or by moving a failover address; " +
+		"failing back copies what changed back and returns them.",
 	Indexes: []store.Index{{Name: "name", Path: "name", Unique: true, Fold: true, Conflict: ErrStandbyTaken}},
 	Risks:   store.Risks{Create: store.RiskMedium, Update: store.RiskMedium, Delete: store.RiskMedium},
 	Actions: []store.Action{
 		{
 			Name: "copy", Title: "Copy now", Summary: "Copy the primary to the standby now",
-			Description: "Makes a copy now rather than when the next is due: what changed since the last copy, and fresh database dumps.",
-			Risk:        store.RiskLow, Long: true, Past: "copied", ChangeTitle: "Copy a server to its standby",
+			Description: "Makes a copy now rather than when the next is due: what changed since the last copy, and fresh dumps of the databases no replica keeps. " +
+				"A database server's replica that doesn't follow it is seeded anew.",
+			Risk: store.RiskLow, Long: true, Past: "copied", ChangeTitle: "Copy a server to its standby",
 		},
 		{
 			Name: "failover", Title: "Fail over", Summary: "Run the primary's accounts on the standby",
-			Description: "Runs the primary's accounts and database servers on the standby from the last copy, loads the databases' dumps, " +
-				"and sends their traffic to the standby. What changed on the primary since the last copy isn't on the standby, " +
+			Description: "Runs the primary's accounts and database servers on the standby from the last copy, promoting the database servers' replicas " +
+				"and loading the other databases' dumps, and sends their traffic to the standby. A primary that still answers stops taking writes first, " +
+				"and each replica catches up with it. What changed in the primary's files and other databases since the last copy isn't on the standby, " +
 				"unless the failover makes one last copy first, while the primary still answers.",
 			Risk: store.RiskHigh, Long: true, Past: "failed_over", ChangeTitle: "Fail a server over to its standby", Input: FailoverInput{},
 		},
 		{
 			Name: "failback", Title: "Fail back", Summary: "Return the accounts to the primary",
 			Description: "Copies what the accounts and databases are now on the standby back to the primary, runs them there again and sends their traffic back. " +
+				"The database servers that keep replicas have them seeded on the primary, and promoted there once the standby's servers stop taking writes. " +
 				"The standby then keeps copies again.",
 			Risk: store.RiskHigh, Long: true, Past: "failed_back", ChangeTitle: "Fail a server back from its standby",
 		},
@@ -498,8 +509,13 @@ func (m *Module) writeStandby(ctx context.Context, id store.ID, fn func(st *Stan
 // canFailOver reports whether a pair can fail over: standing by with a
 // copy, or after a failover that failed, to try it again.
 func canFailOver(st StandbyStatus) bool {
-	return st.Copy != "" && (st.State == StateStandingBy || st.State == StateFailingOver && st.Error != "")
+	return copied(st) && (st.State == StateStandingBy || st.State == StateFailingOver && st.Error != "")
 }
+
+// copied reports whether a pair made a copy. One of a primary with nothing
+// to send, but database servers whose replicas hold what they keep, sends
+// nothing to the standby, where a failover promotes the replicas.
+func copied(st StandbyStatus) bool { return st.Copy != "" || st.LastCopy != nil }
 
 // canFailBack reports whether a pair can fail back: failed over, or after
 // a failback the panel stopped in the middle of, to try it again.
@@ -655,8 +671,8 @@ func (m *Module) copyOnce(ctx context.Context, pair *store.Object[StandbySpec, S
 	if err != nil {
 		return err
 	}
-	src, ok := from.(agent.Streamer)
-	dst, ok2 := to.(agent.Streamer)
+	_, ok := from.(agent.Streamer)
+	_, ok2 := to.(agent.Streamer)
 	if !ok || !ok2 {
 		return errors.New("the servers' agents can't stream snapshots here")
 	}
@@ -668,7 +684,25 @@ func (m *Module) copyOnce(ctx context.Context, pair *store.Object[StandbySpec, S
 	if err != nil {
 		return err
 	}
-	progress(0, 4, "Dumping the databases")
+	// The databases of the servers whose replica doesn't follow them now
+	// go into the copy as dumps, and only once the copy landed are those
+	// replicas seeded: a seed empties a replica first, so one that fails
+	// leaves the copy's dumps to fail over from.
+	reps, withReplicas := m.databaseReplicas()
+	var kept []store.ID
+	var replicas []capabilities.DatabaseReplica
+	if withReplicas {
+		progress(0, 6, "Keeping the database servers' replicas on the standby")
+		if kept, err = m.keepReplicas(ctx, reps, pair, databaseServers(resources, pair.Spec.Primary), pair.Spec.Standby); err != nil {
+			return err
+		}
+		replicas = m.replicaStates(ctx, reps, id, kept, pair.Spec.Standby)
+	}
+	progress(1, 6, "Dumping the databases")
+	databases = toDump(databases, following(replicas))
+	if err := m.pruneDumps(ctx, from, id, databases); err != nil {
+		return err
+	}
 	dumped, err := m.dumpDatabases(ctx, from, id, databases)
 	if err != nil {
 		return err
@@ -678,22 +712,65 @@ func (m *Module) copyOnce(ctx context.Context, pair *store.Object[StandbySpec, S
 	}
 	if len(paths) == 0 {
 		now := time.Now().UTC()
-		return m.writeStandby(ctx, id, func(st *StandbyStatus) { st.LastCopy, st.Bytes, st.Databases = &now, 0, nil })
+		if err := m.writeStandby(ctx, id, func(st *StandbyStatus) { st.LastCopy, st.Bytes, st.Databases, st.Replicas = &now, 0, nil, replicas }); err != nil {
+			return err
+		}
+	} else {
+		landed, err := m.sendCopy(ctx, pair, from, to, paths, progress)
+		if err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		if err := m.writeStandby(ctx, id, func(st *StandbyStatus) {
+			st.LastCopy, st.Bytes, st.Copy, st.Subvolumes, st.Databases, st.Replicas = &now, landed.sent, landed.dest, landed.copied, dumped, replicas
+		}); err != nil {
+			return err
+		}
+		m.publishStandby(ctx, pair, EventStandbyCopied, "A copy went to the standby "+pair.Spec.Name+".")
 	}
-	progress(1, 4, "Taking the snapshots to copy")
+	if len(kept) > 0 && slices.ContainsFunc(replicas, func(r capabilities.DatabaseReplica) bool { return r.State != capabilities.ReplicaFollowing }) {
+		progress(5, 6, "Seeding the database servers' replicas that don't follow them")
+		replicas = m.seedReplicas(ctx, reps, id, kept, pair.Spec.Standby)
+		if err := m.writeStandby(ctx, id, func(st *StandbyStatus) { st.Replicas = replicas }); err != nil {
+			return err
+		}
+	}
+	progress(6, 6, "Done")
+	return nil
+}
+
+// landedCopy is what a copy sent to the standby, and where it went.
+type landedCopy struct {
+	dest   string
+	sent   int64
+	copied []CopiedSubvolume
+}
+
+// sendCopy snapshots paths on the primary and sends each snapshot to the
+// standby, only what changed since the last copy's, then keeps only the
+// newest snapshot of each on the primary and as many copies on the
+// standby as the pair says.
+func (m *Module) sendCopy(ctx context.Context, pair *store.Object[StandbySpec, StandbyStatus], from, to agent.Client, paths []string, progress func(done, total int64, msg string)) (landedCopy, error) {
+	id := pair.ID
+	src, ok := from.(agent.Streamer)
+	dst, ok2 := to.(agent.Streamer)
+	if !ok || !ok2 {
+		return landedCopy{}, errors.New("the servers' agents can't stream snapshots here")
+	}
+	progress(2, 6, "Taking the snapshots to copy")
 	stamp := copyStamp(time.Now().UTC(), path.Base(pair.Status.Copy))
 	label := "cluster_standby_" + strings.ToLower(idPart(id)) + "_" + strings.ToLower(stamp)
 	snaps, err := agent.SnapshotPaths.Call(ctx, from, agent.SnapshotPathsInput{Paths: paths, Label: label}, agent.CallOptions{Owner: id})
 	if err != nil {
-		return err
+		return landedCopy{}, err
 	}
 	base := path.Join(DataDir, "standby", string(id))
 	dest := path.Join(base, stamp)
 	if _, err := agent.EnsureDir.Call(ctx, to, agent.EnsureDirInput{Path: dest, Mode: 0o700, Parents: true}, agent.CallOptions{Owner: id}); err != nil {
 		dropSnaps(context.WithoutCancel(ctx), from, snaps.Snapshots, id)
-		return err
+		return landedCopy{}, err
 	}
-	progress(2, 4, "Sending what changed to the standby")
+	progress(3, 6, "Sending what changed to the standby")
 	var sent int64
 	var copied []CopiedSubvolume
 	for _, s := range snaps.Snapshots {
@@ -715,12 +792,12 @@ func (m *Module) copyOnce(ctx context.Context, pair *store.Object[StandbySpec, S
 		if err != nil {
 			dropSnaps(context.WithoutCancel(ctx), from, snaps.Snapshots, id)
 			_ = dropCopy(context.WithoutCancel(ctx), to, dest, id)
-			return err
+			return landedCopy{}, err
 		}
 		sent += c.n
 		copied = append(copied, CopiedSubvolume{Source: s.Source, Snapshot: s.Path, Copy: path.Join(dest, path.Base(s.Path))})
 	}
-	progress(3, 4, "Keeping as many copies as the pair says")
+	progress(4, 6, "Keeping as many copies as the pair says")
 	// Here only the newest snapshot of each subvolume stays, to send the
 	// next copy from.
 	var old []agent.Snapshot
@@ -731,17 +808,9 @@ func (m *Module) copyOnce(ctx context.Context, pair *store.Object[StandbySpec, S
 	}
 	dropSnaps(ctx, from, old, id)
 	if err := pruneCopies(ctx, to, base, pair.Spec.keep(), id); err != nil {
-		return err
+		return landedCopy{}, err
 	}
-	now := time.Now().UTC()
-	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) {
-		st.LastCopy, st.Bytes, st.Copy, st.Subvolumes, st.Databases = &now, sent, dest, copied, dumped
-	}); err != nil {
-		return err
-	}
-	m.publishStandby(ctx, pair, EventStandbyCopied, "A copy went to the standby "+pair.Spec.Name+".")
-	progress(4, 4, "Done")
-	return nil
+	return landedCopy{dest: dest, sent: sent, copied: copied}, nil
 }
 
 // copyStamp names a copy by when it is made, to the millisecond, and
@@ -794,6 +863,30 @@ func (m *Module) dumpDatabases(ctx context.Context, client agent.Client, pair st
 		out = append(out, db.ID)
 	}
 	return out, nil
+}
+
+// pruneDumps deletes the dumps a pair made before of databases it doesn't
+// dump any more, as once their server's replica follows it, so copies
+// don't carry them along.
+func (m *Module) pruneDumps(ctx context.Context, client agent.Client, pair store.ID, databases []*store.Resource) error {
+	dir := path.Join(DataDir, "dumps", string(pair))
+	list, err := agent.ListDir.Call(ctx, client, agent.PathInput{Path: dir}, agent.CallOptions{Owner: pair})
+	if errors.Is(err, system.ErrNotFound) || agent.ErrNotFound.Is(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range list.Entries {
+		name := path.Base(e.Path)
+		if slices.ContainsFunc(databases, func(db *store.Resource) bool { return string(db.ID) == name }) {
+			continue
+		}
+		if _, err := agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: path.Join(dir, name), Recursive: true}, agent.CallOptions{Owner: pair}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // restoreDatabases loads each database's dump from dir(database) on the
@@ -872,7 +965,7 @@ func (m *Module) failoverWith(ctx context.Context, id store.ID, in FailoverInput
 			return ErrStandbyCopyFirst.New("name", pair.Spec.Name)
 		}
 		if rep != nil {
-			rep.Progress(0, 4, "Making one last copy of the primary")
+			rep.Progress(0, 5, "Making one last copy of the primary")
 		}
 		if err := m.copyOnce(ctx, pair, nil); err != nil {
 			return err
@@ -930,13 +1023,41 @@ func (m *Module) failoverWith(ctx context.Context, id store.ID, in FailoverInput
 	for i, r := range resources {
 		ids[i] = r.ID
 	}
+	// Each database server that keeps a replica on the standby runs on from
+	// it there, so the replica takes over before the server runs there. A
+	// primary that still answers stops taking writes first, so nothing
+	// written to it is lost, and takes them again should the failover stop
+	// before it runs anything on the standby. The last copy's dumps of a
+	// server whose replica holds more aren't loaded.
+	restore := pair.Status.Databases
+	var promoted []store.ID
+	if reps, ok := m.databaseReplicas(); ok && len(pair.Status.Replicas) > 0 {
+		progress(0, 5, "Promoting the database servers' replicas on the standby")
+		var held map[store.ID]bool
+		promoted, held, err = m.promoteReplicas(ctx, reps, pair.Status.Replicas, pair.Spec.Primary, pair.Status.LastCopy)
+		defer func() {
+			if err != nil && !split {
+				m.unlockServers(context.WithoutCancel(ctx), reps, id, promoted)
+			}
+		}()
+		if err != nil {
+			return err
+		}
+		restore = slices.DeleteFunc(slices.Clone(restore), func(db store.ID) bool {
+			r, err := svc.Store.Get(ctx, db)
+			return err == nil && held[serverOf(r)]
+		})
+	}
 	// What moves is recorded first, so a failover that stops half way can
-	// be tried again and take it all.
-	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) { st.Resources = ids }); err != nil {
+	// be tried again and take it all, with the dumps it loads.
+	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) {
+		st.Resources, st.Databases = ids, restore
+		st.Replicas = markPromoted(st.Replicas, promoted, time.Now().UTC())
+	}); err != nil {
 		return err
 	}
 	split = true
-	progress(0, 4, "Running the accounts and databases on the standby")
+	progress(1, 5, "Running the accounts and databases on the standby")
 	moved := &servers{m: m}
 	for _, rid := range ids {
 		if err := moved.Moved(ctx, rid, pair.Spec.Standby); err != nil {
@@ -948,7 +1069,7 @@ func (m *Module) failoverWith(ctx context.Context, id store.ID, in FailoverInput
 	if err := m.waitPlaced(ctx, ids, 10*time.Minute); err != nil {
 		return err
 	}
-	progress(1, 4, "Putting the last copy's files in place")
+	progress(2, 5, "Putting the last copy's files in place")
 	for _, p := range paths {
 		from := inCopy(pair.Status.Subvolumes, p)
 		if from == "" {
@@ -961,14 +1082,14 @@ func (m *Module) failoverWith(ctx context.Context, id store.ID, in FailoverInput
 			return err
 		}
 	}
-	progress(2, 4, "Loading the databases' dumps")
-	if err := m.restoreDatabases(ctx, standby, id, pair.Status.Databases, func(db store.ID) string {
+	progress(3, 5, "Loading the databases' dumps")
+	if err := m.restoreDatabases(ctx, standby, id, restore, func(db store.ID) string {
 		return inCopy(pair.Status.Subvolumes, dumpDir(id, db))
 	}); err != nil {
 		return err
 	}
 	m.reapplyHosting(resources)
-	progress(3, 4, "Sending the traffic to the standby")
+	progress(4, 5, "Sending the traffic to the standby")
 	provider, err := m.sendTraffic(ctx, pair, resources, pair.Spec.Primary, pair.Spec.Standby, pair.Spec.Failover.Provider)
 	if err != nil {
 		return err
@@ -993,7 +1114,7 @@ func (m *Module) failoverWith(ctx context.Context, id store.ID, in FailoverInput
 		return err
 	}
 	m.publishStandby(ctx, pair, EventStandbyFailedOver, "The standby "+pair.Spec.Name+" took over from its primary.")
-	progress(4, 4, "Done")
+	progress(5, 5, "Done")
 	return nil
 }
 
@@ -1055,8 +1176,39 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 	if err != nil {
 		return err
 	}
-	progress(0, 5, "Dumping the databases on the standby")
+	ids := make([]store.ID, len(resources))
+	for i, r := range resources {
+		ids[i] = r.ID
+	}
+	// The database servers that failed over keep replicas on the primary,
+	// seeded there from the standby in place of what the primary had, which
+	// take over from them before they run there again, so nothing written
+	// on the standby is lost. What ran on the primary under their names
+	// stops for the replicas, and what runs in a frozen slice doesn't stop,
+	// so what the primary ran for the accounts thaws first.
+	reps, withReplicas := m.databaseReplicas()
+	var replicas []capabilities.DatabaseReplica
+	if servers := databaseServers(resources, pair.Spec.Standby); withReplicas && len(servers) > 0 {
+		if err := m.thawOldCopies(ctx, primary, id, ids); err != nil {
+			return err
+		}
+		progress(0, 6, "Seeding the database servers' replicas on the primary")
+		kept, err := m.keepReplicas(ctx, reps, pair, servers, pair.Spec.Primary)
+		if err != nil {
+			return err
+		}
+		replicas = m.seedReplicas(ctx, reps, id, kept, pair.Spec.Primary)
+		if err := m.writeStandby(ctx, id, func(st *StandbyStatus) { st.Replicas = replicas }); err != nil {
+			return err
+		}
+	}
+	held := following(replicas)
+	progress(1, 6, "Dumping the databases on the standby")
 	back := path.Join(DataDir, "failback", string(id))
+	databases = toDump(databases, held)
+	if err := m.pruneDumps(ctx, standby, id, databases); err != nil {
+		return err
+	}
 	dumped, err := m.dumpDatabases(ctx, standby, id, databases)
 	if err != nil {
 		return err
@@ -1064,23 +1216,46 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 	if len(dumped) > 0 {
 		paths = append(paths, path.Join(DataDir, "dumps", string(id)))
 	}
-	progress(1, 5, "Copying the accounts' files back to the primary")
+	progress(2, 6, "Copying the accounts' files back to the primary")
 	if _, err := copyPaths(ctx, standby, primary, paths, back, id); err != nil {
 		return err
 	}
-	progress(2, 5, "Running the accounts and databases on the primary again")
-	ids := make([]store.ID, len(resources))
-	for i, r := range resources {
-		ids[i] = r.ID
-	}
+	progress(3, 6, "Running the accounts and databases on the primary again")
 	// What the primary ran for the accounts stayed frozen while the
 	// standby served them, and what runs in a frozen slice doesn't start.
 	if err := m.thawOldCopies(ctx, primary, id, ids); err != nil {
 		return err
 	}
+	// The replicas take over last, as the standby's servers stop taking
+	// writes until they run on the primary; should the failback stop before
+	// then, they take writes again.
+	var promoted []store.ID
+	defer func() {
+		if err != nil && !split && len(promoted) > 0 {
+			m.unlockServers(context.WithoutCancel(ctx), reps, id, promoted)
+		}
+	}()
+	for _, r := range replicas {
+		if !held[r.Server] {
+			continue
+		}
+		got, err := reps.PromoteReplica(ctx, svc.Store, r.Server)
+		if err != nil {
+			return err
+		}
+		promoted = append(promoted, r.Server)
+		if got.State != capabilities.ReplicaFollowing {
+			// It stopped following since it was seeded, so it lacks what the
+			// server wrote after; the next failback seeds it anew.
+			return ErrStandbyReplicaBroke.New("server", cmp.Or(got.Name, r.Name, string(r.Server)), "name", pair.Spec.Name)
+		}
+	}
 	// What goes back is recorded first, so a failback that stops half way
 	// can be tried again and take it all.
-	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) { st.Resources = ids }); err != nil {
+	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) {
+		st.Resources = ids
+		st.Replicas = markPromoted(st.Replicas, promoted, time.Now().UTC())
+	}); err != nil {
 		return err
 	}
 	split = true
@@ -1095,7 +1270,7 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 	if err := m.waitPlaced(ctx, ids, 10*time.Minute); err != nil {
 		return err
 	}
-	progress(3, 5, "Putting the files and databases in place")
+	progress(4, 6, "Putting the files and databases in place")
 	// What the primary still has from before the failover makes way for
 	// what the accounts have now, so files deleted meanwhile don't come
 	// back.
@@ -1109,7 +1284,7 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 		return err
 	}
 	m.reapplyHosting(resources)
-	progress(4, 5, "Sending the traffic back")
+	progress(5, 6, "Sending the traffic back")
 	if _, err := m.sendTraffic(ctx, pair, resources, pair.Spec.Standby, pair.Spec.Primary, pair.Status.Provider); err != nil {
 		return err
 	}
@@ -1124,7 +1299,7 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 	_, _ = agent.RemovePath.Call(ctx, primary, agent.RemovePathInput{Path: back, Recursive: true}, agent.CallOptions{Owner: id})
 	now := time.Now().UTC()
 	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) {
-		st.State, st.FailedOver, st.Resources, st.Provider, st.NextCopy, st.Unfrozen = StateStandingBy, nil, nil, "", &now, ""
+		st.State, st.FailedOver, st.Resources, st.Provider, st.NextCopy, st.Unfrozen, st.Replicas = StateStandingBy, nil, nil, "", &now, "", nil
 		// The primary's snapshots no longer match what it has; the next
 		// copy sends everything again.
 		st.Subvolumes = nil
@@ -1132,7 +1307,7 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 		return err
 	}
 	m.publishStandby(ctx, pair, EventStandbyFailedBack, "The accounts of "+pair.Spec.Name+" run on their primary again.")
-	progress(5, 5, "Done")
+	progress(6, 6, "Done")
 	return nil
 }
 
@@ -1345,11 +1520,12 @@ func serverLabel(ctx context.Context, rd store.Reader, id store.ID) string {
 }
 
 // dropStandby deletes a removed pair's copies on the standby and the
-// snapshots and dumps it kept on the primary. A server that doesn't answer
-// keeps them.
+// snapshots and dumps it kept on the primary, and has the database servers
+// keep no replicas there. A server that doesn't answer keeps them.
 func (m *Module) dropStandby(ctx context.Context, obj *store.Object[StandbySpec, StandbyStatus], st StandbyStatus) {
 	m.failedOverAlone.Delete(obj.ID)
 	m.giveBackTTLs(ctx, obj, st)
+	m.dropReplicas(ctx, obj)
 	if to, err := m.agentOf(ctx, obj.Spec.Standby); err == nil {
 		_ = pruneCopies(ctx, to, path.Join(DataDir, "standby", string(obj.ID)), 0, obj.ID)
 	}
@@ -1444,8 +1620,9 @@ func idPart(id store.ID) string {
 	return s
 }
 
-// watchStandbys makes the copies that are due, and fails a pair over on
-// its own once its primary hasn't answered for as long as it says.
+// watchStandbys makes the copies that are due, reads how the replicas of
+// the pairs that stand by stand, and fails a pair over on its own once its
+// primary hasn't answered for as long as it says.
 func (m *Module) watchStandbys(ctx context.Context) {
 	svc := m.services()
 	if svc == nil || svc.Jobs == nil {
@@ -1478,7 +1655,7 @@ func (m *Module) watchStandbys(ctx context.Context) {
 				_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Down = &now })
 				continue
 			}
-			if p.Spec.Failover.Automatic && p.Status.Copy != "" && now.Sub(*p.Status.Down) >= p.Spec.Failover.after() {
+			if p.Spec.Failover.Automatic && copied(p.Status) && now.Sub(*p.Status.Down) >= p.Spec.Failover.after() {
 				// Nothing runs on a standby the panel doesn't reach either,
 				// as when the panel itself lost the network.
 				if on, _ := m.online(p.Spec.Standby); !on && p.Spec.Standby != "" {
@@ -1529,11 +1706,13 @@ func (m *Module) watchStandbys(ctx context.Context) {
 			if p.Status.Down != nil || p.Status.Reached != nil || p.Status.Unchecked != "" {
 				_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Down, st.Reached, st.Unchecked = nil, nil, "" })
 			}
-			if !p.Spec.Paused && (p.Status.NextCopy == nil || !now.Before(*p.Status.NextCopy)) {
-				if _, busy := m.moving.Load(p.ID); !busy {
-					_, _ = svc.Jobs.Enqueue(ctx, jobStandbyCopy, standbyArgs{Standby: p.ID},
-						jobs.Options{Title: "Copy " + p.Spec.Name + " to its standby", Actor: auth.System("cluster"), Resource: p.ID})
-				}
+			_, busy := m.moving.Load(p.ID)
+			if !busy {
+				m.readReplicas(ctx, p, now)
+			}
+			if !p.Spec.Paused && (p.Status.NextCopy == nil || !now.Before(*p.Status.NextCopy)) && !busy {
+				_, _ = svc.Jobs.Enqueue(ctx, jobStandbyCopy, standbyArgs{Standby: p.ID},
+					jobs.Options{Title: "Copy " + p.Spec.Name + " to its standby", Actor: auth.System("cluster"), Resource: p.ID})
 			}
 		}
 	}

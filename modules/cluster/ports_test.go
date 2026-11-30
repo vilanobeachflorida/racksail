@@ -177,6 +177,13 @@ var databaseServerStandIn = store.Define[serverStandInSpec, store.Status](store.
 type serverStandInSpec struct {
 	Name   string `json:"name"`
 	Engine string `json:"engine"`
+	// Replica is where the server keeps its replica, as the databases
+	// module's servers say.
+	Replica *standInReplica `json:"replica,omitempty"`
+}
+
+type standInReplica struct {
+	On store.ID `json:"on,omitempty"`
 }
 
 // databaseStandInSpec is a database's or a user's, on its server.

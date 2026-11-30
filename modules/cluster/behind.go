@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -25,8 +26,9 @@ const (
 
 // standbysBehind reports what keeps a standby from being ready to take
 // over: the standby panel's replica not arriving, Litestream not running
-// on the panel's server, and pairs that stopped copying. A paused pair, or
-// one whose standby serves already, isn't expected to copy; one whose
+// on the panel's server, pairs that stopped copying, and replicas of their
+// database servers that don't follow them or lag far behind. A paused
+// pair, or one whose standby serves already, isn't expected to copy; one whose
 // standby serves while its primary answers is reported instead, since the
 // pair can't copy their accounts again until it fails back, as is why
 // freezing what the primary ran for them failed, if it did. So is a pair
@@ -95,17 +97,60 @@ func (m *Module) standbysBehind(ctx context.Context, svc *modules.Services) erro
 		if age := now.Sub(since); age > pairLagCopies*p.Spec.every() {
 			behind = append(behind, ErrStandbyBehind.New("name", p.Spec.Name, "minutes", int(age.Minutes())))
 		}
+		for _, r := range p.Status.Replicas {
+			name := cmp.Or(r.Name, string(r.Server))
+			switch {
+			case r.State != capabilities.ReplicaFollowing:
+				behind = append(behind, ErrStandbyReplica.New("server", name, "name", p.Spec.Name, "reason", replicaTrouble(r)))
+			case time.Duration(r.LagSeconds)*time.Second > replicaLagLimit:
+				behind = append(behind, ErrStandbyReplicaLag.New("server", name, "name", p.Spec.Name, "seconds", r.LagSeconds))
+			}
+		}
 	}
 	return errors.Join(behind...)
 }
 
+// replicaTrouble says why a replica doesn't follow its server.
+func replicaTrouble(r capabilities.DatabaseReplica) string {
+	if r.Error != "" {
+		return r.Error
+	}
+	switch r.State {
+	case capabilities.ReplicaMissing:
+		return "it wasn't seeded yet"
+	case capabilities.ReplicaConnecting:
+		return "it doesn't reach the server"
+	case capabilities.ReplicaPromoted:
+		return "it took over from the server"
+	}
+	return "it stopped following the server"
+}
+
 // standbyMetrics are how long ago each pair's last copy and the standby
-// panel's replica reached their standby, for alerts on what stopped.
+// panel's replica reached their standby, and whether each replica of a
+// pair's database servers follows its server and how far behind, for
+// alerts on what stopped.
 func standbyMetrics(ctx context.Context, svc *modules.Services, now time.Time) []capabilities.MetricSample {
 	var out []capabilities.MetricSample
 	if pairs, _, err := Standby.List(ctx, svc.Store, store.Query{Limit: store.MaxLimit}); err == nil {
 		for _, p := range pairs {
-			if p.Deleted() || p.Status.LastCopy == nil {
+			if p.Deleted() {
+				continue
+			}
+			if p.Status.State == StateStandingBy {
+				for _, r := range p.Status.Replicas {
+					labels := map[string]string{"pair": p.Spec.Name, "server": cmp.Or(r.Name, string(r.Server))}
+					up := 0.0
+					if r.State == capabilities.ReplicaFollowing {
+						up = 1
+						out = append(out, capabilities.MetricSample{Name: "racksail_cluster_standby_replica_lag_seconds", Help: "Seconds the replica of a standby pair's database server is behind its server",
+							Labels: labels, Value: float64(r.LagSeconds), Resource: p.ID})
+					}
+					out = append(out, capabilities.MetricSample{Name: "racksail_cluster_standby_replica_following", Help: "Whether the replica of a standby pair's database server follows its server",
+						Labels: labels, Value: up, Resource: p.ID})
+				}
+			}
+			if p.Status.LastCopy == nil {
 				continue
 			}
 			out = append(out, capabilities.MetricSample{Name: "racksail_cluster_standby_copy_age_seconds", Help: "Seconds since the standby pair's last copy reached its standby",

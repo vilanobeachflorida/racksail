@@ -3161,13 +3161,13 @@ export interface paths {
         };
         /**
          * List standby pairs
-         * @description Keeps a warm copy of a server on another one: its data subvolumes go to the standby with Btrfs send and receive every few minutes, only what changed, with a dump of every database it serves. Failing over runs its accounts and database servers on the standby from the last copy and sends their traffic there by DNS or by moving a failover address; failing back copies what changed back and returns them. Lists the standby pairs you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description Keeps a warm copy of a server on another one: its data subvolumes go to the standby with Btrfs send and receive every few minutes, only what changed. Its MariaDB and PostgreSQL servers keep replicas on the standby that follow every change, and each copy carries a dump of every other database it serves. Failing over runs its accounts and database servers on the standby from the last copy and the replicas, and sends their traffic there by DNS or by moving a failover address; failing back copies what changed back and returns them. Lists the standby pairs you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listClusterStandbyPairs"];
         put?: never;
         /**
          * Create a standby pair
-         * @description Keeps a warm copy of a server on another one: its data subvolumes go to the standby with Btrfs send and receive every few minutes, only what changed, with a dump of every database it serves. Failing over runs its accounts and database servers on the standby from the last copy and sends their traffic there by DNS or by moving a failover address; failing back copies what changed back and returns them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description Keeps a warm copy of a server on another one: its data subvolumes go to the standby with Btrfs send and receive every few minutes, only what changed. Its MariaDB and PostgreSQL servers keep replicas on the standby that follow every change, and each copy carries a dump of every other database it serves. Failing over runs its accounts and database servers on the standby from the last copy and the replicas, and sends their traffic there by DNS or by moving a failover address; failing back copies what changed back and returns them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createClusterStandby"];
         delete?: never;
@@ -3185,7 +3185,7 @@ export interface paths {
         };
         /**
          * Get a standby pair
-         * @description Returns one standby pair: its settings (spec), and what Racksail last saw of it (status). Keeps a warm copy of a server on another one: its data subvolumes go to the standby with Btrfs send and receive every few minutes, only what changed, with a dump of every database it serves. Failing over runs its accounts and database servers on the standby from the last copy and sends their traffic there by DNS or by moving a failover address; failing back copies what changed back and returns them.
+         * @description Returns one standby pair: its settings (spec), and what Racksail last saw of it (status). Keeps a warm copy of a server on another one: its data subvolumes go to the standby with Btrfs send and receive every few minutes, only what changed. Its MariaDB and PostgreSQL servers keep replicas on the standby that follow every change, and each copy carries a dump of every other database it serves. Failing over runs its accounts and database servers on the standby from the last copy and the replicas, and sends their traffic there by DNS or by moving a failover address; failing back copies what changed back and returns them.
          */
         get: operations["getClusterStandby"];
         /**
@@ -3215,7 +3215,7 @@ export interface paths {
         put?: never;
         /**
          * Copy the primary to the standby now
-         * @description Makes a copy now rather than when the next is due: what changed since the last copy, and fresh database dumps. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         * @description Makes a copy now rather than when the next is due: what changed since the last copy, and fresh dumps of the databases no replica keeps. A database server's replica that doesn't follow it is seeded anew. It runs as a job: the answer is 202 with the change set, whose job reports progress.
          */
         post: operations["copyClusterStandby"];
         delete?: never;
@@ -3235,7 +3235,7 @@ export interface paths {
         put?: never;
         /**
          * Return the accounts to the primary
-         * @description Copies what the accounts and databases are now on the standby back to the primary, runs them there again and sends their traffic back. The standby then keeps copies again. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         * @description Copies what the accounts and databases are now on the standby back to the primary, runs them there again and sends their traffic back. The database servers that keep replicas have them seeded on the primary, and promoted there once the standby's servers stop taking writes. The standby then keeps copies again. It runs as a job: the answer is 202 with the change set, whose job reports progress.
          */
         post: operations["failbackClusterStandby"];
         delete?: never;
@@ -3255,7 +3255,7 @@ export interface paths {
         put?: never;
         /**
          * Run the primary's accounts on the standby
-         * @description Runs the primary's accounts and database servers on the standby from the last copy, loads the databases' dumps, and sends their traffic to the standby. What changed on the primary since the last copy isn't on the standby, unless the failover makes one last copy first, while the primary still answers. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         * @description Runs the primary's accounts and database servers on the standby from the last copy, promoting the database servers' replicas and loading the other databases' dumps, and sends their traffic to the standby. A primary that still answers stops taking writes first, and each replica catches up with it. What changed in the primary's files and other databases since the last copy isn't on the standby, unless the failover makes one last copy first, while the primary still answers. It runs as a job: the answer is 202 with the change set, whose job reports progress.
          */
         post: operations["failoverClusterStandby"];
         delete?: never;
@@ -24460,7 +24460,7 @@ export interface components {
             /** @description The server's new settings, which replace the old ones whole */
             spec: components["schemas"]["ClusterServerSpec"];
         };
-        /** @description Standby pair: Keeps a warm copy of a server on another one: its data subvolumes go to the standby with Btrfs send and receive every few minutes, only what changed, with a dump of every database it serves. Failing over runs its accounts and database servers on the standby from the last copy and sends their traffic there by DNS or by moving a failover address; failing back copies what changed back and returns them. */
+        /** @description Standby pair: Keeps a warm copy of a server on another one: its data subvolumes go to the standby with Btrfs send and receive every few minutes, only what changed. Its MariaDB and PostgreSQL servers keep replicas on the standby that follow every change, and each copy carries a dump of every other database it serves. Failing over runs its accounts and database servers on the standby from the last copy and the replicas, and sends their traffic there by DNS or by moving a failover address; failing back copies what changed back and returns them. */
         ClusterStandby: {
             /**
              * Format: date-time
@@ -24568,7 +24568,7 @@ export interface components {
             conditions?: components["schemas"]["Condition"][] | null;
             /** @description Where the last copy is on the standby */
             copy?: string;
-            /** @description The databases whose dumps the last copy holds */
+            /** @description The databases whose dumps the last copy holds, which a failover loads: those of database servers that keep no replica on the standby, or whose replica doesn't follow them */
             databases?: string[] | null;
             /**
              * Format: date-time
@@ -24611,6 +24611,8 @@ export interface components {
              * @description Since when the standby reaches the websites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own
              */
             reached?: string;
+            /** @description How the replicas the primary's database servers keep on the standby stand, as the last copy left them and as read every minute since; while the pair fails back, those kept on the primary */
+            replicas?: components["schemas"]["DatabaseReplica"][] | null;
             /** @description What runs on the standby since it took over */
             resources?: string[] | null;
             /**
@@ -28025,6 +28027,33 @@ export interface components {
             name: string;
             /** @description The engine's version it ran on */
             version?: string;
+        };
+        DatabaseReplica: {
+            /**
+             * Format: date-time
+             * @description When the replica was last looked at
+             */
+            checkedAt?: string;
+            /** @description The database server's engine */
+            engine: string;
+            /** @description Why the replica doesn't follow its server */
+            error?: string;
+            /**
+             * Format: int64
+             * @description How many seconds behind its server the replica is
+             */
+            lagSeconds?: number;
+            /** @description The database server's name */
+            name: string;
+            /** @description The server of the cluster the replica runs on; empty for the panel's own */
+            on?: string;
+            /** @description The database server */
+            server: string;
+            /**
+             * @description following applies what the server writes as it does; connecting was seeded but doesn't reach the server now; broken stopped following and is seeded anew with the next copy; missing wasn't seeded yet; promoted took over from the server
+             * @enum {string}
+             */
+            state: "following" | "connecting" | "broken" | "missing" | "promoted";
         };
         DatabaseUserItem: {
             /**
