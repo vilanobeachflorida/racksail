@@ -1,5 +1,5 @@
 import { ArchiveRestore, ArrowRight, Copy, Plus, X } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useIntl } from "react-intl";
 import { copyText } from "@/app/identity/util";
 import { isOn, useModuleStates, usePermission } from "@/app/modules";
@@ -8,7 +8,7 @@ import { createResource } from "@/app/screens/resources/api";
 import { PhaseBadge, When } from "@/app/screens/resources/values";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
-import { Alert } from "@/design/components/ui/display";
+import { Alert, Badge } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
 import {
   Select,
@@ -23,6 +23,7 @@ import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
 import {
   asResource,
+  type DatabaseReplica,
   type Server,
   type Standby,
   serverName,
@@ -51,6 +52,67 @@ function pairActions(pair: Standby): ("copy" | "failover" | "failback")[] {
     default:
       return pair.status?.lastCopy ? ["copy", "failover"] : ["copy"];
   }
+}
+
+/** How each state of a replica shows. */
+const replicaVariants = {
+  following: "success",
+  connecting: "warning",
+  broken: "danger",
+  missing: "neutral",
+  promoted: "info",
+} as const;
+
+/**
+ * How the replicas of a pair's database servers stand: on the standby, or
+ * on the primary while the pair fails back.
+ */
+function PairReplicas({
+  replicas,
+  servers,
+}: {
+  replicas: readonly DatabaseReplica[];
+  servers: readonly Server[];
+}) {
+  const intl = useIntl();
+  const t = intl.formatMessage;
+  const format = useFormat();
+  const [first] = replicas;
+  if (!first) {
+    return null;
+  }
+  const on = serverName(servers, first.on, "");
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <h3 className="font-medium">
+        {t(m("cluster.standby.replicas"), { server: on, panel: first.on ? "no" : "yes" })}
+      </h3>
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2">
+        {replicas.map((r) => (
+          <Fragment key={r.server}>
+            <dt className="text-muted-foreground">{r.name || r.server}</dt>
+            <dd className="flex flex-col gap-1">
+              <span className="flex flex-wrap items-center gap-2">
+                <Badge variant={replicaVariants[r.state]}>
+                  {t(m(`cluster.replica.${r.state}`))}
+                </Badge>
+                {r.state === "following" ? (
+                  <span className="text-muted-foreground text-xs">
+                    {r.lagSeconds
+                      ? t(m("cluster.standby.replicaBehind"), {
+                          lag: format.duration(r.lagSeconds),
+                        })
+                      : t(m("cluster.standby.replicaCurrent"))}
+                  </span>
+                ) : null}
+              </span>
+              {r.error ? <span className="text-muted-foreground text-xs">{r.error}</span> : null}
+            </dd>
+          </Fragment>
+        ))}
+      </dl>
+    </div>
+  );
 }
 
 /** One standby pair: its servers, its copies and what can be done with it. */
@@ -160,6 +222,7 @@ function PairCard({ pair, servers }: { pair: Standby; servers: readonly Server[]
             </>
           ) : null}
         </dl>
+        <PairReplicas replicas={st?.replicas ?? []} servers={servers} />
         <div className="flex flex-wrap gap-2">
           {pairActions(pair)
             .filter((a) => allowed(`cluster.standby.${a}`))

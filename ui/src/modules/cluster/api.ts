@@ -22,6 +22,8 @@ export type Move = Schemas["ClusterMove"];
 export type MoveStatus = Schemas["ClusterMoveStatus"];
 export type Standby = Schemas["ClusterStandby"];
 export type StandbyStatus = Schemas["ClusterStandbyStatus"];
+/** How the replica of one of a pair's database servers stands. */
+export type DatabaseReplica = Schemas["DatabaseReplica"];
 export type PanelStandby = Schemas["ClusterPanelStandby"];
 
 /** The kinds of the module, as the panel describes them. */

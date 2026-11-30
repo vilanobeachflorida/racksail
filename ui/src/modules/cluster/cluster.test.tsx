@@ -737,6 +737,8 @@ describe("standby and failover", () => {
     expect(
       within(card).getByText("On its own after 10 minutes without an answer"),
     ).toBeInTheDocument();
+    // Its primary keeps no database servers that replicate.
+    expect(within(card).queryByText(/^Database replicas/)).toBeNull();
     expect(within(card).queryByRole("button", { name: "Fail back" })).toBeNull();
     await userEvent.click(within(card).getByRole("button", { name: "Fail over" }));
     const dialog = await screen.findByRole("dialog");
@@ -750,6 +752,68 @@ describe("standby and failover", () => {
     expect(
       posted(sent, `/api/v1/cluster/standby-pairs/${pair.id}/actions/failover`)[0]?.body,
     ).toEqual({ copyFirst: true });
+  });
+
+  it("shows how the replicas of the pair's database servers stand", async () => {
+    show("/cluster/standby", {
+      "GET /api/v1/cluster/standby-pairs": () =>
+        json({
+          items: [
+            {
+              ...pair,
+              status: {
+                ...pair.status,
+                replicas: [
+                  { server: "dbserver_1", name: "shared", engine: "mariadb", state: "following" },
+                  {
+                    server: "dbserver_2",
+                    name: "reports",
+                    engine: "postgresql",
+                    state: "following",
+                    lagSeconds: 125,
+                  },
+                  {
+                    server: "dbserver_3",
+                    name: "acme-mariadb",
+                    engine: "mariadb",
+                    state: "broken",
+                    error: "the replica isn't running",
+                  },
+                ],
+              },
+            },
+            {
+              ...pair,
+              id: "standby_01k70000000000000000000002",
+              spec: { ...pair.spec, name: "panel-standby", primary: "", standby: web3.id },
+              status: {
+                ...pair.status,
+                replicas: [
+                  {
+                    server: "dbserver_4",
+                    name: "mail",
+                    engine: "mariadb",
+                    state: "missing",
+                    on: web3.id,
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+    });
+    const heading = await screen.findByText("Database replicas on the panel's server");
+    const card = heading.closest("section") as HTMLElement;
+    expect(within(card).getByText("shared")).toBeInTheDocument();
+    expect(within(card).getByText("Up to date")).toBeInTheDocument();
+    expect(within(card).getByText(/^2 min.*5 sec behind$/)).toBeInTheDocument();
+    expect(within(card).getAllByText("Following")).toHaveLength(2);
+    expect(within(card).getByText("Stopped")).toBeInTheDocument();
+    expect(within(card).getByText("the replica isn't running")).toBeInTheDocument();
+    const other = (await screen.findByText("Database replicas on web3")).closest(
+      "section",
+    ) as HTMLElement;
+    expect(within(other).getByText("Not seeded")).toBeInTheDocument();
   });
 
   it("offers only failing back while the standby serves", async () => {
