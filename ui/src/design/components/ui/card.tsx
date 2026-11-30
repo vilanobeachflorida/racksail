@@ -20,9 +20,17 @@ export function CardHeader({ className, ...props }: ComponentProps<"header">) {
   );
 }
 
-export function CardTitle({ className, ...props }: ComponentProps<"h2">) {
+export function CardTitle({
+  className,
+  level = 2,
+  ...props
+}: ComponentProps<"h2"> & {
+  /** The heading's level: 3 for cards under a heading of their own, as in a group of cards. */
+  level?: 2 | 3 | 4;
+}) {
+  const Heading = `h${level}` as const;
   return (
-    <h2
+    <Heading
       data-slot="card-title"
       className={cn("font-semibold text-base leading-tight", className)}
       {...props}

@@ -1,17 +1,18 @@
 import { Link, Outlet, useMatches, useNavigate } from "@tanstack/react-router";
 import { ListChecks } from "lucide-react";
-import { lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { Toaster } from "@/design/components/ui/toaster";
 import { jobDone } from "@/lib/changes";
 import { useMediaQuery } from "@/lib/media";
+import { cn } from "@/lib/utils";
 import { AddonEntriesWatch } from "./addons";
 import { AssistantDock } from "./assistant-dock";
 import { BrandMark, useBrandName } from "./brand";
 import { ChangeTrackerProvider } from "./changes/tracker";
-import { RouteAnnouncer, useRouteFocus } from "./focus";
+import { RouteAnnouncer, useNeedsFocusToScroll, useRouteFocus } from "./focus";
 import { ImpersonationBanner } from "./identity/banner";
 import { useJobs } from "./jobs";
 import { messages } from "./messages";
@@ -134,6 +135,8 @@ function Frame() {
   const allowed = usePermission();
   const jobs = useJobs();
   const announcement = useRouteFocus();
+  const content = useRef<HTMLElement>(null);
+  const scrollsByFocus = useNeedsFocusToScroll(content);
   useDocumentTitle();
 
   const running = (jobs.data ?? []).filter((j) => !jobDone(j.state)).length;
@@ -176,9 +179,13 @@ function Frame() {
       <div className="flex min-h-0 flex-1">
         <Rail />
         <main
+          ref={content}
           id="content"
-          tabIndex={-1}
-          className="relative min-w-0 flex-1 overflow-y-auto px-4 py-6 outline-none sm:px-6"
+          tabIndex={scrollsByFocus ? 0 : -1}
+          className={cn(
+            "relative min-w-0 flex-1 overflow-y-auto px-4 py-6 outline-none sm:px-6",
+            scrollsByFocus && "focus-visible:focus-ring-inset",
+          )}
         >
           <Outlet />
         </main>

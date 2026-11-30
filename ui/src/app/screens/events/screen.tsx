@@ -206,7 +206,7 @@ export default function EventsScreen() {
           </Button>
         </p>
       ) : null}
-      <EventTimeline filters={filters} />
+      <EventTimeline filters={filters} dayLevel={2} />
     </div>
   );
 }

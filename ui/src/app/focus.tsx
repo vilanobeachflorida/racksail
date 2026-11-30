@@ -1,6 +1,49 @@
 import { useRouter, useRouterState } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { typing } from "./shortcuts";
+
+// What the Tab key can reach.
+const tabbable =
+  "a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), summary, [contenteditable=true], [tabindex]:not([tabindex='-1'])";
+
+/**
+ * Whether the element scrolls with nothing in it the Tab key reaches, as a
+ * long page that only shows things does. The keyboard scrolls what has
+ * focus, so such an element has to take focus itself.
+ */
+export function useNeedsFocusToScroll(ref: RefObject<HTMLElement | null>): boolean {
+  const [needs, setNeeds] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) {
+      return;
+    }
+    let frame = 0;
+    const check = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() =>
+        setNeeds(el.scrollHeight > el.clientHeight && el.querySelector(tabbable) === null),
+      );
+    };
+    check();
+    // Screens render and load into the element, and the window resizes it.
+    const changes = new MutationObserver(check);
+    changes.observe(el, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["disabled", "href", "tabindex"],
+    });
+    const resizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
+    resizes?.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      changes.disconnect();
+      resizes?.disconnect();
+    };
+  }, [ref]);
+  return needs;
+}
 
 /**
  * Whether focus is already in the new page where the person or the page

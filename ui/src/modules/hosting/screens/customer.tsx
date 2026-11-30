@@ -134,7 +134,7 @@ export default function CustomerScreen() {
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-col gap-2">
-          <h1 className="font-semibold text-2xl">{account?.spec.name ?? c.scope.id}</h1>
+          <h1 className="font-semibold text-2xl">{account?.spec.name ?? c.scope.id ?? c.id}</h1>
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <StateBadge state={state} />
             {st?.throttled ? (

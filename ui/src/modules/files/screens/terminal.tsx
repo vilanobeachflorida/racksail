@@ -10,7 +10,7 @@ import { Terminal } from "@/design/components/terminal";
 import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
-import { Tabs, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
 import { unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
@@ -197,6 +197,31 @@ function TerminalScreen() {
   );
   const dir = typeof search.dir === "string" ? search.dir : "";
   usePageTitle(intl.formatMessage(m("files.terminal.title")));
+  const terminal =
+    mode === "root" && canRoot ? (
+      <RootTerminal />
+    ) : choice.isPending ? (
+      <ListSkeleton rows={3} />
+    ) : choice.isError ? (
+      <ErrorState
+        title={intl.formatMessage(m("files.account.loadFailed"))}
+        error={choice.error}
+        onRetry={choice.refetch}
+      />
+    ) : !choice.account ? (
+      <EmptyState
+        icon={SquareTerminal}
+        title={intl.formatMessage(m("files.account.none"))}
+        description={intl.formatMessage(m("files.account.noneHelp"))}
+      />
+    ) : (
+      <AccountTerminal
+        key={choice.account.id}
+        account={choice.account.id}
+        slug={choice.account.spec.slug}
+        dir={dir}
+      />
+    );
   return (
     <FilesPage
       wide
@@ -222,31 +247,11 @@ function TerminalScreen() {
               {intl.formatMessage(m("files.terminal.rootTab"))}
             </TabsTrigger>
           </TabsList>
+          {/* The tabs choose whose shell the terminal is. */}
+          <TabsContent value={mode}>{terminal}</TabsContent>
         </Tabs>
-      ) : null}
-      {mode === "root" && canRoot ? (
-        <RootTerminal />
-      ) : choice.isPending ? (
-        <ListSkeleton rows={3} />
-      ) : choice.isError ? (
-        <ErrorState
-          title={intl.formatMessage(m("files.account.loadFailed"))}
-          error={choice.error}
-          onRetry={choice.refetch}
-        />
-      ) : !choice.account ? (
-        <EmptyState
-          icon={SquareTerminal}
-          title={intl.formatMessage(m("files.account.none"))}
-          description={intl.formatMessage(m("files.account.noneHelp"))}
-        />
       ) : (
-        <AccountTerminal
-          key={choice.account.id}
-          account={choice.account.id}
-          slug={choice.account.spec.slug}
-          dir={dir}
-        />
+        terminal
       )}
     </FilesPage>
   );

@@ -100,10 +100,10 @@ describe("the modules page", () => {
       path: "/settings/modules",
     });
     expect(await screen.findByRole("heading", { level: 1, name: "Modules" })).toBeInTheDocument();
-    const notes = await screen.findByRole("region", { name: "Notes" });
+    const notes = await screen.findByRole("group", { name: "Notes" });
     expect(within(notes).getByText("Off")).toBeInTheDocument();
     expect(within(notes).getByText("Needs net, which turn on with it.")).toBeInTheDocument();
-    const net = screen.getByRole("region", { name: "Network" });
+    const net = screen.getByRole("group", { name: "Network" });
     expect(within(net).getByText("Always on")).toBeInTheDocument();
     expect(within(net).getByRole("button", { name: "Turn off" })).toBeDisabled();
 
@@ -195,7 +195,7 @@ describe("the modules page", () => {
       },
     });
     renderShell({ modules: [], messages: shellMessages, api, path: "/settings/modules" });
-    const notes = await screen.findByRole("region", { name: "Notes" });
+    const notes = await screen.findByRole("group", { name: "Notes" });
 
     // What it installs, as the server says.
     await user.click(
@@ -254,7 +254,7 @@ describe("the modules page", () => {
     expect(
       await screen.findByRole("heading", { level: 2, name: "Operations" }),
     ).toBeInTheDocument();
-    const notes = screen.getByRole("region", { name: "Notes" });
+    const notes = screen.getByRole("group", { name: "Notes" });
     const off = within(notes).getByRole("button", { name: "Turn off" });
     expect(off).toBeDisabled();
     expect(off).toHaveAccessibleDescription(
@@ -298,7 +298,7 @@ describe("the modules page", () => {
       "GET /api/v1/modules/profiles": () => json({ profiles: [] }),
     });
     renderShell({ modules: [], messages: shellMessages, api, path: "/settings/modules", live });
-    const notes = await screen.findByRole("region", { name: "Notes" });
+    const notes = await screen.findByRole("group", { name: "Notes" });
     expect(within(notes).getByText("On")).toBeInTheDocument();
     const stream = await waitFor(() => {
       const found = sources.find((s) => s.url.startsWith("/api/v1/resources/stream"));
