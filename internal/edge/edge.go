@@ -113,6 +113,11 @@ type Options struct {
 	// MapPath maps a path on the server to where the edge reads it, for
 	// the simulated server in development. Nil leaves paths alone.
 	MapPath func(string) string
+	// MapUpstream maps the upstream of a proxied route that isn't the
+	// panel's to where the edge dials it, for the simulated server in
+	// development, whose apps answer on loopback addresses of the process
+	// instead. Nil leaves upstreams alone.
+	MapUpstream func(Upstream) Upstream
 	// Responder answers the edge's questions in the same process. Without
 	// one, the panel answers them over the admin socket.
 	Responder Responder
