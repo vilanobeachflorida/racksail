@@ -17,6 +17,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/design/components/ui/select";
+import { Skeleton } from "@/design/components/ui/skeleton";
+import { ErrorState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
 import {
@@ -315,6 +317,15 @@ function NewMigration({ kind }: { kind: Kind }) {
             <CardTitle>{intl.formatMessage(m("migration.new.source"))}</CardTitle>
           </CardHeader>
           <CardContent>
+            {sources.isError ? (
+              <ErrorState
+                title={intl.formatMessage(m("migration.new.sourcesFailed"))}
+                error={sources.error}
+                onRetry={() => void sources.refetch()}
+              />
+            ) : sources.isPending ? (
+              <Skeleton className="h-24 w-full" />
+            ) : null}
             <RadioGroup
               value={chosen?.name ?? source}
               onValueChange={setSource}

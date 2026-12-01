@@ -1,19 +1,48 @@
 import { Link } from "@tanstack/react-router";
 import { Globe } from "lucide-react";
 import { useIntl } from "react-intl";
+import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
+import { ErrorState } from "@/design/components/ui/states";
 import { useSites } from "../api";
 import { m } from "../messages";
 import { SiteState } from "../parts";
 
-/** The sites at a glance, with those that need someone first. */
+/**
+ * The sites at a glance, with those that need someone first. The home
+ * screen shows a module's card as it is, so the card has its own frame
+ * and title.
+ */
 export default function SitesCard() {
   const intl = useIntl();
-  const { sites, isPending } = useSites();
-  if (isPending) {
+  return (
+    <Card aria-labelledby="web-card" className="h-full">
+      <CardHeader>
+        <CardTitle id="web-card">{intl.formatMessage(m("web.card.title"))}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <Sites />
+      </CardContent>
+    </Card>
+  );
+}
+
+function Sites() {
+  const intl = useIntl();
+  const list = useSites();
+  if (list.isPending) {
     return <Skeleton className="h-24 w-full" />;
   }
-  const live = sites.filter((s) => !s.deletedAt);
+  if (list.isError) {
+    return (
+      <ErrorState
+        title={intl.formatMessage(m("web.card.failed"))}
+        error={list.error}
+        onRetry={() => void list.refetch()}
+      />
+    );
+  }
+  const live = list.sites.filter((s) => !s.deletedAt);
   const trouble = live.filter(
     (s) => s.status?.phase === "degraded" || s.status?.phase === "failed" || s.status?.legacy,
   );

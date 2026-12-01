@@ -480,7 +480,8 @@ function UsersList() {
       <PageHeader
         title={intl.formatMessage(t.usersTitle)}
         description={intl.formatMessage(t.usersDescription)}
-        actions={add}
+        // With no users, adding one is the empty list's one step.
+        actions={users.isError || (users.data?.length ?? 0) > 0 ? add : null}
       />
       {users.isError ? (
         <ErrorState

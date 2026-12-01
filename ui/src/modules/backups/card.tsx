@@ -1,6 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { useIntl } from "react-intl";
+import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
+import { ErrorState } from "@/design/components/ui/states";
 import { useFormat } from "@/lib/format";
 import { base, list, useHomeOwner, useOverview } from "./api";
 import { BackupsMessages } from "./catalog";
@@ -8,7 +10,7 @@ import { m } from "./ids";
 import { OutcomeDot } from "./parts";
 
 /** How backups go, for the home screen: when the last one was, how it went, and the next. */
-function Card() {
+function Summary() {
   const intl = useIntl();
   const f = useFormat();
   const owner = useHomeOwner();
@@ -18,9 +20,11 @@ function Card() {
   }
   if (overview.isError) {
     return (
-      <p className="text-muted-foreground text-sm">
-        {intl.formatMessage(m("backups.card.failed"))}
-      </p>
+      <ErrorState
+        title={intl.formatMessage(m("backups.card.failed"))}
+        error={overview.error}
+        onRetry={() => void overview.refetch()}
+      />
     );
   }
   const ov = overview.data;
@@ -74,10 +78,19 @@ function Card() {
   );
 }
 
+/** The home screen shows a module's card as it is, so the card has its own frame and title. */
 export default function BackupsCard() {
+  const intl = useIntl();
   return (
-    <BackupsMessages optional fallback={<Skeleton className="h-24 w-full" />}>
-      <Card />
-    </BackupsMessages>
+    <Card aria-labelledby="backups-card" className="h-full">
+      <CardHeader>
+        <CardTitle id="backups-card">{intl.formatMessage(m("backups.name"))}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <BackupsMessages optional fallback={<Skeleton className="h-24 w-full" />}>
+          <Summary />
+        </BackupsMessages>
+      </CardContent>
+    </Card>
   );
 }

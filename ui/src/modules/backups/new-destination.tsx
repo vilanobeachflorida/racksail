@@ -19,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/design/components/ui/select";
+import { ErrorState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
 import { base, kindNames, useKeyState, useKind } from "./api";
 import {
@@ -98,6 +99,13 @@ function NewDestinationScreen() {
           label: intl.formatMessage(m("backups.destinations.title")),
         }}
       />
+      {key.isError ? (
+        <ErrorState
+          title={intl.formatMessage(m("backups.key.failed"))}
+          error={key.error}
+          onRetry={() => void key.refetch()}
+        />
+      ) : null}
       {key.data && !key.data.exists ? (
         <Alert
           tone="warning"

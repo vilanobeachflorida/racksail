@@ -145,9 +145,10 @@ function Detail({ kind }: { kind: Kind }) {
   if (!mig) {
     return (
       <ErrorState
-        title={intl.formatMessage(m("migration.kinds.migration.title"))}
+        title={intl.formatMessage(m("migration.detail.loadFailed"))}
         error={loaded.error}
-        onRetry={() => loaded.refetch()}
+        headingLevel={1}
+        onRetry={() => void loaded.refetch()}
       />
     );
   }

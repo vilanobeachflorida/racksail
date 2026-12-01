@@ -127,7 +127,7 @@ Type `/` for the commands:
 
 Answers are written as they come, and **Stop answering** stops one. Besides text, an answer can hold:
 
-- **Change sets**: what the assistant proposes, with **Review and apply the change**, which opens the change's preview. Nothing changes until you apply it there, and what you apply has its history and undo like any other change.
+- **Change sets**: what the assistant proposes, with **Preview the change**, which opens the change's preview. Nothing changes until you apply it there, and what you apply has its history and undo like any other change.
 - **Approvals**: a tool call waiting for you, with its risk and what it will send, and **Approve** or **Deny**.
 - **Reports**: what a diagnosis found, each finding with its state and a link to its evidence.
 - **Logs** and **charts**: log lines and measurements a tool returned, such as a site's response times. Pick a line of a log and **Explain this line** asks about it.

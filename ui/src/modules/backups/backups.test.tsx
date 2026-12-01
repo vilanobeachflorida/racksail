@@ -457,7 +457,7 @@ describe("the backups screens", () => {
       screen.getByRole("textbox", { name: "Private key" }),
       "-----BEGIN OPENSSH PRIVATE KEY-----",
     );
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
       expect(body).toEqual({
         spec: {
@@ -512,11 +512,11 @@ describe("the backups screens", () => {
     expect(screen.getByText("Keeps backups in the vault.")).toBeInTheDocument();
     const settings = screen.getByRole("textbox", { name: "Settings" });
     await user.type(settings, "[[1]");
-    expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview the change" })).toBeDisabled();
     await user.clear(settings);
     await user.type(settings, '{{"folder": "web1"}');
     await user.type(screen.getByLabelText("Secret"), "open sesame");
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
       expect(body).toEqual({
         spec: {

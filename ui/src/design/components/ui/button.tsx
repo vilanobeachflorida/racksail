@@ -53,6 +53,7 @@ export function Button({
   return (
     <Component
       data-slot="button"
+      data-variant={variant ?? "default"}
       className={cn(buttonVariants({ variant, size }), className)}
       aria-busy={busy || undefined}
       disabled={asChild ? undefined : disabled || busy}

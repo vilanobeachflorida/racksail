@@ -4,7 +4,7 @@ import { Server } from "lucide-react";
 import { useIntl } from "react-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
-import { StatusDot } from "@/design/components/ui/states";
+import { ErrorState, StatusDot } from "@/design/components/ui/states";
 import { unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { useLiveEvents } from "@/lib/live";
@@ -75,8 +75,14 @@ function ClusterCard() {
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-2 text-sm">
-        {servers.isPending ? (
+        {servers.isPending || moves.isPending || pairs.isPending ? (
           <Skeleton className="h-12 w-full" />
+        ) : servers.isError || moves.isError || pairs.isError ? (
+          <ErrorState
+            title={t(m("cluster.home.failed"))}
+            error={servers.error ?? moves.error ?? pairs.error}
+            onRetry={reload}
+          />
         ) : joined.length === 0 ? (
           <p className="text-muted-foreground">{t(m("cluster.home.none"))}</p>
         ) : (

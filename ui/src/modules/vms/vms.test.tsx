@@ -470,7 +470,7 @@ describe("a machine's screen", () => {
   it("opens its settings where Edit leads", async () => {
     const view = show(`/vms/machines/${web1.id}/edit`);
     await waitFor(() => expect(view.router.state.location.search).toEqual({ tab: "settings" }));
-    expect(await screen.findByRole("button", { name: "Review the change" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Preview the change" })).toBeInTheDocument();
     // A disk's fields are named as the catalog names every disk's.
     expect(screen.getByRole("spinbutton", { name: /Size, in GiB/ })).toHaveValue(20);
   });
@@ -504,7 +504,7 @@ describe("a new machine", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
 
     expect(await screen.findByText("shop is ready to be made")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Review and make it" }));
+    await user.click(screen.getByRole("button", { name: "Preview the machine" }));
     await screen.findByRole("dialog");
     const preview = sent.find((s) => s.method === "POST" && s.path === "/api/v1/vms/machines");
     expect(preview?.search).toBe("?dryRun=true");
@@ -544,7 +544,7 @@ describe("a new machine", () => {
     await user.click(await screen.findByRole("button", { name: "Next" }));
     await user.click(await screen.findByRole("button", { name: "Next" }));
     await user.click(await screen.findByRole("switch", { name: /save these settings/ }));
-    await user.click(screen.getByRole("button", { name: "Review and make it" }));
+    await user.click(screen.getByRole("button", { name: "Preview the machine" }));
     await screen.findByRole("dialog");
     const body = sent.find((s) => s.path === "/api/v1/changesets" && s.method === "POST")?.body as {
       changes: { op: string; kind: string; spec: { name: string } }[];

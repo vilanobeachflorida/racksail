@@ -29,6 +29,7 @@ import {
   SelectValue,
 } from "@/design/components/ui/select";
 import { Skeleton } from "@/design/components/ui/skeleton";
+import { ErrorState } from "@/design/components/ui/states";
 import { words as designWords, useDesignIntl } from "@/design/words";
 import { ApiError, type Problem } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
@@ -49,6 +50,7 @@ import {
   type Kind,
   kindDescription,
   kindNoun,
+  kindNouns,
   kindTitle,
   type Resource,
   resourcePath,
@@ -59,7 +61,7 @@ import {
 } from "./kinds";
 import { useKindLabels } from "./labels";
 import { useRouteKind } from "./layout";
-import { resourcesKey, useResource } from "./queries";
+import { isForbidden, resourcesKey, useResource } from "./queries";
 
 type FieldProblem = NonNullable<Problem["errors"]>[number];
 
@@ -187,6 +189,9 @@ function useOwners(kind: Kind, kinds: readonly Kind[], asked: boolean) {
     kind: owners,
     items: list.data?.items,
     pending: asked && owners !== undefined && list.isPending,
+    // Someone who may not list them names the owner by its ID instead.
+    error: list.isError && !isForbidden(list.error) ? list.error : null,
+    retry: () => void list.refetch(),
   };
 }
 
@@ -195,6 +200,8 @@ function OwnerField({
   kind,
   owners,
   choices,
+  failed,
+  onRetry,
   value,
   onChange,
   error,
@@ -204,6 +211,9 @@ function OwnerField({
   owners: Kind | undefined;
   /** The owners the person can see, unless they couldn't be listed. */
   choices: readonly Resource[] | undefined;
+  /** Why the owners couldn't be listed, when the panel failed to. */
+  failed: unknown;
+  onRetry: () => void;
   value: string;
   onChange: (id: string) => void;
   error: string | undefined;
@@ -241,22 +251,31 @@ function OwnerField({
     );
   }
   return (
-    <Field
-      label={label}
-      description={help}
-      error={error}
-      required
-      requiredLabel={intl.formatMessage(designWords.formRequiredMark)}
-    >
-      <Input
-        value={value}
-        onChange={(e) => onChange(e.target.value.trim())}
-        spellCheck={false}
-        translate="no"
-        className="max-w-md font-mono"
-        {...(owners ? { placeholder: `${owners.prefix}_…` } : {})}
-      />
-    </Field>
+    <>
+      {failed && owners ? (
+        <ErrorState
+          title={intl.formatMessage(m.ownersFailed, { kinds: kindNouns(intl, owners) })}
+          error={failed}
+          onRetry={onRetry}
+        />
+      ) : null}
+      <Field
+        label={label}
+        description={help}
+        error={error}
+        required
+        requiredLabel={intl.formatMessage(designWords.formRequiredMark)}
+      >
+        <Input
+          value={value}
+          onChange={(e) => onChange(e.target.value.trim())}
+          spellCheck={false}
+          translate="no"
+          className="max-w-md font-mono"
+          {...(owners ? { placeholder: `${owners.prefix}_…` } : {})}
+        />
+      </Field>
+    </>
   );
 }
 
@@ -558,9 +577,13 @@ export function ResourceForm({
       ) : null}
       {asksOwner ? (
         <OwnerField
+          // Owners listed after trying again take the place of the ID.
+          key={owners.error ? "failed" : "listed"}
           kind={kind}
           owners={owners.kind}
           choices={owners.items}
+          failed={owners.error}
+          onRetry={owners.retry}
           value={owner}
           onChange={setOwner}
           error={problems?.owner}

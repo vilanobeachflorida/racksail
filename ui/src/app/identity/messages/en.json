@@ -502,7 +502,7 @@
   "identity.userActive": "Can sign in",
   "identity.userAdd": "Add a user",
   "identity.userAddDescription": "They get the roles you give them, and never more than you have yourself.",
-  "identity.userAddPreview": "Preview",
+  "identity.userAddPreview": "Preview the change",
   "identity.userAddTitle": "Add a user",
   "identity.userAdded": "{user} is added.",
   "identity.userDelete": "Delete the user",

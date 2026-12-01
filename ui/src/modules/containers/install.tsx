@@ -6,6 +6,7 @@ import { ScreenSkeleton } from "@/app/screens/catalog";
 import { useKinds } from "@/app/screens/resources/kinds";
 import { ModuleOff } from "@/app/screens/resources/layout";
 import { Card, CardContent } from "@/design/components/ui/card";
+import { ErrorState } from "@/design/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
 import { AppForm } from "./app-form";
 import { OwnerField, ownerOf, useOwners } from "./components";
@@ -51,7 +52,7 @@ function Install() {
   // The account a link asks for, else the server's when the person may see
   // it, else the first account they can.
   const asked = typeof search.owner === "string" && search.owner !== "" ? search.owner : undefined;
-  const owner = chosen ?? ownerOf(asked ?? owners[0]?.value ?? "server");
+  const owner = chosen ?? ownerOf(asked ?? owners.choices[0]?.value ?? "server");
   const back = () => void navigate({ to: "/containers" });
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
@@ -59,7 +60,14 @@ function Install() {
         <h1 className="font-semibold text-2xl">{intl.formatMessage(m.installTitle)}</h1>
         <p className="text-muted-foreground">{intl.formatMessage(m.installDescription)}</p>
       </div>
-      <OwnerField owner={owner} onChange={setChosen} choices={owners} />
+      <OwnerField owner={owner} onChange={setChosen} choices={owners.choices} />
+      {owners.error ? (
+        <ErrorState
+          title={intl.formatMessage(m.ownersFailed)}
+          error={owners.error}
+          onRetry={owners.retry}
+        />
+      ) : null}
       <Tabs value={source} onValueChange={(v) => setSource(sourceOf(v))} className="flex flex-col">
         <TabsList aria-label={intl.formatMessage(m.installSources)}>
           <TabsTrigger value="image">{intl.formatMessage(m.fromImage)}</TabsTrigger>

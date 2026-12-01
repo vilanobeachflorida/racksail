@@ -128,7 +128,7 @@ describe("users", () => {
     await userEvent.click(screen.getAllByRole("button", { name: "Add a user" })[0] as HTMLElement);
     const form = await screen.findByRole("dialog", { name: "Add a user" });
     await userEvent.type(within(form).getByLabelText("Username"), "Bea");
-    await userEvent.click(within(form).getByRole("button", { name: "Preview" }));
+    await userEvent.click(within(form).getByRole("button", { name: "Preview the change" }));
 
     // The preview is the change set of a dry run; nothing is added yet.
     const preview = await screen.findByRole("dialog", { name: "Add a user" });

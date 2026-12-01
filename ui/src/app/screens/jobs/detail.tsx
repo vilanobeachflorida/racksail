@@ -39,6 +39,8 @@ export default function JobScreen() {
         <ErrorState
           title={intl.formatMessage(isMissing(followed.error) ? m.gone : m.jobFailed)}
           error={followed.error}
+          headingLevel={1}
+          {...(isMissing(followed.error) ? {} : { onRetry: followed.retry })}
         />
       );
     }

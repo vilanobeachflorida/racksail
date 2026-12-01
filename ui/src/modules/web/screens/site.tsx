@@ -57,6 +57,7 @@ function SiteScreen() {
         className="mx-auto max-w-5xl"
         title={intl.formatMessage(m("web.site.failed"))}
         error={error}
+        headingLevel={1}
         onRetry={() => void refetch()}
       />
     );

@@ -258,6 +258,7 @@ function ShareForm() {
         className="mx-auto max-w-3xl"
         title={intl.formatMessage(m("shares.share.failed"))}
         error={existing.error}
+        headingLevel={1}
         onRetry={() => void existing.refetch()}
       />
     );

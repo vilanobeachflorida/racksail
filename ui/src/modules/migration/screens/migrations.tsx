@@ -38,9 +38,10 @@ function Migrations({ kind }: { kind: Kind }) {
   if (migrations.isError) {
     return (
       <ErrorState
-        title={intl.formatMessage(m("migration.list.title"))}
+        title={intl.formatMessage(m("migration.list.loadFailed"))}
         error={migrations.error}
-        onRetry={() => migrations.refetch()}
+        headingLevel={1}
+        onRetry={() => void migrations.refetch()}
       />
     );
   }

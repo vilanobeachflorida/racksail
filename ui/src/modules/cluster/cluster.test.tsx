@@ -743,7 +743,7 @@ describe("standby and failover", () => {
     await userEvent.click(within(card).getByRole("button", { name: "Fail over" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(await within(dialog).findByRole("switch", { name: "Copy first" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
       expect(posted(sent, `/api/v1/cluster/standby-pairs/${pair.id}/actions/failover`)).not.toEqual(
         [],
@@ -1105,5 +1105,37 @@ describe("the home card", () => {
     const card = await screen.findByRole("region", { name: "Cluster" });
     expect(await within(card).findByText("1 of 1 server answer")).toBeInTheDocument();
     expect(within(card).getByText("1 move waits for you")).toBeInTheDocument();
+  });
+
+  it("loads the module's words for it and none of the panel's screens'", async () => {
+    const { queryClient } = renderShell({
+      modules: [cluster],
+      messages: { ...shellMessages, ...messages, ...errorMessages },
+      path: "/",
+      api: panel({}).api,
+      live: fakeLive().live,
+    });
+    const card = await screen.findByRole("region", { name: "Cluster" });
+    expect(await within(card).findByText("1 of 1 server answer")).toBeInTheDocument();
+    const cache = queryClient.getQueryCache();
+    expect(cache.findAll({ queryKey: ["cluster", "messages"] })).not.toHaveLength(0);
+    expect(cache.findAll({ queryKey: ["screen-messages", "screens"] })).toHaveLength(0);
+  });
+
+  it("says what failed, with a way to try again, when the servers can't load", async () => {
+    let failing = true;
+    show("/", {
+      "GET /api/v1/cluster/servers": () =>
+        failing
+          ? json({ type: "about:blank", status: 500, code: "core.internal", detail: "Down." }, 500)
+          : json({ items: [web2, web3] }),
+    });
+    const card = await screen.findByRole("region", { name: "Cluster" });
+    expect(
+      await within(card).findByText("The cluster's servers couldn't load"),
+    ).toBeInTheDocument();
+    failing = false;
+    await userEvent.click(within(card).getByRole("button", { name: "Try again" }));
+    expect(await within(card).findByText("1 of 1 server answer")).toBeInTheDocument();
   });
 });

@@ -26,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/design/components/ui/select";
+import { ErrorState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
 import {
@@ -620,6 +621,20 @@ export function AppForm({
         </Alert>
       ) : null}
       {error ? <ProblemAlert error={error} id={errorId} /> : null}
+      {networks.isError ? (
+        <ErrorState
+          title={intl.formatMessage(m.networksFailed)}
+          error={networks.error}
+          onRetry={() => void networks.refetch()}
+        />
+      ) : null}
+      {shareKind && owner.level === "server" && shareList.isError ? (
+        <ErrorState
+          title={intl.formatMessage(m.sharesFailed)}
+          error={shareList.error}
+          onRetry={() => void shareList.refetch()}
+        />
+      ) : null}
       <div className="flex flex-col gap-4">
         <Field
           label={intl.formatMessage(m.image)}

@@ -159,7 +159,13 @@ function Editor() {
           {intl.formatMessage(m("files.editor.conflict"))}
         </Alert>
       ) : null}
-      {!choice.account && !choice.isPending ? (
+      {choice.isError ? (
+        <ErrorState
+          title={intl.formatMessage(m("files.account.loadFailed"))}
+          error={choice.error}
+          onRetry={choice.refetch}
+        />
+      ) : !choice.account && !choice.isPending ? (
         <EmptyState
           title={intl.formatMessage(m("files.account.none"))}
           description={intl.formatMessage(m("files.account.noneHelp"))}

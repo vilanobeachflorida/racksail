@@ -361,13 +361,20 @@ export type Answers = Record<string, (request: Request) => Response | Promise<Re
  * the least its schema allows, so every screen renders as it does before
  * anything exists. The session answers 404, as a panel without sessions
  * does, so every module is on and nothing is hidden for lack of a
- * permission. answers replace what the document gives.
+ * permission. answers replace what the document gives, and requests that
+ * failing picks answer 500, as a panel with a fault does.
  */
-export function emptyPanel(answers: Answers = {}): ApiClient {
+export function emptyPanel(
+  answers: Answers = {},
+  failing: (request: Request, path: string) => boolean = () => false,
+): ApiClient {
   return createApiClient({
     baseUrl: "http://panel.test",
     fetch: async (request: Request) => {
       const path = new URL(request.url).pathname;
+      if (failing(request, path)) {
+        return new Response("internal error", { status: 500 });
+      }
       const given = answers[`${request.method} ${path}`];
       if (given) {
         return given(request);

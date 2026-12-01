@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from "react";
 import { type IntlShape, type PrimitiveType, useIntl } from "react-intl";
 import { useSession } from "@/app/identity/session";
 import { resourceTitle, useKinds } from "@/app/screens/resources/kinds";
-import { useResourceList } from "@/app/screens/resources/queries";
+import { isForbidden, useResourceList } from "@/app/screens/resources/queries";
 import { Checkbox, Switch } from "@/design/components/ui/choice";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
@@ -254,14 +254,21 @@ export function VarsField({
   );
 }
 
-/** Who a new app or stack can belong to: the server, and the accounts the person can see. */
-export function useOwners(): { value: string; label: string }[] {
+/**
+ * Who a new app or stack can belong to: the server, and the accounts the
+ * person can see, with why the accounts didn't load when they didn't.
+ */
+export function useOwners(): {
+  choices: { value: string; label: string }[];
+  error: unknown;
+  retry: () => void;
+} {
   const intl = useIntl();
   const { session } = useSession();
   const kinds = useKinds();
   const accountKind = kinds.data?.find((k) => k.name === "core.account");
   const listed = useResourceList(accountKind);
-  return useMemo(() => {
+  const choices = useMemo(() => {
     const out = [{ value: "server", label: intl.formatMessage(m.ownerServer) }];
     const seen = new Set<string>();
     for (const a of listed.data?.items ?? []) {
@@ -276,6 +283,12 @@ export function useOwners(): { value: string; label: string }[] {
     }
     return out;
   }, [intl, listed.data, session?.accounts, accountKind]);
+  return {
+    choices,
+    // Someone who may not list the accounts is offered their own instead.
+    error: listed.isError && !isForbidden(listed.error) ? listed.error : null,
+    retry: () => void listed.refetch(),
+  };
 }
 
 /** An owner from the value of the owner field. */

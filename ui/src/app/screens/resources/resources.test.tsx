@@ -325,12 +325,12 @@ describe("a kind's list", () => {
     await user.click(screen.getByRole("button", { name: "Send again" }));
     const dialog = await screen.findByRole("dialog", { name: "Send again: 2 resources" });
     await user.type(await within(dialog).findByRole("textbox", { name: /Delivery/ }), "dlv_7");
-    await user.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await user.click(within(dialog).getByRole("button", { name: "Preview the change" }));
     // The problem shows under the field, which keeps what was typed.
     const field = await within(dialog).findByRole("textbox", { name: /Delivery/ });
     await waitFor(() => expect(field).toHaveAccessibleDescription(/there's no such delivery/));
     expect(field).toHaveValue("dlv_7");
-    await user.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await user.click(within(dialog).getByRole("button", { name: "Preview the change" }));
     await user.click(await within(dialog).findByRole("button", { name: "Apply" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     const previews = sent.filter((s) => s.path === "/api/v1/changesets");
@@ -437,7 +437,7 @@ describe("a resource's page", () => {
     render("/core/webhooks/whk_01jq0000000000000000000001?action=redeliver", api);
     const dialog = await screen.findByRole("dialog", { name: "Send again" });
     await user.type(await within(dialog).findByRole("textbox", { name: /Delivery/ }), "dlv_9");
-    await user.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await user.click(within(dialog).getByRole("button", { name: "Preview the change" }));
     expect(await within(dialog).findByText("The change couldn't be previewed")).toBeVisible();
     await user.click(within(dialog).getByRole("button", { name: "Back" }));
     expect(await within(dialog).findByRole("textbox", { name: /Delivery/ })).toHaveValue("dlv_9");
@@ -608,7 +608,7 @@ describe("creating and editing", () => {
     await user.click(screen.getByRole("button", { name: "Add to Events" }));
     await user.type(screen.getByRole("textbox", { name: "Events 1" }), "core.*");
     await user.type(screen.getByLabelText("Signing secret"), "swordfish");
-    await user.click(screen.getByRole("button", { name: "Review the change" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Create the webhook" });
     expect(await within(dialog).findByText("Create webhook")).toBeInTheDocument();
@@ -659,7 +659,7 @@ describe("creating and editing", () => {
     await user.click(screen.getByRole("button", { name: "Add to Events" }));
     await user.type(screen.getByRole("textbox", { name: "Events 1" }), "*");
     await user.type(screen.getByLabelText("Signing secret"), "swordfish");
-    await user.click(screen.getByRole("button", { name: "Review the change" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(await screen.findByText(/use an http or https URL/)).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
@@ -674,7 +674,7 @@ describe("creating and editing", () => {
     await user.click(screen.getByRole("button", { name: "Add to Events" }));
     await user.type(screen.getByRole("textbox", { name: "Events 1" }), "*");
     await user.type(screen.getByLabelText("Signing secret"), "swordfish");
-    await user.click(screen.getByRole("button", { name: "Review the change" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await screen.findByRole("dialog");
     const body = sent.find((s) => s.method === "POST")?.body as { spec: Record<string, unknown> };
     expect(body.spec).not.toHaveProperty("owner");
@@ -726,7 +726,7 @@ describe("creating and editing", () => {
     // What was typed stays, and applying it would be refused rather than
     // undo the other change.
     expect(screen.getByLabelText("Description")).toHaveValue("Mine");
-    await user.click(screen.getByRole("button", { name: "Review the change" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() => expect(sent.some((s) => s.method === "PUT")).toBe(true));
     expect(sent.find((s) => s.method === "PUT")?.body).toMatchObject({
       revision: 7,
@@ -743,7 +743,7 @@ describe("creating and editing", () => {
     const description = await screen.findByLabelText("Description");
     expect(description).toHaveValue("");
     await user.type(description, "Mine");
-    await user.click(screen.getByRole("button", { name: "Review the change" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await screen.findByRole("dialog", { name: "Change https://hooks.example.com/racksail" });
     expect(sent.filter((s) => s.method === "PUT").at(-1)?.body).toMatchObject({
       revision: 8,
@@ -759,7 +759,7 @@ describe("creating and editing", () => {
     });
     render("/core/webhooks/whk_01jq0000000000000000000001/edit", api);
     await user.type(await screen.findByLabelText("Description"), "Mine");
-    await user.click(screen.getByRole("button", { name: "Review the change" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     // The panel knew before its stream said so.
     expect(
       await screen.findByText("Someone else changed this webhook since you opened it"),
@@ -788,7 +788,7 @@ describe("creating and editing", () => {
       expect.stringMatching(/.+/),
     );
     await user.type(screen.getByLabelText("Description"), "Ops");
-    await user.click(screen.getByRole("button", { name: "Review the change" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     const dialog = await screen.findByRole("dialog", {
       name: "Change https://hooks.example.com/racksail",
     });
@@ -868,7 +868,7 @@ describe("resources that belong to accounts", () => {
       screen.getByRole("textbox", { name: /Reseller/ }),
       "rsl_01jq0000000000000000000001",
     );
-    await user.click(screen.getByRole("button", { name: "Review the change" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await screen.findByRole("dialog", { name: "Create the site" });
     expect(sent.find((s) => s.method === "POST")?.body).toEqual({
       spec: {
@@ -977,7 +977,7 @@ describe("resources that belong to accounts", () => {
     await user.click(await screen.findByRole("combobox", { name: /Account/ }));
     await user.click(await screen.findByRole("option", { name: "Blog" }));
     await user.type(screen.getByRole("textbox", { name: /Domain/ }), "blog.example.com");
-    await user.click(screen.getByRole("button", { name: "Review the change" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(await screen.findByText("That account doesn't exist.")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
@@ -989,7 +989,7 @@ describe("resources that belong to accounts", () => {
     await screen.findByRole("heading", { level: 1, name: "New account" });
     expect(screen.queryByRole("combobox", { name: /Account/ })).not.toBeInTheDocument();
     await user.type(await screen.findByRole("textbox", { name: /Name/ }), "Studio");
-    await user.click(screen.getByRole("button", { name: "Review the change" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await screen.findByRole("dialog", { name: "Create the account" });
     const body = sent.find((s) => s.method === "POST")?.body as {
       id: string;
@@ -1122,7 +1122,7 @@ describe("kinds add-ons add", () => {
       await screen.findByRole("heading", { level: 1, name: "New guard rule" }),
     ).toBeInTheDocument();
     await user.type(await screen.findByRole("textbox", { name: /Pattern/ }), "xmlrpc");
-    await user.click(screen.getByRole("button", { name: "Review the change" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(await screen.findByRole("dialog", { name: "Create the guard rule" })).toBeVisible();
     const preview = sent.find((s) => s.method === "POST" && s.path === rules);
     expect(preview?.search).toBe("?dryRun=true");

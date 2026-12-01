@@ -142,6 +142,7 @@ export function WorkloadScreen({
       <ErrorState
         title={intl.formatMessage(rm.resourceFailed, { kind: kindNoun(intl, kind) })}
         error={resource.error}
+        headingLevel={1}
         onRetry={() => void resource.refetch()}
       />
     );

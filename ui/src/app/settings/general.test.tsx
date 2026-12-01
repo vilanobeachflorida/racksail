@@ -153,9 +153,8 @@ describe("the appearance settings", () => {
       expect.stringMatching(/^Your reseller's theme: AcmeVersion /),
       expect.stringMatching(/^Your choices/),
     ]);
-    expect(
-      within(card).getByRole("region", { name: /Example screen|Preview/i }),
-    ).toBeInTheDocument();
+    // The preview is a picture of the theme, whose sample controls take no focus.
+    expect(within(card).getByRole("img", { name: /^Preview in/ })).toBeInTheDocument();
   });
 
   it("say when only Racksail's theme is in effect", async () => {

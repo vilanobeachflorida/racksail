@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Globe, Plus, Sparkles } from "lucide-react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { builtinTheme } from "@/design/theme/spec";
 import { ApiError } from "@/lib/api/client";
 import type { TimelineEvent } from "@/lib/events";
@@ -80,8 +80,32 @@ const web: ModuleUI = {
   ],
 };
 
+// A screen that only shows things: nothing on it takes focus.
+const report: ModuleUI = {
+  id: "monitoring",
+  name: { id: "monitoring.name" },
+  description: { id: "monitoring.description" },
+  icon: Globe,
+  routes: [
+    {
+      path: "/",
+      title: { id: "monitoring.name" },
+      screen: async () => ({
+        default: () => (
+          <div>
+            <h1>Uptime report</h1>
+            <p>How the server did this month, at length.</p>
+          </div>
+        ),
+      }),
+    },
+  ],
+};
+
 const messages = {
   ...shellMessages,
+  "monitoring.name": "Uptime report",
+  "monitoring.description": "How the server did.",
   "ai.name": "Assistant",
   "ai.description": "Answers questions about the server.",
   "ai.explain": "Explain what's on the screen",
@@ -251,6 +275,49 @@ describe("going to another page", () => {
     await user.keyboard("gs");
     expect(field).toHaveValue("gs");
     expect(screen.getByRole("heading", { level: 1, name: "New site" })).toBeInTheDocument();
+  });
+});
+
+describe("scrolling the content with the keyboard", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** Makes the content hold more than it shows, as a long page does; nothing is laid out here. */
+  function longPage() {
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.id === "content" ? 2400 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.id === "content" ? 600 : 0;
+    });
+  }
+
+  /** Waits for the frame the content checks itself in. */
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+  it("lets a long page that only shows things take focus, with a ring around it", async () => {
+    longPage();
+    await shell({ modules: [web, report], path: "/monitoring" });
+    await screen.findByRole("heading", { level: 1, name: "Uptime report" });
+    const main = screen.getByRole("main");
+    await waitFor(() => expect(main).toHaveAttribute("tabindex", "0"));
+    expect(main).toHaveClass("focus-visible:focus-ring-inset");
+  });
+
+  it("keeps the content out of the Tab order when something on the page takes focus", async () => {
+    longPage();
+    await shell({ path: "/web/sites" });
+    await screen.findByRole("heading", { level: 1, name: "All sites" });
+    await frame();
+    await frame();
+    const main = screen.getByRole("main");
+    expect(main).toHaveAttribute("tabindex", "-1");
+    expect(main).not.toHaveClass("focus-visible:focus-ring-inset");
   });
 });
 

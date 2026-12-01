@@ -1,8 +1,8 @@
 import { describe } from "vitest";
 import { itChecksEachScreen, sampleId } from "@/test/screens";
 
-// The panel's own screens, which no module adds: home, settings, the
-// activity screens and people and access.
+// The panel's own screens, which no module adds: home, settings, your own
+// account, the activity screens and people and access.
 const paths = [
   "/",
   "/settings",
@@ -13,6 +13,12 @@ const paths = [
   "/settings/rules",
   "/settings/notifications",
   "/settings/updates",
+  "/settings/profile",
+  "/settings/security",
+  "/settings/sessions",
+  "/settings/tokens",
+  "/settings/ssh-keys",
+  "/settings/sign-in",
   "/jobs",
   `/jobs/${sampleId}`,
   "/changes",

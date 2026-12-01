@@ -198,6 +198,7 @@ function Host() {
       <ErrorState
         title={intl.formatMessage(m("vms.host.failed"))}
         error={host.error}
+        headingLevel={1}
         onRetry={() => void host.refetch()}
       />
     );

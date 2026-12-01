@@ -348,7 +348,7 @@ describe("security scanning", () => {
     ).toBeTruthy();
     expect(screen.getByText("Off")).toBeTruthy();
     expect(screen.getByText("Only someone who may change modules can change these.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Review changes" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Preview the change" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Allow ClamAV" })).toBeNull();
   });
 

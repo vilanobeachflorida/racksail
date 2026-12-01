@@ -43,12 +43,18 @@ export function list<T>(items: readonly T[] | null | undefined): T[] {
 }
 
 /** The migration kind, once the panel has described it. */
-export function useMigrationKind(): { kind: Kind | undefined; pending: boolean; error: unknown } {
+export function useMigrationKind(): {
+  kind: Kind | undefined;
+  pending: boolean;
+  error: unknown;
+  refetch: () => void;
+} {
   const kinds = useKinds();
   return {
     kind: kinds.data?.find((k) => k.name === migrationKind),
     pending: kinds.isPending,
     error: kinds.error,
+    refetch: () => void kinds.refetch(),
   };
 }
 

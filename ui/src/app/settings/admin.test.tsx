@@ -602,6 +602,29 @@ describe("the rules page", () => {
     expect(within(hooks).getAllByText("Holds core.override")).toHaveLength(1);
   });
 
+  it("lists each of the hooks a part adds alike at one point", async () => {
+    const errors = vi.spyOn(console, "error");
+    // An importer for each source is a hook of the same kind at the same point.
+    const importer = {
+      owner: "module:migration",
+      kind: "validate",
+      point: "core.account.create.validate",
+      priority: 10,
+    };
+    const api = fakeApi({
+      ...shell,
+      "GET /api/v1/core/policies": () => json({ items: [] }),
+      "GET /api/v1/hooks": () =>
+        json({ hooks: [importer, importer, { ...importer, priority: 20 }] }),
+    });
+    renderShell({ modules: [], messages: shellMessages, api, path: "/settings/rules" });
+    const hooks = await screen.findByRole("region", { name: "Hooks" });
+    const table = await within(hooks).findByRole("table", { name: "Hooks" });
+    expect(within(table).getAllByText("module:migration")).toHaveLength(3);
+    expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+    errors.mockRestore();
+  });
+
   it("says safe mode from the boot option lasts until the server starts without it", async () => {
     const api = fakeApi({
       ...shell,
@@ -680,7 +703,8 @@ describe("the notifications page", () => {
     }
     await user.type(events, "*.failed, security.*");
     await user.click(screen.getByRole("switch", { name: "Quiet hours" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    const mine = screen.getByRole("region", { name: "Your notifications" });
+    await user.click(within(mine).getByRole("button", { name: "Preview the change" }));
     // Like every change, it is previewed first, then sent again to apply.
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Change notification preferences")).toBeInTheDocument();

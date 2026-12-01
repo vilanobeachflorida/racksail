@@ -128,7 +128,16 @@ export function OwnerField({
   onChange: (place: string) => void;
 }) {
   const intl = useIntl();
-  const { places, pending } = usePlaceChoices();
+  const { places, pending, error, retry } = usePlaceChoices();
+  if (error) {
+    return (
+      <ErrorState
+        title={intl.formatMessage(m("automations.owner.failed"))}
+        error={error}
+        onRetry={retry}
+      />
+    );
+  }
   if (pending) {
     return null;
   }

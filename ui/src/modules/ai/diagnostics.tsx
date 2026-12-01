@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/design/components/ui/select";
+import { ErrorState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
 import { type Check, checks, diagnose, type Report, useStatus } from "./api";
@@ -96,6 +97,13 @@ function Diagnostics() {
           {intl.formatMessage(m("ai.diag.run"))}
         </Button>
       </form>
+      {status.isError ? (
+        <ErrorState
+          title={intl.formatMessage(m("ai.status.failed"))}
+          error={status.error}
+          onRetry={() => void status.refetch()}
+        />
+      ) : null}
       {noModel ? <NoModel note={intl.formatMessage(m("ai.diag.noModel"))} /> : null}
       {failure ? <Alert tone="danger">{errorMessage(intl, failure)}</Alert> : null}
       {report ? (

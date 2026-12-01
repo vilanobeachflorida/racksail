@@ -5,7 +5,7 @@ import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
-import { StatusDot } from "@/design/components/ui/states";
+import { ErrorState, StatusDot } from "@/design/components/ui/states";
 import { unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { useSuggestions } from "./api";
@@ -53,6 +53,17 @@ export default function PerformanceCard() {
       <CardContent className="flex flex-col gap-2 text-sm">
         {suggestions.isPending ? (
           <Skeleton className="h-12 w-full" />
+        ) : suggestions.isError || comparisons.isError ? (
+          <ErrorState
+            title={intl.formatMessage(m("performance.home.failed"))}
+            error={suggestions.error ?? comparisons.error}
+            onRetry={() => {
+              void suggestions.refetch();
+              if (comparisons.isError) {
+                void comparisons.refetch();
+              }
+            }}
+          />
         ) : (
           <>
             <p>
@@ -72,7 +83,7 @@ export default function PerformanceCard() {
                 label={intl.formatMessage(m("performance.home.worse"), { count: worse })}
               />
             ) : null}
-            {high === 0 && worse === 0 && !suggestions.isError ? (
+            {high === 0 && worse === 0 ? (
               <StatusDot status="ok" label={intl.formatMessage(m("performance.home.fine"))} />
             ) : null}
           </>

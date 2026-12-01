@@ -5,7 +5,7 @@ import { type FormEvent, useEffect, useId, useMemo, useState } from "react";
 import { type MessageDescriptor, useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
 import { resourceTitle } from "@/app/screens/resources/kinds";
-import { useResourceList } from "@/app/screens/resources/queries";
+import { isForbidden, useResourceList } from "@/app/screens/resources/queries";
 import { Button } from "@/design/components/ui/button";
 import { Switch } from "@/design/components/ui/choice";
 import { Badge } from "@/design/components/ui/display";
@@ -164,6 +164,13 @@ function Journal() {
 
   return (
     <div className="flex flex-col gap-4">
+      {accounts.isError && !isForbidden(accounts.error) ? (
+        <ErrorState
+          title={intl.formatMessage(m("monitoring.logs.accountsFailed"))}
+          error={accounts.error}
+          onRetry={() => void accounts.refetch()}
+        />
+      ) : null}
       <form onSubmit={submit} className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
         <Field label={intl.formatMessage(m("monitoring.logs.whose"))}>
           <Select value={whose} onValueChange={setWhose}>

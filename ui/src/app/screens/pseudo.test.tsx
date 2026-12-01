@@ -255,12 +255,12 @@ describe("the screens in a pseudo-locale", () => {
     }
     page.unmount();
 
-    page = await visit("/core/webhooks/new", () => screen.findByText(x("Review the change")));
+    page = await visit("/core/webhooks/new", () => screen.findByText(x("Preview the change")));
     expect(untranslatedText()).toEqual([]);
     page.unmount();
 
     page = await visit(`/core/webhooks/${id}/edit`, () =>
-      screen.findByText(x("Review the change")),
+      screen.findByText(x("Preview the change")),
     );
     expect(untranslatedText()).toEqual([]);
     page.unmount();

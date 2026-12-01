@@ -236,7 +236,13 @@ function RuleList({ owner }: { owner: Owner }) {
       updateRule(api, owner, rule, { ...rule.spec, enabled: !rule.spec.enabled }, dryRun),
     );
   if (rules.isError) {
-    return <ErrorState title={intl.formatMessage(m.rulesLoadFailed)} error={rules.error} />;
+    return (
+      <ErrorState
+        title={intl.formatMessage(m.rulesLoadFailed)}
+        error={rules.error}
+        onRetry={() => void rules.refetch()}
+      />
+    );
   }
   const items = rules.data ?? [];
   return (

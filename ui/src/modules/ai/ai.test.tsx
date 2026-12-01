@@ -506,7 +506,7 @@ describe("the assistant dock", () => {
       "href",
       "/web/sites/site_1",
     );
-    expect(within(dock).getByRole("link", { name: "Review and apply the change" })).toHaveAttribute(
+    expect(within(dock).getByRole("link", { name: "Preview the change" })).toHaveAttribute(
       "href",
       "/changes/chg_1",
     );
@@ -733,6 +733,37 @@ describe("the assistant dock", () => {
     const picked = within(dock).getByText(line);
     expect(asked).not.toContainElement(picked);
     expect(picked).not.toContainElement(asked);
+  });
+
+  it("names what's on screen, cut short when it's long, and leaves it out when asked", async () => {
+    const user = userEvent.setup();
+    const long = "Scheduled maintenance window for every reseller's customers";
+    renderShell({
+      modules: [ai],
+      messages,
+      path: "/ai/notes",
+      api: api({
+        "GET /api/v1/kinds": () =>
+          json({ kinds: [...kinds, kind("ai.note", "notes", long, "name")] }),
+        "GET /api/v1/ai/notes": () => json({ items: [] }),
+      }),
+    });
+    const dock = await openDock(user);
+    const about = await within(dock).findByText(`About: ${long}`);
+    const badge = about.closest("[data-slot=badge]") as HTMLElement;
+    // Nothing is laid out here: what lets a long name give way to the
+    // switch beside it is a badge that may shrink and text that is cut.
+    expect(badge).toHaveClass("min-w-0", "shrink");
+    expect(about).toHaveClass("truncate");
+    expect(badge).toHaveAttribute("title", `About: ${long}`);
+    const leave = within(dock).getByRole("button", { name: "Leave out" });
+    expect(leave).toHaveAttribute("aria-pressed", "false");
+    await user.click(leave);
+    expect(within(dock).getByText(`Not about: ${long}`)).toBeInTheDocument();
+    expect(within(dock).getByRole("button", { name: "Include" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("searches the documentation without a model", async () => {

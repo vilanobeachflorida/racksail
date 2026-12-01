@@ -128,7 +128,7 @@
   "security.settings.signatureChecks": "Signature updates a day",
   "security.settings.quarantineDays": "Days quarantined files are kept",
   "security.settings.blockDeploys": "Keep site files holding a web shell from going live",
-  "security.settings.save": "Review changes",
+  "security.settings.save": "Preview the change",
   "security.settings.change": "Change the security scanning settings",
   "security.settings.allowed": "{allowed, select, true {Allowed} other {Not allowed}}",
   "security.settings.optInHelp": "{name} is only installed once an admin allows it, the first time a scan needs it.",

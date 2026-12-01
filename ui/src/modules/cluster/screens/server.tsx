@@ -53,6 +53,7 @@ function ServerDetail() {
         className="mx-auto max-w-5xl"
         title={t(m("cluster.server.failed"))}
         error={error}
+        headingLevel={1}
         onRetry={() => void refetch()}
       />
     );

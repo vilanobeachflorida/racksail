@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { useIntl } from "react-intl";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
-import { StatusDot } from "@/design/components/ui/states";
+import { ErrorState, StatusDot } from "@/design/components/ui/states";
 import { useFormat } from "@/lib/format";
 import { paths, useOverview } from "./api";
 import { AutomationsMessages } from "./catalog";
@@ -44,7 +44,11 @@ function Summary() {
   }
   if (overview.isError) {
     return (
-      <p className="text-muted-foreground">{intl.formatMessage(m("automations.card.failed"))}</p>
+      <ErrorState
+        title={intl.formatMessage(m("automations.card.failed"))}
+        error={overview.error}
+        onRetry={() => void overview.refetch()}
+      />
     );
   }
   const { approvals, failed, last } = overview.data;

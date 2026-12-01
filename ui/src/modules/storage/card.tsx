@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useIntl } from "react-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
-import { StatusDot } from "@/design/components/ui/states";
+import { ErrorState, StatusDot } from "@/design/components/ui/states";
 import { useFormat } from "@/lib/format";
 import { StorageMessages } from "./catalog";
 import { healthStatus, useDisks, usedShare, usePools } from "./data";
@@ -48,6 +48,18 @@ function Summary() {
   const f = useFormat();
   const pools = usePools();
   const disks = useDisks();
+  if (pools.error || disks.error) {
+    return (
+      <ErrorState
+        title={intl.formatMessage(m("storage.card.failed"))}
+        error={pools.error ?? disks.error}
+        onRetry={() => {
+          void pools.refetch();
+          void disks.refetch();
+        }}
+      />
+    );
+  }
   if (pools.pending || disks.pending) {
     return <Loading />;
   }

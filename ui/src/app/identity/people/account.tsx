@@ -166,7 +166,11 @@ function People({ account }: { account: Account }) {
     >
       {people.isPending ? <ListSkeleton rows={2} /> : null}
       {people.isError ? (
-        <ErrorState title={intl.formatMessage(t.usersFailed)} error={people.error} />
+        <ErrorState
+          title={intl.formatMessage(t.usersFailed)}
+          error={people.error}
+          onRetry={() => void people.refetch()}
+        />
       ) : null}
       {people.data?.length === 0 ? (
         <p className="text-muted-foreground">{intl.formatMessage(t.accountPeopleNone)}</p>
@@ -210,6 +214,7 @@ function AccountView({ id }: { id: string }) {
       <ErrorState
         title={intl.formatMessage(t.accountFailed)}
         error={account.error}
+        headingLevel={1}
         onRetry={() => void account.refetch()}
       />
     );

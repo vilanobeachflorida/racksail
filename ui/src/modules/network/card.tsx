@@ -11,7 +11,7 @@ import {
   CardTitle,
 } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
-import { StatusDot } from "@/design/components/ui/states";
+import { ErrorState, StatusDot } from "@/design/components/ui/states";
 import { useBanCount, useInventory, useNetworkUpdates, usePendingChange } from "./hooks";
 import { m } from "./text";
 
@@ -66,9 +66,11 @@ export default function NetworkCard() {
         {inventory.isPending ? (
           <Skeleton className="h-12 w-full" />
         ) : inventory.isError ? (
-          <p className="text-muted-foreground text-sm">
-            {intl.formatMessage(m("network.load_failed"))}
-          </p>
+          <ErrorState
+            title={intl.formatMessage(m("network.load_failed"))}
+            error={inventory.error}
+            onRetry={() => void inventory.refetch()}
+          />
         ) : (
           <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted-foreground">{intl.formatMessage(m("network.card.links"))}</dt>

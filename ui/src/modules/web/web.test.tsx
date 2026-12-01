@@ -305,7 +305,7 @@ describe("the web module's screens", () => {
       screen.getByRole("textbox", { name: /Repository/ }),
       "https://git.example.com/acme/blog.git",
     );
-    await userEvent.click(screen.getByRole("button", { name: /Review/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
       expect(sent.some((r) => r.method === "POST" && r.path === "/api/v1/web/sites")).toBe(true),
     );
@@ -388,7 +388,7 @@ describe("the web module's screens", () => {
       within(dialog).getByRole("textbox", { name: /Arguments/ }),
       'option get "blog name"',
     );
-    await userEvent.click(within(dialog).getByRole("button", { name: /Review/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Preview the change" }));
     await waitFor(() => expect(sent.some((r) => r.path.endsWith("/actions/run"))).toBe(true));
     const request = sent.find((r) => r.path.endsWith("/actions/run"));
     expect(request?.search).toContain("dryRun=true");
@@ -460,7 +460,7 @@ describe("the web module's screens", () => {
       "news.example.com",
     );
     await userEvent.type(screen.getByLabelText(/Admin password/), "correct horse battery");
-    await userEvent.click(screen.getByRole("button", { name: /Review/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() => expect(sent.some((r) => r.path === "/api/v1/catalog/install")).toBe(true));
     const request = sent.find((r) => r.path === "/api/v1/catalog/install");
     expect(request?.search).toContain("dryRun=true");

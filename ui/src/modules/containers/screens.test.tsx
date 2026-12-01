@@ -1,6 +1,8 @@
 import { describe } from "vitest";
-import { itChecksEachScreen, moduleScreenPaths } from "@/test/screens";
+import { itChecksEachScreen, kindWordFallbacks, moduleScreenPaths } from "@/test/screens";
 
 describe("every screen of the containers module, on a new server", async () => {
-  itChecksEachScreen(await moduleScreenPaths("containers"));
+  itChecksEachScreen(await moduleScreenPaths("containers"), {
+    fallbacks: kindWordFallbacks("containers"),
+  });
 });

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useIntl } from "react-intl";
-import { buttonVariants } from "@/design/components/ui/button";
+import { Button } from "@/design/components/ui/button";
 import {
   Card,
   CardContent,
@@ -37,9 +37,11 @@ function SetupCardBody() {
           aria-label={intl.formatMessage(m.cardProgress)}
         />
         <div>
-          <Link to="/welcome" className={buttonVariants()}>
-            {intl.formatMessage(done === 0 ? m.cardStart : m.cardContinue)}
-          </Link>
+          <Button asChild>
+            <Link to="/welcome">
+              {intl.formatMessage(done === 0 ? m.cardStart : m.cardContinue)}
+            </Link>
+          </Button>
         </div>
       </CardContent>
     </Card>

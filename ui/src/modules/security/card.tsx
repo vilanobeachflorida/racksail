@@ -1,12 +1,14 @@
 import { Link } from "@tanstack/react-router";
 import { useIntl } from "react-intl";
+import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
+import { ErrorState } from "@/design/components/ui/states";
 import { base, useSecuritySummary, useSecurityUpdates } from "./api";
 import { SecurityMessages } from "./catalog";
 import { m } from "./ids";
 
 /** What scans found that nobody dealt with yet, for the home screen. */
-function Card() {
+function Summary() {
   const intl = useIntl();
   useSecurityUpdates();
   const summary = useSecuritySummary();
@@ -15,9 +17,11 @@ function Card() {
   }
   if (summary.isError) {
     return (
-      <p className="text-muted-foreground text-sm">
-        {intl.formatMessage(m("security.card.failed"))}
-      </p>
+      <ErrorState
+        title={intl.formatMessage(m("security.card.failed"))}
+        error={summary.error}
+        onRetry={() => void summary.refetch()}
+      />
     );
   }
   const count = summary.data.open;
@@ -34,10 +38,19 @@ function Card() {
   );
 }
 
+/** The home screen shows a module's card as it is, so the card has its own frame and title. */
 export default function SecurityCard() {
+  const intl = useIntl();
   return (
-    <SecurityMessages optional fallback={<Skeleton className="h-16 w-full" />}>
-      <Card />
-    </SecurityMessages>
+    <Card aria-labelledby="security-card" className="h-full">
+      <CardHeader>
+        <CardTitle id="security-card">{intl.formatMessage(m("security.name"))}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <SecurityMessages optional fallback={<Skeleton className="h-16 w-full" />}>
+          <Summary />
+        </SecurityMessages>
+      </CardContent>
+    </Card>
   );
 }

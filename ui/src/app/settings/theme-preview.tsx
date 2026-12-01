@@ -49,99 +49,104 @@ export function ThemePreview({
     mode === "dark"
       ? "[--mark-ink:var(--rs-text)] [--mark-sea:var(--rs-brand)]"
       : "[--mark-ink:var(--rs-brand)] [--mark-sea:var(--rs-focus)]";
+  // A picture of the theme: its sample controls do nothing, so they take
+  // no focus and no clicks, and the picture is named as a whole.
   return (
-    <section
+    <div
+      role="img"
       aria-label={t(tm.themePreviewLabel, { mode })}
       className={`${scope} ${mark} overflow-hidden rounded-lg border border-border bg-background font-sans text-foreground`}
       style={{ colorScheme: mode }}
     >
-      <div className="flex h-12 items-center gap-2 border-border border-b bg-card px-3">
-        <Mark className="h-6" />
-        <span className="font-semibold">{t(messages.name)}</span>
-        <span className="ms-auto text-muted-foreground text-xs">{t(tm.themePreviewSample)}</span>
-      </div>
-      <div className="flex">
-        <div className="flex w-14 flex-col items-center gap-2 border-border border-e bg-card py-3 text-muted-foreground">
-          <House className="size-5 text-foreground" aria-hidden="true" />
-          <Globe className="size-5" aria-hidden="true" />
-          <Server className="size-5" aria-hidden="true" />
-          <Settings className="size-5" aria-hidden="true" />
+      <div inert>
+        <div className="flex h-12 items-center gap-2 border-border border-b bg-card px-3">
+          <Mark className="h-6" />
+          <span className="font-semibold">{t(messages.name)}</span>
+          <span className="ms-auto text-muted-foreground text-xs">{t(tm.themePreviewSample)}</span>
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-4 p-4">
-          <div className="flex flex-col gap-1">
-            <p className="font-semibold text-xl">{t(tm.themePreviewHeading)}</p>
-            <p className="text-muted-foreground text-sm">{t(tm.themePreviewBody)}</p>
+        <div className="flex">
+          <div className="flex w-14 flex-col items-center gap-2 border-border border-e bg-card py-3 text-muted-foreground">
+            <House className="size-5 text-foreground" aria-hidden="true" />
+            <Globe className="size-5" aria-hidden="true" />
+            <Server className="size-5" aria-hidden="true" />
+            <Settings className="size-5" aria-hidden="true" />
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <StatTile
-              label={t(tm.themePreviewRequests)}
-              value={intl.formatNumber(12480)}
-              delta={intl.formatNumber(0.12, { style: "percent", signDisplay: "always" })}
-              trend="up-good"
-              chart={<Sparkline values={series} label={t(tm.themePreviewRequests)} />}
-            />
-            <Card className="gap-2">
-              <CardHeader>
-                <CardTitle className="text-sm">{t(tm.themePreviewServices)}</CardTitle>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-1.5">
-                <StatusDot status="ok" label={t(tm.themePreviewServiceWeb)} />
-                <StatusDot status="warning" label={t(tm.themePreviewServiceMail)} />
-                <StatusDot status="error" label={t(tm.themePreviewServiceBackups)} />
-              </CardContent>
-            </Card>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button>{t(tm.themePreviewPrimary)}</Button>
-            <Button variant="outline">{t(tm.themePreviewSecondary)}</Button>
-            <Button variant="destructive">{t(tm.themePreviewDanger)}</Button>
-            <Button variant="link">{t(tm.themePreviewLink)}</Button>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Badge variant="success">{t(tm.themePreviewBadge, { tone: "success" })}</Badge>
-            <Badge variant="warning">{t(tm.themePreviewBadge, { tone: "warning" })}</Badge>
-            <Badge variant="danger">{t(tm.themePreviewBadge, { tone: "danger" })}</Badge>
-            <Badge variant="info">{t(tm.themePreviewBadge, { tone: "info" })}</Badge>
-            <Badge variant="brand">{t(messages.name)}</Badge>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={t(tm.themePreviewField)} description={t(tm.themePreviewFieldHelp)}>
-              <Input defaultValue="example.com" />
-            </Field>
-            <div className="flex flex-col justify-end gap-3">
-              <div className="flex items-center gap-2 text-sm">
-                <Checkbox defaultChecked aria-label={t(tm.themePreviewOption)} />
-                {t(tm.themePreviewOption)}
-              </div>
-              <div className="flex items-center gap-2 text-sm">
-                <Switch defaultChecked aria-label={t(tm.themePreviewToggle)} />
-                {t(tm.themePreviewToggle)}
+          <div className="flex min-w-0 flex-1 flex-col gap-4 p-4">
+            <div className="flex flex-col gap-1">
+              <p className="font-semibold text-xl">{t(tm.themePreviewHeading)}</p>
+              <p className="text-muted-foreground text-sm">{t(tm.themePreviewBody)}</p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <StatTile
+                label={t(tm.themePreviewRequests)}
+                value={intl.formatNumber(12480)}
+                delta={intl.formatNumber(0.12, { style: "percent", signDisplay: "always" })}
+                trend="up-good"
+                chart={<Sparkline values={series} label={t(tm.themePreviewRequests)} />}
+              />
+              <Card className="gap-2">
+                <CardHeader>
+                  <CardTitle className="text-sm">{t(tm.themePreviewServices)}</CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-1.5">
+                  <StatusDot status="ok" label={t(tm.themePreviewServiceWeb)} />
+                  <StatusDot status="warning" label={t(tm.themePreviewServiceMail)} />
+                  <StatusDot status="error" label={t(tm.themePreviewServiceBackups)} />
+                </CardContent>
+              </Card>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button>{t(tm.themePreviewPrimary)}</Button>
+              <Button variant="outline">{t(tm.themePreviewSecondary)}</Button>
+              <Button variant="destructive">{t(tm.themePreviewDanger)}</Button>
+              <Button variant="link">{t(tm.themePreviewLink)}</Button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Badge variant="success">{t(tm.themePreviewBadge, { tone: "success" })}</Badge>
+              <Badge variant="warning">{t(tm.themePreviewBadge, { tone: "warning" })}</Badge>
+              <Badge variant="danger">{t(tm.themePreviewBadge, { tone: "danger" })}</Badge>
+              <Badge variant="info">{t(tm.themePreviewBadge, { tone: "info" })}</Badge>
+              <Badge variant="brand">{t(messages.name)}</Badge>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={t(tm.themePreviewField)} description={t(tm.themePreviewFieldHelp)}>
+                <Input defaultValue="example.com" />
+              </Field>
+              <div className="flex flex-col justify-end gap-3">
+                <div className="flex items-center gap-2 text-sm">
+                  <Checkbox defaultChecked aria-label={t(tm.themePreviewOption)} />
+                  {t(tm.themePreviewOption)}
+                </div>
+                <div className="flex items-center gap-2 text-sm">
+                  <Switch defaultChecked aria-label={t(tm.themePreviewToggle)} />
+                  {t(tm.themePreviewToggle)}
+                </div>
               </div>
             </div>
-          </div>
-          <Progress value={64} aria-label={t(tm.themePreviewProgress)} />
-          <Alert tone="warning" title={t(tm.themePreviewAlertTitle)}>
-            {t(tm.themePreviewAlertBody)}
-          </Alert>
-          <ul className="flex flex-wrap gap-1.5" aria-label={t(tm.themeChart)}>
-            {withKeys(theme.tokens[mode].chart, (color) => color).map(([key, color], i) => (
-              <li
-                key={key}
-                className="h-4 w-8 rounded-sm"
-                title={color}
-                style={{ backgroundColor: `var(--rs-chart${i + 1})` }}
-              />
-            ))}
-          </ul>
-          <div
-            data-critical=""
-            className="critical-area rounded-md border-2 border-critical-danger p-3 text-sm"
-          >
-            <p className="font-semibold text-critical-danger">{t(tm.themePreviewProtected)}</p>
-            <p>{t(tm.themePreviewProtectedBody)}</p>
+            <Progress value={64} aria-label={t(tm.themePreviewProgress)} />
+            <Alert tone="warning" title={t(tm.themePreviewAlertTitle)}>
+              {t(tm.themePreviewAlertBody)}
+            </Alert>
+            <ul className="flex flex-wrap gap-1.5" aria-label={t(tm.themeChart)}>
+              {withKeys(theme.tokens[mode].chart, (color) => color).map(([key, color], i) => (
+                <li
+                  key={key}
+                  className="h-4 w-8 rounded-sm"
+                  title={color}
+                  style={{ backgroundColor: `var(--rs-chart${i + 1})` }}
+                />
+              ))}
+            </ul>
+            <div
+              data-critical=""
+              className="critical-area rounded-md border-2 border-critical-danger p-3 text-sm"
+            >
+              <p className="font-semibold text-critical-danger">{t(tm.themePreviewProtected)}</p>
+              <p>{t(tm.themePreviewProtectedBody)}</p>
+            </div>
           </div>
         </div>
       </div>
-    </section>
+    </div>
   );
 }

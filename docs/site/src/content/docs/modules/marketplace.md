@@ -42,7 +42,7 @@ The page also lists the files installing it downloads, each with its size and wh
 3. For an add-on, its **permissions**, to approve. See [Add-ons](#add-ons).
 4. For software that isn't open source, its **license**, to accept.
 
-**Review the change** shows the preview: the installation that records where the item came from, every resource it creates, what it downloads, installs, starts and opens, and the health checks it ends with. Applying it does all of it, or none, and a health check that doesn't pass fails it, so you can undo it. [How recipes work](../../recipes/overview/) has the details.
+**Preview the change** shows everything installing it does: the installation that records where the item came from, every resource it creates, what it downloads, installs, starts and opens, and the health checks it ends with. Applying it does all of it, or none, and a health check that doesn't pass fails it, so you can undo it. [How recipes work](../../recipes/overview/) has the details.
 
 ## Add-ons
 

@@ -226,13 +226,9 @@ export function SchemaValue({
       s?.enum && context.labels !== "status"
         ? valueLabel(intl, context.kind.name, path, value)
         : undefined;
-    // One of a field's choices without words of its own shows as the value,
-    // which is the same in every language.
-    return (
-      <span className="break-words" translate={s?.enum && !choice ? "no" : undefined}>
-        {choice ?? value}
-      </span>
-    );
+    // One of a field's choices without words of its own shows as its
+    // value, the panel's English for it.
+    return <span className="break-words">{choice ?? value}</span>;
   }
   if (typeof value === "number") {
     if (hint.widget === "size") {

@@ -91,7 +91,12 @@ export function Gate({
   if (error) {
     return (
       <div className="mx-auto max-w-3xl">
-        <ErrorState title={failed} error={error} {...(onRetry ? { onRetry } : {})} />
+        <ErrorState
+          title={failed}
+          error={error}
+          headingLevel={1}
+          {...(onRetry ? { onRetry } : {})}
+        />
       </div>
     );
   }

@@ -8,6 +8,7 @@ import { type FlowOptions, useChangeFlow } from "@/app/screens/changes/flow";
 import type { ChangeOptions } from "@/app/screens/resources/api";
 import { phaseOf } from "@/app/screens/resources/kinds";
 import { useKindLabels } from "@/app/screens/resources/labels";
+import { isForbidden } from "@/app/screens/resources/queries";
 import { PhaseBadge } from "@/app/screens/resources/values";
 import { Button } from "@/design/components/ui/button";
 import { Badge } from "@/design/components/ui/display";
@@ -20,6 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/design/components/ui/select";
+import { ErrorState } from "@/design/components/ui/states";
 import { toast } from "@/design/components/ui/toaster";
 import type { ChangeSet, ResourceChange } from "@/lib/changes";
 import { cn } from "@/lib/utils";
@@ -181,6 +183,9 @@ export function useOwnerChoice(serverAllowed = true, initial?: string) {
     options,
     fixed: own !== null,
     pending: accounts.isLoading,
+    // Someone who may not list the accounts is offered the rest instead.
+    error: accounts.isError && !isForbidden(accounts.error) ? accounts.error : null,
+    retry: () => void accounts.refetch(),
     setValue: setChosen,
   };
 }
@@ -198,6 +203,15 @@ export function OwnerField({
   const intl = useIntl();
   if (owner.fixed) {
     return null;
+  }
+  if (owner.error) {
+    return (
+      <ErrorState
+        title={intl.formatMessage(m("dns.owner.failed"))}
+        error={owner.error}
+        onRetry={owner.retry}
+      />
+    );
   }
   return (
     <Field label={label} {...(description ? { description } : {})}>

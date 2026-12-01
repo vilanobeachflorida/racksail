@@ -108,7 +108,12 @@ export default function CustomerScreen() {
   }
   if (customer.isError || !c) {
     return (
-      <ErrorState headingLevel={1} title={t(m("hosting.customer.failed"))} error={customer.error} />
+      <ErrorState
+        headingLevel={1}
+        title={t(m("hosting.customer.failed"))}
+        error={customer.error}
+        onRetry={() => void customer.refetch()}
+      />
     );
   }
   const state = customerState(c);

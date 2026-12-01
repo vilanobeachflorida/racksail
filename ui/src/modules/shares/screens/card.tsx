@@ -1,19 +1,49 @@
 import { Link } from "@tanstack/react-router";
 import { FolderTree } from "lucide-react";
 import { useIntl } from "react-intl";
+import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
+import { ErrorState } from "@/design/components/ui/states";
 import { useFormat } from "@/lib/format";
 import { paths, useShares } from "../api";
 import { m } from "../messages";
 import { ShareState } from "../parts";
 
-/** The shares at a glance, with those that need someone first. */
+/**
+ * The shares at a glance, with those that need someone first. The home
+ * screen shows a module's card as it is, so the card has its own frame
+ * and title.
+ */
 export default function SharesCard() {
   const intl = useIntl();
+  return (
+    <Card aria-labelledby="shares-card" className="h-full">
+      <CardHeader>
+        <CardTitle id="shares-card">{intl.formatMessage(m("shares.card.title"))}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <Shares />
+      </CardContent>
+    </Card>
+  );
+}
+
+function Shares() {
+  const intl = useIntl();
   const format = useFormat();
-  const { shares, isPending } = useShares();
-  if (isPending) {
+  const list = useShares();
+  const { shares } = list;
+  if (list.isPending) {
     return <Skeleton className="h-24 w-full" />;
+  }
+  if (list.isError) {
+    return (
+      <ErrorState
+        title={intl.formatMessage(m("shares.card.failed"))}
+        error={list.error}
+        onRetry={() => void list.refetch()}
+      />
+    );
   }
   if (shares.length === 0) {
     return (

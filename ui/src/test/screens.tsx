@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { humanize } from "@/lib/forms/model";
+import type { Messages } from "@/lib/messages";
 import { loadModules, type ModuleId } from "@/modules/registry";
 import { hasRest } from "@/modules/types";
 import { axeTimeout, axeViolations } from "./axe";
@@ -24,7 +25,10 @@ export function concretePath(path: string): string {
   return out === "" ? "/" : out;
 }
 
-/** The paths of a module's screens and of its settings pages, each once. */
+/**
+ * The paths of a module's screens, of its settings pages and of the
+ * generic screens of its kinds, each once.
+ */
 export async function moduleScreenPaths(id: ModuleId): Promise<string[]> {
   const [module] = await loadModules([id]);
   if (!module) {
@@ -39,7 +43,8 @@ export async function moduleScreenPaths(id: ModuleId): Promise<string[]> {
   if (!(module.routes ?? []).some((route) => route.path === "/" || route.path === "")) {
     paths.unshift(`/${id}`);
   }
-  return [...new Set(paths)];
+  // A screen of the module's own wins where it has the path of a generic one.
+  return [...new Set([...paths, ...kindScreenPaths(id)])];
 }
 
 /**
@@ -55,38 +60,79 @@ export function kindScreenPaths(module: string): string[] {
   ]);
 }
 
+// The catalogs that hold kinds' words, which the shell loads with every
+// screen that shows a kind: each module's entry and rest catalogs, and the
+// core's kinds'.
+const kindCatalogs = import.meta.glob<Messages>(
+  [
+    "../modules/*/messages/en.json",
+    "../modules/*/messages/rest/en.json",
+    "../app/screens/kinds/messages/en.json",
+  ],
+  { eager: true, import: "default" },
+);
+const kindWords = new Set(Object.values(kindCatalogs).flatMap((catalog) => Object.keys(catalog)));
+
+interface WordSchema {
+  title?: string;
+  enum?: unknown[];
+  properties?: Record<string, WordSchema>;
+  items?: WordSchema;
+  oneOf?: WordSchema[];
+  anyOf?: WordSchema[];
+  allOf?: WordSchema[];
+}
+
 /**
- * The English the panel names the fields of a module's kinds with when its
- * catalogs have no words for them: their property names as sentences. A
- * kind's words are optional, as the panel's English is their fallback, so
- * its generic screens show these in every language until it has them.
+ * The English the panel shows for a module's kinds where its catalogs have
+ * no words, and only there: a field's schema title or its property name as
+ * a sentence, the same for a status field, and a choice's value as it is.
+ * A kind's words are optional and the panel's English is their fallback
+ * (docs/architecture/internals.md), so its generic screens show these in
+ * every language until a catalog names them. A field or choice that has
+ * words must show them, as nothing else of its English is let through.
  */
-export function kindFieldFallbacks(module: string): string[] {
-  const names = new Set<string>();
-  const walk = (schema: unknown) => {
-    if (Array.isArray(schema)) {
-      schema.forEach(walk);
-      return;
-    }
-    if (schema === null || typeof schema !== "object") {
-      return;
-    }
-    for (const [key, value] of Object.entries(schema)) {
-      if (key === "properties" && value !== null && typeof value === "object") {
-        for (const [name, property] of Object.entries(value)) {
-          names.add(humanize(name));
-          walk(property);
-        }
-      } else if (key !== "default" && key !== "const" && key !== "enum") {
-        walk(value);
-      }
-    }
-  };
+export function kindWordFallbacks(module: string): string[] {
+  const out = new Set<string>();
   for (const kind of emptyPanelKinds(module)) {
-    walk(kind.spec);
-    walk(kind.status);
+    const prefix = `${module}.kinds.${kind.name.slice(kind.name.indexOf(".") + 1)}`;
+    // Paths are written as the panel's forms and details write them, with
+    // [] for a list's items; a status field's choices have no words of
+    // their own.
+    const walk = (schema: WordSchema | undefined, path: string, part: "fields" | "status") => {
+      if (!schema || typeof schema !== "object") {
+        return;
+      }
+      for (const value of schema.enum ?? []) {
+        if (part === "status" || !kindWords.has(`${prefix}.values.${path}.${String(value)}`)) {
+          out.add(String(value));
+        }
+      }
+      for (const choice of [
+        ...(schema.oneOf ?? []),
+        ...(schema.anyOf ?? []),
+        ...(schema.allOf ?? []),
+      ]) {
+        walk(choice, path, part);
+      }
+      if (schema.items) {
+        walk(schema.items, `${path}[]`, part);
+      }
+      for (const [name, property] of Object.entries(schema.properties ?? {})) {
+        const at = path === "" ? name : `${path}.${name}`;
+        if (!kindWords.has(`${prefix}.${part}.${at}`)) {
+          out.add(humanize(name));
+          if (property.title) {
+            out.add(property.title);
+          }
+        }
+        walk(property, at, part);
+      }
+    };
+    walk(kind.spec as WordSchema, "", "fields");
+    walk(kind.status as WordSchema, "", "status");
   }
-  return [...names];
+  return [...out];
 }
 
 /**
@@ -95,9 +141,14 @@ export function kindFieldFallbacks(module: string): string[] {
  * loading.
  */
 async function settled(): Promise<void> {
-  await screen.findAllByRole("heading", { level: 1, hidden: true });
   await waitFor(() => {
-    expect(document.querySelector("[data-slot=skeleton]")).toBeNull();
+    expect(
+      screen.queryAllByRole("heading", { level: 1, hidden: true }),
+      "the screen's title",
+    ).not.toHaveLength(0);
+  });
+  await waitFor(() => {
+    expect(document.querySelector("[data-slot=skeleton]"), "a skeleton still loading").toBeNull();
   });
 }
 
@@ -144,20 +195,74 @@ function elsewhereMarkedCurrent(path: string): string[] {
   return out.map((a) => `${a.textContent?.trim()} (${a.getAttribute("href")})`);
 }
 
+/** The elements of the screen's main part the selector matches, but those nobody can reach. */
+function shown(selector: string): Element[] {
+  const main = document.querySelector("main");
+  return main
+    ? [...main.querySelectorAll(selector)].filter((e) => !e.closest("[inert], [hidden]"))
+    : [];
+}
+
 /**
- * Declares a test for each of the paths that renders the screen there, in
- * the whole panel, against a panel that holds nothing (see emptyPanel), in
- * the en-XA pseudo-locale: the screen has to show its title, finish
- * loading, meet WCAG 2.2 AA as far as axe can tell without a layout, show
- * no text that skipped the message catalogs but the fallbacks it allows,
- * and mark as the current page only links to it. What a screen shows
- * before anything exists, its empty states and first steps, is what every
- * new server shows.
+ * The screen's primary actions, the buttons drawn in the brand's color.
+ * Each view has one at most, so the next step is never in doubt; samples
+ * that do nothing, such as a theme's preview, are inert and don't count.
+ */
+function primaryActions(): string[] {
+  return shown("[data-slot=button][data-variant=default]").map((b) => b.textContent?.trim() ?? "");
+}
+
+/** The error states on the screen that offer no way to try again. */
+function errorsWithoutRetry(): string[] {
+  return shown("[data-slot=error-state]")
+    .filter((e) => e.querySelector("button") === null)
+    .map((e) => e.textContent?.trim() ?? "");
+}
+
+/**
+ * What the screens' failure checks leave answering, by path and query:
+ * who is signed in, the kinds there are, which screens need to know what
+ * they show, and what the frame shows around and over every screen,
+ * add-ons' entries, the jobs running, the version and health, and a
+ * network change waiting to be kept. The jobs screen reads the jobs with
+ * a query of its own, so its failure is still checked.
+ */
+const shellReads =
+  /^\/api\/v1\/(?:session|kinds(?:\/[^/]+)?|addons\/entries|jobs|version|health|network\/changes\/pending)$/;
+
+export interface ScreenChecks {
+  /** Answers given ahead of the empty panel's, by method and path. */
+  answers?: Answers;
+  /** Text the screens may show that isn't the catalogs', such as kinds' fallbacks. */
+  fallbacks?: readonly string[];
+  /**
+   * Paths whose empty state says what the screen shows before anyone asks
+   * for it, such as a search's before it runs, which holds whether the
+   * panel answers or not.
+   */
+  prompts?: readonly string[];
+}
+
+/**
+ * Declares two tests for each of the paths that render the screen there,
+ * in the whole panel and the en-XA pseudo-locale.
+ *
+ * Against a panel that holds nothing (see emptyPanel), the screen has to
+ * show its title, finish loading, meet WCAG 2.2 AA as far as axe can tell
+ * without a layout, show no text that skipped the message catalogs but the
+ * fallbacks it allows, mark as the current page only links to it, and
+ * offer one primary action at most. What a screen shows before anything
+ * exists, its empty states and first steps, is what every new server
+ * shows.
+ *
+ * Against a panel whose every answer but the shell's fails, the screen has
+ * to keep its title, stop loading, say what failed with Try again beside
+ * it, and show no empty state, which would say there's nothing when
+ * nobody knows.
  */
 export function itChecksEachScreen(
   paths: readonly string[],
-  answers: Answers = {},
-  fallbacks: readonly string[] = [],
+  { answers = {}, fallbacks = [], prompts = [] }: ScreenChecks = {},
 ): void {
   for (const path of paths) {
     it(`${path} shows what it holds accessibly and in the person's words`, {
@@ -174,6 +279,103 @@ export function itChecksEachScreen(
         "text outside the catalogs",
       ).toEqual([]);
       expect(elsewhereMarkedCurrent(path), "links marked as the current page").toEqual([]);
+      expect(
+        primaryActions().length,
+        `primary actions: ${primaryActions().join(", ")}`,
+      ).toBeLessThan(2);
+      unmount();
+    });
+
+    it(`${path} says what failed when the panel can't answer`, async () => {
+      const failed = new Set<string>();
+      const { unmount } = renderApp(
+        emptyPanel(answers, (request, at) => {
+          const fails =
+            request.method === "GET" && !shellReads.test(at + new URL(request.url).search);
+          if (fails) {
+            failed.add(at);
+          }
+          return fails;
+        }),
+        path,
+        { locale: "en-XA", session: null },
+      );
+      await settled();
+      if (failed.size > 0) {
+        // A list that shows no skeleton while it loads, such as the choices
+        // of a select, can fail after the rest of the screen has settled.
+        await waitFor(() => {
+          expect(
+            shown("[data-slot=error-state]").length,
+            `what failed, of ${[...failed].join(", ")}`,
+          ).toBeGreaterThan(0);
+        });
+      }
+      const unretried = errorsWithoutRetry();
+      expect(unretried, `failures without Try again: ${unretried.join("; ")}`).toEqual([]);
+      if (!prompts.includes(path)) {
+        expect(
+          shown("[data-slot=empty-state]").map((e) => e.textContent?.trim()),
+          "empty states while nothing loaded",
+        ).toEqual([]);
+      }
+      expect(
+        untranslatedText(document.body, [...sizes, ...fallbacks]),
+        "text outside the catalogs",
+      ).toEqual([]);
+      unmount();
+    });
+  }
+}
+
+/** The modules among ids that put a card on the home screen. */
+export async function modulesWithHomeCards(ids: readonly ModuleId[]): Promise<ModuleId[]> {
+  const modules = await loadModules(ids);
+  return modules
+    .filter((module) => (module.homeCards ?? []).length > 0)
+    .map((module) => module.id as ModuleId);
+}
+
+/**
+ * Declares a test for each module's home card, on the home screen against
+ * a panel whose every answer of the module's fails and whose others are an
+ * empty panel's: the card has to stop loading and say what failed with Try
+ * again beside it, as the rest of the home screen does, rather than count
+ * what didn't load as nothing.
+ */
+export function itChecksHomeCards(ids: readonly ModuleId[]): void {
+  for (const id of ids) {
+    it(`/ says what failed when the ${id} module can't answer`, async () => {
+      const own = new RegExp(`^/api/v1/${id}/`);
+      const failed = new Set<string>();
+      const { unmount } = renderApp(
+        emptyPanel({}, (request, at) => {
+          const fails =
+            request.method === "GET" &&
+            own.test(at) &&
+            !shellReads.test(at + new URL(request.url).search);
+          if (fails) {
+            failed.add(at);
+          }
+          return fails;
+        }),
+        "/",
+        { locale: "en-XA", session: null },
+      );
+      await settled();
+      if (failed.size > 0) {
+        // A list that shows no skeleton while it loads, such as the choices
+        // of a select, can fail after the rest of the screen has settled.
+        await waitFor(() => {
+          expect(
+            shown("[data-slot=error-state]").length,
+            `what failed, of ${[...failed].join(", ")}`,
+          ).toBeGreaterThan(0);
+        });
+      }
+      const unretried = errorsWithoutRetry();
+      expect(unretried, `failures without Try again: ${unretried.join("; ")}`).toEqual([]);
+      expect(untranslatedText(document.body, sizes), "text outside the catalogs").toEqual([]);
       unmount();
     });
   }

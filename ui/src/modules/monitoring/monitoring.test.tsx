@@ -556,7 +556,7 @@ describe("the settings", () => {
     });
     const days = await screen.findByRole("spinbutton", { name: /Days of access logs/ });
     await user.type(days, "90");
-    await user.click(screen.getByRole("button", { name: "Review the change" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
       expect(body).toEqual({ spec: { logs: { accessDays: 90 } }, scope: { level: "server" } }),
     );
@@ -677,7 +677,7 @@ describe("the tabs on sites", () => {
     expect(screen.getByText("12.5%")).toBeInTheDocument();
     await user.click(screen.getByRole("combobox", { name: /AI crawlers/ }));
     await user.click(await screen.findByRole("option", { name: "Block them" }));
-    await user.click(screen.getByRole("button", { name: "Review the change" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
       expect(body).toEqual({
         rules: { search: "allow", ai: "block", other: "allow" },

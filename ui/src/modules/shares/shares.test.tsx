@@ -525,7 +525,7 @@ describe("adding a share", () => {
     expect(await screen.findByRole("combobox", { name: "Pool" })).toHaveTextContent("tank");
     await userEvent.type(screen.getByRole("textbox", { name: "Quota, in GB" }), "100");
     await userEvent.click(screen.getByRole("checkbox", { name: "NFS" }));
-    const review = screen.getByRole("button", { name: "Review the share" });
+    const review = screen.getByRole("button", { name: "Preview the share" });
     // NFS trusts machines by address, so one has to be named first.
     expect(
       screen.getByText("Name at least one address or network that may mount the share."),
@@ -582,9 +582,9 @@ describe("adding a share", () => {
         "Time Machine needs SMB and a share user's sign-in, so the share can't be read-only or open to guests.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Review the share" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview the share" })).toBeDisabled();
     await userEvent.click(screen.getByRole("radio", { name: "Nobody without a share user" }));
-    expect(screen.getByRole("button", { name: "Review the share" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Preview the share" })).toBeEnabled();
   });
 
   it("refuses a name SMB keeps for itself, and suggests one in the person's language", async () => {
@@ -593,7 +593,7 @@ describe("adding a share", () => {
     expect(name).toHaveAttribute("placeholder", "Media");
     await userEvent.type(name, "homes");
     expect(await screen.findByText(/not a name SMB keeps for itself/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Review the share" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview the share" })).toBeDisabled();
   });
 
   it("says to make a pool first when there is none", async () => {
@@ -614,7 +614,7 @@ describe("adding a share", () => {
       "192.168.1.0/24",
     );
     await userEvent.click(screen.getByRole("switch", { name: "Read-only" }));
-    await userEvent.click(screen.getByRole("button", { name: "Review the change" }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
     const sentRequest = await request(sent, "PUT", `/api/v1/shares/shares/${media.id}`);
     expect(sentRequest.search).toContain("dryRun=true");
     expect(sentRequest.body).toMatchObject({
@@ -679,11 +679,11 @@ describe("the share users", () => {
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "Carol");
     await userEvent.type(within(dialog).getByLabelText("Password"), "short");
     expect(within(dialog).getByText("Use at least 8 characters.")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Review" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Preview the change" })).toBeDisabled();
     await userEvent.type(within(dialog).getByLabelText("Password"), " but long");
     await userEvent.type(within(dialog).getByLabelText("Repeat the password"), "short but long");
     await userEvent.click(within(dialog).getByRole("checkbox", { name: "family" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Review" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Preview the change" }));
     const sentRequest = await request(sent, "POST", "/api/v1/shares/users");
     expect(sentRequest.search).toContain("dryRun=true");
     expect(sentRequest.body).toEqual({
@@ -704,7 +704,7 @@ describe("the share users", () => {
     expect(
       within(dialog).getByText("Use at most 72 bytes; the WebDAV server reads no more than that."),
     ).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Review" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Preview the change" })).toBeDisabled();
   });
 
   it("sets a new password from a user's menu", async () => {
@@ -720,7 +720,7 @@ describe("the share users", () => {
     expect(within(dialog).getByText("The passwords don't match.")).toBeInTheDocument();
     await userEvent.clear(within(dialog).getByLabelText("Repeat the password"));
     await userEvent.type(within(dialog).getByLabelText("Repeat the password"), "battery staple");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Review" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Preview the change" }));
     const sentRequest = await request(sent, "PUT", `/api/v1/shares/users/${alice.id}`);
     expect(sentRequest.search).toContain("dryRun=true");
     expect(sentRequest.body).toEqual({
@@ -797,7 +797,7 @@ describe("shares, users and groups of an account", () => {
     // Only the account's own groups are offered.
     expect(within(dialog).queryByRole("checkbox", { name: "family" })).not.toBeInTheDocument();
     await userEvent.click(await within(dialog).findByRole("checkbox", { name: "staff" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Review" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Preview the change" }));
     const sentRequest = await request(sent, "POST", "/api/v1/shares/users");
     expect(sentRequest.body).toEqual({
       spec: { name: "dana", groups: ["shgroup_01k70000000000000000000002"] },
@@ -821,7 +821,7 @@ describe("shares, users and groups of an account", () => {
     await userEvent.click(screen.getByRole("combobox", { name: "Share user or group 1" }));
     expect(screen.queryByRole("option", { name: "Group family" })).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole("option", { name: "Group staff" }));
-    await userEvent.click(screen.getByRole("button", { name: "Review the share" }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview the share" }));
     const sentRequest = await request(sent, "POST", "/api/v1/shares/shares");
     expect(sentRequest.body).toMatchObject({
       scope: { level: "account", id: acme.id },
@@ -894,7 +894,7 @@ describe("the shares settings", () => {
     expect(macs).toBeChecked();
     expect(windows).toBeChecked();
     await userEvent.click(windows);
-    await userEvent.click(screen.getByRole("button", { name: "Review the change" }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
       expect(sent.body).toEqual({
         spec: {
@@ -922,7 +922,7 @@ describe("the shares settings", () => {
     expect(screen.getByRole("spinbutton", { name: "Lockout minutes" })).toHaveValue(15);
     await userEvent.clear(attempts);
     await userEvent.type(attempts, "5");
-    await userEvent.click(screen.getByRole("button", { name: "Review the change" }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
       expect(sent.body).toMatchObject({
         spec: { settings: { lockoutAttempts: 5, lockoutMinutes: 15 } },

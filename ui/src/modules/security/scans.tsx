@@ -32,12 +32,18 @@ import { Header, SecurityScreen } from "./parts";
 type ScanSpec = Schemas["SecurityScanSpec"];
 type ScanStatus = Schemas["SecurityScanStatus"];
 
-function useScanKind(): { kind: Kind | undefined; kinds: readonly Kind[]; error: unknown } {
+function useScanKind(): {
+  kind: Kind | undefined;
+  kinds: readonly Kind[];
+  error: unknown;
+  refetch: () => void;
+} {
   const kinds = useKinds();
   return {
     kind: kinds.data?.find((k) => k.name === "security.scan"),
     kinds: kinds.data ?? [],
     error: kinds.error,
+    refetch: () => void kinds.refetch(),
   };
 }
 
@@ -195,7 +201,7 @@ function Scans() {
 /** A new scan, or new settings for one, previewed before they apply. */
 function ScanForm({ id }: { id?: string }) {
   const intl = useIntl();
-  const { kind, kinds, error } = useScanKind();
+  const { kind, kinds, error, refetch } = useScanKind();
   const resource = useResource(kind, id);
   const name = id ? (resource.data?.spec as ScanSpec | undefined)?.name : undefined;
   const title = id
@@ -207,7 +213,8 @@ function ScanForm({ id }: { id?: string }) {
       <ErrorState
         title={intl.formatMessage(m("security.loadFailed"))}
         error={errorMessage(intl, error ?? resource.error)}
-        onRetry={() => void resource.refetch()}
+        headingLevel={1}
+        onRetry={() => (error ? refetch() : void resource.refetch())}
       />
     );
   }

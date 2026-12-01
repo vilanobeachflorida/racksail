@@ -24,7 +24,7 @@ export function MigrationScreen({ children }: { children: (kind: Kind) => ReactN
 function WithKind({ children }: { children: (kind: Kind) => ReactNode }) {
   const intl = useIntl();
   const states = useModuleStates();
-  const { kind, pending, error } = useMigrationKind();
+  const { kind, pending, error, refetch } = useMigrationKind();
   if (!isOn(states, "migration")) {
     return <ModuleOff module="migration" />;
   }
@@ -34,7 +34,9 @@ function WithKind({ children }: { children: (kind: Kind) => ReactNode }) {
   if (!kind) {
     return (
       <ErrorState
-        title={intl.formatMessage(m("migration.kinds.migration.plural"))}
+        title={intl.formatMessage(m("migration.list.loadFailed"))}
+        headingLevel={1}
+        onRetry={refetch}
         {...(error ? { error } : {})}
       />
     );

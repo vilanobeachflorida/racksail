@@ -4,6 +4,7 @@
   "performance.home.high": "{count, plural, one {# worth doing soon} other {# worth doing soon}}",
   "performance.home.worse": "{count, plural, one {# change measured worse} other {# changes measured worse}}",
   "performance.home.fine": "Nothing slows your sites down",
+  "performance.home.failed": "The suggestions couldn't load",
   "performance.settings.title": "Performance",
   "performance.settings.description": "How often sites and database servers are measured, how long measurements are kept, and what counts as slow.",
   "performance.command.suggestions": "Show performance suggestions",

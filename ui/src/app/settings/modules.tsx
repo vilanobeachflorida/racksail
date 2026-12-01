@@ -561,7 +561,11 @@ export default function ModulesSettings() {
           <Skeleton className="h-48" />
         </div>
       ) : list.isError ? (
-        <ErrorState title={intl.formatMessage(m.modulesLoadFailed)} error={list.error} />
+        <ErrorState
+          title={intl.formatMessage(m.modulesLoadFailed)}
+          error={list.error}
+          onRetry={() => void list.refetch()}
+        />
       ) : groups.length === 0 ? (
         <EmptyState icon={Blocks} title={intl.formatMessage(m.modulesNone)} />
       ) : (

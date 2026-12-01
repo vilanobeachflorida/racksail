@@ -124,7 +124,7 @@ describe("the theme the panel applies", () => {
     const brand = within(card).getByRole("textbox", { name: "Brand name" });
     await user.clear(brand);
     await user.type(brand, "Acme Cloud");
-    await user.click(within(card).getByRole("button", { name: "Save the brand name" }));
+    await user.click(within(card).getByRole("button", { name: "Preview the brand name change" }));
     await screen.findByRole("dialog", { name: "Preview the change" });
     const put = sent.find((s) => s.method === "PUT");
     expect(put?.search).toBe("?dryRun=true");

@@ -5,6 +5,7 @@
   "shares.card.add": "Add a share",
   "shares.card.summary": "{shares, plural, one {# share} other {# shares}} holding {used}{trouble, plural, =0 {} one {, # needs attention} other {, # need attention}}",
   "shares.card.all": "All shares",
+  "shares.card.failed": "The shares couldn't load",
   "shares.settings.title": "Shares",
   "shares.tabs.poolShares": "Shares",
   "shares.settings.description": "The workgroup computers see, how the server is announced to Macs and Windows, the networks that may reach SMB and NFS shares, where WebDAV is served, and when share users are locked out.",

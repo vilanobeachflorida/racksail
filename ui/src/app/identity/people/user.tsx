@@ -208,7 +208,7 @@ function Roles({ user, editable }: { user: UserResource; editable: boolean }) {
       )}
       {editable && changed ? (
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => setPreviewing(true)}>{intl.formatMessage(t.save)}</Button>
+          <Button onClick={() => setPreviewing(true)}>{intl.formatMessage(t.previewButton)}</Button>
           <Button variant="outline" onClick={() => setGrants(current)}>
             {intl.formatMessage(t.cancel)}
           </Button>
@@ -433,7 +433,11 @@ function SignIns({
       >
         {keys.isPending ? <ListSkeleton rows={2} /> : null}
         {keys.isError ? (
-          <ErrorState title={intl.formatMessage(t.sshKeysFailed)} error={keys.error} />
+          <ErrorState
+            title={intl.formatMessage(t.sshKeysFailed)}
+            error={keys.error}
+            onRetry={() => void keys.refetch()}
+          />
         ) : null}
         {keys.data?.length === 0 ? (
           <p className="text-muted-foreground">{intl.formatMessage(t.sshKeysNone)}</p>
@@ -576,6 +580,7 @@ function User({ id }: { id: string }) {
       <ErrorState
         title={intl.formatMessage(t.userFailed)}
         error={user.error}
+        headingLevel={1}
         onRetry={() => void user.refetch()}
       />
     );

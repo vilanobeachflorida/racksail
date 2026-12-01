@@ -56,6 +56,7 @@ function Roles() {
       <ErrorState
         title={intl.formatMessage(t.rolesFailed)}
         error={info.error}
+        headingLevel={1}
         onRetry={() => void info.refetch()}
       />
     );

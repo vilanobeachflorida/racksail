@@ -38,7 +38,14 @@ function useLive(kinds: readonly Kind[] | undefined, name: string) {
   return {
     items: (list.data?.items ?? []).filter((r) => !r.deletedAt),
     pending: kinds === undefined || (kind !== undefined && list.isPending),
+    failed: list.isError ? { error: list.error, retry: () => void list.refetch() } : null,
   };
+}
+
+/** Why a part's list didn't load, and how to load it again. */
+interface Failed {
+  error: unknown;
+  retry: () => void;
 }
 
 /** One of the screen's two ways of signing in to apps, with what sets one up. */
@@ -82,7 +89,15 @@ function Part({
 }
 
 /** The apps served with the panel's sign-in in front. */
-function BehindSignIn({ items, pending }: { items: Resource[]; pending: boolean }) {
+function BehindSignIn({
+  items,
+  pending,
+  failed,
+}: {
+  items: Resource[];
+  pending: boolean;
+  failed: Failed | null;
+}) {
   const intl = useIntl();
   const allowed = usePermission();
   return (
@@ -97,8 +112,15 @@ function BehindSignIn({ items, pending }: { items: Resource[]; pending: boolean 
           : undefined
       }
     >
+      {failed ? (
+        <ErrorState
+          title={intl.formatMessage(m("home.signIn.appsFailed"))}
+          error={failed.error}
+          onRetry={failed.retry}
+        />
+      ) : null}
       {pending ? <Skeleton className="h-16 w-full" /> : null}
-      {!pending && items.length === 0 ? (
+      {!pending && !failed && items.length === 0 ? (
         <EmptyState
           title={intl.formatMessage(m("home.signIn.noApps"))}
           description={intl.formatMessage(m("home.signIn.noAppsHelp"))}
@@ -180,7 +202,15 @@ function Issuer() {
 }
 
 /** The apps that sign people in with Racksail through OpenID Connect. */
-function WithRacksail({ items, pending }: { items: Resource[]; pending: boolean }) {
+function WithRacksail({
+  items,
+  pending,
+  failed,
+}: {
+  items: Resource[];
+  pending: boolean;
+  failed: Failed | null;
+}) {
   const intl = useIntl();
   const allowed = usePermission();
   return (
@@ -196,8 +226,15 @@ function WithRacksail({ items, pending }: { items: Resource[]; pending: boolean 
       }
     >
       {allowed("home.oidc_client.read") ? <Issuer /> : null}
+      {failed ? (
+        <ErrorState
+          title={intl.formatMessage(m("home.signIn.clientsFailed"))}
+          error={failed.error}
+          onRetry={failed.retry}
+        />
+      ) : null}
       {pending ? <Skeleton className="h-16 w-full" /> : null}
-      {!pending && items.length === 0 ? (
+      {!pending && !failed && items.length === 0 ? (
         <EmptyState
           title={intl.formatMessage(m("home.signIn.noClients"))}
           description={intl.formatMessage(m("home.signIn.noClientsHelp"))}
@@ -257,6 +294,7 @@ function SignIn() {
       <ErrorState
         title={intl.formatMessage(m("home.signIn.failed"))}
         error={kinds.error}
+        headingLevel={1}
         onRetry={() => void kinds.refetch()}
       />
     );
@@ -267,8 +305,8 @@ function SignIn() {
         <h1 className="font-semibold text-2xl">{intl.formatMessage(m("home.nav.apps"))}</h1>
         <p className="text-muted-foreground text-sm">{intl.formatMessage(m("home.signIn.lead"))}</p>
       </header>
-      <BehindSignIn items={apps.items} pending={apps.pending} />
-      <WithRacksail items={clients.items} pending={clients.pending} />
+      <BehindSignIn items={apps.items} pending={apps.pending} failed={apps.failed} />
+      <WithRacksail items={clients.items} pending={clients.pending} failed={clients.failed} />
       <p className="text-muted-foreground text-sm">{intl.formatMessage(m("home.signIn.who"))}</p>
     </div>
   );

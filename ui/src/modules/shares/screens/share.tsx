@@ -68,6 +68,7 @@ function ShareScreen() {
         className="mx-auto max-w-4xl"
         title={intl.formatMessage(m("shares.share.failed"))}
         error={error}
+        headingLevel={1}
         onRetry={() => void refetch()}
       />
     );

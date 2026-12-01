@@ -65,7 +65,11 @@ export function MigrateDialog({
         {targets.isPending ? (
           <Skeleton className="h-32 w-full" />
         ) : targets.isError ? (
-          <ErrorState title={intl.formatMessage(m("vms.migrate.failed"))} error={targets.error} />
+          <ErrorState
+            title={intl.formatMessage(m("vms.migrate.failed"))}
+            error={targets.error}
+            onRetry={() => void targets.refetch()}
+          />
         ) : others.length === 0 ? (
           <EmptyState
             title={intl.formatMessage(m("vms.migrate.none"))}

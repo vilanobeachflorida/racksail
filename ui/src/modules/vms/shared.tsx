@@ -153,6 +153,8 @@ function WithKinds({ children }: { children: (kinds: Kinds) => ReactNode }) {
     return (
       <ErrorState
         title={intl.formatMessage(m("vms.kindsFailed"))}
+        headingLevel={1}
+        onRetry={kinds.refetch}
         {...(kinds.error ? { error: kinds.error } : {})}
       />
     );

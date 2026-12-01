@@ -234,7 +234,14 @@ export default function PlanEditor() {
     return <Skeleton className="h-96" />;
   }
   if (!isNew && (plan.isError || !plan.data)) {
-    return <ErrorState headingLevel={1} title={t(m("hosting.plan.failed"))} error={plan.error} />;
+    return (
+      <ErrorState
+        headingLevel={1}
+        title={t(m("hosting.plan.failed"))}
+        error={plan.error}
+        onRetry={() => void plan.refetch()}
+      />
+    );
   }
   const editable = isNew ? can("hosting.plan.create") : can("hosting.plan.update");
   const set = (patch: Partial<PlanSpec>) => setDraft((d) => ({ ...d, ...patch }));
@@ -329,7 +336,7 @@ export default function PlanEditor() {
           ) : null}
           {editable ? (
             <Button type="submit" form={formId} disabled={!draft.name.trim() || !draft.code}>
-              {t(m("hosting.plan.save"))}
+              {t(m("hosting.preview"))}
             </Button>
           ) : null}
         </div>
@@ -424,7 +431,13 @@ export default function PlanEditor() {
             title={t(m("hosting.plan.limits"))}
             description={t(m("hosting.plan.limitsHelp"))}
           >
-            {meters.isPending ? (
+            {meters.isError ? (
+              <ErrorState
+                title={t(m("hosting.plan.metersFailed"))}
+                error={meters.error}
+                onRetry={() => void meters.refetch()}
+              />
+            ) : meters.isPending ? (
               <Skeleton className="h-32" />
             ) : (
               <div className="grid gap-4 md:grid-cols-3">{meterList.map(meterField)}</div>
@@ -640,7 +653,13 @@ export default function PlanEditor() {
 
       {!isNew ? (
         <Section title={t(m("hosting.plan.accounts"), { count: onPlan.length })}>
-          {onPlan.length === 0 ? (
+          {customers.isError ? (
+            <ErrorState
+              title={t(m("hosting.customers.failed"))}
+              error={customers.error}
+              onRetry={() => void customers.refetch()}
+            />
+          ) : onPlan.length === 0 ? (
             <p className="text-muted-foreground text-sm">{t(m("hosting.plan.noAccounts"))}</p>
           ) : (
             <ul className="flex flex-col gap-2">

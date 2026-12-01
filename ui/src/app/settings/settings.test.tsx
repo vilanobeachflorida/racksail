@@ -303,9 +303,7 @@ describe("the theme editor", () => {
     expect(styles()).not.toContain("main{");
     expect(styles()).not.toContain("--rs-radius-sm");
     expect(screen.getByText(/^tokens\.radius\.sm: /)).toBeInTheDocument();
-    expect(screen.getAllByRole("region", { name: /^Preview in (light|dark) mode$/ })).toHaveLength(
-      2,
-    );
+    expect(screen.getAllByRole("img", { name: /^Preview in (light|dark) mode$/ })).toHaveLength(2);
     await user.clear(corners);
     await user.type(corners, "3px");
     await waitFor(() => expect(styles()).toContain("--rs-radius-sm: 3px;"));

@@ -9,10 +9,8 @@
   "web.sites.legacy": "Old runtime",
   "web.sites.noDomain": "No domain yet",
   "web.sites.release": "Release {release}",
-
   "web.stack.name": "{stack, select, static {Static files} php {PHP} apache {PHP with .htaccess} node {Node.js} python {Python} ruby {Ruby} binary {A program} bun {Bun} deno {Deno} container {A container image} incus {An Incus instance} other {{stack}}}",
   "web.framework.name": "{framework, select, wordpress {WordPress} laravel {Laravel} symfony {Symfony} drupal {Drupal} joomla {Joomla} magento {Magento} nextjs {Next.js} nuxt {Nuxt} astro {Astro} sveltekit {SvelteKit} nestjs {NestJS} express {Express} django {Django} fastapi {FastAPI} flask {Flask} rails {Ruby on Rails} hugo {Hugo} jekyll {Jekyll} eleventy {Eleventy} other {{framework}}}",
-
   "web.new.back": "Sites",
   "web.new.sourceHelp": "Where do the site's files come from?",
   "web.new.detailsHelp": "Its address and what it runs on. You can change everything later.",
@@ -27,7 +25,7 @@
   "web.new.catalogStepHelp": "Apps and stacks the catalogs offer for sites, installed with everything they need in one change.",
   "web.new.next": "Continue",
   "web.new.previous": "Back",
-  "web.new.review": "Review",
+  "web.new.review": "Preview the change",
   "web.new.domain": "Domain",
   "web.new.domainHelp": "The address visitors use. The site also gets a temporary address that works before the domain points here.",
   "web.new.domainInvalid": "Use a domain such as shop.example.com.",
@@ -35,6 +33,9 @@
   "web.new.nameHelp": "Names the site's folder and services. Lowercase letters, digits and dashes.",
   "web.new.nameInvalid": "Use up to 32 lowercase letters, digits and dashes, starting with a letter.",
   "web.new.account": "Account",
+  "web.new.accountsFailed": "The accounts a site can belong to couldn't load",
+  "web.new.linesFailed": "The runtime versions couldn't load",
+  "web.new.presetsFailed": "The frameworks couldn't load",
   "web.new.accountPick": "Choose the account the site belongs to",
   "web.new.accountMissing": "Choose the account the site belongs to.",
   "web.new.url": "Repository",
@@ -51,7 +52,6 @@
   "web.new.version": "{runtime} version",
   "web.new.versionHelp": "Patch releases come automatically.",
   "web.new.line": "{runtime} {version}{recommended, select, yes { (recommended)} other {}}",
-
   "web.catalog.failed": "The catalog couldn't be read",
   "web.catalog.none": "No apps to install",
   "web.catalog.noneHelp": "Apps appear here when the marketplace module is on and its catalogs offer apps for sites.",
@@ -65,7 +65,6 @@
   "web.catalog.pattern": "This isn't in the form the app expects.",
   "web.catalog.unfit": "It can't be installed on this server",
   "web.catalog.accept": "I accept its license",
-
   "web.site.back": "Sites",
   "web.site.failed": "The site couldn't be loaded",
   "web.site.deploy": "Deploy",
@@ -83,7 +82,6 @@
   "web.site.delete": "Delete the site",
   "web.site.trouble": "The site needs attention",
   "web.site.tab": "{tab, select, overview {Overview} deploys {Deploys} logs {Logs} domains {Domains} settings {Settings} other {{tab}}}",
-
   "web.overview.now": "Right now",
   "web.overview.nowHelp": "Measured every few seconds while this page is open.",
   "web.overview.memory": "Memory",
@@ -123,23 +121,19 @@
   "web.overview.legacy": "Its support ended on {eol}. The site runs in the strictest sandbox, with the firewall blocking attacks, until you move it to a supported version in Settings.",
   "web.overview.suspendedTitle": "The site is suspended",
   "web.overview.suspended": "Visitors see a page saying it is offline, and nothing of it runs.",
-
   "web.uptime.summary": "{share, number, ::percent .#} up over the last {days} days",
   "web.uptime.none": "No checks in the last {days} days",
   "web.uptime.day": "{day}: {share, number, ::percent .#} up",
   "web.uptime.dayUnknown": "{day}: not checked",
-
   "web.jobs.title": "Scheduled jobs",
   "web.jobs.help": "Commands that run on a schedule as systemd timers, in the site's sandbox. Settings change them.",
   "web.jobs.run": "Run {name} now",
-
   "web.staging.title": "Staging",
   "web.staging.help": "A copy of the site at a temporary address, to try changes before they reach visitors. Search engines stay out of it.",
   "web.staging.isCopy": "This site is a staging copy. Push it to production when its changes are ready, or copy production again to start over.",
   "web.staging.openProduction": "Open the production site, {name}",
   "web.staging.database": "Copy the database too",
   "web.staging.make": "Make a staging copy",
-
   "web.deploys.direct": "This site's files are edited in place",
   "web.deploys.directHelp": "There is nothing to deploy: changes made to its files are live at once. Choose a Git repository or uploads in Settings to deploy releases instead.",
   "web.deploys.releases": "Releases",
@@ -179,7 +173,6 @@
   "web.deploys.appSize": "Size",
   "web.deploys.appChecksum": "SHA-256",
   "web.deploys.held": "The site is held at {release}. Deploy to build the app's release again and make it live.",
-
   "web.previews.title": "Previews",
   "web.previews.help": "Every branch pushed gets an address of its own. A preview goes when its branch is deleted, or after {days, plural, one {# day} other {# days}} without a push.",
   "web.previews.off": "Previews are off. Turn them on in Settings, under Deploys and previews, to give every branch pushed an address of its own.",
@@ -188,7 +181,6 @@
   "web.previews.open": "Open",
   "web.previews.redeploy": "Redeploy",
   "web.previews.remove": "Remove the preview of {branch}",
-
   "web.tools.title": "Run a tool in {name}",
   "web.tools.help": "WP-CLI, Composer, npm and the like run in the site's live release, as its account in its sandbox, and what they print shows here.",
   "web.tools.tool": "Tool",
@@ -197,10 +189,9 @@
   "web.tools.argsHelp": "As you would type them after the tool's name. Quotes keep spaces together; no shell runs them, so | and && mean nothing special.",
   "web.tools.unclosed": "A quote isn't closed.",
   "web.tools.cancel": "Cancel",
-  "web.tools.review": "Review",
+  "web.tools.review": "Preview the change",
   "web.tools.exit": "{code, select, 0 {Finished} other {Exited with {code}}}",
   "web.tools.silent": "The tool printed nothing.",
-
   "web.logs.source": "Log",
   "web.logs.sourceName": "{source, select, app {Application} php {PHP errors} access {Visits} deploy {Deploys} other {{source}}}",
   "web.logs.filter": "Show lines with",
@@ -209,7 +200,6 @@
   "web.logs.failed": "The log couldn't be read",
   "web.logs.label": "The site's {source} log",
   "web.logs.empty": "Nothing here yet.",
-
   "web.domains.title": "Domains",
   "web.domains.help": "A domain is verified once its zone is on this server, its TXT record or file is in place, or it points here; until then it only answers at its temporary address.",
   "web.domains.check": "Check again",
@@ -243,11 +233,9 @@
   "web.domains.hosted": "Kept here",
   "web.domains.found": "In place",
   "web.domains.missing": "Missing",
-
   "web.settings.part": "{part, select, runtime {Runtime and resources} php {PHP} environment {Environment} processes {Processes} schedules {Scheduled jobs} deploys {Deploys and previews} rules {Rules} container {Container} incus {Incus instance} other {{part}}}",
   "web.settings.partHelp": "{part, select, runtime {The runtime's version, the framework, the folder served, whether the site sleeps when idle, and its limits.} php {Memory, uploads, time limits, extensions and OPcache, and php.ini settings of your own.} environment {Variables the site's processes get. Encrypted variables keep their values hidden.} processes {What runs: the web process and workers, and how many copies of each.} schedules {Commands run on a schedule, in the site's sandbox.} deploys {Where releases come from, the build, the commands run before and after a release goes live, shared folders and previews of branches.} rules {Redirects, rewrites, headers, protected paths, addresses let in or kept out, the firewall, bots and the page cache.} container {The image the site runs and its port.} incus {The instance the site's requests go to.} other {}}",
-  "web.settings.review": "Review",
-
+  "web.settings.review": "Preview the change",
   "web.secrets.title": "Encrypted variables",
   "web.secrets.help": "Kept encrypted and never shown again, such as API keys. Their names are listed here.",
   "web.secrets.hidden": "Hidden",
@@ -256,7 +244,6 @@
   "web.secrets.value": "Value",
   "web.secrets.add": "Add",
   "web.secrets.invalid": "Give a name of letters, digits and underscores, and a value.",
-
   "web.passwords.title": "Who may open protected paths",
   "web.passwords.help": "Visitors of a protected path sign in with a username and a password, which is kept hashed. Setting a password for a path that isn't protected yet protects it.",
   "web.passwords.none": "No path is protected yet.",
@@ -266,9 +253,9 @@
   "web.passwords.set": "Set the password",
   "web.passwords.remove": "Take {user} away from {path}",
   "web.passwords.invalid": "Give a path starting with /, a username without spaces or colons, and a password of at least 8 characters.",
-
   "web.runtimes.installed": "On this server",
   "web.runtimes.installedHelp": "Each is installed the first time a site needs it and removed when no site does.",
+  "web.runtimes.installedFailed": "The runtimes on this server couldn't load",
   "web.runtimes.none": "No runtimes yet",
   "web.runtimes.noneHelp": "They are installed when a site needs one.",
   "web.runtimes.line": "{runtime} {version}",
@@ -276,9 +263,9 @@
   "web.runtimes.moving": "Moving to {patch}",
   "web.runtimes.lines": "Versions sites can use",
   "web.runtimes.linesHelp": "Each version gets security fixes until the date shown.",
+  "web.runtimes.linesFailed": "The versions sites can use couldn't load",
   "web.runtimes.recommended": "recommended",
   "web.runtimes.eol": "Fixes until {eol}",
-
   "web.account.failed": "The account's sites couldn't be measured",
   "web.account.none": "No sites yet",
   "web.account.noneHelp": "The account's sites show here, with what each uses.",
@@ -292,7 +279,6 @@
   "web.account.site": "Site",
   "web.account.processes": "Processes",
   "web.account.files": "Files",
-
   "web.kinds.site.fields.name": "Short name",
   "web.kinds.site.fields.domains": "Domains",
   "web.kinds.site.fields.domains.name": "Domain",
@@ -497,7 +483,6 @@
   "web.kinds.site.values.rules.robots.mode.block-ai": "Keep AI crawlers out",
   "web.kinds.site.values.rules.robots.mode.block-all": "Keep every crawler out",
   "web.kinds.site.values.rules.robots.mode.custom": "What you write",
-
   "web.kinds.runtime.fields.name": "Runtime",
   "web.kinds.runtime.fields.version": "Version",
   "web.kinds.runtime.fields.patch": "Patch release",
@@ -510,7 +495,6 @@
   "web.kinds.runtime.status.legacy": "Past its end of life",
   "web.kinds.runtime.status.latest": "Newest release to move to",
   "web.kinds.runtime.status.checkedAt": "Releases last checked",
-
   "web.kinds.preview.fields.site": "Site",
   "web.kinds.preview.fields.branch": "Branch",
   "web.kinds.preview.fields.commit": "Commit",

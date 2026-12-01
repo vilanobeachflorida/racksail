@@ -473,9 +473,9 @@ function FieldView({ field, ctx }: { field: FieldNode; ctx: Context }) {
               <SelectContent>
                 {options.map((o) => (
                   <SelectItem key={o.value} value={o.value}>
-                    {/* A choice without words of its own shows as the value,
-                        which is the same in every language. */}
-                    {o.label ?? <span translate="no">{o.value}</span>}
+                    {/* A choice without words of its own shows as its value,
+                        the panel's English for it. */}
+                    {o.label ?? o.value}
                   </SelectItem>
                 ))}
               </SelectContent>

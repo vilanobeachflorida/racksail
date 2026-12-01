@@ -207,6 +207,13 @@ function SourceStep({
               </div>
             ))}
           </RadioGroup>
+          {connections.isError ? (
+            <ErrorState
+              title={intl.formatMessage(m("dns.import.connectionsFailed"))}
+              error={connections.error}
+              onRetry={() => void connections.refetch()}
+            />
+          ) : null}
           {values.source === "file" ? (
             <div className="flex flex-col gap-2">
               <Field

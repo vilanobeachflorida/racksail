@@ -106,7 +106,11 @@ function SiteRuntimeTab({ resource }: ResourceContext) {
   }
   if (recipes.isError) {
     return (
-      <ErrorState title={intl.formatMessage(m("builder.builds.failed"))} error={recipes.error} />
+      <ErrorState
+        title={intl.formatMessage(m("builder.builds.failed"))}
+        error={recipes.error}
+        onRetry={() => void recipes.refetch()}
+      />
     );
   }
   const build = siteBuild(resource);

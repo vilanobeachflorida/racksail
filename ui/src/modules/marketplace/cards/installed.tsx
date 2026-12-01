@@ -1,16 +1,34 @@
 import { Link } from "@tanstack/react-router";
 import { useIntl } from "react-intl";
+import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
-import { StatusDot } from "@/design/components/ui/states";
+import { ErrorState, StatusDot } from "@/design/components/ui/states";
 import { needsAttention, paths, useInstallations } from "../api";
 import { m } from "../messages";
 
 /**
  * The home screen's card: how many items are installed from catalogs, how
  * many have upgrades and how many need someone, with the way to each.
- * It shows only the shell's words, so the home screen loads nothing more.
+ * It shows only the shell's words, so the home screen loads nothing more,
+ * and the home screen shows it as it is, so it has its own frame and title.
  */
 export default function InstalledCard() {
+  const intl = useIntl();
+  return (
+    <Card aria-labelledby="marketplace-card" className="h-full">
+      <CardHeader>
+        <CardTitle id="marketplace-card">
+          {intl.formatMessage(m("marketplace.card.title"))}
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <Installed />
+      </CardContent>
+    </Card>
+  );
+}
+
+function Installed() {
   const intl = useIntl();
   const list = useInstallations();
   if (list.isPending) {
@@ -18,9 +36,11 @@ export default function InstalledCard() {
   }
   if (list.isError) {
     return (
-      <p className="text-muted-foreground text-sm">
-        {intl.formatMessage(m("marketplace.card.failed"))}
-      </p>
+      <ErrorState
+        title={intl.formatMessage(m("marketplace.card.failed"))}
+        error={list.error}
+        onRetry={() => void list.refetch()}
+      />
     );
   }
   const all = list.data ?? [];
