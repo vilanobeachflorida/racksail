@@ -160207,7 +160207,7 @@
     },
     "/api/v1/performance/targets/{id}/measure": {
       "post": {
-        "description": "Measures a site or a database server now rather than at the next round, and runs the rules again on what it found. Measuring changes no settings; a site that sleeps isn't woken. A dry run answers with what the latest round found, measuring nothing.",
+        "description": "Measures a site or a database server now rather than at the next round, runs the rules again on what it found and answers once it is done. Measuring changes no settings; a site that sleeps isn't woken. Since measuring runs programs in the site's PHP pool or on the database server, each is measured this way at most once a minute: asking again sooner is refused with how many seconds to wait. A dry run checks that and answers with what the latest round found, measuring nothing.",
         "operationId": "measurePerformanceTarget",
         "parameters": [
           {
@@ -160250,17 +160250,7 @@
                 }
               }
             },
-            "description": "What the latest round found, without measuring, for a dry run"
-          },
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PerformanceFindings"
-                }
-              }
-            },
-            "description": "What measuring it now found, with the rules' suggestions"
+            "description": "OK"
           },
           "default": {
             "content": {
@@ -160270,7 +160260,7 @@
                 }
               }
             },
-            "description": "A problem; its code says what went wrong"
+            "description": "Error"
           }
         },
         "security": [
@@ -160285,7 +160275,6 @@
         "tags": [
           "Performance"
         ],
-        "x-racksail-dry-run": true,
         "x-racksail-kind": "performance.profile",
         "x-racksail-operation": "measure",
         "x-racksail-permission": "performance.profile.read",

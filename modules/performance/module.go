@@ -45,6 +45,9 @@ type Module struct {
 	done   chan struct{}
 	rounds sync.Mutex
 	stats  roundStats
+	// asked is when each target was last measured on request, which
+	// keeps whoever may read one from having it measured over and over.
+	asked map[store.ID]time.Time
 	// now is the clock, which tests move.
 	now func() time.Time
 	// firstWait is how long the loop waits before its first round.

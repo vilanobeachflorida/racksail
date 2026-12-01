@@ -15367,7 +15367,7 @@ export interface paths {
         put?: never;
         /**
          * Measure a site or a database server now
-         * @description Measures a site or a database server now rather than at the next round, and runs the rules again on what it found. Measuring changes no settings; a site that sleeps isn't woken. A dry run answers with what the latest round found, measuring nothing.
+         * @description Measures a site or a database server now rather than at the next round, runs the rules again on what it found and answers once it is done. Measuring changes no settings; a site that sleeps isn't woken. Since measuring runs programs in the site's PHP pool or on the database server, each is measured this way at most once a minute: asking again sooner is refused with how many seconds to wait. A dry run checks that and answers with what the latest round found, measuring nothing.
          */
         post: operations["measurePerformanceTarget"];
         delete?: never;
@@ -97883,7 +97883,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What the latest round found, without measuring, for a dry run */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -97892,16 +97892,7 @@ export interface operations {
                     "application/json": components["schemas"]["PerformanceFindings"];
                 };
             };
-            /** @description What measuring it now found, with the rules' suggestions */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PerformanceFindings"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;
