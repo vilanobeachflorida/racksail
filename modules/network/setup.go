@@ -315,6 +315,41 @@ func (m *Module) followNetworkChanges(ctx context.Context) {
 	}
 }
 
+// clusterMoved is the event the cluster module sends when something runs
+// on another of its servers from then on, or on the panel's own again.
+const clusterMoved = "cluster.resource.moved"
+
+// followMoves has the opening of what moves between the cluster's servers
+// reconciled again at once, so this server's firewall opens and routes for
+// it only while it runs here, and the opening says when it routes for
+// what runs elsewhere.
+func (m *Module) followMoves(ctx context.Context) {
+	svc := m.services()
+	if svc == nil || svc.Events == nil || svc.Modules == nil {
+		return
+	}
+	sub := svc.Events.Subscribe(events.Filter{Types: []string{clusterMoved}}, 64)
+	defer sub.Close()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case e, ok := <-sub.C:
+			if !ok {
+				return
+			}
+			o, err := openingOf(ctx, svc.Store, e.Subject)
+			if err != nil {
+				svc.Log.Warn("finding the openings of what moved to another server", "resource", e.Subject, "error", err)
+				continue
+			}
+			if o != nil {
+				svc.Modules.Enqueue(o.ID, "what it is for moved to another server of the cluster")
+			}
+		}
+	}
+}
+
 // undoneLately is how long after someone undid a change by hand the agent's
 // report of it going back is taken for the same thing.
 const undoneLately = 2 * time.Minute

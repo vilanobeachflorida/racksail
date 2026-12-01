@@ -809,6 +809,15 @@ func validateOpening(ctx context.Context, obj, old *store.Object[OpeningSpec, Op
 	for i, err := range checkRoutes(s.Routes) {
 		fields = append(fields, i18n.Field(fmt.Sprintf("spec.routes[%d]", i), i18n.ErrBadValue, "reason", err))
 	}
+	if rd, ok := store.ReaderFrom(ctx); ok {
+		elsewhere, err := routesElsewhere(ctx, rd, s)
+		if err != nil {
+			return err
+		}
+		if elsewhere {
+			fields = append(fields, ErrRouteElsewhere.New().At("spec.routes"))
+		}
+	}
 	return invalid(fields)
 }
 

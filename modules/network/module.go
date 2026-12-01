@@ -184,6 +184,7 @@ func (m *Module) run(ctx context.Context, svc *modules.Services) {
 	start(m.watchStore)
 	start(m.watchStatus)
 	start(m.followNetworkChanges)
+	start(m.followMoves)
 	start(m.bans.run)
 	start(m.daily)
 	start(m.releaseGone)

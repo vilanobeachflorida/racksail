@@ -224,10 +224,14 @@ func parseSysctlFile(data []byte) map[string]string {
 }
 
 // routeForwarding says which families what owners route, such as VPNs'
-// peers, needs forwarded.
+// peers, needs forwarded: those that run on the panel's own server, as the
+// firewall routes only theirs.
 func routeForwarding(cfg *netConfig) EnableForwardingInput {
 	var in EnableForwardingInput
 	for _, o := range cfg.openings {
+		if cfg.owners[o.Spec.Owner].Server != "" {
+			continue
+		}
 		for _, r := range o.Spec.Routes {
 			for _, n := range r.Networks {
 				if n.Addr().Is6() {

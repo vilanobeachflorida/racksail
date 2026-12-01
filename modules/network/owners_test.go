@@ -13,9 +13,11 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -281,5 +283,100 @@ func TestOpeningsOfAnotherServer(t *testing.T) {
 	all, err := fw.(capabilities.AllFirewallOpenings).AllOpenings(ctx, e.Store)
 	if err != nil || len(all[here]) != 1 || len(all[there]) != 1 || all[there][0].Port != 25566 {
 		t.Errorf("every opening = %+v, %v", all, err)
+	}
+}
+
+// What an owner on another server of the cluster routes would arrive on
+// that server's interfaces, which no firewall the panel keeps routes: an
+// opening for one can't route, one whose owner has moved there since says
+// its routes aren't applied, and nothing is routed or forwarded for it on
+// the panel's own server.
+func TestRoutesOfAnotherServer(t *testing.T) {
+	e, _ := started(t, modulestest.Options{})
+	ctx := context.Background()
+	fw, err := capabilities.Firewall.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes := []capabilities.FirewallRoute{{Interface: "wg1", Description: "WireGuard VPN wg1", Networks: []netip.Prefix{netip.MustParsePrefix("10.9.0.0/24")}}}
+	route := func(owner store.ID) []changeset.Change {
+		t.Helper()
+		changes, err := fw.Open(ctx, e.Store, capabilities.OpeningsRequest{
+			Owner: capabilities.Owner{ID: owner, Kind: account.Kind.Name(), Scope: store.AccountScope(owner)}, Routes: routes,
+		})
+		if err != nil || len(changes) != 1 {
+			t.Fatalf("routing for %s = %+v, %v", owner, changes, err)
+		}
+		return changes
+	}
+	// move places a resource on a server as the cluster does: in the store
+	// alone, with the event that says so.
+	move := func(id, server store.ID) {
+		t.Helper()
+		if err := e.Store.Write(ctx, store.WriteMeta{Actor: "module:cluster"}, func(tx store.Tx) error {
+			r, err := tx.Get(ctx, id)
+			if err != nil {
+				return err
+			}
+			r.Server = server
+			return tx.Update(ctx, r)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.Events.Publish(ctx, events.Event{Type: clusterMoved, Severity: events.SeverityInfo, Subject: id, Kind: account.Kind.Name(),
+			Scope: store.AccountScope(id), Actor: auth.System("cluster"), Message: "A resource runs on another server of the cluster now."}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	routed := func() bool {
+		ruleset, _ := e.Machine.Backend().Firewall.Ruleset(ctx)
+		return strings.Contains(string(ruleset), `iifname "wg1" accept`) && strings.Contains(string(ruleset), "10.9.0.0/24")
+	}
+	standing := func(id store.ID) OpeningStatus {
+		t.Helper()
+		obj, err := Opening.Get(ctx, e.Store, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return obj.Status
+	}
+
+	away := e.Account(t).ID
+	move(away, store.NewID("srv"))
+	if _, err := e.Submit(t, changeset.Request{Title: "Route a VPN on another server", Changes: route(away)}); !strings.Contains(fieldCodes(err), string(ErrRouteElsewhere.Code)) {
+		t.Errorf("routing for what runs on another server: %v", err)
+	}
+
+	here := e.Account(t).ID
+	opening := e.MustApply(t, changeset.Request{Title: "Route a VPN", Changes: route(here)}).Changes[0].ID
+	if !routed() {
+		ruleset, _ := e.Machine.Backend().Firewall.Ruleset(ctx)
+		t.Fatalf("the route isn't in the ruleset:\n%s", ruleset)
+	}
+	move(here, store.NewID("srv"))
+	waitFor(t, "the opening to say its routes aren't applied", func() bool { return standing(opening).Phase == store.PhaseDegraded })
+	if st := standing(opening); st.Code != ErrRouteElsewhere.Code || st.IsTrue(reconcile.ConditionReady) {
+		t.Errorf("an opening routing for what moved away stands as %+v", st)
+	}
+	if ruleset, _ := e.Machine.Backend().Firewall.Ruleset(ctx); strings.Contains(string(ruleset), "wg1") || strings.Contains(string(ruleset), "10.9.0.0/24") {
+		t.Errorf("the panel's firewall routes for what moved away:\n%s", ruleset)
+	}
+	cfg, err := loadConfig(ctx, e.Store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fwd := routeForwarding(cfg); fwd.IPv4 || fwd.IPv6 {
+		t.Errorf("the panel's server forwards for what moved away: %+v", fwd)
+	}
+
+	// Back on the panel's own server, its traffic is routed again.
+	move(here, "")
+	waitFor(t, "the opening to stand ready again", func() bool { return standing(opening).Phase == store.PhaseReady })
+	if st := standing(opening); st.Code != "" || !st.IsTrue(reconcile.ConditionReady) {
+		t.Errorf("an opening routing for what moved back stands as %+v", st)
+	}
+	if !routed() {
+		ruleset, _ := e.Machine.Backend().Firewall.Ruleset(ctx)
+		t.Errorf("the route isn't back in the ruleset:\n%s", ruleset)
 	}
 }
