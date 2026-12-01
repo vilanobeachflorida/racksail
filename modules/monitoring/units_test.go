@@ -459,6 +459,36 @@ func TestAccessLogAppendsAtOnce(t *testing.T) {
 	}
 }
 
+// Every metric's Prometheus name ends with its unit once, and no two
+// metrics share a name.
+func TestPrometheusNames(t *testing.T) {
+	for info, want := range map[MetricInfo]string{
+		{Name: MetricCPU, Unit: UnitPercent}:           "racksail_system_cpu_percent",
+		{Name: MetricMemoryPercent, Unit: UnitPercent}: "racksail_system_memory_percent",
+		{Name: MetricFSPercent, Unit: UnitPercent}:     "racksail_system_fs_percent",
+		{Name: MetricFSUsed, Unit: UnitBytes}:          "racksail_system_fs_used_bytes",
+		{Name: MetricNetRx, Unit: UnitBytesSec}:        "racksail_system_net_rx_bytes_per_second",
+		{Name: MetricLoad, Unit: UnitLoad}:             "racksail_system_load",
+	} {
+		if got := promName(info); got != want {
+			t.Errorf("promName(%s) = %q, want %q", info.Name, got, want)
+		}
+	}
+	seen := map[string]string{}
+	for _, info := range Metrics {
+		name := promName(info)
+		for _, unit := range []string{"percent", "bytes", "per_second", "milliseconds", "seconds"} {
+			if strings.HasSuffix(name, "_"+unit+"_"+unit) {
+				t.Errorf("%s is named %s, with its unit twice", info.Name, name)
+			}
+		}
+		if other, ok := seen[name]; ok {
+			t.Errorf("%s and %s are both named %s", info.Name, other, name)
+		}
+		seen[name] = info.Name
+	}
+}
+
 // The Prometheus format, as Prometheus reads it.
 func TestPrometheusText(t *testing.T) {
 	var b bytes.Buffer
@@ -487,10 +517,13 @@ func TestPrometheusAndOpenTelemetry(t *testing.T) {
 	if resp.Code != http.StatusOK || !strings.HasPrefix(resp.Header().Get("Content-Type"), "text/plain") {
 		t.Fatalf("prometheus = %d %s", resp.Code, resp.Header())
 	}
-	for _, want := range []string{"# TYPE racksail_system_cpu_percent gauge", "racksail_system_memory_percent_percent ", "racksail_monitoring_rounds_total 2"} {
+	for _, want := range []string{"# TYPE racksail_system_cpu_percent gauge", "racksail_system_memory_percent ", "racksail_monitoring_rounds_total 2"} {
 		if !strings.Contains(resp.Body.String(), want) {
 			t.Errorf("the endpoint lacks %q:\n%s", want, resp.Body)
 		}
+	}
+	if body := resp.Body.String(); strings.Contains(body, "_percent_percent") {
+		t.Errorf("the endpoint names a metric with its unit twice:\n%s", body)
 	}
 	if resp := e.api(t, e.owner()).Get("/api/v1/monitoring/prometheus"); resp.Code != http.StatusForbidden {
 		t.Errorf("an account's owner reading every metric = %d", resp.Code)
