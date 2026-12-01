@@ -35,6 +35,8 @@ type PublicationSpec struct {
 	// Permission is what panel access asks of the person on the owner.
 	Permission string `json:"permission,omitempty" doc:"The permission on what it belongs to that people need when the panel signs them in"`
 	HealthPath string `json:"healthPath,omitempty" doc:"A path the edge checks the upstream on"`
+	// SignIns has the edge log the upstream's sign-ins that fail.
+	SignIns capabilities.EdgeSignIns `json:"signIns,omitempty" enum:"webdav" doc:"The sign-ins the upstream asks for, whose failures the edge logs so the addresses that keep failing are banned"`
 }
 
 // PublicationStatus is how a publication stands.
@@ -202,6 +204,9 @@ func checkPublication(prefix string, s PublicationSpec, runDir string) []i18n.Fi
 	}
 	if s.HealthPath != "" && !cleanPath(s.HealthPath) {
 		bad("healthPath", "use a clean path such as /health")
+	}
+	if s.SignIns != "" && s.SignIns != capabilities.EdgeWebDAVSignIns {
+		bad("signIns", "use webdav, or leave it out")
 	}
 	return fields
 }

@@ -49186,6 +49186,8 @@
               "panel",
               "mail",
               "wordpress",
+              "smb",
+              "webdav",
               "manual"
             ],
             "type": "string"
@@ -50025,7 +50027,7 @@
       },
       "NetworkFirewall": {
         "additionalProperties": false,
-        "description": "Firewall: The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress.",
+        "description": "Firewall: The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail, WordPress or file shares over SMB and WebDAV.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -50989,7 +50991,9 @@
               "sftp",
               "panel",
               "mail",
-              "wordpress"
+              "wordpress",
+              "smb",
+              "webdav"
             ],
             "type": "string"
           }
@@ -57163,6 +57167,13 @@
           },
           "permission": {
             "description": "The permission on what it belongs to that people need when the panel signs them in",
+            "type": "string"
+          },
+          "signIns": {
+            "description": "The sign-ins the upstream asks for, whose failures the edge logs so the addresses that keep failing are banned",
+            "enum": [
+              "webdav"
+            ],
             "type": "string"
           },
           "stripPath": {
@@ -150450,7 +150461,7 @@
     },
     "/api/v1/network/bans": {
       "get": {
-        "description": "Lists the addresses the firewall bans now, by what banned them: SSH, SFTP, the panel, mail or WordPress sign-ins that kept failing, or a ban made by hand, with how long each lasts and why, when the panel knows. The list comes in pages, by address, IPv4 first; pass a page's next as cursor for the one after it.",
+        "description": "Lists the addresses the firewall bans now, by what banned them: SSH, SFTP, the panel, mail, WordPress, SMB or WebDAV sign-ins that kept failing, or a ban made by hand, with how long each lasts and why, when the panel knows. The list comes in pages, by address, IPv4 first; pass a page's next as cursor for the one after it.",
         "operationId": "listNetworkBans",
         "parameters": [
           {
@@ -151876,7 +151887,7 @@
     },
     "/api/v1/network/firewall": {
       "get": {
-        "description": "The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress. Lists the firewall you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail, WordPress or file shares over SMB and WebDAV. Lists the firewall you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listNetworkFirewall",
         "parameters": [
           {
@@ -152010,7 +152021,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail, WordPress or file shares over SMB and WebDAV. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createNetworkFirewall",
         "parameters": [
           {
@@ -152186,7 +152197,7 @@
         "x-racksail-risk": "critical"
       },
       "get": {
-        "description": "Returns one firewall: its settings (spec), and what Racksail last saw of it (status). The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress.",
+        "description": "Returns one firewall: its settings (spec), and what Racksail last saw of it (status). The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail, WordPress or file shares over SMB and WebDAV.",
         "operationId": "getNetworkFirewall",
         "parameters": [
           {

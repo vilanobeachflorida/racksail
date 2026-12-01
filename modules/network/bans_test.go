@@ -64,11 +64,80 @@ func TestParseMail(t *testing.T) {
 	}
 }
 
+// sambaLine is the JSON Samba's audit log writes for a sign-in, as Samba
+// 4.22 does, from the address and with the account name the client sent.
+func sambaLine(t *testing.T, status, remote, account string) string {
+	t.Helper()
+	type authentication struct {
+		Version            map[string]int `json:"version"`
+		EventID            int            `json:"eventId"`
+		LogonType          int            `json:"logonType"`
+		Status             string         `json:"status"`
+		LocalAddress       string         `json:"localAddress"`
+		RemoteAddress      string         `json:"remoteAddress"`
+		ServiceDescription string         `json:"serviceDescription"`
+		ClientDomain       string         `json:"clientDomain"`
+		ClientAccount      string         `json:"clientAccount"`
+		Workstation        string         `json:"workstation"`
+		MappedAccount      string         `json:"mappedAccount"`
+		PasswordType       string         `json:"passwordType"`
+	}
+	line, err := json.Marshal(map[string]any{
+		"timestamp": "2026-11-30T10:00:00.123456+0000", "type": "Authentication",
+		"Authentication": authentication{
+			Version: map[string]int{"major": 1, "minor": 3}, EventID: 4625, LogonType: 3, Status: status,
+			LocalAddress: "ipv4:192.168.1.10:445", RemoteAddress: remote, ServiceDescription: "SMB2",
+			ClientDomain: "WORKGROUP", ClientAccount: account, Workstation: "LAPTOP", MappedAccount: account, PasswordType: "NTLMv2",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(line)
+}
+
+func TestParseSamba(t *testing.T) {
+	for msg, want := range map[string]string{
+		sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:203.0.113.100:51234", "racksail-share-alice"): "203.0.113.100",
+		sambaLine(t, "NT_STATUS_NO_SUCH_USER", "ipv6:2001:db8::7:445", "admin"):                      "2001:db8::7",
+		sambaLine(t, "NT_STATUS_LOGON_FAILURE", "ipv6:::ffff:203.0.113.5:50000", "guest"):            "203.0.113.5",
+		// Samba once put words in front of the JSON.
+		"JSON Authentication: " + sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:203.0.113.8:2", "x"): "203.0.113.8",
+		// A name made to look like another address stays a name.
+		sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:203.0.113.9:3", `x", "remoteAddress": "ipv4:198.51.100.1:1`): "203.0.113.9",
+	} {
+		if addr, ok := ParseSamba(msg); !ok || addr.String() != want {
+			t.Errorf("ParseSamba(%q) = %v, %v; want %s", msg, addr, ok, want)
+		}
+	}
+	for _, msg := range []string{
+		sambaLine(t, "NT_STATUS_OK", "ipv4:203.0.113.100:51234", "racksail-share-alice"),
+		// A share user turned off isn't guessing, and nor is one locked
+		// out, whose password Samba doesn't check.
+		sambaLine(t, "NT_STATUS_ACCOUNT_DISABLED", "ipv4:203.0.113.100:51234", "racksail-share-alice"),
+		sambaLine(t, "NT_STATUS_ACCOUNT_LOCKED_OUT", "ipv4:203.0.113.6:1", "racksail-share-bob"),
+		sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:203.0.113.100", "no port"),
+		sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:not-an-address:1", "x"),
+		sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "unix:/run/samba/smbd.sock", "x"),
+		sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv6:fe80::1%eth0:445", "x"),
+		strings.Replace(sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:203.0.113.100:1", "x"), `"type":"Authentication"`, `"type":"Authorization"`, 1),
+		// The human-readable line, whose names could pass for an address.
+		`Auth: [SMB2,(null)] user [WORKGROUP]\[alice] at [Mon, 30 Nov 2026 10:00:00.123456 UTC] with [NTLMv2] status [NT_STATUS_WRONG_PASSWORD] workstation [LAPTOP] remote host [ipv4:203.0.113.100:51234] mapped to [WORKGROUP]\[alice]. local host [ipv4:192.168.1.10:445]`,
+		`{"type": "Authentication", "Authentication": `,
+		"",
+	} {
+		if addr, ok := ParseSamba(msg); ok {
+			t.Errorf("ParseSamba(%q) found a failure from %v", msg, addr)
+		}
+	}
+}
+
 func FuzzParsers(f *testing.F) {
 	f.Add("Failed password for root from 203.0.113.66 port 4242 ssh2")
 	f.Add("warning: unknown[203.0.113.80]: SASL LOGIN authentication failed")
+	f.Add(`{"type": "Authentication", "Authentication": {"status": "NT_STATUS_WRONG_PASSWORD", "remoteAddress": "ipv6:::ffff:203.0.113.5:445"}}`)
 	f.Fuzz(func(t *testing.T, msg string) {
-		for _, addr := range []netip.Addr{parsedSSH(msg), parsedMail(msg)} {
+		for _, addr := range []netip.Addr{parsedSSH(msg), parsedMail(msg), parsedSamba(msg)} {
 			if addr.IsValid() && addr.Is4In6() {
 				t.Fatalf("%q gave an IPv4 address written as IPv6: %v", msg, addr)
 			}
@@ -79,16 +148,18 @@ func FuzzParsers(f *testing.F) {
 func parsedSSH(msg string) netip.Addr  { a, _, _ := ParseSSH(msg); return a }
 func parsedMail(msg string) netip.Addr { a, _ := ParseMail(msg); return a }
 
-// edgeLine is a line the edge logs for a request whose WordPress sign-ins
+func parsedSamba(msg string) netip.Addr { a, _ := ParseSamba(msg); return a }
+
+// edgeLine is a line the edge logs for a request whose sign-ins to an app
 // failed, as its log writes it, as text or JSON.
-func edgeLine(t *testing.T, client string, failures int, asJSON bool) string {
+func edgeLine(t *testing.T, app, client string, failures int, asJSON bool) string {
 	t.Helper()
 	var b strings.Builder
 	var h slog.Handler = slog.NewTextHandler(&b, nil)
 	if asJSON {
 		h = slog.NewJSONHandler(&b, nil)
 	}
-	slog.New(h).Warn(edge.SignInFailedMessage, "app", edge.AppWordPress, "client", client, "host", "blog.test", "failures", failures)
+	slog.New(h).Warn(edge.SignInFailedMessage, "app", app, "client", client, "host", "blog.test", "failures", failures)
 	return strings.TrimSpace(b.String())
 }
 
@@ -118,6 +189,8 @@ func TestWatchersBanAddressesThatKeepFailing(t *testing.T) {
 		{Name: JailPanel, MaxRetry: 10, FindTime: 900, BanTime: 1800},
 		{Name: JailMail, Disabled: true, MaxRetry: 8, FindTime: 900, BanTime: 3600},
 		{Name: JailWordPress, MaxRetry: 10, FindTime: 600, BanTime: 3600},
+		{Name: JailSMB, MaxRetry: 20, FindTime: 600, BanTime: 1800},
+		{Name: JailWebDAV, MaxRetry: 20, FindTime: 600, BanTime: 3600},
 	}
 	if got := firewallOf(t, e).Status.Jails; !slices.Equal(got, want) {
 		t.Errorf("jails in the status = %+v", got)
@@ -149,9 +222,9 @@ func TestWatchersBanAddressesThatKeepFailing(t *testing.T) {
 	// What the edge logs of failed WordPress sign-ins: one request at a
 	// time, and an XML-RPC request that tried several.
 	for range 4 {
-		e.Machine.Log("racksail-edge.service", system.PriorityWarning, edgeLine(t, "203.0.113.90", 1, false))
+		e.Machine.Log("racksail-edge.service", system.PriorityWarning, edgeLine(t, edge.AppWordPress, "203.0.113.90", 1, false))
 	}
-	e.Machine.Log("racksail-edge.service", system.PriorityWarning, edgeLine(t, "203.0.113.90", 6, true))
+	e.Machine.Log("racksail-edge.service", system.PriorityWarning, edgeLine(t, edge.AppWordPress, "203.0.113.90", 6, true))
 	waitFor(t, "the WordPress ban", func() bool { return banned(t, e, JailWordPress, "203.0.113.90") })
 	if banned(t, e, JailMail, "203.0.113.80") {
 		t.Error("a watcher that is off banned an address")
@@ -197,6 +270,51 @@ func TestWatchersBanAddressesThatKeepFailing(t *testing.T) {
 			Op: changeset.OpAction, Kind: Firewall.Name(), ID: fw.ID, Action: ActionBan, Input: spec(t, in),
 		}}}); err == nil {
 			t.Errorf("banning %s was allowed", in.Address)
+		}
+	}
+}
+
+// Share users are locked out one by one, so trying one password across
+// many of them, over SMB or WebDAV, is slowed down by banning the address
+// it comes from: Samba logs each sign-in it refuses, and the edge each
+// WebDAV request whose credentials the WebDAV server refused.
+func TestWatchersBanAddressesThatKeepFailingAtShares(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	ctx := context.Background()
+	fw := firewallOf(t, e)
+	next := fw.Spec
+	next.Bans.Jails = []Jail{{Name: JailSMB, MaxRetry: 3}, {Name: JailWebDAV, MaxRetry: 3}}
+	e.MustApply(t, changeset.Request{Title: "Ban sooner", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Firewall.Name(), ID: fw.ID, Spec: spec(t, next)}}})
+	waitFor(t, "the watchers to run", func() bool { return m.bans.running.Load() })
+	time.Sleep(3 * m.bans.pollEvery)
+
+	for i := range 3 {
+		user := fmt.Sprintf("racksail-share-user%d", i)
+		e.Machine.Log("smbd.service", system.PriorityNotice, sambaLine(t, "NT_STATUS_WRONG_PASSWORD", fmt.Sprintf("ipv4:203.0.113.100:%d", 50000+i), user))
+		// Programs on the server reach Samba from the server itself, and
+		// signing in is never refused for good there.
+		e.Machine.Log("smbd.service", system.PriorityNotice, sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:127.0.0.1:40000", user))
+		e.Machine.Log("smbd.service", system.PriorityNotice, sambaLine(t, "NT_STATUS_OK", "ipv4:203.0.113.102:50000", user))
+		// A device trying an old password on a locked-out user guesses nothing.
+		e.Machine.Log("smbd.service", system.PriorityNotice, sambaLine(t, "NT_STATUS_ACCOUNT_LOCKED_OUT", "ipv4:203.0.113.103:50000", "racksail-share-bob"))
+		e.Machine.Log("racksail-edge.service", system.PriorityWarning, edgeLine(t, edge.AppWebDAV, "203.0.113.101", 1, i == 2))
+	}
+	waitFor(t, "the SMB ban", func() bool { return banned(t, e, JailSMB, "203.0.113.100") })
+	waitFor(t, "the WebDAV ban", func() bool { return banned(t, e, JailWebDAV, "203.0.113.101") })
+	if banned(t, e, JailSMB, "127.0.0.1") || banned(t, e, JailSMB, "203.0.113.102") || banned(t, e, JailSMB, "203.0.113.103") {
+		t.Error("the server itself, an address that signed in, or one refused only by a lockout was banned")
+	}
+	if banned(t, e, JailWordPress, "203.0.113.101") {
+		t.Error("WebDAV's failures counted as WordPress's")
+	}
+	list, err := m.bans.list(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for addr, words := range map[string]string{"203.0.113.100": "3 failed SMB sign-ins", "203.0.113.101": "3 failed WebDAV sign-ins"} {
+		i := slices.IndexFunc(list, func(b Ban) bool { return b.Address == addr })
+		if i < 0 || !strings.Contains(list[i].Reason, words) {
+			t.Errorf("the ban of %s = %+v", addr, list)
 		}
 	}
 }

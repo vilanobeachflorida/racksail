@@ -153,7 +153,7 @@ var sambaGlobalRules = withPatches(map[string]sambaRule{
 	"username map": fixed(sambaUserMap), "server min protocol": fixed("SMB2_10"), "smb encrypt": fixed("desired"),
 	"disable netbios": fixed("yes"), "multicast dns register": fixed("no"), "smb ports": fixed("445"), "load printers": fixed("no"),
 	"printing": fixed("bsd"), "printcap name": fixed("/dev/null"), "disable spoolss": fixed("yes"),
-	"logging": fixed("systemd"), "log level": fixed("1"), "unix extensions": fixed("no"), "wide links": fixed("no"),
+	"logging": fixed("systemd"), "log level": auditedLogLevel, "unix extensions": fixed("no"), "wide links": fixed("no"),
 	"ea support": fixed("yes"), "map to guest": oneOf("Bad User", "Never"), "guest account": fixed("nobody"),
 	"vfs objects": vfsObjects, "fruit:metadata": fixed("stream"), "fruit:model": fixed(deviceModel),
 	"fruit:posix_rename": fixed("yes"), "fruit:veto_appledouble": fixed("no"), "fruit:nfs_aces": fixed("no"),
@@ -191,6 +191,13 @@ func withPatches(own, patches map[string]sambaRule) map[string]sambaRule {
 		out[k] = r
 	}
 	return out
+}
+
+// auditedLogLevel is the log level renderSamba writes: Racksail's own or
+// one a patch asked for, with the sign-ins Samba refuses logged.
+func auditedLogLevel(v string) bool {
+	level, audit, ok := strings.Cut(v, " ")
+	return ok && audit == sambaAuthAudit && intRange(0, 3)(level)
 }
 
 var sambaSection = regexp.MustCompile(`^\[([^\]]*)\]$`)

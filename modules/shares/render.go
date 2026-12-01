@@ -17,6 +17,12 @@ const (
 	recycleDir   = ".recycle"
 )
 
+// sambaAuthAudit has Samba log the sign-ins it refuses, as JSON, for the
+// network module's brute-force watchers to ban the addresses that keep
+// failing. Its human-readable lines give the user and computer names a
+// client sent unquoted, which could pass for another address.
+const sambaAuthAudit = "auth_json_audit:2"
+
 // snapshotDir is where a share's snapshots go: beside its volume rather
 // than in it, so they never show up in the share or count against its
 // quota, and named after the volume, so no two shares share one.
@@ -89,6 +95,15 @@ type sambaLine struct{ key, value string }
 
 // sambaLines are a section's settings in the order they are written.
 type sambaLines []sambaLine
+
+func (s sambaLines) get(key string) string {
+	for _, l := range s {
+		if l.key == key {
+			return l.value
+		}
+	}
+	return ""
+}
 
 func (s *sambaLines) set(key, value string) {
 	for i := range *s {
@@ -173,6 +188,8 @@ func renderSamba(c sambaConfig) []byte {
 		g.set("fruit:delete_empty_adfiles", "yes")
 	}
 	g.patch(c.Global.Extra)
+	// The refused sign-ins are logged at whatever level a patch asked for.
+	g.set("log level", g.get("log level")+" "+sambaAuthAudit)
 	g.write(&b)
 	shares := slices.Clone(c.Shares)
 	slices.SortFunc(shares, func(a, b sambaShare) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })

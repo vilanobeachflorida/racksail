@@ -103,7 +103,10 @@ func TestShareFlow(t *testing.T) {
 	if groups := te.read(t, webdavGroupsFile); !strings.Contains(groups, "family: alice bob") {
 		t.Errorf("the WebDAV server's groups:\n%s", groups)
 	}
-	if pubs, _ := te.edge.Publications(ctx, te.Store, mustResource(t, te)); len(pubs) != 1 || pubs[0].Upstream.Address != webdavSocket {
+	// The WebDAV server sees every client come from the edge, so the edge
+	// tells the network module whose sign-ins it refused.
+	if pubs, _ := te.edge.Publications(ctx, te.Store, mustResource(t, te)); len(pubs) != 1 || pubs[0].Upstream.Address != webdavSocket ||
+		pubs[0].SignIns != capabilities.EdgeWebDAVSignIns {
 		t.Errorf("the edge publishes %+v", pubs)
 	}
 	s := te.share(t, media)

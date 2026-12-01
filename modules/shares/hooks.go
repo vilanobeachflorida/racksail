@@ -384,6 +384,9 @@ func (m *Module) contributeAccess(ctx context.Context, rd store.Reader, cs *chan
 		plan, err := edge.Publish(ctx, rd, capabilities.PublishRequest{Owner: modOwner, Publications: []capabilities.EdgePublication{{
 			Name: webdavPublication, Host: set.WebDAVHost, Access: capabilities.EdgePublic,
 			Upstream: capabilities.EdgeUpstream{Network: "unix", Address: webdavSocket},
+			// The WebDAV server sees every client come from the edge, so the
+			// edge tells the network module whose sign-ins fail.
+			SignIns: capabilities.EdgeWebDAVSignIns,
 		}}})
 		if err != nil {
 			return err

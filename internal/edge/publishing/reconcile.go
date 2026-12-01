@@ -42,6 +42,7 @@ func (s *Service) route(obj *publication) (edge.Route, error) {
 	p := obj.Spec
 	r := edge.Route{
 		ID: webRouteID, Owner: obj.ID, Hosts: []string{p.Host}, Path: p.Path, TLS: edge.TLS{Mode: edge.TLSAuto},
+		SignIns: string(p.SignIns),
 		Handler: edge.Handler{
 			Type: edge.HandleProxy, StripPath: p.StripPath, HealthPath: p.HealthPath,
 			Upstreams: []edge.Upstream{{Network: p.Upstream.Network, Address: p.Upstream.Address, TLS: p.Upstream.TLS}},

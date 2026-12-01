@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,19 +25,20 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-// The brute-force watchers read what SSH, the mail servers and the edge log
-// to the journal, and the panel's own record of failed sign-ins, count the
-// failures of each address, and ban an address that fails too often within
-// a while by putting it in one of the firewall's ban sets, from which it
-// drops out on its own when the ban ends. An IPv6 address counts, and is
-// banned, with the network it is in, a /64 unless the bans' settings say,
-// since one customer is given a whole network to pick addresses from.
+// The brute-force watchers read what SSH, the mail servers, Samba and the
+// edge log to the journal, and the panel's own record of failed sign-ins,
+// count the failures of each address, and ban an address that fails too
+// often within a while by putting it in one of the firewall's ban sets,
+// from which it drops out on its own when the ban ends. An IPv6 address
+// counts, and is banned, with the network it is in, a /64 unless the bans'
+// settings say, since one customer is given a whole network to pick
+// addresses from.
 
 // watchedUnits are the units whose journal the watchers read.
 var watchedUnits = []string{
 	"ssh.service", "sshd.service",
 	"postfix@-.service", "postfix.service", "cyrus-imapd.service", "dovecot.service",
-	"racksail-edge.service",
+	"smbd.service", "racksail-edge.service",
 }
 
 // pollInterval is how often the watchers read what is new.
@@ -97,6 +99,61 @@ func ParseMail(message string) (netip.Addr, bool) {
 		}
 	}
 	return netip.Addr{}, false
+}
+
+// sambaFailures are the statuses of SMB sign-ins that guessed a password
+// or a user wrong. Samba refuses a locked-out user before it checks the
+// password, so those sign-ins guess nothing and don't count: a device
+// that keeps trying an old password isn't banned on top of the lockout.
+var sambaFailures = map[string]bool{
+	"NT_STATUS_WRONG_PASSWORD": true, "NT_STATUS_NO_SUCH_USER": true, "NT_STATUS_LOGON_FAILURE": true,
+}
+
+// ParseSamba reads a failed SMB sign-in from the JSON Samba's audit log
+// writes for it, with or without the words it once put in front, and
+// returns the address it came from. JSON keeps the user and computer
+// names a client sends to their own strings, where its human-readable
+// line would let them pass for another address.
+func ParseSamba(message string) (netip.Addr, bool) {
+	start := strings.IndexByte(message, '{')
+	if start < 0 {
+		return netip.Addr{}, false
+	}
+	var doc struct {
+		Type           string `json:"type"`
+		Authentication struct {
+			Status        string `json:"status"`
+			RemoteAddress string `json:"remoteAddress"`
+		} `json:"Authentication"`
+	}
+	if json.Unmarshal([]byte(message[start:]), &doc) != nil || doc.Type != "Authentication" || !sambaFailures[doc.Authentication.Status] {
+		return netip.Addr{}, false
+	}
+	return sambaAddress(doc.Authentication.RemoteAddress)
+}
+
+// sambaAddress reads an address as Samba writes one, such as
+// ipv4:203.0.113.7:51234 or ipv6:2001:db8::7:51234: the family, the
+// address and the port.
+func sambaAddress(s string) (netip.Addr, bool) {
+	rest, ok := strings.CutPrefix(s, "ipv4:")
+	if !ok {
+		if rest, ok = strings.CutPrefix(s, "ipv6:"); !ok {
+			return netip.Addr{}, false
+		}
+	}
+	i := strings.LastIndexByte(rest, ':')
+	if i < 0 {
+		return netip.Addr{}, false
+	}
+	if _, err := strconv.ParseUint(rest[i+1:], 10, 16); err != nil {
+		return netip.Addr{}, false
+	}
+	a, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(rest[:i], "["), "]"))
+	if err != nil || a.Zone() != "" {
+		return netip.Addr{}, false
+	}
+	return a.Unmap(), true
 }
 
 // banRecord is a ban the panel knows the reason of.
@@ -299,8 +356,16 @@ func (b *banManager) entry(ctx context.Context, e system.JournalEntry) {
 			b.fail(ctx, jail, addr, e.Time)
 		}
 	case "racksail-edge.service":
-		if f, ok := edge.ParseSignInFailure(e.Message); ok && f.App == edge.AppWordPress {
+		f, ok := edge.ParseSignInFailure(e.Message)
+		switch {
+		case ok && f.App == edge.AppWordPress:
 			b.failMany(ctx, JailWordPress, f.Client, e.Time, f.Failures)
+		case ok && f.App == edge.AppWebDAV:
+			b.failMany(ctx, JailWebDAV, f.Client, e.Time, f.Failures)
+		}
+	case "smbd.service":
+		if addr, ok := ParseSamba(e.Message); ok {
+			b.fail(ctx, JailSMB, addr, e.Time)
 		}
 	default:
 		if addr, ok := ParseMail(e.Message); ok {
@@ -465,6 +530,10 @@ func jailTitle(jail string) string {
 		return "mail"
 	case JailWordPress:
 		return "WordPress"
+	case JailSMB:
+		return "SMB"
+	case JailWebDAV:
+		return "WebDAV"
 	}
 	return jail
 }
@@ -554,7 +623,7 @@ func (b *banManager) forget(ctx context.Context, p netip.Prefix) {
 // Ban is one address the firewall bans now.
 type Ban struct {
 	Address string `json:"address" doc:"The banned address or network" example:"203.0.113.66"`
-	Jail    string `json:"jail" enum:"ssh,sftp,panel,mail,wordpress,manual" doc:"What banned it"`
+	Jail    string `json:"jail" enum:"ssh,sftp,panel,mail,wordpress,smb,webdav,manual" doc:"What banned it"`
 	// Remaining is how long the ban lasts still.
 	Remaining time.Duration `json:"remaining" doc:"How much longer the ban lasts, in nanoseconds"`
 	Until     time.Time     `json:"until" doc:"When the ban ends"`

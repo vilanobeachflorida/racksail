@@ -41,7 +41,7 @@ Both are on unless you turn them off under **Settings → Shares**, as you might
 
 Share users are the people who sign in to shares, each with a name and password of their own. They aren't people who sign in to the panel, and they can't sign in to the server any other way. **Shares → Share users** adds them, sets new passwords, changes their groups, and turns them off without removing them. Names are up to 17 lowercase letters, digits, dots, dashes and underscores, starting with a letter. Passwords are at least 8 characters and at most 72 bytes, on one line: the WebDAV server reads no more than 72 bytes of a password, which is 72 letters without accents and fewer with them. A password outside those is refused in the preview, whether it comes from the screens, the API, the command line or the assistant, before anything is made. Samba and the WebDAV server take a new password once the change is applied.
 
-Guessing a share user's password is slowed down by lockouts, as signing in to the panel is. A share user who gives 10 wrong passwords within 15 minutes is locked out for 15 minutes, wherever the guesses come from; both numbers are in the module's settings. Samba counts the wrong passwords given over SMB and locks the user out of SMB, and Racksail counts those the WebDAV server logs and locks the user out of WebDAV, each by itself. Lockouts go by share user rather than by address, since every WebDAV client reaches the WebDAV server through the edge, and programs on the server reach Samba from the server itself.
+Guessing a share user's password is slowed down by lockouts, as signing in to the panel is. A share user who gives 10 wrong passwords within 15 minutes is locked out for 15 minutes, wherever the guesses come from; both numbers are in the module's settings. Samba counts the wrong passwords given over SMB and locks the user out of SMB, and Racksail counts those the WebDAV server logs and locks the user out of WebDAV, each by itself. Lockouts go by share user, since every WebDAV client reaches the WebDAV server through the edge, and programs on the server reach Samba from the server itself. Trying one password on many share users is slowed down by address instead: the network module's SMB and WebDAV watchers ban an address that keeps failing to sign in, from the sign-ins Samba refuses and those the edge sees the WebDAV server refuse, as its **Bans** say.
 
 **Shares → Share users** says until when someone is locked out of WebDAV, with **Let them sign in again** beside them to end the lockout at once. Samba doesn't say whom it locked out, so **Let them sign in again** is also in each share user's menu, and ends both lockouts.
 
@@ -99,7 +99,7 @@ The server speaks NFS version 4 only, on port 2049. Only the server's own shares
 
 ## WebDAV
 
-WebDAV shares are served through the edge with HTTPS, at the WebDAV host name, and people sign in with their share user. WebDAV works from file managers on every system and from phone apps, and from anywhere the edge is reached. The WebDAV server sleeps until a client connects.
+WebDAV shares are served through the edge with HTTPS, at the WebDAV host name, and people sign in with their share user. WebDAV works from file managers on every system and from phone apps, and from anywhere the edge is reached. The WebDAV server sleeps until a client connects. A share user who tries what the share doesn't allow them, such as changing files in a share they may only read, is told they aren't allowed rather than asked for their password again.
 
 ## The firewall
 

@@ -23,6 +23,8 @@ const (
 	JailPanel     = "panel"
 	JailMail      = "mail"
 	JailWordPress = "wordpress"
+	JailSMB       = "smb"
+	JailWebDAV    = "webdav"
 	// JailManual holds the bans people make by hand.
 	JailManual = "manual"
 )
@@ -34,11 +36,17 @@ var jailDefaults = map[string]Jail{
 	JailPanel:     {Name: JailPanel, MaxRetry: 10, FindTime: 900, BanTime: 1800},
 	JailMail:      {Name: JailMail, MaxRetry: 8, FindTime: 900, BanTime: 3600},
 	JailWordPress: {Name: JailWordPress, MaxRetry: 10, FindTime: 600, BanTime: 3600},
+	// File sharing clients try a saved password again on their own, often
+	// several requests at once, so they take more failures to ban; each
+	// share user is locked out after fewer, and these slow down trying a
+	// password across many of them.
+	JailSMB:    {Name: JailSMB, MaxRetry: 20, FindTime: 600, BanTime: 1800},
+	JailWebDAV: {Name: JailWebDAV, MaxRetry: 20, FindTime: 600, BanTime: 3600},
 }
 
 // watchedJails are the jails a watcher fills, in the order screens show
 // them.
-var watchedJails = []string{JailSSH, JailSFTP, JailPanel, JailMail, JailWordPress}
+var watchedJails = []string{JailSSH, JailSFTP, JailPanel, JailMail, JailWordPress, JailSMB, JailWebDAV}
 
 // manualBanTime is how long a ban by hand lasts unless it says.
 const manualBanTime = 24 * time.Hour

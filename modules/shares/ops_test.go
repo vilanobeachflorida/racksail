@@ -394,6 +394,15 @@ func TestSambaConfigInputRefusesWhatRacksailDoesNotWrite(t *testing.T) {
 	if err := (SambaConfigInput{Config: []byte(lowered)}).Validate(); err == nil {
 		t.Error("a configuration taking SMB1 was accepted")
 	}
+	// Samba logs the sign-ins it refuses for the brute-force watchers, and
+	// nothing of them beyond that.
+	if !strings.Contains(base, "   log level = 1 "+sambaAuthAudit+"\n") {
+		t.Errorf("the configuration doesn't log refused sign-ins:\n%s", base)
+	}
+	verbose := strings.Replace(base, "log level = 1 "+sambaAuthAudit, "log level = 1 auth:10", 1)
+	if err := (SambaConfigInput{Config: []byte(verbose)}).Validate(); err == nil {
+		t.Error("a configuration logging sign-ins in full was accepted")
+	}
 }
 
 // Every share's section Racksail writes names its path, so one that names

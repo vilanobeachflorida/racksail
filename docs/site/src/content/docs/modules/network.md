@@ -133,6 +133,10 @@ Addresses that keep failing to sign in are banned for a while. Watchers read wha
 | Panel | The panel's failed sign-ins, from the audit log | 10 failures in 15 minutes | 30 minutes |
 | Mail | The failed authentications of Postfix, Dovecot and Cyrus | 8 failures in 15 minutes | 1 hour |
 | WordPress | Sign-ins to `wp-login.php` and through `xmlrpc.php` that fail, which the edge, the web server in front of every site, logs; one XML-RPC call can count many | 10 failures in 10 minutes | 1 hour |
+| SMB | The sign-ins to shares Samba refuses for a wrong password or user name, from its audit log | 20 failures in 10 minutes | 30 minutes |
+| WebDAV | Requests to shares over WebDAV whose password or user name the WebDAV server refuses, which the edge logs, since the WebDAV server sees every request come from the edge | 20 failures in 10 minutes | 1 hour |
+
+File sharing clients try a saved password again by themselves, often several requests at once, so the SMB and WebDAV watchers take more failures to ban; the shares module locks each share user out after fewer, and these watchers slow down trying one password across many share users. Sign-ins Samba refuses because the share user is locked out don't count, since Samba doesn't check their password; the edge can't tell those from wrong passwords over WebDAV, so there they count. A share user who tries what a share doesn't allow them, such as writing to a share they may only read, is refused without counting. Programs reaching a service over the server's own loopback addresses are never banned.
 
 Each watcher can be turned off or given other numbers in the firewall's settings. With escalation, which is on unless turned off, an address banned again is banned for twice as long each time, up to a week. Addresses on the allow list and on the ban settings' ignore list are never banned. An IPv6 address counts, and is banned, with the `/64` it is in, since one customer is given a whole network to pick addresses from; the ban settings can name another size, from `/48` to `/128`.
 
