@@ -385,10 +385,24 @@ func TestMediaPastTheCheckIsReadOnceLive(t *testing.T) {
 	entries = append(entries, [2]string{"media/zz-shell.jpg", "GIF89a" + evalShell})
 	e.write(t, path.Join(uploads, "u0000000000000006.zip"), zipInOrder(t, entries))
 	steppingClock(t)
-	if _, err := e.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000006.zip"}); err != nil {
+	cs, err := e.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000006.zip"})
+	if err != nil {
 		t.Fatalf("the deploy with more media than the check reads in its time = %v", err)
 	}
-	second := e.siteObj(t, blog).Status.Release
+	// The check once live starts when the deploy's job is done, so it may
+	// have rolled the site back before its status is read here: the
+	// release the deploy made live is the one its change set wrote.
+	history, err := e.Store.History(ctx, blog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := ""
+	for _, v := range history {
+		var spec web.SiteSpec
+		if v.ChangeSet == cs.ID && json.Unmarshal(v.Spec, &spec) == nil {
+			second = spec.Release
+		}
+	}
 	if second == first || second == "" {
 		t.Fatalf("live %q after the deploy", second)
 	}
