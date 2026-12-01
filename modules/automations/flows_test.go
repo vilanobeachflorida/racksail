@@ -643,12 +643,77 @@ func TestImportAndDelete(t *testing.T) {
 	if made, err := Workflow.Get(ctx, e.Store, req.Changes[0].ID); err != nil || made.Spec.Identity.Owner != e.Admin.ID {
 		t.Errorf("the person responsible for an imported workflow = %+v, %v", made, err)
 	}
+}
 
-	simple := e.create(t, server, WorkflowSpec{Name: "short", Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}})
-	e.settle(t, e.runNow(t, simple.ID, RunInput{}).ID)
-	e.MustApply(t, changeset.Request{Title: "Delete", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Workflow.Name(), ID: simple.ID}}})
-	if runs, _, _ := e.m.records().Runs(ctx, runQuery{Workflows: []store.ID{simple.ID}}); len(runs) != 0 {
-		t.Errorf("a deleted workflow's runs = %d", len(runs))
+// Deleting a workflow ends its runs that haven't ended and keeps its run
+// history, which lists of runs leave out while it is gone; undoing the
+// deletion brings it back with its runs, and its schedules count afresh.
+func TestDeleteKeepsHistory(t *testing.T) {
+	e := newEnv(t)
+	wf := e.create(t, store.ServerScope(), WorkflowSpec{
+		Name:     "Napper",
+		Triggers: []Trigger{{ID: "hourly", Type: TriggerSchedule, Schedule: "0 * * * *"}},
+		Steps:    []Step{{ID: "nap", Type: StepWait, Wait: &WaitStep{Duration: "10m"}}},
+	})
+	done := e.settle(t, e.runNow(t, wf.ID, RunInput{}).ID)
+	e.clock.Add(11 * time.Minute)
+	if done = e.settle(t, done.ID); done.State != RunSucceeded {
+		t.Fatalf("the first run = %s %s", done.State, done.Error)
+	}
+	napping := e.settle(t, e.runNow(t, wf.ID, RunInput{}).ID)
+	if napping.State != RunWaiting {
+		t.Fatalf("the second run = %s", napping.State)
+	}
+	mark := markSchedule + string(wf.ID) + "/hourly"
+	e.m.tick(ctx)
+	if got, err := e.m.records().Mark(ctx, mark); err != nil || got == "" {
+		t.Fatalf("the schedule's mark = %q, %v", got, err)
+	}
+	listed := func() int {
+		t.Helper()
+		ids, err := readableWorkflows(auth.WithActor(ctx, e.Admin), e.Services, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := e.m.records().Count(ctx, runQuery{Workflows: ids})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := listed(); n != 2 {
+		t.Fatalf("runs listed = %d", n)
+	}
+
+	cs := e.MustApply(t, changeset.Request{Title: "Delete", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Workflow.Name(), ID: wf.ID}}})
+	got, err := e.m.records().Run(ctx, napping.ID)
+	if err != nil || got.State != RunCanceled || got.Error != "the workflow was deleted" || got.Steps[0].State != StepCanceled {
+		t.Fatalf("the deleted workflow's open run = %+v, %v", got, err)
+	}
+	if kept, err := e.m.records().Count(ctx, runQuery{Workflows: []store.ID{wf.ID}}); err != nil || kept != 2 {
+		t.Errorf("the deleted workflow's runs kept = %d, %v", kept, err)
+	}
+	if got, err := e.m.records().Mark(ctx, mark); err != nil || got != "" {
+		t.Errorf("the deleted workflow's schedule mark = %q, %v", got, err)
+	}
+	if n := listed(); n != 0 {
+		t.Errorf("runs listed while the workflow is gone = %d", n)
+	}
+
+	// Three hours later the deletion is undone: the workflow is back with
+	// its runs, and its schedule starts counting again rather than making
+	// up for the hours it was gone.
+	e.clock.Add(3 * time.Hour)
+	if _, err := e.Pipeline.Undo(ctx, changeset.UndoRequest{Actor: e.Admin, ChangeSet: cs.ID}); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	if back, err := Workflow.Get(ctx, e.Store, wf.ID); err != nil || back.Deleted() {
+		t.Fatalf("the workflow after undoing its deletion = %+v, %v", back, err)
+	}
+	e.m.tick(ctx)
+	if n := listed(); n != 2 {
+		t.Errorf("runs listed once the workflow is back = %d, want its 2 runs and none for the hours it was gone", n)
 	}
 }
 

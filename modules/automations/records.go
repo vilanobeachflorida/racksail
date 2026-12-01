@@ -204,6 +204,8 @@ type records interface {
 	Mark(ctx context.Context, key string) (string, error)
 	SetMark(ctx context.Context, key, value string) error
 	DeleteMarks(ctx context.Context, prefix string) error
+	// Clear deletes every run and mark.
+	Clear(ctx context.Context) error
 }
 
 var errNoRun = errors.New("no such run")
@@ -410,6 +412,16 @@ func (s *sqlRecords) SetMark(ctx context.Context, key, value string) error {
 func (s *sqlRecords) DeleteMarks(ctx context.Context, prefix string) error {
 	_, err := s.db.Exec(ctx, `DELETE FROM automations_marks WHERE substr(key, 1, ?) = ?`, len(prefix), prefix)
 	return err
+}
+
+func (s *sqlRecords) Clear(ctx context.Context) error {
+	return s.db.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM automations_runs`); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM automations_marks`)
+		return err
+	})
 }
 
 func clampLimit(n int) int {
@@ -643,5 +655,12 @@ func (s *memoryRecords) DeleteMarks(ctx context.Context, prefix string) error {
 			delete(s.marks, k)
 		}
 	}
+	return nil
+}
+
+func (s *memoryRecords) Clear(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.runs, s.marks = map[store.ID][]byte{}, map[string]string{}
 	return nil
 }

@@ -113,6 +113,8 @@ A run reads with the workflow's identity, which may read everything where the wo
 
 The module's settings say for how many days the history of runs that ended is kept, and how many runs that ended each workflow keeps at most, older ones going first. Runs that haven't ended are kept, however old.
 
+Deleting a workflow cancels its runs that haven't ended and keeps its run history, which lists of runs leave out while the workflow is gone, for as long as the settings keep history. Undoing the deletion brings the workflow back with its runs; its schedules start counting again rather than making up for the time it was gone.
+
 ### Failure alerts
 
 **When a run fails, tell** names who hears about failed runs: people, email addresses or notification channels. The message says why it failed and links to the run. Failed dry runs tell nobody. Failures are also on the event timeline as `automations.run.failed`, which notification rules and other workflows can follow.
@@ -172,4 +174,4 @@ Two hook points let add-ons take part in runs. `automations.run.before` runs bef
 
 ## Turning the module off
 
-Turning the module off stops every trigger and pauses runs where they are, and keeps the workflows and their history. Webhooks stop answering while it is off, as if they didn't exist, and nothing can start a run. Turning it on again carries on the runs that were going on; schedules missed meanwhile fire once, and events that happened meanwhile don't start runs. Removing the module deletes the workflows and their run history unless you choose to keep them.
+Turning the module off stops every trigger and pauses runs where they are, and keeps the workflows and their history. Webhooks stop answering while it is off, as if they didn't exist, and nothing can start a run. Turning it on again carries on the runs that were going on; schedules missed meanwhile fire once, and events that happened meanwhile don't start runs. Removing the module deletes the workflows and the run history, that of workflows deleted before included, unless you choose to keep them.

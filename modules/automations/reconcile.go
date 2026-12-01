@@ -105,7 +105,7 @@ func sameRuns(before, after *store.Object[WorkflowSpec, WorkflowStatus]) bool {
 }
 
 // Apply keeps the workflow's status, when its schedules next fire. A
-// deleted workflow's runs go with it.
+// deleted workflow's open runs end, and its history stays.
 func (r *workflowReconciler) Apply(ctx context.Context, obj *store.Object[WorkflowSpec, WorkflowStatus], plan reconcile.Plan, ex reconcile.Executor) (WorkflowStatus, error) {
 	st := obj.Status
 	now := r.m.clock()
@@ -113,11 +113,7 @@ func (r *workflowReconciler) Apply(ctx context.Context, obj *store.Object[Workfl
 		return st, err
 	}
 	if obj.Deleted() {
-		rec := r.m.records()
-		if err := rec.DeleteRuns(ctx, obj.ID); err != nil {
-			return st, err
-		}
-		return st, rec.DeleteMarks(ctx, markSchedule+string(obj.ID)+"/")
+		return st, r.m.workflowDeleted(ctx, obj.ID)
 	}
 	st.Next = r.m.nextRuns(ctx, obj)
 	r.m.kick()
