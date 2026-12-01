@@ -15,6 +15,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -232,6 +233,7 @@ func (m *Module) checkApp(ctx context.Context, svc serviceSet, app *store.Object
 	// image as its update all the same.
 	check.Available = newer(check.Latest, known)
 	m.updates.set(app.ID, "", updateInfo{Image: check.Image, Latest: check.Latest, Checked: now, Err: check.Error})
+	svc.recordCheck(app.ID)
 	if check.Available && m.updates.notify(app.ID, "", check.Latest) {
 		m.publish(ctx, svc, events.Event{
 			Type: EventAppUpdateAvailable.Name, Severity: EventAppUpdateAvailable.Severity, Subject: app.ID, Kind: AppKind.Name(), Scope: app.Scope,
@@ -315,6 +317,7 @@ func (m *Module) checkStack(ctx context.Context, svc serviceSet, st *store.Objec
 		}
 		checks = append(checks, c)
 	}
+	svc.recordCheck(st.ID)
 	return checks, nil
 }
 
@@ -326,6 +329,15 @@ type serviceSet struct {
 	secrets secrets.Store
 	bus     events.Bus
 	pipe    changeset.Pipeline
+	modules *modules.Manager
+}
+
+// recordCheck has an owner whose images were just checked reconciled
+// again, which writes what the check found to its status: the pages that
+// show an app or a stack read it there, and would otherwise show the
+// check before until the next resync.
+func (svc serviceSet) recordCheck(id store.ID) {
+	svc.modules.Enqueue(id, "its images were checked for updates")
 }
 
 func (m *Module) serviceSet() (serviceSet, error) {
@@ -333,7 +345,7 @@ func (m *Module) serviceSet() (serviceSet, error) {
 	if svc == nil || svc.Store == nil || svc.Agent == nil {
 		return serviceSet{}, errNoServices
 	}
-	return serviceSet{store: svc.Store, agent: svc.Agent, caps: svc.Capabilities, secrets: svc.Secrets, bus: svc.Events, pipe: svc.Pipeline}, nil
+	return serviceSet{store: svc.Store, agent: svc.Agent, caps: svc.Capabilities, secrets: svc.Secrets, bus: svc.Events, pipe: svc.Pipeline, modules: svc.Modules}, nil
 }
 
 // publish sends an event with its data.

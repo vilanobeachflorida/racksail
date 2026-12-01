@@ -1061,7 +1061,7 @@ func (m *Module) workloadUpdates(ctx context.Context, svc *modules.Services, kin
 	if _, err := loadWorkload(ctx, svc, kind, id); err != nil {
 		return nil, err
 	}
-	set := serviceSet{store: svc.Store, agent: svc.Agent, caps: svc.Capabilities, secrets: svc.Secrets, bus: svc.Events}
+	set := serviceSet{store: svc.Store, agent: svc.Agent, caps: svc.Capabilities, secrets: svc.Secrets, bus: svc.Events, modules: svc.Modules}
 	out := []UpdateCheck{}
 	if kind == AppKind.Name() {
 		app, err := AppKind.Get(ctx, svc.Store, id)
