@@ -6,8 +6,9 @@ import { railEntry } from "./rail";
 // Turning modules on and off on the modules page, alone and a profile at a
 // time, with the rail following each change as it applies.
 
+/** A module's card: a group in its category's section, which may share its name. */
 function moduleCard(page: Page, name: string) {
-  return page.getByRole("region", { name, exact: true });
+  return page.getByRole("group", { name, exact: true });
 }
 
 test("turns modules on and off, and the rail follows", async ({ page }) => {

@@ -17,7 +17,7 @@ test("installs a container app and publishes it through the edge", async ({ page
   await expect(page.getByRole("checkbox", { name: "Publish it with HTTPS through the server's web edge" })).toBeChecked();
   await page.getByRole("textbox", { name: "Host name" }).fill("whoami.example.com");
   await page.getByRole("radio", { name: "Everyone, for interfaces with a sign-in of their own" }).click();
-  await page.getByRole("button", { name: "Review" }).click();
+  await page.getByRole("button", { name: "Preview the change" }).click();
   await applyPreview(page, "Install whoami");
 
   await expect(page.getByRole("heading", { level: 1, name: "whoami" })).toBeVisible({ timeout: 60_000 });

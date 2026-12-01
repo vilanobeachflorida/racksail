@@ -94,7 +94,7 @@ test("schedules a backup, runs it, and restores a file and a database from it", 
     await page.goto("/backups/destinations/new");
     await page.getByRole("textbox", { name: "Name" }).fill("local-disk");
     await expect(page.getByRole("radio", { name: /^This server/ })).toBeChecked();
-    await page.getByRole("button", { name: "Preview" }).click();
+    await page.getByRole("button", { name: "Preview the change" }).click();
     await applyPreview(page, "Add the destination local-disk");
     await expect(page.getByRole("heading", { level: 1, name: "local-disk" })).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText("Ready", { exact: true })).toBeVisible({ timeout: 120_000 });
@@ -109,7 +109,7 @@ test("schedules a backup, runs it, and restores a file and a database from it", 
     await expect(page.getByRole("radio", { name: "Every account, those opened later too" })).toBeChecked();
     await expect(page.getByRole("radio", { name: "Every day" })).toBeChecked();
     await page.getByRole("checkbox", { name: /^local-disk/ }).check();
-    await page.getByRole("button", { name: "Preview" }).click();
+    await page.getByRole("button", { name: "Preview the change" }).click();
     await applyPreview(page, "Add the policy nightly");
     await expect(page.getByRole("heading", { level: 1, name: "nightly" })).toBeVisible({ timeout: 60_000 });
     await expect(fact(page, "How often")).toHaveText("Every day");

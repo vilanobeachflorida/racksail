@@ -23,7 +23,7 @@ async function share(page: Page, name: string, pool: string): Promise<void> {
   await expect(page.getByRole("combobox", { name: "Pool" })).toContainText(pool);
   await expect(page.getByRole("checkbox", { name: "SMB" })).toBeChecked();
   await page.getByRole("radio", { name: "Guests may read", exact: true }).click();
-  await page.getByRole("button", { name: "Review the share" }).click();
+  await page.getByRole("button", { name: "Preview the share" }).click();
   await applyPreview(page, `Share ${name}`);
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText("Ready", { exact: true })).toBeVisible({ timeout: 120_000 });
@@ -39,7 +39,7 @@ test("builds a Btrfs mirror on two disks and shares a folder on it", async ({ pa
   await expect(page.getByRole("radio", { name: /^RAID 1, mirrored/ })).toBeChecked();
   await page.getByRole("textbox", { name: "Name" }).fill("tank");
   await page.getByRole("checkbox", { name: /^Make it the default pool/ }).check();
-  await page.getByRole("button", { name: "Preview" }).click();
+  await page.getByRole("button", { name: "Preview the change" }).click();
   await applyPreview(page);
 
   await expect(page.getByRole("heading", { level: 1, name: "tank" })).toBeVisible({ timeout: 60_000 });
@@ -65,7 +65,7 @@ test("builds a parity array on simulated disks and shares a folder on it", async
   await page.getByRole("textbox", { name: "Name" }).fill("media");
   await page.getByRole("checkbox", { name: /^Make it the default pool/ }).check();
   await expect(page.getByText("Creating the pool formats S0002, H0001, and H0002.")).toBeVisible();
-  await page.getByRole("button", { name: "Preview" }).click();
+  await page.getByRole("button", { name: "Preview the change" }).click();
   await expect(page.getByRole("dialog").getByText("snapraid", { exact: true })).toBeVisible();
   await applyPreview(page);
 

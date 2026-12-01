@@ -27,7 +27,7 @@ async function deploy(page: Page, ref?: string): Promise<void> {
   if (ref) {
     await dialog.getByRole("textbox", { name: "Ref" }).fill(ref);
   }
-  await dialog.getByRole("button", { name: "Preview" }).click();
+  await dialog.getByRole("button", { name: "Preview the change" }).click();
   await applyPreview(page);
 }
 
@@ -54,7 +54,7 @@ test("creates a site from Git with its DNS and certificate, deploys, rolls back,
     await page.getByRole("textbox", { name: "Short name" }).fill("demo");
     await page.getByRole("textbox", { name: "Repository" }).fill(repository);
     await page.getByRole("textbox", { name: "Branch" }).fill("main");
-    await page.getByRole("button", { name: "Review" }).click();
+    await page.getByRole("button", { name: "Preview the change" }).click();
     // The zone is this server's, so the site's records come with it.
     const preview = page.getByRole("dialog", { name: "Preview the change" });
     await expect(preview).toContainText("dns.record");
@@ -114,7 +114,7 @@ test("creates a site from Git with its DNS and certificate, deploys, rolls back,
     await page.getByRole("menuitem", { name: "Push to production" }).click();
     const push = page.getByRole("dialog", { name: "Push to production" });
     await push.getByRole("switch", { name: "Files" }).click();
-    await push.getByRole("button", { name: "Preview" }).click();
+    await push.getByRole("button", { name: "Preview the change" }).click();
     await applyPreview(page);
     await serves(panel, "demo.example.com", nextPage);
     // Production keeps what was pushed, as its overview says.
@@ -136,7 +136,7 @@ test("installs a site from the catalog", async ({ page, panel, catalog }) => {
   await page.getByRole("button", { name: "Continue" }).click();
   // With one account, it goes there.
   await expect(page.getByText("It goes into Acme.")).toBeVisible();
-  await page.getByRole("button", { name: "Review the change" }).click();
+  await page.getByRole("button", { name: "Preview the change" }).click();
   await applyPreview(page, /Install Static site/);
   await expect(page).toHaveURL(/\/marketplace\/installed\/inst_/, { timeout: 60_000 });
   await expect(page.getByRole("heading", { level: 1, name: "Static site" })).toBeVisible();

@@ -25,7 +25,7 @@ test("adds a mail domain and a mailbox, and checks and fixes the domain's delive
     await choose(page, page.getByRole("combobox", { name: /^Account/ }), "Acme");
     await page.getByRole("textbox", { name: /^Domain/ }).fill("example.com");
     await expect(page.getByRole("radio", { name: "Keep them in this server's DNS" })).toBeChecked();
-    await page.getByRole("button", { name: "Review the change" }).click();
+    await page.getByRole("button", { name: "Preview the change" }).click();
     await applyPreview(page);
     await expect(page.getByRole("heading", { level: 1, name: "example.com" })).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText("Ready", { exact: true })).toBeVisible({ timeout: 120_000 });
@@ -40,7 +40,7 @@ test("adds a mail domain and a mailbox, and checks and fixes the domain's delive
     // The panel makes a password up, for whoever gives it to Jo.
     await page.getByRole("button", { name: "Make one up" }).click();
     await expect(page.getByRole("textbox", { name: /^Password/ })).not.toHaveValue("");
-    await page.getByRole("button", { name: "Review the change" }).click();
+    await page.getByRole("button", { name: "Preview the change" }).click();
     await applyPreview(page);
     await expect(page.getByRole("heading", { level: 1, name: "jo@example.com" })).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText("Jo Example")).toBeVisible();

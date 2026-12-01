@@ -174,7 +174,7 @@ try {
   const zonePage = await open(light, "/dns/zones/new");
   const dialog = zonePage.getByRole("dialog", { name: "Add a zone" });
   await dialog.getByRole("textbox", { name: /Domain/ }).fill(`docs.${domain}`);
-  await dialog.getByRole("button", { name: "Preview" }).click();
+  await dialog.getByRole("button", { name: "Preview the change" }).click();
   await zonePage.getByRole("dialog", { name: `Add the zone docs.${domain}` }).waitFor();
   await settle(zonePage);
   await shoot(zonePage, "change-preview");

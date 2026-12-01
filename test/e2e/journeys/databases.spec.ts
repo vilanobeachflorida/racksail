@@ -21,7 +21,7 @@ test("creates a database server, a database and its user, and opens the database
     await page.goto("/databases/servers/new");
     await field(page, "textbox", "Name").fill("main");
     await choose(page, field(page, "combobox", "Engine"), "MariaDB");
-    await page.getByRole("button", { name: "Review the change" }).click();
+    await page.getByRole("button", { name: "Preview the change" }).click();
     await applyPreview(page);
     await expect(page.getByRole("heading", { level: 1, name: "main" })).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText("Ready", { exact: true })).toBeVisible({ timeout: 120_000 });
@@ -33,7 +33,7 @@ test("creates a database server, a database and its user, and opens the database
     await choose(page, field(page, "combobox", "Account"), "Acme");
     await field(page, "textbox", "Name").fill("acme_shop");
     await choose(page, field(page, "combobox", "Server"), "main");
-    await page.getByRole("button", { name: "Review the change" }).click();
+    await page.getByRole("button", { name: "Preview the change" }).click();
     await applyPreview(page);
     await expect(page.getByRole("heading", { level: 1, name: "acme_shop" })).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText("Ready", { exact: true })).toBeVisible({ timeout: 120_000 });
@@ -51,7 +51,7 @@ test("creates a database server, a database and its user, and opens the database
     // A password of the run's own, which the change carries as a secret.
     await field(page, "textbox", "Password").fill(randomBytes(18).toString("base64url"));
     await field(page, "textbox", "User name").fill("acme_shop");
-    await page.getByRole("button", { name: "Review the change" }).click();
+    await page.getByRole("button", { name: "Preview the change" }).click();
     await applyPreview(page);
     await expect(page.getByRole("heading", { level: 1, name: "acme_shop" })).toBeVisible({ timeout: 60_000 });
     await expect(page.getByRole("main").getByRole("paragraph").filter({ hasText: /^Database user$/ })).toBeVisible();

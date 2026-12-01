@@ -27,7 +27,7 @@ test("creates a virtual machine from a template, then stops and starts it", asyn
   await page.getByRole("textbox", { name: "Time zone" }).fill("UTC");
   await page.getByRole("textbox", { name: "Packages" }).fill("nginx");
   await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("button", { name: "Review and make it" }).click();
+  await page.getByRole("button", { name: "Preview the machine" }).click();
   await applyPreview(page, "Make web1");
 
   await expect(page.getByRole("heading", { level: 1, name: "web1" })).toBeVisible({ timeout: 60_000 });
@@ -41,7 +41,7 @@ test("creates a virtual machine from a template, then stops and starts it", asyn
   // An action's dialog follows what it does until it is done.
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   const stop = page.getByRole("dialog", { name: "Stop" });
-  await stop.getByRole("button", { name: "Preview" }).click();
+  await stop.getByRole("button", { name: "Preview the change" }).click();
   await applyPreview(page);
   await expect(stop.getByText("Done", { exact: true })).toBeVisible({ timeout: 120_000 });
   await stop.getByRole("button", { name: "Close" }).first().click();

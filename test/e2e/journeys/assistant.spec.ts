@@ -49,7 +49,7 @@ test("proposes a change set from a scripted model, which the person applies", as
       expect(provider.requests[2]?.messages.at(-1)?.content).toContain("is a preview");
       const zones = (await (await page.request.get("/api/v1/dns/zones")).json()) as { items?: { spec: { name: string } }[] };
       expect(zones.items?.map((z) => z.spec.name) ?? []).not.toContain(zone);
-      await dock.getByRole("link", { name: "Review and apply the change" }).click();
+      await dock.getByRole("link", { name: "Preview the change" }).click();
     });
 
     await test.step("the change reviewed and applied", async () => {
