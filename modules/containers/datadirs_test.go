@@ -139,10 +139,55 @@ func TestDataDirectoriesAreMadeBeneathTheirBase(t *testing.T) {
 		{DataDirsInput{Engine: docker, DataDir: "/srv/racksail/apps/web", Dirs: []string{"/srv/racksail/apps/web/../other"}}, false},
 		{DataDirsInput{Engine: rootless, DataDir: "/srv/racksail/accounts/other/apps/web"}, false},
 		{DataDirsInput{Engine: rootless, DataDir: "/srv/racksail/apps/web"}, false},
+		{DataDirsInput{Engine: docker, DataDir: "/srv/racksail/apps/web", Root: serverAppsDir}, true},
+		{DataDirsInput{Engine: docker, DataDir: "/srv/racksail/apps/web", Root: "/srv/racksail/apps/web"}, false},
+		{DataDirsInput{Engine: docker, DataDir: "/srv/racksail/apps/web", Root: "/srv/racksail/other"}, false},
+		{DataDirsInput{Engine: docker, DataDir: "/srv/racksail/apps/web", Root: "/srv/racksail/apps/"}, false},
 	} {
 		if err := c.in.Validate(); (err == nil) != c.ok {
 			t.Errorf("%+v: %v", c.in, err)
 		}
+	}
+}
+
+// The preview of a server's first app says the app data location is made
+// once, by the step that keeps it for root alone, beside the app's own
+// directories; applied, the location is root's alone and the app's
+// directories are below it.
+func TestAFirstAppsPreviewMakesTheAppDataLocationOnce(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	files := e.Machine.Backend().Files
+	if err := files.Mkdir(ctx, "/srv/racksail", 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+		t.Fatal(err)
+	}
+	if _, err := files.Stat(ctx, serverAppsDir); err == nil {
+		t.Fatalf("%s is there before the first app", serverAppsDir)
+	}
+	app := changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(), Spec: spec(t, AppSpec{
+		Name: "notes", Image: "ghcr.io/example/notes:2", Volumes: []AppVolume{{Name: "data", Path: "/data"}},
+	})}
+	preview, err := e.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{app}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	made := map[string]int{}
+	for _, eff := range preview.Effects {
+		if eff.Type == system.EffectFile && eff.Action == "mkdir" {
+			made[eff.Target]++
+		}
+	}
+	dataDir := path.Join(serverAppsDir, "notes")
+	if made[serverAppsDir] != 1 || made[dataDir] != 1 || made[path.Join(dataDir, "data")] != 1 {
+		t.Errorf("the preview makes %v", made)
+	}
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{app}})
+	if got := stat(t, files, serverAppsDir).Perm(); got != appsRootMode {
+		t.Errorf("%s has mode %o, want %o", serverAppsDir, got, appsRootMode)
+	}
+	if got := stat(t, files, dataDir).Perm(); got != dataDirMode {
+		t.Errorf("the app's data directory has mode %o", got)
 	}
 }
 
