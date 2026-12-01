@@ -4,9 +4,9 @@ import { routerScreens, settingsScreens, sweep } from "@/test/sweep";
 /*
  * Every screen the router has, and every module's settings page, in the
  * en-XA pseudo-locale against the panel test/spec-api.ts makes, with each
- * tab, disclosure, menu, select and dialog it opens: each must show, rather
- * than fail, wait for ever or not be found, with every word from a message
- * catalog. The data is in Greek, so Latin letters outside a message's
+ * tab, step of a flow, disclosure, menu, select and dialog it opens: each
+ * must show, rather than fail, wait for ever or not be found, with every
+ * word from a message catalog. The data is in Greek, so Latin letters outside a message's
  * brackets were written into the code. The generic screens of kinds have
  * sweeps of their own, every-kind-screen.test.tsx and
  * every-kind-form.test.tsx.

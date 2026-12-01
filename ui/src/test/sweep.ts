@@ -205,25 +205,38 @@ function opener(element: Element): string {
 const most = 16;
 
 const tabs = "main [role='tab'][aria-selected='false']";
+// The steps of a flow that can each be opened, such as the setup wizard's,
+// beside the step it marks as the current one.
+const currentStep = "main [aria-current='step']";
 // What folds content away until it's opened, such as a form's advanced
 // settings, which stays open.
 const disclosures = "main [aria-expanded='false']:not([aria-haspopup]):not([role='combobox'])";
 const popups = "main [aria-haspopup]:not([aria-haspopup='false']), main [role='combobox']";
 
+/** The buttons that open the other steps of the flows on screen. */
+function steps(): Element[] {
+  return [...document.querySelectorAll(currentStep)].flatMap((current) => [
+    ...(current.closest("nav, ol, ul")?.querySelectorAll("button:not([aria-current])") ?? []),
+  ]);
+}
+
 /**
  * Opens what the screen offers to open, one after the other: each tab it
- * hasn't shown, each disclosure, and each menu, select and dialog with a
- * trigger that says it opens one, checking what each shows.
+ * hasn't shown, each step of a flow it can open, each disclosure, and each
+ * menu, select and dialog with a trigger that says it opens one, checking
+ * what each shows.
  */
 async function openEverything(findings: Findings, path: string): Promise<void> {
   // A dialog that stays open keeps what's behind it from being clicked,
   // which isn't for this sweep to find.
   const user = userEvent.setup({ pointerEventsCheck: 0 });
   const tried = new Set(
-    [...document.querySelectorAll("main [role='tab'][aria-selected='true']")].map(opener),
+    [...document.querySelectorAll(`main [role='tab'][aria-selected='true'], ${currentStep}`)].map(
+      opener,
+    ),
   );
-  const next = (selector: string) =>
-    [...document.querySelectorAll(selector)].find(
+  const next = (selector: string | (() => Element[])) =>
+    (typeof selector === "string" ? [...document.querySelectorAll(selector)] : selector()).find(
       (element) =>
         !tried.has(opener(element)) &&
         !element.closest("[role='dialog'], [role='menu'], [role='listbox']") &&
@@ -247,6 +260,9 @@ async function openEverything(findings: Findings, path: string): Promise<void> {
   for (let tab = next(tabs); tab; tab = next(tabs)) {
     await open(tab, false);
   }
+  for (let step = next(steps); step; step = next(steps)) {
+    await open(step, false);
+  }
   for (let count = 0, shut = next(disclosures); shut && count < most; count++) {
     await open(shut, false);
     shut = next(disclosures);
@@ -263,7 +279,7 @@ export interface SweepOptions {
   empty?: boolean;
   /** Whether answers hold every optional field, so the parts of screens they add show too. */
   full?: boolean;
-  /** Whether to open the screen's tabs, disclosures, menus, selects and dialogs too. */
+  /** Whether to open the screen's tabs, the steps of its flows, its disclosures, menus, selects and dialogs too. */
   open?: boolean;
 }
 
