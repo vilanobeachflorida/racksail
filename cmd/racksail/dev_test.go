@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -260,6 +261,55 @@ func TestDevAgentChecksItsBackendFirst(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "has no adapter") {
 		t.Errorf("running the agent on a backend without adapters: %v", err)
+	}
+}
+
+// The edge or the simulated agent stopping, as when the agent's check
+// fails, ends racksail dev with why, though the panel was serving.
+func TestDevStopsWhenTheAgentStops(t *testing.T) {
+	d := &devServer{done: make(chan struct{})}
+	srv := &http.Server{Addr: "127.0.0.1:0", Handler: http.NotFoundHandler()}
+	served := make(chan error, 1)
+	go func() { served <- d.serve(context.Background(), srv) }()
+	d.err = errors.New("the agent's operations: one is defined twice")
+	close(d.done)
+	select {
+	case err := <-served:
+		if err == nil || !strings.Contains(err.Error(), "one is defined twice") {
+			t.Errorf("serving ended with %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("racksail dev kept serving after the agent stopped")
+	}
+
+	// They end it with an error too when they stop without one, since
+	// nothing asked them to.
+	d = &devServer{done: make(chan struct{})}
+	go func() {
+		served <- d.serve(context.Background(), &http.Server{Addr: "127.0.0.1:0", Handler: http.NotFoundHandler()})
+	}()
+	close(d.done)
+	select {
+	case err := <-served:
+		if err == nil {
+			t.Error("serving ended without an error though the edge and the agent stopped")
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("racksail dev kept serving after the edge and the agent stopped")
+	}
+
+	// Stopping racksail dev itself is no error.
+	d = &devServer{done: make(chan struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { served <- d.serve(ctx, &http.Server{Addr: "127.0.0.1:0", Handler: http.NotFoundHandler()}) }()
+	cancel()
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Errorf("stopping racksail dev: %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("racksail dev kept serving after it was stopped")
 	}
 }
 

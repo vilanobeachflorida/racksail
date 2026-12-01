@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -79,7 +80,7 @@ func newDevCommand() *cobra.Command {
 			srv := newHTTPServer(cfg.Panel.Listen, d.core.handler(apiServer), apiServer, log)
 			started(ctx)
 			log.Info("racksail dev is running", "panel", "http://"+cfg.Panel.Listen, "data", dataDir, "edge", "https://"+cfg.Edge.HTTPS)
-			return serveUntilDone(ctx, srv, false)
+			return d.serve(ctx, srv)
 		},
 	}
 	cmd.Flags().StringVar(&addrs.Panel, "addr", config.DevPanel, "address the panel listens on")
@@ -99,7 +100,10 @@ type devServer struct {
 	core    *core
 	edge    *edge.Edge
 	cancel  context.CancelFunc
-	done    chan struct{}
+	// done is closed once the edge and the simulated agent stopped, and err
+	// is then why, when they stopped before racksail dev stopped them.
+	done chan struct{}
+	err  error
 }
 
 // newDevServer starts the simulated server, the agent and edge sockets and
@@ -175,18 +179,45 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 	}
 	go func() {
 		defer close(d.done)
-		err := runAll(cancel,
+		d.err = runAll(cancel,
 			func() error { return d.edge.Run(runCtx, admin) },
 			func() error {
 				return runDevAgent(runCtx, backend, d.runtime, agentLn, func() *agent.Server {
 					return agent.NewServerWith(agent.ServerOptions{Backend: backend, Runtime: d.runtime, Version: updates.Build().Version, Log: log})
 				})
 			})
-		if err != nil {
-			log.Error("racksail dev stopped serving", "error", err)
+		if d.err != nil {
+			log.Error("the edge or the simulated agent stopped", "error", d.err)
 		}
 	}()
 	return d, nil
+}
+
+// serve serves the panel's API until ctx ends, or until the edge or the
+// simulated agent stops, as when the agent's check of its operations
+// fails, which ends racksail dev with why.
+func (d *devServer) serve(ctx context.Context, srv *http.Server) error {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	go func() {
+		select {
+		case <-d.done:
+			stop()
+		case <-ctx.Done():
+		}
+	}()
+	if err := serveUntilDone(ctx, srv, false); err != nil {
+		return err
+	}
+	select {
+	case <-d.done:
+		if d.err == nil {
+			return errors.New("racksail dev stopped: the edge and the simulated agent stopped")
+		}
+		return fmt.Errorf("racksail dev stopped: %w", d.err)
+	default:
+	}
+	return nil
 }
 
 // runDevAgent checks the simulated agent's operations and its backend, as
