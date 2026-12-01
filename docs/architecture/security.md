@@ -26,7 +26,7 @@ Racksail runs as root on machines connected to the internet and is trusted with 
 7. Uploaded and imported files are size-limited, checked for path traversal, and parsed by fuzzed parsers.
 8. Templates (emails, error pages, generated configs) escape by default.
 9. Sessions: HTTP-only, Secure, SameSite=Strict cookies; rotation on login and privilege change; idle and absolute timeouts.
-10. Rate limits and lockouts on every authentication endpoint, including SFTP, SSH and mail authentication (through nftables bans).
+10. Rate limits and lockouts on every authentication endpoint, including SFTP, SSH and mail authentication (through nftables bans). The shares' WebDAV server answers a share user whom a share doesn't let in with 403 rather than 401 (`AuthzSendForbiddenOnFailure`), so clients don't ask for the password again and the edge counts only wrong passwords and users toward an address's ban. A 403 tells whoever guessed that the password was right. That is accepted because every wrong guess before it counted toward the share user's lockout and the address's ban, so guessing gets no more tries, while a device with a saved password isn't banned for asking where it may not go.
 11. Default-deny firewall. Each module opens only the ports it needs, and only while it's active.
 12. New dependencies are reviewed for license and maintenance.
 

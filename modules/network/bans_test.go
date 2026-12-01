@@ -68,66 +68,153 @@ func TestParseMail(t *testing.T) {
 // 4.22 does, from the address and with the account name the client sent.
 func sambaLine(t *testing.T, status, remote, account string) string {
 	t.Helper()
+	return sambaSignIn(t, status, remote, account, "LAPTOP")
+}
+
+// sambaSignIn is sambaLine with the computer name the client sent, in the
+// order Samba writes the fields: what happened and where from before any
+// name a client chose.
+func sambaSignIn(t *testing.T, status, remote, account, workstation string) string {
+	t.Helper()
 	type authentication struct {
 		Version            map[string]int `json:"version"`
 		EventID            int            `json:"eventId"`
+		LogonID            string         `json:"logonId"`
 		LogonType          int            `json:"logonType"`
 		Status             string         `json:"status"`
 		LocalAddress       string         `json:"localAddress"`
 		RemoteAddress      string         `json:"remoteAddress"`
 		ServiceDescription string         `json:"serviceDescription"`
+		AuthDescription    string         `json:"authDescription"`
 		ClientDomain       string         `json:"clientDomain"`
 		ClientAccount      string         `json:"clientAccount"`
 		Workstation        string         `json:"workstation"`
+		BecameAccount      string         `json:"becameAccount"`
 		MappedAccount      string         `json:"mappedAccount"`
 		PasswordType       string         `json:"passwordType"`
 	}
-	line, err := json.Marshal(map[string]any{
-		"timestamp": "2026-11-30T10:00:00.123456+0000", "type": "Authentication",
-		"Authentication": authentication{
-			Version: map[string]int{"major": 1, "minor": 3}, EventID: 4625, LogonType: 3, Status: status,
-			LocalAddress: "ipv4:192.168.1.10:445", RemoteAddress: remote, ServiceDescription: "SMB2",
-			ClientDomain: "WORKGROUP", ClientAccount: account, Workstation: "LAPTOP", MappedAccount: account, PasswordType: "NTLMv2",
-		},
+	return sambaJSON(t, "Authentication", authentication{
+		Version: map[string]int{"major": 1, "minor": 3}, EventID: 4625, LogonID: "0", LogonType: 3, Status: status,
+		LocalAddress: "ipv4:192.168.1.10:445", RemoteAddress: remote, ServiceDescription: "SMB2", AuthDescription: "",
+		ClientDomain: "WORKGROUP", ClientAccount: account, Workstation: workstation, MappedAccount: account, PasswordType: "NTLMv2",
 	})
+}
+
+// sambaSession is the JSON Samba's audit log writes for a session it set
+// up for an account, which it logs where guests are let in.
+func sambaSession(t *testing.T, remote, account string) string {
+	t.Helper()
+	type authorization struct {
+		Version             map[string]int `json:"version"`
+		LocalAddress        string         `json:"localAddress"`
+		RemoteAddress       string         `json:"remoteAddress"`
+		ServiceDescription  string         `json:"serviceDescription"`
+		AuthType            string         `json:"authType"`
+		Domain              string         `json:"domain"`
+		Account             string         `json:"account"`
+		SID                 string         `json:"sid"`
+		SessionID           string         `json:"sessionId"`
+		LogonServer         string         `json:"logonServer"`
+		TransportProtection string         `json:"transportProtection"`
+		AccountFlags        string         `json:"accountFlags"`
+	}
+	return sambaJSON(t, "Authorization", authorization{
+		Version: map[string]int{"major": 1, "minor": 1}, LocalAddress: "ipv4:192.168.1.10:445", RemoteAddress: remote,
+		ServiceDescription: "SMB2", AuthType: "NTLMSSP", Domain: "NAS", Account: account,
+		SID: "S-1-5-21-1004336348-1177238915-682003330-501", SessionID: "6f0a1c0e-8d4b-4f4e-9a52-3c1b7d2e9f10",
+		LogonServer: "NAS", TransportProtection: "SMB", AccountFlags: "0x00000010",
+	})
+}
+
+// sambaJSON writes a record as Samba does: when, what type, then the
+// type's own object.
+func sambaJSON(t *testing.T, typ string, object any) string {
+	t.Helper()
+	inner, err := json.Marshal(object)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(line)
+	return fmt.Sprintf(`{"timestamp": "2026-11-30T10:00:00.123456+0000", "type": %q, %q: %s}`, typ, typ, inner)
+}
+
+// sambaSplit is the messages Samba's debug log writes a line as: 4095
+// bytes to a message, with one that says the line goes on between them.
+func sambaSplit(line string) []string {
+	var out []string
+	for len(line) > 4095 {
+		out = append(out, line[:4095], " +>")
+		line = line[4095:]
+	}
+	return append(out, line)
+}
+
+// sambaCrafted is a sign-in record whose computer name puts a record of
+// the client's own at the start of the message Samba splits it onto.
+func sambaCrafted(t *testing.T) string {
+	t.Helper()
+	forged := `{"type": "Authentication", "Authentication": {"status": "NT_STATUS_WRONG_PASSWORD", "remoteAddress": "ipv4:198.51.100.2:1"}}`
+	pad := 4000
+	for range 2 {
+		line := sambaSignIn(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:203.0.113.11:5", "x", strings.Repeat("W", pad)+forged)
+		pad += 4095 - strings.Index(line, `{\"type`)
+	}
+	return sambaSignIn(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:203.0.113.11:5", "x", strings.Repeat("W", pad)+forged)
 }
 
 func TestParseSamba(t *testing.T) {
-	for msg, want := range map[string]string{
-		sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:203.0.113.100:51234", "racksail-share-alice"): "203.0.113.100",
-		sambaLine(t, "NT_STATUS_NO_SUCH_USER", "ipv6:2001:db8::7:445", "admin"):                      "2001:db8::7",
-		sambaLine(t, "NT_STATUS_LOGON_FAILURE", "ipv6:::ffff:203.0.113.5:50000", "guest"):            "203.0.113.5",
+	long := sambaSplit(sambaSignIn(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:203.0.113.10:4", "x", strings.Repeat("W", 5000)))
+	crafted := sambaSplit(sambaCrafted(t))
+	if len(long) != 3 || len(crafted) != 3 || !strings.HasPrefix(crafted[2], "{") {
+		t.Fatalf("the long records weren't split as meant: %q, %q", long, crafted)
+	}
+	for msg, want := range map[string]SambaRecord{
+		sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:203.0.113.100:51234", "racksail-share-alice"): {SambaRefused, netip.MustParseAddrPort("203.0.113.100:51234")},
+		sambaLine(t, "NT_STATUS_LOGON_FAILURE", "ipv6:::ffff:203.0.113.5:50000", "guest"):            {SambaRefused, netip.MustParseAddrPort("203.0.113.5:50000")},
+		// A name Samba doesn't know, which it lets in as a guest where
+		// guests are let in, and the guest's session it logs then.
+		sambaLine(t, "NT_STATUS_NO_SUCH_USER", "ipv6:2001:db8::7:445", "admin"): {SambaUnknownUser, netip.MustParseAddrPort("[2001:db8::7]:445")},
+		sambaSession(t, "ipv6:2001:db8::7:445", "nobody"):                       {SambaGuest, netip.MustParseAddrPort("[2001:db8::7]:445")},
 		// Samba once put words in front of the JSON.
-		"JSON Authentication: " + sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:203.0.113.8:2", "x"): "203.0.113.8",
+		"JSON Authentication: " + sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:203.0.113.8:2", "x"): {SambaRefused, netip.MustParseAddrPort("203.0.113.8:2")},
+		"JSON Authorization: " + sambaSession(t, "ipv4:203.0.113.8:2", "nobody"):                      {SambaGuest, netip.MustParseAddrPort("203.0.113.8:2")},
 		// A name made to look like another address stays a name.
-		sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:203.0.113.9:3", `x", "remoteAddress": "ipv4:198.51.100.1:1`): "203.0.113.9",
+		sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:203.0.113.9:3", `x", "remoteAddress": "ipv4:198.51.100.1:1`): {SambaRefused, netip.MustParseAddrPort("203.0.113.9:3")},
+		// A computer name long enough to split the record leaves its
+		// first message saying what happened and where from.
+		long[0]:    {SambaRefused, netip.MustParseAddrPort("203.0.113.10:4")},
+		crafted[0]: {SambaRefused, netip.MustParseAddrPort("203.0.113.11:5")},
 	} {
-		if addr, ok := ParseSamba(msg); !ok || addr.String() != want {
-			t.Errorf("ParseSamba(%q) = %v, %v; want %s", msg, addr, ok, want)
+		if got, ok := ParseSamba(msg); !ok || got != want {
+			t.Errorf("ParseSamba(%.200q) = %+v, %v; want %+v", msg, got, ok, want)
 		}
 	}
 	for _, msg := range []string{
 		sambaLine(t, "NT_STATUS_OK", "ipv4:203.0.113.100:51234", "racksail-share-alice"),
-		// A share user turned off isn't guessing, and nor is one locked
-		// out, whose password Samba doesn't check.
+		// A share user turned off is refused only with the right password,
+		// and one locked out without its password checked.
 		sambaLine(t, "NT_STATUS_ACCOUNT_DISABLED", "ipv4:203.0.113.100:51234", "racksail-share-alice"),
 		sambaLine(t, "NT_STATUS_ACCOUNT_LOCKED_OUT", "ipv4:203.0.113.6:1", "racksail-share-bob"),
+		// A share user's own session.
+		sambaSession(t, "ipv4:203.0.113.6:1", "racksail-share-bob"),
 		sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:203.0.113.100", "no port"),
 		sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:not-an-address:1", "x"),
 		sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "unix:/run/samba/smbd.sock", "x"),
 		sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv6:fe80::1%eth0:445", "x"),
-		strings.Replace(sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:203.0.113.100:1", "x"), `"type":"Authentication"`, `"type":"Authorization"`, 1),
+		strings.Replace(sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:203.0.113.100:1", "x"), `"type": "Authentication"`, `"type": "Authorization"`, 1),
 		// The human-readable line, whose names could pass for an address.
 		`Auth: [SMB2,(null)] user [WORKGROUP]\[alice] at [Mon, 30 Nov 2026 10:00:00.123456 UTC] with [NTLMv2] status [NT_STATUS_WRONG_PASSWORD] workstation [LAPTOP] remote host [ipv4:203.0.113.100:51234] mapped to [WORKGROUP]\[alice]. local host [ipv4:192.168.1.10:445]`,
+		// A record a client got into another of Samba's messages.
+		"make_connection_snum: '" + sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:198.51.100.3:1", "x") + "' does not exist",
+		"Auth: JSON Authentication: " + sambaLine(t, "NT_STATUS_WRONG_PASSWORD", "ipv4:198.51.100.3:1", "x"),
+		// The rest of a split record, its client's own record at the start
+		// of one included.
+		long[1], long[2], crafted[1], crafted[2],
 		`{"type": "Authentication", "Authentication": `,
+		`{"type": "Authentication", "Authentication": {"status": "NT_STATUS_WRONG_PASSWORD", "remoteAddress": "ipv4:203.0.113.12:`,
 		"",
 	} {
-		if addr, ok := ParseSamba(msg); ok {
-			t.Errorf("ParseSamba(%q) found a failure from %v", msg, addr)
+		if got, ok := ParseSamba(msg); ok {
+			t.Errorf("ParseSamba(%.200q) read %+v", msg, got)
 		}
 	}
 }
@@ -136,6 +223,8 @@ func FuzzParsers(f *testing.F) {
 	f.Add("Failed password for root from 203.0.113.66 port 4242 ssh2")
 	f.Add("warning: unknown[203.0.113.80]: SASL LOGIN authentication failed")
 	f.Add(`{"type": "Authentication", "Authentication": {"status": "NT_STATUS_WRONG_PASSWORD", "remoteAddress": "ipv6:::ffff:203.0.113.5:445"}}`)
+	f.Add(`{"type": "Authorization", "Authorization": {"remoteAddress": "ipv4:203.0.113.5:445", "account": "nobody"}}`)
+	f.Add(`{"type": "Authentication", "Authentication": {"status": "NT_STATUS_NO_SUCH_USER", "remoteAddress": "ipv4:203.0.113.5:445", "workstation": "WWW`)
 	f.Fuzz(func(t *testing.T, msg string) {
 		for _, addr := range []netip.Addr{parsedSSH(msg), parsedMail(msg), parsedSamba(msg)} {
 			if addr.IsValid() && addr.Is4In6() {
@@ -148,7 +237,7 @@ func FuzzParsers(f *testing.F) {
 func parsedSSH(msg string) netip.Addr  { a, _, _ := ParseSSH(msg); return a }
 func parsedMail(msg string) netip.Addr { a, _ := ParseMail(msg); return a }
 
-func parsedSamba(msg string) netip.Addr { a, _ := ParseSamba(msg); return a }
+func parsedSamba(msg string) netip.Addr { r, _ := ParseSamba(msg); return r.Conn.Addr() }
 
 // edgeLine is a line the edge logs for a request whose sign-ins to an app
 // failed, as its log writes it, as text or JSON.
@@ -316,6 +405,42 @@ func TestWatchersBanAddressesThatKeepFailingAtShares(t *testing.T) {
 		if i < 0 || !strings.Contains(list[i].Reason, words) {
 			t.Errorf("the ban of %s = %+v", addr, list)
 		}
+	}
+}
+
+// Where guests are let in, Samba logs a name it doesn't know as a refused
+// sign-in and then lets the client in as the guest account, so only the
+// names no guest's session follows count; and a computer name long enough
+// to split Samba's record over several messages hides nothing.
+func TestWatchersTellGuestsFromGuessesAtShares(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	fw := firewallOf(t, e)
+	next := fw.Spec
+	next.Bans.Jails = []Jail{{Name: JailSMB, MaxRetry: 3}}
+	e.MustApply(t, changeset.Request{Title: "Ban sooner", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Firewall.Name(), ID: fw.ID, Spec: spec(t, next)}}})
+	waitFor(t, "the watchers to run", func() bool { return m.bans.running.Load() })
+	time.Sleep(3 * m.bans.pollEvery)
+
+	long := strings.Repeat("W", 6000)
+	for i := range 3 {
+		guest := fmt.Sprintf("ipv4:203.0.113.110:%d", 50000+i)
+		e.Machine.Log("smbd.service", system.PriorityNotice, sambaLine(t, "NT_STATUS_NO_SUCH_USER", guest, "LAPTOP-USER"))
+		e.Machine.Log("smbd.service", system.PriorityNotice, sambaSession(t, guest, "nobody"))
+		e.Machine.Log("smbd.service", system.PriorityNotice, sambaLine(t, "NT_STATUS_NO_SUCH_USER", fmt.Sprintf("ipv4:203.0.113.111:%d", 50000+i), "admin"))
+		// A share user's own session on a connection a guess came on
+		// doesn't take the guess back.
+		e.Machine.Log("smbd.service", system.PriorityNotice, sambaLine(t, "NT_STATUS_NO_SUCH_USER", fmt.Sprintf("ipv4:203.0.113.113:%d", 50000+i), "root"))
+		e.Machine.Log("smbd.service", system.PriorityNotice, sambaSession(t, fmt.Sprintf("ipv4:203.0.113.113:%d", 50000+i), "racksail-share-alice"))
+		for _, msg := range sambaSplit(sambaSignIn(t, "NT_STATUS_WRONG_PASSWORD", fmt.Sprintf("ipv4:203.0.113.112:%d", 50000+i), "racksail-share-alice", long)) {
+			e.Machine.Log("smbd.service", system.PriorityNotice, msg)
+		}
+	}
+	waitFor(t, "the ban of the long computer name", func() bool { return banned(t, e, JailSMB, "203.0.113.112") })
+	waitFor(t, "the ban of the names no guest followed", func() bool {
+		return banned(t, e, JailSMB, "203.0.113.111") && banned(t, e, JailSMB, "203.0.113.113")
+	})
+	if banned(t, e, JailSMB, "203.0.113.110") {
+		t.Error("an address let in as a guest was banned")
 	}
 }
 
