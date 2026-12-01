@@ -16,11 +16,13 @@ import (
 // What the module knows of web hosting is all here: the names of its
 // sites' actions, the fields of their settings, status and inputs it
 // reads, the steps of its plans that bring files into a site's release or
-// make one live, and where those releases are. Web hosting provides no
-// capability that says what a change of a site puts live, and the deploy
-// checks have to read it before anything runs; webhosting_test.go holds
-// these names to web hosting's own types and operations, so a change there
-// fails this module's tests rather than leaving the checks reading
+// make one live, where those releases are, and which release a site's
+// settings make live. Web hosting provides no capability that says what a
+// change of a site puts live, and the deploy checks have to read it before
+// anything runs; webhosting_test.go holds these names to web hosting's own
+// types and operations, and the release the checks read to the one web
+// hosting itself then makes live, so a change there fails this module's
+// tests rather than leaving the checks reading the wrong release or
 // nothing.
 
 // releaseDir is the folder of a site's release within its account's
@@ -141,6 +143,19 @@ func (st siteStatus) liveFor(spec siteSpec) string {
 		return st.builtFrom(spec.archiveSum())
 	}
 	return ""
+}
+
+// followed is an update of a site's settings as web hosting plans it: one
+// that names an app's release the site never built lets go of the release
+// the settings hold it at, so the site deploys the new one rather than
+// stay where a deploy or a rollback left it.
+func (st siteStatus) followed(before, after siteSpec) siteSpec {
+	sum := after.archiveSum()
+	if after.Source.Type != "archive" || sum == "" || after.Release == "" || before.archiveSum() == sum || st.builtFrom(sum) != "" {
+		return after
+	}
+	after.Release = ""
+	return after
 }
 
 // deployInput is the part of web.site's deploy input the module reads.

@@ -2,12 +2,15 @@ package security
 
 import (
 	"encoding/json"
+	"errors"
 	"path"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/modules/web"
 )
@@ -122,6 +125,117 @@ func TestWebHostingAsTheModuleReadsIt(t *testing.T) {
 	want := path.Join(system.AccountDir("acme"), releaseDir("blog", "r3"))
 	if len(effects) != 1 || effects[0].Target != want {
 		t.Errorf("web hosting fetches a release into %v, and the module reads it at %s", effects, want)
+	}
+}
+
+// paramOf reads a parameter of the error of def within err, as the hook
+// that refused a change wraps it.
+func paramOf(err error, def *i18n.Def, name string) string {
+	for err != nil {
+		var e *i18n.Error
+		if !errors.As(err, &e) {
+			return ""
+		}
+		if e.Code == def.Code {
+			s, _ := e.Params[name].(string)
+			return s
+		}
+		err = e.Unwrap()
+	}
+	return ""
+}
+
+// The release the check reads before a change of a site's settings is the
+// one web hosting itself then makes live, whichever way it picks it: the
+// newest release built from the app's release the settings name, the one
+// they hold the site at, or none when the change builds a new release or
+// leaves the live one where it is. Each change is first previewed with a
+// shell in every release kept on the server that isn't live, which the
+// check refuses naming the release it read, and then made with them gone.
+func TestTheCheckReadsWhatWebHostingMakesLive(t *testing.T) {
+	e := newWebEnv(t)
+	v1 := e.appRelease(t, "blog-1.0", map[string]string{"index.php": "<?php echo 'one';"})
+	v2 := e.appRelease(t, "blog-2.0", map[string]string{"index.php": "<?php echo 'two';"})
+	v3 := e.appRelease(t, "blog-3.0", map[string]string{"index.php": "<?php echo 'three';"})
+	blog := e.site(t, "blog", web.SiteSource{Type: web.SourceArchive, Archive: v1}, nil)
+	r1 := e.siteObj(t, blog).Status.Release
+	if _, err := e.act(t, blog, "deploy", web.DeployInput{}); err != nil {
+		t.Fatal(err)
+	}
+	s := e.siteObj(t, blog)
+	r2 := s.Status.Release
+	if r1 == "" || r2 == r1 || s.Spec.Release != r2 {
+		t.Fatalf("live %q then %q, held at %q", r1, r2, s.Spec.Release)
+	}
+
+	files := e.Machine.Backend().Files
+	change := func(what string, edit func(*web.SiteSpec)) (read, live string) {
+		t.Helper()
+		s := e.siteObj(t, blog)
+		spec := s.Spec
+		edit(&spec)
+		req := changeset.Request{Title: what, Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: web.Site.Name(), ID: blog, Spec: mustJSON(spec)}}}
+		var shells []string
+		for _, r := range s.Status.Releases {
+			if r.Ready && r.ID != s.Status.Release {
+				p := path.Join(system.AccountDir(e.slug), releaseDir("blog", r.ID), "x.php")
+				e.write(t, p, []byte(evalShell))
+				shells = append(shells, p)
+			}
+		}
+		req.DryRun = true
+		_, err := e.Submit(t, req)
+		if err != nil && !ErrWebShell.Is(err) {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if err != nil {
+			file := paramOf(err, ErrWebShell, "file")
+			rest, ok := strings.CutPrefix(file, releaseDir("blog", "")+"/")
+			if read, _, _ = strings.Cut(rest, "/"); !ok || read == "" {
+				t.Fatalf("%s: refused for %q", what, file)
+			}
+		}
+		for _, p := range shells {
+			if err := files.Remove(ctx, p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		req.DryRun = false
+		e.MustApply(t, req)
+		return read, e.siteObj(t, blog).Status.Release
+	}
+	expect := func(what, read, live, wantRead, wantLive string) {
+		t.Helper()
+		if read != wantRead || live != wantLive {
+			t.Errorf("%s: the check read %q and %q went live, wanted %q and %q", what, read, live, wantRead, wantLive)
+		}
+	}
+
+	// A new release of the app lets go of the release the deploy held the
+	// site at, and is built and made live by the change itself.
+	read, r3 := change("upgrade", func(s *web.SiteSpec) { s.Source.Archive = v2 })
+	if read != "" || r3 == r1 || r3 == r2 || r3 == "" {
+		t.Fatalf("upgrade: the check read %q and %q went live", read, r3)
+	}
+	read, live := change("back to the first release of the app", func(s *web.SiteSpec) { s.Source.Archive = v1 })
+	expect("back to the first release of the app", read, live, r2, r2)
+	read, live = change("hold", func(s *web.SiteSpec) { s.Release = r1 })
+	expect("hold", read, live, r1, r1)
+	read, live = change("let go", func(s *web.SiteSpec) { s.Release = "" })
+	expect("let go", read, live, r2, r2)
+	// A release of the app the site had before keeps it where the
+	// settings hold it.
+	read, live = change("upgrade while held", func(s *web.SiteSpec) { s.Source.Archive, s.Release = v2, r1 })
+	expect("upgrade while held", read, live, r1, r1)
+	read, live = change("let go on the upgrade", func(s *web.SiteSpec) { s.Release = "" })
+	expect("let go on the upgrade", read, live, r3, r3)
+	read, live = change("hold where it is", func(s *web.SiteSpec) { s.Release = r3 })
+	expect("hold where it is", read, live, "", r3)
+	// One it never had lets go of the release the settings name, kept or
+	// not, and builds a new one.
+	read, r4 := change("upgrade naming a kept release", func(s *web.SiteSpec) { s.Source.Archive, s.Release = v3, r1 })
+	if read != "" || r4 == "" || r4 == r1 || r4 == r3 {
+		t.Fatalf("upgrade naming a kept release: the check read %q and %q went live", read, r4)
 	}
 }
 

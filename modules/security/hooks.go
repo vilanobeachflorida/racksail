@@ -171,9 +171,12 @@ func (m *Module) checkDeploy(ctx context.Context, c *hooks.Context) error {
 		// A change of settings is planned after validate hooks run, so what
 		// it makes live is worked out from the settings as web hosting does:
 		// a release kept on the server that isn't live now.
-		var after siteSpec
+		var before, after siteSpec
 		if json.Unmarshal(c.Change.After, &after) != nil || after.Name == "" {
 			return nil
+		}
+		if json.Unmarshal(c.Change.Before, &before) == nil {
+			after = st.followed(before, after)
 		}
 		site = after
 		if next := st.liveFor(after); next != "" && next != st.Release && st.ready(next) {
