@@ -126,11 +126,14 @@ With `-cloud-image` the harness boots one of Debian's cloud images instead of th
 - `-binary bin/racksail-linux-amd64`: the seed downloads the binary from the harness and converts the server with `racksail install --convert`, as the install script does.
 - `-deb dist/racksail_<version>_amd64.deb`: the harness waits for cloud-init, downloads the package onto the server and installs it with `apt-get install`, as people install the Debian package. Before the suites, it removes the package with `apt-get remove`, checks that Racksail's services stopped, installs the package again and checks that they come back enabled and running, with the panel serving the certificate it had, so its state survived. apt's output is in the logs as `apt-remove.txt` and `apt-reinstall.txt`.
 
-`make cloud-image` downloads Debian's image into `build/cloud/` and checks it against Debian's published checksums.
+`make cloud-image` downloads Debian's image into `build/cloud/` and checks it against Debian's published checksums: the amd64 one, or with `CLOUD_ARCH=arm64` the arm64 one, `build/cloud/debian-13-genericcloud-arm64.qcow2`. The harness takes the machine's architecture from the image's name. CI converts both every night; its arm64 runners have no KVM, so that machine runs emulated, with `-boot-timeout 1h`.
 
 ```sh
 make cross deb cloud-image
 go run ./test/qemu -cloud-image build/cloud/debian-13-genericcloud-amd64.qcow2 -deb dist/racksail_0.0.0-dev_amd64.deb -version 0.0.0-dev
+
+make cross cloud-image CLOUD_ARCH=arm64
+go run ./test/qemu -cloud-image build/cloud/debian-13-genericcloud-arm64.qcow2 -binary bin/racksail-linux-arm64
 ```
 
 ## Upgrades
