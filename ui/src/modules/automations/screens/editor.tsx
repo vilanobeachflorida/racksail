@@ -3,9 +3,10 @@ import { ArrowDown, ArrowUp, Plus, Save, Trash2 } from "lucide-react";
 import { createContext, type ReactNode, useCallback, useContext, useId, useState } from "react";
 import { useIntl } from "react-intl";
 import { useSession } from "@/app/identity/session";
+import { useActiveModules, useRestsReady } from "@/app/modules";
 import { createResource, updateResource } from "@/app/screens/resources/api";
 import { newResourceID } from "@/app/screens/resources/ids";
-import { type Kind, resourceTitle, useKinds } from "@/app/screens/resources/kinds";
+import { type Kind, kindTitle, resourceTitle, useKinds } from "@/app/screens/resources/kinds";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/design/components/ui/card";
 import {
@@ -228,13 +229,18 @@ function NumberField({
   );
 }
 
-/** The kinds steps can act on, offered while someone types one. */
+/**
+ * The kinds steps can act on, offered while someone types one, named in
+ * the person's language once every module's words have loaded.
+ */
 function KindList({ id, kinds }: { id: string; kinds: readonly Kind[] }) {
+  const intl = useIntl();
+  const named = useRestsReady(useActiveModules());
   return (
     <datalist id={id}>
       {kinds.map((k) => (
         <option key={k.name} value={k.name}>
-          {k.title}
+          {named ? kindTitle(intl, k) : null}
         </option>
       ))}
     </datalist>
