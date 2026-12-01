@@ -60,8 +60,8 @@ curl -X POST -H 'Content-Type: application/json' \
 | Read | Reads one resource, or a kind's resources with the labels given, for later steps to look at: those the workflow may read, up to a limit, 100 unless set otherwise |
 | Condition | Goes on when an expression holds. Otherwise it ends the run, fails it, or goes on anyway, as you choose; when it holds, it can skip ahead to a later step |
 | Wait | Waits for a while, such as `10m` or `1d`, until a time, or until an expression holds, checked again and again up to a limit |
-| Approval | Asks people to approve or reject the run before it goes on, with a message. Only the people it names may decide, or anyone allowed to approve when it names nobody. The run fails when nobody decides in time, a day unless set otherwise |
-| Notify | Sends a notification to people, email addresses or notification channels, with a title, a message and a severity; see [Who a workflow tells](#who-a-workflow-tells) |
+| Approval | Asks people to approve or reject the run before it goes on, with a message. Only the people it names may decide, or anyone allowed to approve when it names nobody; the editor offers them by name from the users you may see. The run fails when nobody decides in time, a day unless set otherwise |
+| Notify | Sends a notification to people, email addresses or notification channels, with a title, a message and a severity; the editor offers people and channels by name. See [Who a workflow tells](#who-a-workflow-tells) |
 | Recipe | Runs a recipe from a catalog or a module, with its inputs, as installing it would |
 
 Each step also has, under **When it runs, retries and time limits**:
