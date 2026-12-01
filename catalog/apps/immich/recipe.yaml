@@ -12,16 +12,17 @@ description: >-
   maps, sharing and search by faces, objects and text in the browser and the apps. It runs as Immich's own
   compose file does: the server, machine learning, Valkey and PostgreSQL with VectorChord, at the versions
   Immich pins, finding each other by name on a network only they join. Originals, profile pictures and
-  Immich's nightly database backups go to the photo share you choose, where they can be read over the network
-  but only Immich changes them. Those backups, in the share's backups folder, hold every account's password
-  hash, the sessions and API keys and the server's settings, so give the share only to people you would trust
-  with all of that, or, if Racksail's own backups of the database are enough, turn them off in Immich's backup
-  settings. Thumbnails, transcoded videos and the downloaded models stay in the app's data, out of backups,
-  since Immich makes them again. With machine learning, Immich needs at least 6 GB of memory, and on an Intel
-  or AMD server a processor with x86-64-v2, as Intel's from 2008 and AMD's from 2011 on have. With the
-  server's Intel or AMD graphics passed through, choose VA-API or QuickSync under Administration, Video
-  transcoding settings. Whoever first opens its address creates the administrator, so open it yourself right
-  after installing.
+  Immich's nightly database backups go to the photo share you choose. The server writes them as a user of its
+  own in the shares' group, so the share's users can change them as well as read them, though Immich keeps
+  track of its files and is best left to arrange them. Those backups, in the share's backups folder, hold
+  every account's password hash, the sessions and API keys and the server's settings, so give the share only
+  to people you would trust with all of that, or, if Racksail's own backups of the database are enough, turn
+  them off in Immich's backup settings. Thumbnails, transcoded videos and the downloaded models stay in the
+  app's data, out of backups, since Immich makes them again. With machine learning, Immich needs at least 6 GB
+  of memory, and on an Intel or AMD server a processor with x86-64-v2, as Intel's from 2008 and AMD's from
+  2011 on have. With the server's Intel or AMD graphics passed through, choose VA-API or QuickSync under
+  Administration, Video transcoding settings. Whoever first opens its address creates the administrator, so
+  open it yourself right after installing.
 license: AGPL-3.0-only
 licenseClass: open-source
 homepage: https://immich.app/
@@ -37,9 +38,9 @@ inputs:
     label: Photo share
     description: >-
       The file share Immich keeps the uploaded originals in, at /data. Immich arranges the files itself, so give
-      it a share of its own and leave the files in it to Immich: they can be read over the network, but only
-      Immich changes them. Its nightly database backups go there too, with every account's password hash,
-      session and API key in them, so choose a share only people you would trust with those can open.
+      it a share of its own and leave the files in it to Immich, though the share's users can change them as well
+      as read them. Its nightly database backups go there too, with every account's password hash, session and API
+      key in them, so choose a share only people you would trust with those can open.
     required: true
   - name: dbPassword
     type: secret
@@ -148,6 +149,35 @@ resources:
       digest: sha256:7c489add298fc2f92cda4c777de6462aa206877e04087b815f62c7664af0b53b
       network: {mode: network, network: "${resources.network.id}"}
       gpu: "${inputs.gpu}"
+      # The image runs the server as root, which would leave what it writes
+      # in the share root's alone. It runs instead as the image's user 1000
+      # in the shares' group, read from the share, with the umask 002 that
+      # lets the share's users change what it writes, keeping the groups the
+      # engine gives the container, such as the graphics', and with /tmp for
+      # a home, as root's is closed to it. While anything at the top of
+      # /data is root's, as the thumbnails' and transcodes' volumes are when
+      # made and the folders the server made as root were, all root owns
+      # there is given to that user first.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          gid=$(stat -c %g /data)
+          groups=$gid
+          for g in $(id -G); do
+            [ "$g" = 0 ] || [ "$g" = "$gid" ] || groups=$groups,$g
+          done
+          if [ -n "$(find /data -mindepth 1 -maxdepth 1 -user 0)" ]; then
+            find /data -mindepth 1 -user 0 ! -type l -exec chmod g+w {} +
+            find /data -mindepth 1 -user 0 -exec chown -h 1000:"$gid" {} +
+          fi
+          umask 002
+          HOME=/tmp
+          export HOME
+          exec setpriv --reuid=1000 --regid="$gid" --groups="$groups" -- "$@"
+        - immich-server
+      command: [tini, --, /bin/bash, -c, start.sh]
       env:
         DB_HOSTNAME: immich-postgres
         DB_USERNAME: postgres
@@ -186,6 +216,8 @@ upgrade:
     pins for the release, and the server migrates the database when it starts, so the database and the rest
     of the app's data are snapshotted first. Read Immich's release notes before a new major version: some
     change how the database or the files are kept, and the phone apps should be updated with the server.
+    Files still owned by root, as the server left them when it ran as root, are given to its own user in the
+    shares' group as it starts, which takes a while the first time with a large library.
 uninstall:
   keepData: true
   notes: >-

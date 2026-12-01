@@ -8,12 +8,12 @@ summary: Your own audiobook and podcast server, with progress synced across its 
 description: >-
   Audiobookshelf streams the audiobooks and ebooks on one of your file shares, and the podcasts it downloads,
   to its apps and the browser, and keeps everyone's progress, bookmarks and listening stats in step. It finds
-  the books in the share you choose, at /audiobooks. What it writes there, such as books uploaded through it or
-  the covers and metadata it saves next to them when you turn that on, can be read over the network, but only
-  Audiobookshelf changes it. Podcasts it downloads go to /podcasts in its data, with its settings, users and
-  metadata, while its image cache and streams stay out of backups. Whoever first opens its address creates the
-  root user, so open it yourself right after installing; then add a library for /audiobooks, and one for
-  /podcasts if you follow podcasts.
+  the books in the share you choose, at /audiobooks. It runs as a user of its own in the shares' group, so
+  what it writes there, such as books uploaded through it or the covers and metadata it saves next to them
+  when you turn that on, the share's users can change as well as read. Podcasts it downloads go to /podcasts
+  in its data, with its settings, users and metadata, while its image cache and streams stay out of backups.
+  Whoever first opens its address creates the root user, so open it yourself right after installing; then add
+  a library for /audiobooks, and one for /podcasts if you follow podcasts.
 license: GPL-3.0-only
 licenseClass: open-source
 homepage: https://www.audiobookshelf.org/
@@ -61,6 +61,41 @@ resources:
       digest: sha256:b897c33f05972fb1bf484f7487bc878fa91ec8691335c1db6e2929c3a7658efa
       env:
         TZ: "${inputs.timezone}"
+        # Not every engine lets a user other than root take a port below
+        # 1024, as Audiobookshelf's own port 80 is.
+        PORT: "13378"
+      # The image runs Audiobookshelf as root, which would leave what it
+      # writes in the share root's alone. It runs instead as the image's
+      # node user, given the shares' group, read from the share, for its
+      # own, and with the umask 002 that lets the share's users change what
+      # it writes. Each of its data's directories still root's, as they are
+      # when made, is given to that user as it starts, and while its
+      # settings' is, so is what root left in the share. The options su
+      # takes end at --, so the image's command reaches the shell whole.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          gid=$(stat -c %g /audiobooks)
+          sed -i "s/^node:x:1000:[0-9]*:/node:x:1000:$gid:/" /etc/passwd
+          if [ "$(id -g node)" != "$gid" ]; then
+            echo "the image has no node user 1000 to run Audiobookshelf as" >&2
+            exit 1
+          fi
+          if [ "$(stat -c %u /config)" = 0 ]; then
+            find /audiobooks -mindepth 1 -user 0 ! -type l -exec chmod g+w {} +
+            find /audiobooks -mindepth 1 -user 0 -exec chown -h 1000:"$gid" {} +
+          fi
+          for d in /config /metadata /metadata/cache /metadata/streams /podcasts; do
+            if [ "$(stat -c %u "$d")" = 0 ]; then
+              find "$d" -user 0 -exec chown -h 1000:"$gid" {} +
+            fi
+          done
+          umask 002
+          exec su -s /bin/sh -c 'exec "$0" "$@"' -- node "$@"
+        - audiobookshelf
+      command: [tini, --, node, dist-server/index.js]
       volumes:
         - {name: config, path: /config}
         - {name: metadata, path: /metadata}
@@ -68,13 +103,17 @@ resources:
         - {name: metadata-streams, path: /metadata/streams, excludeFromBackups: true}
         - {name: podcasts, path: /podcasts}
         - {type: share, share: "${inputs.library}", path: /audiobooks}
+      # A new version migrates the database, and the first start as its own
+      # user goes through the whole share, before Audiobookshelf answers,
+      # so failures count only after a while.
       healthCheck:
-        shell: wget -q --spider http://127.0.0.1/audiobookshelf/healthcheck || exit 1
+        shell: wget -q --spider http://127.0.0.1:13378/audiobookshelf/healthcheck || exit 1
         intervalSeconds: 30
         timeoutSeconds: 10
         retries: 5
+        startPeriodSeconds: 600
       web:
-        port: 80
+        port: 13378
         publish: true
         host: "${inputs.domain}"
         access: "${inputs.access}"
@@ -85,7 +124,9 @@ upgrade:
   strategy: snapshot-then-replace
   notes: >-
     Audiobookshelf migrates its database when a new version starts, so its settings, users and metadata are
-    snapshotted first. Update its phone apps along with the server.
+    snapshotted first. Update its phone apps along with the server. Its data and what it wrote in the audiobook
+    share, when still owned by root as it left them when it ran as root, are given to its own user in the
+    shares' group as it starts, which takes a while the first time with a large library.
 uninstall:
   keepData: true
   notes: >-
