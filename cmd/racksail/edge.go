@@ -53,7 +53,7 @@ func newEdgeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			log.Info("edge waiting for routes", "socket", admin.Addr().String(), "state", stateDir)
+			log.Info(edgeWaitingMessage, "socket", admin.Addr().String(), "state", stateDir)
 			started(cmd.Context())
 			return e.Run(cmd.Context(), admin)
 		},
@@ -63,6 +63,10 @@ func newEdgeCommand() *cobra.Command {
 	cmd.Flags().StringVar(&socket, "socket", system.EdgeSocket, "the admin socket to create when systemd passes none; the panel calls the default one")
 	return cmd
 }
+
+// edgeWaitingMessage is what the edge logs once it is set up and waits for
+// the panel's routes.
+const edgeWaitingMessage = "edge waiting for routes"
 
 // keepCaddyData has Caddy keep its instance ID with the edge's state
 // rather than in the user's home, unless the environment says where.

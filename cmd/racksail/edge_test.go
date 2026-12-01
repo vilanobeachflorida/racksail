@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -59,15 +60,30 @@ func TestEdgeTakesTheSocketSystemdPasses(t *testing.T) {
 	child := exec.Command(os.Args[0], "-test.run=^TestEdgeTakesTheSocketSystemdPasses$")
 	child.Env = append(os.Environ(), "RACKSAIL_TEST_EDGE_CONFIG="+config, "LISTEN_FDS=1", "XDG_DATA_HOME="+dir)
 	child.ExtraFiles = []*os.File{file}
-	var output bytes.Buffer
-	child.Stdout, child.Stderr = &output, &output
+	output := &edgeOutput{up: make(chan struct{})}
+	child.Stdout, child.Stderr = output, output
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
 	}
+	exited := make(chan struct{})
+	go func() {
+		child.Wait()
+		close(exited)
+	}()
 	defer func() {
 		child.Process.Kill()
-		child.Wait()
+		<-exited
 	}()
+	// The child is the whole test binary, which can take seconds to start
+	// on a busy machine, so the edge's answers are timed from when it says
+	// it waits for routes, which it does on whichever socket it took.
+	select {
+	case <-output.up:
+	case <-exited:
+		t.Fatalf("the edge exited before it started:\n%s", output)
+	case <-time.After(time.Minute):
+		t.Fatalf("the edge never started:\n%s", output)
+	}
 
 	// Nobody accepts on this process's copy of the socket, so an edge that
 	// ignored it would leave requests waiting; each attempt has a deadline.
@@ -99,6 +115,31 @@ func TestEdgeTakesTheSocketSystemdPasses(t *testing.T) {
 	if _, err := os.Stat(filepath.Dir(own)); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("the edge made a socket of its own: %v", err)
 	}
+}
+
+// edgeOutput keeps what the edge's process writes, and closes up once the
+// edge logs that it waits for routes.
+type edgeOutput struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+	up  chan struct{}
+}
+
+func (o *edgeOutput) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	seen := bytes.Contains(o.buf.Bytes(), []byte(edgeWaitingMessage))
+	o.buf.Write(p)
+	if !seen && bytes.Contains(o.buf.Bytes(), []byte(edgeWaitingMessage)) {
+		close(o.up)
+	}
+	return len(p), nil
+}
+
+func (o *edgeOutput) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.buf.String()
 }
 
 func TestEdgeCreatesItsOwnSocketWithoutSystemd(t *testing.T) {
