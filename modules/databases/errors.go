@@ -43,4 +43,5 @@ var (
 	ErrReplicaSeed      = i18n.Define("databases.replica_seed", http.StatusConflict, "The replica of {server} couldn't be seeded: {reason}.")
 	ErrReplicaMissing   = i18n.Define("databases.replica_missing", http.StatusConflict, "The database server {server} has no replica to take over from it yet.")
 	ErrReplicaBehind    = i18n.Define("databases.replica_behind", http.StatusConflict, "The replica of {server} didn't catch up with it within two minutes, so it doesn't take over, and the server takes writes again: {reason}.")
+	ErrReplicaManaged   = i18n.Define("databases.replica_managed", http.StatusForbidden, "Where a database server keeps a replica is set by the standby pair of the server it runs on, not by hand. To keep replicas, pair that server with a standby in the Multi-server module.")
 )

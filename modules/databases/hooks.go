@@ -79,7 +79,14 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 			Failure: hooks.Block, Deadline: 5 * time.Second, OnModify: fn,
 		}
 	}
-	var regs []hooks.Registration
+	// Only standby pairs place servers' replicas.
+	regs := []hooks.Registration{plan(Server.Name(), "update", carryReplica)}
+	for _, op := range []string{"create", "update"} {
+		regs = append(regs, hooks.Registration{
+			Point: hooks.KindPoint(Server.Name(), op, changeset.StageValidate), Kind: hooks.Validate, Owner: owner, Label: "Databases",
+			Security: true, Failure: hooks.Block, OnValidate: checkReplica,
+		})
+	}
 	for _, op := range []string{"create", "update", "delete"} {
 		regs = append(regs,
 			plan(Server.Name(), op, m.serverOpenings),

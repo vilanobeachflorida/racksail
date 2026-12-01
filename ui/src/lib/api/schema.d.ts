@@ -28683,8 +28683,8 @@ export interface components {
             port?: number;
             /** @description Whether it listens on every address, so users allowed to connect from other machines can; the firewall still only lets their networks in */
             remoteAccess?: boolean;
-            /** @description Where it keeps a replica of itself on another server of the cluster, which a standby pair of the server it runs on sets; MariaDB and PostgreSQL servers on a port keep one */
-            replica?: components["schemas"]["DatabasesReplicaPlace"];
+            /** @description Where it keeps a replica of itself on another server of the cluster, which only a standby pair of the server it runs on sets; MariaDB and PostgreSQL servers on a port keep one */
+            readonly replica?: components["schemas"]["DatabasesReplicaPlace"];
             /** @description Further engine settings, by the engine's name for them, such as max_allowed_packet or work_mem */
             settings?: {
                 [key: string]: string;

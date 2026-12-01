@@ -17,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -370,6 +371,97 @@ func (p *provisioning) NoReplicaChanges(ctx context.Context, rd store.Reader, on
 // the cluster.
 func keepsOn(srv *store.Object[ServerSpec, ServerStatus], on store.ID) bool {
 	return srv.Spec.Replica != nil && srv.Spec.Replica.On == on
+}
+
+// checkReplica refuses a change that places a server's replica, or moves
+// it, unless the panel's own code asked for it, as a standby pair does
+// through ReplicaChanges, and no hook wrote it in: a server keeping a
+// replica listens on the network and lets the replica's server in, which
+// nobody else may open. A change that leaves the replica out keeps the
+// server's (carryReplica), and one that sends it back as it is passes.
+func checkReplica(ctx context.Context, c *hooks.Context) error {
+	ch := c.Change
+	if ch == nil {
+		return nil
+	}
+	after, err := replicaIn(ch.After)
+	if err != nil || after == nil {
+		return err
+	}
+	var before *ReplicaPlace
+	if ch.Op != changeset.OpCreate {
+		if before, err = replicaIn(ch.Before); err != nil {
+			return err
+		}
+	}
+	if samePlace(before, after) {
+		return nil
+	}
+	if hooks.FromPanel(ctx, ch) {
+		if c.Requested == nil {
+			return nil
+		}
+		asked, err := replicaIn(c.Requested.After)
+		if err != nil || samePlace(asked, after) {
+			return err
+		}
+	}
+	return ErrReplicaManaged.New()
+}
+
+// carryReplica keeps where a server keeps its replica through a change from
+// outside the panel's own code that leaves it out, as a client that sends
+// back only what it may set does, since only standby pairs place replicas.
+func carryReplica(ctx context.Context, c *hooks.Context) error {
+	for _, i := range c.Changes {
+		ch := &c.ChangeSet.Changes[i]
+		if ch.Op != changeset.OpUpdate || hooks.FromPanel(ctx, ch) {
+			continue
+		}
+		before, err := replicaIn(ch.Before)
+		if err != nil {
+			return err
+		}
+		after, err := replicaIn(ch.After)
+		if err != nil {
+			return err
+		}
+		if before == nil || after != nil {
+			continue
+		}
+		var spec map[string]json.RawMessage
+		if err := json.Unmarshal(ch.After, &spec); err != nil {
+			return err
+		}
+		if spec["replica"], err = json.Marshal(before); err != nil {
+			return err
+		}
+		if ch.After, err = json.Marshal(spec); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// replicaIn reads where a server's spec, as a change carries it, places
+// its replica.
+func replicaIn(raw json.RawMessage) (*ReplicaPlace, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var spec struct {
+		Replica *ReplicaPlace `json:"replica"`
+	}
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		return nil, err
+	}
+	return spec.Replica, nil
+}
+
+// samePlace reports whether two places of a replica are the same, none
+// being one of them.
+func samePlace(a, b *ReplicaPlace) bool {
+	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
 // replicaChanges has each server place its replica where place says, for

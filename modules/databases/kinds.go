@@ -46,7 +46,9 @@ type ServerSpec struct {
 	// server of the cluster, which a standby pair of the server it runs
 	// on sets: MariaDB and PostgreSQL servers listening on a port keep
 	// one, and others ignore it, as does the server once it runs there.
-	Replica *ReplicaPlace `json:"replica,omitempty" doc:"Where it keeps a replica of itself on another server of the cluster, which a standby pair of the server it runs on sets; MariaDB and PostgreSQL servers on a port keep one"`
+	// Nothing else may set it (checkReplica), since a server keeping a
+	// replica listens on the network and lets the replica's server in.
+	Replica *ReplicaPlace `json:"replica,omitempty" readOnly:"true" doc:"Where it keeps a replica of itself on another server of the cluster, which only a standby pair of the server it runs on sets; MariaDB and PostgreSQL servers on a port keep one"`
 }
 
 // ReplicaPlace is where a database server keeps its replica.
@@ -165,7 +167,6 @@ var Server = store.Define[ServerSpec, ServerStatus](store.KindInfo{
 			"engine":   {CreateOnly: true, Widget: "select"},
 			"version":  {CreateOnly: true},
 			"password": {Sensitive: true},
-			"replica":  {Advanced: true},
 		},
 	},
 })

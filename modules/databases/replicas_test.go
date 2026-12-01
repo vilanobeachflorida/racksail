@@ -503,3 +503,79 @@ func TestReplicaChanges(t *testing.T) {
 		t.Error("a server keeps its replica on db1 once the pair goes")
 	}
 }
+
+// Where a server keeps its replica is its standby pair's to say: a change
+// from outside the panel's own code, as people, API tokens and add-ons
+// send, can't place a server's replica or move it, since the server would
+// listen on the network and let another server in for nothing, while one
+// that leaves the replica out or sends it back as it is keeps the pair's.
+func TestReplicaIsThePairsToPlace(t *testing.T) {
+	ctx := context.Background()
+	te, db1, _, reps := replicasOnDB1(t)
+	scope, slug := te.account(t)
+	srv := store.NewID(Server.Info().Prefix)
+	te.apply(t, "An account's server", create(t, Server.Name(), srv, scope, ServerSpec{Name: slug + "-db", Engine: engineMariaDB, Port: 23307}, nil))
+
+	outside := func(change changeset.Change) (*changeset.ChangeSet, error) {
+		t.Helper()
+		cs, err := te.Pipeline.Submit(store.WithOutsideChanges(ctx), changeset.Request{Actor: te.Admin, Title: "From outside", Changes: []changeset.Change{change}})
+		if err != nil {
+			return nil, err
+		}
+		if _, err := te.Queue.Wait(ctx, cs.Job); err != nil {
+			t.Fatal(err)
+		}
+		te.Settle(t)
+		return te.Pipeline.Get(ctx, cs.ID)
+	}
+	update := func(spec ServerSpec) changeset.Change {
+		return changeset.Change{Op: changeset.OpUpdate, Kind: Server.Name(), ID: srv, Spec: modulestest.JSON(t, spec)}
+	}
+	refused := func(what string, change changeset.Change) {
+		t.Helper()
+		if cs, err := outside(change); !ErrReplicaManaged.Is(err) {
+			t.Errorf("%s: %+v, %v", what, cs, err)
+		}
+	}
+
+	spec := te.serverObj(t, srv).Spec
+	spec.Replica = &ReplicaPlace{On: db1}
+	refused("placing a server's replica by hand", update(spec))
+	spec.Replica = &ReplicaPlace{}
+	refused("placing it on the panel's own server", update(spec))
+	refused("placing a new server's replica", create(t, Server.Name(), store.NewID(Server.Info().Prefix), scope,
+		ServerSpec{Name: slug + "-two", Engine: enginePostgreSQL, Port: 25434, Replica: &ReplicaPlace{On: db1}}, nil))
+	if r := te.serverObj(t, srv).Spec.Replica; r != nil {
+		t.Fatalf("the server keeps its replica on %+v", r)
+	}
+
+	keepReplica(t, te, reps, db1, srv)
+	spec = te.serverObj(t, srv).Spec
+	spec.Replica = &ReplicaPlace{On: store.NewID("srv")}
+	refused("moving the replica", update(spec))
+
+	spec.Replica, spec.MaxConnections = nil, 50
+	if cs, err := outside(update(spec)); err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("a change leaving the replica out: %+v, %v", cs, err)
+	}
+	got := te.serverObj(t, srv).Spec
+	if got.Replica == nil || got.Replica.On != db1 || got.MaxConnections != 50 {
+		t.Errorf("leaving the replica out, the server is %+v", got)
+	}
+	got.MaxConnections = 60
+	if cs, err := outside(update(got)); err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("a change sending the replica back: %+v, %v", cs, err)
+	}
+	if got := te.serverObj(t, srv).Spec; got.Replica == nil || got.Replica.On != db1 || got.MaxConnections != 60 {
+		t.Errorf("sending the replica back, the server is %+v", got)
+	}
+
+	changes, err := reps.NoReplicaChanges(ctx, te.Store, db1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	te.apply(t, "Keep no replica", changes...)
+	if r := te.serverObj(t, srv).Spec.Replica; r != nil {
+		t.Errorf("once the pair goes, the server keeps its replica on %+v", r)
+	}
+}
