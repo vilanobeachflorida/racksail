@@ -125,12 +125,12 @@ func TestWaitingConsolesFollowTheInstall(t *testing.T) {
 		followOutput(file, &serial, time.Millisecond, stop)
 	}()
 	fmt.Fprintln(w, "What failed: Install Debian 13: none of the Debian mirrors answered")
-	fmt.Fprintln(w, installer.RetryPrompt)
+	fmt.Fprintln(w, "Press Enter to try again.")
 	done()
 	time.Sleep(20 * time.Millisecond)
 	close(stop)
 	<-followed
-	if serial.String() != screen.String() || !strings.Contains(serial.String(), installer.RetryPrompt+"\n") {
+	if serial.String() != screen.String() || !strings.Contains(serial.String(), "Press Enter to try again.\n") {
 		t.Errorf("the serial console showed %q, the screen %q", serial.String(), screen.String())
 	}
 

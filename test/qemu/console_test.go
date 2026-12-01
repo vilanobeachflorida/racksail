@@ -59,6 +59,45 @@ func TestParseScreen(t *testing.T) {
 	}
 }
 
+// The harness stops at every line after which the installer image waits for
+// someone at the console, as the installer says it.
+func TestWatchSerialStopsAtEveryWait(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "install-serial.log")
+	write := func(log string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(log), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Without answers the terminal installer draws its screens, which
+	// would hold the run until the install's time is up: the line before
+	// them stops it. GRUB's menu entry of the same name doesn't.
+	boot := "\x1b[1;1H\x1b[7m*Install Racksail\x1b[0m\r\n[  3.1] Booting\r\n"
+	write(boot)
+	if line, ok := findMarker(file, installStopped); ok {
+		t.Errorf("the boot menu is a stop: %q", line)
+	}
+	write(boot + installer.NoAnswersNotice + "\r\n\x1b[?1049h\x1b[2J\x1b[1;1H Install Racksail \x1b[2;1H Restore a server from its backup\r\n")
+	if line, ok := findMarker(file, installStopped); !ok || line != installer.NoAnswersNotice {
+		t.Errorf("no answers: %q, %v", line, ok)
+	}
+
+	// Answers that leave the restart to someone stop it too.
+	progress := boot + "Using the answers from /dev/sda.\r\n[8/8] Finish the install\r\n"
+	write(progress + "Racksail is installed. Remove the installer's USB stick or disc.\r\n" + installer.RestartPrompt + "\r\n")
+	if line, ok := findMarker(file, installStopped); !ok || line != installer.RestartPrompt {
+		t.Errorf("no restart: %q, %v", line, ok)
+	}
+
+	// And so does every other line the installer waits after.
+	for _, wait := range installer.ConsoleWaits {
+		write(progress + wait + "\r\n")
+		if line, ok := findMarker(file, installStopped); !ok || line != wait {
+			t.Errorf("waiting after %q: %q, %v", wait, line, ok)
+		}
+	}
+}
+
 // The harness notices an installer waiting for Enter on the serial console,
 // whichever of its messages it shows.
 func TestWatchSerial(t *testing.T) {
@@ -84,45 +123,18 @@ func TestWatchSerial(t *testing.T) {
 	}
 	select {
 	case line := <-found:
-		if line != installer.RetryPrompt {
+		if line != "Press Enter to try again." {
 			t.Errorf("line = %q", line)
 		}
 	case <-ctx.Done():
 		t.Fatal("the stop wasn't noticed")
 	}
-	bad := "racksail: the answers file: disks: an install erases disks, so it needs confirmWipe: true\n" + installer.AnswersAgainPrompt + "\n"
+	bad := "racksail: the answers file: disks: an install erases disks, so it needs confirmWipe: true\nFix the answers or what they need, then press Enter to look for them again.\n"
 	if err := os.WriteFile(file, []byte(bad), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if line, ok := findMarker(file, installStopped); !ok || !strings.HasPrefix(line, "Fix the answers") {
 		t.Errorf("answers that don't pass: %q, %v", line, ok)
-	}
-
-	// Without answers the terminal installer draws its screens, which
-	// would hold the run until the install's time is up: the line before
-	// them stops it. GRUB's menu entry of the same name doesn't.
-	boot := "\x1b[1;1H\x1b[7m*Install Racksail\x1b[0m\r\n[  3.1] Booting\r\n"
-	if err := os.WriteFile(file, []byte(boot), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if line, ok := findMarker(file, installStopped); ok {
-		t.Errorf("the boot menu is a stop: %q", line)
-	}
-	asking := boot + installer.NoAnswersNotice + "\r\n\x1b[?1049h\x1b[2J\x1b[1;1H Install Racksail \x1b[2;1H Restore a server from its backup\r\n"
-	if err := os.WriteFile(file, []byte(asking), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if line, ok := findMarker(file, installStopped); !ok || line != installer.NoAnswersNotice {
-		t.Errorf("no answers: %q, %v", line, ok)
-	}
-
-	// Answers that leave the restart to someone stop it too.
-	done := progress + "Racksail is installed. Remove the installer's USB stick or disc.\r\n" + installer.RestartPrompt + "\r\n"
-	if err := os.WriteFile(file, []byte(done), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if line, ok := findMarker(file, installStopped); !ok || line != installer.RestartPrompt {
-		t.Errorf("no restart: %q, %v", line, ok)
 	}
 }
 
