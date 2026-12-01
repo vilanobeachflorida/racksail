@@ -3,10 +3,13 @@ package security
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 	"path"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -236,6 +239,58 @@ func TestTheCheckReadsWhatWebHostingMakesLive(t *testing.T) {
 	read, r4 := change("upgrade naming a kept release", func(s *web.SiteSpec) { s.Source.Archive, s.Release = v3, r1 })
 	if read != "" || r4 == "" || r4 == r1 || r4 == r3 {
 		t.Fatalf("upgrade naming a kept release: the check read %q and %q went live", read, r4)
+	}
+}
+
+// A site's findings are those in the folder web hosting keeps the site's
+// files in, which the server works out from the site rather than each
+// screen: another site's, another account's, or those of what isn't a
+// site aren't among them, and a folder narrows them further.
+func TestFindingsOfASite(t *testing.T) {
+	e := newWebEnv(t)
+	blog := e.site(t, "blog", web.SiteSource{Type: web.SourceUpload}, nil)
+	shop := e.site(t, "shop", web.SiteSource{Type: web.SourceUpload}, nil)
+	if got, want := e.siteObj(t, blog).Status.Dir, path.Join(system.AccountDir(e.slug), siteDir("blog")); got != want {
+		t.Fatalf("web hosting keeps the site's files in %s, and the module looks in %s", got, want)
+	}
+	other := e.Account(t)
+	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	for _, f := range []Finding{
+		{Scope: e.scope, Path: "sites/blog/x.php"}, {Scope: e.scope, Path: "sites/blog/wp/y.php"},
+		{Scope: e.scope, Path: "sites/blog2/x.php"}, {Scope: e.scope, Path: "sites/shop/x.php"}, {Scope: other, Path: "sites/blog/x.php"},
+	} {
+		f.Account, f.Engine, f.Rule, f.Title, f.Severity, f.State = f.Scope.ID, "rules", "php.eval.request", "Runs PHP code a request sends", SeverityHigh, StateOpen
+		f.FirstSeen, f.LastSeen = at, at
+		f.ID = f.key()
+		if err := e.m.putFinding(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	api := apiAs(t, e.Env, e.m, e.Admin)
+	for query, want := range map[string][]string{
+		"site=" + string(blog):                                  {"sites/blog/wp/y.php", "sites/blog/x.php"},
+		"site=" + string(shop):                                  {"sites/shop/x.php"},
+		"site=" + string(blog) + "&folder=sites/blog/wp":        {"sites/blog/wp/y.php"},
+		"site=" + string(blog) + "&folder=sites":                {"sites/blog/wp/y.php", "sites/blog/x.php"},
+		"site=" + string(blog) + "&folder=sites/shop":           nil,
+		"site=" + string(blog) + "&account=" + string(other.ID): nil,
+		"site=" + string(e.scope.ID):                            nil,
+	} {
+		resp := api.Get("/api/v1/security/findings?" + query)
+		if resp.Code != http.StatusOK {
+			t.Fatalf("%s = %d %s", query, resp.Code, resp.Body)
+		}
+		var got []string
+		for _, f := range decodeBody[FindingList](t, resp.Body.Bytes()).Items {
+			if f.Account != e.scope.ID {
+				t.Errorf("%s listed %s of another account", query, f.Path)
+			}
+			got = append(got, f.Path)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s = %v, wanted %v", query, got, want)
+		}
 	}
 }
 

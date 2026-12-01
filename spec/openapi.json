@@ -161001,13 +161001,23 @@
             }
           },
           {
-            "description": "Only findings of files below this folder of the account's files, such as sites/blog; needs account",
+            "description": "Only findings of files below this folder of the account's files, such as sites/blog; needs account or site",
             "explode": false,
             "in": "query",
             "name": "folder",
             "schema": {
-              "description": "Only findings of files below this folder of the account's files, such as sites/blog; needs account",
+              "description": "Only findings of files below this folder of the account's files, such as sites/blog; needs account or site",
               "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only findings of this site's files, in its account's",
+            "explode": false,
+            "in": "query",
+            "name": "site",
+            "schema": {
+              "description": "Only findings of this site's files, in its account's",
               "type": "string"
             }
           },

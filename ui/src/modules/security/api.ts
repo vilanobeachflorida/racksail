@@ -60,13 +60,13 @@ export function useSecuritySummary() {
 }
 
 /**
- * What scans found in one account's files, or below one of its folders,
- * such as a site's, a page at a time from the newest.
+ * What scans found in one account's files, or in one of its sites', a page
+ * at a time from the newest. The server knows where a site's files are.
  */
-export function useAccountFindings(account: string | undefined, folder?: string) {
+export function useAccountFindings(account: string | undefined, site?: string) {
   const api = useApi();
   return useInfiniteQuery({
-    queryKey: [...key, "findings", "account", account ?? "", folder ?? ""],
+    queryKey: [...key, "findings", "account", account ?? "", site ?? ""],
     enabled: account !== undefined,
     initialPageParam: "",
     queryFn: ({ pageParam }) =>
@@ -76,7 +76,7 @@ export function useAccountFindings(account: string | undefined, folder?: string)
             query: {
               account: account ?? "",
               limit: pageSize,
-              ...(folder ? { folder } : {}),
+              ...(site ? { site } : {}),
               ...(pageParam ? { cursor: pageParam } : {}),
             },
           },

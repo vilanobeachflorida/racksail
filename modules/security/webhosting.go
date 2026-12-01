@@ -25,11 +25,14 @@ import (
 // tests rather than leaving the checks reading the wrong release or
 // nothing.
 
-// releaseDir is the folder of a site's release within its account's
-// files, and siteFilesDir that of a site whose files are edited in place.
-func releaseDir(site, release string) string { return path.Join("sites", site, "releases", release) }
+// siteDir is the folder of a site within its account's files, releaseDir
+// that of one of its releases, and siteFilesDir that of a site whose files
+// are edited in place.
+func siteDir(site string) string { return path.Join("sites", site) }
 
-func siteFilesDir(site string) string { return path.Join("sites", site, "files") }
+func releaseDir(site, release string) string { return path.Join(siteDir(site), "releases", release) }
+
+func siteFilesDir(site string) string { return path.Join(siteDir(site), "files") }
 
 // liveDir is the folder of a site's live files: its live release, or its
 // files when they're edited in place; "" before a release is live.
@@ -250,6 +253,24 @@ func releaseTargets(slug string, steps []agent.Step, site string, st siteStatus)
 		out = append(out, t)
 	}
 	return out, nil
+}
+
+// siteFolder is the account a site belongs to and the site's folder within
+// the account's files, for listing what was found there.
+func (m *Module) siteFolder(ctx context.Context, id store.ID) (store.ID, string, bool) {
+	svc := m.services()
+	if svc == nil || svc.Store == nil {
+		return "", "", false
+	}
+	r, err := svc.Store.Get(ctx, id)
+	if err != nil || r.Kind != siteKind || r.Scope.Level != store.ScopeAccount {
+		return "", "", false
+	}
+	var spec siteSpec
+	if json.Unmarshal(r.Spec, &spec) != nil || spec.Name == "" {
+		return "", "", false
+	}
+	return r.Scope.ID, siteDir(spec.Name), true
 }
 
 // siteOf reads a site's settings from a change's spec, or from the store.

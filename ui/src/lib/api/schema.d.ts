@@ -98277,8 +98277,10 @@ export interface operations {
                 account?: string;
                 /** @description Only what this scan found */
                 scan?: string;
-                /** @description Only findings of files below this folder of the account's files, such as sites/blog; needs account */
+                /** @description Only findings of files below this folder of the account's files, such as sites/blog; needs account or site */
                 folder?: string;
+                /** @description Only findings of this site's files, in its account's */
+                site?: string;
                 /** @description How many to list; 100 when left out */
                 limit?: number;
                 /** @description Where to go on from: the previous page's next */
