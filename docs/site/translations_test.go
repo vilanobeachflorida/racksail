@@ -1,6 +1,8 @@
 package site
 
 import (
+	"bytes"
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path"
@@ -192,6 +194,60 @@ func TestWeblateCommitsAreSignedOff(t *testing.T) {
 		}
 		if strings.Contains(paragraphs[0], "\n") {
 			t.Errorf("%s's subject goes over more than one line:\n%s", key, msg)
+		}
+	}
+}
+
+// weblateJSONParameters are the file format parameters Weblate's JSON
+// format takes, with the values it accepts: json_sort_keys chooses how
+// the keys are sorted, where it was once a toggle that took false.
+var weblateJSONParameters = map[string]*regexp.Regexp{
+	"json_indent":                 regexp.MustCompile(`^[0-9]+$`),
+	"json_indent_style":           regexp.MustCompile(`^(spaces|tabs)$`),
+	"json_sort_keys":              regexp.MustCompile(`^(none|case_sensitive|case_insensitive)$`),
+	"json_use_compact_separators": regexp.MustCompile(`^(true|false)$`),
+}
+
+// TestWeblateWritesCatalogsAsTheyAre checks the file format parameters
+// a maintainer gives the first component: each is one Weblate's JSON
+// format takes, with a value it accepts, and they have Weblate write the
+// catalogs as they are, indented with two spaces and their keys in the
+// order they were written.
+func TestWeblateWritesCatalogsAsTheyAre(t *testing.T) {
+	params, ok := weblateConfig(t)["file_format_params"]
+	if !ok {
+		t.Fatal(".weblate gives no file format parameters, so Weblate would write the catalogs its own way")
+	}
+	for key, value := range params {
+		accepts, known := weblateJSONParameters[key]
+		switch {
+		case !known:
+			t.Errorf(".weblate's [file_format_params] sets %s, which Weblate's JSON format doesn't take", key)
+		case !accepts.MatchString(value):
+			t.Errorf(".weblate's [file_format_params] sets %s = %s, which Weblate doesn't take; it takes %s", key, value, accepts)
+		}
+	}
+	for key, want := range map[string]string{"json_indent": "2", "json_indent_style": "spaces", "json_sort_keys": "none", "json_use_compact_separators": "false"} {
+		if params[key] != want {
+			t.Errorf(".weblate's [file_format_params] sets %s = %q, and the catalogs need %s", key, params[key], want)
+		}
+	}
+	for _, catalog := range catalogs(t) {
+		data, err := os.ReadFile(filepath.Join(repoRoot, catalog))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var compact, indented bytes.Buffer
+		if err := json.Compact(&compact, data); err != nil {
+			t.Fatalf("%s: %v", catalog, err)
+		}
+		if err := json.Indent(&indented, compact.Bytes(), "", "  "); err != nil {
+			t.Fatal(err)
+		}
+		// Blank lines between groups of messages are the catalog's own.
+		lines := slices.DeleteFunc(strings.Split(string(data), "\n"), func(l string) bool { return l == "" })
+		if indented.String() != strings.Join(lines, "\n") {
+			t.Errorf("%s isn't indented with two spaces, as Weblate writes the catalogs", catalog)
 		}
 	}
 }
