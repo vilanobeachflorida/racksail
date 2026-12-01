@@ -14236,6 +14236,12 @@
               "null"
             ]
           },
+          "maxBytes": {
+            "description": "The most the copy writes, in bytes",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
           "source": {
             "description": "The directory or file on the source",
             "examples": [
@@ -14247,7 +14253,8 @@
         "required": [
           "conn",
           "source",
-          "dest"
+          "dest",
+          "maxBytes"
         ],
         "type": "object"
       },
@@ -64826,7 +64833,7 @@
     },
     "/v1/ops/migration.Pull": {
       "post": {
-        "description": "Copies a directory or file from a server a migration imports from into the migration's staging directory with rsync over SSH, as the migration's own user, keeping links that stay inside and leaving out devices and set-ID bits. On a source signed in to as root, it can read there as another user, such as the account whose files they are, so the copy brings nothing that user couldn't read. Copying again only brings what changed.",
+        "description": "Copies a directory or file from a server a migration imports from into the migration's staging directory with rsync over SSH, as the migration's own user, keeping links that stay inside and leaving out devices and set-ID bits. On a source signed in to as root, it can read there as another user, such as the account whose files they are, so the copy brings nothing that user couldn't read. Copying again only brings what changed. rsync names each file before it writes it, so a copy that would write more than it is given is stopped before the file that would take it past.",
         "operationId": "migration.Pull",
         "parameters": [
           {

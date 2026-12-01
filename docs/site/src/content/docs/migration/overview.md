@@ -11,7 +11,7 @@ Turn on the [Migration](../../modules/migration/) module, then open **Migrations
 
 - Know how this server reaches the old one. Each source is reached in the ways its guide says: over SSH, signing in with a password or a private key without a passphrase; from a backup archive you upload; from an archive this server fetches over HTTPS; through the old panel's HTTPS API with a token; or from the old server's disk or a share mounted on this server, below `/mnt` or `/media`.
 - Turn on the modules that keep what comes over: usually [Web hosting](../../modules/web/), [Databases](../../modules/databases/) and [Mail](../../modules/mail/), with [Hosting business](../../modules/hosting/) for plans and [DNS](../../modules/dns/) for zones. The plan says which are needed.
-- Make sure this server has room: the data is copied once into the migration's staging directory, `/srv/racksail/migration`, and once where it is imported, until the migration finishes. Copies and imports that wouldn't fit, with a twentieth of the disk and at least 1 GiB kept free for the server, are refused before they start.
+- Make sure this server has room: the data is copied once into the migration's staging directory, `/srv/racksail/migration`, and once where it is imported, until the migration finishes. Copies and imports that wouldn't fit, with a twentieth of the disk and at least 1 GiB kept free for the server, are refused before they start, and a copy of files that would grow past that room as it goes, as one of a site that grew since the scan, stops before the file that would take it past.
 
 ## 1. Connect
 

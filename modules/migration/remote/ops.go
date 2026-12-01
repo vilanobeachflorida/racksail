@@ -711,6 +711,9 @@ type PullInput struct {
 	Exclude   []string `json:"exclude,omitempty" doc:"Patterns of what is left out"`
 	// BandwidthKiB caps the copy, in KiB a second.
 	BandwidthKiB int `json:"bandwidthKiB,omitempty" minimum:"0" doc:"The most the copy takes, in KiB a second; no cap when left out"`
+	// MaxBytes stops a copy that would write more than the room the
+	// migration has, as one of files that grew since they were measured.
+	MaxBytes int64 `json:"maxBytes" minimum:"1" doc:"The most the copy writes, in bytes"`
 	// As has rsync read on the source as another user, with runuser, so
 	// the copy brings nothing that user couldn't read there, whatever
 	// links it made on the way: an account's site, or its own file named
@@ -730,6 +733,9 @@ func (in PullInput) Validate() error {
 	}
 	if in.BandwidthKiB < 0 {
 		return errors.New("the bandwidth cap is negative")
+	}
+	if in.MaxBytes <= 0 || in.MaxBytes > MaxExtractBytes {
+		return fmt.Errorf("a copy writes 1 to %d bytes", int64(MaxExtractBytes))
 	}
 	if in.As != "" && (!userPattern.MatchString(in.As) || in.Conn.User != "root") {
 		return fmt.Errorf("a copy reads as %q only on a source signed in to as root", in.As)
@@ -752,7 +758,8 @@ var Pull = agent.Register(agent.Def[PullInput, PullStats]{
 	Description: "Copies a directory or file from a server a migration imports from into the migration's staging directory with " +
 		"rsync over SSH, as the migration's own user, keeping links that stay inside and leaving out devices and set-ID bits. " +
 		"On a source signed in to as root, it can read there as another user, such as the account whose files they are, " +
-		"so the copy brings nothing that user couldn't read. Copying again only brings what changed.",
+		"so the copy brings nothing that user couldn't read. Copying again only brings what changed. rsync names each file before " +
+		"it writes it, so a copy that would write more than it is given is stopped before the file that would take it past.",
 	Sensitive: true,
 	Effects: func(in PullInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "copy", Target: in.Dest, Source: in.Source}}
@@ -777,11 +784,20 @@ var Pull = agent.Register(agent.Def[PullInput, PullStats]{
 			Dir: cl.dir, Port: in.Conn.Port, Password: in.Conn.Password != "", User: in.Conn.User, Addr: in.Conn.Addr,
 			Source: in.Source, Dest: in.Dest, Directory: in.Directory, Exclude: in.Exclude, BandwidthKiB: in.BandwidthKiB, As: in.As,
 		})
-		out, err := env.System.Exec.Run(ctx, system.Command{
-			Path: programRsync, Args: args, User: User, Env: []string{"HOME=" + cl.dir}, Timeout: copyTimeout, MaxOutput: 1 << 20,
+		// What the files rsync names come to is counted as it goes, and the
+		// copy stopped, rsync with it, once it would write more than it may:
+		// a share that grew since it was measured doesn't fill the disk.
+		copyCtx, stop := context.WithCancelCause(ctx)
+		defer stop(nil)
+		log := &rsyncLog{left: in.MaxBytes, stop: stop}
+		out, err := env.System.Exec.Run(copyCtx, system.Command{
+			Path: programRsync, Args: args, User: User, Env: []string{"HOME=" + cl.dir}, Timeout: copyTimeout, MaxOutput: 1 << 20, Stdout: log,
 		})
+		if errors.Is(context.Cause(copyCtx), errPastRoom) {
+			return PullStats{}, fmt.Errorf("copying %s: %w", in.Source, errPastRoom)
+		}
 		code, err := exitOf(out, err)
-		stats := ParseRsyncStats(out.Stdout)
+		stats := ParseRsyncStats(log.kept)
 		switch {
 		case err != nil:
 			return PullStats{}, err

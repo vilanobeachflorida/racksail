@@ -269,7 +269,7 @@ func TestLinkMadeAfterTransfers(t *testing.T) {
 		}
 	}
 	dest := remote.StagingDir(id) + "/acme/site/files"
-	if _, err := s.Pull(ctx, site.As, site.Path, dest, true, site.Exclude, 0); err == nil {
+	if _, err := s.Pull(ctx, site.As, site.Path, dest, true, site.Exclude, 0, 1<<20); err == nil {
 		t.Error("the copy of a site leading to root's home worked")
 	}
 	if _, err := files.Stat(ctx, dest+"/.my.cnf"); err == nil {
@@ -277,7 +277,7 @@ func TestLinkMadeAfterTransfers(t *testing.T) {
 	}
 	// So does a subdomain's directory acme replaces on the way.
 	src.Sim.Links = map[string]string{"/home/acme/public_html/shop": "/root"}
-	if _, err := s.Pull(ctx, site.As, "/home/acme/public_html/shop", dest, true, nil, 0); err == nil {
+	if _, err := s.Pull(ctx, site.As, "/home/acme/public_html/shop", dest, true, nil, 0, 1<<20); err == nil {
 		t.Error("the copy of a subdomain leading to root's home worked")
 	}
 	if _, err := files.Stat(ctx, dest+"/.my.cnf"); err == nil {

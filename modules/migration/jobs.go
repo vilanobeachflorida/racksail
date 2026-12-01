@@ -346,7 +346,7 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 				var stats remote.PullStats
 				var as string
 				if isPasswordData(t.Data) {
-					stats, as, err = pullPasswordFile(ctx, s, mig, t, dest)
+					stats, as, err = pullPasswordFile(ctx, s, mig, t, dest, o.room(ctx))
 				} else if as, err = readAs(s, t, it.Title); err == nil {
 					// rsync writes as the migration's user, whom the owners
 					// the last copy kept would keep out.
@@ -354,7 +354,7 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 						_, err = remote.Reclaim(ctx, m.services().Agent, mig.ID, dest)
 					}
 					if err == nil {
-						stats, err = s.Pull(ctx, as, t.Path, dest, dir, t.Exclude, mig.Spec.BandwidthKiB)
+						stats, err = s.Pull(ctx, as, t.Path, dest, dir, t.Exclude, mig.Spec.BandwidthKiB, o.room(ctx))
 					}
 					if err == nil && keepsOwners(t) {
 						var owners remote.OwnersStats

@@ -841,7 +841,11 @@ func (im *Importer) Copy(ctx context.Context, t hooks.ImportTransfer, to source.
 		return source.CopyStats{}, fmt.Errorf("%s's archive takes %s, and the staging directory's disk has room for %s; free some space and copy again",
 			user, sizeText(size), sizeText(to.MaxBytes))
 	}
-	stats, err := im.live.fetch(ctx, user, to.Dest, to.BandwidthKiB)
+	limit := to.MaxBytes
+	if limit <= 0 {
+		limit = remote.MaxExtractBytes
+	}
+	stats, err := im.live.fetch(ctx, user, to.Dest, to.BandwidthKiB, limit)
 	if err != nil {
 		return source.CopyStats{}, err
 	}

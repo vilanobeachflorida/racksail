@@ -356,12 +356,13 @@ func (im *Importer) copySettings(ctx context.Context, user, dest string) error {
 	if err != nil {
 		return err
 	}
+	room := int64(remote.MaxExtractBytes)
 	if im.env.Room != nil {
-		if room := im.env.Room(ctx); size > room {
+		if room = im.env.Room(ctx); size > room {
 			return fmt.Errorf("its settings take %s, and the staging directory's disk has room for %s", sizeText(size), sizeText(room))
 		}
 	}
-	_, err = im.live.fetch(ctx, user, dest, im.env.BandwidthKiB)
+	_, err = im.live.fetch(ctx, user, dest, im.env.BandwidthKiB, max(room, 1))
 	return err
 }
 
@@ -548,9 +549,10 @@ func (l *live) written(ctx context.Context, user string) (int64, error) {
 }
 
 // fetch copies an account's archive over SSH into dest, at no more than
-// bandwidthKiB a second when it isn't zero.
-func (l *live) fetch(ctx context.Context, user, dest string, bandwidthKiB int) (remote.PullStats, error) {
-	stats, err := l.session.PullFile(ctx, "", archivePath(user), dest, bandwidthKiB)
+// bandwidthKiB a second when it isn't zero, writing no more than maxBytes,
+// in case the archive grew since pkgacct said how large it is.
+func (l *live) fetch(ctx context.Context, user, dest string, bandwidthKiB int, maxBytes int64) (remote.PullStats, error) {
+	stats, err := l.session.PullFile(ctx, "", archivePath(user), dest, bandwidthKiB, maxBytes)
 	if err != nil {
 		return stats, fmt.Errorf("copying %s's archive over SSH: %w", user, err)
 	}

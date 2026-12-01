@@ -179,9 +179,9 @@ var ErrPasswordFileOutside = i18n.Define("migration.password_file_outside", http
 // within where the source says the account's files are, once every link
 // on the way is followed, read as the user the site's files are read as,
 // so a link the account makes after that check still brings nothing that
-// user couldn't read. It says who it read the file as, none for the user
-// signed in as.
-func pullPasswordFile(ctx context.Context, s *remote.Session, mig *store.Object[MigrationSpec, MigrationStatus], t hooks.ImportTransfer, dest string) (remote.PullStats, string, error) {
+// user couldn't read, and writing no more than maxBytes. It says who it
+// read the file as, none for the user signed in as.
+func pullPasswordFile(ctx context.Context, s *remote.Session, mig *store.Object[MigrationSpec, MigrationStatus], t hooks.ImportTransfer, dest string, maxBytes int64) (remote.PullStats, string, error) {
 	rep := mig.Status.Htaccess[t.Item]
 	copied, _ := sitePasswordFiles(rep)
 	if !slices.Contains(copied, t.Path) {
@@ -211,7 +211,7 @@ func pullPasswordFile(ctx context.Context, s *remote.Session, mig *store.Object[
 		}
 		as, src = rs[0].As, rs[0].Path
 	}
-	stats, err := s.PullFile(ctx, as, src, dest, mig.Spec.BandwidthKiB)
+	stats, err := s.PullFile(ctx, as, src, dest, mig.Spec.BandwidthKiB, maxBytes)
 	return stats, as, err
 }
 
