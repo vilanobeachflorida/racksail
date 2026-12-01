@@ -4,6 +4,7 @@ import { FolderOpen, Globe, RotateCcw, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 import { createIntl, IntlProvider } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api/client";
 import { shellMessages } from "@/lib/i18n";
 import type {
   AssistantPanelProps,
@@ -362,6 +363,37 @@ describe("what modules add to other screens", () => {
       kind: "core.webhook",
       resource: { id: "whk_01jq0000000000000000000001" },
     });
+  });
+
+  it("says why a command for the resource on screen failed, once the bar is closed", async () => {
+    const user = userEvent.setup();
+    runCommand.mockClear();
+    const why = "Adminer isn't ready yet. Set it up, or wait for it to finish starting.";
+    runCommand.mockRejectedValueOnce(
+      new ApiError(409, {
+        type: "about:blank",
+        code: "databases.adminer_not_ready",
+        status: 409,
+        title: "Conflict",
+        detail: why,
+      }),
+    );
+    renderShell({
+      modules: [files],
+      messages,
+      api: detailPanel(),
+      path: "/core/webhooks/whk_01jq0000000000000000000001",
+    });
+    await screen.findByRole("tab", { name: "Deliveries" });
+    await user.keyboard("{Control>}k{/Control}");
+    const bar = await screen.findByRole("dialog", { name: "Command bar" });
+    await user.click(
+      await within(bar).findByRole("option", {
+        name: "Show the deliveries of https://hooks.example.com/racksail",
+      }),
+    );
+    expect(await screen.findByText(why)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Command bar" })).not.toBeInTheDocument();
   });
 
   it("adds sections to settings pages, each failing on its own", async () => {

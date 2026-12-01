@@ -21,7 +21,13 @@ import { useFormat } from "@/lib/format";
 import { useLiveQuery } from "@/lib/live";
 import { cn } from "@/lib/utils";
 import { messages } from "./messages";
-import { moduleCommands, useActiveModules, usePermission, useRestsReady } from "./modules";
+import {
+  moduleCommands,
+  runContributed,
+  useActiveModules,
+  usePermission,
+  useRestsReady,
+} from "./modules";
 import { useShell } from "./shell-state";
 import { ariaKeyShortcuts } from "./shortcuts";
 
@@ -160,7 +166,9 @@ function StartActions() {
           variant="outline"
           className="justify-start"
           aria-keyshortcuts={action.shortcut ? ariaKeyShortcuts(action.shortcut) : undefined}
-          onClick={() => void action.run({ navigate: (to) => void navigate({ to }) })}
+          onClick={() =>
+            runContributed(intl, () => action.run({ navigate: (to) => void navigate({ to }) }))
+          }
         >
           {action.icon ? <action.icon aria-hidden="true" /> : null}
           {intl.formatMessage(action.label)}

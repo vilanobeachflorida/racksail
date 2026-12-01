@@ -9,7 +9,9 @@ import {
   useSyncExternalStore,
 } from "react";
 import { IntlProvider, type IntlShape, type MessageDescriptor, useIntl } from "react-intl";
+import { toast } from "@/design/components/ui/toaster";
 import type { ModuleState } from "@/lib/api/session";
+import { errorMessage } from "@/lib/errors";
 import { loadRestMessages, useShownLocale } from "@/lib/i18n";
 import type { Messages } from "@/lib/messages";
 import type { ModuleId } from "@/modules/registry";
@@ -394,6 +396,17 @@ export function resourceCommands(
       .filter((c) => forKind(c.kinds, kind) && allowed(c.permission))
       .map((c) => ({ ...c, module, key: `${module.id}.${c.id}` })),
   );
+}
+
+/**
+ * Runs a command or an action a module adds, saying in a toast why it
+ * failed, as opening a database in Adminer that isn't ready does: what it
+ * does comes after the click, where its error would reach only the console.
+ */
+export function runContributed(intl: IntlShape, run: () => void | Promise<void>): void {
+  Promise.resolve()
+    .then(run)
+    .catch((error: unknown) => toast.error(errorMessage(intl, error)));
 }
 
 /** What hints are wanted for: the kinds on screen, and the modules whose screens it is. */
