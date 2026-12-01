@@ -15,7 +15,6 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
-	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -31,13 +30,15 @@ const deployCheckMargin = 250 * time.Millisecond
 
 // Hooks implements modules.HookProvider. Validate hooks refuse what would
 // put a known web shell live on a site: deploys, pushes and refreshes,
-// whose plans' steps say what they copy or unpack, and rollbacks and
-// changes of settings that make a release kept on the server live again,
-// as undoing a rollback does. They read those files before anything runs.
-// A release fetched from Git or from an app's address only exists once it
-// is fetched, as when a site is made from a catalog's app or upgraded to
-// its new release, and a build can add files, so observe hooks check each
-// new live release too and roll it back when it holds a shell.
+// whose plans copy or unpack files that are there before they run, and
+// rollbacks and changes of settings that make a release kept on the server
+// live again, as undoing a rollback does. They read those files before
+// anything runs, as web hosting says what each change puts live. A release
+// a plan builds, from Git, from an app's address or from another site's
+// files, is read by a step of the plan before it goes live
+// (releaseChecks). Observe hooks have each scan that scans new files scan
+// a site's new live files, and check those no check read before they went
+// live, rolling a release back when it holds a shell.
 func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	m.use(svc)
 	regs := []hooks.Registration{{
@@ -123,24 +124,15 @@ func (m *Module) accountDeleted(ctx context.Context, c *hooks.Context) {
 	}
 }
 
-// releaseTarget is what a change brings into a site's live files.
-type releaseTarget struct {
-	input ScanReleaseInput
-	// archive is set for an upload, whose files are entries of it.
-	archive bool
-	// kept names a release kept on the server that goes live again, whose
-	// findings are known already.
-	kept string
-}
-
 // checkDeploy is the validate hook on what puts a site's files live. It
 // refuses what holds a file a critical or high rule matches that nobody
 // marked as safe, and each refusal becomes a finding, which can be marked
 // as safe when the rule is wrong about it. It is a security policy that
 // fails closed: when it can't read the files named as PHP in time, as when
 // the agent is away or they are more than one check reads, the change is
-// refused too, saying why. The other files are read while time is left,
-// and what isn't then is read once the release is live.
+// refused too, saying why. The other files are read while time is left;
+// what isn't then is read before a release the change builds goes live,
+// or once live on a site edited in place.
 func (m *Module) checkDeploy(ctx context.Context, c *hooks.Context) error {
 	svc := m.services()
 	if svc == nil || svc.Agent == nil || svc.Store == nil || c.Change == nil {
@@ -152,50 +144,31 @@ func (m *Module) checkDeploy(ctx context.Context, c *hooks.Context) error {
 	if c.Change.Op == changeset.OpAction && c.Change.Action == actionRollback && ownRollback(c.ChangeSet) {
 		return nil
 	}
-	if c.Change.Action == actionDeploy {
-		var in deployInput
-		if len(c.Change.Input) > 0 && json.Unmarshal(c.Change.Input, &in) == nil && in.Rebuild {
-			// A rebuild copies the live release, which was checked when it
-			// went live.
-			return nil
-		}
-	}
-	site, st, _ := m.siteState(ctx, c.Change.ID)
-	targets := []releaseTarget{}
 	acct := c.Change.Scope.ID
+	name := string(c.Change.ID)
+	sites := m.siteReleases()
+	if sites == nil {
+		// Web hosting's sites only change while it is on, so what they put
+		// live can't be told only for a moment.
+		return ErrUnchecked.New("site", name)
+	}
+	if files, ok, err := sites.Files(ctx, svc.Store, c.Change.ID); err == nil && ok {
+		name = files.Name
+	}
+	live, err := sites.Live(ctx, svc.Store, c.Change)
+	if err != nil {
+		return ErrUncheckable.Wrap(err, "site", name)
+	}
+	if len(live.Files) == 0 {
+		return nil
+	}
 	slug, err := slugOf(ctx, svc.Store, acct)
 	if err != nil {
 		return err
 	}
-	if c.Change.Op == changeset.OpUpdate {
-		// A change of settings is planned after validate hooks run, so what
-		// it makes live is worked out from the settings as web hosting does:
-		// a release kept on the server that isn't live now.
-		var before, after siteSpec
-		if json.Unmarshal(c.Change.After, &after) != nil || after.Name == "" {
-			return nil
-		}
-		if json.Unmarshal(c.Change.Before, &before) == nil {
-			after = st.followed(before, after)
-		}
-		site = after
-		if next := st.liveFor(after); next != "" && next != st.Release && st.ready(next) {
-			targets = append(targets, releaseTarget{
-				input: ScanReleaseInput{Account: slug, Path: releaseDir(after.Name, next), Format: "dir"}, kept: next,
-			})
-		}
-	} else {
-		read, err := releaseTargets(slug, c.Change.Steps, site.Name, st)
-		if after, ok := m.siteOf(ctx, c.Change.ID, c.Change.After); ok {
-			site = after
-		}
-		if err != nil {
-			return ErrUncheckable.New("site", site.Name, "reason", err.Error())
-		}
-		targets = read
-	}
-	if len(targets) == 0 {
-		return nil
+	targets, err := targetsOf(slug, name, live)
+	if err != nil {
+		return err
 	}
 	dryRun := c.ChangeSet != nil && c.ChangeSet.DryRun
 	// A release that went live before and was found to hold a shell, as
@@ -209,9 +182,10 @@ func (m *Module) checkDeploy(ctx context.Context, c *hooks.Context) error {
 		}
 	}
 	// The files are on the server the site runs on.
-	client, err := agentOn(ctx, svc, siteServer(ctx, svc.Store, c.Change.ID, c.Change.Server, acct))
+	server := siteServer(ctx, svc.Store, c.Change.ID, c.Change.Server, acct)
+	client, err := agentOn(ctx, svc, server)
 	if err != nil {
-		return ErrUnchecked.New("site", site.Name, "reason", i18n.From(err).Message)
+		return ErrCheckerAway.Wrap(err, "site", name, "server", serverName(ctx, svc, server))
 	}
 	cctx, cancel := context.WithTimeout(ctx, deployCheckDeadline)
 	defer cancel()
@@ -234,7 +208,7 @@ func (m *Module) checkDeploy(ctx context.Context, c *hooks.Context) error {
 				shown = match.Path
 			}
 			if !dryRun {
-				m.refused(ctx, f, c.Change.ID, site.Name, changeName(c.Change), outcomeRefused)
+				m.refused(ctx, f, refusal{resource: c.Change.ID, kind: siteKind, name: name, what: "the " + changeName(c.Change) + " of " + name}, outcomeRefused)
 			}
 			return ErrWebShell.New("file", shown, "rule", f.Title)
 		}
@@ -257,24 +231,25 @@ func (m *Module) checkDeploy(ctx context.Context, c *hooks.Context) error {
 				if t.archive && t.input.Format != "zip" {
 					// A tar can't pass over what it holds, so its media is
 					// read with its PHP.
-					return ErrArchiveSlow.New("site", site.Name, "seconds", seconds)
+					return ErrArchiveSlow.New("site", name, "seconds", seconds)
 				}
-				return ErrCheckSlow.New("site", site.Name, "seconds", seconds)
+				return ErrCheckSlow.New("site", name, "seconds", seconds)
 			}
-			return ErrUnchecked.New("site", site.Name, "reason", i18n.From(err).Message)
+			return ErrUnchecked.Wrap(err, "site", name)
 		}
 		if out.Truncated {
-			return ErrTooLarge.New("site", site.Name, "files", strconv.Itoa(maxReleaseFiles))
+			return ErrTooLarge.New("site", name, "files", strconv.Itoa(maxReleaseFiles))
 		}
 		if err := refuse(t, out); err != nil {
 			return err
 		}
 	}
 	// The other files, such as images, are read for a shell hidden in them
-	// for as long as the check has left. What isn't read by then is read
-	// once live, as everything a deploy puts live is, and a shell found
-	// there rolls the release back, or is reported where there is none to
-	// go back to, so media doesn't hold deploys up.
+	// for as long as the check has left, so media doesn't hold deploys up.
+	// What isn't read by then is read before the release the change builds
+	// goes live, by the check its plan runs. A site edited in place has no
+	// release: what reaches its files is read once live, and a shell found
+	// there is reported.
 	whole := true
 	deadline, _ := cctx.Deadline()
 	for _, t := range targets {
@@ -294,7 +269,7 @@ func (m *Module) checkDeploy(ctx context.Context, c *hooks.Context) error {
 			continue
 		case err != nil:
 			m.log().Warn("checking a site's new files for web shells", "site", c.Change.ID, "path", t.input.Path, "error", err)
-			return ErrUnchecked.New("site", site.Name, "reason", i18n.From(err).Message)
+			return ErrUnchecked.Wrap(err, "site", name)
 		}
 		if err := refuse(t, out); err != nil {
 			return err
@@ -357,10 +332,23 @@ const (
 	outcomeLive
 )
 
+// refusal is what the event of a site's new files holding a web shell says
+// of them.
+type refusal struct {
+	// resource is the site, or the preview of one, and kind its kind.
+	resource store.ID
+	kind     string
+	// name names the site, and what what was refused or rolled back, such
+	// as the deploy of blog or release r4 of blog.
+	name, what string
+	// release is the release refused, when it is one a plan built.
+	release string
+}
+
 // refused records what stopped a site's new files from going live, took
 // them down again or found them live: a finding of the file, unless one is
 // open already, and an event that says so.
-func (m *Module) refused(ctx context.Context, f Finding, site store.ID, name, action string, how outcome) {
+func (m *Module) refused(ctx context.Context, f Finding, r refusal, how outcome) {
 	now := m.clock()
 	f.ID = f.key()
 	f.State, f.FirstSeen, f.LastSeen, f.Changed = StateOpen, now, now, now
@@ -376,7 +364,7 @@ func (m *Module) refused(ctx context.Context, f Finding, site store.ID, name, ac
 		}
 	}
 	if err := m.putFinding(ctx, f); err != nil {
-		m.log().Warn("keeping what a deploy check found", "site", site, "error", err)
+		m.log().Warn("keeping what a deploy check found", "site", r.resource, "error", err)
 	}
 	shown := f.Path
 	if f.Entry != "" {
@@ -384,26 +372,29 @@ func (m *Module) refused(ctx context.Context, f Finding, site store.ID, name, ac
 	}
 	if created {
 		m.publish(ctx, events.Event{
-			Type: EventFindingCreated, Severity: severityOf(f.Severity), Subject: site, Kind: siteKind, Scope: f.Scope,
+			Type: EventFindingCreated, Severity: severityOf(f.Severity), Subject: r.resource, Kind: r.kind, Scope: f.Scope,
 			Message: fmt.Sprintf("Found %s in %s", f.Title, shown),
 		}, f)
 		m.counts.add("found", 1)
 	}
 	severity := events.SeverityWarning
-	msg := fmt.Sprintf("Refused the %s of %s: %s matches %s", action, name, shown, f.Title)
+	msg := fmt.Sprintf("Refused %s: %s matches %s", r.what, shown, f.Title)
 	switch how {
 	case outcomeRolledBack:
-		msg = fmt.Sprintf("Rolled back the %s of %s: %s matches %s", action, name, shown, f.Title)
+		msg = fmt.Sprintf("Rolled back %s: %s matches %s", r.what, shown, f.Title)
 	case outcomeLive:
 		severity = severityOf(f.Severity)
-		msg = fmt.Sprintf("The new files of %s are live and nothing can be gone back to: %s matches %s", name, shown, f.Title)
+		msg = fmt.Sprintf("The new files of %s are live and nothing can be gone back to: %s matches %s", r.name, shown, f.Title)
 	}
 	if how != outcomeLive {
 		m.counts.add("deploys_refused", 1)
 	}
 	m.publish(ctx, events.Event{
-		Type: EventDeployRefused, Severity: severity, Subject: site, Kind: siteKind, Scope: f.Scope, Message: msg,
-	}, DeployRefusal{Site: site, File: shown, Rule: f.Rule, Title: f.Title, Finding: f.ID, RolledBack: how == outcomeRolledBack, Live: how == outcomeLive})
+		Type: EventDeployRefused, Severity: severity, Subject: r.resource, Kind: r.kind, Scope: f.Scope, Message: msg,
+	}, DeployRefusal{
+		Site: r.resource, Release: r.release, File: shown, Rule: f.Rule, Title: f.Title, Finding: f.ID,
+		RolledBack: how == outcomeRolledBack, Live: how == outcomeLive,
+	})
 }
 
 // markedSafe reports whether someone marked a file with these contents as
@@ -428,13 +419,18 @@ func (m *Module) markedSafe(ctx context.Context, acct store.ID, sum string) bool
 
 // deployed is the observe hook once a site's new files may be live: after
 // a deploy, push or refresh, and after a site is made or its settings
-// change, as when a catalog's app is set up or upgraded. Each site whose
-// live files changed gets them checked by a job, which rolls a release
-// holding a web shell back; and every scan that scans uploads and reads
-// the account's files scans them.
+// change, as when a catalog's app is set up or upgraded. Web hosting says
+// which site's live files changed. Every scan that scans uploads and reads
+// the account's files scans them, and those no check read before they
+// went live, as a site's edited in place, are checked by a job, which
+// rolls a release holding a web shell back.
 func (m *Module) deployed(ctx context.Context, c *hooks.Context) {
 	svc := m.services()
 	if svc == nil || svc.Store == nil || c.ChangeSet == nil {
+		return
+	}
+	sites := m.siteReleases()
+	if sites == nil {
 		return
 	}
 	for _, i := range c.Changes {
@@ -445,59 +441,25 @@ func (m *Module) deployed(ctx context.Context, c *hooks.Context) {
 		if ch.Scope.Level != store.ScopeAccount {
 			continue
 		}
-		target, previous := ch.ID, ""
-		var before siteSpec
-		if len(ch.Before) > 0 {
-			_ = json.Unmarshal(ch.Before, &before)
+		went, ok, err := sites.WentLive(ctx, svc.Store, &ch)
+		if err != nil {
+			m.log().Warn("reading what a change of a site put live", "site", ch.ID, "error", err)
+			continue
 		}
-		switch {
-		case ch.Op == changeset.OpAction && ch.Action == actionPush:
-			// A push puts the staging site's files live on its production
-			// site.
-			staging, ok := m.siteOf(ctx, ch.ID, nil)
-			if !ok || staging.Staging == nil {
-				continue
-			}
-			target = staging.Staging.Of
-		case ch.Op == changeset.OpAction && (ch.Action == actionDeploy || ch.Action == actionRefresh):
-			previous = before.Release
-		}
-		site, st, ok := m.siteState(ctx, target)
 		if !ok {
 			continue
 		}
-		dir := liveDir(site, st)
-		if dir == "" {
+		files, ok, err := sites.Files(ctx, svc.Store, went.Site)
+		if err != nil || !ok || files.Live == "" {
 			continue
 		}
-		switch ch.Op {
-		case changeset.OpCreate:
-			// A new site's files only come from its app's release, or from
-			// the site it is staging of.
-			if site.archiveSum() == "" && site.Staging == nil {
-				continue
-			}
-		case changeset.OpUpdate:
-			if site.direct() {
-				// A site edited in place is filled from its app's release
-				// once, when its settings first name one.
-				if site.archiveSum() == "" || site.archiveSum() == before.archiveSum() {
-					continue
-				}
-			} else {
-				previous = st.liveFor(before)
-				if st.Release == previous {
-					continue
-				}
-			}
-		}
-		if !m.firstCheck(checkKey(c.ChangeSet.ID, target, st.Release)) {
+		if !m.firstCheck(checkKey(c.ChangeSet.ID, went.Site, files.Release)) {
 			continue
 		}
-		if m.settingsOf(ctx).BlockDeploys {
-			m.enqueueReleaseCheck(ctx, releaseArgs{Site: target, Account: ch.Scope.ID, Release: st.Release, Previous: previous, Action: changeName(&ch)})
+		if m.settingsOf(ctx).BlockDeploys && !m.checkedBefore(went.Site, files.Release) {
+			m.enqueueReleaseCheck(ctx, releaseArgs{Site: went.Site, Account: files.Account, Release: files.Release, Previous: went.Previous, Action: changeName(&ch)})
 		}
-		m.scanNew(ctx, ch.Scope.ID, []string{dir}, "deploy")
+		m.scanNew(ctx, files.Account, []string{files.Live}, "deploy")
 	}
 }
 

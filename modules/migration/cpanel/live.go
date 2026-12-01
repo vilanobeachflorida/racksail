@@ -356,7 +356,7 @@ func (im *Importer) copySettings(ctx context.Context, user, dest string) error {
 	if err != nil {
 		return err
 	}
-	room := int64(remote.MaxExtractBytes)
+	room := int64(remote.MaxCopyBytes)
 	if im.env.Room != nil {
 		if room = im.env.Room(ctx); size > room {
 			return fmt.Errorf("its settings take %s, and the staging directory's disk has room for %s", sizeText(size), sizeText(room))

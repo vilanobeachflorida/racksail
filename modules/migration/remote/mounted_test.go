@@ -1,12 +1,14 @@
 package remote_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -211,4 +213,87 @@ func TestCopyMountedKeepsPermissions(t *testing.T) {
 		t.Fatalf("a copy again of what only changed permissions: %+v %v", stats, err)
 	}
 	modes(map[string]fs.FileMode{".": 0o711, "Library": 0o770, "Preferences.xml": 0o640, "Library/db": 0o664})
+}
+
+// A copy from a disk is held to the room it has, however large: a room of
+// many TiB holds it to that alone, a copy again of files that changed
+// counts the copies they replace and the files it removes as given back,
+// and files that really add to the disk stop the copy once the room is
+// used, before the file that would take it past.
+func TestCopyMountedHoldsToTheRoom(t *testing.T) {
+	ctx := context.Background()
+	env := remotetest.New(t)
+	files := env.Machine.Backend().Files
+	root := "/mnt/olddisk"
+	for _, d := range []string{"/mnt", root, root + "/media"} {
+		if err := files.Mkdir(ctx, d, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) && !errors.Is(err, fs.ErrExist) {
+			t.Fatal(err)
+		}
+	}
+	fill := func(name string, c byte, size int) {
+		t.Helper()
+		if err := files.WriteFile(ctx, root+"/media/"+name, bytes.Repeat([]byte{c}, size), 0o644, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"a.mkv", "b.mkv", "c.mkv", "d.mkv"} {
+		fill(name, 'a', 4000)
+	}
+	stage(t, env, ".keep", nil)
+	dest := remote.StagingDir(migID) + "/media/files"
+	in := remote.CopyMountedInput{Root: root, Path: "media", Dest: dest, Directory: true, MaxBytes: 12 << 40}
+	if st, err := remote.CopyMountedPath(ctx, env.Agent, migID, in); err != nil || st.Copied != 4 {
+		t.Fatalf("a copy with 12 TiB of room: %+v %v", st, err)
+	}
+	for _, name := range []string{"a.mkv", "b.mkv", "c.mkv", "d.mkv"} {
+		fill(name, 'b', 3900)
+	}
+	if err := files.Remove(ctx, root+"/media/d.mkv"); err != nil {
+		t.Fatal(err)
+	}
+	in.MaxBytes = 5000
+	if st, err := remote.CopyMountedPath(ctx, env.Agent, migID, in); err != nil || st.Copied != 3 {
+		t.Fatalf("a copy again of three changed files in the room of one: %+v %v", st, err)
+	}
+	if _, err := files.Stat(ctx, dest+"/d.mkv"); err == nil {
+		t.Error("the file the disk no longer has stayed")
+	}
+	fill("e.mkv", 'e', 3000)
+	fill("f.mkv", 'f', 3000)
+	if _, err := remote.CopyMountedPath(ctx, env.Agent, migID, in); err == nil || !strings.Contains(err.Error(), "more than the room") {
+		t.Errorf("two new files past the room: %v", err)
+	}
+	in.MaxBytes = remote.MaxCopyBytes + 1
+	if err := in.Validate(); err == nil {
+		t.Error("a copy with more room than any disk has was valid")
+	}
+}
+
+// A listing says whether a filesystem is mounted at the directory listed,
+// which an empty folder where a disk didn't mount isn't.
+func TestListMountedSaysWhatIsMounted(t *testing.T) {
+	ctx := context.Background()
+	env := remotetest.New(t)
+	files := env.Machine.Backend().Files
+	for _, d := range []string{"/mnt", "/mnt/racksail", "/mnt/racksail/disk1", "/mnt/racksail/disk2", "/mnt/racksail/disk2/media"} {
+		if err := files.Mkdir(ctx, d, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) && !errors.Is(err, fs.ErrExist) {
+			t.Fatal(err)
+		}
+	}
+	if err := env.Machine.Backend().Mounts.Mount(ctx, system.Mount{Source: "disk2", Target: "/mnt/racksail/disk2", FSType: "xfs"}); err != nil {
+		t.Fatal(err)
+	}
+	for dir, want := range map[string]bool{"/mnt/racksail/disk1": false, "/mnt/racksail/disk2": true} {
+		mnt, err := remote.OpenMounted(ctx, env.Agent, migID, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, mounted, err := mnt.ListTop(ctx); err != nil || mounted != want {
+			t.Errorf("%s: mounted %v, %v", dir, mounted, err)
+		}
+	}
+	out, err := remote.ListMounted.Call(ctx, env.Agent, remote.ListMountedInput{Root: "/mnt/racksail/disk2", Path: "media"}, agent.CallOptions{Owner: migID})
+	if err != nil || out.MountPoint {
+		t.Errorf("a folder of what is mounted: %+v %v", out, err)
+	}
 }

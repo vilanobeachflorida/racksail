@@ -5,7 +5,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
-	"encoding/json"
 	"path"
 	"strings"
 	"testing"
@@ -16,7 +15,6 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
-	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -35,6 +33,14 @@ type webEnv struct {
 
 func newWebEnv(t *testing.T) *webEnv {
 	t.Helper()
+	e := newWebEnvOff(t)
+	e.TurnOn(t, "security")
+	return e
+}
+
+// newWebEnvOff is newWebEnv with the module still off.
+func newWebEnvOff(t *testing.T) *webEnv {
+	t.Helper()
 	m := New()
 	e := modulestest.New(t, modulestest.Options{},
 		modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall())),
@@ -43,7 +49,7 @@ func newWebEnv(t *testing.T) *webEnv {
 		modulestest.StandIn("backups", capabilities.Snapshots.Provide(capabilitiestest.NewSnapshots())),
 		modulestest.StandIn("files", capabilities.Files.Provide(capabilitiestest.NewFiles())),
 		web.New(), m)
-	for _, id := range []string{"network", "web", "databases", "hosting", "backups", "files", "security"} {
+	for _, id := range []string{"network", "web", "databases", "hosting", "backups", "files"} {
 		e.TurnOn(t, id)
 	}
 	scope := e.Account(t)
@@ -292,10 +298,12 @@ func TestCopiesFromOtherSitesAreChecked(t *testing.T) {
 	}
 }
 
-// A release fetched from Git can only be read once it is live: the check
-// that follows finds the shell, keeps a finding and rolls the site back to
-// the release before.
-func TestGitReleaseWithShellIsRolledBack(t *testing.T) {
+// A release fetched from Git is read before it is marked complete: one
+// holding a shell stops its deploy there, so it never goes live, and once
+// the deploy fails the module takes what the check found, keeps a finding
+// and says which release was refused. Once the finding is marked as safe,
+// the commit deploys.
+func TestGitReleaseWithShellNeverGoesLive(t *testing.T) {
 	e := newWebEnv(t)
 	url := "https://git.example.com/acme/blog.git"
 	web.SimulateRepository(url, map[string]web.SimCommit{"main": {Author: "Ann", Message: "First", Files: map[string]string{"index.php": "<?php echo 'one';"}}})
@@ -307,32 +315,44 @@ func TestGitReleaseWithShellIsRolledBack(t *testing.T) {
 	if first == "" {
 		t.Fatal("the first release isn't live")
 	}
+	e.awaitObserved(t, blog, first)
+	if n := e.releaseJobs(t, first); n != 0 {
+		t.Errorf("the release read before it went live was read %d times once live", n)
+	}
 
 	web.SimulatePush(url, "main", web.SimCommit{Author: "Mallory", Message: "Second", Files: map[string]string{"index.php": "<?php echo 'two';", "x.php": evalShell}})
-	if _, err := e.act(t, blog, "deploy", web.DeployInput{}); err != nil {
-		t.Fatal(err)
+	why := e.fails(t, changeset.Request{Title: "Deploy", Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: web.Site.Name(), ID: blog, Action: "deploy", Input: mustJSON(web.DeployInput{}),
+	}}})
+	if !strings.Contains(why, "x.php") {
+		t.Errorf("the refusal says %q", why)
 	}
-	e.awaitJob(t, jobRelease, "Check release r2 for web shells")
 	s := e.siteObj(t, blog)
-	if s.Status.Release != first || s.Spec.Release != first {
+	if s.Status.Release != first {
 		t.Fatalf("live %q (wanted %q), releases %+v", s.Status.Release, first, s.Status.Releases)
 	}
-	found := e.findings(t)
-	if len(found) != 1 || path.Base(found[0].Path) != "x.php" || found[0].State != StateOpen {
-		t.Fatalf("findings = %+v", found)
+	// What the check found is taken as soon as the deploy fails, not at
+	// the module's next minute.
+	f := e.awaitFinding(t, "x.php")
+	if f.State != StateOpen || f.Path != path.Join("sites", "blog", "releases", "r2", "x.php") || f.By != "deploy check" {
+		t.Fatalf("the finding = %+v", f)
 	}
-	list, _, err := e.Events.QueryEvents(ctx, events.Query{Types: []string{EventDeployRefused}, Limit: 10})
-	if err != nil {
+	refused := e.refusals(t)
+	if len(refused) != 1 || refused[0].Release != "r2" || refused[0].RolledBack || refused[0].Live || refused[0].Finding != f.ID {
+		t.Errorf("refusals = %+v", refused)
+	}
+
+	f.State, f.By = StateIgnored, "admin"
+	if err := e.m.putFinding(ctx, f); err != nil {
 		t.Fatal(err)
 	}
-	var refused []DeployRefusal
-	for _, ev := range list {
-		var d DeployRefusal
-		if json.Unmarshal(ev.Data, &d) == nil {
-			refused = append(refused, d)
-		}
+	if _, err := e.act(t, blog, "deploy", web.DeployInput{}); err != nil {
+		t.Fatalf("the deploy once marked as safe = %v", err)
 	}
-	if len(refused) != 1 || !refused[0].RolledBack || refused[0].Finding != found[0].ID {
-		t.Errorf("refusals = %+v", refused)
+	if s = e.siteObj(t, blog); s.Status.Release == first || s.Status.Release == "" {
+		t.Fatalf("the commit marked as safe isn't live: %q", s.Status.Release)
+	}
+	if got := len(e.refusals(t)); got != 1 {
+		t.Errorf("%d refusals once marked as safe", got)
 	}
 }

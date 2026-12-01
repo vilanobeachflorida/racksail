@@ -11,7 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -35,6 +37,7 @@ func TestFakesProvide(t *testing.T) {
 		capabilities.Runtimes.Provide(NewRuntimes()), capabilities.VPN.Provide(NewVPN()), capabilities.Power.Provide(NewPower()),
 		capabilities.SingleSignOn.Provide(NewSignOn("https://panel.example.com/api/v1/home/oidc")),
 		capabilities.Servers.Provide(NewCluster(capabilities.ClusterServer{Name: "panel"}, nil)),
+		capabilities.SiteReleases.Provide(NewSiteReleases()), capabilities.ReleaseChecks.Provide(NewReleaseChecks()),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -756,5 +759,58 @@ func TestPlans(t *testing.T) {
 	}
 	if len(p.Requests) != 5 {
 		t.Errorf("requests = %v", p.Requests)
+	}
+}
+
+// The site releases fake answers the sites and the changes a test set, and
+// the release checks fake the steps it was given, listing what it was
+// asked.
+func TestSiteReleasesAndReleaseChecks(t *testing.T) {
+	r := NewSiteReleases()
+	site := store.NewID("site")
+	r.Add(capabilities.SiteFiles{Site: site, Account: store.NewID("acct"), Name: "blog", Dir: "sites/blog", Live: "sites/blog/releases/r2", Release: "r2",
+		Releases: []capabilities.SiteRelease{{ID: "r2", Dir: "sites/blog/releases/r2", Ready: true}, {ID: "r1", Dir: "sites/blog/releases/r1", Ready: true}}})
+	if f, ok, err := r.Files(ctx, nil, site); err != nil || !ok || f.Live != "sites/blog/releases/r2" || len(f.Releases) != 2 {
+		t.Errorf("Files = %+v, %v, %v", f, ok, err)
+	}
+	if _, ok, _ := r.Files(ctx, nil, store.NewID("site")); ok {
+		t.Error("a site nobody added was found")
+	}
+	change := &changeset.ResourceChange{ID: site, Kind: "web.site", Op: changeset.OpAction, Action: "rollback"}
+	r.SetLive(site, capabilities.LiveChange{Site: site, Files: []capabilities.LiveFiles{{Path: "sites/blog/releases/r1", Format: "dir", Release: "r1"}}})
+	if live, err := r.Live(ctx, nil, change); err != nil || len(live.Files) != 1 || live.Files[0].Release != "r1" {
+		t.Errorf("Live = %+v, %v", live, err)
+	}
+	if _, ok, _ := r.WentLive(ctx, nil, change); ok {
+		t.Error("a change nothing was set for went live")
+	}
+	r.SetWentLive(site, capabilities.WentLive{Site: site, Previous: "r2"})
+	if went, ok, err := r.WentLive(ctx, nil, change); err != nil || !ok || went.Previous != "r2" {
+		t.Errorf("WentLive = %+v, %v, %v", went, ok, err)
+	}
+	if back := r.Rollback(site, "r1"); back.Op != changeset.OpAction || back.Action != "rollback" || back.ID != site || !strings.Contains(string(back.Input), "r1") {
+		t.Errorf("Rollback = %+v", back)
+	}
+	r.Remove(site)
+	if _, ok, _ := r.Files(ctx, nil, site); ok {
+		t.Error("a removed site was found")
+	}
+
+	checks := NewReleaseChecks()
+	req := capabilities.ReleaseCheckRequest{Resource: site, Name: "blog", Account: store.NewID("acct"), Dir: "sites/blog/releases/r3", Release: "r3"}
+	if steps, err := checks.Before(ctx, nil, req); err != nil || len(steps) != 0 {
+		t.Errorf("Before without steps = %v, %v", steps, err)
+	}
+	checks.Steps = func(req capabilities.ReleaseCheckRequest) []agent.Step {
+		return []agent.Step{{Op: "test.CheckRelease", Title: "Check release " + req.Release}}
+	}
+	if steps, err := checks.Before(ctx, nil, req); err != nil || len(steps) != 1 || steps[0].Title != "Check release r3" {
+		t.Errorf("Before = %v, %v", steps, err)
+	}
+	if _, err := checks.Before(ctx, nil, capabilities.ReleaseCheckRequest{Resource: site}); err == nil {
+		t.Error("a check without its release was answered")
+	}
+	if got := checks.Requests(); len(got) != 2 || got[1].Dir != "sites/blog/releases/r3" {
+		t.Errorf("Requests = %+v", got)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 )
 
@@ -224,10 +225,11 @@ func TestDuBatches(t *testing.T) {
 }
 
 // A share du can't finish in the time a command has, as one of millions
-// of files, leaves only itself unsized: the others of its batch are
-// measured each on its own, while the scan has the time, so the copies can
-// still check the room they need. Without that time, the batch stays
-// unsized rather than the scan running out of it.
+// of files, leaves only itself unsized: once every batch is measured, the
+// others of its batch are measured each on its own, while the scan has
+// the time, so the copies can still check the room they need. Without
+// that time, the batch stays unsized rather than the scan running out of
+// it.
 func TestMeasureLeavesUnsizedOnlyWhatDuCantFinish(t *testing.T) {
 	var paths []string
 	for i := range 2*duBatch + 3 {
@@ -258,15 +260,108 @@ func TestMeasureLeavesUnsizedOnlyWhatDuCantFinish(t *testing.T) {
 	if len(calls) != 3+duBatch+3 {
 		t.Errorf("du ran %d times", len(calls))
 	}
+	for i, c := range calls {
+		if (i < 3) != (len(c) > 1) {
+			t.Errorf("du %d measured %d paths: every batch is measured before a path again", i, len(c))
+		}
+	}
 
 	calls = nil
-	ctx, cancel := context.WithTimeout(context.Background(), duRetryRoom-time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), duRetryRoom+remote.RunTimeout-time.Minute)
 	defer cancel()
 	if sizes, err = measurePaths(ctx, paths, du); err != nil {
 		t.Fatal(err)
 	}
 	if len(calls) != 3 || len(sizes) != duBatch {
 		t.Errorf("short of time, du ran %d times and sized %d", len(calls), len(sizes))
+	}
+}
+
+// clockContext has its deadline on the clock tests set rather than the
+// wall's.
+type clockContext struct {
+	context.Context
+	deadline time.Time
+}
+
+func (c clockContext) Deadline() (time.Time, bool) { return c.deadline, true }
+
+func (c clockContext) Err() error {
+	if now().Before(c.deadline) {
+		return nil
+	}
+	return context.DeadlineExceeded
+}
+
+// Measuring paths again never takes the time the batches still to come
+// need: with every batch of a large server holding a share du can't
+// finish, each batch takes as long as a command may, and the scan still
+// measures them all and keeps the time it needs after them, measuring
+// again only what fits in the rest.
+func TestMeasureKeepsTheTimeOfTheBatchesToCome(t *testing.T) {
+	start := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	clock := start
+	defer func(old func() time.Time) { now = old }(now)
+	now = func() time.Time { return clock }
+
+	var paths []string
+	slow := map[string]bool{}
+	for i := range 8 * duBatch {
+		paths = append(paths, fmt.Sprintf("/mnt/user/share%03d", i))
+		if i%duBatch == 3 {
+			slow[paths[i]] = true
+		}
+	}
+	batches, again := 0, 0
+	du := func(ctx context.Context, batch []string) (map[string]int64, error) {
+		if len(batch) > 1 {
+			batches++
+		} else {
+			again++
+		}
+		took := time.Minute
+		if slices.ContainsFunc(batch, func(p string) bool { return slow[p] }) {
+			took = remote.RunTimeout
+		}
+		clock = clock.Add(took)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if took == remote.RunTimeout {
+			return nil, context.DeadlineExceeded
+		}
+		out := map[string]int64{}
+		for _, p := range batch {
+			out[p] = 1
+		}
+		return out, nil
+	}
+	ctx := clockContext{Context: context.Background(), deadline: start.Add(2 * time.Hour)}
+	sizes, err := measurePaths(ctx, paths, du)
+	if err != nil {
+		t.Fatalf("the scan ran out of time measuring: %v", err)
+	}
+	if batches != 8 {
+		t.Errorf("du measured %d batches of 8", batches)
+	}
+	if left := ctx.deadline.Sub(clock); left < duRetryRoom {
+		t.Errorf("measuring left the scan %s", left)
+	}
+	// The batches took 80 minutes of the 120, which leaves one path the
+	// time to be measured again.
+	if again != 1 || len(sizes) != 1 {
+		t.Errorf("du measured %d paths again and sized %d", again, len(sizes))
+	}
+
+	// With the time, the paths of every batch are measured again, but for
+	// those du can't finish alone.
+	clock, batches, again = start, 0, 0
+	ctx.deadline = start.Add(6 * time.Hour)
+	if sizes, err = measurePaths(ctx, paths, du); err != nil {
+		t.Fatal(err)
+	}
+	if again != len(paths) || len(sizes) != len(paths)-len(slow) {
+		t.Errorf("with six hours, du measured %d paths again and sized %d", again, len(sizes))
 	}
 }
 

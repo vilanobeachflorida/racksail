@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -91,93 +93,185 @@ func (e *webEnv) releaseCheck(t *testing.T, title string) ReleaseCheck {
 	return ReleaseCheck{}
 }
 
-// A site made from a catalog's app is checked once its release is live.
-// With nothing to go back to, the release stays and the finding says so.
-func TestNewAppSiteWithShellIsReported(t *testing.T) {
+// collect takes what release checks refused on the panel's own server, as
+// the module does once a plan fails and every minute.
+func (e *webEnv) collect(t *testing.T) {
+	t.Helper()
+	e.m.collectRefusals(ctx, []store.ID{""})
+	e.Settle(t)
+}
+
+// fails submits a request that is refused while it is carried out, as a
+// plan whose release check refuses its release is, and returns why.
+func (e *webEnv) fails(t *testing.T, req changeset.Request) string {
+	t.Helper()
+	cs, err := e.Submit(t, req)
+	if err != nil {
+		t.Fatalf("%s was refused before it ran: %v", req.Title, err)
+	}
+	if cs.State != changeset.StateFailed {
+		t.Fatalf("%s ended %s", req.Title, cs.State)
+	}
+	e.Settle(t)
+	return cs.Error
+}
+
+// awaitFinding waits for a finding of a file of the name given, which the
+// module records once it takes what a release check refused, as it does
+// on its own once the plan that ran the check fails.
+func (e *webEnv) awaitFinding(t *testing.T, name string) Finding {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, f := range e.findings(t) {
+			if path.Base(f.Path) == name {
+				// A collection of nothing waits for the one that recorded
+				// it, which says the release was refused before it ends.
+				e.m.collectRefusals(ctx, nil)
+				e.Settle(t)
+				return f
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("no finding of %s", name)
+	return Finding{}
+}
+
+// awaitObserved waits for the module's observe hook to see a release of a
+// site go live, which it does in the background once the change that put
+// it live is applied, whether or not it checks the release then.
+func (e *webEnv) awaitObserved(t *testing.T, site store.ID, release string) {
+	t.Helper()
+	key := checkKey("", site, release)
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		e.m.mu.Lock()
+		_, ok := e.m.checking[key]
+		e.m.mu.Unlock()
+		if ok {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("the module didn't see release %s of %s go live", release, site)
+}
+
+// releaseJobs counts the checks of a release once live.
+func (e *webEnv) releaseJobs(t *testing.T, release string) int {
+	t.Helper()
+	list, _, err := e.Queue.List(ctx, jobs.Filter{Type: jobRelease, Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, j := range list {
+		if j.Title == "Check release "+release+" for web shells" {
+			n++
+		}
+	}
+	return n
+}
+
+// A site made from a catalog's app has its release read before it is
+// marked complete, so a release holding a shell never goes live, though
+// the site has none to go back to; the finding and the event say which
+// release was refused.
+func TestNewAppSiteWithShellNeverGoesLive(t *testing.T) {
 	e := newWebEnv(t)
 	app := e.appRelease(t, "shop-1.0", map[string]string{"index.php": "<?php echo 'shop';", "lib/x.php": evalShell})
-	shop := e.site(t, "shop", web.SiteSource{Type: web.SourceArchive, Archive: app}, nil)
-	live := e.siteObj(t, shop).Status.Release
-	if live == "" {
-		t.Fatal("the app's release isn't live")
+	shop := store.NewID("site")
+	why := e.fails(t, changeset.Request{Title: "Add shop", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: web.Site.Name(), ID: shop, Scope: e.scope,
+		Spec: mustJSON(web.SiteSpec{Name: "shop", Domains: []web.SiteDomain{{Name: "shop.example.com"}}, Stack: web.StackStatic,
+			Source: web.SiteSource{Type: web.SourceArchive, Archive: app}}),
+	}}})
+	if !strings.Contains(why, "lib/x.php") {
+		t.Errorf("the refusal says %q", why)
 	}
-	e.awaitJob(t, jobRelease, "Check release "+live+" for web shells")
-	if got := e.siteObj(t, shop).Status.Release; got != live {
-		t.Fatalf("live %q, wanted %q", got, live)
+	if got := e.siteObj(t, shop).Status.Release; got != "" {
+		t.Fatalf("release %s went live", got)
 	}
+	e.collect(t)
 	found := e.findings(t)
-	if len(found) != 1 || found[0].Path != path.Join("sites", "shop", "releases", live, "lib", "x.php") || found[0].State != StateOpen {
+	if len(found) != 1 || found[0].Path != path.Join("sites", "shop", "releases", "r1", "lib", "x.php") || found[0].State != StateOpen {
 		t.Fatalf("findings = %+v", found)
 	}
 	refused := e.refusals(t)
-	if len(refused) != 1 || !refused[0].Live || refused[0].RolledBack {
+	if len(refused) != 1 || refused[0].Live || refused[0].RolledBack || refused[0].Site != shop || refused[0].Release != "r1" || refused[0].Finding != found[0].ID {
 		t.Fatalf("refusals = %+v", refused)
+	}
+	if n := e.releaseJobs(t, "r1"); n != 0 {
+		t.Errorf("the refused release was checked %d times once live", n)
 	}
 }
 
-// Upgrading a catalog's app to a release holding a shell builds and
-// switches to it without a deploy; the check that follows rolls the site
-// back. Going back to the flagged release, by hand or by undoing the
-// rollback, is refused before it is live again.
-func TestAppUpgradeWithShellIsRolledBack(t *testing.T) {
+// Upgrading a catalog's app builds its new release without a deploy, and
+// reads it before it is marked complete: one holding a shell never goes
+// live, the site stays on the release before, and the release can't be
+// made live by hand. Once the finding is marked as safe, deploying the
+// app's release puts it live.
+func TestAppUpgradeWithShellNeverGoesLive(t *testing.T) {
 	e := newWebEnv(t)
 	v1 := e.appRelease(t, "blog-1.0", map[string]string{"index.php": "<?php echo 'one';"})
 	blog := e.site(t, "blog", web.SiteSource{Type: web.SourceArchive, Archive: v1}, nil)
 	first := e.siteObj(t, blog).Status.Release
-	e.awaitJob(t, jobRelease, "Check release "+first+" for web shells")
-	if len(e.findings(t)) != 0 {
-		t.Fatalf("findings of the clean release = %+v", e.findings(t))
+	if first == "" {
+		t.Fatal("the app's release isn't live")
+	}
+	e.awaitObserved(t, blog, first)
+	if n := e.releaseJobs(t, first); n != 0 {
+		t.Errorf("the release read before it went live was read %d times once live", n)
 	}
 
 	v2 := e.appRelease(t, "blog-2.0", map[string]string{"index.php": "<?php echo 'two';", "x.php": evalShell})
 	s := e.siteObj(t, blog)
 	spec := s.Spec
 	spec.Source.Archive = v2
-	e.MustApply(t, changeset.Request{Title: "Upgrade", Changes: []changeset.Change{{
+	why := e.fails(t, changeset.Request{Title: "Upgrade", Changes: []changeset.Change{{
 		Op: changeset.OpUpdate, Kind: web.Site.Name(), ID: blog, Spec: mustJSON(spec),
 	}}})
-	upgraded := ""
-	for _, r := range e.siteObj(t, blog).Status.Releases {
-		if r.Ref == v2.SHA256 {
-			upgraded = r.ID
-		}
+	if !strings.Contains(why, "x.php") {
+		t.Errorf("the refusal says %q", why)
 	}
-	if upgraded == "" {
-		t.Fatalf("no release of the upgrade: %+v", e.siteObj(t, blog).Status.Releases)
+	s = e.siteObj(t, blog)
+	if s.Status.Release != first {
+		t.Fatalf("live %q after the upgrade was refused, wanted %q", s.Status.Release, first)
 	}
-	e.awaitJob(t, jobRelease, "Check release "+upgraded+" for web shells")
-	check := e.releaseCheck(t, "Check release "+upgraded+" for web shells")
-	if check.Rollback == "" {
-		t.Fatalf("the check = %+v", check)
-	}
-	if got := e.siteObj(t, blog).Status.Release; got != first {
-		t.Fatalf("live %q after the rollback, wanted %q", got, first)
+	e.collect(t)
+	found := e.findings(t)
+	if len(found) != 1 || path.Base(found[0].Path) != "x.php" || found[0].State != StateOpen {
+		t.Fatalf("findings = %+v", found)
 	}
 	refused := e.refusals(t)
-	if len(refused) != 1 || !refused[0].RolledBack {
+	if len(refused) != 1 || refused[0].RolledBack || refused[0].Live || refused[0].Release == "" || refused[0].Release == first {
 		t.Fatalf("refusals = %+v", refused)
 	}
-
-	if _, err := e.Submit(t, changeset.Request{Title: "Back to the upgrade", Changes: []changeset.Change{{
-		Op: changeset.OpAction, Kind: web.Site.Name(), ID: blog, Action: "rollback", Input: mustJSON(map[string]string{"release": upgraded}),
-	}}}); !ErrWebShell.Is(err) {
-		t.Fatalf("the rollback to the flagged release = %v", err)
+	upgraded := refused[0].Release
+	if slices.ContainsFunc(s.Status.Releases, func(r web.Release) bool { return r.ID == upgraded && r.Ready }) {
+		t.Fatalf("the refused release was marked complete: %+v", s.Status.Releases)
 	}
-	if _, err := e.Pipeline.Undo(ctx, changeset.UndoRequest{Actor: e.Admin, ChangeSet: check.Rollback}); !ErrWebShell.Is(err) {
-		t.Fatalf("the undo of the module's rollback = %v", err)
+	if cs, err := e.Submit(t, changeset.Request{Title: "Back to the upgrade", Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: web.Site.Name(), ID: blog, Action: "rollback", Input: mustJSON(map[string]string{"release": upgraded}),
+	}}}); err == nil && cs.State == changeset.StateApplied {
+		t.Fatal("the refused release was made live by hand")
 	}
 	if got := e.siteObj(t, blog).Status.Release; got != first {
 		t.Fatalf("live %q, wanted %q", got, first)
 	}
 
-	// Once the finding is marked as safe, the release may go live again.
-	f := e.findings(t)[0]
+	// Once the finding is marked as safe, the app's release may go live.
+	f := found[0]
 	f.State, f.By = StateIgnored, "admin"
 	if err := e.m.putFinding(ctx, f); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.act(t, blog, "rollback", map[string]string{"release": upgraded}); err != nil {
-		t.Fatalf("the rollback once marked as safe = %v", err)
+	if _, err := e.act(t, blog, "deploy", web.DeployInput{}); err != nil {
+		t.Fatalf("the deploy once marked as safe = %v", err)
+	}
+	s = e.siteObj(t, blog)
+	if i := slices.IndexFunc(s.Status.Releases, func(r web.Release) bool { return r.ID == s.Status.Release }); i < 0 || s.Status.Releases[i].Ref != v2.SHA256 {
+		t.Fatalf("the upgrade isn't live: %q of %+v", s.Status.Release, s.Status.Releases)
 	}
 }
 
@@ -189,9 +283,9 @@ func TestDeployThatCantBeCheckedIsRefused(t *testing.T) {
 	root := system.AccountDir(e.slug)
 	err := e.m.checkDeploy(ctx, &hooks.Context{Change: &changeset.ResourceChange{
 		Op: changeset.OpAction, Kind: web.Site.Name(), ID: blog, Action: "deploy", Scope: e.scope,
-		Steps: []agent.Step{{Op: opCopyTree, Input: copyTreeStep{Account: e.slug, From: root + "/sites/gone/files"}}},
+		Steps: []agent.Step{{Op: web.CopyTree.Name(), Input: web.CopyTreeInput{Account: e.slug, From: root + "/sites/gone/files", To: root + "/sites/blog/releases/r1"}}},
 	}})
-	if !ErrUnchecked.Is(err) {
+	if !ErrUnchecked.Is(err) || strings.Contains(i18n.From(err).Message, "sites/gone") {
 		t.Fatalf("the check of a missing folder = %v", err)
 	}
 
@@ -199,9 +293,11 @@ func TestDeployThatCantBeCheckedIsRefused(t *testing.T) {
 	// through unread.
 	err = e.m.checkDeploy(ctx, &hooks.Context{Change: &changeset.ResourceChange{
 		Op: changeset.OpAction, Kind: web.Site.Name(), ID: blog, Action: "deploy", Scope: e.scope,
-		Steps: []agent.Step{{Op: opExtractArchive, Input: extractStep{Root: root + "/sites/blog", Archive: ".racksail/uploads/u0000000000000003.tar.zst", Format: "tar.zst"}}},
+		Steps: []agent.Step{{Op: agent.ExtractArchive.Name(), Input: agent.ExtractArchiveInput{
+			Root: root + "/sites/blog", Archive: ".racksail/uploads/u0000000000000003.tar.zst", Dest: "releases/r1", Format: "tar.zst",
+		}}},
 	}})
-	if !ErrUncheckable.Is(err) || !strings.Contains(err.Error(), "tar.zst") {
+	if !ErrUnreadFormat.Is(err) || !strings.Contains(err.Error(), "tar.zst") || !strings.Contains(err.Error(), "blog") {
 		t.Fatalf("the check of a tar.zst archive = %v", err)
 	}
 
@@ -384,10 +480,11 @@ func TestReleaseCheckReadsCodeOrMediaWithinItsTime(t *testing.T) {
 }
 
 // Before a deploy goes live, its files named as PHP are read whole and the
-// rest while the check has time: a release with more media than that goes
-// live, and the check once live reads the rest, rolling it back for a shell
-// hidden in an image the first check didn't reach.
-func TestMediaPastTheCheckIsReadOnceLive(t *testing.T) {
+// rest while the validate hook has time. A release with more media than
+// that passes it, and the check its plan runs before the release is
+// complete reads the rest, refusing it for a shell hidden in an image the
+// first check didn't reach, so it never goes live.
+func TestMediaPastTheCheckIsReadBeforeLive(t *testing.T) {
 	e := newWebEnv(t)
 	blog := e.site(t, "blog", web.SiteSource{Type: web.SourceUpload}, nil)
 	uploads := path.Join(system.AccountDir(e.slug), "sites", "blog", ".racksail", "uploads")
@@ -396,7 +493,6 @@ func TestMediaPastTheCheckIsReadOnceLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := e.siteObj(t, blog).Status.Release
-	e.awaitJob(t, jobRelease, "Check release "+first+" for web shells")
 
 	entries := [][2]string{{"index.php", "<?php echo 2;"}}
 	for i := range 40 {
@@ -405,28 +501,26 @@ func TestMediaPastTheCheckIsReadOnceLive(t *testing.T) {
 	entries = append(entries, [2]string{"media/zz-shell.jpg", "GIF89a" + evalShell})
 	e.write(t, path.Join(uploads, "u0000000000000006.zip"), zipInOrder(t, entries))
 	steppingClock(t)
-	if _, err := e.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000006.zip"}); err != nil {
-		t.Fatalf("the deploy with more media than the check reads in its time = %v", err)
-	}
-	// The check of the live release can have put the first back by now, so
-	// the deploy's release is the newest rather than the live one.
-	second := ""
-	if s := e.siteObj(t, blog); len(s.Status.Releases) > 0 {
-		second = s.Status.Releases[0].ID
-	}
-	if second == first || second == "" {
-		t.Fatalf("newest release %q after the deploy", second)
-	}
-	e.awaitJob(t, jobRelease, "Check release "+second+" for web shells")
-	if check := e.releaseCheck(t, "Check release "+second+" for web shells"); check.Rollback == "" {
-		t.Fatalf("the check once live = %+v", check)
+	why := e.fails(t, changeset.Request{Title: "Deploy", Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: web.Site.Name(), ID: blog, Action: "deploy", Input: mustJSON(web.DeployInput{Upload: "u0000000000000006.zip"}),
+	}}})
+	if !strings.Contains(why, "zz-shell.jpg") {
+		t.Errorf("the refusal says %q", why)
 	}
 	if got := e.siteObj(t, blog).Status.Release; got != first {
-		t.Fatalf("live %q after the check, wanted %q", got, first)
+		t.Fatalf("live %q after the deploy was refused, wanted %q", got, first)
 	}
+	e.collect(t)
 	found := e.findings(t)
-	if len(found) != 1 || path.Base(found[0].Path) != "zz-shell.jpg" {
+	if len(found) != 1 || path.Base(found[0].Path) != "zz-shell.jpg" || found[0].Entry != "" {
 		t.Fatalf("findings = %+v", found)
+	}
+	if refused := e.refusals(t); len(refused) != 1 || refused[0].RolledBack || refused[0].Release == "" {
+		t.Fatalf("refusals = %+v", refused)
+	}
+	list, _, err := e.Queue.List(ctx, jobs.Filter{Type: jobRelease, Limit: 20})
+	if err != nil || len(list) != 0 {
+		t.Fatalf("releases were checked once live: %+v, %v", list, err)
 	}
 }
 
@@ -480,7 +574,9 @@ func TestReleaseLiveOutsideAChangeIsChecked(t *testing.T) {
 	v1 := e.appRelease(t, "news-1.0", map[string]string{"index.php": "<?php echo 'news';"})
 	news := e.site(t, "news", web.SiteSource{Type: web.SourceArchive, Archive: v1}, nil)
 	first := e.siteObj(t, news).Status.Release
-	e.awaitJob(t, jobRelease, "Check release "+first+" for web shells")
+	// The site's release was read before it went live; once the module has
+	// seen it go live, a release that goes live next is web hosting's own.
+	e.awaitObserved(t, news, first)
 
 	sw := e.m.watchSites(ctx)
 	if sw == nil {
@@ -497,19 +593,7 @@ func TestReleaseLiveOutsideAChangeIsChecked(t *testing.T) {
 			}
 		}
 	}
-	checks := func(release string) int {
-		list, _, err := e.Queue.List(ctx, jobs.Filter{Type: jobRelease, Limit: 50})
-		if err != nil {
-			t.Fatal(err)
-		}
-		n := 0
-		for _, j := range list {
-			if j.Title == "Check release "+release+" for web shells" {
-				n++
-			}
-		}
-		return n
-	}
+	checks := func(release string) int { return e.releaseJobs(t, release) }
 
 	// Web hosting's reconcile makes a new release live by itself.
 	e.write(t, path.Join(system.AccountDir(e.slug), "sites", "news", "releases", "r9", "x.php"), []byte(evalShell))
@@ -531,16 +615,24 @@ func TestReleaseLiveOutsideAChangeIsChecked(t *testing.T) {
 	if got := e.siteObj(t, news).Status.Release; got != first {
 		t.Fatalf("live %q after the check, wanted %q", got, first)
 	}
+	check := e.releaseCheck(t, "Check release r9 for web shells")
+	if check.Site != news || check.Release != "r9" || len(check.Matches) != 1 || check.Matches[0].Path != "x.php" || check.Rollback == "" {
+		t.Fatalf("the check = %+v", check)
+	}
+	if cs, err := e.Pipeline.Get(ctx, check.Rollback); err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("the rollback the check asked for: %+v, %v", cs, err)
+	}
 	if refused := e.refusals(t); len(refused) != 1 || !refused[0].RolledBack {
 		t.Fatalf("refusals = %+v", refused)
 	}
 
-	// The release gone back to holds no known shell and isn't read again.
+	// The release gone back to holds no known shell and isn't read again,
+	// as it was read before it first went live.
 	drain()
 	e.m.checkNoticed(ctx, sw, time.Now().Add(2*noticeGrace))
 	e.Settle(t)
-	if n := checks(first); n != 1 {
-		t.Fatalf("release %s checked %d times", first, n)
+	if n := checks(first); n != 0 {
+		t.Fatalf("release %s checked %d times once live", first, n)
 	}
 	if n := checks("r9"); n != 1 {
 		t.Fatalf("release r9 checked %d times", n)

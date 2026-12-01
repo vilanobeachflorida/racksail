@@ -97883,7 +97883,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description What the latest round found, without measuring, for a dry run */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -97892,7 +97892,16 @@ export interface operations {
                     "application/json": components["schemas"]["PerformanceFindings"];
                 };
             };
-            /** @description Error */
+            /** @description What measuring it now found, with the rules' suggestions, once it is done */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceFindings"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;

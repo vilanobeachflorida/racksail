@@ -3,6 +3,7 @@ package performance
 import (
 	"context"
 	"net/http"
+	"reflect"
 	"slices"
 	"sort"
 	"time"
@@ -72,8 +73,11 @@ type measureInput struct {
 	ID store.ID `path:"id" doc:"The site's or database server's ID"`
 }
 
+// measureOutput answers a measurement as the API answers what it changes:
+// with 200 for a dry run, and 202 once it is done.
 type measureOutput struct {
-	Body Findings
+	Status int
+	Body   Findings
 }
 
 type applyInput struct {
@@ -231,8 +235,11 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			"answers once it is done. Measuring changes no settings; a site that sleeps isn't woken. Since measuring runs programs in the " +
 			"site's PHP pool or on the database server, each is measured this way at most once a minute: asking again sooner is refused " +
 			"with how many seconds to wait. A dry run checks that and answers with what the latest round found, measuring nothing.",
+		Responses: api.ChangeResponses(a, reflect.TypeFor[Findings](),
+			"What the latest round found, without measuring, for a dry run",
+			"What measuring it now found, with the rules' suggestions, once it is done"),
 	}
-	api.Describe(&op, api.Info{Kind: Profile.Name(), Operation: "measure", Permission: string(profileRead), Risk: store.RiskLow})
+	api.Describe(&op, api.Info{Kind: Profile.Name(), Operation: "measure", Permission: string(profileRead), Risk: store.RiskLow, DryRun: true})
 	huma.Register(a, op, func(ctx context.Context, in *measureInput) (*measureOutput, error) {
 		return api.Keyed(ctx, "measurePerformanceTarget", in.KeyedParams, func() (*measureOutput, error) {
 			t, err := m.readableTarget(ctx, svc, in.ID)
@@ -254,7 +261,11 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			if err != nil {
 				return nil, err
 			}
-			return &measureOutput{Body: f}, nil
+			status := http.StatusAccepted
+			if in.DryRun {
+				status = http.StatusOK
+			}
+			return &measureOutput{Status: status, Body: f}, nil
 		})
 	})
 

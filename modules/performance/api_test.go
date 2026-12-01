@@ -30,10 +30,11 @@ func (e *env) apiAs(t *testing.T, actor *auth.Actor) humatest.TestAPI {
 	return a
 }
 
-// Whoever may read a site can have it measured now, which answers 200 with
-// what measuring found once it is done, but each site only once a minute:
-// asking again sooner is refused with how long to wait, and a dry run
-// checks the same without taking the turn or measuring anything.
+// Whoever may read a site can have it measured now, which answers 202 with
+// what measuring found once it is done, as the API answers what it changes,
+// but each site only once a minute: asking again sooner is refused with
+// how long to wait, and a dry run checks the same without taking the turn
+// or measuring anything, answering 200.
 func TestMeasuringNowIsOnceAMinute(t *testing.T) {
 	e := newEnv(t)
 	shop := e.site(t, "shop", nil)
@@ -93,7 +94,7 @@ func TestMeasuringNowIsOnceAMinute(t *testing.T) {
 	}
 	code, body := measure(shop.ID, false)
 	var f Findings
-	if err := json.Unmarshal(body, &f); err != nil || code != http.StatusOK {
+	if err := json.Unmarshal(body, &f); err != nil || code != http.StatusAccepted {
 		t.Fatalf("measuring answered %d %s", code, body)
 	}
 	if f.State != stateMeasured || !f.At.Equal(e.clock.Now()) || probes() == before {
@@ -102,23 +103,54 @@ func TestMeasuringNowIsOnceAMinute(t *testing.T) {
 
 	refused(shop.ID, false, 60)
 	refused(shop.ID, true, 60)
-	if code, body := measure(blog.ID, false); code != http.StatusOK {
+	if code, body := measure(blog.ID, false); code != http.StatusAccepted {
 		t.Errorf("the blog has a turn of its own, but answered %d %s", code, body)
 	}
 	e.clock.Add(25 * time.Second)
 	refused(shop.ID, false, 35)
 	e.clock.Add(35 * time.Second)
-	if code, body := measure(shop.ID, false); code != http.StatusOK {
+	if code, body := measure(shop.ID, false); code != http.StatusAccepted {
 		t.Errorf("a minute later, measuring answered %d %s", code, body)
 	}
 
 	// A measurement that fails took its turn all the same, since it ran.
 	e.clock.Add(time.Minute)
 	e.Machine.FailNext("probe.fastcgi", path.Join(sitesRunDir, e.slug+"-shop", "status.sock"), errors.New("the pool hung up"))
-	if code, _ := measure(shop.ID, false); code == http.StatusOK || code == http.StatusTooManyRequests {
+	if code, _ := measure(shop.ID, false); code < 400 || code == http.StatusTooManyRequests {
 		t.Errorf("a measurement that failed answered %d", code)
 	}
 	refused(shop.ID, false, 60)
+}
+
+// Every operation of the module that takes dryRun says so in the catalog,
+// as the command line and the assistant only send it to those that do, and
+// documents both of its answers and the problem of a refusal rather than
+// huma's bare defaults, so clients made from the document read them.
+func TestDryRunsAreDescribed(t *testing.T) {
+	_, a := humatest.New(t)
+	m := New()
+	m.RegisterAPI(a, &modules.Services{})
+	takes := 0
+	for p, item := range a.OpenAPI().Paths {
+		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete} {
+			if op == nil || !slices.ContainsFunc(op.Parameters, func(q *huma.Param) bool { return q.In == "query" && q.Name == "dryRun" }) {
+				continue
+			}
+			takes++
+			if op.Extensions[api.ExtDryRun] != true {
+				t.Errorf("%s (%s) takes dryRun but the catalog doesn't say so", op.OperationID, p)
+			}
+			for _, status := range []string{"200", "202", "default"} {
+				r := op.Responses[status]
+				if r == nil || r.Description == "" || r.Description == "OK" || r.Description == "Error" || len(r.Content) == 0 {
+					t.Errorf("%s (%s) doesn't document its %s answer", op.OperationID, p, status)
+				}
+			}
+		}
+	}
+	if takes == 0 {
+		t.Fatal("no operation takes dryRun")
+	}
 }
 
 // The assistant's brief holds only the hints of the kinds of the tools it

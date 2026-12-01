@@ -9,9 +9,10 @@ dependencies:
   uses: [files, web]
   note: >-
     Scans read accounts' files through Files and terminal, so without it scans have nothing to read and
-    wait for it. Deploys, pushes and refreshes of web hosting's sites are checked for known web shells
-    before they go live; releases built from Git or downloaded from a URL are checked once live and
-    rolled back when they hold one.
+    wait for it. Deploys, pushes, refreshes and rollbacks of web hosting's sites are checked for known
+    web shells before they go live, and every release web hosting builds, from Git, an upload, an app's
+    address or another site's files, is read in full before it is marked complete, so one that holds a
+    shell never goes live.
 profiles: []
 hardware:
   arch: [amd64, arm64]
@@ -42,7 +43,7 @@ upstream:
     downloadMB: 30
     diskMB: 400
 capabilities:
-  provides: [security.scanning, security.integrity, monitoring.targets]
+  provides: [security.scanning, security.integrity, monitoring.targets, security.release-checks]
 settings:
   type: object
   additionalProperties: false
@@ -71,8 +72,9 @@ settings:
       description: >-
         Whether a site's new files that hold a known web shell are kept from going live. Deploys,
         pushes, refreshes and rollbacks are checked before they go live, and refused when their
-        files can't be checked in time; releases that only exist once live, such as a catalog app's
-        install or upgrade, are checked then and rolled back to the release before.
+        files can't be checked in time; every release web hosting builds, such as a catalog app's
+        install or upgrade, is also read in full before it is marked complete. Files an app fills
+        into a site edited in place are checked once live.
 permissions:
   - name: security.finding.read
     description: See what scans found in the files one may read, and the scans' runs.

@@ -843,7 +843,7 @@ func (im *Importer) Copy(ctx context.Context, t hooks.ImportTransfer, to source.
 	}
 	limit := to.MaxBytes
 	if limit <= 0 {
-		limit = remote.MaxExtractBytes
+		limit = remote.MaxCopyBytes
 	}
 	stats, err := im.live.fetch(ctx, user, to.Dest, to.BandwidthKiB, limit)
 	if err != nil {

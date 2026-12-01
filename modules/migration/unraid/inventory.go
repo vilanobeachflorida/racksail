@@ -1446,7 +1446,11 @@ func (b *builder) leftOut() {
 		msg := where + " mounted here wasn't listed: " + b.c.Unlisted[place] + "."
 		if !b.listed {
 			msg += " Until a scan lists it, shares come over where their settings keep them"
-			if !b.c.SharesListed {
+			switch {
+			case b.c.SharesListed:
+			case len(b.c.Folders) > 0:
+				msg += ", and those whose settings were never saved are found only in the places that were listed"
+			default:
 				msg += ", and those whose settings were never saved aren't found"
 			}
 			msg += "."

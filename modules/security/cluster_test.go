@@ -2,10 +2,14 @@ package security
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"path"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -14,6 +18,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -30,6 +35,8 @@ type web2 struct {
 	machine *sim.Machine
 	agent   agent.Client
 	edge    *edge.Table
+	// away has the server's agent not answer.
+	away atomic.Bool
 }
 
 func (w *web2) Servers(ctx context.Context, rd store.Reader) ([]capabilities.ClusterServer, error) {
@@ -43,6 +50,9 @@ func (w *web2) Agent(ctx context.Context, server store.ID) (agent.Client, error)
 	if server == "" {
 		return w.panel, nil
 	}
+	if w.away.Load() {
+		return nil, fmt.Errorf("dial tcp 10.0.0.12:7443: connect: connection refused")
+	}
 	return w.agent, nil
 }
 
@@ -52,7 +62,9 @@ func (w *web2) Edge(ctx context.Context, server store.ID) (edge.Router, error) {
 
 // A site that runs on another server of the cluster has what its deploys
 // put live checked there, where its files are: a shell in an upload is
-// refused, and a clean one goes live.
+// refused, a clean one goes live once its release is read there, and a
+// release that check refuses never goes live, what it found taken from
+// that server once the deploy fails.
 func TestDeployOnAnotherServerIsChecked(t *testing.T) {
 	m := sim.New(sim.Options{Hostname: "web2"})
 	w := &web2{id: store.NewID("srv"), machine: m, agent: agent.NewLocal(m.Backend(), nil), edge: edge.NewTable()}
@@ -99,16 +111,17 @@ func TestDeployOnAnotherServerIsChecked(t *testing.T) {
 		Op: changeset.OpCreate, Kind: web.Site.Name(), ID: blog, Scope: scope, Server: w.id,
 		Spec: mustJSON(web.SiteSpec{Name: "blog", Domains: []web.SiteDomain{{Name: "blog.example.com"}}, Stack: web.StackStatic, Source: web.SiteSource{Type: web.SourceUpload}}),
 	}}})
-	upload := func(name string, files map[string]string) {
+	uploadZip := func(name string, data []byte) {
 		t.Helper()
 		dir := path.Join(system.AccountDir(env.slug), "sites", "blog", ".racksail", "uploads")
 		if _, err := agent.EnsureDir.Call(ctx, w.agent, agent.EnsureDirInput{Path: dir, Mode: 0o755, Parents: true}, agent.CallOptions{}); err != nil {
 			t.Fatal(err)
 		}
-		if err := m.Backend().Files.WriteFile(ctx, path.Join(dir, name), zipOf(t, files), 0o644, system.Owner{User: env.slug, Group: env.slug}); err != nil {
+		if err := m.Backend().Files.WriteFile(ctx, path.Join(dir, name), data, 0o644, system.Owner{User: env.slug, Group: env.slug}); err != nil {
 			t.Fatal(err)
 		}
 	}
+	upload := func(name string, files map[string]string) { t.Helper(); uploadZip(name, zipOf(t, files)) }
 
 	upload("u0000000000000001.zip", map[string]string{"index.php": "<?php echo 'hello';", "x.php": evalShell})
 	if _, err := env.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000001.zip"}); !ErrWebShell.Is(err) {
@@ -118,27 +131,78 @@ func TestDeployOnAnotherServerIsChecked(t *testing.T) {
 		t.Fatalf("findings = %+v", found)
 	}
 
+	// The clean upload's release is read where it is built, on web2, as
+	// the release is only there, before it is marked complete; it isn't
+	// read again once live.
 	upload("u0000000000000002.zip", map[string]string{"index.php": "<?php echo 'hello';"})
-	if _, err := env.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000002.zip"}); err != nil {
+	cs, err := env.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000002.zip"})
+	if err != nil {
 		t.Fatalf("the clean deploy on web2 = %v", err)
 	}
 	live := env.siteObj(t, blog).Status.Release
 	if live == "" {
 		t.Fatalf("the clean release isn't live: %s", env.siteObj(t, blog).Status.Message)
 	}
-	title := "Check release " + live + " for web shells"
-	env.awaitJob(t, jobRelease, title)
-	list, _, err := e.Queue.List(ctx, jobs.Filter{Type: jobRelease, Limit: 20})
-	if err != nil {
-		t.Fatal(err)
+	if !slices.ContainsFunc(cs.Changes[0].Steps, func(s agent.Step) bool { return s.Op == CheckRelease.Name() }) {
+		t.Errorf("the deploy on web2 didn't read its release: %+v", cs.Changes[0].Steps)
 	}
-	for _, j := range list {
-		if j.Title == title && j.State != jobs.StateSucceeded {
-			t.Errorf("the check of the live release on web2 ended %s: %s", j.State, j.Error)
-		}
+	env.awaitObserved(t, blog, live)
+	if n := env.releaseJobs(t, live); n != 0 {
+		t.Errorf("the release read before it went live was read %d times once live", n)
 	}
 	if found := env.findings(t); len(found) != 1 {
 		t.Errorf("findings after the clean deploy = %+v", found)
+	}
+
+	// A shell hidden in an image past what the hook reads in time is
+	// refused by that read, so the release never goes live, and what it
+	// found is taken from web2, where it was kept, once the deploy fails.
+	entries := [][2]string{{"index.php", "<?php echo 2;"}}
+	for i := range 40 {
+		entries = append(entries, [2]string{fmt.Sprintf("media/%02d.jpg", i), "\xff\xd8\xff\xe0JFIF photo"})
+	}
+	entries = append(entries, [2]string{"media/zz-shell.jpg", "GIF89a" + evalShell})
+	uploadZip("u0000000000000003.zip", zipInOrder(t, entries))
+	steppingClock(t)
+	why := env.fails(t, changeset.Request{Title: "Deploy on web2", Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: web.Site.Name(), ID: blog, Action: "deploy", Input: mustJSON(web.DeployInput{Upload: "u0000000000000003.zip"}),
+	}}})
+	if !strings.Contains(why, "zz-shell.jpg") {
+		t.Errorf("the refusal on web2 says %q", why)
+	}
+	if got := env.siteObj(t, blog).Status.Release; got != live {
+		t.Fatalf("live %q after the release was refused on web2, wanted %q", got, live)
+	}
+	f := env.awaitFinding(t, "zz-shell.jpg")
+	if !strings.HasPrefix(f.Path, "sites/blog/releases/") || f.State != StateOpen {
+		t.Errorf("the finding of the refused release = %+v", f)
+	}
+	refused := env.refusals(t)
+	if i := slices.IndexFunc(refused, func(r DeployRefusal) bool { return r.File == f.Path }); len(refused) != 2 || i < 0 || refused[i].Release == "" || refused[i].Finding != f.ID {
+		t.Errorf("refusals = %+v", refused)
+	}
+
+	// While web2 can't be reached, what a deploy puts live there can't be
+	// read, so the deploy is refused, saying which server to wait for and
+	// nothing of how reaching it failed.
+	upload("u0000000000000004.zip", map[string]string{"index.php": "<?php echo 4;"})
+	w.away.Store(true)
+	_, err = env.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000004.zip"})
+	w.away.Store(false)
+	var away *i18n.Error
+	for e := err; e != nil && away == nil; e = errors.Unwrap(e) {
+		if ie, ok := e.(*i18n.Error); ok && ie.Code == ErrCheckerAway.Code {
+			away = ie
+		}
+	}
+	if away == nil || away.Params["site"] != "blog" || away.Params["server"] != "web2" || len(away.Params) != 2 {
+		t.Errorf("the deploy while web2 is away = %v (%+v)", err, away)
+	}
+	if shown := i18n.From(err).Message; !strings.Contains(shown, "web2") || strings.Contains(shown, "connection refused") {
+		t.Errorf("the deploy while web2 is away says %q", shown)
+	}
+	if got := env.siteObj(t, blog).Status.Release; got != live {
+		t.Errorf("live %q after the deploy that couldn't be checked, wanted %q", got, live)
 	}
 }
 

@@ -435,9 +435,11 @@ func (r mountedFiles) read(ctx context.Context) (Files, error) {
 
 // listPlaces lists the top of each place of the old disks mounted here,
 // where each folder is a share to Unraid; none before a copy mounted them.
-// A place that can't be read, has more there than a listing holds or has
-// no folder at all, as a mount point whose disk didn't mount, says nothing
-// of the shares: it is left out, as if it weren't mounted, with why.
+// A place that can't be read, has more there than a listing holds, or has
+// nothing at its top where no filesystem is mounted, as where its disk
+// didn't mount, says nothing of the shares: it is left out, as if it
+// weren't mounted, with why. A filesystem mounted there that is empty, as
+// a data disk newly added is, has no share.
 func listPlaces(ctx context.Context, open func(context.Context) (map[string]*remote.Mounted, map[string]error)) (folders, loose map[string][]string, unlisted map[string]string) {
 	places, failed := open(ctx)
 	if len(places) == 0 && len(failed) == 0 {
@@ -448,7 +450,7 @@ func listPlaces(ctx context.Context, open func(context.Context) (map[string]*rem
 		unlisted[place] = "it couldn't be read: " + err.Error()
 	}
 	for _, place := range sortedKeys(places) {
-		entries, truncated, err := places[place].List(ctx, "", 0)
+		entries, truncated, mounted, err := places[place].ListTop(ctx)
 		switch {
 		case err != nil:
 			unlisted[place] = "it couldn't be read: " + err.Error()
@@ -465,8 +467,8 @@ func listPlaces(ctx context.Context, open func(context.Context) (map[string]*rem
 				other = append(other, e.Name)
 			}
 		}
-		if len(dirs) == 0 {
-			unlisted[place] = "there is no folder at its top, as when it is empty or its disk didn't mount"
+		if len(dirs) == 0 && !mounted {
+			unlisted[place] = "no filesystem is mounted there, as when its disk didn't mount"
 			continue
 		}
 		folders[place], loose[place] = dirs, other
@@ -607,10 +609,8 @@ func parseTop(out []byte) (folders, loose map[string][]string) {
 // server for each.
 const duBatch = 20
 
-// duRetryRoom is how much of the scan's time must be left for the paths of
-// a batch du couldn't finish to be measured each on its own: each that du
-// can't finish alone either takes as long as a command may again, and a
-// scan out of time fails.
+// duRetryRoom is how much of the scan's time measuring paths again on
+// their own leaves for what the scan does once the shares are measured.
 const duRetryRoom = 30 * time.Minute
 
 // measure sizes paths of the server with du.
@@ -635,41 +635,50 @@ func (r sshFiles) du(ctx context.Context, paths []string) (map[string]int64, err
 	return out, nil
 }
 
-// measurePaths sizes paths in batches with du. The paths of a batch du
-// can't finish are measured each on its own while the scan has time, so
-// only what du can't finish alone is left unsized, for the plan to say,
-// rather than every path of its batch or the scan failing.
+// measurePaths sizes paths in batches with du. Once every batch has had
+// its du, the paths of those du couldn't finish are measured each on its
+// own while the scan has time for one more du that can't finish, which
+// takes as long as a command may, and for what it does after the shares.
+// Only what du can't finish alone is left unsized, for the plan to say,
+// rather than every path of its batch, and measuring again never takes the
+// time a batch still to come needs, which would fail the scan.
 func measurePaths(ctx context.Context, paths []string, du func(context.Context, []string) (map[string]int64, error)) (map[string]int64, error) {
 	out := map[string]int64{}
+	var again []string
 	for _, batch := range duBatches(paths, duBatch) {
 		sizes, err := du(ctx, batch)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if err == nil {
+		switch {
+		case err == nil:
 			maps.Copy(out, sizes)
-			continue
+		case len(batch) > 1:
+			again = append(again, batch...)
 		}
-		for _, p := range batch {
-			if len(batch) == 1 || !timeLeft(ctx, duRetryRoom) {
-				break
-			}
-			one, err := du(ctx, []string{p})
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			if err == nil {
-				maps.Copy(out, one)
-			}
+	}
+	for _, p := range again {
+		if !timeLeft(ctx, duRetryRoom+remote.RunTimeout) {
+			break
+		}
+		one, err := du(ctx, []string{p})
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err == nil {
+			maps.Copy(out, one)
 		}
 	}
 	return out, nil
 }
 
+// now is the time a scan's time left is counted from; tests set it.
+var now = time.Now
+
 // timeLeft reports whether ctx has at least d left before its deadline.
 func timeLeft(ctx context.Context, d time.Duration) bool {
 	deadline, ok := ctx.Deadline()
-	return !ok || time.Until(deadline) >= d
+	return !ok || deadline.Sub(now()) >= d
 }
 
 // duBatches splits paths into batches of up to n, none of which holds a

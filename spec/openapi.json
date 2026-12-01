@@ -160250,7 +160250,17 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "What the latest round found, without measuring, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerformanceFindings"
+                }
+              }
+            },
+            "description": "What measuring it now found, with the rules' suggestions, once it is done"
           },
           "default": {
             "content": {
@@ -160260,7 +160270,7 @@
                 }
               }
             },
-            "description": "Error"
+            "description": "A problem; its code says what went wrong"
           }
         },
         "security": [
@@ -160275,6 +160285,7 @@
         "tags": [
           "Performance"
         ],
+        "x-racksail-dry-run": true,
         "x-racksail-kind": "performance.profile",
         "x-racksail-operation": "measure",
         "x-racksail-permission": "performance.profile.read",

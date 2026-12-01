@@ -50,8 +50,20 @@ type Module struct {
 	// checkKey, so a release reached by several hooks, or seen going live
 	// by the module itself as well, is checked once.
 	checking map[string]time.Time
-	stop     context.CancelFunc
-	done     chan struct{}
+	// planned are the resources whose releases' checks were planned
+	// lately, by the server each runs on, and staged the releases those
+	// checks read before they went live, by checkKey.
+	planned map[store.ID]plannedCheck
+	staged  map[string]time.Time
+	// swept says what checks refused on every server of the cluster was
+	// taken once since the module started.
+	swept bool
+	// collecting is held while what checks refused is taken, so a record
+	// taken by one collection is recorded and said once it returns, and no
+	// other takes it meanwhile.
+	collecting sync.Mutex
+	stop       context.CancelFunc
+	done       chan struct{}
 	// now is the module's clock, which tests set.
 	now func() time.Time
 	// counts are the module's own metrics.
@@ -137,10 +149,14 @@ func (m *Module) Reconcilers() []reconcile.Reconciler {
 }
 
 // Capabilities implements modules.CapabilityProvider: what monitoring
-// watches of the module.
+// watches of the module, and the checks of the releases web hosting's
+// plans build.
 func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 	m.use(svc)
-	return []capabilities.Provision{capabilities.Monitoring.Provide(&monitor{m: m})}
+	return []capabilities.Provision{
+		capabilities.Monitoring.Provide(&monitor{m: m}),
+		capabilities.ReleaseChecks.Provide(releaseChecks{m: m}),
+	}
 }
 
 // caps returns the registry of what other modules provide.

@@ -219,19 +219,19 @@ const maxRsyncLine = 4096
 
 // rsyncLog reads what rsync prints on its standard output as it copies:
 // a line of rsyncItems for each item it changes, then its statistics. It
-// counts the size of each file rsync is about to write, which it writes
-// whole as a new file beside the one there, and stops the copy once they
-// come to more than left; the other lines it keeps, up to a cap, for the
-// statistics.
+// holds each file rsync is about to write to the room the copy has, and
+// stops the copy at the first that doesn't fit; the other lines it keeps,
+// up to a cap, for the statistics. rsync writes a file whole beside the
+// copy it replaces and renames it into place before it names the next,
+// and deletes what the source no longer has in a directory before it
+// writes there, so by the time a file is named, what the copy has added
+// to the disk is what the room measures.
 type rsyncLog struct {
-	left int64
+	room *copyRoom
 	stop context.CancelCauseFunc
 	line []byte
 	kept []byte
 }
-
-// errPastRoom stops a copy that would write more than the room it has.
-var errPastRoom = errors.New("the copy takes more than the room the migration has")
 
 func (l *rsyncLog) Write(p []byte) (int, error) {
 	n := 0
@@ -261,8 +261,7 @@ func (l *rsyncLog) end() error {
 	line := l.line
 	l.line = l.line[:0]
 	if size, ok := rsyncWrites(line); ok {
-		l.left -= size
-		if l.left < 0 {
+		if !l.room.take(size) {
 			l.stop(errPastRoom)
 			return errPastRoom
 		}

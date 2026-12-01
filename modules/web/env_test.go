@@ -65,6 +65,9 @@ type testEnvOptions struct {
 	// Reconcilers are those of the core kinds besides, such as the recipe
 	// engine's for installations.
 	Reconcilers func(svc *modules.Services) []reconcile.Reconciler
+	// ReleaseChecks, when set, stand in for security scanning's checks of
+	// the releases plans build.
+	ReleaseChecks *capabilitiestest.ReleaseChecks
 }
 
 // newTestEnvWith builds the panel as the options say.
@@ -84,6 +87,9 @@ func newTestEnvWith(t *testing.T, opts testEnvOptions, extra ...modules.Module) 
 	fakes := map[string][]capabilities.Provision{"dns": {capabilities.DNS.Provide(dns)}}
 	if opts.Plans != nil {
 		fakes["hosting"] = []capabilities.Provision{capabilities.Plans.Provide(opts.Plans)}
+	}
+	if opts.ReleaseChecks != nil {
+		fakes["security"] = []capabilities.Provision{capabilities.ReleaseChecks.Provide(opts.ReleaseChecks)}
 	}
 	e := modulestest.New(t, modulestest.Options{Kinds: opts.Kinds, Reconcilers: opts.Reconcilers, Capabilities: fakes}, append(mods, mod)...)
 	e.Services.Edge = fe
