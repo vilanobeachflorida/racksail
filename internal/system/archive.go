@@ -81,8 +81,11 @@ type PackSpec struct {
 // UnpackSpec describes an archive unpacked into a directory of a tree.
 type UnpackSpec struct {
 	Archive string
-	Dest    string
-	Format  ArchiveFormat
+	// From is the tree the archive is read from, when it isn't the one
+	// unpacked into, as when it is read for a user who isn't root.
+	From   Tree
+	Dest   string
+	Format ArchiveFormat
 	// StripComponents drops leading path elements from every entry.
 	StripComponents int
 	// Owner owns everything unpacked.
@@ -426,8 +429,12 @@ func Unpack(ctx context.Context, t Tree, spec UnpackSpec) (ArchiveStats, error) 
 		return stats, err
 	}
 	u := &unpacker{ctx: ctx, t: t, spec: spec, dest: dest, stats: &stats, made: map[string]bool{dest: true}}
+	from := t
+	if spec.From != nil {
+		from = spec.From
+	}
 	if spec.Format == FormatZip {
-		r, err := t.OpenRandom(archive)
+		r, err := from.OpenRandom(archive)
 		if err != nil {
 			return stats, err
 		}
@@ -438,7 +445,7 @@ func Unpack(ctx context.Context, t Tree, spec UnpackSpec) (ArchiveStats, error) 
 		}
 		return stats, u.zip(zr)
 	}
-	r, err := t.Open(archive)
+	r, err := from.Open(archive)
 	if err != nil {
 		return stats, err
 	}

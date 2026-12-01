@@ -37,6 +37,45 @@ type fdDir struct {
 	h    *host
 	fd   int
 	path string // where the directory is, for messages
+	// as is the user a view reads for, nil for root.
+	as *reader
+}
+
+// reader is the user a view reads for, as system.ReadingAs describes, and
+// from where its checks apply: the view's root, as its caller gave it.
+type reader struct {
+	uid, gid int
+	from     string
+}
+
+// allows checks that the reader may do what want asks with a directory or
+// file the view opened at full, by what fstat says the open one is: a
+// name swapped after it was checked leads nowhere the reader may not go.
+func (r *reader) allows(st *unix.Stat_t, full string, want fs.FileMode) error {
+	if r == nil || !inside(full, r.from) {
+		return nil
+	}
+	info := system.FileInfo{Mode: statMode(st), UID: int(st.Uid), GID: int(st.Gid)}
+	if info.Allows(r.uid, r.gid, want) {
+		return nil
+	}
+	what := "read"
+	if want == system.AccessExecute {
+		what = "search"
+	}
+	return fmt.Errorf("user %d may not %s %s: %w", r.uid, what, full, system.ErrDenied)
+}
+
+// allowsOpen is allows for an open descriptor.
+func (r *reader) allowsOpen(fd int, full string, want fs.FileMode) error {
+	if r == nil || !inside(full, r.from) {
+		return nil
+	}
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		return mapErr("stat", full, err)
+	}
+	return r.allows(&st, full, want)
 }
 
 func (d *fdDir) close() { unix.Close(d.fd) }
@@ -79,6 +118,11 @@ func (d *fdDir) dir(parts []string) (*fdDir, error) {
 	}
 	where := d.path
 	for _, p := range parts {
+		// Looking a name up in a directory takes searching it.
+		if err := d.as.allowsOpen(fd, where, system.AccessExecute); err != nil {
+			unix.Close(fd)
+			return nil, err
+		}
 		next, err := unix.Openat(fd, p, dirFlags, 0)
 		where = path.Join(where, p)
 		if err != nil {
@@ -89,7 +133,7 @@ func (d *fdDir) dir(parts []string) (*fdDir, error) {
 		unix.Close(fd)
 		fd = next
 	}
-	return &fdDir{h: d.h, fd: fd, path: where}, nil
+	return &fdDir{h: d.h, fd: fd, path: where, as: d.as}, nil
 }
 
 // parent opens the directory holding the last part and returns it with
@@ -100,6 +144,11 @@ func (d *fdDir) parent(parts []string) (*fdDir, string, error) {
 	}
 	p, err := d.dir(parts[:len(parts)-1])
 	if err != nil {
+		return nil, "", err
+	}
+	// The last part is looked up in it next.
+	if err := d.as.allowsOpen(p.fd, p.path, system.AccessExecute); err != nil {
+		p.close()
 		return nil, "", err
 	}
 	return p, parts[len(parts)-1], nil
@@ -206,6 +255,10 @@ func (d *fdDir) openRegular(name string) (*os.File, error) {
 		unix.Close(fd)
 		return nil, fmt.Errorf("%s isn't a regular file: %w", d.full(name), system.ErrInvalid)
 	}
+	if err := d.as.allows(&st, d.full(name), system.AccessRead); err != nil {
+		unix.Close(fd)
+		return nil, err
+	}
 	if err := unix.SetNonblock(fd, false); err != nil {
 		unix.Close(fd)
 		return nil, err
@@ -222,6 +275,9 @@ func (d *fdDir) list(shown string, db *accountDB) ([]system.FileInfo, error) {
 	}
 	f := os.NewFile(uintptr(fd), d.path)
 	defer f.Close()
+	if err := d.as.allowsOpen(fd, d.path, system.AccessRead|system.AccessExecute); err != nil {
+		return nil, err
+	}
 	names, err := f.Readdirnames(-1)
 	if err != nil {
 		return nil, mapErr("readdir", d.path, err)
@@ -429,15 +485,24 @@ type beneath struct {
 	f     *files
 	root  string
 	limit string
+	// as is the user the view reads for, nil for root.
+	as *reader
 }
 
 // Beneath implements system.Files.
 func (f *files) Beneath(root string) system.Files { return &beneath{f: f, root: root, limit: root} }
 
 // Beneath implements system.Files: the new view still resolves from the
-// outer root, so links between the two roots aren't followed either.
+// outer root, so links between the two roots aren't followed either, and
+// still reads for whom this one does.
 func (b *beneath) Beneath(root string) system.Files {
-	return &beneath{f: b.f, root: b.root, limit: root}
+	return &beneath{f: b.f, root: b.root, limit: root, as: b.as}
+}
+
+// ReadingAs implements system.ReadsAs, checking from the view's root as
+// its caller gave it: the directories above it are Racksail's to resolve.
+func (b *beneath) ReadingAs(uid, gid int) system.Files {
+	return &beneath{f: b.f, root: b.root, limit: b.limit, as: &reader{uid: uid, gid: gid, from: b.limit}}
 }
 
 func inside(p, root string) bool { return root == "/" || p == root || strings.HasPrefix(p, root+"/") }
@@ -465,7 +530,7 @@ func (b *beneath) openRoot() (*fdDir, error) {
 	if err != nil {
 		return nil, mapErr("open", b.root, err)
 	}
-	return &fdDir{h: b.f.h, fd: fd, path: b.root}, nil
+	return &fdDir{h: b.f.h, fd: fd, path: b.root, as: b.as}, nil
 }
 
 // at opens the root and the directory holding p, and returns that
