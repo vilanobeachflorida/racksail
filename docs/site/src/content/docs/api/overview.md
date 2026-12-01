@@ -192,7 +192,7 @@ RateLimit-Reset: 1
 
 ## Metrics
 
-`GET /api/v1/metrics` reports how the panel's own machinery is doing, in the Prometheus text format: jobs waiting and running, the reconcile queue and its failures, webhook deliveries, and requests refused by the limits. Reading it takes the `core.metrics.read` permission, so give the token your monitoring scrapes with just that one.
+`GET /api/v1/metrics` reports how the panel's own machinery is doing, in the Prometheus text format: jobs waiting and running, the reconcile queue and its failures, webhook deliveries, requests refused by the limits, and whether the server's console runs and the panel answers it. Reading it takes the `core.metrics.read` permission, so give the token your monitoring scrapes with just that one.
 
 ## Request IDs
 

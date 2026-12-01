@@ -26,6 +26,10 @@ var Script []byte
 // /usr/lib/systemd/system, and refuses to install where this one is.
 const ConsoleDropInPath = "/usr/local/lib/systemd/system/getty@tty1.service.d/racksail-console.conf"
 
+// ConsoleUnit is the first console's unit, which the drop-in has show the
+// status screen.
+const ConsoleUnit = "getty@tty1.service"
+
 // consoleCommand is how the drop-in's ExecStart line ends.
 const consoleCommand = " console"
 
