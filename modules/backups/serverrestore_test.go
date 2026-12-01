@@ -96,6 +96,15 @@ func stateArchiveBytes(files map[string]string) []byte {
 	return buf.Bytes()
 }
 
+// The panel's state names the setup wizard's progress file itself, so
+// that backups doesn't link the setup API, and it has to be the file the
+// wizard keeps its progress in.
+func TestPanelStateNamesTheWizardsProgressFile(t *testing.T) {
+	if stateSetup != setupapi.ProgressFile {
+		t.Errorf("the panel's state keeps the wizard's progress as %q, but the wizard keeps it in %q", stateSetup, setupapi.ProgressFile)
+	}
+}
+
 // The running panel's state is copied from its SQLite database as it is
 // at one moment, with its secrets as they are kept, their key file, and
 // the credential the key is sealed in.

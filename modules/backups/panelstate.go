@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
-	"github.com/vilanobeachflorida/racksail/internal/installer/setupapi"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -83,8 +82,10 @@ const (
 	stateKeyFile    = "secrets.key"
 	stateCredential = "credential"
 	// stateSetup is how far the setup wizard got, which a restored panel
-	// keeps, so a server set up before isn't offered the wizard again.
-	stateSetup = setupapi.ProgressFile
+	// keeps, so a server set up before isn't offered the wizard again. It
+	// is the setup API's ProgressFile, named here rather than imported so
+	// that linking backups doesn't add the wizard's operations to the API.
+	stateSetup = "setup.json"
 )
 
 // panelStater writes a copy of the panel's state.
