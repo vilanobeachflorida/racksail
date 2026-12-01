@@ -2,7 +2,7 @@ import { type QueryKey, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { streams } from "@/lib/api/operations";
 import type { TimelineEvent } from "@/lib/events";
-import { type LiveStatus, useLiveEvents } from "@/lib/live";
+import { type LiveStatus, matchesEventType, useLiveEvents } from "@/lib/live";
 
 /** Where notices of changes to resources of some kinds stream from. */
 export function resourceStream(kinds: readonly string[]): string {
@@ -72,7 +72,7 @@ export function useTimelineUpdates(
     streams.events,
     ["event"],
     (event) => {
-      if (types === null || types.some((t) => matches(t, event.data.type))) {
+      if (types === null || types.some((t) => matchesEventType(t, event.data.type))) {
         refresh();
       }
     },
@@ -98,25 +98,6 @@ export function useRefreshAt(at: number | null, queryKeys: readonly QueryKey[]) 
     const timer = setTimeout(() => latest.current(), delay);
     return () => clearTimeout(timer);
   }, [at]);
-}
-
-/** Whether an event type matches a pattern, where * stands for any part of one segment. */
-function matches(pattern: string, type: string): boolean {
-  const ps = pattern.split(".");
-  const ts = type.split(".");
-  return (
-    ps.length === ts.length &&
-    ps.every((p, i) => {
-      const part = ts[i] ?? "";
-      if (!p.includes("*")) {
-        return p === part;
-      }
-      const [head = "", tail = ""] = p.split("*", 2);
-      return (
-        part.startsWith(head) && part.endsWith(tail) && part.length >= head.length + tail.length
-      );
-    })
-  );
 }
 
 /** Hands the person a JSON document to save, as a download. */

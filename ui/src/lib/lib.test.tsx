@@ -3,13 +3,20 @@ import { act, render, renderHook, screen, waitFor } from "@testing-library/react
 import type { ReactNode } from "react";
 import { createIntl } from "react-intl";
 import { describe, expect, it } from "vitest";
-import { fakeLive, testQueryClient } from "@/test/render";
+import { FakeEventSource, fakeLive, testQueryClient } from "@/test/render";
 import { ApiError } from "./api/client";
 import { appendLogLine, type LogLine } from "./changes";
 import { eventText, messageArguments, type TimelineEvent } from "./events";
 import { createFormatters, scaleBytes } from "./format";
 import { shellMessages } from "./i18n";
-import { LiveProvider, upsertById, useLiveQuery } from "./live";
+import {
+  connectionLimit,
+  LiveClient,
+  LiveProvider,
+  matchesEventType,
+  upsertById,
+  useLiveQuery,
+} from "./live";
 import { useOptimisticMutation } from "./optimistic";
 import { validate } from "./schema";
 import { withKeys } from "./utils";
@@ -309,6 +316,105 @@ describe("live data", () => {
     off1();
     off2();
     expect(sources[1]?.closed).toBe(true);
+  });
+
+  it("carries what subscribers pick by kind or type over one connection a stream", () => {
+    const { live, sources } = fakeLive();
+    const seen: string[] = [];
+    const hear = (who: string) => ({
+      onEvent: (e: { data: unknown }) => seen.push(`${who}:${JSON.stringify(e.data)}`),
+    });
+    live.subscribe("/api/v1/resources/stream?kind=web.site", ["notice"], hear("sites"));
+    live.subscribe(
+      "/api/v1/resources/stream?kind=dns.zone&kind=dns.record",
+      ["notice"],
+      hear("dns"),
+    );
+    live.subscribe("/api/v1/events/stream?type=security.*", ["event"], hear("security"));
+    live.subscribe("/api/v1/events/stream", ["event"], hear("timeline"));
+    // Picking by owner is the panel's to do, so that stream connects apart.
+    live.subscribe("/api/v1/resources/stream?scope=server", ["notice"], hear("server"));
+    expect(sources.map((s) => s.url)).toEqual([
+      "/api/v1/resources/stream",
+      "/api/v1/events/stream",
+      "/api/v1/resources/stream?scope=server",
+    ]);
+    for (const source of sources) {
+      source.open();
+    }
+    sources[0]?.emit("notice", { kind: "dns.record" });
+    sources[0]?.emit("notice", { kind: "mail.domain" });
+    sources[1]?.emit("event", { type: "security.ban.added" });
+    sources[1]?.emit("event", { type: "web.site.created" });
+    expect(seen).toEqual([
+      'dns:{"kind":"dns.record"}',
+      'security:{"type":"security.ban.added"}',
+      'timeline:{"type":"security.ban.added"}',
+      'timeline:{"type":"web.site.created"}',
+    ]);
+  });
+
+  it("matches event types as the panel does", () => {
+    expect(matchesEventType("security.*", "security.ban.added")).toBe(true);
+    expect(matchesEventType("core.safe_mode.*", "core.safe_mode.entered")).toBe(true);
+    expect(matchesEventType("core.hook.disabled", "core.hook.disabled")).toBe(true);
+    expect(matchesEventType("core.hook.disabled", "core.hook.enabled")).toBe(false);
+    expect(matchesEventType("web.site.?", "web.site.x")).toBe(true);
+    expect(matchesEventType("security.*", "securityx.ban")).toBe(false);
+    expect(matchesEventType("web*", "web/site")).toBe(false);
+  });
+
+  it("keeps four streams open over HTTP/1.1, which allows six connections, and any number over HTTP/2", () => {
+    expect(connectionLimit("http/1.1")).toBe(4);
+    expect(connectionLimit("")).toBe(4);
+    expect(connectionLimit("h2")).toBe(Number.POSITIVE_INFINITY);
+    expect(connectionLimit("h3")).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it("gives the streams asked for last the connections there are and has the rest read again", async () => {
+    const sources: FakeEventSource[] = [];
+    const live = new LiveClient({
+      open: (url) => {
+        const source = new FakeEventSource(url);
+        sources.push(source);
+        return source as unknown as EventSource;
+      },
+      maxConnections: 2,
+      pollInterval: 20,
+    });
+    const resets: string[] = [];
+    const statuses: string[] = [];
+    const follow = (url: string) =>
+      live.subscribe(url, ["e"], {
+        onEvent: () => {},
+        onReset: () => resets.push(url),
+        onStatus: (status) => url === "/a" && statuses.push(status),
+      });
+    const open = () => sources.filter((s) => !s.closed).map((s) => s.url);
+    follow("/a");
+    follow("/b");
+    for (const source of sources) {
+      source.open();
+    }
+    const offC = follow("/c");
+    // A third stream takes the connection of the one asked for first.
+    expect(open()).toEqual(["/b", "/c"]);
+    expect(statuses.at(-1)).toBe("connecting");
+    // Meanwhile its subscribers read their data again every so often.
+    await waitFor(() => expect(resets.filter((url) => url === "/a").length).toBeGreaterThan(1));
+    expect(resets.filter((url) => url !== "/a")).toEqual([]);
+    // Asked for again, it gets a connection back from the one that waited least.
+    follow("/a");
+    expect(open()).toEqual(["/c", "/a"]);
+    // Once a stream closes, the one waiting connects, and reads again once
+    // it's open, as after any break.
+    offC();
+    expect(open()).toEqual(["/a", "/b"]);
+    const before = resets.length;
+    sources.at(-1)?.open();
+    expect(resets.slice(before)).toEqual(["/b"]);
+    live.close();
+    expect(open()).toEqual([]);
   });
 
   it("reads a live query again after a reconnect", async () => {

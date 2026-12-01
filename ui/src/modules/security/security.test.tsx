@@ -288,7 +288,8 @@ describe("security scanning", () => {
     });
     expect(await screen.findByText("Nothing found that needs a look")).toBeTruthy();
     open = 3;
-    const events = sources.find((s) => s.url.includes("type=security."));
+    // The timeline's events come over its one open connection.
+    const events = sources.findLast((s) => s.url === "/api/v1/events/stream" && !s.closed);
     expect(events).toBeTruthy();
     events?.open();
     events?.emit("event", { type: "security.finding.created" });
@@ -431,7 +432,8 @@ describe("security scanning", () => {
       live,
     });
     expect(await screen.findByText("Nothing needs a look")).toBeTruthy();
-    const events = sources.find((s) => s.url.includes("type=security."));
+    // The timeline's events come over its one open connection.
+    const events = sources.findLast((s) => s.url === "/api/v1/events/stream" && !s.closed);
     expect(events).toBeTruthy();
     events?.open();
     events?.emit("event", { type: "security.finding.created" });

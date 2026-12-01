@@ -17,6 +17,10 @@ export interface LiveEvent<T = unknown> {
   id: string;
 }
 
+/**
+ * Whether a stream's events reach its subscribers: "connecting" also while
+ * it waits for a connection the browser can spare.
+ */
 export type LiveStatus = "connecting" | "open" | "retrying";
 
 type EventSourceFactory = (url: string) => EventSource;
@@ -27,47 +31,159 @@ export interface LiveHandlers {
   onStatus?: (status: LiveStatus) => void;
   /**
    * Events may have been missed: the stream connected again after a break,
-   * or the server said the client fell behind. Data kept current by the
-   * stream should be read again.
+   * the server said the client fell behind, or the stream is waiting for a
+   * connection. Data kept current by the stream should be read again.
    */
   onReset?: () => void;
 }
 
 interface Subscriber extends LiveHandlers {
   types: ReadonlySet<string>;
+  /** Whether an event's data is for this subscriber, of what its connection carries. */
+  wants: (data: unknown) => boolean;
 }
 
 interface Stream {
+  /** Where the connection goes. */
+  url: string;
   source: EventSource | null;
   subscribers: Set<Subscriber>;
   /** Event types the stream listens for. */
   types: Set<string>;
-  /** Whether the stream has been open before, so opening now is a reconnect. */
-  opened: boolean;
+  /**
+   * Whether opening the stream now is a reconnect: it was open before, or
+   * waited for a connection, so events may have been missed.
+   */
+  reconnect: boolean;
   attempt: number;
   status: LiveStatus;
   retry: ReturnType<typeof setTimeout> | null;
+  /**
+   * When it was last asked for without a connection, counted in requests:
+   * the streams asked for last get connections when there are too few.
+   */
+  wanted: number;
+}
+
+export interface LiveClientOptions {
+  open?: EventSourceFactory;
+  /** The longest pause between attempts at a stream the server refused. */
+  maxDelay?: number;
+  /** How many streams may be open at once; by default, connectionLimit's. */
+  maxConnections?: number;
+  /** How often subscribers of a stream waiting for a connection read their data again. */
+  pollInterval?: number;
 }
 
 /** The event the panel sends when a client fell behind and missed events. */
 export const resyncEvent = "resync";
 
+const resourceStream = "/api/v1/resources/stream";
+const eventStream = "/api/v1/events/stream";
+
 /**
- * Live data from the panel over server-sent events. Every URL gets one
+ * How many streams the client keeps open at once, given the protocol the
+ * page was loaded over. Over HTTP/1.1 a browser opens at most six
+ * connections to a server and each stream holds one, so with six open
+ * every other request would wait for good; four leave two for them.
+ * HTTP/2 and HTTP/3 carry any number of streams over one connection.
+ */
+export function connectionLimit(protocol: string): number {
+  return /^h[23]/.test(protocol) ? Number.POSITIVE_INFINITY : 4;
+}
+
+/** The protocol the page was loaded over, or "" where the browser doesn't say. */
+function pageProtocol(): string {
+  const entries = globalThis.performance?.getEntriesByType?.("navigation") ?? [];
+  return (entries[0] as PerformanceNavigationTiming | undefined)?.nextHopProtocol ?? "";
+}
+
+const everything = () => true;
+
+/** A field of an event's data, as text, or "" where the data has none. */
+function field(data: unknown, name: string): string {
+  const value = typeof data === "object" && data !== null ? Reflect.get(data, name) : undefined;
+  return typeof value === "string" ? value : "";
+}
+
+/**
+ * Whether a timeline event's type matches a pattern, as the panel matches
+ * them: * stands for any characters but /, ? for one, and a pattern that
+ * ends in .* also matches any deeper type.
+ */
+export function matchesEventType(pattern: string, type: string): boolean {
+  if (pattern.endsWith(".*") && type.startsWith(pattern.slice(0, -1))) {
+    return true;
+  }
+  const glob = Array.from(pattern, (c) =>
+    c === "*" ? "[^/]*" : c === "?" ? "[^/]" : c.replace(/[.+^${}()|[\]\\]/g, "\\$&"),
+  ).join("");
+  return new RegExp(`^${glob}$`).test(type);
+}
+
+/**
+ * Where a subscription's events come from and which of them it wants.
+ * Notices of resources and timeline events picked only by kind or by type
+ * come over their stream's one connection for all of them and are picked
+ * here, so a screen of cards that each follow a few kinds holds one
+ * connection rather than one a card. Patterns with the classes or escapes
+ * the panel's matching also knows keep connections of their own.
+ */
+function route(url: string): { connection: string; wants: (data: unknown) => boolean } {
+  const parsed = new URL(url, "http://panel.invalid");
+  const names = [...parsed.searchParams.keys()];
+  if (url.startsWith(resourceStream) && parsed.pathname === resourceStream) {
+    if (names.every((name) => name === "kind")) {
+      const kinds = new Set(parsed.searchParams.getAll("kind"));
+      return {
+        connection: resourceStream,
+        wants: kinds.size === 0 ? everything : (data) => kinds.has(field(data, "kind")),
+      };
+    }
+  }
+  if (url.startsWith(eventStream) && parsed.pathname === eventStream) {
+    const patterns = parsed.searchParams.getAll("type");
+    if (names.every((name) => name === "type") && !patterns.some((p) => /[[\\]/.test(p))) {
+      return {
+        connection: eventStream,
+        wants:
+          patterns.length === 0
+            ? everything
+            : (data) => patterns.some((p) => matchesEventType(p, field(data, "type"))),
+      };
+    }
+  }
+  return { connection: url, wants: everything };
+}
+
+/**
+ * Live data from the panel over server-sent events. Every stream gets one
  * connection however many components listen to it, and the connection
  * comes back by itself: the browser retries dropped connections, and when
  * the server refuses one, the client tries again with growing pauses. What
  * happened while it was away may be lost, so every reconnect, and every
  * resync event from the server, tells subscribers to read their data again.
+ *
+ * Where the browser can spare fewer connections than there are streams,
+ * the streams asked for last get them, as what someone just opened, such
+ * as a job's log, matters most. The others wait, their subscribers reading
+ * their data again every so often, and connect as after a break once a
+ * connection is free.
  */
 export class LiveClient {
   private streams = new Map<string, Stream>();
   private readonly open: EventSourceFactory;
   private readonly maxDelay: number;
+  private readonly maxConnections: number;
+  private readonly pollInterval: number;
+  private asked = 0;
+  private poll: ReturnType<typeof setInterval> | null = null;
 
-  constructor(options: { open?: EventSourceFactory; maxDelay?: number } = {}) {
+  constructor(options: LiveClientOptions = {}) {
     this.open = options.open ?? ((url) => new EventSource(url, { withCredentials: true }));
     this.maxDelay = options.maxDelay ?? 30_000;
+    this.maxConnections = options.maxConnections ?? connectionLimit(pageProtocol());
+    this.pollInterval = options.pollInterval ?? 30_000;
   }
 
   /**
@@ -75,20 +191,26 @@ export class LiveClient {
    * function is called.
    */
   subscribe(url: string, types: readonly string[], handlers: LiveHandlers): () => void {
-    let stream = this.streams.get(url);
+    const { connection, wants } = route(url);
+    let stream = this.streams.get(connection);
     if (!stream) {
       stream = {
+        url: connection,
         source: null,
         subscribers: new Set(),
         types: new Set([resyncEvent]),
-        opened: false,
+        reconnect: false,
         attempt: 0,
         status: "connecting",
         retry: null,
+        wanted: 0,
       };
-      this.streams.set(url, stream);
+      this.streams.set(connection, stream);
     }
-    const subscriber: Subscriber = { ...handlers, types: new Set(types) };
+    if (!this.active(stream)) {
+      stream.wanted = ++this.asked;
+    }
+    const subscriber: Subscriber = { ...handlers, types: new Set(types), wants };
     const { onStatus } = handlers;
     stream.subscribers.add(subscriber);
     for (const t of types) {
@@ -99,22 +221,18 @@ export class LiveClient {
         }
       }
     }
-    if (!stream.source && !stream.retry) {
-      this.connect(url, stream);
-    }
+    this.balance();
     onStatus?.(stream.status);
     return () => {
-      const current = this.streams.get(url);
+      const current = this.streams.get(connection);
       if (!current) {
         return;
       }
       current.subscribers.delete(subscriber);
       if (current.subscribers.size === 0) {
-        current.source?.close();
-        if (current.retry) {
-          clearTimeout(current.retry);
-        }
-        this.streams.delete(url);
+        this.disconnect(current);
+        this.streams.delete(connection);
+        this.balance();
       }
     };
   }
@@ -122,12 +240,63 @@ export class LiveClient {
   /** Closes every connection. */
   close(): void {
     for (const stream of this.streams.values()) {
-      stream.source?.close();
-      if (stream.retry) {
-        clearTimeout(stream.retry);
-      }
+      this.disconnect(stream);
     }
     this.streams.clear();
+    this.polling(false);
+  }
+
+  /** Whether a stream has a connection, or is between attempts at one. */
+  private active(stream: Stream): boolean {
+    return stream.source !== null || stream.retry !== null;
+  }
+
+  /**
+   * Gives connections to the streams asked for last, as many as may be
+   * open, and has the rest wait.
+   */
+  private balance() {
+    const ranked = [...this.streams.values()].sort((a, b) => b.wanted - a.wanted);
+    const waiting = ranked.slice(this.maxConnections);
+    for (const stream of waiting) {
+      if (this.active(stream)) {
+        this.disconnect(stream);
+        stream.reconnect = true;
+        stream.attempt = 0;
+        this.setStatus(stream, "connecting");
+      }
+    }
+    for (const stream of ranked.slice(0, this.maxConnections)) {
+      if (!this.active(stream)) {
+        this.connect(stream);
+      }
+    }
+    this.polling(waiting.length > 0);
+  }
+
+  /** Has the subscribers of waiting streams read their data again every so often. */
+  private polling(on: boolean) {
+    if (on && !this.poll) {
+      this.poll = setInterval(() => {
+        for (const stream of this.streams.values()) {
+          if (!this.active(stream)) {
+            this.reset(stream);
+          }
+        }
+      }, this.pollInterval);
+    } else if (!on && this.poll) {
+      clearInterval(this.poll);
+      this.poll = null;
+    }
+  }
+
+  private disconnect(stream: Stream) {
+    stream.source?.close();
+    stream.source = null;
+    if (stream.retry) {
+      clearTimeout(stream.retry);
+      stream.retry = null;
+    }
   }
 
   private setStatus(stream: Stream, status: LiveStatus) {
@@ -143,30 +312,37 @@ export class LiveClient {
     }
   }
 
-  private connect(url: string, stream: Stream) {
+  private connect(stream: Stream) {
     stream.source?.close();
     // A new connection can't send Last-Event-ID, so it starts from now.
-    const source = this.open(url);
+    const source = this.open(stream.url);
     stream.source = source;
     this.setStatus(stream, "connecting");
     source.addEventListener("open", () => {
+      if (stream.source !== source) {
+        return;
+      }
       stream.attempt = 0;
       this.setStatus(stream, "open");
-      if (stream.opened) {
+      if (stream.reconnect) {
         this.reset(stream);
       }
-      stream.opened = true;
+      stream.reconnect = true;
     });
     source.addEventListener("error", () => {
+      if (stream.source !== source) {
+        return;
+      }
       if (source.readyState === closed) {
         // The server refused the stream; the browser won't retry on its own.
+        stream.source = null;
         this.setStatus(stream, "retrying");
         const delay = Math.min(this.maxDelay, 1000 * 2 ** stream.attempt);
         stream.attempt++;
         stream.retry = setTimeout(() => {
           stream.retry = null;
-          if (this.streams.get(url) === stream) {
-            this.connect(url, stream);
+          if (this.streams.get(stream.url) === stream) {
+            this.connect(stream);
           }
         }, delay);
       } else {
@@ -180,6 +356,9 @@ export class LiveClient {
 
   private listen(stream: Stream, source: EventSource, type: string) {
     source.addEventListener(type, (raw) => {
+      if (stream.source !== source) {
+        return;
+      }
       if (type === resyncEvent) {
         this.reset(stream);
         return;
@@ -193,7 +372,7 @@ export class LiveClient {
       }
       const event: LiveEvent = { type, data, id: message.lastEventId };
       for (const s of stream.subscribers) {
-        if (s.types.has(type)) {
+        if (s.types.has(type) && s.wants(data)) {
           s.onEvent(event);
         }
       }

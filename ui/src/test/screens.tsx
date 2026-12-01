@@ -1,13 +1,14 @@
 import { screen, waitFor } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { humanize } from "@/lib/forms/model";
+import { connectionLimit, LiveClient } from "@/lib/live";
 import type { Messages } from "@/lib/messages";
 import { loadModules, type ModuleId } from "@/modules/registry";
 import { hasRest } from "@/modules/types";
 import { axeTimeout, axeViolations } from "./axe";
 import { type Answers, emptyPanel, emptyPanelKinds } from "./empty-panel";
 import { untranslatedText } from "./pseudo";
-import { renderApp } from "./render";
+import { FakeEventSource, renderApp } from "./render";
 
 /** The ID every parameter of a screen's path gets: a TypeID, as the panel's are. */
 export const sampleId = "item_01k70000000000000000000001";
@@ -379,4 +380,33 @@ export function itChecksHomeCards(ids: readonly ModuleId[]): void {
       unmount();
     });
   }
+}
+
+/**
+ * Declares a test that the home screen, with every module's card on it,
+ * keeps no more streams open than the live client may over HTTP/1.1, as
+ * it counts jsdom, so the browser has connections left for its requests,
+ * and follows notices of resources and the timeline over one each.
+ */
+export function itLeavesTheHomeScreenConnections(): void {
+  it("/ leaves the browser connections for its requests", async () => {
+    const sources: FakeEventSource[] = [];
+    let most = 0;
+    const live = new LiveClient({
+      open: (url) => {
+        const source = new FakeEventSource(url);
+        sources.push(source);
+        most = Math.max(most, sources.filter((s) => !s.closed).length);
+        return source as unknown as EventSource;
+      },
+    });
+    const { unmount } = renderApp(emptyPanel(), "/", { session: null, live });
+    await settled();
+    expect(most, "streams open at once").toBeLessThanOrEqual(connectionLimit("http/1.1"));
+    const picked = sources
+      .map((s) => s.url)
+      .filter((url) => /\/(?:resources|events)\/stream\?/.test(url));
+    expect(picked, "streams picked by kind or type, each on a connection of its own").toEqual([]);
+    unmount();
+  });
 }

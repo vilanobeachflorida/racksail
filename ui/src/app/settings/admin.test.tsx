@@ -305,7 +305,9 @@ describe("the modules page", () => {
       expect(found).toBeDefined();
       return found;
     });
-    expect(stream?.url).toBe("/api/v1/resources/stream?kind=core.module");
+    // Notices of every kind come over one connection, and the page hears
+    // those of modules.
+    expect(stream?.url).toBe("/api/v1/resources/stream");
     state = "active";
     stream?.emit("notice", { op: "status", id: "mod_notes", kind: "core.module", phase: "ready" });
     expect(await within(notes).findByText("Active")).toBeInTheDocument();
@@ -931,7 +933,7 @@ describe("the notifications page, live", () => {
     await user.clear(host);
     await user.type(host, "relay.example.net");
     const stream = await waitFor(() => {
-      const found = sources.find((s) => s.url.includes("kind=core.smtp_relay"));
+      const found = sources.find((s) => s.url === "/api/v1/resources/stream");
       expect(found).toBeDefined();
       return found;
     });
