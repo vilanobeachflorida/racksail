@@ -121,24 +121,6 @@ func ParseDu(data []byte) map[string]int64 {
 	return out
 }
 
-// ParseOSRelease reads /etc/os-release.
-func ParseOSRelease(data []byte) map[string]string {
-	out := map[string]string{}
-	sc := lines(data)
-	for sc.Scan() {
-		k, v, ok := strings.Cut(strings.TrimSpace(sc.Text()), "=")
-		if !ok || k == "" || strings.HasPrefix(k, "#") {
-			continue
-		}
-		v = strings.TrimSpace(v)
-		if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
-			v = v[1 : len(v)-1]
-		}
-		out[k] = v
-	}
-	return out
-}
-
 // CronEntry is a line of a crontab that runs something.
 type CronEntry struct {
 	// Schedule is the five fields of the line, the shortcuts written out.
