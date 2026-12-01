@@ -318,6 +318,7 @@ function CheckList() {
                 <TableCell className="text-end">
                   {kind && run && allowed("monitoring.check.run") ? (
                     <Button
+                      aria-haspopup="dialog"
                       size="sm"
                       variant="outline"
                       onClick={() => changes.launch({ kind, resources: [c.resource], action: run })}

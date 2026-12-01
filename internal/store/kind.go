@@ -141,8 +141,11 @@ type UIHints struct {
 type Column struct {
 	Field string `json:"field" doc:"What the column shows: a path into the resource, such as spec.domains or status.phase"`
 	// Format is one of text, date, bytes, duration, status, badge or link.
-	Format string `json:"format,omitempty" doc:"How the value is shown: text, date, bytes, duration, status, badge or link"`
+	Format string `json:"format,omitempty" enum:"text,date,bytes,duration,status,badge,link" doc:"How the value is shown: text, date, bytes, duration, status, badge or link"`
 }
+
+// columnFormats are the formats a list's column can show its value in.
+var columnFormats = []string{"", "text", "date", "bytes", "duration", "status", "badge", "link"}
 
 // FieldGroup groups fields on the generic form.
 type FieldGroup struct {
@@ -178,6 +181,13 @@ type FieldHint struct {
 type Backup struct {
 	Exclude bool
 	Reason  string
+	// SettingsOnly says a resource's settings, which backups keep with
+	// every resource, are all there is of it to keep: what it makes outside
+	// the store, such as configuration, units or downloaded software, is
+	// made again from them, so its module contributes no data for it. A
+	// kind says so, has its data contributed or opts out, so one whose
+	// data nobody contributes can't pass for one that has none.
+	SettingsOnly bool
 	// ArchiveExclude leaves the data of an account's resources of the kind
 	// out of the portable account archive, which still lists their
 	// settings, while backups and restores take it; ArchiveReason says why.
@@ -737,10 +747,20 @@ func checkKind(info *KindInfo, spec, status reflect.Type) error {
 		bad("a kind backups leave out is out of the account archive already")
 	case info.Backup.ArchiveExclude && !info.OwnedAt(ScopeAccount):
 		bad("only kinds an account can own are in its archive")
+	case info.Backup.SettingsOnly && info.Backup.Exclude:
+		bad("a kind backups leave out has no settings in them either")
+	case info.Backup.SettingsOnly && info.Backup.ArchiveExclude:
+		bad("a kind whose settings are all there is of it has no data for the account archive to leave out")
 	}
 	for _, path := range SensitiveFields(info) {
 		if len(path) > maxSensitivePath || !sensitivePathPattern.MatchString(path) {
 			bad("sensitive field %q must be a path of camelCase field names joined by dots, at most %d characters", path, maxSensitivePath)
+		}
+	}
+	for _, c := range info.UI.Columns {
+		if !slices.Contains(columnFormats, c.Format) {
+			// The screens would show the value as it is.
+			bad("column %q has the format %q, which isn't text, date, bytes, duration, status, badge or link", c.Field, c.Format)
 		}
 	}
 	for _, path := range slices.Sorted(maps.Keys(info.UI.Fields)) {

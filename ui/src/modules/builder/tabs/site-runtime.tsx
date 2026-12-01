@@ -71,6 +71,7 @@ function OrphanBuild({ hash }: { hash: string }) {
         action={
           recipe ? (
             <Button
+              aria-haspopup="dialog"
               disabled={change.busy}
               onClick={() => void change.preview(createRecipe(api, recipe))}
             >

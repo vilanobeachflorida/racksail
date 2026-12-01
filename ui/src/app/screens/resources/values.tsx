@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useIntl } from "react-intl";
 import { Badge } from "@/design/components/ui/display";
 import { type Status, StatusDot } from "@/design/components/ui/states";
+import { type Coded, codedText } from "@/lib/coded";
 import { useFormat } from "@/lib/format";
 import type { FieldHint } from "@/lib/forms/model";
 import { humanize } from "@/lib/forms/model";
@@ -349,14 +350,19 @@ export function SchemaFields({
   const record =
     value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
   const properties = schema?.properties ?? {};
-  const keys = only ?? [
-    ...Object.keys(properties).sort(
-      (a, b) =>
-        (context.hints[join(base, a)]?.order ?? 0) - (context.hints[join(base, b)]?.order ?? 0),
-    ),
-    // Fields the schema doesn't know show too, as the server sent them.
-    ...Object.keys(record).filter((k) => !(k in properties)),
-  ];
+  // A message with its error code, such as why a build failed, is said in
+  // the person's language, with the values it names in it.
+  const coded = "message" in properties && "code" in properties;
+  const keys = (
+    only ?? [
+      ...Object.keys(properties).sort(
+        (a, b) =>
+          (context.hints[join(base, a)]?.order ?? 0) - (context.hints[join(base, b)]?.order ?? 0),
+      ),
+      // Fields the schema doesn't know show too, as the server sent them.
+      ...Object.keys(record).filter((k) => !(k in properties)),
+    ]
+  ).filter((k) => !(coded && k === "params"));
   return (
     <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-[minmax(10rem,auto)_1fr]">
       {keys.map((key) => {
@@ -370,19 +376,37 @@ export function SchemaFields({
           <div key={path} className="contents">
             <dt className="font-medium text-muted-foreground text-sm">{label}</dt>
             <dd className="min-w-0 text-sm">
-              <SchemaValue
-                value={record[key]}
-                schema={child}
-                path={path}
-                context={context}
-                {...(refs ? { refs } : {})}
-              />
+              {coded &&
+              key === "message" &&
+              typeof record.message === "string" &&
+              record.message ? (
+                <span className="break-words">{codedText(intl, codedOf(record))}</span>
+              ) : (
+                <SchemaValue
+                  value={record[key]}
+                  schema={child}
+                  path={path}
+                  context={context}
+                  {...(refs ? { refs } : {})}
+                />
+              )}
             </dd>
           </div>
         );
       })}
     </dl>
   );
+}
+
+/** The message, code and values of an object that says a coded message. */
+function codedOf(record: Record<string, unknown>): Coded {
+  const { code, message, params } = record;
+  return {
+    code: typeof code === "string" ? code : null,
+    message: typeof message === "string" ? message : null,
+    params:
+      params !== null && typeof params === "object" ? (params as Record<string, unknown>) : null,
+  };
 }
 
 function join(base: string, key: string): string {

@@ -9,6 +9,7 @@ import { Input, Textarea } from "@/design/components/ui/input";
 import { ErrorState } from "@/design/components/ui/states";
 import { toast } from "@/design/components/ui/toaster";
 import { useApi } from "@/lib/api/context";
+import { codedText } from "@/lib/coded";
 import { useFormat } from "@/lib/format";
 import { usePermission } from "../../modules";
 import { type Account, deleteAccount, getAccount, updateAccount } from "../api";
@@ -26,7 +27,16 @@ interface AccountStatus {
   user?: string;
   home?: string;
   slice?: string;
-  conditions?: { type: string; status: string; reason?: string; message?: string }[] | null;
+  conditions?:
+    | {
+        type: string;
+        status: string;
+        reason?: string;
+        message?: string;
+        code?: string;
+        params?: Record<string, unknown>;
+      }[]
+    | null;
 }
 
 function Server({ account }: { account: Account }) {
@@ -59,7 +69,7 @@ function Server({ account }: { account: Account }) {
       </dl>
       {failing.map((c) => (
         <p key={c.type} className="text-danger text-sm">
-          {c.message}
+          {codedText(intl, c)}
         </p>
       ))}
     </Section>
@@ -226,7 +236,7 @@ function AccountView({ id }: { id: string }) {
         description={<span className="font-mono">{a.spec.slug}</span>}
         actions={
           can("core.account.delete") ? (
-            <Button variant="outline" onClick={() => setDeleting(true)}>
+            <Button aria-haspopup="dialog" variant="outline" onClick={() => setDeleting(true)}>
               <Trash2 aria-hidden="true" />
               {intl.formatMessage(t.accountDelete)}
             </Button>

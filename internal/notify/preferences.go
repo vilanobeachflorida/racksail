@@ -40,6 +40,7 @@ var PreferencesKind = store.Define[PreferencesSpec, PreferencesStatus](store.Kin
 		Icon: "bell", TitleField: "person", Hidden: true,
 		Fields: map[string]store.FieldHint{"person": {CreateOnly: true}, "quietHours": {Advanced: true}},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validatePreferences)
 
 func init() {

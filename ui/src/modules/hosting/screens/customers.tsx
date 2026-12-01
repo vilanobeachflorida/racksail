@@ -122,7 +122,7 @@ export function CustomersScreen({ opening: openAtStart = false }: { opening?: bo
             </Link>
           </Button>
           {can("core.account.create") ? (
-            <Button onClick={() => setOpening(true)}>
+            <Button aria-haspopup="dialog" onClick={() => setOpening(true)}>
               <Plus aria-hidden="true" />
               {t(m("hosting.open.title"))}
             </Button>

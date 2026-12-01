@@ -286,7 +286,9 @@ function AppOverview({ resource }: { resource: Resource }) {
                     <TableCell className="font-mono text-xs" translate="no">
                       {p.container}
                     </TableCell>
-                    <TableCell className="uppercase">{p.protocol ?? "tcp"}</TableCell>
+                    <TableCell className="uppercase" translate="no">
+                      {p.protocol ?? "tcp"}
+                    </TableCell>
                     <TableCell>{firewall(intl, p.open, p.from)}</TableCell>
                   </TableRow>
                 ))}

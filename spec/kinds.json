@@ -120,6 +120,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -171,6 +176,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -300,6 +310,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -355,6 +370,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -561,6 +581,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -617,6 +642,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "path": {
             "description": "Where the file is on the server",
@@ -746,7 +776,7 @@
           "baseUrl": {
             "placeholder": "https://api.openai.com/v1"
           },
-          "models": {
+          "models[]": {
             "placeholder": "gpt-4o-mini"
           },
           "name": {
@@ -855,6 +885,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -910,6 +945,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -1776,6 +1816,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -1837,6 +1882,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -2101,6 +2151,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -2175,6 +2230,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -2736,6 +2796,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -2814,6 +2879,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -2985,6 +3055,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -3046,6 +3121,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "pending": {
             "description": "The destinations still opening with the key this one replaced",
@@ -3451,6 +3531,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -3528,6 +3613,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -3839,6 +3929,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -3904,6 +3999,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -4143,6 +4243,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -4217,6 +4322,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -4522,6 +4632,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -4587,6 +4702,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -4921,6 +5041,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -5012,6 +5137,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -5406,6 +5536,11 @@
                 "description": "Why it failed, in English",
                 "type": "string"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "rebuild": {
                 "description": "Whether it builds again a bundle that is installed, as the rebuild action does",
                 "type": "boolean"
@@ -5531,6 +5666,11 @@
                 "description": "What went wrong and where the switch ended, in English",
                 "type": "string"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "switchedBack": {
                 "description": "Whether the build in use before is back; otherwise there was none, or going back to it failed too",
                 "type": "boolean"
@@ -5569,6 +5709,11 @@
                 "description": "The generation of the settings the condition was found for",
                 "format": "int64",
                 "type": "integer"
+              },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
               },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
@@ -5645,6 +5790,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "path": {
             "description": "Where the recipe's build is installed",
@@ -5775,7 +5925,7 @@
           },
           {
             "field": "status.lastCopy",
-            "format": "relative"
+            "format": "date"
           }
         ],
         "fields": {
@@ -5870,6 +6020,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -5953,6 +6108,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "paths": {
             "description": "The files and directories copied",
@@ -6059,7 +6219,7 @@
           },
           {
             "field": "status.shipped",
-            "format": "relative"
+            "format": "date"
           },
           {
             "field": "status.phase",
@@ -6114,6 +6274,11 @@
                 "description": "The generation of the settings the condition was found for",
                 "format": "int64",
                 "type": "integer"
+              },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
               },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
@@ -6183,6 +6348,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -6320,6 +6490,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -6384,6 +6559,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -6637,6 +6817,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -6758,6 +6943,11 @@
           "online": {
             "description": "Whether the server's agent is connected to the panel",
             "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "peers": {
             "description": "The addresses of the cluster's other servers, the panel's included, that the server's firewall lets in",
@@ -6905,7 +7095,7 @@
           },
           {
             "field": "status.lastCopy",
-            "format": "relative"
+            "format": "date"
           }
         ],
         "fields": {
@@ -7055,6 +7245,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -7202,6 +7397,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -8203,6 +8403,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -8483,6 +8688,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -8735,6 +8945,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -8800,6 +9015,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -9005,6 +9225,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -9095,6 +9320,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "parent": {
             "description": "The interface it sits on",
@@ -9579,6 +9809,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -9912,6 +10147,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -10228,6 +10468,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -10283,6 +10528,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -10628,6 +10878,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -10741,6 +10996,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -10981,6 +11241,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -11032,6 +11297,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -11384,6 +11654,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -11497,6 +11772,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -11705,6 +11985,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -11774,6 +12059,11 @@
           "official": {
             "description": "Whether the catalog is Racksail's own, signed by a key built into the panel",
             "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -12062,6 +12352,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -12209,6 +12504,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -12468,6 +12768,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -12631,6 +12936,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -13012,6 +13322,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -13077,6 +13392,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -13607,6 +13927,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -13658,6 +13983,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -13880,6 +14210,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -13931,6 +14266,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -14133,6 +14473,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -14184,6 +14529,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -14410,6 +14760,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -14461,6 +14816,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -14737,6 +15097,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -14884,6 +15249,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -15109,6 +15479,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -15177,6 +15552,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -15377,6 +15757,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -15428,6 +15813,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -15662,6 +16052,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -15713,6 +16108,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -15888,6 +16288,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -15948,6 +16353,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -16117,6 +16527,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -16168,6 +16583,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -16463,6 +16883,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -16755,6 +17180,11 @@
           "packages": {
             "$ref": "#/$defs/PackagesStatus",
             "description": "The last upgrade of the server's packages"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -17362,6 +17792,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -17431,6 +17866,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "passwordSet": {
             "description": "Whether the user has a password",
@@ -17737,6 +18177,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -17803,6 +18248,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -18171,6 +18621,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -18226,6 +18681,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -18490,6 +18950,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -18604,6 +19069,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -19106,6 +19576,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -19266,6 +19741,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -19575,6 +20055,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -19640,6 +20125,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "passwordApplied": {
             "description": "The password the server was last given, as a reference",
@@ -19801,6 +20291,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -19852,6 +20347,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -20039,6 +20539,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -20132,6 +20637,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -20339,6 +20849,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -20422,6 +20937,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -20660,6 +21180,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -20711,6 +21236,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -20982,6 +21512,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -21033,6 +21568,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -21510,6 +22050,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -21736,6 +22281,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -21980,6 +22530,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -22042,6 +22597,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -22227,6 +22787,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -22300,6 +22865,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -22483,6 +23053,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -22621,6 +23196,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -22845,6 +23425,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -22976,6 +23561,11 @@
             "description": "How many devices were online when last checked",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -23131,6 +23721,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -23193,6 +23788,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -23356,6 +23956,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -23415,6 +24020,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -23556,6 +24166,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -23667,6 +24282,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -23820,6 +24440,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -23940,6 +24565,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -24259,6 +24889,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -24375,6 +25010,11 @@
             "description": "The voltage going out, in volts",
             "format": "double",
             "type": "number"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -24652,6 +25292,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -24725,6 +25370,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "peers": {
             "description": "How many peers it has",
@@ -24936,6 +25586,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -25013,6 +25668,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -25183,6 +25843,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -25239,6 +25904,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -25425,6 +26095,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -25490,6 +26165,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "pending": {
             "description": "How many notices it couldn't be told yet, which are sent again with longer pauses in between, for up to a week",
@@ -25908,6 +26588,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -26218,6 +26903,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -26553,6 +27243,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -26604,6 +27299,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -26790,6 +27490,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -26846,6 +27551,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -27278,6 +27988,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -27334,6 +28049,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -27662,6 +28382,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -27881,6 +28606,11 @@
             "$ref": "#/$defs/HostingPanelStatus",
             "description": "Whether the panel is served under the reseller's host name"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -28026,6 +28756,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -28081,6 +28816,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -28216,6 +28956,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -28272,6 +29017,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -28419,6 +29169,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -28470,6 +29225,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -28955,6 +29715,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -29107,6 +29872,11 @@
           "outboundElsewhere": {
             "description": "Whether the address the domain's settings name carries another account's mail now, so the domain's mail leaves from another",
             "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -29352,6 +30122,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -29403,6 +30178,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -29597,6 +30377,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -29705,6 +30490,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -30031,6 +30821,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -30091,6 +30886,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -30598,6 +31398,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -30702,6 +31507,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -31039,6 +31849,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -31090,6 +31905,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -32523,6 +33343,11 @@
                 "description": "The generation of the settings the condition was found for",
                 "format": "int64",
                 "type": "integer"
+              },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
               },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
@@ -34425,6 +35250,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "pending": {
             "description": "Imports previewed and not applied yet, which become imports once they are",
             "items": {
@@ -35032,6 +35862,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -35202,6 +36037,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -35488,6 +36328,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -35633,6 +36478,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -36176,6 +37026,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -36266,6 +37121,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -36399,6 +37259,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -36450,6 +37315,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -36736,6 +37606,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -36841,6 +37716,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -37057,6 +37937,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -37112,6 +37997,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -37283,6 +38173,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -37378,6 +38273,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -37931,6 +38831,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -38184,6 +39089,11 @@
               "array",
               "null"
             ]
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -38506,6 +39416,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -38565,6 +39480,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -38855,6 +39775,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -38906,6 +39831,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -39072,6 +40002,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -39123,6 +40058,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -39284,6 +40224,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -39384,6 +40329,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -39574,6 +40524,11 @@
                 "description": "The generation of the settings the condition was found for",
                 "format": "int64",
                 "type": "integer"
+              },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
               },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
@@ -39810,6 +40765,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -40303,6 +41263,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -40452,6 +41417,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -40712,6 +41682,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -40830,6 +41805,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -41057,6 +42037,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -41128,6 +42113,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -41384,6 +42374,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -41450,6 +42445,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -41678,6 +42678,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -41739,6 +42744,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -41899,6 +42909,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -42045,6 +43060,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -42320,6 +43340,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -42459,6 +43484,11 @@
             "description": "Findings of the scan nobody has dealt with yet",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -42606,6 +43636,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -42667,6 +43702,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -43074,6 +44114,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -43160,6 +44205,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "path": {
             "description": "Where the share's data is on the server",
@@ -43456,6 +44506,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -43512,6 +44567,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "passwordApplied": {
             "description": "The version of the password Samba and the WebDAV server have",
@@ -43793,6 +44853,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -43971,6 +45036,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "pendingSectors": {
             "description": "Sectors waiting to be moved after they failed to read",
@@ -44637,6 +45707,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -44951,6 +46026,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "parity": {
             "$ref": "#/$defs/ParityReport",
@@ -45293,6 +46373,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -45344,6 +46429,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -45606,6 +46696,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -45684,6 +46779,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "path": {
             "description": "Where the volume is on the server",
@@ -46003,6 +47103,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -46059,6 +47164,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "path": {
             "description": "Where the image is on the server",
@@ -46986,6 +48096,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -47203,6 +48318,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -47669,6 +48789,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -47720,6 +48845,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -47881,6 +49011,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -47994,6 +49129,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -48203,6 +49343,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -48294,6 +49439,11 @@
               "array",
               "null"
             ]
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "patch": {
             "description": "The patch release installed",
@@ -49949,6 +51099,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
               "reason": {
                 "description": "Machine-readable reason in CamelCase",
                 "type": "string"
@@ -50268,6 +51423,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",

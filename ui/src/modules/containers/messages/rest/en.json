@@ -356,7 +356,6 @@
   "containers.kinds.stack.status.warnings": "Warnings",
   "containers.kinds.stack.status.warnings[].code": "Code",
   "containers.kinds.stack.status.warnings[].message": "Warning",
-  "containers.kinds.stack.status.warnings[].params": "Details",
   "containers.kinds.stack.status.web": "Web interfaces",
   "containers.kinds.stack.status.web[].local": "Local address",
   "containers.kinds.stack.status.web[].note": "Why it isn't published",

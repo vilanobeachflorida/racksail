@@ -143,7 +143,12 @@ function Keys({ resource }: ResourceContext) {
                   {manage ? (
                     <TableCell className="text-end">
                       {!expired ? (
-                        <Button variant="ghost" size="sm" onClick={() => setExpiring(key)}>
+                        <Button
+                          aria-haspopup="dialog"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setExpiring(key)}
+                        >
                           {intl.formatMessage(m("home.keys.expire"))}
                         </Button>
                       ) : null}

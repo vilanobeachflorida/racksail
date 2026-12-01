@@ -95,6 +95,7 @@ var Server = store.Define[ServerSpec, ServerStatus](store.KindInfo{
 			{Name: "Advanced", Fields: []string{"protocols", "reportDays"}, Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithDefaults(defaultServer).WithValidator(validateServer)
 
 // Domain is mail.domain.
@@ -138,6 +139,7 @@ var Domain = store.Define[DomainSpec, DomainStatus](store.KindInfo{
 			"relay.password": {Sensitive: true, Widget: "password"},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithDefaults(defaultDomain).WithValidator(validateDomain)
 
 // Mailbox is mail.mailbox.
@@ -197,6 +199,7 @@ var Alias = store.Define[AliasSpec, AliasStatus](store.KindInfo{
 		Icon: "forward", TitleField: "address", SubtitleField: "description",
 		Columns: []store.Column{{Field: "spec.address"}, {Field: "spec.destinations", Format: "badge"}, {Field: "status.forwarder", Format: "badge"}},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithDefaults(defaultAlias).WithValidator(validateAlias)
 
 // Autoresponder is mail.autoresponder.
@@ -214,6 +217,7 @@ var Autoresponder = store.Define[AutoresponderSpec, ScriptStatus](store.KindInfo
 			"body": {Order: 2, Widget: "textarea"},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithDefaults(defaultAutoresponder).WithValidator(validateAutoresponder)
 
 // Filter is mail.filter.
@@ -231,6 +235,7 @@ var Filter = store.Define[FilterSpec, ScriptStatus](store.KindInfo{
 			"script": {Widget: "code", Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validateFilter)
 
 // AppPassword is mail.app_password.
@@ -249,6 +254,7 @@ var AppPassword = store.Define[AppPasswordSpec, AppPasswordStatus](store.KindInf
 			"password": {Order: 2, Sensitive: true, Widget: "password"},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validateAppPassword)
 
 // Import is mail.import.
@@ -271,6 +277,8 @@ var Import = store.Define[ImportSpec, ImportStatus](store.KindInfo{
 			"imap.password": {Sensitive: true, Widget: "password"},
 		},
 	},
+	// What it copies goes into the mailbox, whose kind contributes it.
+	Backup: store.Backup{SettingsOnly: true},
 }).WithDefaults(defaultImport).WithValidator(validateImport)
 
 // Webmail is mail.webmail, Roundcube for every mailbox.

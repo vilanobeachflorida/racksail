@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "@/design/components/ui/overlay";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
+import { codedText } from "@/lib/coded";
 import { phaseOf, useKind, useMailActions } from "./parts";
 
 /** A tab of a mail resource's screen. */
@@ -117,7 +118,12 @@ export function ResourceScreen({
 
   const phase = phaseOf(resource);
   const deleting = Boolean(resource.deletedAt);
-  const status = (resource.status ?? {}) as { message?: string; observedGeneration?: number };
+  const status = (resource.status ?? {}) as {
+    message?: string;
+    code?: string;
+    params?: Record<string, unknown>;
+    observedGeneration?: number;
+  };
   const behind = !deleting && (status.observedGeneration ?? 0) < resource.generation;
   const kindActions = (kind?.actions ?? []).filter((a) => may(a.name) && !hidden.includes(a.name));
   const shownTab =
@@ -206,7 +212,7 @@ export function ResourceScreen({
           tone={phase === "failed" ? "danger" : "warning"}
           title={intl.formatMessage(rm.phase, { phase })}
         >
-          {status.message}
+          {codedText(intl, status)}
         </Alert>
       ) : null}
 

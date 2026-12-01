@@ -408,7 +408,7 @@ function Accounts() {
     },
   ];
   const open = can("core.account.create") ? (
-    <Button onClick={() => setOpening(true)}>
+    <Button aria-haspopup="dialog" onClick={() => setOpening(true)}>
       <Plus aria-hidden="true" />
       {intl.formatMessage(t.accountOpen)}
     </Button>

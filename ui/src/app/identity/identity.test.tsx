@@ -5,10 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import type { PanelSession } from "@/lib/api/session";
+import { pseudoMessage } from "@/lib/pseudo";
+import { untranslatedText } from "@/test/pseudo";
 import { fakeApi, json, renderApp, renderWithProviders } from "@/test/render";
+import { kinds } from "@/test/spec-api";
 import { secretHints } from "./account/security";
 import { auditExportURL } from "./api";
 import { ImpersonationBanner } from "./banner";
+import identityEnglish from "./messages/en.json";
 import { page } from "./page";
 import { auditQuery } from "./people/audit";
 import { SessionProvider } from "./session";
@@ -399,6 +403,38 @@ describe("sign-in providers", () => {
     );
     expect(items[1]).not.toHaveTextContent("Not available");
     expect(items[1]).toHaveTextContent("oidc-sign-in");
+  });
+});
+
+describe("the sign-in providers' editor", () => {
+  it("names every field of the kind as the panel describes it from the catalogs", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const api = fakeApi({
+      ...shell,
+      "GET /api/v1/session": () => json(ada),
+      "GET /api/v1/core/signin-policies": () => json({ items: [], next: "" }),
+      "GET /api/v1/core/signin-providers": () => json({ items: [], next: "" }),
+      "GET /api/v1/kinds/core.signin_provider": () =>
+        json(kinds.find((kind) => kind.name === "core.signin_provider")),
+    });
+    renderApp(api, "/settings/sign-in", { locale: "en-XA" });
+    const add = await screen.findByRole("button", {
+      name: pseudoMessage(identityEnglish["identity.providerAdd"], "en-XA"),
+    });
+    await user.click(add);
+    const dialog = await screen.findByRole("dialog");
+    // Everything the form folds away, and a grant of the users it adds.
+    const advanced = await within(dialog).findByRole("button", {
+      name: pseudoMessage("Advanced", "en-XA"),
+    });
+    await user.click(advanced);
+    const grants = pseudoMessage("What new users may do", "en-XA");
+    const grant = await within(dialog).findByRole("button", {
+      name: (name) => name.includes(grants),
+    });
+    await user.click(grant);
+    await within(dialog).findAllByRole("combobox");
+    expect(untranslatedText(dialog)).toEqual([]);
   });
 });
 

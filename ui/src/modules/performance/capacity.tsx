@@ -90,7 +90,7 @@ function Capacity() {
           </p>
         </div>
         {canCreate && !adding ? (
-          <Button onClick={() => setAdding(true)}>
+          <Button aria-expanded={false} onClick={() => setAdding(true)}>
             <Plus aria-hidden="true" />
             {intl.formatMessage(m("performance.capacity.new"))}
           </Button>

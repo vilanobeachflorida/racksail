@@ -368,6 +368,7 @@ var User = store.Define[UserSpec, UserStatus](store.KindInfo{
 			"grants.database": {Widget: "resource", Kind: "databases.database"},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // AdminerSpec is Adminer, the web interface to databases.

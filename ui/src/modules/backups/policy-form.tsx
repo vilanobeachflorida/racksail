@@ -10,6 +10,7 @@ import { Checkbox, RadioGroup, RadioGroupItem, Switch } from "@/design/component
 import { Alert } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
 import { Input, Textarea } from "@/design/components/ui/input";
+import { joinDetails } from "@/design/words";
 import { useApi } from "@/lib/api/context";
 import {
   base,
@@ -29,6 +30,7 @@ import {
   BackupsScreen,
   frequencyMessages,
   Gate,
+  PathText,
   ScreenHeader,
   typeMessages,
   useBackupsChange,
@@ -337,8 +339,12 @@ function PolicyForm({ policy }: { policy?: Policy }) {
                     >
                       <span>{d.spec.name}</span>
                       <span className="font-normal text-muted-foreground text-xs">
-                        {intl.formatMessage(typeMessages[d.spec.type])}
-                        {d.status?.location ? ` · ${d.status.location}` : ""}
+                        {joinDetails(intl, [
+                          intl.formatMessage(typeMessages[d.spec.type]),
+                          d.status?.location ? (
+                            <PathText key="location" path={d.status.location} className="text-xs" />
+                          ) : null,
+                        ])}
                       </span>
                     </Label>
                   </li>

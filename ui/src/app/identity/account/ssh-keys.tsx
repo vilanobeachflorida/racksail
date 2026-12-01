@@ -156,7 +156,7 @@ function Keys() {
     }
   };
   const add = viewing ? null : (
-    <Button onClick={() => setAdding(true)}>
+    <Button aria-haspopup="dialog" onClick={() => setAdding(true)}>
       <Plus aria-hidden="true" />
       {intl.formatMessage(t.sshKeyAdd)}
     </Button>

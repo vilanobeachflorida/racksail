@@ -77,6 +77,8 @@
   "hosting.settings.billingHelp": "What billing systems are told, and how they open and close accounts.",
   "hosting.settings.emails": "Customer emails",
   "hosting.settings.emailsHelp": "The emails customers get about their accounts.",
+  "hosting.settings.general": "Accounts and support",
+  "hosting.settings.generalHelp": "How often usage is measured, how long terminated accounts' data is kept, and the brand and help customers' emails show.",
   "hosting.tab.title": "Hosting",
   "hosting.kinds.billing.fields.disabled": "Paused",
   "hosting.kinds.billing.fields.events": "Events",

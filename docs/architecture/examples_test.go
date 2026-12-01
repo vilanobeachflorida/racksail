@@ -26,7 +26,8 @@ type ZoneSpec struct {
 }
 
 // ZoneStatus is what the reconciler last saw. Embedding store.Status puts
-// the phase, message and conditions at the top level of the status.
+// the phase, message, code, params and conditions at the top level of the
+// status.
 type ZoneStatus struct {
 	store.Status
 	Serial uint32 `json:"serial,omitempty"`

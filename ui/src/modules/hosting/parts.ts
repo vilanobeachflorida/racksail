@@ -11,6 +11,7 @@ import Suspensions from "./screens/suspensions";
 import Usage from "./screens/usage";
 import BillingSettings from "./settings/billing";
 import EmailSettings from "./settings/emails";
+import GeneralSettings from "./settings/general";
 import { withScreenWords } from "./words";
 
 /**
@@ -33,4 +34,5 @@ export const screens = {
   suspensions: withScreenWords(Suspensions),
   emails: withScreenWords(EmailSettings),
   billing: withScreenWords(BillingSettings),
+  general: withScreenWords(GeneralSettings),
 };

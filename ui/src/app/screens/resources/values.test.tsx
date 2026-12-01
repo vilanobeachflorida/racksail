@@ -3,9 +3,11 @@ import { createIntl } from "react-intl";
 import { describe, expect, it } from "vitest";
 import screens from "@/app/screens/messages/en.json";
 import { shellMessages } from "@/lib/i18n";
+import type { JSONSchema } from "@/lib/schema";
 import { renderWithProviders } from "@/test/render";
 import { type Kind, resourceSubtitle, resourceTitle } from "./kinds";
-import { ColumnValue } from "./values";
+import { ColumnValue, SchemaFields } from "./values";
+import { statusWords } from "./words";
 
 const messages = { ...shellMessages, ...screens };
 
@@ -69,5 +71,75 @@ describe("a list's cell", () => {
     const code = screen.getByText('{"weight":2}');
     expect(code.tagName).toBe("CODE");
     expect(code).toHaveAttribute("translate", "no");
+  });
+});
+
+describe("a status's fields", () => {
+  const kind = { name: "builder.recipe", ui: {} } as unknown as Kind;
+  const schema: JSONSchema = {
+    type: "object",
+    properties: {
+      build: {
+        type: "object",
+        properties: {
+          state: { type: "string" },
+          message: { type: "string" },
+          code: { type: "string" },
+          params: { type: "object", additionalProperties: {} },
+        },
+      },
+    },
+  };
+  const status = {
+    build: {
+      state: "failed",
+      message: "The build of recipe php stopped.",
+      code: "builder.build_stopped",
+      params: { recipe: "php" },
+    },
+  };
+
+  function Status() {
+    return (
+      <SchemaFields
+        value={status}
+        schema={schema}
+        base=""
+        context={{
+          kind,
+          kinds: [kind],
+          root: schema,
+          hints: {},
+          words: statusWords(
+            createIntl({
+              locale: "de",
+              messages: {
+                "builder.kinds.recipe.status.build.message": "Was schiefging",
+                "builder.kinds.recipe.status.build.code": "Fehlercode",
+              },
+            }),
+            kind.name,
+          ),
+        }}
+      />
+    );
+  }
+
+  it("say a message with its error code in the catalogs' words, its values inside it", () => {
+    renderWithProviders(<Status />, {
+      locale: "de",
+      messages: { ...messages, "error.builder.build_stopped": "Der Bau von {recipe} hielt an." },
+    });
+    expect(screen.getByText("Was schiefging")).toBeInTheDocument();
+    expect(screen.getByText("Der Bau von php hielt an.")).toBeInTheDocument();
+    expect(screen.queryByText("The build of recipe php stopped.")).not.toBeInTheDocument();
+    expect(screen.getByText("Fehlercode")).toBeInTheDocument();
+    expect(screen.queryByText("Params")).not.toBeInTheDocument();
+    expect(screen.queryByText("php")).not.toBeInTheDocument();
+  });
+
+  it("say it in English when the catalogs lack its code", () => {
+    renderWithProviders(<Status />, { messages });
+    expect(screen.getByText("The build of recipe php stopped.")).toBeInTheDocument();
   });
 });

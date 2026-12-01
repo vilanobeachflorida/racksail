@@ -332,6 +332,7 @@ export function SuggestionCard({
               {intl.formatMessage(m("performance.suggestion.measured"))}
             </p>
             <Button
+              aria-haspopup="dialog"
               size="sm"
               variant="outline"
               onClick={() =>

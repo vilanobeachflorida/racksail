@@ -697,11 +697,11 @@ func channelHealth(st *ChannelStatus, generation int64, now time.Time) {
 	}
 	if st.ConsecutiveFailures >= failingAfter {
 		message := fmt.Sprintf("The last %d notifications couldn't be sent: %s", st.ConsecutiveFailures, st.LastError)
-		st.Phase, st.Message, st.Code = store.PhaseDegraded, message, ""
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseDegraded, message, "", nil
 		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "SendingFails", Message: message, ObservedGeneration: generation}, now)
 		return
 	}
-	st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
+	st.Phase, st.Message, st.Code, st.Params = store.PhaseReady, "", "", nil
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Sending", ObservedGeneration: generation}, now)
 }
 

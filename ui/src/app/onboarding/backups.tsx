@@ -146,6 +146,7 @@ function KeyCeremony() {
           {intl.formatMessage(m.backupsKeyShowAgain)}
         </Button>
         <Button
+          aria-haspopup="dialog"
           disabled={typed.trim() === ""}
           busy={flow.busy}
           onClick={() =>

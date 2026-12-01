@@ -227,8 +227,12 @@ function DiskDetail() {
   const subtitle = [
     s?.model,
     s?.sizeBytes ? f.bytes(s.sizeBytes) : undefined,
-    s?.name ? `/dev/${s.name}` : undefined,
-  ].filter((part): part is string => Boolean(part));
+    s?.name ? (
+      <span key="device" translate="no">
+        /dev/{s.name}
+      </span>
+    ) : undefined,
+  ].filter(Boolean);
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <ScreenHeader

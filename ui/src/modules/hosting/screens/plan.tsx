@@ -316,6 +316,7 @@ export default function PlanEditor() {
         <div className="flex gap-2">
           {!isNew && plan.data && kind && can("hosting.plan.delete") ? (
             <Button
+              aria-haspopup="dialog"
               variant="outline"
               disabled={onPlan.length > 0}
               title={onPlan.length > 0 ? t(m("hosting.plan.inUse")) : undefined}

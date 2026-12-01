@@ -192,6 +192,7 @@ var ChannelKind = store.Define[ChannelSpec, ChannelStatus](store.KindInfo{
 			"settings.token": {Sensitive: true, Widget: "password"}, "settings.webhookUrl": {Sensitive: true, Widget: "password"},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validateChannel)
 
 // RelaySpec is the mail relay notifications are emailed through.
@@ -254,6 +255,7 @@ var RelayKind = store.Define[RelaySpec, RelayStatus](store.KindInfo{
 			"helo": {Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validateRelay)
 
 func init() {

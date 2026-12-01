@@ -159,6 +159,8 @@ export const designWords = {
   formBadJSON: w("design.form.badJSON"),
   formHasProblems: w("design.form.hasProblems"),
   formAdvanced: w("design.form.advanced"),
+
+  details: w("design.details"),
 };
 
 /** The design system's words: those the shell has and those of its parts that show only on screens. */
@@ -190,6 +192,24 @@ export function withDesignWords(intl: IntlShape): IntlShape {
     withWords.set(intl, out);
   }
   return out;
+}
+
+/**
+ * What is known of something, one detail after another, such as who made
+ * a release, its commit and when, in the catalogs' words: the details left
+ * out are those not known. An element among them needs a key.
+ */
+export function joinDetails(intl: IntlShape, parts: readonly ReactNode[]): ReactNode {
+  const known = parts.filter(
+    (part) => part !== null && part !== undefined && part !== false && part !== "",
+  );
+  const design = withDesignWords(intl);
+  return known
+    .slice(1)
+    .reduce<ReactNode>(
+      (first, then) => design.formatMessage(designWords.details, { first, then }) as ReactNode,
+      known[0] ?? "",
+    );
 }
 
 /** The intl a part of the design system formats its words with. */

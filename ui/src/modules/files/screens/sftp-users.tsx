@@ -200,7 +200,7 @@ function UserForm({
                 <Input
                   {...control}
                   value={directory}
-                  placeholder="sites/example.com"
+                  placeholder={intl.formatMessage(m("files.sftp.folderPlaceholder"))}
                   onChange={(e) => setDirectory(e.target.value)}
                 />
               )}
@@ -316,7 +316,7 @@ function SFTPUsers() {
             />
           ) : null}
           {kind && account && allowed("files.sftp_user.create") ? (
-            <Button onClick={() => setEditing("new")}>
+            <Button aria-haspopup="dialog" onClick={() => setEditing("new")}>
               <Plus aria-hidden="true" />
               {intl.formatMessage(m("files.sftp.new"))}
             </Button>
@@ -407,6 +407,7 @@ function SFTPUsers() {
                       <div className="flex justify-end gap-1">
                         {allowed("files.sftp_user.update") ? (
                           <Button
+                            aria-haspopup="dialog"
                             size="icon-sm"
                             variant="ghost"
                             aria-label={intl.formatMessage(m("files.sftp.editOne"), {
@@ -419,6 +420,7 @@ function SFTPUsers() {
                         ) : null}
                         {kind && allowed("files.sftp_user.disconnect") ? (
                           <Button
+                            aria-haspopup="dialog"
                             size="icon-sm"
                             variant="ghost"
                             aria-label={intl.formatMessage(m("files.sftp.disconnect"), {
@@ -449,6 +451,7 @@ function SFTPUsers() {
                         ) : null}
                         {kind && allowed("files.sftp_user.delete") ? (
                           <Button
+                            aria-haspopup="dialog"
                             size="icon-sm"
                             variant="ghost"
                             aria-label={intl.formatMessage(m("files.sftp.delete"), {

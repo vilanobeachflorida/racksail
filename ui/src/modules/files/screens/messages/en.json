@@ -179,6 +179,7 @@
   "files.sftp.nameInvalid": "Use up to 15 lowercase letters, digits, dashes and underscores, starting with a letter or a digit.",
   "files.sftp.folder": "Folder",
   "files.sftp.folderHelp": "A folder of the account's files, such as sites/example.com. Leave it empty for all of them.",
+  "files.sftp.folderPlaceholder": "sites/example.com",
   "files.sftp.readOnly": "Read only: may download but not change anything",
   "files.sftp.readOnlyBadge": "Read only",
   "files.sftp.password": "Password",

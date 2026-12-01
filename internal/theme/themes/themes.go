@@ -64,6 +64,8 @@ var Kind = store.Define[ThemeSpec, ThemeStatus](store.KindInfo{
 			"files": {Advanced: true},
 		},
 	},
+	// Its files are kept in the panel's database.
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validate)
 
 func init() {

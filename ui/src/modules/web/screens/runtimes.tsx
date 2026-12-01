@@ -3,6 +3,7 @@ import { useResourceList } from "@/app/screens/resources/queries";
 import { Badge } from "@/design/components/ui/display";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState } from "@/design/components/ui/states";
+import { joinDetails } from "@/design/words";
 import type { Schemas } from "@/lib/api/client";
 import { runtimeKind, useRuntimeLines, useWebKind } from "../api";
 import { m } from "../messages";
@@ -101,10 +102,10 @@ function Runtimes() {
                     {(r.lines ?? []).map((l) => (
                       <li key={l.version} className="flex items-center justify-between gap-2">
                         <span>
-                          {l.version}
-                          {l.default
-                            ? ` · ${intl.formatMessage(m("web.runtimes.recommended"))}`
-                            : ""}
+                          {joinDetails(intl, [
+                            l.version,
+                            l.default && intl.formatMessage(m("web.runtimes.recommended")),
+                          ])}
                         </span>
                         <span className="text-muted-foreground text-xs">
                           {l.eol ? intl.formatMessage(m("web.runtimes.eol"), { eol: l.eol }) : ""}

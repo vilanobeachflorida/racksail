@@ -22,6 +22,7 @@ import { EmptyState, ErrorState, StatusDot } from "@/design/components/ui/states
 import { type ApiClient, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
+import { codedText } from "@/lib/coded";
 import { useFormat } from "@/lib/format";
 import {
   type Installation,
@@ -251,6 +252,7 @@ function Uninstall({ inst }: { inst: Installation }) {
           </div>
         ) : null}
         <Button
+          aria-haspopup="dialog"
           variant="outline"
           className="w-fit"
           onClick={() =>
@@ -427,7 +429,7 @@ function InstallationScreen() {
       </header>
 
       {inst.message && inst.phase !== "ready" ? (
-        <Alert tone={inst.phase === "failed" ? "danger" : "warning"}>{inst.message}</Alert>
+        <Alert tone={inst.phase === "failed" ? "danger" : "warning"}>{codedText(intl, inst)}</Alert>
       ) : null}
       {inst.broken ? (
         <Alert tone="danger" title={intl.formatMessage(m("marketplace.item.brokenTitle"))}>

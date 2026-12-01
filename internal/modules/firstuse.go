@@ -426,7 +426,7 @@ type ModuleInfo struct {
 	// Installed lists the module's software found on the server.
 	Installed []string `json:"installed,omitempty" doc:"The ids of the module's software found installed on the server"`
 	// HardwareProblems say why the module can't be turned on here.
-	HardwareProblems []string `json:"hardwareProblems,omitempty" doc:"Why the module can't be turned on on this server"`
+	HardwareProblems []HardwareProblem `json:"hardwareProblems,omitempty" doc:"Why the module can't be turned on on this server"`
 	// Needs lists the modules it needs that are off, and Dependents the
 	// modules that are on and need it.
 	Needs      []string `json:"needs,omitempty" doc:"Modules it needs that are off"`

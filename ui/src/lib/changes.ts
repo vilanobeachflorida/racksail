@@ -168,7 +168,8 @@ export interface Job {
   changeSet?: string;
   resource?: string;
   attempt: number;
-  error?: { code: string; message: string };
+  /** Why it failed, in English, with the code and values that say it in the person's language. */
+  error?: { code: string; message: string; params?: Record<string, unknown> | null };
   /** Who owns the work; jobs show to the people who can see their scope. */
   scope?: Scope;
   /** The job this one retries. */

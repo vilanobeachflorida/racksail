@@ -139,6 +139,28 @@ export function moduleSettingsWords(intl: IntlShape, module: string): FormWords 
   };
 }
 
+/**
+ * One of the words of a notification channel type built into the panel,
+ * in the screens' catalog under app.notifications.types.<type>.: its
+ * title and description, and its settings form's fields.<path>,
+ * help.<path>, placeholders.<path> and values.<path>.<value>. A type an
+ * add-on adds has none, and screens show the panel's English for it.
+ */
+export function channelTypeWord(intl: IntlShape, type: string, part: string): string | undefined {
+  return message(intl, `app.notifications.types.${type}.${part}`);
+}
+
+/** What the form of a notification channel type's settings takes from the catalogs. */
+export function channelTypeWords(intl: IntlShape, type: string): FormWords {
+  const word = (part: string, path: string) => channelTypeWord(intl, type, `${part}.${path}`);
+  return {
+    label: (field) => word("fields", catalogPath(field.path)),
+    help: (field) => word("help", catalogPath(field.path)),
+    placeholder: (field) => word("placeholders", catalogPath(field.path)),
+    optionLabel: (field, value) => word("values", `${choicesPath(field.path)}.${value}`),
+  };
+}
+
 /** How a screen names the fields of what it shows, and the values they hold. */
 export interface ValueWords {
   label: (path: string) => string | undefined;

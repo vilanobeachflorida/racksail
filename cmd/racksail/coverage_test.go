@@ -39,15 +39,20 @@ import (
 // covers and TestEveryOperationIsDescribed holds to a summary, a
 // description and a description of every field; every capability a
 // module's manifest needs has a provider, and of the capabilities with a
-// contract, a module provides those its manifest lists; a kind whose
-// module contributes the data its resources hold, and that an account can
-// own, has that data exported with the account's archive unless it says
-// why not, and no kind that opts out of backups has its data contributed
-// or exported; and every kind has the words the screens show for it in
-// catalogs those screens load, so they can be translated: its names,
-// description, groups and actions, what its actions' forms ask and their
-// results say and, for every kind the generic screens show, the labels,
-// help, examples and values of its spec's and status's fields.
+// contract, a module provides those its manifest lists; every kind has
+// the data its resources hold contributed, says its settings are all
+// there is of it to keep or opts out of backups, and only one of them; a
+// kind whose data is contributed, and that an account can own, has that
+// data exported with the account's archive unless it says why not, and
+// no kind that opts out of backups has its data exported; and every kind,
+// and every notification channel type, has the words the screens show
+// for it in catalogs those screens load, so they can be translated: a
+// kind's names, description, groups and actions, what its actions' forms
+// ask and their results say and, for every kind the generic screens show,
+// the labels, help, examples and values of its spec's and status's
+// fields, and those of its spec's for a hidden kind whose own screens
+// edit it with the generic form; a channel type's name, description and
+// the words of its settings' form.
 func TestEverythingRegisteredIsCovered(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -206,6 +211,11 @@ func TestEverythingRegisteredIsCovered(t *testing.T) {
 				holding++
 			}
 			switch {
+			case !holds && !b.Exclude && !b.SettingsOnly:
+				t.Errorf("nothing says where the data of %s is: contribute it with capabilities.Data, say its settings are all "+
+					"there is of it to keep (store.Backup.SettingsOnly), or say why backups leave it out (store.Backup.Exclude)", info.Name)
+			case b.SettingsOnly && holds:
+				t.Errorf("%s says its settings are all there is of it to keep, and its module contributes data it holds", info.Name)
 			case b.Exclude && holds:
 				t.Errorf("%s opts out of backups (%s), and its module contributes the data it holds", info.Name, b.Reason)
 			case b.Exclude && exported:
@@ -282,7 +292,21 @@ func TestEverythingRegisteredIsCovered(t *testing.T) {
 		for _, k := range kinds {
 			info := k.Info()
 			known[info.Name] = info
-			words, err := kindWords(info, described[info.Name])
+			// A hidden kind's own screens show what they choose of its
+			// fields, in words of their own, unless they edit its spec
+			// with the generic form, as the sign-in providers' editor and
+			// the monitoring settings do: a form says something under
+			// every field, so once the catalogs say it under one of the
+			// kind's fields, they say all the form does.
+			edited := !info.UI.Hidden
+			for file := range catalogs {
+				for id := range catalogs[file] {
+					if strings.HasPrefix(id, kindMessageID(info.Name, "help.")) {
+						edited = true
+					}
+				}
+			}
+			words, err := kindWords(info, described[info.Name], edited)
 			if err != nil {
 				t.Errorf("%s: %v", info.Name, err)
 				continue
@@ -315,6 +339,62 @@ func TestEverythingRegisteredIsCovered(t *testing.T) {
 			t.Fatalf("only %d words of kinds were checked", checked)
 		}
 
+		// The channel types built into the panel, whose settings the
+		// notification settings and people's own security alerts edit
+		// with the generic form, have their words in the screens'
+		// catalog, which both load; an add-on's types, like its kinds,
+		// bring none.
+		screensCatalog := filepath.Join(ui, "app", "screens", "messages", "en.json")
+		screens := load(screensCatalog)
+		types := describeChannelTypes(t, d)
+		channels := map[string]map[string]bool{}
+		for _, ct := range types {
+			words, err := channelTypeWords(ct)
+			if err != nil {
+				t.Errorf("the channel type %s: %v", ct.Name, err)
+				continue
+			}
+			channels[ct.Name] = words
+			for part, required := range words {
+				id := channelMessagePrefix + ct.Name + "." + part
+				text, found := screens[id]
+				switch {
+				case !required:
+				case !found:
+					t.Errorf("%s needs %q, which the screens show for the channel type %s", screensCatalog, id, ct.Name)
+				case strings.TrimSpace(text) == "":
+					t.Errorf("%q is blank", id)
+				case messageArgument.MatchString(quotedLiteral.ReplaceAllString(text, "")):
+					t.Errorf("%q takes an argument or a tag, which the screens never give a channel type's words: %q", id, text)
+				}
+			}
+		}
+		if len(types) < 7 {
+			t.Errorf("the panel serves only %d channel types", len(types))
+		}
+		for _, alert := range d.core.identity.AlertChannelTypes() {
+			if _, served := channels[alert.ID]; !served && !strings.HasPrefix(alert.ID, "provider:") {
+				t.Errorf("security alerts can go to %s, which isn't a channel type the panel serves, so its words aren't checked", alert.ID)
+			}
+		}
+		for file, c := range catalogs {
+			for id := range c {
+				rest, ok := strings.CutPrefix(id, channelMessagePrefix)
+				if !ok {
+					continue
+				}
+				name, part, _ := strings.Cut(rest, ".")
+				switch words, served := channels[name]; {
+				case !served:
+					t.Errorf("%s has %q, and the panel has no channel type %s", file, id, name)
+				case !hasKey(words, part):
+					t.Errorf("%s has %q, which no screen shows for the channel type %s: its settings are as the API describes them", file, id, name)
+				case file != screensCatalog:
+					t.Errorf("%s has %q, which belongs in %s", file, id, screensCatalog)
+				}
+			}
+		}
+
 		// Words for what the panel doesn't have or show, or in a catalog
 		// the screens that show them don't load.
 		for file, c := range catalogs {
@@ -342,7 +422,7 @@ func TestEverythingRegisteredIsCovered(t *testing.T) {
 
 // commonStatus are the fields of every kind's status, which the screens
 // show in words of their own.
-var commonStatus = []string{"phase", "message", "code", "observedGeneration", "conditions"}
+var commonStatus = []string{"phase", "message", "code", "params", "observedGeneration", "conditions"}
 
 // kindWords are the parts of a kind's words the screens may show, each
 // <module>.kinds.<name>.<part> in the UI's catalogs, and whether it must be
@@ -352,65 +432,142 @@ var commonStatus = []string{"phase", "message", "code", "observedGeneration", "c
 // and of its status's, the help under the fields its form has and the
 // examples they show while empty, and the names of their values. A hidden
 // kind's own screens show what they choose of its fields, so their words
-// may be anywhere they load. Paths are as the UI's catalogs name them
-// (ui/src/app/screens/resources/words.ts), with [] for a list's items,
-// whose choices are named as the list's own.
-func kindWords(info *store.KindInfo, d api.KindDescription) (map[string]bool, error) {
+// may be anywhere they load, but for those of its spec when edited says
+// they edit it with the generic form. Paths are as the UI's catalogs name
+// them (ui/src/app/screens/resources/words.ts), with [] for a list's
+// items, whose choices are named as the list's own.
+func kindWords(info *store.KindInfo, d api.KindDescription, edited bool) (map[string]bool, error) {
 	words := map[string]bool{"title": true, "plural": true, "noun": true, "nouns": true, "description": true}
 	for _, g := range info.UI.Groups {
 		words["groups."+g.Name] = true
 	}
-	visible := !info.UI.Hidden
-	// A form's parts are the prefixes of its fields' labels, help, examples
-	// and choices; what a screen only shows has no help or examples.
-	add := func(schema json.RawMessage, prefix, label, choices string, form bool, hints map[string]store.FieldHint, skip []string, required bool) error {
-		fields, err := schemaFields(schema)
-		if err != nil {
-			return err
-		}
-		for _, f := range fields {
-			top, _, _ := strings.Cut(f.path, ".")
-			if slices.Contains(skip, strings.TrimSuffix(top, "[]")) {
-				continue
-			}
-			choicesAt := strings.TrimSuffix(f.path, "[]")
-			for _, v := range f.enum {
-				words[prefix+choices+"."+choicesAt+"."+v] = required
-			}
-			if strings.HasSuffix(f.path, "[]") {
-				continue
-			}
-			words[prefix+label+"."+f.path] = required
-			if form && !f.readOnly {
-				words[prefix+"help."+f.path] = required && f.described
-				if showsExample(f, hints[f.path]) {
-					words[prefix+"placeholders."+f.path] = required
-				}
-			}
-		}
-		return nil
-	}
-	if err := add(d.Spec, "", "fields", "values", true, info.UI.Fields, nil, visible); err != nil {
+	if err := schemaWords(words, d.Spec, "", "fields", "values", true, info.UI.Fields, nil, edited); err != nil {
 		return nil, fmt.Errorf("its spec: %w", err)
 	}
-	if err := add(d.Status, "", "status", "statusValues", false, nil, commonStatus, visible); err != nil {
+	if err := schemaWords(words, d.Status, "", "status", "statusValues", false, nil, commonStatus, !info.UI.Hidden); err != nil {
 		return nil, fmt.Errorf("its status: %w", err)
 	}
 	for _, a := range info.Actions {
 		prefix := "actions." + a.Name + "."
 		words[prefix+"title"], words[prefix+"description"] = true, true
 		if in, ok := d.Inputs[a.Name]; ok {
-			if err := add(in, prefix, "fields", "values", true, nil, nil, true); err != nil {
+			if err := schemaWords(words, in, prefix, "fields", "values", true, nil, nil, true); err != nil {
 				return nil, fmt.Errorf("the input of %s: %w", a.Name, err)
 			}
 		}
 		if out, ok := d.Outputs[a.Name]; ok {
-			if err := add(out, prefix, "output", "outputValues", false, nil, nil, true); err != nil {
+			if err := schemaWords(words, out, prefix, "output", "outputValues", false, nil, nil, true); err != nil {
 				return nil, fmt.Errorf("the result of %s: %w", a.Name, err)
 			}
 		}
 	}
 	return words, nil
+}
+
+// schemaWords adds to words the parts a screen may show of a schema's
+// fields, each under prefix, and whether they must be there: the labels of
+// its fields, under label, and the names of their choices, under choices,
+// and for a form, which hints shape, the help under each field it has and
+// the example it shows while empty, a list's items' among them, which are
+// named after their list. What a screen only shows has no help or
+// examples, and the values of a message with its error code show inside
+// the message. The fields under skip, by the name of the top one, have
+// words of the screens' own. A hint's example on a field no form shows one in,
+// such as a list rather than its items, is an error: nothing shows it.
+func schemaWords(words map[string]bool, schema json.RawMessage, prefix, label, choices string, form bool, hints map[string]store.FieldHint, skip []string, required bool) error {
+	fields, err := schemaFields(schema)
+	if err != nil {
+		return err
+	}
+	paths := map[string]bool{}
+	for _, f := range fields {
+		paths[f.path] = true
+	}
+	examples := map[string]bool{}
+	for _, f := range fields {
+		top, _, _ := strings.Cut(f.path, ".")
+		if slices.Contains(skip, strings.TrimSuffix(top, "[]")) || (!form && codedParams(f.path, paths)) {
+			continue
+		}
+		choicesAt := strings.TrimSuffix(f.path, "[]")
+		for _, v := range f.enum {
+			words[prefix+choices+"."+choicesAt+"."+v] = required
+		}
+		item := strings.HasSuffix(f.path, "[]")
+		if !item {
+			words[prefix+label+"."+f.path] = required
+		}
+		if form && !f.readOnly {
+			if !item {
+				words[prefix+"help."+f.path] = required && f.described
+			}
+			if showsExample(f, hints[f.path]) {
+				words[prefix+"placeholders."+f.path] = required
+				examples[f.path] = true
+			}
+		}
+	}
+	for _, path := range slices.Sorted(maps.Keys(hints)) {
+		if hints[path].Placeholder != "" && !examples[path] {
+			return fmt.Errorf("the hint of %s gives an example, which no form shows in that field", path)
+		}
+	}
+	return nil
+}
+
+// codedParams says whether a field is, or is inside, the values of a
+// message with its error code, which the screens show inside the message,
+// said in the person's language (SchemaFields in
+// ui/src/app/screens/resources/values.tsx).
+func codedParams(path string, paths map[string]bool) bool {
+	parts := strings.Split(path, ".")
+	for i, part := range parts {
+		if part != "params" {
+			continue
+		}
+		parent := strings.Join(parts[:i], ".")
+		if parent != "" {
+			parent += "."
+		}
+		if paths[parent+"code"] && paths[parent+"message"] {
+			return true
+		}
+	}
+	return false
+}
+
+// channelMessagePrefix starts the ids of the words of the notification
+// channel types in the UI's catalogs, as the screens make them
+// (channelTypeWord in ui/src/app/screens/resources/words.ts).
+const channelMessagePrefix = "app.notifications.types."
+
+// channelType is a notification channel type as the panel describes it to
+// the UI, with the JSON Schema of its settings.
+type channelType struct {
+	Name    string          `json:"name"`
+	Secrets []string        `json:"secrets"`
+	Schema  json.RawMessage `json:"schema"`
+}
+
+// channelTypeWords are the parts of a channel type's words the screens may
+// show, each app.notifications.types.<type>.<part> in the UI's catalogs,
+// and whether it must be there: its name and description, and the words of
+// its settings' form, whose secrets are typed into password fields.
+func channelTypeWords(ct channelType) (map[string]bool, error) {
+	words := map[string]bool{"title": true, "description": true}
+	hints := map[string]store.FieldHint{}
+	for _, name := range ct.Secrets {
+		hints[name] = store.FieldHint{Widget: "password", Sensitive: true}
+	}
+	if err := schemaWords(words, ct.Schema, "", "fields", "values", true, hints, nil, true); err != nil {
+		return nil, fmt.Errorf("its settings: %w", err)
+	}
+	return words, nil
+}
+
+func hasKey[V any](m map[string]V, key string) bool {
+	_, ok := m[key]
+	return ok
 }
 
 // showsExample says whether a form shows an example in a field while it is
@@ -579,9 +736,8 @@ func schemaForm(s map[string]any) string {
 	return "json"
 }
 
-// describeKinds is every kind as the panel describes it to the UI, with its
-// schemas (GET /api/v1/kinds/{name}).
-func describeKinds(t *testing.T, d *devServer) map[string]api.KindDescription {
+// adminGet reads the panel's API as an admin would, each answer into into.
+func adminGet(t *testing.T, d *devServer) func(path string, into any) {
 	t.Helper()
 	admin := testActors{"admin": {Type: auth.ActorUser, ID: store.NewID(identity.PrefixUser), Name: "admin", Source: auth.SourceUI,
 		SessionID: string(store.NewID(identity.PrefixSession)), SteppedUpAt: time.Now(), Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}}
@@ -589,9 +745,10 @@ func describeKinds(t *testing.T, d *devServer) map[string]api.KindDescription {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 	h := srv.Handler()
-	get := func(path string, into any) {
+	return func(path string, into any) {
+		t.Helper()
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.Header.Set("Authorization", "Test admin")
 		w := httptest.NewRecorder()
@@ -603,6 +760,25 @@ func describeKinds(t *testing.T, d *devServer) map[string]api.KindDescription {
 			t.Fatalf("GET %s: %v", path, err)
 		}
 	}
+}
+
+// describeChannelTypes is every notification channel type as the panel
+// describes it to the UI, with the schema of its settings (GET
+// /api/v1/notifications/types).
+func describeChannelTypes(t *testing.T, d *devServer) []channelType {
+	t.Helper()
+	var list struct {
+		Types []channelType `json:"types"`
+	}
+	adminGet(t, d)("/api/v1/notifications/types", &list)
+	return list.Types
+}
+
+// describeKinds is every kind as the panel describes it to the UI, with its
+// schemas (GET /api/v1/kinds/{name}).
+func describeKinds(t *testing.T, d *devServer) map[string]api.KindDescription {
+	t.Helper()
+	get := adminGet(t, d)
 	var list struct {
 		Kinds []api.KindDescription `json:"kinds"`
 	}

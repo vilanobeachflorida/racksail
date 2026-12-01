@@ -49,6 +49,7 @@ var Settings = store.Define[SettingsSpec, SettingsStatus](store.KindInfo{
 			"blocklists": {Order: 2, Advanced: true}, "mailProbe": {Order: 3, Advanced: true, Placeholder: "gmail-smtp-in.l.google.com:25"},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithDefaults(func(ctx context.Context, obj *store.Object[SettingsSpec, SettingsStatus]) error {
 	if obj.Spec.Blocklists == nil {
 		obj.Spec.Blocklists = slices.Clone(defaultBlocklists)
@@ -100,6 +101,7 @@ var Interface = store.Define[InterfaceSpec, InterfaceStatus](store.KindInfo{
 			"name": {CreateOnly: true}, "type": {CreateOnly: true, Widget: "select"}, "note": {Widget: "textarea"},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithDefaults(func(ctx context.Context, obj *store.Object[InterfaceSpec, InterfaceStatus]) error {
 	if obj.Spec.DHCP == "" {
 		obj.Spec.DHCP = DHCPNone
@@ -144,6 +146,7 @@ var Address = store.Define[AddressSpec, AddressStatus](store.KindInfo{
 			"owner": {Widget: "resource"}, "note": {Widget: "textarea"},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithDefaults(func(ctx context.Context, obj *store.Object[AddressSpec, AddressStatus]) error {
 	if a, err := netip.ParseAddr(obj.Spec.Address); err == nil {
 		obj.Spec.Address = a.Unmap().String()
@@ -167,6 +170,7 @@ var Route = store.Define[RouteSpec, RouteStatus](store.KindInfo{
 			"metric": {Advanced: true}, "onLink": {Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // Bridge is network.bridge.
@@ -186,6 +190,7 @@ var Bridge = store.Define[BridgeSpec, BridgeStatus](store.KindInfo{
 			"auto": {Advanced: true}, "stp": {Advanced: true}, "note": {Widget: "textarea", Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithOwners(bridgeOwners)
 
 // Firewall is network.firewall.
@@ -225,6 +230,7 @@ var Firewall = store.Define[FirewallSpec, FirewallStatus](store.KindInfo{
 			{Name: "Logging", Fields: []string{"logDrops"}, Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithDefaults(func(ctx context.Context, obj *store.Object[FirewallSpec, FirewallStatus]) error {
 	for i, c := range obj.Spec.Countries {
 		obj.Spec.Countries[i] = strings.ToUpper(strings.TrimSpace(c))
@@ -245,6 +251,7 @@ var Opening = store.Define[OpeningSpec, OpeningStatus](store.KindInfo{
 		Columns: []store.Column{{Field: "spec.owner", Format: "link"}, {Field: "spec.ownerKind"}, {Field: "status.phase", Format: "status"}},
 		Fields:  map[string]store.FieldHint{"owner": {Widget: "resource", CreateOnly: true}, "ownerKind": {CreateOnly: true}},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validateOpening).WithOwners(func(obj, old *store.Object[OpeningSpec, OpeningStatus]) ([]store.ID, bool) {
 	// Openings are their resource's, which network.firewall opens and
 	// closes them for, whoever may change it.
@@ -275,6 +282,7 @@ var FailoverProvider = store.Define[FailoverProviderSpec, FailoverProviderStatus
 			"password": {Sensitive: true, Widget: "password"}, "username": {Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(func(ctx context.Context, obj, old *store.Object[FailoverProviderSpec, FailoverProviderStatus]) error {
 	var fields []i18n.FieldError
 	if !providerNamePattern.MatchString(obj.Spec.Provider) {

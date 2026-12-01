@@ -270,7 +270,7 @@ export function AppPasswords({ mailbox }: { mailbox: MailMailbox }) {
         {intl.formatMessage(t("mail.apps.description"))}
       </p>
       {allowed(`${kinds.appPassword}.create`) ? (
-        <Button className="self-start" onClick={() => setAdding(true)}>
+        <Button aria-haspopup="dialog" className="self-start" onClick={() => setAdding(true)}>
           <Plus aria-hidden="true" />
           {intl.formatMessage(t("mail.apps.new"))}
         </Button>
@@ -771,7 +771,7 @@ export function Imports({ mailbox }: { mailbox: MailMailbox }) {
         {intl.formatMessage(t("mail.imports.description"))}
       </p>
       {allowed(`${kinds.import}.create`) ? (
-        <Button className="self-start" onClick={() => setAdding(true)}>
+        <Button aria-haspopup="dialog" className="self-start" onClick={() => setAdding(true)}>
           <Plus aria-hidden="true" />
           {intl.formatMessage(t("mail.imports.new"))}
         </Button>

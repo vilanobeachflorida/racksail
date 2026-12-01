@@ -45,6 +45,7 @@ import {
 import { toast } from "@/design/components/ui/toaster";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
+import { codedText } from "@/lib/coded";
 import { useFormat } from "@/lib/format";
 import {
   exportWorkflow,
@@ -517,7 +518,7 @@ function WorkflowScreen() {
                 <p className="text-muted-foreground">{spec.description}</p>
               ) : null}
               {workflow.status?.message ? (
-                <p className="text-muted-foreground text-sm">{workflow.status.message}</p>
+                <p className="text-muted-foreground text-sm">{codedText(intl, workflow.status)}</p>
               ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -530,7 +531,11 @@ function WorkflowScreen() {
                 </Button>
               ) : null}
               {can("run") ? (
-                <Button onClick={() => setRunning(true)} disabled={Boolean(spec.disabled)}>
+                <Button
+                  aria-haspopup="dialog"
+                  onClick={() => setRunning(true)}
+                  disabled={Boolean(spec.disabled)}
+                >
                   <Play aria-hidden="true" />
                   {intl.formatMessage(m("automations.workflow.run"))}
                 </Button>

@@ -68,6 +68,7 @@ var ProviderKind = store.Define[ProviderSpec, ProviderStatus](store.KindInfo{
 			"newUserGrants": {Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validateProvider)
 
 func init() {
@@ -166,9 +167,9 @@ func (r providerReconciler) Apply(ctx context.Context, obj *store.Object[Provide
 	}
 	if !obj.Deleted() && !r.s.provided(obj.Spec) {
 		e := providerMissing(obj.Spec)
-		st.Phase, st.Message, st.Code = store.PhaseDegraded, e.Message, e.Code
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseDegraded, e.Message, e.Code, e.Params
 		st.SetCondition(store.Condition{
-			Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ProviderMissing", Message: e.Message, Code: e.Code,
+			Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ProviderMissing", Message: e.Message, Code: e.Code, Params: e.Params,
 			ObservedGeneration: obj.Generation,
 		}, now)
 	}

@@ -147,7 +147,7 @@ export default function CustomerScreen() {
         </div>
         <div className="flex flex-wrap gap-2">
           {may(primary) ? (
-            <Button onClick={() => launch(primary)}>
+            <Button aria-haspopup="dialog" onClick={() => launch(primary)}>
               <PrimaryIcon aria-hidden="true" />
               {t(m("hosting.action"), { action: primary })}
             </Button>
@@ -296,15 +296,19 @@ export default function CustomerScreen() {
               ) : null}
               {Object.keys(c.spec.overrides ?? {}).length > 0 ? (
                 <Fact label={t(m("hosting.customer.overrides"))}>
-                  {Object.entries(c.spec.overrides ?? {})
-                    .map(([meter, v]) => {
+                  {intl.formatList(
+                    Object.entries(c.spec.overrides ?? {}).map(([meter, v]) => {
                       const line = st?.usage?.find((l) => l.meter === meter);
                       const amount = line
                         ? formatAmount(f, limits[meter] ?? v, line.unit)
                         : f.number(limits[meter] ?? v);
-                      return `${meterWords.title(meter, line?.title)}: ${amount}`;
-                    })
-                    .join(", ")}
+                      return t(m("hosting.customer.override"), {
+                        meter: meterWords.title(meter, line?.title),
+                        amount,
+                      });
+                    }),
+                    { type: "unit" },
+                  )}
                 </Fact>
               ) : null}
               {st?.addresses?.length ? (
@@ -317,7 +321,10 @@ export default function CustomerScreen() {
               <Fact label={t(m("hosting.customer.contact"))}>
                 {c.spec.contact?.email
                   ? c.spec.contact.name
-                    ? `${c.spec.contact.name} <${c.spec.contact.email}>`
+                    ? t(m("hosting.customer.contactName"), {
+                        name: c.spec.contact.name,
+                        email: c.spec.contact.email,
+                      })
                     : c.spec.contact.email
                   : t(m("hosting.customer.noContact"))}
               </Fact>

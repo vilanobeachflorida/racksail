@@ -63,6 +63,7 @@ var Billing = store.Define[BillingSpec, BillingStatus](store.KindInfo{
 			"usageReports": {Widget: "toggle"}, "disabled": {Widget: "toggle", Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validateBilling)
 
 var eventPatternPattern = regexp.MustCompile(`^hosting(\.[a-z*][a-z0-9_*]*){1,2}$`)

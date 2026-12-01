@@ -230,6 +230,7 @@ function ComparisonView({
         <div className="flex flex-wrap gap-2">
           {allowed("performance.comparison.roll_back") && !rolledBack ? (
             <Button
+              aria-haspopup="dialog"
               variant={status.verdict === "worse" ? "default" : "outline"}
               onClick={() => act("roll_back")}
             >
@@ -241,7 +242,7 @@ function ComparisonView({
           status.verdict === "worse" &&
           !spec.kept &&
           !rolledBack ? (
-            <Button variant="outline" onClick={() => act("keep")}>
+            <Button aria-haspopup="dialog" variant="outline" onClick={() => act("keep")}>
               {intl.formatMessage(m("performance.comparison.keep"))}
             </Button>
           ) : null}

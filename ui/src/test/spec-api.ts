@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createIntl } from "react-intl";
@@ -6,6 +6,7 @@ import { parse as parseYAML } from "yaml";
 import type { Kind } from "@/app/screens/resources/kinds";
 import { type ApiClient, createApiClient } from "@/lib/api/client";
 import { createFormatters } from "@/lib/format";
+import { trackedFiles } from "../../scripts/tracked.mjs";
 import { json } from "./render";
 
 /**
@@ -141,8 +142,24 @@ const site = "https://παράδειγμα.ελ/";
 /** The values in answers that screens show as they are and aren't all Greek. */
 export const latinData: readonly string[] = [site];
 
-/** A value of a schema, made from the schema alone, with lists and maps of one item or, empty, of none. */
-export function sample(given: Schema, depth = 0, empty = false): unknown {
+/** What a sample holds: lists and maps of one item or, empty, of none, and with full, every optional field. */
+export interface SampleOptions {
+  empty?: boolean;
+  full?: boolean;
+  /** How many more optional fields a full sample may fill, so schemas that nest deep stay small. */
+  budget?: { left: number };
+}
+
+/** The most optional fields one full answer fills. */
+const optionalFields = 2000;
+
+/** A value of a schema, made from the schema alone. */
+export function sample(given: Schema, depth = 0, givenOptions: SampleOptions = {}): unknown {
+  const options =
+    givenOptions.full && !givenOptions.budget
+      ? { ...givenOptions, budget: { left: optionalFields } }
+      : givenOptions;
+  const { empty = false, full = false, budget } = options;
   const schema = resolve(given);
   if (schema.const !== undefined) {
     return schema.const;
@@ -151,11 +168,11 @@ export function sample(given: Schema, depth = 0, empty = false): unknown {
     return schema.enum.find((v) => v !== null) ?? null;
   }
   if (schema.allOf?.length) {
-    return Object.assign({}, ...schema.allOf.map((s) => sample(s, depth, empty)));
+    return Object.assign({}, ...schema.allOf.map((s) => sample(s, depth, options)));
   }
   const variant = schema.oneOf?.[0] ?? schema.anyOf?.[0];
   if (variant) {
-    return sample(variant, depth, empty);
+    return sample(variant, depth, options);
   }
   const type = Array.isArray(schema.type) ? schema.type.find((t) => t !== "null") : schema.type;
   switch (type) {
@@ -163,20 +180,28 @@ export function sample(given: Schema, depth = 0, empty = false): unknown {
       if (depth > 6) {
         return {};
       }
-      // Only what the API always sends: an optional field left out is one
-      // that isn't set, such as a network change nobody has to keep.
+      // Only what the API always sends, unless full: an optional field
+      // left out is one that isn't set, such as a network change nobody
+      // has to keep, and set, it shows the parts of a screen it adds. A
+      // full sample fills them as deep as screens show settings, within
+      // its budget.
       const required = new Set(schema.required ?? []);
-      const fields = Object.entries(schema.properties ?? {})
-        .filter(([key]) => required.has(key))
-        .map(([key, value]) => [key, sample(value, depth + 1, empty)]);
+      const optional = full && depth <= 4 && budget !== undefined && budget.left > 0;
+      const kept = Object.entries(schema.properties ?? {}).filter(
+        ([key]) => optional || required.has(key),
+      );
+      if (optional) {
+        budget.left -= kept.length;
+      }
+      const fields = kept.map(([key, value]) => [key, sample(value, depth + 1, options)]);
       const more = schema.additionalProperties;
       if (fields.length === 0 && more && typeof more === "object" && !empty) {
-        fields.push([dataWord, sample(more, depth + 1, empty)]);
+        fields.push([dataWord, sample(more, depth + 1, options)]);
       }
       return Object.fromEntries(fields);
     }
     case "array":
-      return empty || !schema.items || depth > 6 ? [] : [sample(schema.items, depth + 1, empty)];
+      return empty || !schema.items || depth > 6 ? [] : [sample(schema.items, depth + 1, options)];
     case "string":
       switch (schema.format) {
         case "date-time":
@@ -225,16 +250,13 @@ function describedKinds(): Kind[] {
 /** The kinds every fake panel of this file describes. */
 export const kinds: readonly Kind[] = describedKinds();
 
-/** The modules' manifests, by id. */
+/** The modules' manifests, by id: those git tracks, as the binary embeds them. */
 export const manifests: Readonly<Record<string, Record<string, unknown>>> = Object.fromEntries(
-  readdirSync(join(repo, "modules"))
-    .filter((id) => existsSync(join(repo, "modules", id, "manifest.yaml")))
-    .map((id) => [
-      id,
-      parseYAML(readFileSync(join(repo, "modules", id, "manifest.yaml"), "utf8")) as Record<
-        string,
-        unknown
-      >,
+  trackedFiles(join(repo, "modules"))
+    .filter((file) => /^[^/]+\/manifest\.yaml$/.test(file))
+    .map((file) => [
+      file.slice(0, file.indexOf("/")),
+      parseYAML(readFileSync(join(repo, "modules", file), "utf8")) as Record<string, unknown>,
     ]),
 );
 
@@ -305,8 +327,8 @@ export function formattedValues(locale: string): string[] {
 const owner = "ψκ_01";
 
 /** A module as the panel describes it: on, with its resource and its manifest. */
-function moduleInfo(id: string, empty: boolean): unknown {
-  const info = sample({ $ref: "#/components/schemas/ModuleInfo" }, 0, empty) as Record<
+function moduleInfo(id: string, options: SampleOptions): unknown {
+  const info = sample({ $ref: "#/components/schemas/ModuleInfo" }, 0, options) as Record<
     string,
     unknown
   >;
@@ -365,6 +387,8 @@ export interface SpecApiOptions {
   routes?: Record<string, Route>;
   /** Whether lists and maps hold nothing, as on a panel nobody has used yet. */
   empty?: boolean;
+  /** Whether answers hold every optional field too, as on a panel whose every setting is set. */
+  full?: boolean;
 }
 
 /**
@@ -372,7 +396,12 @@ export interface SpecApiOptions {
  * value made from its schema, the kinds with the panel's and the modules
  * with their manifests, or from the given routes.
  */
-export function specApi({ routes = {}, empty = false }: SpecApiOptions = {}): ApiClient {
+export function specApi({
+  routes = {},
+  empty = false,
+  full = false,
+}: SpecApiOptions = {}): ApiClient {
+  const options: SampleOptions = { empty, full };
   const byName = new Map(kinds.map((k) => [k.name, k]));
   return createApiClient({
     baseUrl: "http://panel.test",
@@ -392,11 +421,11 @@ export function specApi({ routes = {}, empty = false }: SpecApiOptions = {}): Ap
       }
       // A panel nobody has used yet has its modules on all the same.
       if (request.method === "GET" && pathname === "/api/v1/modules") {
-        return json({ modules: Object.keys(manifests).map((id) => moduleInfo(id, empty)) });
+        return json({ modules: Object.keys(manifests).map((id) => moduleInfo(id, options)) });
       }
       const module = /^\/api\/v1\/modules\/([^/]+)$/.exec(pathname);
       if (request.method === "GET" && module) {
-        return json(moduleInfo(decodeURIComponent(module[1] ?? ""), empty));
+        return json(moduleInfo(decodeURIComponent(module[1] ?? ""), options));
       }
       const op =
         pathname === "/api/v1/session" ? undefined : operationFor(request.method, pathname);
@@ -406,7 +435,16 @@ export function specApi({ routes = {}, empty = false }: SpecApiOptions = {}): Ap
       if (!op.answer) {
         return new Response(null, { status: 204 });
       }
-      const answer = sample(op.answer, 0, empty);
+      const answer = sample(op.answer, 0, options);
+      // The page a cursor asks for is the last, so reading every page ends.
+      if (
+        new URL(request.url).searchParams.has("cursor") &&
+        answer !== null &&
+        typeof answer === "object" &&
+        "next" in answer
+      ) {
+        delete (answer as { next?: unknown }).next;
+      }
       const of = request.method === "GET" ? kindAt(pathname) : undefined;
       return json(of ? ofKind(answer, of) : answer);
     },

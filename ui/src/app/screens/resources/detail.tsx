@@ -19,6 +19,7 @@ import {
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
 import { toast } from "@/design/components/ui/toaster";
+import { codedText } from "@/lib/coded";
 import type { FieldHint } from "@/lib/forms/model";
 import type { JSONSchema } from "@/lib/schema";
 import { EventTimeline } from "../events/list";
@@ -46,7 +47,14 @@ import { PhaseBadge, SchemaFields, type ValueContext, When } from "./values";
 import { statusWords } from "./words";
 
 /** The status fields every kind shares, which the status tab shows on their own. */
-const commonFields = new Set(["phase", "message", "code", "observedGeneration", "conditions"]);
+const commonFields = new Set([
+  "phase",
+  "message",
+  "code",
+  "params",
+  "observedGeneration",
+  "conditions",
+]);
 
 /** A resource's ID, which people copy into tickets, commands and the API. */
 function CopyID({ id }: { id: string }) {
@@ -123,7 +131,7 @@ function ConditionsTable({ conditions }: { conditions: Condition[] }) {
                   {c.reason}
                 </span>
               ) : null}
-              {c.message ? <p className="text-muted-foreground">{c.message}</p> : null}
+              {c.message ? <p className="text-muted-foreground">{codedText(intl, c)}</p> : null}
             </td>
             <td className="py-2 text-muted-foreground">
               <When time={c.lastTransitionTime} />
@@ -307,6 +315,7 @@ export default function ResourceDetail() {
             ) : null}
             {may("delete") ? (
               <Button
+                aria-haspopup="dialog"
                 variant="outline"
                 onClick={() =>
                   changes.launch({
@@ -331,7 +340,7 @@ export default function ResourceDetail() {
           tone={phase === "failed" ? "danger" : "warning"}
           title={intl.formatMessage(m.phase, { phase })}
         >
-          {status.message}
+          {codedText(intl, status)}
         </Alert>
       ) : null}
 
@@ -381,7 +390,11 @@ export default function ResourceDetail() {
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <PhaseBadge phase={phase} />
-              <p>{status.message || intl.formatMessage(m.phaseHelp, { phase })}</p>
+              <p>
+                {status.message
+                  ? codedText(intl, status)
+                  : intl.formatMessage(m.phaseHelp, { phase })}
+              </p>
               <p className="text-muted-foreground text-xs">
                 {intl.formatMessage(m.observed, {
                   observed: status.observedGeneration ?? 0,

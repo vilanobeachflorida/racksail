@@ -32,6 +32,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/design/components/ui/table";
+import { joinDetails } from "@/design/words";
 import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
 import { type Previewer, type Sender, useStorageChange } from "./change";
@@ -796,8 +797,14 @@ function PoolDetail() {
                         <span className="font-medium">{d.serial}</span>
                       )}
                       <span className="font-mono text-muted-foreground text-xs">
-                        {d.slot ? `${d.slot} · ` : ""}
-                        {d.device ?? ""}
+                        {joinDetails(intl, [
+                          d.slot,
+                          d.device ? (
+                            <span key="device" translate="no">
+                              {d.device}
+                            </span>
+                          ) : null,
+                        ])}
                       </span>
                     </span>
                   </TableCell>

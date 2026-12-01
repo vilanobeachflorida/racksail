@@ -7,6 +7,7 @@ import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
 import { EmptyState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
+import { codedText } from "@/lib/coded";
 import { useFormat } from "@/lib/format";
 import {
   base,
@@ -106,6 +107,7 @@ function DestinationScreen() {
                 ) : null}
                 {allowed("backups.destination.delete") ? (
                   <Button
+                    aria-haspopup="dialog"
                     variant="outline"
                     onClick={() =>
                       change.launch({
@@ -143,7 +145,7 @@ function DestinationScreen() {
           />
           {d.status?.message && d.status.phase === "failed" ? (
             <Alert tone="danger" title={intl.formatMessage(m("backups.dest.failedState"))}>
-              {d.status.message}
+              {codedText(intl, d.status)}
             </Alert>
           ) : null}
           <Facts label={intl.formatMessage(m("backups.dest.facts"))}>

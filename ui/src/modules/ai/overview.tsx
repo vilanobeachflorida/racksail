@@ -96,7 +96,7 @@ function Conversations() {
       description={intl.formatMessage(m("ai.overview.history.description"))}
       actions={
         rows.length > 0 ? (
-          <Button variant="outline" onClick={() => setConfirm(true)}>
+          <Button aria-haspopup="dialog" variant="outline" onClick={() => setConfirm(true)}>
             {intl.formatMessage(m("ai.history.deleteAll"))}
           </Button>
         ) : null

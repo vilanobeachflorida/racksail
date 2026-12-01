@@ -252,6 +252,7 @@ function Access({ resource }: ResourceContext) {
                   <TableCell className="text-end">
                     {p.access === "none" ? (
                       <Button
+                        aria-haspopup="dialog"
                         variant="outline"
                         size="sm"
                         aria-label={intl.formatMessage(m("home.access.giveTo"), {
@@ -265,6 +266,7 @@ function Access({ resource }: ResourceContext) {
                     ) : null}
                     {p.access === "granted" ? (
                       <Button
+                        aria-haspopup="dialog"
                         variant="ghost"
                         size="sm"
                         aria-label={intl.formatMessage(m("home.access.takeFrom"), {

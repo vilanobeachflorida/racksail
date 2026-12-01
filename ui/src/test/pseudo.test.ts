@@ -26,6 +26,15 @@ describe("the untranslated text sweep", () => {
     ]);
   });
 
+  it("passes what the browser formats, all of the text or of a stretch between messages", () => {
+    document.body.innerHTML =
+      "<p>1 byte</p><p>Άλφα[, ]1 byte[, ]</p><p>[Šíżé]: 1 byte</p><p>1 byte free</p>";
+    expect(untranslatedText(document.body, ["1 byte"])).toEqual([
+      'text ": 1 byte" in <p>',
+      'text "1 byte free" in <p>',
+    ]);
+  });
+
   it("passes values marked as not to translate, and only those", () => {
     document.body.innerHTML =
       "<p>[Ţýþéš] <span translate='no'>AAAA</span></p>" +

@@ -134,6 +134,8 @@ func installationInfo(name, prefix, plural string, scope store.ScopeLevel, title
 			Columns: []store.Column{{Field: "spec.version"}, {Field: "spec.catalogName", Format: "badge"}, {Field: "status.phase", Format: "status"}, {Field: "status.upgrade"}},
 			Fields:  map[string]store.FieldHint{"recipe": {Widget: "code", Advanced: true}},
 		},
+		// What it created keeps its own data, which its kinds' modules contribute.
+		Backup: store.Backup{SettingsOnly: true},
 	}
 }
 
@@ -1449,7 +1451,7 @@ func (r installationReconciler) Apply(ctx context.Context, obj *store.Object[Ins
 			if err != nil {
 				err = ErrUpstream.Wrap(err, "name", obj.Spec.Name, "version", obj.Spec.Version, "reason", strings.TrimSuffix(reasonOf(err), "."))
 				e := i18n.From(err)
-				st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
+				st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
 				return st, err
 			}
 			verified = append(verified, v)

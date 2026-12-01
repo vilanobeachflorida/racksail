@@ -443,7 +443,7 @@ function Zones({ start }: { start?: "new" | "reverse" }) {
         <div className="flex flex-wrap gap-2">
           {mayCreate ? (
             <>
-              <Button onClick={() => setDialog("new")}>
+              <Button aria-haspopup="dialog" onClick={() => setDialog("new")}>
                 <Plus aria-hidden="true" />
                 {intl.formatMessage(m("dns.zones.add"))}
               </Button>
@@ -454,7 +454,11 @@ function Zones({ start }: { start?: "new" | "reverse" }) {
                 </Link>
               </Button>
               {mayReverse ? (
-                <Button variant="outline" onClick={() => setDialog("reverse")}>
+                <Button
+                  aria-haspopup="dialog"
+                  variant="outline"
+                  onClick={() => setDialog("reverse")}
+                >
                   {intl.formatMessage(m("dns.zones.addReverse"))}
                 </Button>
               ) : null}
@@ -498,7 +502,7 @@ function Zones({ start }: { start?: "new" | "reverse" }) {
                 ? {
                     action: (
                       <>
-                        <Button onClick={() => setDialog("new")}>
+                        <Button aria-haspopup="dialog" onClick={() => setDialog("new")}>
                           <Plus aria-hidden="true" />
                           {intl.formatMessage(m("dns.zones.add"))}
                         </Button>

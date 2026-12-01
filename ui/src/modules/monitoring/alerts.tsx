@@ -183,6 +183,7 @@ function Rules() {
                     (r.spec.channels ?? []).length > 0 &&
                     allowed("monitoring.alert_rule.test") ? (
                       <Button
+                        aria-haspopup="dialog"
                         size="sm"
                         variant="outline"
                         onClick={() =>

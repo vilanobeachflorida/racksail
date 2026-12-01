@@ -273,6 +273,7 @@ function Jobs({ site, kind }: { site: Site; kind: Kind }) {
             </span>
             {mayRun ? (
               <Button
+                aria-haspopup="dialog"
                 variant="outline"
                 size="sm"
                 busy={flow.busy}
@@ -357,6 +358,7 @@ function Staging({ site, kind }: { site: Site; kind: Kind }) {
             </div>
           ) : null}
           <Button
+            aria-haspopup="dialog"
             variant="outline"
             busy={flow.busy}
             onClick={() =>

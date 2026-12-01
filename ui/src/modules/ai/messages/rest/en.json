@@ -125,5 +125,6 @@
   "ai.kinds.provider.help.settings": "For an add-on's provider, what the add-on is sent with each question besides the API key, such as a region",
   "ai.kinds.provider.help.type": "The API it speaks: OpenAI-compatible (OpenAI, OpenRouter, Mistral, Groq, Ollama, LM Studio, vLLM), Anthropic, Google Gemini, or an add-on's, which listAiProviderTypes lists",
   "ai.kinds.provider.placeholders.baseUrl": "https://api.openai.com/v1",
+  "ai.kinds.provider.placeholders.models[]": "gpt-4o-mini",
   "ai.kinds.provider.placeholders.name": "openai"
 }

@@ -330,6 +330,7 @@ function ArchiveRow({ archive }: { archive: Archive }) {
           ) : null}
           {kind && allowed("backups.archive.delete") ? (
             <Button
+              aria-haspopup="dialog"
               size="sm"
               variant="ghost"
               aria-label={intl.formatMessage(m("backups.archives.delete"))}

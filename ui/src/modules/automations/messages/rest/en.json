@@ -1,5 +1,7 @@
 {
   "automations.description": "Workflows that run on a schedule, on events, from a signed webhook or by hand, with approvals, dry runs and a full history.",
+  "automations.settings.title": "Automations",
+  "automations.settings.description": "How many runs go on at once, how long their history is kept, and how much events and webhooks may start.",
   "automations.command.new": "New automation",
   "automations.command.import": "Import an automation from YAML",
   "automations.command.automations": "Go to automations",

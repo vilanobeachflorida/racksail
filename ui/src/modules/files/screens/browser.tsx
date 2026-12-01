@@ -294,11 +294,19 @@ export function FileBrowser({
                   e.target.value = "";
                 }}
               />
-              <Button variant="outline" onClick={() => setAsking({ what: "folder" })}>
+              <Button
+                aria-haspopup="dialog"
+                variant="outline"
+                onClick={() => setAsking({ what: "folder" })}
+              >
                 <FolderPlus aria-hidden="true" />
                 {intl.formatMessage(m("files.browser.newFolder"))}
               </Button>
-              <Button variant="outline" onClick={() => setAsking({ what: "file" })}>
+              <Button
+                aria-haspopup="dialog"
+                variant="outline"
+                onClick={() => setAsking({ what: "file" })}
+              >
                 <FilePlus aria-hidden="true" />
                 {intl.formatMessage(m("files.browser.newFile"))}
               </Button>
@@ -411,6 +419,7 @@ export function FileBrowser({
             {intl.formatMessage(m("files.browser.selected"), { count: chosen.length })}
           </span>
           <Button
+            aria-haspopup="dialog"
             size="sm"
             variant="ghost"
             onClick={() => setAsking({ what: "move", entries: chosen })}
@@ -419,6 +428,7 @@ export function FileBrowser({
             {intl.formatMessage(m("files.action.move"))}
           </Button>
           <Button
+            aria-haspopup="dialog"
             size="sm"
             variant="ghost"
             onClick={() => setAsking({ what: "copy", entries: chosen })}
@@ -427,6 +437,7 @@ export function FileBrowser({
             {intl.formatMessage(m("files.action.copy"))}
           </Button>
           <Button
+            aria-haspopup="dialog"
             size="sm"
             variant="ghost"
             onClick={() => setAsking({ what: "compress", entries: chosen })}
@@ -435,6 +446,7 @@ export function FileBrowser({
             {intl.formatMessage(m("files.action.compress"))}
           </Button>
           <Button
+            aria-haspopup="dialog"
             size="sm"
             variant="ghost"
             onClick={() => setAsking({ what: "permissions", entries: chosen })}
@@ -443,6 +455,7 @@ export function FileBrowser({
             {intl.formatMessage(m("files.action.permissions"))}
           </Button>
           <Button
+            aria-haspopup="dialog"
             size="sm"
             variant="ghost"
             onClick={() => setAsking({ what: "delete", entries: chosen })}

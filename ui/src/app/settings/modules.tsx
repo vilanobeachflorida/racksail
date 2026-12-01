@@ -34,12 +34,13 @@ import { EmptyState, ErrorState, type Status, StatusDot } from "@/design/compone
 import { toast } from "@/design/components/ui/toaster";
 import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
+import { codedText } from "@/lib/coded";
 import { errorMessage } from "@/lib/errors";
 import { useFormat } from "@/lib/format";
-import { selectKey } from "@/lib/i18n";
+import { loadRestMessages, selectKey, useShownLocale } from "@/lib/i18n";
 import { SettingsSections } from "../contributions";
 import { messages } from "../messages";
-import { useModules, useRestsReady } from "../modules";
+import { RestWords, useModules } from "../modules";
 import { moduleSettingsMessages as m } from "../screens/messages";
 import { ChangeDialog, useChangeFlow } from "./change-flow";
 import { saveJSON, useResourceUpdates } from "./live";
@@ -96,7 +97,10 @@ function keepsResources(info: ModuleInfo): boolean {
 /**
  * A module's name and description in the person's language, from the
  * catalogs its entry and rest bring, or its manifest's for a module the
- * panel has no screens for.
+ * panel has no screens for. A module whose rest hasn't loaded, as one
+ * that is off, is described by its rest's words, which the page loads
+ * without the rest's code: every rest describes its module as
+ * <id>.description.
  */
 function useModuleWords(): (man: Pick<ModuleInfo["manifest"], "id" | "name" | "description">) => {
   name: string;
@@ -107,12 +111,41 @@ function useModuleWords(): (man: Pick<ModuleInfo["manifest"], "id" | "name" | "d
   return useCallback(
     (man) => {
       const shown = modules.find((module) => module.id === man.id);
+      const described = `${man.id}.description`;
       return {
         name: shown ? intl.formatMessage(shown.name) : man.name,
-        description: shown?.description ? intl.formatMessage(shown.description) : man.description,
+        description: shown?.description
+          ? intl.formatMessage(shown.description)
+          : shown && Object.hasOwn(intl.messages, described)
+            ? intl.formatMessage({ id: described })
+            : man.description,
       };
     },
     [intl, modules],
+  );
+}
+
+/**
+ * The page, once the words of every module's rest have loaded, those of
+ * the modules that are off among them, which the shell doesn't load: the
+ * page describes every module, and loads no rest's code to.
+ */
+export default function ModulesSettings() {
+  const locale = useShownLocale();
+  const ids = useModules().map((module) => module.id);
+  const words = useQuery({
+    queryKey: ["modules", "rest-words", locale, ids.join(" ")],
+    queryFn: () => loadRestMessages(locale, ids),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  if (words.isError) {
+    // The route's error screen says what went wrong and offers to retry.
+    throw words.error;
+  }
+  return (
+    <RestWords words={words.data ?? {}}>
+      <Modules ready={words.isSuccess} />
+    </RestWords>
   );
 }
 
@@ -393,7 +426,7 @@ function ModuleCard({
           <Alert tone="warning" title={intl.formatMessage(m.modulesCantRun)}>
             <ul className="list-disc ps-4">
               {problems.map((p) => (
-                <li key={p}>{p}</li>
+                <li key={`${p.code}:${p.message}`}>{codedText(intl, p)}</li>
               ))}
             </ul>
           </Alert>
@@ -438,7 +471,7 @@ function ModuleCard({
 }
 
 /** Every module, with turning them on, off and removing them, each previewed first. */
-export default function ModulesSettings() {
+function Modules({ ready }: { ready: boolean }) {
   const intl = useIntl();
   const api = useApi();
   const flow = useChangeFlow();
@@ -448,8 +481,6 @@ export default function ModulesSettings() {
   const [removing, setRemoving] = useState<ModuleInfo | null>(null);
   const searchId = useId();
   const words = useModuleWords();
-  // Modules that are off are listed too, with their words.
-  const ready = useRestsReady(useModules());
   const list = useQuery({
     queryKey: ["modules"],
     queryFn: () => unwrap(api.GET("/api/v1/modules")),
@@ -570,8 +601,12 @@ export default function ModulesSettings() {
                 {skipped.map((s) => (
                   <li key={s.module}>
                     {intl.formatMessage(m.modulesSkippedItem, {
-                      module: s.module,
-                      reason: s.reason,
+                      module: words({ id: s.module, name: s.module, description: "" }).name,
+                      reason: codedText(intl, {
+                        code: s.code,
+                        message: s.reason,
+                        params: s.params,
+                      }),
                     })}
                   </li>
                 ))}

@@ -156,6 +156,7 @@ var Profile = store.Define[ProfileSpec, ProfileStatus](store.KindInfo{
 		Columns: []store.Column{{Field: "spec.target", Format: "link"}, {Field: "spec.autoTune.enabled"}, {Field: "status.suggestions"}, {Field: "status.phase", Format: "status"}},
 		Fields:  map[string]store.FieldHint{"target": {Widget: "resource", CreateOnly: true}},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // PresetPHP are the PHP settings an app preset gives a site. A setting
@@ -223,6 +224,7 @@ var Preset = store.Define[PresetSpec, PresetStatus](store.KindInfo{
 		Columns: []store.Column{{Field: "spec.site", Format: "link"}, {Field: "spec.app", Format: "badge"}, {Field: "status.phase", Format: "status"}},
 		Fields:  map[string]store.FieldHint{"site": {Widget: "resource", Kind: kindSite, CreateOnly: true}, "previous": {Advanced: true}},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // FieldChange is one setting a change sets, with what it was.
@@ -397,6 +399,7 @@ var Comparison = store.Define[ComparisonSpec, ComparisonStatus](store.KindInfo{
 			"rolledBack": {Advanced: true}, "kept": {Advanced: true}, "madeBy": {Advanced: true}, "params": {Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // CapacityTestSpec is a load test of one of the account's own sites.
@@ -492,6 +495,7 @@ var CapacityTest = store.Define[CapacityTestSpec, CapacityTestStatus](store.Kind
 		Columns: []store.Column{{Field: "spec.site", Format: "link"}, {Field: "status.last.capacityRps"}, {Field: "status.last.finished", Format: "date"}, {Field: "status.phase", Format: "status"}},
 		Fields:  map[string]store.FieldHint{"site": {Widget: "resource", Kind: kindSite, CreateOnly: true}},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // ObjectCacheSpec is an object cache for a site.
@@ -542,6 +546,8 @@ var ObjectCache = store.Define[ObjectCacheSpec, ObjectCacheStatus](store.KindInf
 			"server": {Widget: "resource", Kind: kindServer, Advanced: true}, "previous": {Advanced: true},
 		},
 	},
+	// A cache fills again.
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // ImageOptimizationSpec says how a site's images are made smaller.
@@ -614,6 +620,8 @@ var ImageOptimization = store.Define[ImageOptimizationSpec, ImageOptimizationSta
 		Columns: []store.Column{{Field: "spec.site", Format: "link"}, {Field: "spec.schedule", Format: "badge"}, {Field: "status.savedBytes", Format: "bytes"}, {Field: "status.phase", Format: "status"}},
 		Fields:  map[string]store.FieldHint{"site": {Widget: "resource", Kind: kindSite, CreateOnly: true}},
 	},
+	// What it writes is in the site's files, which the site's kind contributes.
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // kinds lists the module's kinds.

@@ -73,6 +73,7 @@ var Notice = store.Define[NoticeSpec, NoticeStatus](store.KindInfo{
 			"subject": {Order: 0}, "body": {Order: 1, Widget: "textarea"}, "severity": {Order: 2}, "audience": {Order: 3},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validateNotice)
 
 func validateNotice(ctx context.Context, obj, old *store.Object[NoticeSpec, NoticeStatus]) error {

@@ -188,6 +188,7 @@ function Secrets({ site, flow }: { site: Site; flow: ChangeFlow }) {
                 {intl.formatMessage(m("web.secrets.hidden"))}
               </span>
               <Button
+                aria-haspopup="dialog"
                 variant="ghost"
                 size="icon-sm"
                 aria-label={intl.formatMessage(m("web.secrets.remove"), { name: n })}

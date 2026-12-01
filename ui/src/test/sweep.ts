@@ -3,7 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { expect } from "vitest";
 import shell from "@/app/messages/en.json";
 import { createAppRouter } from "@/app/router";
-import { availableLocales } from "@/lib/i18n";
+import {
+  availableLocales,
+  defaultLocale,
+  loadMessages,
+  loadRestMessages,
+  loadScreenMessages,
+  type ScreenCatalog,
+} from "@/lib/i18n";
 import { type PseudoLocale, pseudoMessage } from "@/lib/pseudo";
 import { loadModules } from "@/modules/registry";
 import { hasRest } from "@/modules/types";
@@ -21,6 +28,20 @@ import { formattedValues, kinds, latinData, specApi } from "./spec-api";
 
 const modules = await loadModules();
 const routes = Object.keys(createAppRouter(modules, testQueryClient()).routesByPath);
+
+// What screens wait for, loaded once before the first sweep rather than by
+// whichever screen comes first: every module's rest and home cards, and
+// every catalog. The home screen, which waits for the rest of each module
+// with a card, would otherwise pay for all of it alone.
+const catalogs: ScreenCatalog[] = ["screens", "inbox", "kinds", "onboarding"];
+const ids = modules.map((module) => module.id);
+await Promise.all([
+  import("@/lib/pseudo"),
+  loadMessages(defaultLocale, ids),
+  loadRestMessages(defaultLocale, ids),
+  ...catalogs.map((catalog) => loadScreenMessages(defaultLocale, catalog)),
+  ...modules.flatMap((module) => (module.homeCards ?? []).map((card) => card.card())),
+]);
 
 /** A screen's address, with an ID in Greek for each of its parameters and its optional parts left out. */
 function address(route: string): string {
@@ -99,7 +120,15 @@ function formatted(locale: PseudoLocale): string[] {
   ];
 }
 
-const loading = "[data-slot='skeleton'], [aria-busy='true']";
+// A busy button is something the panel is doing, such as a capacity test
+// it is running, which can outlast any wait: the screen around it has
+// settled.
+const loading = "[data-slot='skeleton'], [aria-busy='true']:not(button)";
+
+// How long a screen may take to settle: as long as a test may take on a
+// machine busy with other builds (testTimeout in vite.config.ts), less the
+// time to open what it offers.
+const settleTimeout = 15_000;
 
 /** Where on the screen an element is, by the headings, dialogs and labelled parts around it. */
 function whereIs(element: Element): string {
@@ -130,7 +159,7 @@ async function settled(where: string) {
         const busy = document.querySelector(loading);
         expect(busy, `${where}: still loading in ${busy ? whereIs(busy) : ""}`).toBeNull();
       },
-      { timeout: 5000 },
+      { timeout: settleTimeout },
     );
   }
 }
@@ -232,6 +261,8 @@ export interface SweepOptions {
   locale?: PseudoLocale;
   /** Whether lists hold nothing, as on a panel nobody has used yet. */
   empty?: boolean;
+  /** Whether answers hold every optional field, so the parts of screens they add show too. */
+  full?: boolean;
   /** Whether to open the screen's tabs, disclosures, menus, selects and dialogs too. */
   open?: boolean;
 }
@@ -244,9 +275,10 @@ export interface SweepOptions {
  */
 export async function sweep(
   path: string,
-  { locale = "en-XA", empty = false, open = false }: SweepOptions = {},
+  { locale = "en-XA", empty = false, full = false, open = false }: SweepOptions = {},
 ): Promise<string[]> {
-  const { unmount } = renderApp(specApi({ empty }), path, { locale });
+  const restoreLists = markListWords(locale);
+  const { unmount } = renderApp(specApi({ empty, full }), path, { locale });
   try {
     await settled(path);
     const findings = new Findings(locale);
@@ -257,5 +289,36 @@ export async function sweep(
     return findings.list;
   } finally {
     unmount();
+    restoreLists();
   }
+}
+
+/**
+ * Marks the words the browser's Intl puts between a list's items, such as
+ * its commas and "and", as the pseudo-locale marks messages, while a
+ * screen is swept: they are the language's own words, as a date's are, so
+ * a separator written into the code still stands out beside them. It
+ * returns what puts the Intl back.
+ */
+function markListWords(locale: PseudoLocale): () => void {
+  const list = Intl.ListFormat.prototype;
+  const { formatToParts, format } = list;
+  const [open, close] = locale === "ar-XB" ? ["\u202E", "\u202C"] : ["[", "]"];
+  list.formatToParts = function (items) {
+    return formatToParts
+      .call(this, items)
+      .map((part) =>
+        part.type === "literal" ? { ...part, value: `${open}${part.value}${close}` } : part,
+      );
+  };
+  list.format = function (items) {
+    return list.formatToParts
+      .call(this, items)
+      .map((part) => part.value)
+      .join("");
+  };
+  return () => {
+    list.formatToParts = formatToParts;
+    list.format = format;
+  };
 }

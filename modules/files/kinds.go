@@ -150,6 +150,7 @@ var Shell = store.Define[ShellSpec, ShellStatus](store.KindInfo{
 			"keys":   {Order: 2},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 var kinds = []store.Kind{SFTPUser, Shell}

@@ -29,6 +29,13 @@ export default defineModule({
       screen: () => import("./screens/import"),
     },
     { path: "/runs", title: m("automations.title.runs"), screen: () => import("./screens/runs") },
+    // The workflows' own address, as the API's, which the workflow screen
+    // below would otherwise take for a workflow's ID.
+    {
+      path: "/workflows",
+      title: m("automations.title.workflows"),
+      screen: () => import("./screens/workflows"),
+    },
     {
       path: "/$workflowId",
       title: m("automations.title.workflow"),

@@ -100,8 +100,10 @@ describe("module registry", () => {
       expect(hasRest(module), `${module.id} has a rest`).toBe(true);
       if (hasRest(module)) {
         const { default: rest } = await module.rest();
-        const words = { ...messages, ...catalog(module.id, "rest") };
-        expect(Object.hasOwn(words, rest.description.id as string)).toBe(true);
+        // The modules page describes a module that's off by its rest's
+        // words under this id, without loading its rest.
+        expect(rest.description.id, `${module.id} description`).toBe(`${module.id}.description`);
+        expect(Object.hasOwn(catalog(module.id, "rest"), rest.description.id as string)).toBe(true);
         expect(rest.icon).toBeTruthy();
       }
     }

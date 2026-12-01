@@ -27,11 +27,11 @@ func run(ctx context.Context, generation int64, plan reconcile.Plan, ex reconcil
 	st.ObservedGeneration = generation
 	if err != nil {
 		e := i18n.From(err)
-		st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
-		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, now)
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
+		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: generation}, now)
 		return results, err
 	}
-	st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
+	st.Phase, st.Message, st.Code, st.Params = store.PhaseReady, "", "", nil
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: generation}, now)
 	return results, nil
 }
@@ -52,7 +52,7 @@ func outputOf[Out any](results []agent.StepResult, op string) (Out, bool) {
 // waiting marks a resource that waits for something else, without failing.
 func waiting(st *store.Status, generation int64, reason, message string) {
 	st.ObservedGeneration = generation
-	st.Phase, st.Message, st.Code = store.PhasePending, message, ""
+	st.Phase, st.Message, st.Code, st.Params = store.PhasePending, message, "", nil
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: reason, Message: message, ObservedGeneration: generation}, time.Now())
 }
 

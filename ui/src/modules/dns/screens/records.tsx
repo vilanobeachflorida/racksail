@@ -568,7 +568,7 @@ function RecordEditor({
                 <Plus aria-hidden="true" />
                 {intl.formatMessage(m("dns.records.add"))}
               </Button>
-              <Button variant="outline" onClick={() => setTemplates(true)}>
+              <Button aria-haspopup="dialog" variant="outline" onClick={() => setTemplates(true)}>
                 <LayoutTemplate aria-hidden="true" />
                 {intl.formatMessage(m("dns.records.templates"))}
               </Button>

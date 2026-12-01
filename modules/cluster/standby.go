@@ -158,9 +158,11 @@ var Standby = store.Define[StandbySpec, StandbyStatus](store.KindInfo{
 	},
 	UI: store.UIHints{
 		Icon: "copy", TitleField: "name",
-		Columns: []store.Column{{Field: "spec.name"}, {Field: "spec.standby"}, {Field: "status.state", Format: "badge"}, {Field: "status.lastCopy", Format: "relative"}},
+		Columns: []store.Column{{Field: "spec.name"}, {Field: "spec.standby"}, {Field: "status.state", Format: "badge"}, {Field: "status.lastCopy", Format: "date"}},
 		Fields:  map[string]store.FieldHint{"failover.method": {Widget: "select"}},
 	},
+	// The standby's copies are of data the server's resources' kinds contribute.
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(func(ctx context.Context, obj, old *store.Object[StandbySpec, StandbyStatus]) error {
 	var f fields
 	s := obj.Spec

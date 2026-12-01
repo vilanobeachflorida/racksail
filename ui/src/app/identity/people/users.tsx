@@ -470,7 +470,7 @@ function UsersList() {
     },
   ];
   const add = can("core.user.create") ? (
-    <Button onClick={() => setAdding(true)}>
+    <Button aria-haspopup="dialog" onClick={() => setAdding(true)}>
       <Plus aria-hidden="true" />
       {intl.formatMessage(t.userAdd)}
     </Button>

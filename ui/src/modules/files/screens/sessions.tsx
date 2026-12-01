@@ -201,7 +201,12 @@ export function SessionLog({ account }: { account: string }) {
                 </TableCell>
                 <TableCell className="text-end">
                   {s.logged && s.ended ? (
-                    <Button size="sm" variant="outline" onClick={() => setReplaying(s)}>
+                    <Button
+                      aria-haspopup="dialog"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setReplaying(s)}
+                    >
                       <Play aria-hidden="true" />
                       {intl.formatMessage(m("files.sessions.replay"))}
                     </Button>

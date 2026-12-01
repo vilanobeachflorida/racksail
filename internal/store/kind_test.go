@@ -105,12 +105,22 @@ func TestDefineRejectsBadDefinitions(t *testing.T) {
 		{"archive of a kind no account owns", func(i *KindInfo) {
 			i.Backup = Backup{ArchiveExclude: true, ArchiveReason: "Made again."}
 		}, "only kinds an account can own"},
+		{"settings only and left out", func(i *KindInfo) {
+			i.Backup = Backup{Exclude: true, Reason: "Settings only.", SettingsOnly: true}
+		}, "no settings in them either"},
+		{"settings only and out of the archive", func(i *KindInfo) {
+			i.Levels = []ScopeLevel{ScopeAccount}
+			i.Backup = Backup{SettingsOnly: true, ArchiveExclude: true, ArchiveReason: "Made again."}
+		}, "no data for the account archive to leave out"},
 		{"kind without the resource widget", func(i *KindInfo) {
 			i.UI.Fields = map[string]FieldHint{"database": {Kind: "databases.database"}}
 		}, "doesn't show resources"},
 		{"resource field naming no kind", func(i *KindInfo) {
 			i.UI.Fields = map[string]FieldHint{"database": {Widget: "resource", Kind: "Databases"}}
 		}, "isn't a kind's name"},
+		{"column format", func(i *KindInfo) {
+			i.UI.Columns = []Column{{Field: "status.lastSeen", Format: "relative"}}
+		}, `the format "relative"`},
 		{"unknown level", func(i *KindInfo) { i.Levels = []ScopeLevel{"galaxy"} }, "scope level"},
 		{"level twice", func(i *KindInfo) { i.Levels = []ScopeLevel{ScopeAccount, ScopeAccount} }, "twice"},
 		{"level of the scope", func(i *KindInfo) { i.Levels = []ScopeLevel{ScopeServer} }, "twice"},

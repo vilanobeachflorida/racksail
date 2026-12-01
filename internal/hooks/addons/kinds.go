@@ -198,6 +198,9 @@ func NewKind(inst, addonName string, d hooks.AddonKind) (*Kind, error) {
 		Description: strings.TrimSpace(d.Description) + " Added by " + addonName + ", which plans and applies it.",
 		Risks:       store.Risks{Create: store.RiskLow, Update: store.RiskLow, Delete: store.RiskHigh},
 		UI:          store.UIHints{Icon: "puzzle"},
+		// What the add-on applies for one, files under its own kinds
+		// directory, it makes again from the settings.
+		Backup: store.Backup{SettingsOnly: true},
 	}
 	var err error
 	bad := func(what string, err error) error {
@@ -817,8 +820,8 @@ func (k kindReconciler) Apply(ctx context.Context, req reconcile.Request, plan r
 	fail := func(err error) (any, error) {
 		e := i18n.From(err)
 		common.ObservedGeneration = res.Generation
-		common.Phase, common.Message, common.Code = store.PhaseFailed, e.Message, e.Code
-		common.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: res.Generation}, now)
+		common.Phase, common.Message, common.Code, common.Params = store.PhaseFailed, e.Message, e.Code, e.Params
+		common.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: res.Generation}, now)
 		return statusWith(own, common), err
 	}
 	if _, gone := k.dropped(ctx, req); gone {
@@ -848,7 +851,7 @@ func (k kindReconciler) Apply(ctx context.Context, req reconcile.Request, plan r
 		own = applied.Status
 	}
 	common.ObservedGeneration = res.Generation
-	common.Phase, common.Message, common.Code = store.PhaseReady, "", ""
+	common.Phase, common.Message, common.Code, common.Params = store.PhaseReady, "", "", nil
 	common.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: res.Generation}, now)
 	return statusWith(own, common), nil
 }

@@ -90,13 +90,19 @@ interface Join {
   where: string;
 }
 
+/**
+ * What of text is outside messages: all of it, and each stretch between
+ * them, such as a size the browser formats between a model's name and a
+ * list's words.
+ */
 function outsideMessages(
   text: string,
   reading: Reading,
   where: string,
   { open, close }: { open: string; close: string },
-): { outside: string; joins: Join[]; reading: Reading } {
+): { outside: string; stretches: string[]; joins: Join[]; reading: Reading } {
   let outside = "";
+  const stretches = [""];
   const joins: Join[] = [];
   let { depth, gap, where: gapWhere } = reading;
   for (const ch of text) {
@@ -110,16 +116,18 @@ function outsideMessages(
       depth = Math.max(0, depth - 1);
       if (depth === 0) {
         gap = "";
+        stretches.push("");
       }
     } else if (depth === 0) {
       outside += ch;
+      stretches[stretches.length - 1] += ch;
       if (gap === "") {
         gapWhere = where;
       }
       gap = gap !== null && onlySeparators.test(gap + ch) ? gap + ch : null;
     }
   }
-  return { outside, joins, reading: { depth, gap, where: gapWhere } };
+  return { outside, stretches, joins, reading: { depth, gap, where: gapWhere } };
 }
 
 /**
@@ -153,8 +161,13 @@ export function untranslatedText(
     for (const join of result.joins) {
       problems.push(`${JSON.stringify(join.text)} joins two messages in ${join.where}`);
     }
+    // A value the browser formats is its own when it's all of a stretch
+    // between messages, or all of the text.
+    const unformatted = result.stretches
+      .filter((stretch) => !formatted.includes(stretch.trim()))
+      .join("");
     if (
-      !allowedOutside.test(result.outside) &&
+      !allowedOutside.test(unformatted) &&
       !keyCap.test(text) &&
       !formatted.includes(text.trim())
     ) {

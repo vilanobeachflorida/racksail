@@ -19,6 +19,7 @@ import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
 import { useApi } from "@/lib/api/context";
+import { codedText } from "@/lib/coded";
 import { useFormat } from "@/lib/format";
 import {
   asResource,
@@ -129,7 +130,7 @@ function ShareScreen() {
           {deleting ? null : (
             <div className="flex items-center gap-2">
               {canSnapshot ? (
-                <Button onClick={() => launch("snapshot")}>
+                <Button aria-haspopup="dialog" onClick={() => launch("snapshot")}>
                   <Camera aria-hidden="true" />
                   {intl.formatMessage(m("shares.share.snapshot"))}
                 </Button>
@@ -192,12 +193,12 @@ function ShareScreen() {
               tone={status.phase === "failed" ? "danger" : "warning"}
               title={intl.formatMessage(m("shares.share.trouble"))}
             >
-              {status.message}
+              {codedText(intl, status)}
             </Alert>
           ) : null
         ) : status?.phase === "pending" && status.message ? (
           <Alert tone="info" title={intl.formatMessage(m("shares.share.waiting"))}>
-            {status.message}
+            {codedText(intl, status)}
           </Alert>
         ) : null}
         {status?.suspended ? (

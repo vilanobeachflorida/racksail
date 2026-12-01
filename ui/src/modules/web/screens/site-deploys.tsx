@@ -28,6 +28,7 @@ import { Input } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, StatusDot } from "@/design/components/ui/states";
 import { toast } from "@/design/components/ui/toaster";
+import { joinDetails } from "@/design/words";
 import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
@@ -91,13 +92,11 @@ export function Deploys({ site, kind }: { site: Site; kind: Kind }) {
                       })}
                   </span>
                   <span className="text-muted-foreground text-xs">
-                    {[
+                    {joinDetails(intl, [
                       r.author,
                       r.commit?.slice(0, 7),
                       r.createdAt ? format.relative(new Date(r.createdAt)) : undefined,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
+                    ])}
                   </span>
                 </span>
                 {r.live ? (
@@ -258,6 +257,7 @@ function GitSetup({ site }: { site: Site }) {
           ) : null}
           {mayUpdate ? (
             <Button
+              aria-haspopup="dialog"
               variant="outline"
               size="sm"
               className="w-fit"
@@ -291,7 +291,13 @@ function GitSetup({ site }: { site: Site }) {
             )}
           </p>
           {mayUpdate ? (
-            <Button variant="outline" size="sm" className="w-fit" onClick={() => setAsking(true)}>
+            <Button
+              aria-haspopup="dialog"
+              variant="outline"
+              size="sm"
+              className="w-fit"
+              onClick={() => setAsking(true)}
+            >
               {intl.formatMessage(
                 git?.webhookSecret ? m("web.deploys.secretRenew") : m("web.deploys.secretMake"),
               )}
@@ -448,16 +454,14 @@ function PreviewRow({
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate font-medium font-mono text-sm">{preview.spec.branch}</span>
         <span className="text-muted-foreground text-xs">
-          {[
+          {joinDetails(intl, [
             st?.commit?.slice(0, 7),
             st?.deployed
               ? intl.formatMessage(m("web.previews.deployed"), {
                   when: format.relative(new Date(st.deployed)),
                 })
               : undefined,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
+          ])}
         </span>
       </span>
       <StatusDot

@@ -185,11 +185,16 @@ export function kindColumns(
       const name = (v: unknown) => choices.find((c) => c.value === String(v))?.label ?? v;
       return Array.isArray(value) ? value.map(name) : name(value);
     };
+    // A list of choices is filtered by typing, and sorted, by the names
+    // its cells show; one choice is filtered by picking among them.
+    const listOfChoices = choices !== undefined && !!columnSchema(column.field, schemas)?.items;
     columns.push({
       id: column.field,
       header: columnHeader(intl, kind, column.field, schemas),
       value: (r) =>
-        column.field === "status.phase" ? phaseOf(r) : sortable(valueAt(r, column.field)),
+        column.field === "status.phase"
+          ? phaseOf(r)
+          : sortable(listOfChoices ? named(valueAt(r, column.field)) : valueAt(r, column.field)),
       sortable: true,
       ...(column.field === "status.phase"
         ? {
@@ -200,7 +205,7 @@ export function kindColumns(
               })),
             },
           }
-        : choices && !columnSchema(column.field, schemas)?.items
+        : choices && !listOfChoices
           ? { filter: { options: choices } }
           : column.format === "badge" || column.format === "link" || !column.format
             ? { filter: "text" as const }
@@ -406,6 +411,7 @@ export default function KindList() {
               <>
                 {bulk.map((a) => (
                   <Button
+                    aria-haspopup="dialog"
                     key={a.name}
                     variant="outline"
                     size="sm"
@@ -419,6 +425,7 @@ export default function KindList() {
                 ))}
                 {may("delete") ? (
                   <Button
+                    aria-haspopup="dialog"
                     variant="outline"
                     size="sm"
                     disabled={live.length === 0}

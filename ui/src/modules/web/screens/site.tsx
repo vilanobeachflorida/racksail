@@ -17,6 +17,7 @@ import {
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
+import { codedText } from "@/lib/coded";
 import { asResource, deploys, mainDomain, type Site, useSite } from "../api";
 import { m } from "../messages";
 import { SiteState, StackBadge, withScreenMessages } from "../parts";
@@ -131,7 +132,7 @@ function SiteScreen() {
           {deleting ? null : (
             <div className="flex items-center gap-2">
               {deploys(site.spec) && may("deploy") ? (
-                <Button onClick={() => launch("deploy")}>
+                <Button aria-haspopup="dialog" onClick={() => launch("deploy")}>
                   <Rocket aria-hidden="true" />
                   {intl.formatMessage(m("web.site.deploy"))}
                 </Button>
@@ -166,7 +167,7 @@ function SiteScreen() {
               tone={site.status.phase === "failed" ? "danger" : "warning"}
               title={intl.formatMessage(m("web.site.trouble"))}
             >
-              {site.status.message}
+              {codedText(intl, site.status)}
             </Alert>
           ) : null
         ) : null}

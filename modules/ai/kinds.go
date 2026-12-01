@@ -146,9 +146,11 @@ var Provider = store.Define[ProviderSpec, ProviderStatus](store.KindInfo{
 			"type":    {Widget: "select"},
 			"baseUrl": {Placeholder: "https://api.openai.com/v1"},
 			"apiKey":  {Sensitive: true},
-			"models":  {Placeholder: "gpt-4o-mini"},
+			// Each model is typed into a field of its own, which shows the example.
+			"models[]": {Placeholder: "gpt-4o-mini"},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(func(ctx context.Context, obj, old *store.Object[ProviderSpec, ProviderStatus]) error {
 	return validateProvider(obj.Spec)
 })
@@ -178,6 +180,8 @@ var Model = store.Define[ModelSpec, ModelStatus](store.KindInfo{
 			"size":      {Widget: "select"},
 		},
 	},
+	// The model file is downloaded again from where the catalog says.
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(func(ctx context.Context, obj, old *store.Object[ModelSpec, ModelStatus]) error {
 	return validateModel(obj.Spec)
 })
@@ -196,6 +200,8 @@ var Local = store.Define[LocalSpec, LocalStatus](store.KindInfo{
 			"model": {Widget: "resource", Kind: "ai.model"},
 		},
 	},
+	// The service is installed again from its release.
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(func(ctx context.Context, obj, old *store.Object[LocalSpec, LocalStatus]) error {
 	return validateLocal(obj.Spec)
 })
@@ -227,6 +233,7 @@ var Access = store.Define[AccessSpec, AccessStatus](store.KindInfo{
 			"account": {CreateOnly: true, Widget: "resource", Kind: "core.account"},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(func(ctx context.Context, obj, old *store.Object[AccessSpec, AccessStatus]) error {
 	for _, p := range obj.Spec.Providers {
 		if !providerNamePattern.MatchString(p) {

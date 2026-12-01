@@ -112,6 +112,7 @@ export default function UpdatesTab({ kind, resource }: ResourceContext) {
         </Button>
         {update && own && allowed(`${kind}.${update.name}`) ? (
           <Button
+            aria-haspopup="dialog"
             type="button"
             variant={waiting ? "default" : "outline"}
             onClick={() => changes.launch({ kind: own, resources: [resource], action: update })}
@@ -122,6 +123,7 @@ export default function UpdatesTab({ kind, resource }: ResourceContext) {
         ) : null}
         {rollBack && own && allowed(`${kind}.${rollBack.name}`) && previous.length > 0 ? (
           <Button
+            aria-haspopup="dialog"
             type="button"
             variant="outline"
             onClick={() => changes.launch({ kind: own, resources: [resource], action: rollBack })}

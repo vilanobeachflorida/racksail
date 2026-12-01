@@ -299,6 +299,7 @@ function Contents({ cache }: { cache: Cache | null }) {
       {cache ? (
         <CardFooter className="justify-end">
           <Button
+            aria-haspopup="dialog"
             variant="outline"
             busy={change.busy}
             onClick={() => void change.preview(cleanCache(api, cache.id, true))}

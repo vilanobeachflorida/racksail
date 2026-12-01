@@ -150,8 +150,10 @@ var PanelStandby = store.Define[PanelStandbySpec, PanelStandbyStatus](store.Kind
 	}},
 	UI: store.UIHints{
 		Icon: "database", TitleField: "server",
-		Columns: []store.Column{{Field: "spec.server"}, {Field: "status.shipped", Format: "relative"}, {Field: "status.phase", Format: "status"}},
+		Columns: []store.Column{{Field: "spec.server"}, {Field: "status.shipped", Format: "date"}, {Field: "status.phase", Format: "status"}},
 	},
+	// The replica is a copy of the panel's database, which backups keep.
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(func(ctx context.Context, obj, old *store.Object[PanelStandbySpec, PanelStandbyStatus]) error {
 	var f fields
 	if !obj.Spec.Server.Valid() {

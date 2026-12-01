@@ -30,7 +30,10 @@ const ended = (state: string) =>
 /** A value as indented JSON, for results, inputs and variables. */
 function JsonBlock({ value }: { value: unknown }) {
   return (
-    <pre className="max-h-80 overflow-auto rounded-md bg-muted p-3 font-mono text-xs">
+    <pre
+      className="max-h-80 overflow-auto rounded-md bg-muted p-3 font-mono text-xs"
+      translate="no"
+    >
       {JSON.stringify(value, null, 2)}
     </pre>
   );

@@ -129,6 +129,7 @@ var Kind = store.Define[ModuleSpec, ModuleStatus](store.KindInfo{
 		Columns: []store.Column{{Field: "spec.module"}, {Field: "status.state", Format: "badge"}, {Field: "status.usage.resources"}},
 		Fields:  map[string]store.FieldHint{"module": {CreateOnly: true}, "enabled": {Widget: "toggle"}, "optIn": {Advanced: true}},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validateModule)
 
 func init() {

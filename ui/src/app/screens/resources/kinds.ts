@@ -18,8 +18,10 @@ export type Phase = "pending" | "applying" | "ready" | "degraded" | "failed" | "
 /** The shared part of every kind's status. */
 export interface CommonStatus {
   phase?: Phase;
+  /** The panel's English, which codedText says in the person's language with code and params. */
   message?: string;
   code?: string;
+  params?: Record<string, unknown> | null;
   observedGeneration?: number;
   conditions?: Condition[] | null;
 }
@@ -30,6 +32,7 @@ export interface Condition {
   reason?: string;
   message?: string;
   code?: string;
+  params?: Record<string, unknown> | null;
   observedGeneration?: number;
   lastTransitionTime: string;
 }

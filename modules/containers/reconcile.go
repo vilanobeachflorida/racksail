@@ -30,12 +30,12 @@ func runPlan(ctx context.Context, generation int64, plan reconcile.Plan, ex reco
 	if err != nil {
 		e := i18n.From(err)
 		status.Phase = store.PhaseFailed
-		status.Message, status.Code = e.Message, e.Code
-		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, now)
+		status.Message, status.Code, status.Params = e.Message, e.Code, e.Params
+		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: generation}, now)
 		return results, err
 	}
 	status.Phase = store.PhaseReady
-	status.Message, status.Code = "", ""
+	status.Message, status.Code, status.Params = "", "", nil
 	status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: generation}, now)
 	return results, nil
 }

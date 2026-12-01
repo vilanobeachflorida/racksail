@@ -25,6 +25,7 @@ import {
   TableRow,
 } from "@/design/components/ui/table";
 import { toast } from "@/design/components/ui/toaster";
+import { joinDetails } from "@/design/words";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
 import { useFormat } from "@/lib/format";
@@ -78,7 +79,7 @@ export function PointList({ points, label }: { points: readonly Point[]; label: 
               ) : null}
             </div>
             <span className="text-muted-foreground text-sm">
-              {p.originName ? `${p.reason} · ${p.originName}` : p.reason}
+              {joinDetails(intl, [p.reason, p.originName])}
             </span>
           </div>
           <Button asChild size="sm" variant="outline">

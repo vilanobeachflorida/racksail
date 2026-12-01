@@ -176,7 +176,9 @@ function StackOverview({ resource }: { resource: Resource }) {
                     <TableCell className="font-mono text-xs" translate="no">
                       {o.port}
                     </TableCell>
-                    <TableCell className="uppercase">{o.protocol ?? "tcp"}</TableCell>
+                    <TableCell className="uppercase" translate="no">
+                      {o.protocol ?? "tcp"}
+                    </TableCell>
                     <TableCell>{firewall(intl, true, o.from)}</TableCell>
                   </TableRow>
                 ))}

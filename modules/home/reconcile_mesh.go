@@ -175,7 +175,7 @@ func (r *meshUserReconciler) Apply(ctx context.Context, obj *store.Object[MeshUs
 			if details.Status == store.ConditionFalse {
 				// The user's devices join all the same, but the user isn't
 				// as it is set here, which the phase says rather than ready.
-				st.Phase, st.Message, st.Code = store.PhaseDegraded, details.Message, details.Code
+				st.Phase, st.Message, st.Code, st.Params = store.PhaseDegraded, details.Message, details.Code, details.Params
 			}
 		}
 	}
@@ -191,7 +191,7 @@ func userDetails(obj *store.Object[MeshUserSpec, MeshUserStatus], have Headscale
 	c := store.Condition{Type: conditionDetails, Status: store.ConditionTrue, Reason: "Current", ObservedGeneration: obj.Generation}
 	if have.DisplayName != obj.Spec.DisplayName || have.Email != obj.Spec.Email {
 		e := ErrMeshUserDetails.New("user", obj.Spec.Name)
-		c.Status, c.Reason, c.Message, c.Code = store.ConditionFalse, "KeptByHeadscale", e.Message, e.Code
+		c.Status, c.Reason, c.Message, c.Code, c.Params = store.ConditionFalse, "KeptByHeadscale", e.Message, e.Code, e.Params
 	}
 	return c
 }

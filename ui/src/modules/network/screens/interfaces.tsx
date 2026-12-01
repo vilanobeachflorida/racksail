@@ -246,6 +246,7 @@ function InterfacesScreen() {
         ifaceKind && allowed("network.interface.create") ? (
           <>
             <Button
+              aria-haspopup="dialog"
               variant="outline"
               onClick={() =>
                 changes.start({
@@ -259,6 +260,7 @@ function InterfacesScreen() {
               {intl.formatMessage(m("network.interfaces.add_bond"))}
             </Button>
             <Button
+              aria-haspopup="dialog"
               variant="outline"
               onClick={() =>
                 changes.start({ type: "edit", kind: ifaceKind, initial: { type: "vlan" } })
@@ -402,6 +404,7 @@ function InterfacesScreen() {
         actions={
           bridgeKind && allowed("network.bridge.create") ? (
             <Button
+              aria-haspopup="dialog"
               variant="outline"
               size="sm"
               onClick={() =>

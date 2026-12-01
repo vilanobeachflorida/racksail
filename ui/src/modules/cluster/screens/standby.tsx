@@ -233,6 +233,7 @@ function PairCard({ pair, servers }: { pair: Standby; servers: readonly Server[]
             ))}
           {kind && allowed("cluster.standby.delete") ? (
             <Button
+              aria-haspopup="dialog"
               variant="ghost"
               size="sm"
               onClick={() => changes.launch({ kind, resources: [asResource(pair)] })}
@@ -327,6 +328,7 @@ function PanelStandbyCard({ servers }: { servers: readonly Server[] }) {
                 standby.status?.promotedServer !== standby.spec.server &&
                 allowed("cluster.panel_standby.ship") ? (
                   <Button
+                    aria-haspopup="dialog"
                     variant="outline"
                     size="sm"
                     onClick={() =>
@@ -338,6 +340,7 @@ function PanelStandbyCard({ servers }: { servers: readonly Server[] }) {
                 ) : null}
                 {kind && allowed("cluster.panel_standby.delete") ? (
                   <Button
+                    aria-haspopup="dialog"
                     variant="ghost"
                     size="sm"
                     onClick={() => changes.launch({ kind, resources: [asResource(standby)] })}
@@ -399,7 +402,7 @@ function StandbyView() {
           </p>
         </div>
         {!adding && allowed("cluster.standby.create") ? (
-          <Button onClick={() => setAdding(true)}>
+          <Button aria-expanded={false} onClick={() => setAdding(true)}>
             <Plus aria-hidden="true" />
             {t(m("cluster.standby.add"))}
           </Button>

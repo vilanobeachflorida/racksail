@@ -20,6 +20,7 @@ import {
 } from "@/design/components/ui/select";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
+import { joinDetails } from "@/design/words";
 import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -114,7 +115,7 @@ function PointPicker({
                 <SourceBadge source={p.source} />
               </span>
               <span className="text-muted-foreground text-xs">
-                {[p.reason, p.destinationName, p.originName].filter(Boolean).join(" · ")}
+                {joinDetails(intl, [p.reason, p.destinationName, p.originName])}
               </span>
             </button>
           </li>
@@ -449,6 +450,7 @@ function PointDetail({ point, owner }: { point: Point; owner: Owner }) {
             <div className="flex flex-wrap gap-2">
               {wholeAccount && allowed("backups.restore.create") ? (
                 <Button
+                  aria-haspopup="dialog"
                   variant="outline"
                   onClick={() =>
                     change.launch({

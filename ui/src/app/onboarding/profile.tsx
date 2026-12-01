@@ -8,6 +8,7 @@ import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
 import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
+import { codedText } from "@/lib/coded";
 import { selectKey } from "@/lib/i18n";
 import { useModules } from "../modules";
 import { ChangeDialog, useChangeFlow } from "../settings/change-flow";
@@ -100,7 +101,10 @@ export default function ProfileStep({ onDone }: StepProps) {
           <ul className="list-disc ps-4">
             {skipped.map((s) => (
               <li key={s.module}>
-                {intl.formatMessage(m.profileSkippedItem, { module: s.module, reason: s.reason })}
+                {intl.formatMessage(m.profileSkippedItem, {
+                  module: moduleName(s.module),
+                  reason: codedText(intl, { code: s.code, message: s.reason, params: s.params }),
+                })}
               </li>
             ))}
           </ul>

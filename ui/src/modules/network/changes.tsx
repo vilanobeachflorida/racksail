@@ -21,7 +21,7 @@ import {
   useKindSchemas,
 } from "@/app/screens/resources/kinds";
 import { useKindLabels } from "@/app/screens/resources/labels";
-import { kindFormWords } from "@/app/screens/resources/words";
+import { actionFormWords, kindFormWords } from "@/app/screens/resources/words";
 import { type FormResult, SchemaForm } from "@/design/components/schema-form";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ApiError, type Problem } from "@/lib/api/client";
@@ -196,6 +196,7 @@ export function useNetworkChanges(): { start: (task: Task) => void; dialog: Reac
             schema={schema}
             {...(given === undefined ? {} : { initialValue: given })}
             problems={problems}
+            {...actionFormWords(intl, kind.name, action.name)}
             submitLabel={intl.formatMessage(m("network.change.review"))}
             busy={flow.state.step === "previewing"}
             onSubmit={({ spec: input }) => {

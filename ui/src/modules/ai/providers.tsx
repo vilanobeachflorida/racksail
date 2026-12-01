@@ -18,6 +18,7 @@ import {
 import { StatusDot } from "@/design/components/ui/states";
 import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
+import { codedText } from "@/lib/coded";
 import { kindNames, type Provider, type ProviderSpec, type ProviderStatus, useTyped } from "./api";
 import { m } from "./ids";
 import { AiScreen, Gate, phaseStatus, ScreenHeader, Section, useAiChange } from "./parts";
@@ -319,7 +320,7 @@ function Providers() {
           back={{ to: "/ai", label: intl.formatMessage(m("ai.overview.title")) }}
           actions={
             allowed("ai.provider.create") && editing === null ? (
-              <Button onClick={() => setEditing("new")}>
+              <Button aria-expanded={false} onClick={() => setEditing("new")}>
                 {intl.formatMessage(m("ai.providers.add"))}
               </Button>
             ) : null
@@ -359,7 +360,11 @@ function Providers() {
                     <span className="ms-auto">
                       <StatusDot
                         status={phaseStatus(p.status?.phase)}
-                        label={p.status?.message ?? intl.formatMessage(m("ai.providers.pending"))}
+                        label={
+                          p.status?.message
+                            ? codedText(intl, p.status)
+                            : intl.formatMessage(m("ai.providers.pending"))
+                        }
                       />
                     </span>
                   </div>
@@ -383,6 +388,7 @@ function Providers() {
                     ) : null}
                     {allowed("ai.provider.delete") && kind ? (
                       <Button
+                        aria-haspopup="dialog"
                         size="sm"
                         variant="ghost"
                         onClick={() =>

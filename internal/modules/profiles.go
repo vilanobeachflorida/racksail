@@ -2,10 +2,11 @@ package modules
 
 import (
 	"context"
-	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -48,15 +49,29 @@ func ValidProfile(p Profile) bool {
 	return slices.ContainsFunc(Profiles(), func(i ProfileInfo) bool { return i.ID == p })
 }
 
+// A HardwareProblem is one way a machine falls short of what a module
+// needs, with its code, so the modules page says it in the person's
+// language.
+type HardwareProblem struct {
+	Code    i18n.Code      `json:"code" doc:"The error code that translates the message"`
+	Message string         `json:"message" doc:"What the machine lacks, in English"`
+	Params  map[string]any `json:"params,omitempty" doc:"The values the code's message names"`
+}
+
+func hardwareProblem(d *i18n.Def, params ...any) HardwareProblem {
+	e := d.New(params...)
+	return HardwareProblem{Code: e.Code, Message: e.Message, Params: e.Params}
+}
+
 // HardwareProblems explains why a module can't run on a machine. An empty
 // result means it can.
-func HardwareProblems(man *Manifest, facts system.MachineFacts) []string {
-	var out []string
+func HardwareProblems(man *Manifest, facts system.MachineFacts) []HardwareProblem {
+	var out []HardwareProblem
 	if len(man.Hardware.Arch) > 0 && facts.Arch != "" && !slices.Contains(man.Hardware.Arch, facts.Arch) {
-		out = append(out, fmt.Sprintf("it runs on %v, this machine is %s", man.Hardware.Arch, facts.Arch))
+		out = append(out, hardwareProblem(ErrNeedsArch, "needs", strings.Join(man.Hardware.Arch, ", "), "arch", facts.Arch))
 	}
 	if mem := int64(man.Hardware.MinMemoryMB) << 20; mem > 0 && facts.MemoryBytes > 0 && facts.MemoryBytes < mem {
-		out = append(out, fmt.Sprintf("it needs %d MB of memory, this machine has %d MB", man.Hardware.MinMemoryMB, facts.MemoryBytes>>20))
+		out = append(out, hardwareProblem(ErrNeedsMemory, "needs", man.Hardware.MinMemoryMB, "has", facts.MemoryBytes>>20))
 	}
 	if disk := int64(man.Hardware.MinDiskGB) << 30; disk > 0 {
 		var total int64
@@ -64,22 +79,31 @@ func HardwareProblems(man *Manifest, facts system.MachineFacts) []string {
 			total += d.SizeBytes
 		}
 		if total > 0 && total < disk {
-			out = append(out, fmt.Sprintf("it needs %d GB of disk, this machine has %d GB", man.Hardware.MinDiskGB, total>>30))
+			out = append(out, hardwareProblem(ErrNeedsDisk, "needs", man.Hardware.MinDiskGB, "has", total>>30))
 		}
 	}
 	for _, f := range man.Hardware.Features {
 		switch {
 		case f == "virtualization" && !facts.CPU.Virtualization:
-			out = append(out, "the processor has no hardware virtualization (VT-x or AMD-V), or it is turned off in the firmware")
+			out = append(out, hardwareProblem(ErrNeedsVirtualization))
 		case f == "kvm" && !facts.KVM:
-			out = append(out, "/dev/kvm isn't available")
+			out = append(out, hardwareProblem(ErrNeedsKVM))
 		case f == "iommu" && !facts.IOMMU:
-			out = append(out, "no IOMMU is active")
+			out = append(out, hardwareProblem(ErrNeedsIOMMU))
 		case f == "tpm" && !facts.TPM:
-			out = append(out, "there is no TPM")
+			out = append(out, hardwareProblem(ErrNeedsTPM))
 		case f == "uefi" && !facts.Firmware.UEFI:
-			out = append(out, "the machine didn't boot with UEFI")
+			out = append(out, hardwareProblem(ErrNeedsUEFI))
 		}
+	}
+	return out
+}
+
+// hardwareMessages are what problems say in English.
+func hardwareMessages(problems []HardwareProblem) []string {
+	out := make([]string, 0, len(problems))
+	for _, p := range problems {
+		out = append(out, p.Message)
 	}
 	return out
 }
@@ -101,7 +125,11 @@ func (m *Manager) ProfileModules(p Profile) []string {
 // Skipped is a module a profile would turn on but doesn't, with why.
 type Skipped struct {
 	Module string `json:"module" doc:"The module's id"`
-	Reason string `json:"reason" doc:"Why it isn't turned on, such as hardware the server lacks"`
+	Reason string `json:"reason" doc:"Why it isn't turned on, such as hardware the server lacks, in English"`
+	// Code and Params let the wizard and the modules page say Reason in
+	// the person's language.
+	Code   i18n.Code      `json:"code" doc:"The error code that translates the reason"`
+	Params map[string]any `json:"params,omitempty" doc:"The values the code's message names"`
 }
 
 // ProfileRequest builds the change set that turns on a profile's modules:
@@ -149,13 +177,13 @@ func (m *Manager) profilePlan(ctx context.Context, p Profile) (turnOn []string, 
 		mod, _ := m.reg.Get(id)
 		man := mod.Manifest()
 		if problems := HardwareProblems(man, facts); len(problems) > 0 {
-			skipped = append(skipped, Skipped{Module: id, Reason: problems[0]})
+			skipped = append(skipped, Skipped{Module: id, Reason: problems[0].Message, Code: problems[0].Code, Params: problems[0].Params})
 			out[id] = true
 			continue
 		}
 		missing := slices.ContainsFunc(man.Dependencies.Requires, func(dep string) bool { return out[dep] })
 		if missing {
-			skipped = append(skipped, Skipped{Module: id, Reason: "a module it needs can't run here"})
+			skipped = append(skipped, Skipped{Module: id, Reason: ErrNeedsSkipped.Message, Code: ErrNeedsSkipped.Code})
 			out[id] = true
 			continue
 		}

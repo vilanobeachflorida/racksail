@@ -68,7 +68,7 @@ function Moves() {
           </p>
         </div>
         {!starting && allowed("cluster.move.create") ? (
-          <Button onClick={() => setStarting(true)}>
+          <Button aria-expanded={false} onClick={() => setStarting(true)}>
             <Plus aria-hidden="true" />
             {t(m("cluster.moves.start"))}
           </Button>
@@ -171,6 +171,7 @@ function Moves() {
                         ))}
                       {kind && allowed("cluster.move.delete") ? (
                         <Button
+                          aria-haspopup="dialog"
                           variant="ghost"
                           size="sm"
                           onClick={() => changes.launch({ kind, resources: [asResource(mv)] })}

@@ -381,7 +381,7 @@ func (r *shareReconciler) Apply(ctx context.Context, obj *store.Object[ShareSpec
 // its settings are in place, and it is served once the volume is there.
 func waiting(st *store.Status, generation int64, now time.Time) {
 	msg := "The share waits for its volume, which the storage module makes."
-	st.Phase, st.Message, st.Code = store.PhasePending, msg, ""
+	st.Phase, st.Message, st.Code, st.Params = store.PhasePending, msg, "", nil
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "VolumeMissing", Message: msg, ObservedGeneration: generation}, now)
 }
 
