@@ -109,6 +109,7 @@ func NewWith(opts Options) *system.Backend {
 		Probe:     probe,
 		// The engines are reached over their own sockets.
 		Containers: newContainers(h, unitsAdapter),
+		Pins:       &pins{h},
 		Logins:     &logins{h: h, units: unitsAdapter},
 		Terminals:  &terminals{h: h, start: startConsole},
 		Edge:       newEdgeAdmin(h),

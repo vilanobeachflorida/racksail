@@ -97,6 +97,9 @@ type Machine struct {
 	offerOrigins map[string]string
 	// logins is what the server keeps of logins besides their users.
 	logins *loginState
+	// pins are what is mounted on the pins the server's engines take
+	// containers' bind mounts from, by pin.
+	pins map[string]*simPin
 	// edgeRoutes are the routes the edge serves, by owner.
 	edgeRoutes map[string][]json.RawMessage
 	// store keeps the machine on disk when it was opened from a
@@ -199,6 +202,7 @@ func (m *Machine) Backend() *system.Backend {
 		Probe:     simProbe{m},
 		// Containers simulates Docker Engine and Podman.
 		Containers: simContainers{m},
+		Pins:       simPins{m},
 		Logins:     simLogins{m},
 		Terminals:  simTerminals{m},
 		Edge:       simEdge{m},

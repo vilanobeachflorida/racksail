@@ -127,10 +127,14 @@ func PlatformUnits(binary string) (map[string][]byte, error) {
 	accounts.Section("Slice").AddEntries(accounting...).Add("CPUWeight", "100").Add("IOWeight", "100")
 	files[AccountsSlice] = accounts
 
+	// The server's container engines start after the agent, which pins
+	// what their containers mount again after a boot before it is ready,
+	// so the containers they start then find their mounts.
 	var agent UnitFile
 	agent.Section("Unit").Add("Description", "Racksail agent").
 		Add("Documentation", documentation).
-		Add("After", "network-online.target").Add("Wants", "network-online.target")
+		Add("After", "network-online.target").Add("Wants", "network-online.target").
+		Add("Before", "docker.service podman.service podman-restart.service")
 	agent.Section("Service").
 		Add("Type", "notify").
 		Add("ExecStart", binary+" agent").

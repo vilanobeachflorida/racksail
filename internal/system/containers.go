@@ -103,6 +103,9 @@ const (
 	LabelConfig = "racksail.com/config"
 	// LabelService is the compose service a container runs.
 	LabelService = "racksail.com/service"
+	// LabelPins lists what the pins a server's container mounts hold
+	// (Pins), so a container made before they did is made again.
+	LabelPins = "racksail.com/pins"
 )
 
 // EngineRef names one engine of the machine.

@@ -5,6 +5,7 @@ Description=Racksail agent
 Documentation=https://github.com/vilanobeachflorida/racksail
 After=network-online.target
 Wants=network-online.target
+Before=docker.service podman.service podman-restart.service
 
 [Service]
 Type=notify

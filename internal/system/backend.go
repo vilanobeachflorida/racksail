@@ -38,8 +38,10 @@ type Backend struct {
 	// Virt runs virtual machines and system containers with Incus.
 	Virt  Virt
 	Probe Probe
-	// Containers reaches the container engines.
+	// Containers reaches the container engines, and Pins holds what the
+	// server's engines mount into containers.
 	Containers Containers
+	Pins       Pins
 	// Logins and Terminals are how people reach accounts' files and
 	// shells: the SSH logins that share an account's IDs, and the shells of
 	// the panel's web terminal.
