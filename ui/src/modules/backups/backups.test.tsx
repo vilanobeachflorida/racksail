@@ -374,6 +374,47 @@ describe("the backups screens", () => {
     expect(await screen.findByRole("dialog")).toHaveTextContent("Restore 2 things");
   });
 
+  it("name a database's dump in the time browser by the database, not its ID", async () => {
+    const user = userEvent.setup();
+    const dumps = "/var/lib/racksail/backups/staging/acct1/dumps/db1";
+    renderShell({
+      modules: [backups],
+      messages,
+      path: "/backups/restore",
+      api: api({
+        [`GET /api/v1/backups/points/${encodeURIComponent(point.id)}/files`]: (request) => {
+          const dir = new URL(request.url).searchParams.get("dir");
+          return json(
+            dir
+              ? {
+                  dir,
+                  entries: [
+                    { name: "shopdb.sql", type: "file", path: `${dir}/shopdb.sql`, size: 54 },
+                  ],
+                }
+              : {
+                  entries: [
+                    { name: "shop", type: "dir", path: "/srv/racksail/accounts/acme/sites/shop" },
+                    { name: "db1", type: "dir", path: dumps },
+                  ],
+                },
+          );
+        },
+      }),
+    });
+    expect(
+      await screen.findByRole("checkbox", { name: "Choose The dump of shopdb" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "db1" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "The dump of shopdb" }));
+    expect(await screen.findByText("shopdb.sql")).toBeInTheDocument();
+    expect(screen.getByText("54 B")).toBeInTheDocument();
+    // The breadcrumb starts at the dump, under the same name.
+    const where = screen.getByRole("navigation", { name: "Where you are in the restore point" });
+    expect(within(where).getByText("The dump of shopdb")).toHaveAttribute("aria-current", "page");
+    expect(within(where).queryByText(/db1/)).toBeNull();
+  });
+
   it("show the backup key once and keep it only once it's typed back", async () => {
     let confirmed: unknown;
     let url = "";
