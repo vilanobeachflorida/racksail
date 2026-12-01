@@ -101,7 +101,7 @@ Steps can't approve, reject or cancel runs, and no run decides an approval, not 
 
 **Run now** asks for the run's inputs, with a list of the resources of its kind for a resource input, those of the account for an account's workflow, and whether it's a **dry run**. Once the run has started, **Open the run** goes to its page. A dry run previews every change and sends no notification: each action step's preview shows what it would do, and nothing changes. Try a new workflow as a dry run first.
 
-**Runs at once** limits how many runs of the workflow go on at the same time, waiting ones included; a run past the limit waits for its turn, or is skipped, as you choose. The module's settings limit how many runs go on across every workflow. **Time limit for a run** bounds a whole run, waits and approvals included, a day unless set otherwise.
+**Runs at once** limits how many runs of the workflow go on at the same time, waiting ones included; a run past the limit waits for its turn, or is skipped, as you choose. The module's settings limit how many runs go on across every workflow, and a run past that limit waits for its turn too. A run waiting for its turn is queued, and its page says so. **Time limit for a run** bounds a whole run, waits and approvals included, a day unless set otherwise.
 
 **Pause** stops the workflow's triggers until **Resume**; a paused workflow can't be run by hand either. Schedules pass while it is paused: on **Resume**, each one waits for its next time rather than making up for the times it missed.
 

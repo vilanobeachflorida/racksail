@@ -576,6 +576,28 @@ describe("the automations screens", () => {
     expect(screen.getByText("Deployed web_1 to staging")).toBeInTheDocument();
   });
 
+  it("say why a queued run hasn't started", async () => {
+    const queued: Run = {
+      ...run,
+      state: "queued",
+      step: 0,
+      started: undefined,
+      steps: [
+        { id: "stage", type: "action", state: "pending" },
+        { id: "ok", type: "approval", state: "pending" },
+      ],
+      waiting: { reason: "turn" },
+    };
+    renderShell({
+      modules: [automations],
+      messages,
+      path: "/automations/auwf_1/runs/aurun_1",
+      api: api({ "GET /api/v1/automations/runs/aurun_1": () => json(queued) }),
+    });
+    expect(await screen.findByText("Waiting for its turn")).toBeInTheDocument();
+    expect(screen.queryByText("This run waits for a decision")).not.toBeInTheDocument();
+  });
+
   it("build a new workflow step by step and preview it before it's added", async () => {
     let body: { spec?: unknown; scope?: unknown } = {};
     const user = userEvent.setup();

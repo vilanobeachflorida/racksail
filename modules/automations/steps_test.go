@@ -257,6 +257,71 @@ func TestQueueLimit(t *testing.T) {
 	}
 }
 
+// A run that a limit on runs at once holds back stays queued and says it
+// waits for its turn, the workflow's limit or the panel's, until a run
+// before it ends and it starts.
+func TestWaitingForTurn(t *testing.T) {
+	e := newEnv(t)
+	held := func(id store.ID) *Run {
+		t.Helper()
+		e.Settle(t)
+		e.m.drain(ctx)
+		run, err := e.m.records().Run(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run
+	}
+	napping := func(name string) *store.Object[WorkflowSpec, WorkflowStatus] {
+		return e.create(t, store.ServerScope(), WorkflowSpec{
+			Name:        name,
+			Concurrency: Concurrency{Limit: 1, WhenBusy: BusyQueue},
+			Steps:       []Step{{ID: "nap", Type: StepWait, Wait: &WaitStep{Duration: "1h"}}},
+		})
+	}
+	wf := napping("Busy")
+	first := e.settle(t, e.runNow(t, wf.ID, RunInput{}).ID)
+	if first.State != RunWaiting {
+		t.Fatalf("the first run = %s", first.State)
+	}
+	second := held(e.runNow(t, wf.ID, RunInput{}).ID)
+	if second.State != RunQueued || second.Waiting == nil || second.Waiting.Reason != "turn" || !second.Started.IsZero() {
+		t.Fatalf("the run the workflow's limit holds back = %s %+v", second.State, second.Waiting)
+	}
+	if active, err := e.m.records().Active(ctx, wf.ID); err != nil || active != 1 {
+		t.Errorf("runs going on = %d, %v; the one waiting for its turn counts as queued", active, err)
+	}
+	if _, err := e.action(t, e.Admin, wf.ID, "cancel", CancelInput{Run: first.ID}); err != nil {
+		t.Fatal(err)
+	}
+	second = e.settle(t, second.ID)
+	if second.State != RunWaiting || second.Waiting == nil || second.Waiting.Reason != "wait" || second.Started.IsZero() {
+		t.Errorf("once its turn came, the run = %s %+v", second.State, second.Waiting)
+	}
+
+	// The panel's limit holds the runs of other workflows back alike.
+	id, _ := e.Services.Modules.Resource(ID)
+	mod, err := modules.Kind.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := mod.Spec
+	spec.Settings = map[string]any{"maxRunning": 1}
+	e.MustApply(t, changeset.Request{Title: "Settings", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: modules.Kind.Name(), ID: id, Spec: modulestest.JSON(t, spec)}}})
+	other := napping("Other")
+	third := held(e.runNow(t, other.ID, RunInput{}).ID)
+	if third.State != RunQueued || third.Waiting == nil || third.Waiting.Reason != "turn" {
+		t.Fatalf("the run the panel's limit holds back = %s %+v", third.State, third.Waiting)
+	}
+	if _, err := e.action(t, e.Admin, wf.ID, "cancel", CancelInput{Run: second.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if third = e.settle(t, third.ID); third.State != RunWaiting || third.Waiting.Reason != "wait" {
+		t.Errorf("once its turn came, the other workflow's run = %s %+v", third.State, third.Waiting)
+	}
+}
+
 // panicky is a change pipeline whose submissions break, as a bug in what a
 // step calls would.
 type panicky struct{ changeset.Pipeline }

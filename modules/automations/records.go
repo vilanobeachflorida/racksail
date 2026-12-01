@@ -107,7 +107,7 @@ type RunTrigger struct {
 
 // Waiting says what a run waits for.
 type Waiting struct {
-	Reason string    `json:"reason" enum:"turn,wait,approval,retry,change" doc:"turn: for a run before it to end; wait: for a time or a condition; approval: for a decision; retry: to try a step again; change: for a change set's job"`
+	Reason string    `json:"reason" enum:"turn,wait,approval,retry,change" doc:"turn: queued, for runs before it to end, as a limit on runs at once holds it; wait: for a time or a condition; approval: for a decision; retry: to try a step again; change: for a change set's job"`
 	Until  time.Time `json:"until,omitzero" doc:"When the wait ends, or when it times out"`
 	// Approvers and Message are an approval's.
 	Approvers []store.ID `json:"approvers,omitempty" doc:"Who may decide, for an approval; anyone with the approve permission when empty"`
