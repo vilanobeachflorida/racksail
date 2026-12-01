@@ -485,15 +485,22 @@ func (m *Module) loadImports(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// settingsMade is the cursor that says monitoring made its settings.
-const settingsMade = "settings.made"
+// settingsMade is the cursor that says monitoring made its settings, and
+// settingsAsked the one that names the change set that asked for them
+// last, while it may still be held back.
+const (
+	settingsMade  = "settings.made"
+	settingsAsked = "settings.asked"
+)
 
 // ensureSettings makes the server's monitoring settings, with every
 // default, the first time the module runs, since the access log archive
 // is their data: without them, the logs of sites whose visitors aren't
 // counted would be in no backup. It makes them once, so settings someone
 // deleted stay deleted, and what they make leaves journald's own settings
-// alone.
+// alone. A change set held back, for an approval say, isn't asked for
+// again while it waits: only once it ended without the settings, or is
+// gone, as a preview nobody applied goes.
 func (m *Module) ensureSettings(ctx context.Context) error {
 	svc := m.services()
 	if svc == nil || svc.Pipeline == nil {
@@ -512,19 +519,62 @@ func (m *Module) ensureSettings(ctx context.Context) error {
 		return err
 	}
 	if len(page) == 0 {
-		_, err := svc.Pipeline.Submit(ctx, changeset.Request{
-			Actor: systemActor, Title: "Make monitoring's settings, so the access logs are backed up",
-			Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Settings.Name(), Scope: store.ServerScope(), Spec: json.RawMessage(`{}`)}},
-		})
-		if err != nil {
+		asked, err := m.settingsAsked(ctx, ds, svc.Pipeline)
+		switch {
+		case err != nil || asked == askWaits:
 			return err
+		case asked == askAgain:
+			cs, err := svc.Pipeline.Submit(ctx, changeset.Request{
+				Actor: systemActor, Title: "Make monitoring's settings, so the access logs are backed up",
+				Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Settings.Name(), Scope: store.ServerScope(), Spec: json.RawMessage(`{}`)}},
+			})
+			if err != nil {
+				return err
+			}
+			if obj, err := settingsResource(ctx, svc.Store); err != nil || obj == nil {
+				if err != nil || cs == nil {
+					return err
+				}
+				return setCursor(ctx, ds.db, settingsAsked, string(cs.ID))
+			}
 		}
-		// A change held back, for an approval say, is asked for again later.
-		if obj, err := settingsResource(ctx, svc.Store); err != nil || obj == nil {
-			return err
-		}
+		// askMade: the settings it asked for were made, and deleted since.
 	}
 	return ds.db.Write(ctx, func(tx *sql.Tx) error {
 		return writeCursor(ctx, tx, settingsMade, m.now().UTC().Format(time.RFC3339))
 	})
+}
+
+// What became of the change set that asked for the settings last.
+type askState int
+
+const (
+	// askAgain: nothing asked for them, or what did ended without them or
+	// is gone.
+	askAgain askState = iota
+	// askWaits: it waits, held back as a preview or being applied.
+	askWaits
+	// askMade: it was applied, so the settings were made.
+	askMade
+)
+
+// settingsAsked says what became of the change set that asked for the
+// settings last.
+func (m *Module) settingsAsked(ctx context.Context, ds *dataStore, pipe changeset.Pipeline) (askState, error) {
+	id, ok, err := readCursor(ctx, ds.db, settingsAsked)
+	if err != nil || !ok {
+		return askAgain, err
+	}
+	cs, err := pipe.Get(ctx, store.ID(id))
+	switch {
+	case store.ErrNotFound.Is(err):
+		return askAgain, nil
+	case err != nil:
+		return askAgain, err
+	case cs.DryRun || cs.State == changeset.StatePlanned || cs.State == changeset.StateApplying:
+		return askWaits, nil
+	case cs.State == changeset.StateApplied:
+		return askMade, nil
+	}
+	return askAgain, nil
 }

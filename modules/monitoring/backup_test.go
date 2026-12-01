@@ -7,6 +7,7 @@ import (
 	"maps"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -328,6 +329,99 @@ func TestEnsureSettings(t *testing.T) {
 	}
 	if page, _, err := Settings.List(ctx, other.Store, store.Query{Limit: 10}); err != nil || len(page) != 1 || page[0].Spec.Logs.AccessDays != 7 {
 		t.Errorf("the settings someone saved = %+v, %v", page, err)
+	}
+}
+
+// heldPipeline holds back the changes monitoring asks for itself as
+// previews, as an approval would, and counts them.
+type heldPipeline struct {
+	changeset.Pipeline
+	mu    sync.Mutex
+	asked int
+}
+
+func (p *heldPipeline) Submit(ctx context.Context, req changeset.Request) (*changeset.ChangeSet, error) {
+	if req.Actor == systemActor {
+		p.mu.Lock()
+		p.asked++
+		p.mu.Unlock()
+		req.DryRun = true
+	}
+	return p.Pipeline.Submit(ctx, req)
+}
+
+func (p *heldPipeline) count() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.asked
+}
+
+// The settings' change set, held back, isn't asked for again every hour
+// while it waits; once someone applies it the settings are taken as made,
+// and one that is gone is asked for again.
+func TestEnsureSettingsWaitsForAHeldChange(t *testing.T) {
+	e := newTestEnv(t)
+	ctx := context.Background()
+	held := &heldPipeline{Pipeline: e.Services.Pipeline}
+	e.Services.Pipeline = held
+	for range 3 {
+		if err := e.m.ensureSettings(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := held.count(); n != 1 {
+		t.Fatalf("the settings were asked for %d times while the first change set waited", n)
+	}
+	if obj, err := settingsResource(ctx, e.Store); err != nil || obj != nil {
+		t.Fatalf("settings held back were made: %+v, %v", obj, err)
+	}
+	ds, err := e.m.store(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, ok, err := readCursor(ctx, ds.db, settingsAsked)
+	if err != nil || !ok {
+		t.Fatalf("the change set that asked isn't remembered: %v", err)
+	}
+	cs, err := e.Pipeline.Apply(ctx, changeset.ApplyRequest{Actor: e.Admin, ChangeSet: store.ID(id)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Queue.Wait(ctx, cs.Job); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	obj, err := settingsResource(ctx, e.Store)
+	if err != nil || obj == nil {
+		t.Fatalf("the settings once applied = %+v, %v", obj, err)
+	}
+	if err := e.m.ensureSettings(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, made, err := readCursor(ctx, ds.db, settingsMade); err != nil || !made {
+		t.Errorf("settings applied aren't taken as made: %v, %v", made, err)
+	}
+	if n := held.count(); n != 1 {
+		t.Errorf("the settings were asked for again once applied: %d", n)
+	}
+
+	// A change set that is gone, as a preview nobody applied goes, is
+	// asked for again.
+	other := newTestEnv(t)
+	again := &heldPipeline{Pipeline: other.Services.Pipeline}
+	other.Services.Pipeline = again
+	ods, err := other.m.store(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := setCursor(ctx, ods.db, settingsAsked, string(store.NewID(store.PrefixChangeSet))); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.m.ensureSettings(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := again.count(); n != 1 {
+		t.Errorf("a change set that is gone was asked for %d times, want once", n)
 	}
 }
 
