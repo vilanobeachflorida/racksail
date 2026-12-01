@@ -36,7 +36,7 @@ Passwords keep working: mailboxes, database users and FTP accounts come over wit
 
 The backup doesn't say which engine its databases ran on. They are read as MariaDB's, which DirectAdmin installs, unless their collations are MySQL 8's own, such as `utf8mb4_0900_ai_ci`.
 
-The scan reads SSL certificates with their keys too, and the plan lists them, but they stay behind until a module here imports them, and the plan says so. Racksail issues certificates for the sites itself once their domains point here.
+The scan reads SSL certificates and checks that the backup has their keys, without reading those, and the plan lists them, but they stay behind until a module here imports them, and the plan says so. Racksail issues certificates for the sites itself once their domains point here.
 
 ## Resellers
 

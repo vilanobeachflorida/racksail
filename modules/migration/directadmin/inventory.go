@@ -472,11 +472,12 @@ func (b *backup) siteItem(s site, sites []site, dbs []string, certs map[string]C
 		b.warn(s.key, "The backup has no files of %s, so the site comes over empty", s.domain)
 	}
 	for _, r := range s.redirects {
-		what := r
+		what, answer, it := r, "answers", "it"
 		if slices.Contains(s.aliases, "www."+r) {
-			what = r + " and www." + r
+			what, answer, it = r+" and www."+r, "answer", "they"
 		}
-		b.warn(s.key, "%s redirected to %s on the old server, and answers with the site here; add the redirect to the site if it should still redirect", what, s.domain)
+		b.warn(s.key, "%s redirected to %s on the old server, and %s with the site here; add the redirect to the site if %s should still redirect",
+			what, s.domain, answer, it)
 	}
 	if len(s.dropped) > 0 {
 		b.warn(s.key, "%s answered on %d other names on the old server, and a site here answers on %d at most, its own among them, so these don't come over with it: %s; "+

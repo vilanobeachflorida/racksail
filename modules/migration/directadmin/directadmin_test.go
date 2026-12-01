@@ -152,7 +152,8 @@ func checkSites(t *testing.T, inv *hooks.ImportInventory, items []capabilities.A
 	if d, _ := main.DataNamed("files"); d.SizeBytes != int64(len(fixtures.IndexPHP)+len(fixtures.PrivateFile))+wpConfigAndHtaccess(t) {
 		t.Errorf("example.com's files take %d bytes", d.SizeBytes)
 	}
-	if !warned(inv, "site:example.com", "example.org and www.example.org redirected to example.com on the old server") {
+	if !warned(inv, "site:example.com", "example.org and www.example.org redirected to example.com on the old server, and answer with the site here; "+
+		"add the redirect to the site if they should still redirect") {
 		t.Errorf("no warning of the redirecting pointer: %+v", inv.Warnings)
 	}
 	if !warned(inv, "site:example.com", `sets "upload_max_filesize 64M" for PHP`) {

@@ -248,6 +248,29 @@ func TestManyPointers(t *testing.T) {
 	}
 }
 
+// A pointer that redirected answers alone when the site has no room left
+// for its www. name too, and the plan says so of the one name.
+func TestRedirectAlone(t *testing.T) {
+	files := fixtureFiles(t)
+	// www.example.com, 48 alias pointers with their www. names and one
+	// more name leave room for one name of the pointer that redirected.
+	var pointers strings.Builder
+	for i := range 48 {
+		fmt.Fprintf(&pointers, "p%02d.example=type=alias\n", i)
+	}
+	pointers.WriteString("www.p00.example=type=alias\nexample.org=type=pointer\n")
+	files["backup/example.com/domain.pointers"] = pointers.String()
+	inv, _ := fromFiles(files).inventory()
+	site := find(inv.Accounts[0].Items, "site:example.com")
+	if site == nil || len(site.Site.Aliases) != maxSiteNames-1 || site.Site.Aliases[len(site.Site.Aliases)-1] != "example.org" {
+		t.Fatalf("example.com = %+v", site)
+	}
+	if !warned(inv, "site:example.com", "example.org redirected to example.com on the old server, and answers with the site here; "+
+		"add the redirect to the site if it should still redirect") {
+		t.Errorf("no warning of the redirect: %+v", inv.Warnings)
+	}
+}
+
 // What a catch-all did besides sending mail to an address is said, but
 // for refusing it, which it does here too.
 func TestCatchAllWarnings(t *testing.T) {
