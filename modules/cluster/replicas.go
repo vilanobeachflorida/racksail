@@ -274,8 +274,8 @@ func markPromoted(replicas []capabilities.DatabaseReplica, servers []store.ID, a
 // divergedReplicas names the database servers of a pair that stands by
 // whose replicas took over from them while they still run on the primary,
 // as after a failover that stopped before it ran anything on the standby,
-// while the primary answers: the servers took writes again since, which
-// the replicas lack until a copy seeds them anew. A primary that doesn't
+// while the primary answers: the servers take writes again, which the
+// replicas lack until a copy seeds them anew. A primary that doesn't
 // answer takes none, and a replica that can't be read now is the
 // failover's to find out about.
 func (m *Module) divergedReplicas(ctx context.Context, pair *store.Object[StandbySpec, StandbyStatus]) []string {
