@@ -211,7 +211,7 @@
   "cluster.kinds.standby.statusValues.state.failing-over": "Failing over",
   "cluster.kinds.standby.statusValues.state.failed-over": "Failed over",
   "cluster.kinds.standby.statusValues.state.failing-back": "Failing back",
-  "cluster.kinds.standby.actions.failover.fields.copyFirst": "Copy once more first",
+  "cluster.kinds.standby.actions.failover.fields.copyFirst": "Copy first",
   "cluster.kinds.move.help.account": "The account that moves. It can't be changed.",
   "cluster.kinds.move.help.cutover": "manual waits for the cutover action once the files are copied, so you can check them and copy again first; auto cuts over as soon as the first copy is done. manual when left out",
   "cluster.kinds.move.help.to": "The server the account moves to; the panel's own when left out. It can't be changed.",
