@@ -53,6 +53,8 @@
   "onboarding.reverseHelp": "Mail servers check it before they take mail. Ask the provider of {address} to set its reverse DNS to {name}.",
   "onboarding.profilesFailed": "The profiles couldn't load",
   "onboarding.profilesLabel": "Profiles",
+  "onboarding.profileName": "{profile, select, allInOne {All-in-one} webHosting {Web hosting} homeServer {Home server} virtualizationHost {Virtualization host} mailServer {Mail server} dnsServer {DNS server} minimal {Minimal} other {{name}}}",
+  "onboarding.profileDescription": "{profile, select, allInOne {Websites, email, DNS, databases, apps, storage and virtual machines on one server.} webHosting {Websites, databases, email and DNS for you or your customers.} homeServer {Storage, shares, apps and virtual machines for a home or small office.} virtualizationHost {Virtual machines and containers on your own hardware.} mailServer {Email with its own DNS.} dnsServer {Authoritative DNS for your domains.} minimal {Only the network module. Turn on what you need later.} other {{description}}}",
   "onboarding.profileApply": "Preview and apply",
   "onboarding.profileSkipped": "Some modules weren't turned on",
   "onboarding.profileSkippedItem": "{module}: {reason}",

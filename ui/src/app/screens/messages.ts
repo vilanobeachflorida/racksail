@@ -336,6 +336,8 @@ export const moduleSettingsMessages = {
   modulesProfilesHelp: m("app.modules.profilesHelp"),
   modulesProfile: m("app.modules.profile"),
   modulesProfileChoose: m("app.modules.profileChoose"),
+  modulesProfileName: m("app.modules.profileName"),
+  modulesProfileDescription: m("app.modules.profileDescription"),
   modulesProfileApply: m("app.modules.profileApply"),
   modulesSkipped: m("app.modules.skipped"),
   modulesSkippedItem: m("app.modules.skippedItem"),

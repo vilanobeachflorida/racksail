@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Blocks, Cpu, Download, HardDrive, MemoryStick } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import {
@@ -36,8 +36,10 @@ import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
 import { useFormat } from "@/lib/format";
+import { selectKey } from "@/lib/i18n";
 import { SettingsSections } from "../contributions";
 import { messages } from "../messages";
+import { useModules, useRestsReady } from "../modules";
 import { moduleSettingsMessages as m } from "../screens/messages";
 import { ChangeDialog, useChangeFlow } from "./change-flow";
 import { saveJSON, useResourceUpdates } from "./live";
@@ -89,6 +91,29 @@ const categoryLabel = {
  */
 function keepsResources(info: ModuleInfo): boolean {
   return info.state === "off" || (info.usage.resources ?? 0) === 0 || info.suspends === true;
+}
+
+/**
+ * A module's name and description in the person's language, from the
+ * catalogs its entry and rest bring, or its manifest's for a module the
+ * panel has no screens for.
+ */
+function useModuleWords(): (man: Pick<ModuleInfo["manifest"], "id" | "name" | "description">) => {
+  name: string;
+  description: string;
+} {
+  const intl = useIntl();
+  const modules = useModules();
+  return useCallback(
+    (man) => {
+      const shown = modules.find((module) => module.id === man.id);
+      return {
+        name: shown ? intl.formatMessage(shown.name) : man.name,
+        description: shown?.description ? intl.formatMessage(shown.description) : man.description,
+      };
+    },
+    [intl, modules],
+  );
 }
 
 /** Software a module brings along rather than installs: built in or already on the server. */
@@ -182,6 +207,7 @@ function RemoveDialog({
   const [keepData, setKeepData] = useState(canKeep);
   const [exporting, setExporting] = useState(false);
   const man = info.manifest;
+  const { name } = useModuleWords()(man);
   const resources = info.usage.resources ?? 0;
   const download = async () => {
     setExporting(true);
@@ -207,12 +233,12 @@ function RemoveDialog({
         }
         onOpenChange(next);
       }}
-      title={intl.formatMessage(m.modulesRemoveTitle, { name: man.name })}
-      description={intl.formatMessage(m.modulesRemoveBody, { name: man.name })}
+      title={intl.formatMessage(m.modulesRemoveTitle, { name })}
+      description={intl.formatMessage(m.modulesRemoveBody, { name })}
       confirmLabel={intl.formatMessage(m.modulesRemovePreview)}
-      // The button only works once the name typed matches, so the name is
-      // what the person typed.
-      typedConfirmation={man.name}
+      // The button only works once the name shown is typed; the panel
+      // confirms with the manifest's.
+      typedConfirmation={name}
       onConfirm={() => onRemove(man.name, keepData)}
     >
       <div className="flex items-center gap-2">
@@ -227,7 +253,7 @@ function RemoveDialog({
       </div>
       {canKeep ? null : (
         <p id={`${id}-cant-keep`} className="text-muted-foreground text-sm">
-          {intl.formatMessage(m.modulesRemoveCantKeep, { name: man.name, count: resources })}
+          {intl.formatMessage(m.modulesRemoveCantKeep, { name, count: resources })}
         </p>
       )}
       {!keepData && info.exportable ? (
@@ -264,6 +290,14 @@ function ModuleCard({
   const id = useId();
   const [showSoftware, setShowSoftware] = useState(false);
   const man = info.manifest;
+  const words = useModuleWords();
+  const { name, description } = words(man);
+  // Other modules, by their ids.
+  const named = (ids: readonly string[]) =>
+    intl.formatList(
+      ids.map((other) => words({ id: other, name: other, description: "" }).name),
+      { type: "conjunction" },
+    );
   const on = info.state === "on" || info.state === "active";
   const problems = info.hardwareProblems ?? [];
   const resources = info.usage.resources ?? 0;
@@ -287,7 +321,7 @@ function ModuleCard({
     <Card aria-labelledby={`${id}-name`} data-module={man.id}>
       <CardHeader className="gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <CardTitle id={`${id}-name`}>{man.name}</CardTitle>
+          <CardTitle id={`${id}-name`}>{name}</CardTitle>
           <StatusDot
             className="text-sm"
             status={stateStatus[info.state]}
@@ -300,7 +334,7 @@ function ModuleCard({
             <Badge variant="outline">{intl.formatMessage(m.modulesRemoved)}</Badge>
           ) : null}
         </div>
-        <CardDescription>{man.description}</CardDescription>
+        <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
         <dl className="grid grid-cols-1 gap-1 sm:grid-cols-3">
@@ -328,17 +362,11 @@ function ModuleCard({
         </dl>
         {resources > 0 ? <p>{intl.formatMessage(m.modulesInUse, { count: resources })}</p> : null}
         {(info.needs ?? []).length > 0 ? (
-          <p>
-            {intl.formatMessage(m.modulesNeeds, {
-              modules: intl.formatList(info.needs ?? [], { type: "conjunction" }),
-            })}
-          </p>
+          <p>{intl.formatMessage(m.modulesNeeds, { modules: named(info.needs ?? []) })}</p>
         ) : null}
         {(info.dependents ?? []).length > 0 ? (
           <p>
-            {intl.formatMessage(m.modulesDependents, {
-              modules: intl.formatList(info.dependents ?? [], { type: "conjunction" }),
-            })}
+            {intl.formatMessage(m.modulesDependents, { modules: named(info.dependents ?? []) })}
           </p>
         ) : null}
         {installs.length > 0 ? (
@@ -372,7 +400,7 @@ function ModuleCard({
         ) : null}
         {stuck ? (
           <p id={`${id}-stuck`} className="text-muted-foreground">
-            {intl.formatMessage(m.modulesCantTurnOff, { name: man.name, count: resources })}
+            {intl.formatMessage(m.modulesCantTurnOff, { name, count: resources })}
           </p>
         ) : null}
       </CardContent>
@@ -414,6 +442,9 @@ export default function ModulesSettings() {
   const [skipped, setSkipped] = useState<Schemas["ProfileChange"]["skipped"]>(null);
   const [removing, setRemoving] = useState<ModuleInfo | null>(null);
   const searchId = useId();
+  const words = useModuleWords();
+  // Modules that are off are listed too, with their words.
+  const ready = useRestsReady(useModules());
   const list = useQuery({
     queryKey: ["modules"],
     queryFn: () => unwrap(api.GET("/api/v1/modules")),
@@ -427,13 +458,10 @@ export default function ModulesSettings() {
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const found = (list.data?.modules ?? []).filter(
-      (info) =>
-        q === "" ||
-        `${info.manifest.id} ${info.manifest.name} ${info.manifest.description}`
-          .toLowerCase()
-          .includes(q),
-    );
+    const found = (list.data?.modules ?? []).filter((info) => {
+      const { name, description } = words(info.manifest);
+      return q === "" || `${info.manifest.id} ${name} ${description}`.toLowerCase().includes(q);
+    });
     const byCategory = new Map<ModuleCategory, ModuleInfo[]>();
     for (const info of found) {
       const list = byCategory.get(info.manifest.category) ?? [];
@@ -443,7 +471,7 @@ export default function ModulesSettings() {
     return [...byCategory.entries()].sort(
       ([a], [b]) => categories.indexOf(a) - categories.indexOf(b),
     );
-  }, [list.data, query]);
+  }, [list.data, query, words]);
 
   // The module manager turns a module on with the modules it needs.
   const turnOn = (info: ModuleInfo) => () =>
@@ -474,6 +502,7 @@ export default function ModulesSettings() {
       ),
     );
 
+  const chosen = (profiles.data?.profiles ?? []).find((p) => p.id === profile);
   const applyProfile = () =>
     flow.preview(async (dryRun) => {
       const out = await unwrap(
@@ -510,7 +539,10 @@ export default function ModulesSettings() {
               <SelectContent>
                 {(profiles.data?.profiles ?? []).map((p) => (
                   <SelectItem key={p.id} value={p.id}>
-                    {p.name}
+                    {intl.formatMessage(m.modulesProfileName, {
+                      profile: selectKey(p.id),
+                      name: p.name,
+                    })}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -519,9 +551,12 @@ export default function ModulesSettings() {
           <Button disabled={profile === "" || flow.busy} onClick={applyProfile}>
             {intl.formatMessage(m.modulesProfileApply)}
           </Button>
-          {profile !== "" ? (
+          {chosen ? (
             <p className="w-full text-muted-foreground text-sm">
-              {(profiles.data?.profiles ?? []).find((p) => p.id === profile)?.description}
+              {intl.formatMessage(m.modulesProfileDescription, {
+                profile: selectKey(chosen.id),
+                description: chosen.description,
+              })}
             </p>
           ) : null}
           {skipped && skipped.length > 0 ? (
@@ -551,7 +586,7 @@ export default function ModulesSettings() {
         />
       </div>
 
-      {list.isPending ? (
+      {list.isPending || !ready ? (
         <div className="grid gap-4 md:grid-cols-2" aria-busy="true">
           <Skeleton className="h-48" />
           <Skeleton className="h-48" />

@@ -59,6 +59,8 @@ export const onboardingMessages = {
   reverseHelp: m("onboarding.reverseHelp"),
   profilesFailed: m("onboarding.profilesFailed"),
   profilesLabel: m("onboarding.profilesLabel"),
+  profileName: m("onboarding.profileName"),
+  profileDescription: m("onboarding.profileDescription"),
   profileApply: m("onboarding.profileApply"),
   profileSkipped: m("onboarding.profileSkipped"),
   profileSkippedItem: m("onboarding.profileSkippedItem"),

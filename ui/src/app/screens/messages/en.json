@@ -274,6 +274,8 @@
   "app.modules.profilesHelp": "Turn on several modules at once, the way the setup wizard does. Modules this server's hardware can't run are left off.",
   "app.modules.profile": "Profile",
   "app.modules.profileChoose": "Choose a profile",
+  "app.modules.profileName": "{profile, select, allInOne {All-in-one} webHosting {Web hosting} homeServer {Home server} virtualizationHost {Virtualization host} mailServer {Mail server} dnsServer {DNS server} minimal {Minimal} other {{name}}}",
+  "app.modules.profileDescription": "{profile, select, allInOne {Websites, email, DNS, databases, apps, storage and virtual machines on one server.} webHosting {Websites, databases, email and DNS for you or your customers.} homeServer {Storage, shares, apps and virtual machines for a home or small office.} virtualizationHost {Virtual machines and containers on your own hardware.} mailServer {Email with its own DNS.} dnsServer {Authoritative DNS for your domains.} minimal {Only the network module. Turn on what you need later.} other {{description}}}",
   "app.modules.profileApply": "Preview turning it on",
   "app.modules.skipped": "Left off on this server",
   "app.modules.skippedItem": "{module}: {reason}",

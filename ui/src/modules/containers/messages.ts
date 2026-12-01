@@ -379,7 +379,4 @@ export const messages = {
   detailNetworks: m("containers.detail.networks"),
 } as const;
 
-/** A message select's key for a value with dashes, which select keys can't have: unless-stopped is unlessStopped. */
-export function selectKey(value: string): string {
-  return value.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
-}
+export { selectKey } from "@/lib/i18n";

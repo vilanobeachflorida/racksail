@@ -136,6 +136,11 @@ export function preferredLocale(profile?: string): string {
   );
 }
 
+/** A message select's key for a value with dashes, which select keys can't have: unless-stopped is unlessStopped. */
+export function selectKey(value: string): string {
+  return value.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
+}
+
 const rightToLeft = new Set(["ar", "ckb", "dv", "fa", "he", "ps", "sd", "ug", "ur", "yi"]);
 
 /** Whether text in the locale runs right to left. */

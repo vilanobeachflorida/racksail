@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Blocks } from "lucide-react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { shellMessages } from "@/lib/i18n";
 import { axeTimeout, axeViolations } from "@/test/axe";
@@ -114,6 +115,60 @@ describe("the modules page", () => {
     await user.click(within(dialog).getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(calls).toEqual(["turn_on ?dryRun=true", "apply"]));
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it("names modules and profiles in the person's language", async () => {
+    const user = userEvent.setup();
+    const api = fakeApi({
+      ...shell,
+      "GET /api/v1/modules": () =>
+        json({
+          modules: [
+            {
+              manifest: manifest("notes"),
+              enabled: false,
+              state: "off",
+              usage: { resources: 0 },
+              resource: "mod_notes",
+              needs: ["net"],
+            },
+          ],
+        }),
+      "GET /api/v1/modules/profiles": () =>
+        json({
+          profiles: [
+            { id: "home-server", name: "home server", description: "At home.", modules: ["notes"] },
+          ],
+        }),
+    });
+    const notes = {
+      id: "notes",
+      name: { id: "test.notes.name" },
+      rest: async () => ({
+        default: { description: { id: "test.notes.description" }, icon: Blocks },
+      }),
+    } as const;
+    renderShell({
+      modules: [notes],
+      messages: {
+        ...shellMessages,
+        "test.notes.name": "Notizen",
+        "test.notes.description": "Notizen für alle.",
+      },
+      api,
+      path: "/settings/modules",
+    });
+    const card = await screen.findByRole("region", { name: "Notizen" });
+    expect(within(card).getByText("Notizen für alle.")).toBeInTheDocument();
+    // A module the panel has no screens for keeps its id.
+    expect(within(card).getByText("Needs net, which turn on with it.")).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: "Profile" }));
+    await user.click(await screen.findByRole("option", { name: "Home server" }));
+    expect(
+      await screen.findByText(
+        "Storage, shares, apps and virtual machines for a home or small office.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("asks for the module's name, and offers its resources, before removing it", async () => {
