@@ -18,6 +18,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 	"github.com/vilanobeachflorida/racksail/modules/migration/unraid"
@@ -566,9 +567,34 @@ func TestDemoUnraidServer(t *testing.T) {
 	if inv == nil || inv.Source.Hostname != "Tower" || inv.Source.Version != "6.12.13" {
 		t.Fatalf("the inventory is %+v", inv)
 	}
-	for _, key := range []string{"app:uptime-kuma", "vm:Debian", "share:photos", "share:appdata", "share:domains", "share:isos", source.Key(capabilities.ItemShareUser, "sam")} {
+	for _, key := range []string{"app:uptime-kuma", "vm:Debian", "vm:Windows-11", "vm:HomeAssistant", "share:photos", "share:appdata", "share:domains", "share:isos",
+		source.Key(capabilities.ItemShareUser, "sam"), source.Key(capabilities.ItemShareUser, "jo")} {
 		if !slices.ContainsFunc(inv.Items, func(it capabilities.ArchiveItem) bool { return it.Key == key }) {
 			t.Errorf("the demo server brings no %s: %+v", key, inv.Items)
+		}
+	}
+	// The harder parts are warned of: what stays behind with the old
+	// server, and what comes over new.
+	for _, want := range []string{
+		"The plugin unassigned.devices doesn't come over",
+		"The VM Windows 11 comes over with a new TPM and new UEFI settings",
+		"The VM Windows 11 is given the old server's PCI 0000:01:00.0",
+		"The VM Windows 11 mounts /mnt/user/isos/Win11_24H2_English_x64.iso",
+		"The password of the VM Windows 11's graphical console stays behind",
+		"The VM HomeAssistant is given the old server's USB 10c4:ea60",
+		"The VM HomeAssistant comes over with new UEFI settings",
+		"Share users come over without their passwords",
+	} {
+		if !slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool { return strings.HasPrefix(w.Message, want) }) {
+			t.Errorf("no warning says %q: %+v", want, inv.Warnings)
+		}
+	}
+	for _, it := range inv.Items {
+		if it.Key == "vm:Windows-11" && (it.VM.Firmware != "uefi" || !it.VM.TPM || len(it.VM.Disks) != 1 || len(it.VM.Networks) != 1 || it.VM.Networks[0] != "nat") {
+			t.Errorf("Windows 11 comes over as %+v", it.VM)
+		}
+		if it.Key == "vm:HomeAssistant" && (it.VM.Firmware != "uefi" || it.VM.TPM || len(it.VM.Networks) != 1 || it.VM.Networks[0] != "lan") {
+			t.Errorf("Home Assistant comes over as %+v", it.VM)
 		}
 	}
 	for _, it := range inv.Items {
@@ -590,6 +616,8 @@ func TestDemoUnraidServer(t *testing.T) {
 		serverStagedPath(t, mig, "share:photos", "files") + "/2026/beach.jpg": "a demo photo\n",
 		serverStagedPath(t, mig, "share:isos", "files") + "/debian-13.iso":    "a demo installer image\n",
 		serverStagedPath(t, mig, "vm:Debian", "disk0"):                        "the demo VM's disk\n",
+		serverStagedPath(t, mig, "vm:Windows-11", "disk0"):                    "the demo Windows disk\n",
+		serverStagedPath(t, mig, "vm:HomeAssistant", "disk0"):                 string(sim.SimDiskImage("qcow2", 32<<30, []byte("the demo Home Assistant disk\n"))),
 	} {
 		if got, err := files.ReadFile(context.Background(), p, 1<<20); err != nil || string(got) != want {
 			t.Errorf("the copy at %s is %q: %v", p, got, err)
