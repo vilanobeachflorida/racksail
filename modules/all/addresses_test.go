@@ -266,3 +266,113 @@ func TestResellersPlansDedicateAddresses(t *testing.T) {
 		t.Errorf("the reseller freed the address itself: %v", err)
 	}
 }
+
+// The server's admins may change the server's addresses themselves, so
+// what their changes to plans and customers dedicate or free stands
+// without an update of the account: their change sets, previews and audit
+// log hold the address alone, and nothing that follows the account's
+// updates runs for it.
+func TestAdminsPlansDedicateAddressesAlone(t *testing.T) {
+	ctx := context.Background()
+	e := modulestest.New(t, modulestest.Options{Kinds: []store.Kind{identity.UserKind}},
+		modulestest.StandIn("web", capabilities.Usage.Provide(capabilitiestest.NewUsage())),
+		modulestest.StandIn("dns", capabilities.DNS.Provide(capabilitiestest.NewDNS())),
+		modulestest.StandIn("databases"), modulestest.StandIn("mail"), modulestest.StandIn("ai"),
+		network.New(), hosting.New())
+	running(t, e)
+	e.TurnOn(t, "hosting")
+	ip := store.NewID(network.Address.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "A dedicated address", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: network.Address.Name(), ID: ip, Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, network.AddressSpec{Address: "203.0.113.20", Prefix: 24, Interface: "enp1s0", External: true, Role: capabilities.AddressDedicated}),
+	}}})
+	basic := hosting.PlanSpec{Name: "Basic", Code: "basic", Resources: hosting.PlanResources{CPU: 100, Memory: 1 << 30, Processes: 64}}
+	withIP := basic
+	withIP.Name, withIP.Code, withIP.DedicatedIP = "Own address", "own-address", true
+	plain, own := store.NewID(hosting.Plan.Info().Prefix), store.NewID(hosting.Plan.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Plans", Changes: []changeset.Change{
+		{Op: changeset.OpCreate, Kind: hosting.Plan.Name(), ID: plain, Scope: store.ServerScope(), Spec: modulestest.JSON(t, basic)},
+		{Op: changeset.OpCreate, Kind: hosting.Plan.Name(), ID: own, Scope: store.ServerScope(), Spec: modulestest.JSON(t, withIP)},
+	}})
+	acct := e.Account(t)
+	cust := store.NewID(hosting.Customer.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Basic", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: hosting.Customer.Name(), ID: cust, Scope: acct, Spec: modulestest.JSON(t, hosting.CustomerSpec{Plan: plain}),
+	}}})
+
+	// alone submits changes as an admin, and checks that the change set
+	// changes the address and not the account.
+	alone := func(what string, changes ...changeset.Change) {
+		t.Helper()
+		cs, err := e.Submit(t, changeset.Request{Title: what, Changes: changes})
+		if err != nil {
+			t.Fatalf("the admin %s: %v", what, err)
+		}
+		var address bool
+		for _, c := range cs.Changes {
+			switch c.Kind {
+			case account.Kind.Name():
+				t.Errorf("when the admin %s, the change set updates the account too: %s %s", what, c.Op, c.ID)
+			case network.Address.Name():
+				address = address || c.ID == ip
+			}
+		}
+		if !address {
+			t.Errorf("when the admin %s, the change set leaves the address as it is", what)
+		}
+	}
+	owner := func() store.ID {
+		t.Helper()
+		a, err := network.Address.Get(ctx, e.Store, ip)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.Spec.Owner
+	}
+	onPlan := func(plan store.ID) changeset.Change {
+		t.Helper()
+		sub, err := hosting.Customer.Get(ctx, e.Store, cust)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := sub.Spec
+		spec.Plan = plan
+		return changeset.Change{Op: changeset.OpUpdate, Kind: hosting.Customer.Name(), ID: cust, Revision: sub.Revision, Spec: modulestest.JSON(t, spec)}
+	}
+	planGives := func(id store.ID, dedicated bool) changeset.Change {
+		t.Helper()
+		p, err := hosting.Plan.Get(ctx, e.Store, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := p.Spec
+		spec.DedicatedIP = dedicated
+		return changeset.Change{Op: changeset.OpUpdate, Kind: hosting.Plan.Name(), ID: id, Revision: p.Revision, Spec: modulestest.JSON(t, spec)}
+	}
+
+	alone("moves the customer to Own address", onPlan(own))
+	if got := owner(); got != acct.ID {
+		t.Errorf("on Own address, the address is %q's", got)
+	}
+	alone("moves the customer back to Basic", onPlan(plain))
+	if got := owner(); got != "" {
+		t.Errorf("back on Basic, the address is %q's", got)
+	}
+	alone("gives an address with Basic", planGives(plain, true))
+	if got := owner(); got != acct.ID {
+		t.Errorf("on Basic with an address, the address is %q's", got)
+	}
+	alone("stops giving an address with Basic", planGives(plain, false))
+	if got := owner(); got != "" {
+		t.Errorf("on Basic without an address again, the address is %q's", got)
+	}
+	alone("moves the customer to Own address again", onPlan(own))
+	sub, err := hosting.Customer.Get(ctx, e.Store, cust)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alone("deletes the customer", changeset.Change{Op: changeset.OpDelete, Kind: hosting.Customer.Name(), ID: cust, Revision: sub.Revision})
+	if got := owner(); got != "" {
+		t.Errorf("with the customer deleted, the address is %q's", got)
+	}
+}

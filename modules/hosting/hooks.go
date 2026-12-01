@@ -511,8 +511,9 @@ func (m *Module) accountAddressChanges(ctx context.Context, rd store.Reader, acc
 // gives others, but moving it to a plan with the same resources, a plan
 // that starts or stops giving an address, and deleting its customer while
 // it stays change nothing of the account itself. So unless the change set,
-// or what hosting adds with these changes, changes the account already, an
-// update that keeps the account as it is comes first.
+// or what hosting adds with these changes, changes the account already, or
+// the person's grants reach the changes themselves, as the server's
+// admins' do, an update that keeps the account as it is comes first.
 func forAccount(ctx context.Context, rd store.Reader, cs *changeset.ChangeSet, added []changeset.Change, acct store.ID, changes []changeset.Change) ([]changeset.Change, error) {
 	if len(changes) == 0 {
 		return nil, nil
@@ -527,6 +528,12 @@ func forAccount(ctx context.Context, rd store.Reader, cs *changeset.ChangeSet, a
 			return changes, nil
 		}
 	}
+	switch reach, err := grantsReach(ctx, rd, changes); {
+	case err != nil:
+		return nil, err
+	case reach:
+		return changes, nil
+	}
 	r, err := rd.Get(ctx, acct)
 	if err != nil {
 		if store.ErrNotFound.Is(err) {
@@ -539,6 +546,41 @@ func forAccount(ctx context.Context, rd store.Reader, cs *changeset.ChangeSet, a
 	}
 	touch := changeset.Change{Op: changeset.OpUpdate, Kind: r.Kind, ID: r.ID, Scope: r.Scope, Spec: r.Spec}
 	return append([]changeset.Change{touch}, changes...), nil
+}
+
+// grantsReach reports whether the person the change pipeline plans for may
+// make every one of changes with their own grants, as the pipeline asks
+// for each change: on the resource where it is, or for a new one where it
+// will be. Without a person or an authorizer to ask, it says they may not.
+func grantsReach(ctx context.Context, rd store.Reader, changes []changeset.Change) (bool, error) {
+	actor, ok := auth.ActorFrom(ctx)
+	if !ok {
+		return false, nil
+	}
+	az, ok := auth.AuthorizerFrom(ctx)
+	if !ok {
+		return false, nil
+	}
+	for _, c := range changes {
+		target := auth.Target{Scope: c.Scope}
+		if c.Op != changeset.OpCreate {
+			r, err := rd.Get(ctx, c.ID)
+			switch {
+			case store.ErrNotFound.Is(err):
+				return false, nil
+			case err != nil:
+				return false, err
+			}
+			target = auth.Target{Scope: r.Scope, Object: r.ID}
+		}
+		if target.Scope.Level == "" {
+			target.Scope = store.ServerScope()
+		}
+		if az.Authorize(ctx, actor, auth.KindPermission(c.Kind, string(c.Op)), target) != nil {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // resellerPlanned keeps a reseller's vanity name servers' address records
