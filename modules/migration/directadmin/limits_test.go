@@ -1,10 +1,12 @@
 package directadmin
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -131,6 +133,39 @@ func TestReadBudget(t *testing.T) {
 	if len(inv.Accounts) != 1 || find(inv.Accounts[0].Items, "site:example.com") == nil ||
 		!warned(inv, "", "weren't read and what they say doesn't come over: backup/example.com/domain.conf") {
 		t.Errorf("the inventory = %+v", inv)
+	}
+}
+
+// What a scan leaves unread past its budget is listed once, however often
+// it is asked for, and finding what was asked for already takes moments
+// for a backup that lists 100,000 files, where searching the lists took
+// seconds of the panel's time.
+func TestLeftUnreadOnce(t *testing.T) {
+	const n = 100_000
+	b := &backup{entries: map[string]remote.ArchiveEntry{}, files: map[string][]byte{}}
+	var files []toRead
+	for i := range n {
+		name := fmt.Sprintf("domains/example.com/public_html/d%06d/.htaccess", i)
+		b.entries[name] = remote.ArchiveEntry{Name: name, Type: remote.EntryFile, Size: 1}
+		files = append(files, toRead{name, maxHtaccess})
+	}
+	b.src = func(context.Context, int64, ...string) (map[string][]byte, error) {
+		t.Error("a file past the budget was read")
+		return map[string][]byte{}, nil
+	}
+	defer func(old int64) { maxRead = old }(maxRead)
+	maxRead = 0
+	start := time.Now()
+	for range 3 {
+		if err := b.read(context.Background(), append(files, files[:100]...)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("leaving %d files unread took %s", n, took)
+	}
+	if len(b.unread) != n || b.unread[0] != files[0].name || b.unread[n-1] != files[n-1].name || b.used != 0 {
+		t.Errorf("%d files left unread, the first %s, after reading %d bytes", len(b.unread), b.unread[0], b.used)
 	}
 }
 

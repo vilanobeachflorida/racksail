@@ -86,9 +86,11 @@ type backup struct {
 	full  bool
 	files map[string][]byte
 	// used is what was read of the backup, and unread are the files that
-	// would have taken it past maxRead, in the order they were wanted.
+	// would have taken it past maxRead, in the order they were wanted,
+	// which left holds too, to look them up.
 	used     int64
 	unread   []string
+	left     map[string]bool
 	user     map[string]string
 	reseller map[string]string
 	domains  []*domain
@@ -226,19 +228,20 @@ type toRead struct {
 func (b *backup) read(ctx context.Context, files []toRead) error {
 	var want, unread []string
 	limit, used := int64(0), b.used
+	// A backup lists up to 100,000 files, so those already wanted or left
+	// unread are looked up rather than searched for. What was read only
+	// grows, so a file left unread once never fits later.
 	asked := map[string]bool{}
 	for _, f := range files {
 		e, ok := b.entries[f.name]
-		if _, done := b.files[f.name]; done || asked[f.name] || !ok || e.Type != remote.EntryFile || e.Size < 0 || e.Size > f.max {
-			continue
-		}
-		if used+e.Size > maxRead {
-			if !slices.Contains(b.unread, f.name) && !slices.Contains(unread, f.name) {
-				unread = append(unread, f.name)
-			}
+		if _, done := b.files[f.name]; done || asked[f.name] || b.left[f.name] || !ok || e.Type != remote.EntryFile || e.Size < 0 || e.Size > f.max {
 			continue
 		}
 		asked[f.name] = true
+		if used+e.Size > maxRead {
+			unread = append(unread, f.name)
+			continue
+		}
 		used += e.Size
 		want = append(want, b.at(f.name))
 		limit = max(limit, f.max)
@@ -254,6 +257,12 @@ func (b *backup) read(ctx context.Context, files []toRead) error {
 		b.store(got)
 	}
 	b.used = used
+	if len(unread) > 0 && b.left == nil {
+		b.left = map[string]bool{}
+	}
+	for _, name := range unread {
+		b.left[name] = true
+	}
 	b.unread = append(b.unread, unread...)
 	return nil
 }
