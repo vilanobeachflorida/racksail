@@ -103,6 +103,13 @@ if (typeof window !== "undefined") {
 
   window.URL.createObjectURL ??= () => "blob:test";
   window.URL.revokeObjectURL ??= () => {};
+
+  // Tooltips' code loads when the browser is first idle, and each tooltip
+  // then mounts its button anew. Loaded ahead, as it is once a page has
+  // settled, tests find the buttons they hold still in the page; the tests
+  // of tooltips cover what comes before (tooltip.test.tsx).
+  const { loadTooltips } = await import("@/design/components/ui/tooltip");
+  await loadTooltips();
 }
 
 afterEach(() => {

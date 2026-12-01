@@ -8,6 +8,7 @@ import {
   useEffect,
   useState,
 } from "react";
+import { whenIdle } from "@/lib/idle";
 import { Tooltip } from "./tooltip";
 
 /** One entry of a deferred menu. */
@@ -70,16 +71,6 @@ function loadMenu(): Promise<Loaded> {
 /** Loads the menus' code ahead of a press, which tries again if this fails. */
 function preload() {
   loadMenu().catch(() => {});
-}
-
-/** Runs fn once the browser has nothing else to do, and returns what cancels it. */
-function whenIdle(fn: () => void): () => void {
-  if (typeof window.requestIdleCallback === "function") {
-    const id = window.requestIdleCallback(fn, { timeout: 2000 });
-    return () => window.cancelIdleCallback(id);
-  }
-  const id = window.setTimeout(fn, 200);
-  return () => window.clearTimeout(id);
 }
 
 /**
