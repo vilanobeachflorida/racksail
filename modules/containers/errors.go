@@ -76,3 +76,8 @@ var (
 	ErrRiskHostNetwork  = i18n.Define("containers.risk_host_network", http.StatusUnprocessableEntity, "{name} uses the server's own network, with every address and port of the server and the services listening on its loopback. Accept the risk by adding host-network to acceptRisks to go ahead.")
 	ErrRiskCapability   = i18n.Define("containers.risk_capability", http.StatusUnprocessableEntity, "{name} gets {capability}, which gives power over the server as running privileged does. Accept the risk by adding privileged to acceptRisks to go ahead.")
 )
+
+// ErrUnhealthy is what the status of an app or a stack says while one of
+// its containers fails its health check: it is degraded until the check
+// passes again.
+var ErrUnhealthy = i18n.Define("containers.unhealthy", http.StatusServiceUnavailable, "The health check of {container} fails.")

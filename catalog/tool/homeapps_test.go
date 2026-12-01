@@ -1054,6 +1054,63 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 	}
 }
 
+// An installed app's health checks, which run every few minutes long after
+// the install, fail while its container fails its own health check, and
+// pass again once it passes, with no domain to check it at: the resource
+// check reads the app's phase, which says so once the app is reconciled
+// again, as the containers module's watch has it be as soon as the check
+// starts or stops failing.
+func TestHomeAppHealthFollowsItsContainer(t *testing.T) {
+	if testing.Short() {
+		t.Skip("installs an app for home servers on a simulated server")
+	}
+	h := newHomeEnv(t)
+	ctx := context.Background()
+	inst := h.install(t, "navidrome", homeMore["navidrome"], false)
+	app := h.apps(t, inst)["app"]
+	if app == nil || app.Spec.Web == nil || app.Spec.Web.Host != "" {
+		t.Fatalf("navidrome isn't installed as an app served at a temporary name: %+v", app)
+	}
+	check := func() recipes.InstallationHealth {
+		t.Helper()
+		if err := h.Runner.Reconcile(ctx, app.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+		health, err := h.Services.Recipes.Check(ctx, inst.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return health
+	}
+	if health := check(); !health.Healthy {
+		t.Fatalf("navidrome isn't healthy once installed: %+v", health.Health)
+	}
+	if !h.Machine.FailHealthCheck(homeDocker, app.Spec.Name) {
+		t.Fatal("navidrome runs without a health check")
+	}
+	health := check()
+	if health.Healthy || len(health.Health) != 1 || !strings.Contains(health.Health[0].Message, "The health check of navidrome fails.") {
+		t.Errorf("with its container failing its health check, navidrome's health is %+v", health)
+	}
+	if st := h.installation(t, inst.ID).Status; st.Phase != store.PhaseDegraded {
+		t.Errorf("with its container failing its health check, the installation is %s", st.Phase)
+	}
+	// The engine starts the container again, and its check passes.
+	engine := h.Machine.Backend().Containers
+	if err := engine.StopContainer(ctx, homeDocker, app.Spec.Name, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.StartContainer(ctx, homeDocker, app.Spec.Name); err != nil {
+		t.Fatal(err)
+	}
+	if health := check(); !health.Healthy {
+		t.Errorf("once its container's check passes again, navidrome's health is %+v", health.Health)
+	}
+	if st := h.installation(t, inst.ID).Status; st.Phase != store.PhaseReady {
+		t.Errorf("once its container's check passes again, the installation is %s: %s", st.Phase, st.Message)
+	}
+}
+
 // An upgrade from the catalog replaces what the recipes set and keeps what
 // the apps and networks were given when they were made, such as where an
 // app's data is, the port the edge reaches it at and a network's driver,
