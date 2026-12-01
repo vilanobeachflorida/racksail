@@ -146,11 +146,8 @@ func (m *Module) Hints() []modules.Hint {
 			Examples: []string{"Give the designer SFTP access to sites/example.com", "Let the photographer upload to uploads/photos with this SSH key", "Make the backup user read-only", "Turn off the designer's SFTP access"}},
 		{Kind: kindSFTPUser, Action: "disconnect", Description: "Ends the SFTP sessions the user has open now, as after changing its password.",
 			Examples: []string{"Disconnect the designer's SFTP sessions"}},
-		{Kind: kindShell, Description: "A shell in an account's sandbox, as its user, in the panel's terminal and, with ssh, over SSH as the account's short name and -shell for the " +
-			"people listed, with the keys of their own profiles, and the further keys. The plan must include shell access, and SSH keys for SSH. Open the terminal with openFilesTerminal.",
-			Examples: []string{"Turn on shell access for acme", "Let Ada sign in to acme's shell over SSH", "Add this deploy key to acme's shell"}},
-		{Kind: kindShell, Action: "disconnect", Description: "Ends the SSH sessions open to the account's shell now.",
-			Examples: []string{"Disconnect everyone from acme's shell"}},
+		// Shell access has no hint: the assistant has no tool about shells or
+		// terminals, so no model would read one.
 		{Kind: account.Kind.Name(), Description: "An account's files are read and changed with the file manager's operations as the account's own user: listFilesEntries, " +
 			"readFilesContent, saveFilesContent, searchFiles, moveFiles, copyFiles, renameFilesEntry, trashFiles and restoreFilesTrash, compressFiles and extractFiles, " +
 			"changeFilesPermissions, and diffFilesVersion to compare a file with its last snapshot. Deleting puts files in the trash.",
