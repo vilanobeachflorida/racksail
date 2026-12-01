@@ -22,7 +22,7 @@ import entryWords from "./messages/en.json";
 import errors from "./messages/errors/en.json";
 import restWords from "./messages/rest/en.json";
 import filesRest from "./rest";
-import { DiffView } from "./screens/editor";
+import { DiffView } from "./screens/compare";
 import screens from "./screens/messages/en.json";
 import { keysFromText, keysToText } from "./screens/sftp-users";
 import { ticketTransport } from "./transport";
@@ -97,6 +97,7 @@ beforeAll(async () => {
   await Promise.all([
     import("./screens/browser"),
     import("./screens/editor"),
+    import("./screens/compare"),
     import("./screens/terminal"),
     import("./screens/sftp-users"),
     import("./screens/ssh-keys"),

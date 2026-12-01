@@ -70,6 +70,7 @@ import {
 import { toast } from "@/design/components/ui/toaster";
 import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
+import { AccountSelect } from "../account-select";
 import {
   baseName,
   changePermissions,
@@ -99,15 +100,7 @@ import {
   useRefreshFiles,
   useTrash,
 } from "../api";
-import {
-  AccountSelect,
-  FilesPage,
-  FilesScreen,
-  ListSkeleton,
-  m,
-  useAccountChoice,
-  useFailure,
-} from "../parts";
+import { FilesPage, FilesScreen, ListSkeleton, m, useAccountChoice, useFailure } from "../parts";
 import { Preview } from "./preview";
 
 /** What a dialog of the file manager asks for. */
