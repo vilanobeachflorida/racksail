@@ -1425,12 +1425,36 @@ func (b *builder) shareSizes() {
 const maxNamed = 10
 
 // leftOut warns of what the scan couldn't find, or found in no share: the
-// shares whose settings were never saved, while it read neither emhttp's
-// list of the shares nor the places they are in, and what is at the top of
-// the disks besides folders.
+// places mounted here it couldn't list, the shares whose settings were
+// never saved, while it read neither emhttp's list of the shares nor the
+// places they are in, and what is at the top of the disks besides folders.
 func (b *builder) leftOut() {
+	unread := 0
+	for _, place := range sortedKeys(b.c.Unlisted) {
+		where := ""
+		switch {
+		case b.array != "" && place == b.array:
+			where = "The array"
+		case b.slots[place]:
+			where = "The array's " + place
+		case b.pools[place]:
+			where = "The pool " + place
+		default:
+			continue
+		}
+		unread++
+		msg := where + " mounted here wasn't listed: " + b.c.Unlisted[place] + "."
+		if !b.listed {
+			msg += " Until a scan lists it, shares come over where their settings keep them"
+			if !b.c.SharesListed {
+				msg += ", and those whose settings were never saved aren't found"
+			}
+			msg += "."
+		}
+		b.warn("", "%s", msg)
+	}
 	switch {
-	case b.c.SharesListed || b.listed:
+	case b.c.SharesListed || b.listed || unread > 0:
 	case b.opts.Network:
 		b.warn("", "Neither the old server's list of its shares nor /mnt/user could be read, as while its array is stopped, so shares whose settings were never saved, such as folders Docker or a plugin made, aren't found: start the array, then scan again.")
 	default:

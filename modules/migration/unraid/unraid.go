@@ -361,7 +361,7 @@ var configDirs = map[string]string{"shares": ".cfg", "pools": ".cfg", templateDi
 // places opens.
 type mountedFiles struct {
 	m      *remote.Mounted
-	places func(ctx context.Context) (map[string]*remote.Mounted, error)
+	places func(ctx context.Context) (map[string]*remote.Mounted, map[string]error)
 }
 
 func (r mountedFiles) read(ctx context.Context) (Files, error) {
@@ -427,41 +427,53 @@ func (r mountedFiles) read(ctx context.Context) (Files, error) {
 		f.Containers, f.ContainersKnown = names, true
 	}
 	if r.places != nil {
-		if f.Folders, f.Loose, err = listPlaces(ctx, r.places); err != nil {
-			return Files{}, err
-		}
+		f.Folders, f.Loose, f.Unlisted = listPlaces(ctx, r.places)
 	}
 	return f, nil
 }
 
 // listPlaces lists the top of each place of the old disks mounted here,
 // where each folder is a share to Unraid; none before a copy mounted them.
-// A place with more there than a listing holds is left out, as if it
-// weren't mounted.
-func listPlaces(ctx context.Context, open func(context.Context) (map[string]*remote.Mounted, error)) (folders, loose map[string][]string, err error) {
-	places, err := open(ctx)
-	if err != nil || len(places) == 0 {
-		return nil, nil, err
+// A place that can't be read, has more there than a listing holds or has
+// no folder at all, as a mount point whose disk didn't mount, says nothing
+// of the shares: it is left out, as if it weren't mounted, with why.
+func listPlaces(ctx context.Context, open func(context.Context) (map[string]*remote.Mounted, map[string]error)) (folders, loose map[string][]string, unlisted map[string]string) {
+	places, failed := open(ctx)
+	if len(places) == 0 && len(failed) == 0 {
+		return nil, nil, nil
 	}
-	folders, loose = map[string][]string{}, map[string][]string{}
+	folders, loose, unlisted = map[string][]string{}, map[string][]string{}, map[string]string{}
+	for place, err := range failed {
+		unlisted[place] = "it couldn't be read: " + err.Error()
+	}
 	for _, place := range sortedKeys(places) {
 		entries, truncated, err := places[place].List(ctx, "", 0)
-		if err != nil {
-			return nil, nil, fmt.Errorf("listing %s: %w", places[place].Root(), err)
-		}
-		if truncated {
+		switch {
+		case err != nil:
+			unlisted[place] = "it couldn't be read: " + err.Error()
+			continue
+		case truncated:
+			unlisted[place] = "it holds more at its top than a listing takes"
 			continue
 		}
-		folders[place] = []string{}
+		var dirs, other []string
 		for _, e := range entries {
 			if e.Type == remote.EntryDir {
-				folders[place] = append(folders[place], e.Name)
+				dirs = append(dirs, e.Name)
 			} else {
-				loose[place] = append(loose[place], e.Name)
+				other = append(other, e.Name)
 			}
 		}
+		if len(dirs) == 0 {
+			unlisted[place] = "there is no folder at its top, as when it is empty or its disk didn't mount"
+			continue
+		}
+		folders[place], loose[place] = dirs, other
 	}
-	return folders, loose, nil
+	if len(folders) == 0 {
+		folders, loose = nil, nil
+	}
+	return folders, loose, unlisted
 }
 
 // parseNames reads the containers' names people list on the flash drive,

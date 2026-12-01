@@ -648,3 +648,69 @@ func TestMigrationFromUnraidFindsSharesOnTheDisks(t *testing.T) {
 	}
 	f.act(t, id, ActionFinish, nil)
 }
+
+// Once the first sync mounted the old disks, a place whose disk didn't
+// mount, which leaves its mount point empty, or that can't be read at all
+// says nothing of the shares: scans and syncs go on, the shares come over
+// where their settings keep them rather than without their files, and the
+// plan says which places weren't listed and why.
+func TestMigrationFromUnraidWithPlacesThatCantBeListed(t *testing.T) {
+	ctx := context.Background()
+	storage := newUnraidStorage()
+	shares := shareImporter{&importer{types: []capabilities.ItemType{capabilities.ItemShareUser, capabilities.ItemShare}}}
+	f := newFlowWith(t, "192.0.2.154", fixtures.CWP(), nil,
+		modulestest.StandIn("storage", capabilities.Storage.Provide(storage)), modulestest.StandIn("shares", capabilities.Archive.Provide(shares)))
+	f.TurnOn(t, "storage")
+	f.TurnOn(t, "shares")
+	seedUnraid(t, f)
+	putFile(t, f, "/mnt/racksail/array-disk3/backups/old.tar", []byte("a backup"))
+	id := createUnraidMigration(t, f, source.Settings{
+		Mounted: &source.MountedSettings{Path: "/mnt/flash"}, Options: map[string]string{unraid.OptionParity: "NEWPAR01"},
+	}, nil)
+	warned := func(words ...string) bool {
+		return slices.ContainsFunc(f.get(t, id).Status.Plan.Warnings, func(w Warning) bool {
+			for _, s := range words {
+				if !strings.Contains(w.Message, s) {
+					return false
+				}
+			}
+			return true
+		})
+	}
+	f.act(t, id, ActionScan, nil)
+	f.act(t, id, ActionSync, nil)
+
+	files := f.Machine.Backend().Files
+	for _, dir := range []string{"/mnt/racksail/cache", "/mnt/racksail/array-disk3"} {
+		if err := files.RemoveAll(ctx, dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := files.Mkdir(ctx, "/mnt/racksail/cache", 0o755, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	f.act(t, id, ActionScan, nil)
+	if !warned("The pool cache mounted here wasn't listed", "its disk didn't mount") || !warned("The array's disk3 mounted here wasn't listed", "couldn't be read") ||
+		warned("has no folder on the old disks") {
+		t.Fatalf("warned as %+v", f.get(t, id).Status.Plan.Warnings)
+	}
+	appdata := slices.IndexFunc(f.get(t, id).Status.Inventory.Items, func(it capabilities.ArchiveItem) bool { return it.Key == "share:appdata" })
+	if appdata < 0 || len(f.get(t, id).Status.Inventory.Items[appdata].Data) == 0 {
+		t.Errorf("appdata comes over without its files: %+v", f.get(t, id).Status.Inventory.Items)
+	}
+	// A sync then copies what it can reach and says which copies failed,
+	// and once the disks are back, scanning and syncing again brings
+	// everything.
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: KindMigration, ID: id, Action: ActionSync}}})
+	f.Settle(t)
+	if failed := f.get(t, id).Status.Failed; !strings.Contains(failed, "copies failed") {
+		t.Errorf("the sync failed with %q", failed)
+	}
+	seedUnraid(t, f)
+	putFile(t, f, "/mnt/racksail/array-disk3/backups/old.tar", []byte("a backup"))
+	f.act(t, id, ActionScan, nil)
+	if warned("The pool cache mounted here wasn't listed") || warned("The array's disk3 mounted here wasn't listed") {
+		t.Errorf("warned as %+v", f.get(t, id).Status.Plan.Warnings)
+	}
+	f.act(t, id, ActionSync, nil)
+}

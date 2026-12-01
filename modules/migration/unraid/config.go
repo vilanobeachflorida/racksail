@@ -39,6 +39,9 @@ type Files struct {
 	// Both are nil when nothing was listed.
 	Folders map[string][]string
 	Loose   map[string][]string
+	// Unlisted are the places mounted here whose top wasn't listed, with
+	// why, for the plan's warnings.
+	Unlisted map[string]string
 	// Syslinux is syslinux/syslinux.cfg, whose kernel arguments say
 	// whether the server overrides PCIe ACS or binds devices to vfio-pci.
 	Syslinux []byte
@@ -187,11 +190,12 @@ type Config struct {
 	Problems []string
 	// Sizes are the VMs' disk images' sizes, by their path.
 	Sizes map[string]int64
-	// Folders and Loose are what the scan listed at the top of the old
-	// disks, as Files has them, and SharesListed says it read emhttp's
-	// list of every share.
+	// Folders, Loose and Unlisted are what the scan listed at the top of
+	// the old disks, as Files has them, and SharesListed says it read
+	// emhttp's list of every share.
 	Folders      map[string][]string
 	Loose        map[string][]string
+	Unlisted     map[string]string
 	SharesListed bool
 }
 
@@ -209,7 +213,7 @@ func Parse(f Files) (*Config, error) {
 	}
 	c.ShareSettings = parseShareSettings(parseCfg(f.Config["share.cfg"]))
 	// shares.ini is empty while the array is stopped, which says nothing.
-	c.Folders, c.Loose, c.SharesListed = f.Folders, f.Loose, len(parseIni(f.Shares)) > 0
+	c.Folders, c.Loose, c.Unlisted, c.SharesListed = f.Folders, f.Loose, f.Unlisted, len(parseIni(f.Shares)) > 0
 	c.readShares(f.Config, f.Shares, f.Folders)
 	c.Users = parseUsers(f.Config["passwd"])
 	c.Network = parseNetwork(parseCfg(f.Config["network.cfg"]))
