@@ -1,5 +1,5 @@
 import { parse } from "@formatjs/icu-messageformat-parser";
-import { screen, waitFor, within } from "@testing-library/react";
+import { render as renderNode, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { PanelSession } from "@/lib/api/session";
@@ -13,6 +13,7 @@ import entryWords from "./messages/en.json";
 import errors from "./messages/errors/en.json";
 import restWords from "./messages/rest/en.json";
 import screens from "./messages/screens/en.json";
+import { DnsName } from "./parts";
 import dnsRest from "./rest";
 
 const entry = { ...entryWords, ...restWords };
@@ -255,6 +256,16 @@ describe("the zones list", () => {
   });
 });
 
+describe("DNS names", () => {
+  it("may wrap after each dot, and read and copy as they are", () => {
+    const { container } = renderNode(<DnsName name="www.review-example.net" />);
+    expect(container.textContent).toBe("www.review-example.net");
+    const breaks = [...container.querySelectorAll("wbr")];
+    expect(breaks.map((b) => b.previousSibling?.textContent)).toEqual(["www.", "review-example."]);
+    expect(renderNode(<DnsName name="localhost" />).container.querySelector("wbr")).toBeNull();
+  });
+});
+
 describe("a zone's records", () => {
   it("are edited where they are and go to the zone as one change", {
     timeout: axeTimeout(1),
@@ -270,6 +281,12 @@ describe("a zone's records", () => {
     ).toBeInTheDocument();
     const table = await screen.findByRole("table", { name: "Records of example.com" });
     expect(within(table).getByText("10 mail.example.com")).toBeInTheDocument();
+    // A record's name wraps between its labels, not inside one.
+    const named = within(table).getByText("www").parentElement;
+    expect(named?.textContent).toBe("www.example.com");
+    expect(named?.querySelectorAll("wbr")).toHaveLength(2);
+    expect(named).toHaveClass("wrap-anywhere");
+    expect(named).not.toHaveClass("break-all");
     expect(await axeViolations(document.body)).toEqual([]);
 
     await user.click(within(table).getByRole("button", { name: "Edit www CNAME" }));
