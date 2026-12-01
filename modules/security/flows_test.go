@@ -169,7 +169,8 @@ func TestMalwareScanInstallsClamAV(t *testing.T) {
 	// Settings as they are restart nothing.
 	e.Settle(t)
 	e.Machine.ResetCalls()
-	if _, err := WriteClamConfig.Call(ctx, e.Agent, ClamConfigInput{Clamd: renderClamd(settingsFrom(ctx, e.Store)), Freshclam: renderFreshclam(settingsFrom(ctx, e.Store)), RestartScanner: true}, agent.CallOptions{}); err != nil {
+	now := settingsFrom(ctx, e.Store)
+	if _, err := WriteClamConfig.Call(ctx, e.Agent, ClamConfigInput{MaxFileMB: now.MaxFileMB, SignatureChecks: now.SignatureChecks, RestartScanner: true}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if restarted(freshclamUnit) || restarted(clamdUnit) {

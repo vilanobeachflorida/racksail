@@ -18455,24 +18455,28 @@
       "SecurityClamConfigInput": {
         "additionalProperties": false,
         "properties": {
-          "clamd": {
-            "contentEncoding": "base64",
-            "description": "The scanner's settings, written to /etc/clamav/clamd.conf",
-            "type": "string"
-          },
-          "freshclam": {
-            "contentEncoding": "base64",
-            "description": "The signature updater's settings, written to /etc/clamav/freshclam.conf",
-            "type": "string"
+          "maxFileMB": {
+            "description": "The largest file the scanner reads, in MB",
+            "format": "int64",
+            "maximum": 2048,
+            "minimum": 1,
+            "type": "integer"
           },
           "restartScanner": {
             "description": "Restart the scanner when its settings changed and it runs; left out while a scan may be using it, which then reads them when it next starts",
             "type": "boolean"
+          },
+          "signatureChecks": {
+            "description": "How many times a day the signature updater checks for new signatures",
+            "format": "int64",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": [
-          "clamd",
-          "freshclam"
+          "maxFileMB",
+          "signatureChecks"
         ],
         "type": "object"
       },
@@ -68901,7 +68905,7 @@
     },
     "/v1/ops/security.WriteClamConfig": {
       "post": {
-        "description": "Writes clamd.conf and freshclam.conf, then restarts the signature updater when its file changed and it runs, so it checks for signatures as often as asked, and the scanner when its file changed, it runs and it may be restarted. Nothing happens when both files are as asked.",
+        "description": "Renders clamd.conf and freshclam.conf from the module's settings and writes them, then restarts the signature updater when its file changed and it runs, so it checks for signatures as often as asked, and the scanner when its file changed, it runs and it may be restarted. Nothing happens when both files are as asked.",
         "operationId": "security.WriteClamConfig",
         "parameters": [
           {

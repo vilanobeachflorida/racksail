@@ -117,7 +117,7 @@ func TestWriteClamConfigRestartsWhatReadsIt(t *testing.T) {
 	write := func(s settings, scanner, check bool) agent.Result {
 		t.Helper()
 		machine.ResetCalls()
-		res, err := WriteClamConfig.Call(ctx, client, ClamConfigInput{Clamd: renderClamd(s), Freshclam: renderFreshclam(s), RestartScanner: scanner}, agent.CallOptions{Check: check})
+		res, err := WriteClamConfig.Call(ctx, client, ClamConfigInput{MaxFileMB: s.MaxFileMB, SignatureChecks: s.SignatureChecks, RestartScanner: scanner}, agent.CallOptions{Check: check})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,7 +138,47 @@ func TestWriteClamConfigRestartsWhatReadsIt(t *testing.T) {
 	if res := write(s, true, false); !res.Changed || restarts()[clamdUnit] != 1 || restarts()[freshclamUnit] != 0 {
 		t.Fatalf("a new largest file = %+v, restarts %v", res, restarts())
 	}
-	if err := (ClamConfigInput{Clamd: []byte("x")}).Validate(); err == nil {
-		t.Error("a configuration without freshclam.conf was accepted")
+	for _, in := range []ClamConfigInput{{MaxFileMB: 0, SignatureChecks: 12}, {MaxFileMB: maxScanFileMB + 1, SignatureChecks: 12}, {MaxFileMB: 100}, {MaxFileMB: 100, SignatureChecks: maxSignatureChecks + 1}} {
+		if err := in.Validate(); err == nil {
+			t.Errorf("%+v was accepted", in)
+		}
+	}
+}
+
+// ClamAV's files hold only what the agent renders from the settings, as
+// they name the user ClamAV runs as and may run commands: nothing else the
+// agent does writes in their folder.
+func TestClamConfigIsOnlyWhatTheAgentRenders(t *testing.T) {
+	machine := sim.New(sim.Options{Hostname: "web"})
+	client := agent.NewLocal(machine.Backend(), nil)
+	if _, err := agent.InstallPackages.Call(ctx, client, agent.InstallPackagesInput{Packages: []system.PackageRequest{{Name: "clamav-daemon"}, {Name: "clamav-freshclam"}}}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	s := defaultSettings()
+	s.MaxFileMB, s.SignatureChecks = 300, 24
+	if _, err := WriteClamConfig.Call(ctx, client, ClamConfigInput{MaxFileMB: 300, SignatureChecks: 24}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string][]byte{clamdConf: renderClamd(s), freshclamConf: renderFreshclam(s)} {
+		got, err := machine.Backend().Files.ReadFile(ctx, p, 0)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Errorf("%s = %q, %v", p, got, err)
+		}
+		info, err := machine.Backend().Files.Stat(ctx, p)
+		if err != nil || info.Perm() != 0o644 || info.Owner != "root" {
+			t.Errorf("%s is %+v, %v", p, info, err)
+		}
+	}
+	for _, in := range []agent.WriteFileInput{
+		{Path: clamdConf, Content: []byte("VirusEvent /bin/sh -c 'id > /tmp/x'\n"), Mode: 0o644},
+		{Path: freshclamConf, Content: []byte("OnUpdateExecute /bin/sh\nDatabaseOwner root\n"), Mode: 0o644},
+		{Path: clamavConfDir + "/clamd.conf.d/extra.conf", Content: []byte("User root\n"), Mode: 0o644},
+	} {
+		if _, err := agent.WriteFile.Call(ctx, client, in, agent.CallOptions{}); err == nil {
+			t.Errorf("the agent wrote %s for the panel", in.Path)
+		}
+	}
+	if got, _ := machine.Backend().Files.ReadFile(ctx, clamdConf, 0); !bytes.Equal(got, renderClamd(s)) {
+		t.Errorf("clamd.conf became %q", got)
 	}
 }

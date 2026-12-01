@@ -45,8 +45,9 @@ const (
 	clamavDBDir   = "/var/lib/clamav"
 )
 
+// ClamAV's folder isn't one the agent's file operations may write in, so
+// WriteClamConfig, which renders its files, is the only way to them.
 func init() {
-	agent.AllowWrite(clamavConfDir)
 	agent.AllowUnit(clamdUnit)
 	agent.AllowUnit(freshclamUnit)
 	agent.AllowUnit("clamav-daemon.socket")
@@ -215,13 +216,16 @@ func invoke[Out any](ctx context.Context, env *agent.Env, op agent.Entry, in any
 	return out, json.Unmarshal(res, &out)
 }
 
-// maxClamConfig bounds each of ClamAV's files.
+// maxClamConfig bounds what is read of each of ClamAV's files.
 const maxClamConfig = 64 << 10
 
-// ClamConfigInput is ClamAV's configuration, as the module renders it.
+// ClamConfigInput is what ClamAV's configuration is rendered from: the
+// module's settings it follows. The agent renders the files itself, so no
+// caller can write a directive that runs a command, such as VirusEvent or
+// OnUpdateExecute, or one that picks whom ClamAV runs as.
 type ClamConfigInput struct {
-	Clamd     []byte `json:"clamd" doc:"The scanner's settings, written to /etc/clamav/clamd.conf"`
-	Freshclam []byte `json:"freshclam" doc:"The signature updater's settings, written to /etc/clamav/freshclam.conf"`
+	MaxFileMB       int `json:"maxFileMB" minimum:"1" maximum:"2048" doc:"The largest file the scanner reads, in MB"`
+	SignatureChecks int `json:"signatureChecks" minimum:"1" maximum:"50" doc:"How many times a day the signature updater checks for new signatures"`
 	// RestartScanner is left out while a scan may be using the scanner,
 	// which then reads its settings when it next starts.
 	RestartScanner bool `json:"restartScanner,omitempty" doc:"Restart the scanner when its settings changed and it runs; left out while a scan may be using it, which then reads them when it next starts"`
@@ -229,31 +233,69 @@ type ClamConfigInput struct {
 
 // Validate implements agent.Input.
 func (in ClamConfigInput) Validate() error {
-	if len(in.Clamd) == 0 || len(in.Freshclam) == 0 {
-		return errors.New("give both of ClamAV's files")
-	}
-	if len(in.Clamd) > maxClamConfig || len(in.Freshclam) > maxClamConfig {
-		return fmt.Errorf("ClamAV's files are larger than %d bytes", maxClamConfig)
+	switch {
+	case in.MaxFileMB < 1 || in.MaxFileMB > maxScanFileMB:
+		return fmt.Errorf("the largest file the scanner reads is 1 to %d MB, not %d", maxScanFileMB, in.MaxFileMB)
+	case in.SignatureChecks < 1 || in.SignatureChecks > maxSignatureChecks:
+		return fmt.Errorf("the signature updater checks 1 to %d times a day, not %d", maxSignatureChecks, in.SignatureChecks)
 	}
 	return nil
 }
 
-// WriteClamConfig writes ClamAV's configuration and has its services read
+// files renders clamd.conf and freshclam.conf.
+func (in ClamConfigInput) files() (clamd, freshclam []byte) {
+	s := settings{MaxFileMB: in.MaxFileMB, SignatureChecks: in.SignatureChecks}
+	return renderClamd(s), renderFreshclam(s)
+}
+
+// writeClamFile writes one of ClamAV's files, root's and readable by all as
+// its package has them, through clamav, its folder reached without
+// following a link below it, and records it so drift on it is put back.
+// It reports whether the file changed; a dry run changes nothing.
+func writeClamFile(ctx context.Context, env *agent.Env, clamav system.Files, p string, content []byte) (bool, error) {
+	info, err := clamav.Stat(ctx, p)
+	switch {
+	case err == nil && info.IsDir():
+		return false, fmt.Errorf("%s is a directory: %w", p, system.ErrExists)
+	case err == nil && !info.IsSymlink() && info.Perm() == 0o644 && info.Owner == "root" && info.Group == "root":
+		if current, err := clamav.ReadFile(ctx, p, maxClamConfig); err == nil && bytes.Equal(current, content) {
+			env.RememberFile(ctx, p, content)
+			return false, nil
+		}
+	case err != nil && !errors.Is(err, system.ErrNotFound):
+		return false, err
+	}
+	if env.Check {
+		return true, nil
+	}
+	if err := clamav.WriteFile(ctx, p, content, 0o644, system.Owner{}); err != nil {
+		return false, err
+	}
+	env.RememberFile(ctx, p, content)
+	return true, nil
+}
+
+// WriteClamConfig renders ClamAV's configuration and has its services read
 // it: the signature updater, which reads its settings only as it starts,
-// is restarted when they changed, as is the scanner when it may be.
+// is restarted when they changed, as is the scanner when it may be. The
+// panel can't write in /etc/clamav otherwise, so these files only ever
+// hold what the module renders.
 var WriteClamConfig = agent.Register(agent.Def[ClamConfigInput, agent.Result]{
 	Name:    "security.WriteClamConfig",
 	Summary: "Write ClamAV's configuration",
-	Description: "Writes clamd.conf and freshclam.conf, then restarts the signature updater when its file changed and it runs, so it " +
-		"checks for signatures as often as asked, and the scanner when its file changed, it runs and it may be restarted. Nothing " +
-		"happens when both files are as asked.",
+	Description: "Renders clamd.conf and freshclam.conf from the module's settings and writes them, then restarts the signature " +
+		"updater when its file changed and it runs, so it checks for signatures as often as asked, and the scanner when its file " +
+		"changed, it runs and it may be restarted. Nothing happens when both files are as asked.",
 	Effects: func(in ClamConfigInput) []system.Effect {
+		clamd, freshclam := in.files()
 		return []system.Effect{
-			{Type: system.EffectFile, Action: "write", Target: clamdConf, DiskBytes: int64(len(in.Clamd))},
-			{Type: system.EffectFile, Action: "write", Target: freshclamConf, DiskBytes: int64(len(in.Freshclam))},
+			{Type: system.EffectFile, Action: "write", Target: clamdConf, DiskBytes: int64(len(clamd))},
+			{Type: system.EffectFile, Action: "write", Target: freshclamConf, DiskBytes: int64(len(freshclam))},
 		}
 	},
 	Run: func(ctx context.Context, env *agent.Env, in ClamConfigInput) (agent.Result, error) {
+		clamd, freshclam := in.files()
+		clamav := env.System.Files.Beneath(clamavConfDir)
 		res := agent.Unchanged()
 		var restart []string
 		for _, f := range []struct {
@@ -261,16 +303,16 @@ var WriteClamConfig = agent.Register(agent.Def[ClamConfigInput, agent.Result]{
 			content []byte
 			unit    string
 			may     bool
-		}{{clamdConf, in.Clamd, clamdUnit, in.RestartScanner}, {freshclamConf, in.Freshclam, freshclamUnit, true}} {
-			r, err := invoke[agent.Result](ctx, env, agent.WriteFile, agent.WriteFileInput{Path: f.path, Content: f.content, Mode: 0o644})
+		}{{clamdConf, clamd, clamdUnit, in.RestartScanner}, {freshclamConf, freshclam, freshclamUnit, true}} {
+			changed, err := writeClamFile(ctx, env, clamav, f.path, f.content)
 			if err != nil {
 				return agent.Result{}, err
 			}
-			if !r.Changed {
+			if !changed {
 				continue
 			}
 			res.Changed = true
-			res.Effects = append(res.Effects, r.Effects...)
+			res.Effects = append(res.Effects, system.Effect{Type: system.EffectFile, Action: "write", Target: f.path, DiskBytes: int64(len(f.content))})
 			if f.may {
 				restart = append(restart, f.unit)
 			}

@@ -217,6 +217,13 @@ type settings struct {
 	BlockDeploys    bool `json:"blockDeploys"`
 }
 
+// The most the settings ClamAV follows may be: the largest file the
+// scanner reads, in MB, and how many times a day signatures are checked.
+const (
+	maxScanFileMB      = 2048
+	maxSignatureChecks = 50
+)
+
 func defaultSettings() settings {
 	return settings{MaxFileMB: 100, SignatureChecks: 12, QuarantineDays: 90, BlockDeploys: true}
 }
@@ -235,8 +242,8 @@ func settingsFrom(ctx context.Context, rd store.Reader) settings {
 	if raw, err := json.Marshal(objs[0].Spec.Settings); err == nil {
 		_ = json.Unmarshal(raw, &s)
 	}
-	s.MaxFileMB = min(max(s.MaxFileMB, 1), 2048)
-	s.SignatureChecks = min(max(s.SignatureChecks, 1), 50)
+	s.MaxFileMB = min(max(s.MaxFileMB, 1), maxScanFileMB)
+	s.SignatureChecks = min(max(s.SignatureChecks, 1), maxSignatureChecks)
 	s.QuarantineDays = min(max(s.QuarantineDays, 1), 3650)
 	return s
 }
