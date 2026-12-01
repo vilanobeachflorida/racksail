@@ -17,6 +17,7 @@ import socket
 import socketserver
 import sys
 import threading
+import time
 import urllib.parse
 
 from . import _manifest, _yaml
@@ -30,6 +31,10 @@ API_VERSIONS = _manifest.API_VERSIONS
 MAX_CALL = 8 << 20
 
 log = logging.getLogger("racksail_addon")
+
+#: How long the panel waits for a validate, modify or system hook that
+#: declares no deadline, in seconds.
+_DEFAULT_DEADLINE = 2.0
 
 _TITLES = {400: "Bad Request", 404: "Not Found", 405: "Method Not Allowed", 413: "Request Entity Too Large",
            422: "Unprocessable Entity", 500: "Internal Server Error", 501: "Not Implemented", 502: "Bad Gateway"}
@@ -109,9 +114,15 @@ def _check_call(body, members, where=""):
 
 class Call:
     """A hook call: the point, who makes the change, the change set with only
-    what the add-on may read, and data at points outside the pipeline."""
+    what the add-on may read, and data at points outside the pipeline.
 
-    def __init__(self, body):
+    deadline is the time.monotonic() by which the hook is to be done: once
+    its deadline has passed since the call came, for a validate, modify or
+    system hook, as the panel stops waiting then, and once the add-on's
+    observe_timeout has, for an observe hook."""
+
+    def __init__(self, body, deadline=None):
+        self.deadline = deadline
         self.point = body.get("point", "")
         self.actor = body.get("actor")
         self.change_set = body.get("changeSet")
@@ -124,6 +135,14 @@ class Call:
         config = body.get("config") or {}
         self.service = config.get("service", "")
         self.config = config.get("config") or {}
+
+    def time_left(self):
+        """Return the seconds left before the deadline, or None for a call
+        with none: pass it on as the timeout of what the hook waits for, so
+        that it stops in time."""
+        if self.deadline is None:
+            return None
+        return max(0.0, self.deadline - time.monotonic())
 
     def add(self, change):
         """Add a change to the change set, from a modify hook, which the
@@ -174,6 +193,15 @@ def _strict(raw, known, what):
     return raw
 
 
+def _seconds(deadline):
+    # A hook's deadline as the manifest has it, such as 1500ms or 2s.
+    if not deadline:
+        return _DEFAULT_DEADLINE
+    if deadline.endswith("ms"):
+        return int(deadline[:-2]) / 1000
+    return float(deadline[:-1])
+
+
 def _unbase64(value, what):
     if not value:
         return b""
@@ -186,6 +214,11 @@ def _unbase64(value, what):
 class Addon:
     """An add-on: its manifest, and what it answers on its socket. Each
     registration adds itself to the manifest with the hook level it needs."""
+
+    #: How long an observe hook may run, in seconds, a minute as in the other
+    #: SDKs: its call's deadline is then, and the add-on stops waiting for
+    #: it, so a hook stuck on a slow service never keeps it from stopping.
+    observe_timeout = 60.0
 
     def __init__(self, manifest):
         self._manifest = dict(manifest)
@@ -400,14 +433,19 @@ class Addon:
         return _manifest.validate(self.manifest())
 
     def wait(self):
-        """Wait for observe hooks still at work."""
+        """Wait for observe hooks still at work, each until its deadline: one
+        still at work then is left to its thread, which ends with the
+        program."""
         while True:
             with self._lock:
-                threads, self._threads = self._threads, []
-            if not threads:
+                running, self._threads = self._threads, []
+            if not running:
                 return
-            for t in threads:
-                t.join()
+            for thread, call, limit in running:
+                thread.join(call.time_left())
+                if thread.is_alive():
+                    log.warning("an observe hook at %s ran for %g s, as long as observe hooks may, so the add-on stopped waiting for it",
+                                call.point, limit)
 
     # Answering calls.
 
@@ -429,7 +467,7 @@ class Addon:
             covering = " and ".join(d["point"] for d, _ in hooks)
             return 500, problem(500, "addon.overlapping_hooks",
                                 f"The add-on's {kind} hooks on {covering} all cover {point}, so the panel calls it once for each.")
-        fn = hooks[0][1]
+        decl, fn = hooks[0]
         cs = body.get("changeSet")
         if cs is not None and not isinstance(cs, dict):
             raise _BadCall("The hook call isn't what the add-on protocol says: its change set isn't an object.")
@@ -437,12 +475,16 @@ class Addon:
             index = body["change"]
             if not isinstance(index, int) or not 0 <= index < len(cs.get("changes") or []):
                 raise _BadCall("The call names a change the change set doesn't have.")
-        call = Call(body)
+        limit = self.observe_timeout if kind == "observe" else _seconds(decl.get("deadline"))
+        call = Call(body, deadline=time.monotonic() + limit)
         if kind == "observe":
-            t = threading.Thread(target=self._observe, args=(fn, call), daemon=True)
+            thread = threading.Thread(target=self._observe, args=(fn, call), daemon=True)
             with self._lock:
-                self._threads.append(t)
-            t.start()
+                # Started here, so that a thread at work is never taken for
+                # one that is done.
+                self._threads = [running for running in self._threads if running[0].is_alive()]
+                thread.start()
+                self._threads.append((thread, call, limit))
             return 200, {}
         if kind == "validate":
             try:

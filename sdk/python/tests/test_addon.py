@@ -9,6 +9,7 @@ import sys
 import tempfile
 import textwrap
 import threading
+import time
 import unittest
 
 import racksail_addon
@@ -461,6 +462,42 @@ class AddonTest(unittest.TestCase):
         self.assertTrue(racksail_addon.match_point("web.*s.*.applied", "web.sites.deploy.applied"))
         self.assertFalse(racksail_addon.match_point("web.site.*.applied", "web.site.deploy.validate"))
         self.assertFalse(racksail_addon.match_point("web.*", "web.site.deploy"))
+
+
+class DeadlineTest(unittest.TestCase):
+    def test_stops_waiting_for_an_observe_hook_once_its_time_is_up(self):
+        addon = bare()
+        self.assertEqual(addon.observe_timeout, 60)
+        addon.observe_timeout = 0.05
+        release = threading.Event()
+        self.addCleanup(release.set)
+        left = []
+
+        @addon.observe("backups.run.after")
+        def stuck(call):
+            left.append(call.time_left())
+            # Waits on something that answers late, looking at nothing else.
+            release.wait(10)
+
+        with FakePanel(addon) as panel, self.assertLogs("racksail_addon", "WARNING") as logs:
+            started = time.monotonic()
+            panel.notify("backups.run.after", {"name": "nightly"})
+            self.assertLess(time.monotonic() - started, 5, "the add-on waited for the hook past its time")
+        self.assertTrue(0 < left[0] <= 0.05, left)
+        self.assertEqual(logs.output, ["WARNING:racksail_addon:an observe hook at backups.run.after ran for 0.05 s, "
+                                       "as long as observe hooks may, so the add-on stopped waiting for it"])
+
+    def test_hooks_know_when_the_panel_stops_waiting(self):
+        addon = bare()
+        left = {}
+        addon.validate("web.site.deploy.validate", deadline_ms=1500)(lambda call: left.setdefault("validate", call.time_left()))
+        addon.modify("backups.policy.create.plan")(lambda call: left.setdefault("modify", call.time_left()))
+        with FakePanel(addon) as panel:
+            panel.validate("web.site.deploy.validate", {"op": "action", "action": "deploy", "kind": "web.site", "id": "site_01"})
+            panel.modify("backups.policy.create.plan", {"op": "create", "kind": "backups.policy", "id": "bpol_01", "after": {}})
+        self.assertTrue(1 < left["validate"] <= 1.5, left)
+        self.assertTrue(1 < left["modify"] <= 2, left)
+        self.assertIsNone(racksail_addon.Call({}).time_left())
 
 
 class ListenTest(unittest.TestCase):

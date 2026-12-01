@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { bare } from "../test/fixtures.ts";
@@ -424,6 +425,70 @@ test("answers a point two of its hooks cover with a problem", async () => {
   } finally {
     await new Promise((r) => server.close(r));
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("stops waiting for an observe hook once its time is up", { timeout: 10_000 }, async () => {
+  const addon = bare();
+  addon.observeTimeoutMs = 50;
+  const warned: string[] = [];
+  const failed: unknown[] = [];
+  addon.log = { warn: (m) => void warned.push(m), error: (m, e) => void failed.push([m, e]) };
+  let stuck: AbortSignal | undefined;
+  // Waits on something that never answers and never looks at its signal.
+  addon.observe("backups.run.after", (call) => {
+    stuck = call.signal;
+    return new Promise(() => undefined);
+  });
+  // Stops with its signal, as fetch does.
+  addon.observe("web.site.*.applied", (call) => new Promise((_, reject) => {
+    call.signal.addEventListener("abort", () => reject(call.signal.reason));
+  }));
+  const panel = await FakePanel.start(addon);
+  try {
+    const started = Date.now();
+    await panel.notify("backups.run.after", { name: "nightly" });
+    assert.equal(stuck?.aborted, true);
+    await panel.observe("web.site.deploy.applied", { op: "action", action: "deploy", kind: "web.site", id: "site_01", after: {} });
+    assert.ok(Date.now() - started < 5000, "the add-on waited for the hooks past their time");
+    assert.deepEqual(warned, [
+      "an observe hook at backups.run.after ran for 50 ms, as long as observe hooks may, so the add-on stopped waiting for it",
+      "an observe hook at web.site.deploy.applied ran for 50 ms, as long as observe hooks may, so the add-on stopped waiting for it",
+    ]);
+    assert.deepEqual(failed, []);
+  } finally {
+    await panel.close();
+  }
+});
+
+test("aborts a hook's signal once the panel stops waiting", { timeout: 10_000 }, async () => {
+  const addon = bare();
+  addon.log = { warn: () => undefined, error: () => undefined };
+  let started = () => undefined as void;
+  const running = new Promise<void>((resolve) => (started = resolve));
+  const aborted = new Promise<unknown>((resolve) => {
+    addon.validate("web.site.deploy.validate", (call) => {
+      call.signal.addEventListener("abort", () => resolve(call.signal.reason));
+      started();
+      return new Promise(() => undefined);
+    });
+  });
+  let answered: AbortSignal | undefined;
+  addon.modify("backups.policy.create.plan", (call) => void (answered = call.signal));
+  const panel = await FakePanel.start(addon);
+  try {
+    // A signal stays as it was for a hook the panel waited for.
+    await panel.modify("backups.policy.create.plan", { op: "create", kind: "backups.policy", id: "bpol_01", after: {} });
+    assert.equal(answered?.aborted, false);
+    const sock = connect(join(panel.dir, "addon.sock"));
+    sock.on("error", () => undefined);
+    sock.write(rawRequest("POST", "/hooks/web.site.deploy.validate",
+      Buffer.from(JSON.stringify({ kind: "validate", point: "web.site.deploy.validate", changeSet: { changes: [{}] }, change: 0 }))));
+    await running;
+    sock.destroy();
+    assert.ok(await aborted);
+  } finally {
+    await panel.close();
   }
 });
 

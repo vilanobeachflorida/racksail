@@ -91,8 +91,16 @@ export class HookCall<S = JSONObject> {
   readonly service: string;
   /** The configuration a system hook patches in place. */
   readonly config: JSONObject;
+  /**
+   * Aborts when the hook's time is up: once an observe hook has run for
+   * the add-on's observeTimeoutMs, and once the panel stops waiting for a
+   * validate, modify or system hook. Pass it on, as to fetch, so that what
+   * the hook waits for stops with it.
+   */
+  readonly signal: AbortSignal;
 
-  constructor(body: HookBody<S>) {
+  constructor(body: HookBody<S>, signal: AbortSignal = new AbortController().signal) {
+    this.signal = signal;
     this.point = body.point;
     this.kind = body.kind;
     this.actor = body.actor;
@@ -354,7 +362,7 @@ export interface Logger {
 
 type Opener<T> = (settings: JSONObject) => Promise<T> | T;
 
-type HookEntry = { decl: HookDecl; run: (body: HookBody) => Promise<HookCall<unknown>> };
+type HookEntry = { decl: HookDecl; run: (body: HookBody, signal: AbortSignal) => Promise<HookCall<unknown>> };
 type KindEntry = { decl: KindDecl; plan: (call: KindCall) => unknown; apply: (call: KindCall) => unknown };
 type RouteEntry = { decl: RouteDecl; fn: RouteHandler };
 
@@ -420,6 +428,12 @@ export class Addon {
   check: (() => Promise<void> | void) | undefined;
   /** Where the add-on reports what goes wrong. */
   log: Logger = { warn: (m) => console.warn(m), error: (m, e) => console.error(m, e ?? "") };
+  /**
+   * How long an observe hook may run, a minute as in the other SDKs: its
+   * call's signal aborts then, and the add-on stops waiting for it, so a
+   * hook stuck on a slow service never keeps it from stopping.
+   */
+  observeTimeoutMs = 60_000;
   #manifest: ManifestInput;
   #hooks: HookEntry[] = [];
   #provides = new Map<string, Map<string, Method>>();
@@ -438,10 +452,10 @@ export class Addon {
     if (opts.deadlineMs) decl.deadline = opts.deadlineMs % 1000 === 0 ? `${opts.deadlineMs / 1000}s` : `${opts.deadlineMs}ms`;
     if (opts.failureMode) decl.failureMode = opts.failureMode;
     if (opts.security) decl.security = true;
-    const run = async (body: HookBody): Promise<HookCall<unknown>> => {
+    const run = async (body: HookBody, signal: AbortSignal): Promise<HookCall<unknown>> => {
       // The body comes from the panel as JSON; S is the shape the add-on
       // knows the settings by.
-      const call = new HookCall<S>(body as unknown as HookBody<S>);
+      const call = new HookCall<S>(body as unknown as HookBody<S>, signal);
       await fn(call);
       return call;
     };
@@ -647,12 +661,42 @@ export class Addon {
     return validateManifest(this.manifest());
   }
 
-  /** Waits for observe hooks still at work. */
+  /** Waits for observe hooks still at work, each until its time is up. */
   async wait(): Promise<void> {
     while (this.#pending.size) await Promise.allSettled([...this.#pending]);
   }
 
-  async #answerHook(pathPoint: string, body: unknown): Promise<[number, unknown]> {
+  /** Runs an observe hook in the background for as long as observeTimeoutMs allows. */
+  #observe(hook: HookEntry, point: string, call: HookBody): void {
+    const limit = this.observeTimeoutMs;
+    const signal = AbortSignal.timeout(limit);
+    let late = false;
+    const timedOut = () => {
+      if (late) return;
+      late = true;
+      this.log.warn(`an observe hook at ${point} ran for ${limit} ms, as long as observe hooks may, so the add-on stopped waiting for it`);
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const outlived = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        timedOut();
+        resolve();
+      }, limit);
+      // Only the hook's own work keeps the add-on running past its time.
+      timer.unref();
+    });
+    const done = hook.run(call, signal).then(
+      () => undefined,
+      (e: unknown) => (signal.aborted ? timedOut() : this.log.error(`an observe hook at ${point} failed:`, e)),
+    );
+    const p: Promise<void> = Promise.race([done, outlived]).finally(() => {
+      clearTimeout(timer);
+      this.#pending.delete(p);
+    });
+    this.#pending.add(p);
+  }
+
+  async #answerHook(pathPoint: string, body: unknown, signal: AbortSignal): Promise<[number, unknown]> {
     if (!isObject(body)) throw badCall("The hook call isn't what the add-on protocol says: it isn't an object.");
     const kind = typeof body["kind"] === "string" ? body["kind"] : "";
     const point = typeof body["point"] === "string" && body["point"] ? body["point"] : pathPoint;
@@ -684,16 +728,12 @@ export class Addon {
     if (body["changes"] !== undefined && !Array.isArray(body["changes"])) throw badCall("The hook call isn't what the add-on protocol says: its changes aren't a list.");
     const call = body as unknown as HookBody;
     if (kind === "observe") {
-      const p: Promise<void> = hook.run(call).then(
-        () => undefined,
-        (e: unknown) => this.log.error(`an observe hook at ${point} failed:`, e),
-      ).finally(() => this.#pending.delete(p));
-      this.#pending.add(p);
+      this.#observe(hook, point, call);
       return [200, {}];
     }
     if (kind === "validate") {
       try {
-        await hook.run(call);
+        await hook.run(call, signal);
       } catch (e) {
         if (e instanceof Denied) return [200, { deny: true, reason: e.reason }];
         throw e;
@@ -701,7 +741,7 @@ export class Addon {
       return [200, {}];
     }
     if (kind === "modify" && !isObject(cs)) return [200, {}];
-    const done = await hook.run(call);
+    const done = await hook.run(call, signal);
     if (kind === "system") return [200, { config: done.config }];
     return [200, { changeSet: done.changeSet }];
   }
@@ -785,7 +825,12 @@ export class Addon {
         return send(200, { status, version: this.#manifest.version, apiVersion: apiVersions[0] });
       }
       if (method === "POST" && parts.length === 2 && parts[0] === "hooks") {
-        return send(...(await this.#answerHook(decode(parts[1] ?? ""), await call())));
+        // The panel hangs up once it stops waiting, past the hook's deadline.
+        const gone = new AbortController();
+        res.once("close", () => {
+          if (!res.writableFinished) gone.abort();
+        });
+        return send(...(await this.#answerHook(decode(parts[1] ?? ""), await call(), gone.signal)));
       }
       if (method === "POST" && parts.length === 3 && parts[0] === "provide") {
         return send(...(await this.#answerProvide(decode(parts[1] ?? ""), decode(parts[2] ?? ""), await call())));
