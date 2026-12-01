@@ -250,7 +250,13 @@ func (m *Module) checkDeploy(ctx context.Context, c *hooks.Context) error {
 			}
 			m.log().Warn("checking a site's new files for web shells", "site", c.Change.ID, "path", t.input.Path, "error", err)
 			if cctx.Err() != nil && ctx.Err() == nil {
-				return ErrCheckSlow.New("site", site.Name, "seconds", strconv.Itoa(int(deployCheckDeadline/time.Second)))
+				seconds := strconv.Itoa(int(deployCheckDeadline / time.Second))
+				if t.archive && t.input.Format != "zip" {
+					// A tar can't pass over what it holds, so its media is
+					// read with its PHP.
+					return ErrArchiveSlow.New("site", site.Name, "seconds", seconds)
+				}
+				return ErrCheckSlow.New("site", site.Name, "seconds", seconds)
 			}
 			return ErrUnchecked.New("site", site.Name, "reason", i18n.From(err).Message)
 		}

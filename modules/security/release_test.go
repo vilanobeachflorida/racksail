@@ -214,6 +214,16 @@ func TestDeployThatCantBeCheckedIsRefused(t *testing.T) {
 	if !ErrCheckSlow.Is(err) || !strings.Contains(err.Error(), "blocking deploys") {
 		t.Fatalf("the check that ran out of time = %v", err)
 	}
+	// A tar.gz upload is read through to its end, media and all, so one
+	// that runs out of time says so, and that a zip archive's PHP is read
+	// on its own.
+	e.upload(t, "blog", "u0000000000000004.tar.gz", map[string]string{"a.php": "<?php echo 1;", "logo.png": "png"})
+	deployCheckDeadline = time.Nanosecond
+	_, err = e.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000004.tar.gz"})
+	deployCheckDeadline = savedDeadline
+	if !ErrArchiveSlow.Is(err) || !strings.Contains(err.Error(), "zip archive") {
+		t.Fatalf("the check of a tar.gz upload that ran out of time = %v", err)
+	}
 
 	saved := maxReleaseFiles
 	maxReleaseFiles = 2

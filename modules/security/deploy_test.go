@@ -1,8 +1,10 @@
 package security
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"path"
 	"strings"
@@ -147,10 +149,35 @@ func zipOf(t *testing.T, files map[string]string) []byte {
 	return buf.Bytes()
 }
 
-// upload puts an archive where web hosting's uploads wait for a deploy.
+func tarGzOf(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for name, content := range files {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(content)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		tw.Write([]byte(content))
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// upload puts an archive where web hosting's uploads wait for a deploy, a
+// tar.gz archive when its name says so and a zip archive otherwise.
 func (e *webEnv) upload(t *testing.T, site, name string, files map[string]string) {
 	t.Helper()
-	e.write(t, path.Join(system.AccountDir(e.slug), "sites", site, ".racksail", "uploads", name), zipOf(t, files))
+	data := zipOf(t, files)
+	if strings.HasSuffix(name, ".tar.gz") {
+		data = tarGzOf(t, files)
+	}
+	e.write(t, path.Join(system.AccountDir(e.slug), "sites", site, ".racksail", "uploads", name), data)
 }
 
 func (e *webEnv) findings(t *testing.T) []Finding {
