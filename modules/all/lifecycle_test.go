@@ -1,6 +1,7 @@
 package all
 
 import (
+	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -9,11 +10,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/modules/ai"
 	"github.com/vilanobeachflorida/racksail/modules/automations"
 	"github.com/vilanobeachflorida/racksail/modules/backups"
@@ -105,6 +108,7 @@ func TestEveryModulePassesTheLifecycle(t *testing.T) {
 			}}
 			modulestest.LifecycleWith(t, opts, newModule(), modulestest.Use{
 				Setup: func(t *testing.T, e *modulestest.Env) {
+					networkSetUp(t, e)
 					for _, dep := range requirements(man) {
 						if !e.Manager.State(dep).IsOn() {
 							e.TurnOn(t, dep)
@@ -125,6 +129,36 @@ func TestEveryModulePassesTheLifecycle(t *testing.T) {
 	if len(fresh) != len(IDs) {
 		t.Errorf("fresh makes %d modules, and there are %d", len(fresh), len(IDs))
 	}
+}
+
+// networkSetUp waits until the network module has set itself up: it is
+// required, so it starts with the panel, and the first time it starts it
+// applies the firewall and records the server's network in the background.
+// What that installs is the panel's, and must be there before the server's
+// footprint is taken rather than land while the tested module turns on.
+func networkSetUp(t *testing.T, e *modulestest.Env) {
+	t.Helper()
+	ctx := context.Background()
+	ready := func() bool {
+		fw, _, err := network.Firewall.List(ctx, e.Store, store.Query{Limit: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings, _, err := network.Settings.List(ctx, e.Store, store.Query{Limit: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(fw) > 0 && fw[0].Status.Phase == store.PhaseReady &&
+			len(settings) > 0 && settings[0].Status.Phase == store.PhaseReady
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for !ready() {
+		if time.Now().After(deadline) {
+			t.Fatal("the network module hasn't applied the firewall and recorded the server's network")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	e.Settle(t)
 }
 
 // requirements are the modules a module can't be on without: those it
