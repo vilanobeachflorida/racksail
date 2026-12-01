@@ -52,6 +52,8 @@ var outsidePipeline = map[string]string{
 
 	"openDatabasesDatabaseInAdminer": "gives a one-time link that signs the caller in to Adminer as a database user; the audit log records it",
 
+	"measurePerformanceTarget": "measures a site or a database server now, as the next round would, and keeps what it found as rounds do; no settings change",
+
 	// The assistant keeps people's conversations in its own tables. What
 	// an answer changes, it changes by calling operations as the person,
 	// which go through the pipeline and reach their hook points.
