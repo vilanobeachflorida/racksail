@@ -33,9 +33,12 @@ export function totp(secret: string, step: number): string {
  * one time step only once, so the next waits for a step not used yet.
  */
 export class Authenticator {
+  readonly secret: string;
   private last = -1;
 
-  constructor(readonly secret: string) {}
+  constructor(secret: string) {
+    this.secret = secret;
+  }
 
   /** The current code, after waiting for the next time step if this one was used. */
   async code(now: () => number = Date.now): Promise<string> {

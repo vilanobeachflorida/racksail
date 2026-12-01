@@ -3,9 +3,11 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:f
 import { createServer } from "node:net";
 import path from "node:path";
 import { test as base, expect } from "@playwright/test";
-import { serveCatalog } from "./catalog";
-import { turnOn } from "./flows";
-import { type Receiver, receiver } from "./receiver";
+// Named with their extensions, as Node's own test runner loads this file
+// for the harness's tests.
+import { serveCatalog } from "./catalog.ts";
+import { turnOn } from "./flows.ts";
+import { type Receiver, receiver } from "./receiver.ts";
 
 /**
  * A racksail dev of a journey's own, started afresh for it, so a journey

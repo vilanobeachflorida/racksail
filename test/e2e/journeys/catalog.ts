@@ -110,8 +110,8 @@ export function standIn(recipe: string, archive: Buffer, downloads: string): str
   writeFileSync(file, archive);
   const sha256 = createHash("sha256").update(archive).digest("hex");
   return recipe
-    .replace(/^(\s*sha256:\s*)[0-9a-f]{64}\s*$/m, `$1${sha256}`)
-    .replace(/^(\s*size:\s*)\d+\s*$/m, `$1${archive.length}`);
+    .replace(/^(\s*sha256:\s*)[0-9a-f]{64}[ \t]*$/m, `$1${sha256}`)
+    .replace(/^(\s*size:\s*)\d+[ \t]*$/m, `$1${archive.length}`);
 }
 
 /** The line of a key file that holds the key, after its comments. */
