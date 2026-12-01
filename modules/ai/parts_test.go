@@ -70,6 +70,25 @@ func TestSQLRecords(t *testing.T) {
 			if len(rows) != 1 || rows[0].Answers != 2 || rows[0].Input != 30 {
 				t.Errorf("usage = %+v", rows)
 			}
+			// The server's people talk outside any account: the tokens
+			// they used are their own, apart from an account's and from
+			// anyone else's.
+			for _, u := range []UsageRecord{
+				{At: now, User: "usr_admin", Provider: "local", Model: "tiny-1b", Job: JobChat, Usage: Usage{Input: 7, Output: 3}},
+				{At: now, User: "usr_other", Provider: "local", Model: "tiny-1b", Job: JobChat, Usage: Usage{Input: 100}},
+				{At: now, User: "usr_admin", Account: "acct_2", Provider: "local", Model: "tiny-1b", Job: JobChat, Usage: Usage{Input: 100}},
+				{At: now.AddDate(0, -1, 0), User: "usr_admin", Provider: "local", Model: "tiny-1b", Job: JobChat, Usage: Usage{Input: 100}},
+			} {
+				if err := rec.AddUsage(ctx, u); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if n, err := rec.PersonTokens(ctx, "usr_admin", monthStart(now)); err != nil || n != 10 {
+				t.Errorf("a person's own tokens this month = %d, %v", n, err)
+			}
+			if n, _ := rec.Tokens(ctx, "acct_1", monthStart(now)); n != 40 {
+				t.Errorf("an account's tokens took in a person's own: %d", n)
+			}
 			if n, err := rec.Expire(ctx, now.AddDate(0, -1, 0)); err != nil || n != 1 {
 				t.Errorf("expired %d, %v", n, err)
 			}

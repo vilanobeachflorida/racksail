@@ -173,6 +173,9 @@ type records interface {
 	AddUsage(ctx context.Context, u UsageRecord) error
 	// Tokens adds up an account's tokens since a time.
 	Tokens(ctx context.Context, account store.ID, since time.Time) (int64, error)
+	// PersonTokens adds up the tokens a person used since a time as
+	// themselves, as the server's people do, outside any account.
+	PersonTokens(ctx context.Context, person store.ID, since time.Time) (int64, error)
 	// Usage adds up usage since a time, of one account or every one.
 	Usage(ctx context.Context, since time.Time, account *store.ID) ([]UsageRow, error)
 	// Expire deletes conversations without a message since a time.
@@ -310,6 +313,12 @@ func (s *sqlRecords) AddUsage(ctx context.Context, u UsageRecord) error {
 func (s *sqlRecords) Tokens(ctx context.Context, account store.ID, since time.Time) (int64, error) {
 	var n sql.NullInt64
 	err := s.db.Reader().QueryRowContext(ctx, `SELECT SUM(input + output) FROM ai_usage WHERE account = ? AND at >= ?`, string(account), store.FormatTime(since)).Scan(&n)
+	return n.Int64, err
+}
+
+func (s *sqlRecords) PersonTokens(ctx context.Context, person store.ID, since time.Time) (int64, error) {
+	var n sql.NullInt64
+	err := s.db.Reader().QueryRowContext(ctx, `SELECT SUM(input + output) FROM ai_usage WHERE account = '' AND user = ? AND at >= ?`, string(person), store.FormatTime(since)).Scan(&n)
 	return n.Int64, err
 }
 
@@ -495,6 +504,18 @@ func (r *memoryRecords) Tokens(_ context.Context, account store.ID, since time.T
 	var n int64
 	for _, u := range r.usage {
 		if u.Account == account && !u.At.Before(since) {
+			n += u.Usage.Input + u.Usage.Output
+		}
+	}
+	return n, nil
+}
+
+func (r *memoryRecords) PersonTokens(_ context.Context, person store.ID, since time.Time) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var n int64
+	for _, u := range r.usage {
+		if u.Account == "" && u.User == person && !u.At.Before(since) {
 			n += u.Usage.Input + u.Usage.Output
 		}
 	}

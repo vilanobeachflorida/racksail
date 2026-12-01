@@ -111,6 +111,8 @@ func (m *Module) registerStatus(a huma.API, svc *modules.Services, base string) 
 			}
 		}
 		out.LocalOnly = localOnly
+		// An account's people see what their account used and may use; the
+		// server's people, who talk outside any account, what they used.
 		if p.Account != "" {
 			if out.UsedTokens, err = m.records().Tokens(ctx, p.Account, monthStart(m.clock())); err != nil {
 				return nil, err
@@ -118,6 +120,8 @@ func (m *Module) registerStatus(a huma.API, svc *modules.Services, base string) 
 			if out.Budget, err = m.budgetOf(ctx, svc, p.Account); err != nil {
 				return nil, err
 			}
+		} else if out.UsedTokens, err = m.records().PersonTokens(ctx, p.Person, monthStart(m.clock())); err != nil {
+			return nil, err
 		}
 		if facts, err := machineFacts(ctx, svc); err == nil && facts.MemoryBytes > 0 {
 			out.MemoryMB = facts.MemoryBytes >> 20
