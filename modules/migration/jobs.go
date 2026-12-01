@@ -369,7 +369,7 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 						_, err = remote.Reclaim(ctx, m.services().Agent, mig.ID, dest)
 					}
 					if err == nil {
-						stats, err = s.Pull(ctx, as, t.Path, dest, dir, t.Exclude, mig.Spec.BandwidthKiB)
+						stats, err = s.Pull(ctx, as, t.Path, dest, dir, t.Exclude, mig.Spec.BandwidthKiB, m.pullRoom(ctx))
 					}
 					if err == nil && keepsOwners(t) {
 						var owners remote.OwnersStats

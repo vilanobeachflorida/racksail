@@ -14227,6 +14227,12 @@
               "null"
             ]
           },
+          "maxBytes": {
+            "description": "The most the copy may write, in bytes, as a dry run measures it first; no cap when left out",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "source": {
             "description": "The directory or file on the source",
             "examples": [
@@ -64817,7 +64823,7 @@
     },
     "/v1/ops/migration.Pull": {
       "post": {
-        "description": "Copies a directory or file from a server a migration imports from into the migration's staging directory with rsync over SSH, as the migration's own user, keeping links that stay inside and leaving out devices and set-ID bits. On a source signed in to as root, it can read there as another user, such as the account whose files they are, so the copy brings nothing that user couldn't read. Copying again only brings what changed.",
+        "description": "Copies a directory or file from a server a migration imports from into the migration's staging directory with rsync over SSH, as the migration's own user, keeping links that stay inside and leaving out devices and set-ID bits. On a source signed in to as root, it can read there as another user, such as the account whose files they are, so the copy brings nothing that user couldn't read. Copying again only brings what changed. Given the room the migration has, it has a dry run say first what the copy would write, and copies nothing when that doesn't fit.",
         "operationId": "migration.Pull",
         "parameters": [
           {

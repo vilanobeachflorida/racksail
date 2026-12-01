@@ -753,6 +753,19 @@ func (o *opened) room(ctx context.Context) int64 {
 	return remote.MaxExtractBytes
 }
 
+// pullRoom is the most an rsync copy may write: what the staging
+// directory's disk has free beyond what the server keeps, measured as the
+// copy starts, so a share that grew since the scan, or that the scan
+// couldn't measure, stops before it fills the disk. A copy of a large
+// share isn't held to the most one archive or mounted copy writes, and
+// one the server can't tell the room for has no cap (0).
+func (m *Module) pullRoom(ctx context.Context) int64 {
+	if r := m.stagingRoom(ctx); r.ok {
+		return max(r.free, 1)
+	}
+	return 0
+}
+
 // copyMounted copies a mounted transfer's data from where its place is
 // mounted.
 func (m *Module) copyMounted(ctx context.Context, o *opened, t hooks.ImportTransfer, dest copyDest) (remote.CopyStats, error) {
