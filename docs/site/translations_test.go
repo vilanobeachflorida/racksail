@@ -276,3 +276,46 @@ func TestTranslationsPageListsEveryCatalog(t *testing.T) {
 		}
 	}
 }
+
+// TestTranslationsPageSaysWhereScreensWordsAre checks the translations
+// page's row for a module's rest catalog against the modules: it says the
+// rest holds the words of a module's screens only while some module keeps
+// them there, without a catalog of their own, and it once said so after
+// every module had one.
+func TestTranslationsPageSaysWhereScreensWordsAre(t *testing.T) {
+	dirs, err := os.ReadDir(filepath.Join(repoRoot, "ui/src/modules"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var without []string
+	for _, d := range dirs {
+		if !d.IsDir() {
+			continue
+		}
+		apart := false
+		for _, catalog := range []string{"screens/messages/en.json", "messages/screens/en.json"} {
+			if _, err := os.Stat(filepath.Join(repoRoot, "ui/src/modules", d.Name(), catalog)); err == nil {
+				apart = true
+			}
+		}
+		if !apart {
+			without = append(without, d.Name())
+		}
+	}
+	var row string
+	for _, line := range strings.Split(page(t, "src/content/docs/community/translations.md"), "\n") {
+		if strings.HasPrefix(line, "| `ui/src/modules/<id>/messages/rest/en.json` |") {
+			row = line
+		}
+	}
+	if row == "" {
+		t.Fatal("the translations page has no row for a module's rest catalog")
+	}
+	says := strings.Contains(row, "words of its screens")
+	switch {
+	case says && len(without) == 0:
+		t.Errorf("the translations page says a module's rest catalog may hold the words of its screens, and every module keeps them in a catalog of their own:\n%s", row)
+	case !says && len(without) > 0:
+		t.Errorf("the translations page doesn't say that the rest catalogs of %s hold the words of their screens", strings.Join(without, ", "))
+	}
+}
