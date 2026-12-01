@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -38,8 +39,9 @@ const serviceHeader = "# Written from the databases module's engines by go test 
 // serviceEnds are the days upstream stops fixing engine versions, from
 // each project's published lifecycle, by item: the items name the day, or
 // say it came. A version upstream gives no day for says nothing of one.
-// Percona matches the upstream MySQL version's day, and Debian's package
-// of a version takes upstream's fixes, so it has upstream's day too.
+// Percona matches the upstream MySQL version's day, Valkey's is the last
+// of its security fixes, and Debian's package of a version takes
+// upstream's fixes, so it has upstream's day too.
 var serviceEnds = map[string]string{
 	"mariadb-10-11":      "2028-02-16",
 	"mariadb-11-4":       "2029-05-29",
@@ -53,6 +55,7 @@ var serviceEnds = map[string]string{
 	"postgresql-16":      "2028-11-09",
 	"postgresql-17":      "2029-11-08",
 	"postgresql-18":      "2030-11-14",
+	"valkey-8-1":         "2030-03-31",
 }
 
 // serviceItem says what the catalog tells of an engine beyond the table.
@@ -87,7 +90,7 @@ var serviceItems = map[string]serviceItem{
 		What: "the open source relational database", Icon: serviceIcon("#336791"),
 	},
 	engineValkey: {
-		Slug: "valkey", Source: "https://github.com/valkey-io/valkey", Category: "caches",
+		Slug: "valkey", Ends: true, Source: "https://github.com/valkey-io/valkey", Category: "caches",
 		What: "the in-memory key-value store that speaks Redis's protocol, for object caches, sessions and queues", Icon: cacheIcon("#6983FF"),
 	},
 	engineMemcached: {
@@ -184,6 +187,8 @@ func renderServiceItem(t *testing.T, e engine, v engineVersion) string {
 
 	summary := fmt.Sprintf("%s as a database server the server's accounts share.", name)
 	switch {
+	case !e.sql() && ended:
+		summary = fmt.Sprintf("%s, at its end of life, as a cache for the sites that still need it.", name)
 	case !e.sql():
 		summary = fmt.Sprintf("%s as a cache the server's sites share.", name)
 	case ended:
@@ -212,15 +217,21 @@ func renderServiceItem(t *testing.T, e engine, v engineVersion) string {
 	if v.Default {
 		desc += fmt.Sprintf(" %s is the version new %s servers get.", v.Version, e.Title)
 	}
+	// What moves off a version at its end: a database server's databases,
+	// or the sites that use a cache.
+	users, them := "the databases that can't leave it yet", "its databases"
+	if !e.sql() {
+		users, them = "the sites that still use it", "the sites that use it"
+	}
 	switch {
 	case ended:
 		desc += fmt.Sprintf(" %s reached its end of life on %s: upstream no longer fixes it, even for security. It stays available "+
-			"for the databases that can't leave it yet; move them to a newer version's server when you can.", name, end)
+			"for %s; move them to a newer version's server when you can.", name, end, users)
 	case end != "" && debianPackage(e, v):
 		desc += fmt.Sprintf(" Upstream fixes %s until its end of life on %s, and Debian 13's package follows upstream's fixes; "+
-			"plan to move its databases to a newer version's server by then.", name, end)
+			"plan to move %s to a newer version's server by then.", name, end, them)
 	case end != "":
-		desc += fmt.Sprintf(" Upstream fixes %s until its end of life on %s; plan to move its databases to a newer version's server by then.", name, end)
+		desc += fmt.Sprintf(" Upstream fixes %s until its end of life on %s; plan to move %s to a newer version's server by then.", name, end, them)
 	}
 
 	var b strings.Builder
@@ -332,6 +343,43 @@ func TestTheCatalogHasEveryEngineVersion(t *testing.T) {
 		}
 	}
 	recipestest.Writer{Dir: catalogServices, Header: serviceHeader, Command: "go test ./modules/databases -update", Update: *update}.Sync(t, items)
+}
+
+// An item past its version's end of life says so in its summary as well
+// as its description, and stays for what still uses the version: a
+// cache's for its sites, a database server's for its databases.
+func TestServiceItemsPastTheirEnd(t *testing.T) {
+	saved := serviceEnds
+	t.Cleanup(func() { serviceEnds = saved })
+	serviceEnds = maps.Clone(saved)
+	seen := map[bool]bool{}
+	for _, e := range engines {
+		for _, v := range e.Versions {
+			id := serviceID(e, v)
+			if _, ok := saved[id]; !ok {
+				continue
+			}
+			serviceEnds[id] = "2020-01-31"
+			r, err := recipes.Parse([]byte(renderServiceItem(t, e, v)))
+			if err != nil {
+				t.Fatalf("%s: %v", id, err)
+			}
+			still := "the databases that can't leave it yet"
+			if !e.sql() {
+				still = "the sites that still use it"
+			}
+			if !strings.Contains(r.Summary, "at its end of life") {
+				t.Errorf("%s past its end of life sums itself up as %q", id, r.Summary)
+			}
+			if !strings.Contains(r.Description, "reached its end of life on 31 January 2020") || !strings.Contains(r.Description, "available for "+still) {
+				t.Errorf("%s past its end of life says:\n%s", id, r.Description)
+			}
+			seen[e.sql()] = true
+		}
+	}
+	if !seen[true] || !seen[false] {
+		t.Errorf("no database server and cache both name an end of life to judge: %v", seen)
+	}
 }
 
 // Every service item installs on a fresh server as its install test does:

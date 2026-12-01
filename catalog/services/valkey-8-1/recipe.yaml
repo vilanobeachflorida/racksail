@@ -4,6 +4,7 @@ kind: service
 id: valkey-8-1
 name: Valkey 8.1
 version: "8.1"
+revision: 1
 summary: Valkey 8.1 as a cache the server's sites share.
 description: >-
   Valkey 8.1, the in-memory key-value store that speaks Redis's protocol, for object caches, sessions and
@@ -13,7 +14,9 @@ description: >-
   6379 and on its socket. It keeps nothing on disk unless you choose snapshots or a log of every write;
   clients sign in with a password Racksail makes. The server stays on Valkey 8.1: upgrading the item brings a
   new revision of its recipe, which leaves what the server keeps as it is, and uninstalling it keeps the
-  server until you delete it. 8.1 is the version new Valkey servers get.
+  server until you delete it. 8.1 is the version new Valkey servers get. Upstream fixes Valkey 8.1 until its
+  end of life on 31 March 2030, and Debian 13's package follows upstream's fixes; plan to move the sites that
+  use it to a newer version's server by then.
 license: BSD-3-Clause
 licenseClass: open-source
 homepage: https://valkey.io/
