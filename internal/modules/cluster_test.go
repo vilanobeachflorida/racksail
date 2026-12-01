@@ -2,6 +2,7 @@ package modules_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -29,6 +30,8 @@ type joined struct {
 	mu       sync.Mutex
 	servers  []capabilities.ClusterServer
 	machines map[store.ID]*sim.Machine
+	// down are the servers whose agents the panel doesn't reach.
+	down map[store.ID]bool
 }
 
 func (j *joined) Servers(ctx context.Context, rd store.Reader) ([]capabilities.ClusterServer, error) {
@@ -44,7 +47,29 @@ func (j *joined) Agent(ctx context.Context, server store.ID) (agent.Client, erro
 	if !ok {
 		return nil, fmt.Errorf("no server %s in the cluster", server)
 	}
+	if j.down[server] {
+		return unanswered{}, nil
+	}
 	return agent.NewLocal(m.Backend(), slog.New(slog.DiscardHandler)), nil
+}
+
+// setDown has the panel reach a server's agent or not.
+func (j *joined) setDown(id store.ID, down bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.down == nil {
+		j.down = map[store.ID]bool{}
+	}
+	j.down[id] = down
+}
+
+// unanswered is the agent of a server that doesn't answer, as the cluster
+// gives it while the server's connections are gone.
+type unanswered struct{}
+
+func (unanswered) Call(ctx context.Context, op string, input json.RawMessage, opts agent.CallOptions) (json.RawMessage, error) {
+	err := errors.New("dial tcp 10.0.0.12:7443: i/o timeout")
+	return nil, agent.ErrUnreachable.Wrap(err, "reason", err.Error())
 }
 
 func (j *joined) Moved(ctx context.Context, resource, server store.ID) error { return nil }
@@ -230,6 +255,52 @@ func TestTransitionsReachOtherServers(t *testing.T) {
 	}
 	if objs, _, _ := pageKind.List(ctx, e.Store, store.Query{}); len(objs) != 2 {
 		t.Errorf("removing web keeping its data kept %d pages", len(objs))
+	}
+}
+
+// A transition that has to run on a server the panel doesn't reach waits
+// for it, after running what it does on the panel's own server: the module
+// keeps its state, its status names the server, and the transition goes
+// through once the server answers again.
+func TestTransitionsWaitForServersThatDontAnswer(t *testing.T) {
+	ctx := context.Background()
+	e, cluster, web2, machine := clusterEnv(t, serverWeb{newWeb()})
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{pageOn(t, web2, "index.html", "Hi"), page(t, "about.html", "About")}})
+	e.RequireState(t, "web", modules.StateActive)
+	cluster.setDown(web2, true)
+
+	req, err := e.Manager.TurnOffRequest("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Submit(t, req); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	e.RequireUnit(t, "webd.service", "inactive")
+	requireUnitOn(t, machine, "webd.service", "active")
+	st := moduleStatus(t, e, "web")
+	want := "Web can't finish changing until the panel reaches web2. The agent isn't reachable: dial tcp 10.0.0.12:7443: i/o timeout. It tries again until then, or until the server is removed from the cluster."
+	if st.State != modules.StateActive || st.Code != modules.ErrUnreachable.Code || st.Message != want {
+		t.Errorf("web is %s, with %s: %q", st.State, st.Code, st.Message)
+	}
+	// The modules' page says so on the module's card.
+	if info, err := e.Manager.Info(ctx, "web"); err != nil || info.Unfinished != want || info.Error != "" {
+		t.Errorf("web's info says %+v, %v", info, err)
+	}
+
+	cluster.setDown(web2, false)
+	rid, _ := e.Manager.Resource("web")
+	if err := e.Runner.Reconcile(ctx, rid, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.RequireState(t, "web", modules.StateOff)
+	requireUnitOn(t, machine, "webd.service", "inactive")
+	if st := moduleStatus(t, e, "web"); st.Code != "" || st.Message != "" {
+		t.Errorf("once web2 answers, web is off with %s: %q", st.Code, st.Message)
+	}
+	if info, err := e.Manager.Info(ctx, "web"); err != nil || info.Unfinished != "" {
+		t.Errorf("once web2 answers, web's info says %+v, %v", info, err)
 	}
 }
 

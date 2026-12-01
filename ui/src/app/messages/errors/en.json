@@ -153,6 +153,7 @@
   "error.modules.stop_failed": "{module} couldn't stop. {reason}",
   "error.modules.unknown": "There is no module called {module}.",
   "error.modules.unknown_profile": "There is no profile called {profile}.",
+  "error.modules.unreachable": "{module} can't finish changing until the panel reaches {server}. {reason} It tries again until then, or until the server is removed from the cluster.",
   "error.notify.delivery_not_found": "There is no notification {delivery}.",
   "error.notify.no_relay": "Email can't be sent until an admin sets up the mail relay in the notification settings.",
   "error.notify.not_a_person": "Notification preferences belong to people. Sign in with your own user to set yours.",

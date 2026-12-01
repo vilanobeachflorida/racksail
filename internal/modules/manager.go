@@ -58,6 +58,7 @@ var (
 	ErrAlreadyOff      = i18n.Define("modules.already_off", http.StatusConflict, "{module} is already off.")
 	ErrHasResources    = i18n.Define("modules.has_resources", http.StatusConflict, "{module} still has {count} resources, and it can't keep them while it is off. Delete them first, or remove the module with its data.")
 	ErrElsewhere       = i18n.Define("modules.elsewhere", http.StatusConflict, "{module} can't stop what it runs on other servers of the cluster: {resources}. Delete them or move them to the panel's own server first, or remove the module with its data.")
+	ErrUnreachable     = i18n.Define("modules.unreachable", http.StatusServiceUnavailable, "{module} can't finish changing until the panel reaches {server}. {reason} It tries again until then, or until the server is removed from the cluster.")
 	ErrRemoveResources = i18n.Define("modules.remove_resources", http.StatusConflict, "Removing {module} deletes its {count} resources. Remove it with its data, or keep the data.")
 	ErrConfirm         = i18n.Define("modules.confirm", http.StatusUnprocessableEntity, "Type {name} to confirm removing it.")
 	ErrNotDeletable    = i18n.Define("modules.not_deletable", http.StatusConflict, "Modules come with Racksail and can't be deleted. Turn {module} off or remove it instead.")
