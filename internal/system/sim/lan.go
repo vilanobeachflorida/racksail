@@ -11,6 +11,8 @@ import "sync"
 type LAN struct {
 	mu sync.Mutex
 	at map[string]*Machine
+	// outside stands for what the network's machines reach beyond it.
+	outside *Machine
 }
 
 // NewLAN returns a network with no machine on it.
@@ -58,6 +60,19 @@ func (l *LAN) AddressOf(m *Machine) string {
 		}
 	}
 	return ""
+}
+
+// Outside returns the machine that stands for what the machines on the
+// network reach beyond it, such as storage over the network that all the
+// servers of a cluster back up to: the same one for each of them, made the
+// first time it is asked for. It has no address on the network.
+func (l *LAN) Outside() *Machine {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.outside == nil {
+		l.outside = New(Options{Hostname: "outside"})
+	}
+	return l.outside
 }
 
 // forget takes a machine off the network.

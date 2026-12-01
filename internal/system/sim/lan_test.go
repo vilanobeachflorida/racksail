@@ -96,3 +96,25 @@ func TestLANJoinsOfOneMachineAtOnce(t *testing.T) {
 		}
 	}
 }
+
+// Every machine on a network reaches the same outside, which no machine on
+// another network reaches and which has no address on the network.
+func TestLANOutside(t *testing.T) {
+	panel, db1 := New(Options{Hostname: "panel"}), New(Options{Hostname: "db1"})
+	lan := NewLAN()
+	lan.Join("10.0.0.10", panel)
+	lan.Join("10.0.0.13", db1)
+	outside := lan.Outside()
+	if outside == nil || outside == panel || outside == db1 {
+		t.Fatalf("the outside is %p, the panel %p and db1 %p", outside, panel, db1)
+	}
+	if panel.LAN().Outside() != outside || db1.LAN().Outside() != outside {
+		t.Error("the machines on one network reach different outsides")
+	}
+	if lan.AddressOf(outside) != "" {
+		t.Errorf("the outside is at %q on the network", lan.AddressOf(outside))
+	}
+	if NewLAN().Outside() == outside {
+		t.Error("two networks share their outside")
+	}
+}
