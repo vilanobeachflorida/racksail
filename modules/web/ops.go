@@ -658,12 +658,19 @@ func relativeTarget(fromDir, to string) (string, error) {
 	return strings.Join(parts, "/"), nil
 }
 
-// mkdirAll creates a directory and those missing above it.
+// mkdirAll creates a directory and those missing above it. Only a missing
+// directory sends it up a level: a parent the view can't see is an error,
+// where climbing on would never end.
 func mkdirAll(ctx context.Context, files system.Files, dir string, owner system.Owner) error {
-	if _, err := files.Stat(ctx, dir); err == nil {
+	_, err := files.Stat(ctx, dir)
+	if err == nil {
 		return nil
 	}
-	if err := mkdirAll(ctx, files, path.Dir(dir), owner); err != nil {
+	parent := path.Dir(dir)
+	if !errors.Is(err, system.ErrNotFound) || parent == dir {
+		return err
+	}
+	if err := mkdirAll(ctx, files, parent, owner); err != nil {
 		return err
 	}
 	if err := files.Mkdir(ctx, dir, 0o750, owner); err != nil && !errors.Is(err, system.ErrExists) {
