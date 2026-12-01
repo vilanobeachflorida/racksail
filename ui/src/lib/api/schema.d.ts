@@ -1677,13 +1677,13 @@ export interface paths {
         };
         /**
          * List keys
-         * @description The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Lists the keys you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Lists the keys you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listBackupsKeys"];
         put?: never;
         /**
          * Create a backup key
-         * @description The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createBackupsKey"];
         delete?: never;
@@ -1701,7 +1701,7 @@ export interface paths {
         };
         /**
          * Get a backup key
-         * @description Returns one backup key: its settings (spec), and what Racksail last saw of it (status). The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.
+         * @description Returns one backup key: its settings (spec), and what Racksail last saw of it (status). The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.
          */
         get: operations["getBackupsKey"];
         /**
@@ -21392,7 +21392,7 @@ export interface components {
             /** @description What of the archive wasn't imported, with why */
             skipped?: components["schemas"]["SkippedItem"][] | null;
         };
-        /** @description Backup key: The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. */
+        /** @description Backup key: The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. */
         BackupsKey: {
             /**
              * Format: date-time
