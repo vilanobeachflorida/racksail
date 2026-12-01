@@ -8,7 +8,7 @@ import {
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { MessageDescriptor } from "react-intl";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Kind } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
 import type { ResourceContext } from "@/modules/types";
@@ -690,6 +690,38 @@ describe("the share users", () => {
       spec: { name: "carol", groups: [family.id] },
       secrets: { password: "short but long" },
     });
+  });
+
+  it("opens the form that adds one from the command that adds one", async () => {
+    const add = sharesRest.commands?.find((c) => c.id === "new-user");
+    const navigate = vi.fn();
+    void add?.run({ navigate });
+    expect(navigate).toHaveBeenCalledWith("/shares/users?add=user");
+    const { sent } = show("/shares/users?add=user", {
+      "POST /api/v1/shares/users": () =>
+        json(changeSet({ id: "chg_user", title: "Add the share user carol" })),
+    });
+    let dialog = await screen.findByRole("dialog", { name: "Add a share user" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByText("alice")).toBeInTheDocument();
+    // The screen's own button opens the same form, whose change is previewed
+    // once it closes.
+    await userEvent.click(screen.getByRole("button", { name: "Add a share user" }));
+    dialog = await screen.findByRole("dialog", { name: "Add a share user" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "carol");
+    await userEvent.type(within(dialog).getByLabelText("Password"), "a long password");
+    await userEvent.type(within(dialog).getByLabelText("Repeat the password"), "a long password");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Preview the change" }));
+    await request(sent, "POST", "/api/v1/shares/users");
+    expect(await screen.findByRole("dialog", { name: /Add the share user carol/ })).toBeVisible();
+  });
+
+  it("keeps the form that adds one closed for those who may not add one", async () => {
+    show("/shares/users?add=user", {}, (p) => p !== "shares.user.create");
+    expect(await screen.findByText("alice")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add a share user" })).not.toBeInTheDocument();
   });
 
   it("refuses a password longer than the WebDAV server reads", async () => {

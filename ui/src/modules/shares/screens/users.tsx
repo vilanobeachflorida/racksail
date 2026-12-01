@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowLeft, KeyRound, LockOpen, MoreHorizontal, Plus, UserPlus, Users } from "lucide-react";
 import { useState } from "react";
 import { useIntl } from "react-intl";
@@ -94,7 +94,13 @@ function UsersScreen() {
   const changes = useResourceChanges();
   const change = useChange();
   const owners = useOwners();
-  const [adding, setAdding] = useState(false);
+  const navigate = useNavigate();
+  // The form that adds a share user is open while the address says so, so
+  // the command that adds one opens it from anywhere.
+  const search = useSearch({ strict: false }) as { add?: unknown };
+  const adding = search.add === "user";
+  const setAdding = (open: boolean) =>
+    void navigate({ to: paths.users, search: open ? { add: "user" } : {}, replace: true });
   const [addingGroup, setAddingGroup] = useState(false);
   const [password, setPassword] = useState<ShareUser | null>(null);
   const [membership, setMembership] = useState<ShareUser | null>(null);
@@ -301,7 +307,7 @@ function UsersScreen() {
         )}
       </Section>
 
-      {adding && kinds.user ? (
+      {adding && kinds.user && allowed(`${kindNames.user}.create`) ? (
         <AddUser
           kind={kinds.user}
           groups={groups.groups}

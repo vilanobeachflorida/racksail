@@ -17,4 +17,6 @@ export const paths = {
   share: (id: string) => `/shares/shares/${encodeURIComponent(id)}`,
   editShare: (id: string) => `/shares/shares/${encodeURIComponent(id)}/edit`,
   users: "/shares/users",
+  /** The share users with the form to add one open. */
+  newUser: "/shares/users?add=user",
 } as const;
