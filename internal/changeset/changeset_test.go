@@ -691,6 +691,74 @@ func TestActionsAndValidation(t *testing.T) {
 	}
 }
 
+// noteKind fills in a note's title, so a spec it can't decode is refused
+// as its defaults are filled in, before the authorizer is asked.
+var noteKind = store.Define[noteSpec, store.Status](store.KindInfo{
+	Name: "test.note", Prefix: "note", Scope: store.ScopeAccount, Title: "Note", Plural: "notes",
+	Description: "A note with a default title, for pipeline tests.",
+}).WithDefaults(func(ctx context.Context, obj *store.Object[noteSpec, store.Status]) error {
+	if obj.Spec.Title == "" {
+		obj.Spec.Title = "Untitled"
+	}
+	return nil
+})
+
+type noteSpec struct {
+	Title string   `json:"title,omitempty"`
+	Lines []string `json:"lines,omitempty"`
+}
+
+// A new resource whose spec its kind can't fill in the defaults of is
+// refused as invalid, naming the field, once the authorizer has answered,
+// as one its validation refuses: someone allowed to make it is told what
+// is wrong, and the attempt is recorded as failed, while someone who isn't
+// is refused as for any change they may not make, and recorded as denied.
+func TestCreateTheKindCantDefault(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, Retention{}, nil)
+	if err := e.kinds.Register(noteKind); err != nil {
+		t.Fatal(err)
+	}
+	outcome := func(actor *auth.Actor) events.Outcome {
+		t.Helper()
+		records, _, _ := e.bus.QueryAudit(ctx, events.Query{Actor: actor.ID, Types: []string{"test.note.create"}, Limit: 1})
+		if len(records) == 0 {
+			return ""
+		}
+		return records[0].Outcome
+	}
+	bad := Change{Op: OpCreate, Kind: "test.note", Scope: store.AccountScope(e.acct), Spec: json.RawMessage(`{"lines":"one line"}`)}
+
+	_, err := e.engine.Submit(ctx, Request{Actor: e.owner, Changes: []Change{bad}, DryRun: true})
+	var invalid *i18n.Error
+	if !errors.Is(err, i18n.ErrInvalid) || !errors.As(err, &invalid) || len(invalid.Fields) == 0 || !strings.HasPrefix(invalid.Fields[0].Path, "spec.lines") {
+		t.Errorf("a preview of a spec the kind can't default: %v", err)
+	}
+	if got := outcome(e.owner); got != "" {
+		t.Errorf("a preview that fails is recorded as %q", got)
+	}
+	if _, err := e.engine.Submit(ctx, Request{Actor: e.owner, Changes: []Change{bad}}); !errors.Is(err, i18n.ErrInvalid) {
+		t.Errorf("a spec the kind can't default: %v", err)
+	}
+	if got := outcome(e.owner); got != events.OutcomeFailed {
+		t.Errorf("a spec the kind can't default is recorded as failed, not %q", got)
+	}
+
+	stranger := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(store.NewID("acct"))}}}
+	if _, err := e.engine.Submit(ctx, Request{Actor: stranger, Changes: []Change{bad}}); !errors.Is(err, i18n.ErrForbidden) {
+		t.Errorf("another account's owner: %v", err)
+	}
+	if got := outcome(stranger); got != events.OutcomeDenied {
+		t.Errorf("the stranger's attempt is recorded as denied, not %q", got)
+	}
+
+	// A spec it can default gets its defaults.
+	cs := e.submit(t, false, Change{Op: OpCreate, Kind: "test.note", Scope: store.AccountScope(e.acct), Spec: json.RawMessage(`{"lines":["one line"]}`)})
+	if note, err := noteKind.Get(ctx, e.store, cs.Changes[0].ID); err != nil || note.Spec.Title != "Untitled" {
+		t.Errorf("the note as made: %+v, %v", note, err)
+	}
+}
+
 func TestIdempotency(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, Retention{}, nil)
