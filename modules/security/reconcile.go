@@ -3,6 +3,7 @@ package security
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -40,8 +41,9 @@ func malwareElsewhere(ctx context.Context, rd store.Reader, id store.ID) (bool, 
 // starts when it is installed; once ClamAV is set up, a scan may be using
 // it, and the scheduler stops it when it is idle instead. The services
 // that run read new settings at once: the updater is restarted when its
-// settings changed, and the scanner too when restartScanner says no scan
-// uses it; otherwise it reads them when it next starts.
+// settings changed, and the scanner too when restartScanner says it may
+// be, which holdScanner decides as the change applies; otherwise it reads
+// them when it next starts.
 func clamSteps(ctx context.Context, rd store.Reader, s settings, stopScanner, restartScanner bool) ([]agent.Step, error) {
 	man, err := modules.ParseManifest(manifest)
 	if err != nil {
@@ -90,7 +92,7 @@ func (r *scanReconciler) Plan(ctx context.Context, obj *store.Object[ScanSpec, S
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
-	steps, err := clamSteps(ctx, req.Read, settingsFrom(ctx, req.Read), !ready, !r.m.clamBusy())
+	steps, err := clamSteps(ctx, req.Read, settingsFrom(ctx, req.Read), !ready, true)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
@@ -99,6 +101,31 @@ func (r *scanReconciler) Plan(ctx context.Context, obj *store.Object[ScanSpec, S
 		Effects: []system.Effect{{Type: system.EffectProcess, Action: "run", Target: clamdUnit, Detail: "about 1 GB of memory while a scan runs"}},
 		Checks:  []reconcile.HealthCheck{{Name: "freshclam", Type: reconcile.CheckUnit, Target: freshclamUnit}},
 	}, nil
+}
+
+// holdScanner decides, as a change applies rather than when it was
+// planned, whether its step that configures ClamAV may restart the
+// scanner: only while no scan uses it, and then holding clamLock alone
+// until release is called, so no scan starts using it as it restarts. A
+// scan that started since the change was planned keeps it running: the
+// step leaves it be, and it reads its settings when it next starts.
+func (m *Module) holdScanner(steps []agent.Step) (out []agent.Step, release func()) {
+	i := slices.IndexFunc(steps, func(s agent.Step) bool { return s.Op == WriteClamConfig.Name() })
+	if i < 0 {
+		return steps, func() {}
+	}
+	var in ClamConfigInput
+	raw, err := json.Marshal(steps[i].Input)
+	if err != nil || json.Unmarshal(raw, &in) != nil || !in.RestartScanner {
+		return steps, func() {}
+	}
+	if m.clamLock.TryLock() {
+		return steps, m.clamLock.Unlock
+	}
+	in.RestartScanner = false
+	out = slices.Clone(steps)
+	out[i].Input = in
+	return out, func() {}
 }
 
 // clamSetUp reports whether a scan's status says ClamAV was set up for
@@ -138,7 +165,10 @@ func clamInstalled(ctx context.Context, rd store.Reader) (bool, error) {
 
 func (r *scanReconciler) Apply(ctx context.Context, obj *store.Object[ScanSpec, ScanStatus], plan reconcile.Plan, ex reconcile.Executor) (ScanStatus, error) {
 	st := obj.Status
+	var release func()
+	plan.Steps, release = r.m.holdScanner(plan.Steps)
 	err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now())
+	release()
 	if err != nil {
 		return st, err
 	}

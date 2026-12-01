@@ -257,16 +257,6 @@ func (m *Module) isRunning(key string) bool {
 	return m.running[key]
 }
 
-// clamBusy reports whether a scan is using ClamAV's scanner now, holding
-// clamLock shared, or the scheduler is stopping it.
-func (m *Module) clamBusy() bool {
-	if m.clamLock.TryLock() {
-		m.clamLock.Unlock()
-		return false
-	}
-	return true
-}
-
 // expireQuarantine deletes quarantined files whose time is up.
 func (m *Module) expireQuarantine(ctx context.Context, now time.Time) {
 	svc := m.services()

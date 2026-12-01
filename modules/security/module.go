@@ -37,7 +37,8 @@ type Module struct {
 	// lastScan is when ClamAV's scanner last scanned, or may have been
 	// started, so it stops once it has been idle a while. Scans hold
 	// clamLock shared while they use the scanner, which a long scan can do
-	// for longer than that, and stopping it takes the lock alone.
+	// for longer than that, and stopping it takes the lock alone, as does
+	// restarting it to read new settings.
 	lastScan time.Time
 	clamLock sync.RWMutex
 	// clamInfo is what was last learned of ClamAV, at clamAt.
