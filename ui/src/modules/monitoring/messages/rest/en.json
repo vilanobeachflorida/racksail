@@ -311,5 +311,11 @@
   "monitoring.kinds.check.help.timeoutSeconds": "How long it waits for an answer, in seconds; 10 when left out",
   "monitoring.kinds.check.help.type": "What it checks: a page over HTTP or HTTPS, that a port answers, a TLS certificate, a DNS name, or a systemd unit",
   "monitoring.kinds.site_analytics.help.ignore": "Addresses or networks whose visits to this site aren't counted, such as the site owner's office",
-  "monitoring.kinds.site_analytics.help.site": "The site whose visitors are counted"
+  "monitoring.kinds.site_analytics.help.site": "The site whose visitors are counted",
+  "monitoring.kinds.alert_rule.placeholders.condition.metric": "system.fs.percent",
+  "monitoring.kinds.alert_rule.placeholders.condition.target": "/",
+  "monitoring.kinds.alert_rule.placeholders.name": "Disk almost full",
+  "monitoring.kinds.check.placeholders.name": "Shop checkout",
+  "monitoring.kinds.check.placeholders.target": "https://example.com/",
+  "monitoring.kinds.settings.placeholders.export.otel.endpoint": "https://otel.example.com:4318"
 }

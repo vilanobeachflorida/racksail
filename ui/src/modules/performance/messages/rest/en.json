@@ -369,5 +369,9 @@
   "performance.kinds.profile.help.rollback.tolerancePercent": "How much worse, in percent, a measurement may get before a change counts as making things worse; 10 when left out",
   "performance.kinds.profile.help.rollback.windowMinutes": "How long a change is measured before it is compared with how things were before, in minutes; 60 when left out",
   "performance.kinds.profile.help.slowRequestMs": "Requests slower than this many milliseconds are listed as slow; the module's setting, 1000 unless changed, when left out",
-  "performance.kinds.profile.help.target": "The site or database server the settings are for"
+  "performance.kinds.profile.help.target": "The site or database server the settings are for",
+  "performance.kinds.capacity_test.placeholders.host": "www.example.com",
+  "performance.kinds.capacity_test.placeholders.path": "/shop",
+  "performance.kinds.comparison.placeholders.changes[].path": "php.workers",
+  "performance.kinds.comparison.placeholders.title": "Raise PHP workers from 5 to 8"
 }

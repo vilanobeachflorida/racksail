@@ -77,5 +77,12 @@
   "files.kinds.shell.help.keys[].name": "What the key is for, such as the laptop it's on",
   "files.kinds.shell.help.keys[].publicKey": "The public key, as one line of authorized_keys without options",
   "files.kinds.shell.help.people": "People of the panel who sign in over SSH with the SSH keys of their own profile; each must be allowed to, by files.shell.sign_in on the account",
-  "files.kinds.shell.help.ssh": "Let the people and keys below sign in over SSH to the same shell, as the account's short name followed by -shell; the account's plan must include SSH keys"
+  "files.kinds.shell.help.ssh": "Let the people and keys below sign in over SSH to the same shell, as the account's short name followed by -shell; the account's plan must include SSH keys",
+  "files.kinds.sftp_user.placeholders.description": "The designer's uploads",
+  "files.kinds.sftp_user.placeholders.directory": "sites/example.com",
+  "files.kinds.sftp_user.placeholders.name": "designer",
+  "files.kinds.sftp_user.placeholders.sshKeys[].name": "laptop",
+  "files.kinds.sftp_user.placeholders.sshKeys[].publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFw7LvwMxHf0FpGF5oxM8D5Gd+wMx3sVQyBO9g0R4e7 ada@laptop",
+  "files.kinds.shell.placeholders.keys[].name": "laptop",
+  "files.kinds.shell.placeholders.keys[].publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFw7LvwMxHf0FpGF5oxM8D5Gd+wMx3sVQyBO9g0R4e7 ada@laptop"
 }

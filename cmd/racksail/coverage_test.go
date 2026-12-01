@@ -47,7 +47,7 @@ import (
 // catalogs those screens load, so they can be translated: its names,
 // description, groups and actions, what its actions' forms ask and their
 // results say and, for every kind the generic screens show, the labels,
-// help and values of its spec's and status's fields.
+// help, examples and values of its spec's and status's fields.
 func TestEverythingRegisteredIsCovered(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -349,18 +349,21 @@ var commonStatus = []string{"phase", "message", "code", "observedGeneration", "c
 // there: its names and description, its form's groups, its actions' names
 // and what their forms and results show, and, as the generic screens of a
 // kind its UI hints don't hide show them, the labels of its spec's fields
-// and of its status's, the help under the fields its form has, and the
-// names of their values. A hidden kind's own screens show what they choose
-// of its fields, so their words may be anywhere they load. Paths are as the
-// UI's catalogs name them (ui/src/app/screens/resources/words.ts), with []
-// for a list's items, whose choices are named as the list's own.
+// and of its status's, the help under the fields its form has and the
+// examples they show while empty, and the names of their values. A hidden
+// kind's own screens show what they choose of its fields, so their words
+// may be anywhere they load. Paths are as the UI's catalogs name them
+// (ui/src/app/screens/resources/words.ts), with [] for a list's items,
+// whose choices are named as the list's own.
 func kindWords(info *store.KindInfo, d api.KindDescription) (map[string]bool, error) {
 	words := map[string]bool{"title": true, "plural": true, "noun": true, "nouns": true, "description": true}
 	for _, g := range info.UI.Groups {
 		words["groups."+g.Name] = true
 	}
 	visible := !info.UI.Hidden
-	add := func(schema json.RawMessage, label, help, choices string, skip []string, required bool) error {
+	// A form's parts are the prefixes of its fields' labels, help, examples
+	// and choices; what a screen only shows has no help or examples.
+	add := func(schema json.RawMessage, prefix, label, choices string, form bool, hints map[string]store.FieldHint, skip []string, required bool) error {
 		fields, err := schemaFields(schema)
 		if err != nil {
 			return err
@@ -372,34 +375,37 @@ func kindWords(info *store.KindInfo, d api.KindDescription) (map[string]bool, er
 			}
 			choicesAt := strings.TrimSuffix(f.path, "[]")
 			for _, v := range f.enum {
-				words[choices+"."+choicesAt+"."+v] = required
+				words[prefix+choices+"."+choicesAt+"."+v] = required
 			}
 			if strings.HasSuffix(f.path, "[]") {
 				continue
 			}
-			words[label+"."+f.path] = required
-			if help != "" && !f.readOnly {
-				words[help+"."+f.path] = required && f.described
+			words[prefix+label+"."+f.path] = required
+			if form && !f.readOnly {
+				words[prefix+"help."+f.path] = required && f.described
+				if showsExample(f, hints[f.path]) {
+					words[prefix+"placeholders."+f.path] = required
+				}
 			}
 		}
 		return nil
 	}
-	if err := add(d.Spec, "fields", "help", "values", nil, visible); err != nil {
+	if err := add(d.Spec, "", "fields", "values", true, info.UI.Fields, nil, visible); err != nil {
 		return nil, fmt.Errorf("its spec: %w", err)
 	}
-	if err := add(d.Status, "status", "", "statusValues", commonStatus, visible); err != nil {
+	if err := add(d.Status, "", "status", "statusValues", false, nil, commonStatus, visible); err != nil {
 		return nil, fmt.Errorf("its status: %w", err)
 	}
 	for _, a := range info.Actions {
 		prefix := "actions." + a.Name + "."
 		words[prefix+"title"], words[prefix+"description"] = true, true
 		if in, ok := d.Inputs[a.Name]; ok {
-			if err := add(in, prefix+"fields", prefix+"help", prefix+"values", nil, true); err != nil {
+			if err := add(in, prefix, "fields", "values", true, nil, nil, true); err != nil {
 				return nil, fmt.Errorf("the input of %s: %w", a.Name, err)
 			}
 		}
 		if out, ok := d.Outputs[a.Name]; ok {
-			if err := add(out, prefix+"output", "", prefix+"outputValues", nil, true); err != nil {
+			if err := add(out, prefix, "output", "outputValues", false, nil, nil, true); err != nil {
 				return nil, fmt.Errorf("the result of %s: %w", a.Name, err)
 			}
 		}
@@ -407,15 +413,31 @@ func kindWords(info *store.KindInfo, d api.KindDescription) (map[string]bool, er
 	return words, nil
 }
 
+// showsExample says whether a form shows an example in a field while it is
+// empty (placeholderFor in ui/src/design/components/schema-form.tsx): its
+// hint's, or a text field's first, in a field typed into rather than
+// switched, chosen from a list or edited as code.
+func showsExample(f schemaField, hint store.FieldHint) bool {
+	switch {
+	case slices.Contains([]string{"object", "array", "boolean", "enum", "json"}, f.form):
+		return false
+	case slices.Contains([]string{"toggle", "select", "code"}, hint.Widget), hint.Widget == "resource" && hint.Kind != "":
+		return false
+	}
+	return hint.Placeholder != "" || (f.form == "string" && f.example != "")
+}
+
 // schemaField is a field of a JSON Schema as the UI's screens walk it
 // (buildField in ui/src/lib/forms/model.ts): its path, with [] for a list's
-// items, the values it may hold, and whether forms leave it out or say
-// what it is.
+// items, how a form shows it, the values it may hold, whether forms leave
+// it out or say what it is, and the first of its examples that is text.
 type schemaField struct {
 	path      string
+	form      string
 	enum      []string
 	readOnly  bool
 	described bool
+	example   string
 }
 
 // schemaFields walks a standalone JSON Schema, as the API describes a
@@ -448,7 +470,10 @@ func schemaFields(doc json.RawMessage) ([]schemaField, error) {
 			form = "json"
 		}
 		if path != "" {
-			f := schemaField{path: path}
+			f := schemaField{path: path, form: form}
+			if examples, ok := s["examples"].([]any); ok && len(examples) > 0 {
+				f.example, _ = examples[0].(string)
+			}
 			if values, ok := s["enum"].([]any); ok {
 				for _, v := range values {
 					// An empty choice shows as nothing chosen.

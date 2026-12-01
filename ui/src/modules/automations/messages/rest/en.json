@@ -255,5 +255,12 @@
   "automations.kinds.workflow.actions.approve.help.run": "The run waiting for approval",
   "automations.kinds.workflow.actions.reject.help.comment": "Why, which the run's log keeps",
   "automations.kinds.workflow.actions.reject.help.run": "The run waiting for approval",
-  "automations.kinds.workflow.actions.cancel.help.run": "The run to cancel"
+  "automations.kinds.workflow.actions.cancel.help.run": "The run to cancel",
+  "automations.kinds.workflow.placeholders.name": "Nightly updates",
+  "automations.kinds.workflow.placeholders.steps[].action.kind": "web.site",
+  "automations.kinds.workflow.placeholders.steps[].condition.expression": "vars.updates > 0",
+  "automations.kinds.workflow.placeholders.steps[].id": "deploy",
+  "automations.kinds.workflow.placeholders.steps[].wait.duration": "15m",
+  "automations.kinds.workflow.placeholders.triggers[].id": "nightly",
+  "automations.kinds.workflow.placeholders.triggers[].schedule": "0 3 * * *"
 }

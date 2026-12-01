@@ -441,5 +441,13 @@
   "storage.kinds.volume.actions.snapshot.help.name": "The snapshot's name; the time when empty",
   "storage.kinds.volume.actions.restore_snapshot.help.confirm": "The volume's name, typed to confirm that what it holds now is replaced",
   "storage.kinds.volume.actions.restore_snapshot.help.name": "The snapshot's name",
-  "storage.kinds.volume.actions.delete_snapshot.help.name": "The snapshot's name"
+  "storage.kinds.volume.actions.delete_snapshot.help.name": "The snapshot's name",
+  "storage.kinds.disk.placeholders.label": "Bay 3",
+  "storage.kinds.disk.placeholders.serial": "WD-WX12D3456789",
+  "storage.kinds.pool.placeholders.cache.move.at": "03:30",
+  "storage.kinds.pool.placeholders.disks[].serial": "WD-WX12D3456789",
+  "storage.kinds.pool.placeholders.name": "tank",
+  "storage.kinds.pool.placeholders.scrub.at": "03:30",
+  "storage.kinds.pool.placeholders.sync.at": "03:30",
+  "storage.kinds.volume.placeholders.name": "media"
 }

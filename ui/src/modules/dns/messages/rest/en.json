@@ -262,5 +262,18 @@
   "dns.kinds.zone.help.transfers.nameservers": "The names the outside secondaries answer as, which the zone's NS records add",
   "dns.kinds.zone.help.transfers.tsigName": "The name of the key transfers are signed with, as the secondary service knows it; transfers aren't signed when left out",
   "dns.kinds.zone.help.tsigKey": "The key the outside secondaries sign their transfers with: a reference to one of the zone's secrets, set by sending the key, in base64, as the change's secret tsigKey",
-  "dns.kinds.zone.help.ttl": "How long resolvers may keep the zone's records, in seconds, unless a record says otherwise; the server's default when left out"
+  "dns.kinds.zone.help.ttl": "How long resolvers may keep the zone's records, in seconds, unless a record says otherwise; the server's default when left out",
+  "dns.kinds.connection.placeholders.provider": "cloudflare",
+  "dns.kinds.connection.placeholders.title": "Cloudflare",
+  "dns.kinds.nameservers.placeholders.contact": "hostmaster@example.net",
+  "dns.kinds.nameservers.placeholders.hosts[].name": "ns1.example.net",
+  "dns.kinds.secondary.placeholders.title": "Hurricane Electric",
+  "dns.kinds.secondary.placeholders.tsigName": "racksail-he",
+  "dns.kinds.settings.placeholders.contact": "hostmaster@example.net",
+  "dns.kinds.settings.placeholders.defaultRecords[].name": "@",
+  "dns.kinds.settings.placeholders.defaultRecords[].value": "'{ipv4}'",
+  "dns.kinds.zone.placeholders.block": "203.0.113.8/29",
+  "dns.kinds.zone.placeholders.contact": "hostmaster@example.com",
+  "dns.kinds.zone.placeholders.name": "example.com",
+  "dns.kinds.zone.placeholders.transfers.tsigName": "example-com-transfer"
 }

@@ -255,5 +255,12 @@
   "databases.kinds.user.help.passwordHash": "A reference to a hash of the password in the engine's own form, as users imported from elsewhere have",
   "databases.kinds.user.help.remoteHosts": "Addresses or networks the user may connect from besides this machine, such as 203.0.113.7 or 10.0.0.0/8; the firewall lets them in",
   "databases.kinds.user.help.server": "The database server the user signs in to; when a new user names none, the server of the first database it may use",
-  "databases.kinds.user.help.username": "The user's name on its server; on a shared server it starts with the account's name and an underscore"
+  "databases.kinds.user.help.username": "The user's name on its server; on a shared server it starts with the account's name and an underscore",
+  "databases.kinds.database.placeholders.name": "acme_shop",
+  "databases.kinds.database.actions.export.placeholders.path": "databases/shop.sql.gz",
+  "databases.kinds.database.actions.import.placeholders.path": "imports/shop.sql.gz",
+  "databases.kinds.database.actions.restore.placeholders.dump": "20261019-120000",
+  "databases.kinds.server.placeholders.name": "main",
+  "databases.kinds.server.placeholders.version": "11.8",
+  "databases.kinds.user.placeholders.username": "acme_shop"
 }

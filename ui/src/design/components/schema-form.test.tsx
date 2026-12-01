@@ -159,6 +159,24 @@ describe("the schema form", () => {
     });
   });
 
+  it("shows the examples it's given in empty fields, and the hint's or the schema's otherwise", () => {
+    renderWithProviders(
+      <SchemaForm
+        schema={schema}
+        hints={{ ...hints, fields: { ...hints.fields, workers: { placeholder: "4" } } }}
+        placeholder={(field) => (field.path === "domain" ? "beispiel.de" : undefined)}
+        submitLabel="Create site"
+        onSubmit={() => {}}
+      />,
+    );
+    expect(screen.getByRole("textbox", { name: /Domain/ })).toHaveAttribute(
+      "placeholder",
+      "beispiel.de",
+    );
+    expect(screen.getByRole("spinbutton", { name: /Workers/ })).toHaveAttribute("placeholder", "4");
+    expect(screen.getByLabelText(/Password/)).not.toHaveAttribute("placeholder");
+  });
+
   it("names a list's items with a message that says where the number goes", async () => {
     renderWithProviders(
       <SchemaForm schema={schema} hints={hints} submitLabel="Create site" onSubmit={() => {}} />,

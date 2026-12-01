@@ -527,5 +527,22 @@
   "mail.kinds.webmail.help.productName": "The name webmail shows; Webmail when left out",
   "mail.kinds.webmail.help.sessionHours": "How long a webmail session lasts, in hours; 8 when left out",
   "mail.kinds.webmail.help.theme": "panel colors webmail like the panel's theme; roundcube keeps its own; panel when left out",
-  "mail.kinds.webmail.help.uploadMB": "The largest attachment, in MB; 25 when left out"
+  "mail.kinds.webmail.help.uploadMB": "The largest attachment, in MB; 25 when left out",
+  "mail.kinds.alias.placeholders.address": "sales@example.com",
+  "mail.kinds.app_password.placeholders.name": "Phone",
+  "mail.kinds.autoresponder.placeholders.subject": "Out of office",
+  "mail.kinds.domain.placeholders.dkim.selector": "rs1",
+  "mail.kinds.domain.placeholders.name": "example.com",
+  "mail.kinds.domain.placeholders.outboundAddress": "203.0.113.25",
+  "mail.kinds.domain.placeholders.relay.host": "smtp.relay.example",
+  "mail.kinds.filter.placeholders.name": "Newsletters",
+  "mail.kinds.filter.placeholders.rules[].header": "List-Id",
+  "mail.kinds.import.placeholders.imap.host": "mail.old-host.example",
+  "mail.kinds.import.placeholders.path": "/srv/racksail/accounts/acme/import/jo",
+  "mail.kinds.mailbox.placeholders.address": "jo@example.com",
+  "mail.kinds.mailbox.placeholders.name": "Jo Doe",
+  "mail.kinds.server.placeholders.hostname": "mail.example.com",
+  "mail.kinds.server.placeholders.relay.host": "smtp.relay.example",
+  "mail.kinds.server.actions.send_test.placeholders.to": "you@example.org",
+  "mail.kinds.webmail.placeholders.host": "webmail.example.com"
 }

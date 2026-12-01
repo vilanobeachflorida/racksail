@@ -166,5 +166,9 @@
   "shares.kinds.user.help.fullName": "The person's name, for lists",
   "shares.kinds.user.help.groups": "The share groups the user is a member of",
   "shares.kinds.user.help.name": "The name the user signs in to shares with",
-  "shares.kinds.user.help.password": "The password the user signs in to shares with"
+  "shares.kinds.user.help.password": "The password the user signs in to shares with",
+  "shares.kinds.group.placeholders.name": "family",
+  "shares.kinds.share.placeholders.name": "Media",
+  "shares.kinds.share.placeholders.nfs.clients[].network": "192.168.1.0/24",
+  "shares.kinds.user.placeholders.name": "alice"
 }

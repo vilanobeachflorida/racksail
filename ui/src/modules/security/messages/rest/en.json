@@ -122,5 +122,6 @@
   "security.kinds.scan.help.paths": "Folders within each account's files to read; all of its files when left out",
   "security.kinds.scan.help.quarantine": "Move what the scan finds into quarantine at once, out of the account's reach; otherwise it is only reported",
   "security.kinds.scan.help.schedule": "How often the scan runs on its own",
-  "security.kinds.scan.help.webShells": "Look for web shells with Racksail's rules for PHP"
+  "security.kinds.scan.help.webShells": "Look for web shells with Racksail's rules for PHP",
+  "security.kinds.scan.placeholders.name": "nightly"
 }

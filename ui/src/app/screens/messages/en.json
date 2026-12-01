@@ -1529,5 +1529,16 @@
   "core.kinds.webhook.help.owner.level": "Who owns the resource",
   "core.kinds.webhook.help.secret": "The signing secret. Send its value in the change's secrets, as secret; receivers use the same value to check signatures",
   "core.kinds.webhook.help.url": "Where events are sent, with POST. Use https, so the events can't be read on the way",
-  "core.kinds.webhook.actions.redeliver.help.delivery": "The delivery to send again"
+  "core.kinds.webhook.actions.redeliver.help.delivery": "The delivery to send again",
+  "core.kinds.account.placeholders.name": "Acme Inc.",
+  "core.kinds.account.placeholders.slug": "acme",
+  "core.kinds.catalog.placeholders.name": "acme",
+  "core.kinds.catalog.placeholders.title": "Acme's apps",
+  "core.kinds.catalog.placeholders.url": "https://catalog.example.com",
+  "core.kinds.notification_channel.placeholders.name": "Ops on Matrix",
+  "core.kinds.notification_channel.placeholders.quietHours.end": "07:00",
+  "core.kinds.notification_channel.placeholders.quietHours.start": "22:00",
+  "core.kinds.notification_channel.placeholders.type": "ntfy",
+  "core.kinds.smtp_relay.actions.test.placeholders.to": "you@example.com",
+  "core.kinds.webhook.placeholders.url": "https://hooks.example.com/racksail"
 }

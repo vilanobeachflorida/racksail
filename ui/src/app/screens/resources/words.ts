@@ -5,6 +5,7 @@ import { kindMessageId, kindText } from "./kinds";
 /**
  * The words of a kind's fields in its catalogs, under
  * <module>.kinds.<name>.: fields.<path>, status.<path>, help.<path>,
+ * placeholders.<path> for the example an empty field shows,
  * values.<path>.<value> for a field's choices, statusValues.<path>.<value>
  * for what a status field reports, groups.<name>, and the same under
  * actions.<name>. for an action's input. Only screens that show settings
@@ -46,6 +47,14 @@ export function fieldHelp(intl: IntlShape, kind: string, path: string): string |
   return message(intl, kindMessageId(kind, `help.${catalogPath(path)}`));
 }
 
+/**
+ * The example a form shows in an empty field when a catalog has one; forms
+ * fall back on the hint's or the schema's.
+ */
+export function fieldPlaceholder(intl: IntlShape, kind: string, path: string): string | undefined {
+  return message(intl, kindMessageId(kind, `placeholders.${catalogPath(path)}`));
+}
+
 /** The name of one of a field's choices when a catalog has one, such as a severity's. */
 export function valueLabel(
   intl: IntlShape,
@@ -71,14 +80,20 @@ export function groupLabel(intl: IntlShape, kind: string, group: string): string
   return kindText(intl, kind, `groups.${group}`, group);
 }
 
-export type FormWords = Required<Pick<SchemaFormProps, "label" | "optionLabel" | "help">> &
+export type FormWords = Required<
+  Pick<SchemaFormProps, "label" | "optionLabel" | "help" | "placeholder">
+> &
   Pick<SchemaFormProps, "groupLabel">;
 
-/** What a form of a kind's settings takes from its catalogs: its fields' labels and help, their groups and choices. */
+/**
+ * What a form of a kind's settings takes from its catalogs: its fields'
+ * labels, help and examples, their groups and choices.
+ */
 export function kindFormWords(intl: IntlShape, kind: string): FormWords {
   return {
     label: (field) => fieldLabel(intl, kind, field.path),
     help: (field) => fieldHelp(intl, kind, field.path),
+    placeholder: (field) => fieldPlaceholder(intl, kind, field.path),
     groupLabel: (name) => groupLabel(intl, kind, name),
     optionLabel: (field, value) => valueLabel(intl, kind, field.path, value),
   };
@@ -91,6 +106,7 @@ export function actionFormWords(intl: IntlShape, kind: string, action: string): 
   return {
     label: (field) => words("fields", catalogPath(field.path)),
     help: (field) => words("help", catalogPath(field.path)),
+    placeholder: (field) => words("placeholders", catalogPath(field.path)),
     optionLabel: (field, value) => words("values", `${choicesPath(field.path)}.${value}`),
   };
 }
@@ -120,7 +136,8 @@ export function statusWords(intl: IntlShape, kind: string): ValueWords {
 /** The words of what an action answers with: actions.<name>.output.<path> and outputValues. */
 export function outputWords(intl: IntlShape, kind: string, action: string): ValueWords {
   return {
-    label: (path) => message(intl, kindMessageId(kind, `actions.${action}.output.${catalogPath(path)}`)),
+    label: (path) =>
+      message(intl, kindMessageId(kind, `actions.${action}.output.${catalogPath(path)}`)),
     choice: (path, value) =>
       message(
         intl,

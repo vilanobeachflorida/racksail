@@ -245,5 +245,8 @@
   "cluster.kinds.standby.help.paused": "Stop making copies until resumed",
   "cluster.kinds.standby.help.primary": "The server whose accounts and databases are copied; the panel's own when left out. It can't be changed.",
   "cluster.kinds.standby.help.standby": "The server that keeps the copies and takes over. It can't be changed.",
-  "cluster.kinds.standby.actions.failover.help.copyFirst": "Make one last copy first, while the primary still answers, so the standby misses only what changes while it fails over. For a failover you plan, such as to take the primary down; not when the primary's data went bad, which the copy would bring along"
+  "cluster.kinds.standby.actions.failover.help.copyFirst": "Make one last copy first, while the primary still answers, so the standby misses only what changes while it fails over. For a failover you plan, such as to take the primary down; not when the primary's data went bad, which the copy would bring along",
+  "cluster.kinds.server.placeholders.address": "10.0.0.12",
+  "cluster.kinds.server.placeholders.name": "web2",
+  "cluster.kinds.standby.placeholders.name": "web1-standby"
 }

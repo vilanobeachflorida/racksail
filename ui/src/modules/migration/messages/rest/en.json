@@ -35,5 +35,7 @@
   "migration.kinds.migration.actions.catch_up.output.job": "Job",
   "migration.kinds.migration.actions.finish.output.job": "Job",
   "migration.kinds.migration.actions.rollback.output.job": "Job",
-  "migration.kinds.migration.actions.cutover.help.finalSync": "Whether everything is copied and put in place again first, so what changed on the old server since comes over"
+  "migration.kinds.migration.actions.cutover.help.finalSync": "Whether everything is copied and put in place again first, so what changed on the old server since comes over",
+  "migration.kinds.migration.placeholders.name": "Old CWP server",
+  "migration.kinds.migration.placeholders.source": "cwp"
 }
