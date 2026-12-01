@@ -1,6 +1,7 @@
 package monitoring
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"reflect"
@@ -117,11 +118,18 @@ type seriesInput struct {
 	Target   string   `query:"target" maxLength:"256" doc:"Only the series about this: a resource's ID, a mount point, a disk, an interface or a check's ID"`
 	Resource store.ID `query:"resource" doc:"Only the series about this resource"`
 	Prefix   string   `query:"prefix" maxLength:"128" doc:"Only metrics whose names start with this, such as system. or resource."`
+	Cursor   string   `query:"cursor" maxLength:"1024" doc:"Continues a list where the page before it ended"`
+	Limit    int      `query:"limit" minimum:"0" maximum:"5000" doc:"How many series a page holds; 500 when left out"`
 }
+
+// seriesPage is how many series a page of the list holds when the
+// request doesn't say.
+const seriesPage = 500
 
 // SeriesList lists series of metrics.
 type SeriesList struct {
-	Series []SeriesInfo `json:"series" doc:"The series the caller may see"`
+	Series []SeriesInfo `json:"series" doc:"The series the caller may see on this page, by metric, then target"`
+	Next   string       `json:"next,omitempty" doc:"The cursor of the next page; empty on the last one"`
 }
 
 type seriesOutput struct{ Body SeriesList }
@@ -318,14 +326,9 @@ func (m *Module) registerAPI(a huma.API) {
 		out := &metricsCatalogOutput{}
 		out.Body.Metrics = slices.Clone(Metrics)
 		if ds, err := m.store(ctx); err == nil {
-			if series, err := ds.metrics.Series(ctx, seriesFilter{Prefix: "racksail_"}); err == nil {
-				seen := map[string]bool{}
-				for _, s := range series {
-					if seen[s.Name] {
-						continue
-					}
-					seen[s.Name] = true
-					if info, ok := metricInfo(s.Name); ok {
+			if names, err := ds.metrics.Names(ctx, "racksail_"); err == nil {
+				for _, name := range names {
+					if info, ok := metricInfo(name); ok {
 						out.Body.Metrics = append(out.Body.Metrics, info)
 					}
 				}
@@ -336,8 +339,9 @@ func (m *Module) registerAPI(a huma.API) {
 
 	op = register(huma.Operation{
 		OperationID: "listMonitoringSeries", Method: http.MethodGet, Path: base + "/series",
-		Summary:     "List the series of metrics",
-		Description: "Lists the series of metrics the caller may see, each a metric about one target, optionally only those about one target or resource, or of metrics with names that start with some text.",
+		Summary: "List the series of metrics",
+		Description: "Lists the series of metrics the caller may see, each a metric about one target, a page at a time by metric, then target, " +
+			"optionally only those about one target or resource, or of metrics with names that start with some text.",
 	}, api.Info{Operation: "series", Risk: store.RiskRead})
 	huma.Register(a, *op, func(ctx context.Context, in *seriesInput) (*seriesOutput, error) {
 		ds, err := m.store(ctx)
@@ -348,16 +352,17 @@ func (m *Module) registerAPI(a huma.API) {
 		if in.Target != "" {
 			f.Target = &in.Target
 		}
-		list, err := ds.metrics.Series(ctx, f)
-		if err != nil {
-			return nil, err
+		if in.Cursor != "" {
+			after, err := decodeSeriesCursor(in.Cursor)
+			if err != nil {
+				return nil, err
+			}
+			f.After = &after
 		}
 		out := &seriesOutput{}
-		out.Body.Series = []SeriesInfo{}
-		for _, s := range list {
-			if m.mayReadSeries(ctx, s) {
-				out.Body.Series = append(out.Body.Series, s)
-			}
+		out.Body.Series, out.Body.Next, err = m.readableSeries(ctx, ds.metrics, f, cmp.Or(in.Limit, seriesPage))
+		if err != nil {
+			return nil, err
 		}
 		return out, nil
 	})
@@ -682,11 +687,16 @@ func (m *Module) readableSite(ctx context.Context, id store.ID) (site, error) {
 
 // mayReadSeries reports whether the caller may see a series.
 func (m *Module) mayReadSeries(ctx context.Context, s SeriesInfo) bool {
-	if serverMetric(s.Name) || s.Resource == "" {
+	if s.aboutServer() {
 		return m.mayRead(ctx, store.ServerScope(), "", "")
 	}
 	return m.mayReadResource(ctx, s.Scope, s.Resource)
 }
+
+// aboutServer says whether a series is for those who may see the server's
+// own metrics: one of those metrics, or a series about no resource. Who may
+// see any other series is who may read its resource.
+func (s SeriesInfo) aboutServer() bool { return serverMetric(s.Name) || s.Resource == "" }
 
 // authorizeTarget checks that the caller may read what a chart's series
 // are about before anything is read: a resource, such as a site or a

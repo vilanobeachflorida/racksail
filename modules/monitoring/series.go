@@ -271,7 +271,16 @@ type SeriesInfo struct {
 	Scope    store.Scope       `json:"scope" doc:"Who may see it"`
 	Last     time.Time         `json:"last" doc:"When it was last written"`
 	id       int64
+	labels   string
 }
+
+// key is the series' key, which lists are ordered and continued by.
+func (s SeriesInfo) key() seriesKey {
+	return seriesKey{Name: s.Name, Target: s.Target, Labels: s.labels}
+}
+
+// maxSeries is the most series a read lists when it doesn't say how many.
+const maxSeries = 5000
 
 // seriesFilter selects series.
 type seriesFilter struct {
@@ -280,9 +289,14 @@ type seriesFilter struct {
 	Target   *string
 	Resource store.ID
 	Prefix   string
+	// After, when set, continues a list after the series with this key.
+	After *seriesKey
+	// Limit is how many series to list at most; maxSeries when 0.
+	Limit int
 }
 
-// Series lists the series a filter selects.
+// Series lists the series a filter selects, ordered by metric, target and
+// labels.
 func (d *metricsDB) Series(ctx context.Context, f seriesFilter) ([]SeriesInfo, error) {
 	var where []string
 	var args []any
@@ -304,11 +318,20 @@ func (d *metricsDB) Series(ctx context.Context, f seriesFilter) ([]SeriesInfo, e
 		where = append(where, "substr(name, 1, ?) = ?")
 		args = append(args, len(f.Prefix), f.Prefix)
 	}
+	if f.After != nil {
+		where = append(where, "(name, target, labels) > (?, ?, ?)")
+		args = append(args, f.After.Name, f.After.Target, f.After.Labels)
+	}
+	limit := f.Limit
+	if limit <= 0 {
+		limit = maxSeries
+	}
 	q := `SELECT id, name, target, labels, scope, resource, last FROM monitoring_series`
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
 	}
-	q += " ORDER BY name, target, labels LIMIT 5000"
+	q += " ORDER BY name, target, labels LIMIT ?"
+	args = append(args, limit)
 	rows, err := d.db.Reader().QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
@@ -317,16 +340,35 @@ func (d *metricsDB) Series(ctx context.Context, f seriesFilter) ([]SeriesInfo, e
 	var out []SeriesInfo
 	for rows.Next() {
 		var s SeriesInfo
-		var labels, scope, resource string
+		var scope, resource string
 		var last int64
-		if err := rows.Scan(&s.id, &s.Name, &s.Target, &labels, &scope, &resource, &last); err != nil {
+		if err := rows.Scan(&s.id, &s.Name, &s.Target, &s.labels, &scope, &resource, &last); err != nil {
 			return nil, err
 		}
-		s.Labels, s.Resource, s.Last = parseLabels(labels), store.ID(resource), time.Unix(last, 0).UTC()
+		s.Labels, s.Resource, s.Last = parseLabels(s.labels), store.ID(resource), time.Unix(last, 0).UTC()
 		if sc, err := store.ParseScope(scope); err == nil {
 			s.Scope = sc
 		}
 		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// Names lists the metrics that have series, of names that start with
+// prefix, each once and sorted.
+func (d *metricsDB) Names(ctx context.Context, prefix string) ([]string, error) {
+	rows, err := d.db.Reader().QueryContext(ctx, `SELECT DISTINCT name FROM monitoring_series WHERE substr(name, 1, ?) = ? ORDER BY name`, len(prefix), prefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out = append(out, name)
 	}
 	return out, rows.Err()
 }
