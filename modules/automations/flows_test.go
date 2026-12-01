@@ -1181,6 +1181,30 @@ func TestOwner(t *testing.T) {
 		t.Errorf("taking a workflow on = %v", err)
 	}
 
+	// Nobody leaves a workflow without someone responsible, not even
+	// someone who may manage everyone; one saved without anyone named can
+	// be changed without naming anyone.
+	if err := save(editor, changeset.OpUpdate, theirs, simple("Helper's")); !i18n.ErrInvalid.Is(err) || fieldPaths(err) != "identity.owner" {
+		t.Errorf("leaving a workflow without anyone responsible = %v", err)
+	}
+	if wf, _ := Workflow.Get(ctx, e.Store, theirs); wf.Spec.Identity.Owner != editor.ID {
+		t.Errorf("after a refused change, the person responsible = %q", wf.Spec.Identity.Owner)
+	}
+	if err := save(as(owner), changeset.OpUpdate, mine, simple("Mine")); !i18n.ErrInvalid.Is(err) || fieldPaths(err) != "identity.owner" {
+		t.Errorf("the account's owner leaving their workflow without anyone responsible = %v", err)
+	}
+	nobody := store.NewID("auwf")
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: nobody, Kind: Workflow.Name(), Scope: acct}, Spec: modulestest.JSON(t, simple("Nobody's"))})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	unnamed := simple("Nobody's")
+	unnamed.Description = "still nobody's"
+	if err := save(editor, changeset.OpUpdate, nobody, unnamed); err != nil {
+		t.Errorf("changing a workflow nobody is responsible for = %v", err)
+	}
+
 	// The audit log names the person responsible beside the workflow.
 	run := e.settle(t, e.runNow(t, mine, RunInput{}).ID)
 	records, _, err := e.Events.QueryAudit(ctx, events.Query{Actor: mine, Limit: 50})
