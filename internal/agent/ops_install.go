@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/url"
 	"path"
 	"regexp"
@@ -38,9 +39,12 @@ const (
 	progUpdateInitrfs = "/usr/sbin/update-initramfs"
 )
 
-// bootstrapTimeout bounds installing Debian, which downloads a few hundred
-// megabytes from a mirror.
+// bootstrapTimeout bounds installing Debian from one mirror, which downloads
+// a few hundred megabytes.
 const bootstrapTimeout = 90 * time.Minute
+
+// mirrorDialTimeout bounds asking a plain HTTP mirror whether it answers.
+const mirrorDialTimeout = 5 * time.Second
 
 // InstallTargetInput describes the system's Btrfs filesystem and how to
 // mount it below the target.
@@ -325,8 +329,9 @@ var ReleaseInstallTarget = Register(Def[Empty, Result]{
 type BootstrapInput struct {
 	Suite string `json:"suite" doc:"The Debian release, such as trixie"`
 	Arch  string `json:"arch" doc:"amd64 or arm64"`
-	// Mirrors are tried in order; the first that answers is used.
-	Mirrors        []string `json:"mirrors" doc:"Debian mirrors, tried in order until one answers"`
+	// Mirrors are tried in order: the first that answers is used, and when
+	// installing from it fails, the next one that answers.
+	Mirrors        []string `json:"mirrors" doc:"Debian mirrors, tried in order until Debian is installed from one"`
 	SecurityMirror string   `json:"securityMirror" doc:"Where Debian's security updates come from"`
 	Packages       []string `json:"packages" doc:"Packages to install besides Debian's important ones"`
 	// Components are archive areas besides main, such as the non-free
@@ -409,58 +414,145 @@ func MmdebstrapArgs(in BootstrapInput, mirror string) []string {
 		"deb "+security+" "+in.Suite+"-security "+areas)
 }
 
-// reachableMirror returns the first mirror that serves the suite's release
-// file. Downloads only go over HTTPS, so a plain HTTP mirror, such as one on
-// the local network that the answers name, can't be asked first: it is taken
-// as it is, and mmdebstrap's own errors say when it doesn't answer.
-func reachableMirror(ctx context.Context, sys *system.Backend, in BootstrapInput) (string, error) {
+// mirrorAnswers asks a mirror whether it answers. One reached over HTTPS is
+// asked for the suite's release file. Downloads only go over HTTPS, so a
+// plain HTTP mirror, such as one on the local network that the answers name,
+// is asked for a connection to its port instead, and one that takes it but
+// then fails mmdebstrap gives way to the next mirror all the same.
+func mirrorAnswers(ctx context.Context, sys *system.Backend, suite, mirror string) error {
+	u, err := url.Parse(mirror)
+	if err != nil {
+		return err
+	}
+	if u.Scheme == "http" {
+		port := u.Port()
+		if port == "" {
+			port = "80"
+		}
+		res, err := sys.Probe.Dial(ctx, system.DialRequest{Address: net.JoinHostPort(u.Hostname(), port), Timeout: mirrorDialTimeout})
+		if err != nil {
+			return err
+		}
+		if !res.Connected {
+			return fmt.Errorf("no connection to port %s: %s", port, res.Error)
+		}
+		return nil
+	}
+	r, err := sys.Packages.Fetch(ctx, strings.TrimSuffix(mirror, "/")+"/dists/"+suite+"/InRelease")
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	_, err = io.CopyN(io.Discard, r, 1)
+	return err
+}
+
+// reachableMirror returns the first of mirrors that answers and the ones
+// after it, or why each didn't answer.
+func reachableMirror(ctx context.Context, sys *system.Backend, suite string, mirrors []string) (string, []string, error) {
 	var errs []error
-	for _, m := range in.Mirrors {
-		if strings.HasPrefix(m, "http://") {
-			return m, nil
-		}
-		u := strings.TrimSuffix(m, "/") + "/dists/" + in.Suite + "/InRelease"
-		r, err := sys.Packages.Fetch(ctx, u)
+	for i, m := range mirrors {
+		err := mirrorAnswers(ctx, sys, suite, m)
 		if err == nil {
-			_, err = io.CopyN(io.Discard, r, 1)
-			r.Close()
-		}
-		if err == nil {
-			return m, nil
+			return m, mirrors[i+1:], nil
 		}
 		errs = append(errs, fmt.Errorf("%s: %w", m, err))
 	}
-	return "", fmt.Errorf("%w: %w", errNoMirrorAnswers, errors.Join(errs...))
+	return "", nil, errors.Join(errs...)
+}
+
+// clearRoot removes what a failed mmdebstrap left on the new system's root,
+// so the next mirror starts from the root as empty as the first one had it.
+// The filesystems mounted below the root stay, with what they hold: the data
+// subvolumes a reinstall keeps, and the EFI system partition.
+func clearRoot(ctx context.Context, sys *system.Backend) error {
+	mounts, err := targetMounts(ctx, sys)
+	if err != nil {
+		return err
+	}
+	var kept []string
+	for _, m := range mounts {
+		if m.Target != system.InstallTarget {
+			kept = append(kept, m.Target)
+		}
+	}
+	return clearAround(ctx, sys.Files, system.InstallTarget, kept)
+}
+
+// clearAround removes what dir holds but the mount points kept. Removing a
+// directory removes what is mounted inside it too, so one that leads to a
+// mount point is cleared around it instead.
+func clearAround(ctx context.Context, f system.Files, dir string, kept []string) error {
+	entries, err := f.ReadDir(ctx, dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		p := e.Path
+		switch {
+		case slices.Contains(kept, p):
+		case slices.ContainsFunc(kept, func(k string) bool { return strings.HasPrefix(k, p+"/") }):
+			if err := clearAround(ctx, f, p, kept); err != nil {
+				return err
+			}
+		default:
+			if err := f.RemoveAll(ctx, p); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // BootstrapDebian installs Debian below the target with mmdebstrap.
 var BootstrapDebian = Register(Def[BootstrapInput, BootstrapResult]{
 	Name:    "BootstrapDebian",
 	Summary: "Install Debian onto the new system",
-	Description: "Finds the first of the mirrors that serves the release and installs Debian's important packages and the ones given " +
-		"below /target with mmdebstrap, which checks everything it downloads against Debian's archive keys. The new system's " +
-		"apt sources name the same mirror and Debian's security archive.",
+	Description: "Installs Debian's important packages and the ones given below /target with mmdebstrap, which checks everything " +
+		"it downloads against Debian's archive keys, from the first of the mirrors that answers. When mmdebstrap fails partway, " +
+		"as it does when a mirror goes away or serves a broken file, the next mirror that answers takes over on a root cleared of " +
+		"what it left. The new system's apt sources name the mirror Debian came from and Debian's security archive.",
 	Local: true,
 	Effects: func(in BootstrapInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectDownload, Action: "install", Target: "debian " + in.Suite, Detail: in.Mirrors[0]}}
 	},
 	Run: func(ctx context.Context, env *Env, in BootstrapInput) (BootstrapResult, error) {
-		mirror, err := reachableMirror(ctx, env.System, in)
+		mirror, rest, err := reachableMirror(ctx, env.System, in.Suite, in.Mirrors)
 		if err != nil {
-			return BootstrapResult{}, err
+			return BootstrapResult{}, fmt.Errorf("%w: %w", errNoMirrorAnswers, err)
 		}
-		effect := system.Effect{Type: system.EffectDownload, Action: "install", Target: "debian " + in.Suite, Detail: mirror}
+		effect := func(mirror string) system.Effect {
+			return system.Effect{Type: system.EffectDownload, Action: "install", Target: "debian " + in.Suite, Detail: mirror}
+		}
 		if env.Check {
-			return BootstrapResult{Result: Changed(effect), Mirror: mirror}, nil
+			return BootstrapResult{Result: Changed(effect(mirror)), Mirror: mirror}, nil
 		}
 		if _, err := env.System.Files.Stat(ctx, system.InstallTarget); err != nil {
 			return BootstrapResult{}, fmt.Errorf("the new system isn't mounted at %s: %w", system.InstallTarget, err)
 		}
-		cmd := system.Command{Path: progMmdebstrap, Args: MmdebstrapArgs(in, mirror), Timeout: bootstrapTimeout, Env: []string{"LC_ALL=C.UTF-8"}}
-		if _, err := env.System.Exec.Run(ctx, cmd); err != nil {
-			return BootstrapResult{}, fmt.Errorf("installing Debian from %s: %w", mirror, err)
+		var failed []error
+		for {
+			cmd := system.Command{Path: progMmdebstrap, Args: MmdebstrapArgs(in, mirror), Timeout: bootstrapTimeout, Env: []string{"LC_ALL=C.UTF-8"}}
+			_, runErr := env.System.Exec.Run(ctx, cmd)
+			if runErr == nil {
+				return BootstrapResult{Result: Changed(effect(mirror)), Mirror: mirror}, nil
+			}
+			failed = append(failed, fmt.Errorf("installing Debian from %s: %w", mirror, runErr))
+			if ctx.Err() != nil || len(rest) == 0 {
+				return BootstrapResult{}, errors.Join(failed...)
+			}
+			next, after, err := reachableMirror(ctx, env.System, in.Suite, rest)
+			if err != nil {
+				return BootstrapResult{}, errors.Join(append(failed, fmt.Errorf("no other Debian mirror answered: %w", err))...)
+			}
+			if err := clearRoot(ctx, env.System); err != nil {
+				return BootstrapResult{}, errors.Join(append(failed, fmt.Errorf("clearing what mmdebstrap left on the new system: %w", err))...)
+			}
+			if env.Log != nil {
+				env.Log.Warn("installing Debian from the next mirror", "failed", mirror, "next", next, "error", runErr)
+			}
+			mirror, rest = next, after
 		}
-		return BootstrapResult{Result: Changed(effect), Mirror: mirror}, nil
 	},
 })
 

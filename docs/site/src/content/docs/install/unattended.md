@@ -57,7 +57,7 @@ reboot: true
 | `mode` | `install` erases the chosen disks; `restore` installs and then restores a backup; `convert` sets up a running Debian 13 system and is used by the [install script](../existing-server/) |
 | `hostname` | The server's name |
 | `locale`, `keyboard` | Such as `en-US` and `us` |
-| `mirror` | A Debian mirror, `deb.debian.org` by default |
+| `mirror` | A Debian mirror to install from first, such as one on your network: `http://` or `https://`. Debian's own, `deb.debian.org` and then `ftp.debian.org`, take over when it doesn't answer or fails partway |
 | `channel` | The release channel to follow: `stable`, `beta` or `nightly` |
 | `network` | `mode: dhcp`, or `mode: static` with `address` (with its prefix length), `gateway` and `dns`. Optionally `interface` (a name or MAC address), `vlan`, and `ipv6` with `mode: auto`, `static` or `off` |
 | `disks` | `layout: single` (one disk), `mirror` (two disks in a Btrfs mirror) or `custom` (with `devices` and a Btrfs `profile`). `confirmWipe: true` is required to erase disks; `keepData: true` reinstalls the system and keeps the data of an earlier install |
