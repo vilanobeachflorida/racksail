@@ -40,7 +40,7 @@ import {
 } from "@/design/components/ui/overlay";
 import { ErrorState } from "@/design/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
-import { messages as m } from "./messages";
+import { OwnerText } from "./components";
 
 /** A tab of an app's or a stack's screen. */
 export interface WorkloadTab {
@@ -66,18 +66,6 @@ export interface WorkloadView {
   /** Actions the menu doesn't offer, as the primary one runs. */
   skip?: readonly string[];
   tabs: WorkloadTab[];
-}
-
-/** Who a resource belongs to, in words. */
-export function OwnerText({ resource }: { resource: Resource }) {
-  const intl = useIntl();
-  return (
-    <span className="text-muted-foreground text-sm">
-      {resource.scope.level === "server"
-        ? intl.formatMessage(m.ownerServer)
-        : intl.formatMessage(m.ownerAccount, { name: resource.scope.id ?? "" })}
-    </span>
-  );
 }
 
 /** The tab a path or ?tab= asks for: edit opens the settings. */
