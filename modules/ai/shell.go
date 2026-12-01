@@ -92,27 +92,30 @@ var RunShell = agent.Register(agent.Def[ShellInput, ShellOutput]{
 })
 
 // runShell runs an approved shell call and returns its result message.
+// What reaches the model, why the command didn't run included, is marked
+// as data and passes the conversation's redactor, as every tool's result
+// does.
 func (m *Module) runShell(ctx context.Context, svc *modules.Services, conv store.ID, call ToolCall, result Message) Message {
 	result.Tool.Risk = store.RiskHigh
 	var args struct {
 		Command string `json:"command"`
 	}
 	_ = json.Unmarshal(argumentsOrEmpty(call.Arguments), &args)
-	if svc == nil || svc.Agent == nil {
-		result.Tool.State, result.Tool.Error = CallFailed, "the server can't be reached"
-		result.Text = "The command didn't run: the server can't be reached."
-		m.auditShell(ctx, svc, conv, args.Command, nil, errors.New("the server can't be reached"))
-		return result
-	}
-	out, err := RunShell.Call(ctx, svc.Agent, ShellInput{Command: args.Command}, agent.CallOptions{})
-	if err != nil {
+	red := m.chat.redactorOf(conv)
+	didntRun := func(err error) Message {
 		result.Tool.State, result.Tool.Error = CallFailed, err.Error()
-		result.Text = "The command didn't run: " + err.Error()
+		result.Text = "The command didn't run: " + wrapData("error", red.Text(err.Error()))
 		m.auditShell(ctx, svc, conv, args.Command, nil, err)
 		return result
 	}
+	if svc == nil || svc.Agent == nil {
+		return didntRun(errors.New("the server can't be reached"))
+	}
+	out, err := RunShell.Call(ctx, svc.Agent, ShellInput{Command: args.Command}, agent.CallOptions{})
+	if err != nil {
+		return didntRun(err)
+	}
 	m.auditShell(ctx, svc, conv, args.Command, &out, nil)
-	red := newRedactor()
 	text := fmt.Sprintf("exit code %d\n--- stdout\n%s\n--- stderr\n%s", out.ExitCode, red.Text(out.Stdout), red.Text(out.Stderr))
 	result.Tool.State = CallDone
 	result.Text = wrapData("shell command", truncate(text, maxResult))

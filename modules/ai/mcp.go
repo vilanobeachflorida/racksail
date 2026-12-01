@@ -272,6 +272,11 @@ func (m *Module) mcpCall(ctx context.Context, svc *modules.Services, actor *auth
 	text := func(s string, failed bool) map[string]any {
 		return map[string]any{"content": []map[string]any{{"type": "text", "text": s}}, "isError": failed}
 	}
+	// Why a tool failed can echo what came from outside, such as a name a
+	// log held, so it reaches the app's model as data, as answers do.
+	failed := func(err string) map[string]any {
+		return text(failureText(red, err), true)
+	}
 	str := func(key string) string {
 		var s string
 		_ = json.Unmarshal(args[key], &s)
@@ -281,7 +286,7 @@ func (m *Module) mcpCall(ctx context.Context, svc *modules.Services, actor *auth
 	case toolSearchDocs:
 		hits, err := m.docs.Search(ctx, str("query"), 8)
 		if err != nil {
-			return text(err.Error(), true), nil
+			return failed(err.Error()), nil
 		}
 		var b strings.Builder
 		for _, h := range hits {
@@ -290,17 +295,20 @@ func (m *Module) mcpCall(ctx context.Context, svc *modules.Services, actor *auth
 		if len(hits) == 0 {
 			b.WriteString("Nothing in the documentation matches.")
 		}
-		return text(b.String(), false), nil
+		return text(wrapData("documentation", b.String()), false), nil
 	case toolDiagnose:
-		rep, err := m.diagnose(ctx, svc, str("check"), str("target"))
+		check := str("check")
+		rep, err := m.diagnose(ctx, svc, check, str("target"))
 		if err != nil {
-			return text(i18n.From(err).Message, true), nil
+			return failed(i18n.From(err).Message), nil
 		}
-		// Apps read the report's English, and its codes in the structured
-		// content; both pass the redactor, as every tool's answer does.
+		// Apps read the report's English, marked as data since its findings
+		// quote log lines and what resources' status says, and its codes in
+		// the structured content; both pass the redactor, as every tool's
+		// answer does.
 		plain, _ := json.Marshal(rep.plain())
 		raw, _ := json.Marshal(rep)
-		out := text(string(red.JSON(plain)), false)
+		out := text(wrapData("diagnosis "+check, string(red.JSON(plain))), false)
 		out["structuredContent"] = json.RawMessage(red.JSON(raw))
 		return out, nil
 	}
@@ -342,7 +350,7 @@ func (m *Module) mcpCall(ctx context.Context, svc *modules.Services, actor *auth
 		status, body, err = m.chat.dispatch(ctx, tool, args, true)
 	}
 	if err != nil {
-		return text("The tool failed: "+wrapData("error", err.Error()), true), nil
+		return failed(err.Error()), nil
 	}
 	out := wrapData("tool "+tool.Name+" answered "+itoa(status), truncate(string(red.JSON(body)), maxBody))
 	if asks && !dryRun && status < 400 {

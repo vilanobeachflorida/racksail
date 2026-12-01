@@ -747,9 +747,10 @@ func (e *engine) call(ctx context.Context, t *turn, set settings, all, offered [
 		return callOutcome{message: Message{Role: RoleTool, Tool: &tr, Text: text, Cards: cards, Created: e.m.clock()}}
 	}
 	// Why a tool failed can echo what came from outside, such as a
-	// resource's name or a server's answer, so it reaches the model as data.
+	// resource's name or a server's answer, so it reaches the model as data,
+	// without secrets.
 	failed := func(err string) callOutcome {
-		return result(ToolResult{Risk: store.RiskRead, State: CallFailed, Error: err}, "The tool failed: "+wrapData("error", err))
+		return result(ToolResult{Risk: store.RiskRead, State: CallFailed, Error: err}, failureText(red, err))
 	}
 	var args map[string]json.RawMessage
 	if err := json.Unmarshal(argumentsOrEmpty(call.Arguments), &args); err != nil {
@@ -871,7 +872,7 @@ func (e *engine) dispatchResult(ctx context.Context, tool Tool, args map[string]
 	result func(ToolResult, string, ...Card) callOutcome) callOutcome {
 	status, body, err := e.dispatch(ctx, tool, args, dryRun)
 	if err != nil {
-		return result(ToolResult{Risk: tool.Risk, State: CallFailed, Error: err.Error()}, "The tool failed: "+wrapData("error", err.Error()))
+		return result(ToolResult{Risk: tool.Risk, State: CallFailed, Error: err.Error()}, failureText(red, err.Error()))
 	}
 	clean := red.JSON(body)
 	tr := ToolResult{Risk: tool.Risk, Status: status, State: CallDone}
@@ -949,6 +950,12 @@ func (g *reachGuard) refusal() (string, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.what, g.what != ""
+}
+
+// failureText tells the model why a tool failed: the reason, which can
+// echo what came from outside, marked as data and without secrets.
+func failureText(red *redactor, reason string) string {
+	return "The tool failed: " + wrapData("error", red.Text(reason))
 }
 
 // wrapData marks what came from outside the model's instructions as data.
