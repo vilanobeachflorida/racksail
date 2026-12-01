@@ -27,7 +27,13 @@ function OwnerVolumes({ resource }: ResourceContext) {
   }
   const own = volumes.items.filter((v) => v.resource.labels?.[ownerLabel] === resource.id);
   if (own.length === 0) {
-    return <EmptyState icon={FolderOpen} title={intl.formatMessage(m("storage.tab.empty"))} />;
+    return (
+      <EmptyState
+        icon={FolderOpen}
+        title={intl.formatMessage(m("storage.tab.empty"))}
+        description={intl.formatMessage(m("storage.tab.emptyHelp"))}
+      />
+    );
   }
   return <VolumeTable volumes={own} label={intl.formatMessage(m("storage.tab.title"))} />;
 }
