@@ -31,6 +31,8 @@ Press <kbd>⌘K</kbd>, or <kbd>Ctrl+K</kbd> on Windows and Linux, from anywhere.
 
 The command bar only offers what your role allows.
 
+![The command bar open over the home screen, with northwind typed in it: no page or command matches, and it finds a customer's account, DNS zone, mail domain, mailboxes and site, with a link to every result](../../../assets/screenshots/command-bar.png)
+
 ## Home
 
 The home screen starts with the **attention inbox**: what needs you, most urgent first. A job that failed, a site that stopped working, an alert, package updates waiting, a restart that would finish installing them, a certificate that couldn't be renewed or expires soon, and a module that would help, such as storage for disks nothing uses yet. Each item says what happened, with buttons that do something about it: retry the job, undo the change that failed, open the resource, show the log or the events, or read about it.

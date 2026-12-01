@@ -81,7 +81,7 @@ npm --prefix test/e2e run browsers   # Chromium for Playwright, once
 npm --prefix docs/site run screenshots
 ```
 
-The script makes an account with a site, a DNS zone and mail through the API, then writes each screen to `docs/site/src/assets/screenshots/`, at 1440 by 900 in US English. For a panel on another address, set `RACKSAIL_DOCS_PANEL`, such as `http://127.0.0.1:7170`. A page shows a screenshot as a Markdown image with a path relative to the page, and the build makes the copies the site serves. The site's tests check that every image a page or the README shows is there and has alternative text that says what it shows, and that every screenshot is shown somewhere.
+The script makes an account with a site, a DNS zone and mail through the API, then writes each screen to `docs/site/src/assets/screenshots/`, at 1440 by 900 in US English. Names after `--` take only those screenshots, such as `npm --prefix docs/site run screenshots -- command-bar`. For a panel on another address, set `RACKSAIL_DOCS_PANEL`, such as `http://127.0.0.1:7170`. A page shows a screenshot as a Markdown image with a path relative to the page, and the build makes the copies the site serves. The site's tests check that every image a page or the README shows is there and has alternative text that says what it shows, and that every screenshot is shown somewhere and is one the script takes.
 
 ## End-to-end tests
 

@@ -80,3 +80,45 @@ func TestImagesAreThere(t *testing.T) {
 		}
 	}
 }
+
+var (
+	// shotTable is screenshots/take.mjs's table of the screenshots it
+	// takes, by name.
+	shotTable = regexp.MustCompile(`(?s)\nconst shots = \{\n(.*?)\n\};\n`)
+	shotName  = regexp.MustCompile(`(?m)^  "?([a-z0-9-]+)"?:`)
+)
+
+// TestScreenshotsAreWhatTheScriptTakes checks that screenshots/take.mjs
+// takes every screenshot there is, so each is taken again when its screen
+// changes, and that every one it takes is there, which the test above
+// then holds to being shown.
+func TestScreenshotsAreWhatTheScriptTakes(t *testing.T) {
+	script, err := os.ReadFile("screenshots/take.mjs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := shotTable.FindSubmatch(script)
+	if table == nil {
+		t.Fatal("screenshots/take.mjs has no table of the screenshots it takes, const shots = {...}")
+	}
+	taken := map[string]bool{}
+	for _, m := range shotName.FindAllSubmatch(table[1], -1) {
+		taken[string(m[1])+".png"] = true
+	}
+	entries, err := os.ReadDir(screenshots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	there := map[string]bool{}
+	for _, e := range entries {
+		there[e.Name()] = true
+		if !taken[e.Name()] {
+			t.Errorf("screenshots/take.mjs doesn't take %s/%s, so nothing takes it again when its screen changes", screenshots, e.Name())
+		}
+	}
+	for name := range taken {
+		if !there[name] {
+			t.Errorf("screenshots/take.mjs takes %s, which isn't in %s", name, screenshots)
+		}
+	}
+}
