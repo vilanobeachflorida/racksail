@@ -26,6 +26,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
@@ -244,5 +245,62 @@ func TestDevAgentSocketServesOnFirstConnection(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Errorf("stopping before any connection: %v", err)
+	}
+}
+
+// The simulated agent checks its backend before it does anything, as the
+// agent does before it serves, and stops racksail dev with what is
+// missing.
+func TestDevAgentChecksItsBackendFirst(t *testing.T) {
+	backend := &system.Backend{Name: "broken"}
+	rt := agent.NewRuntime(backend, agent.RuntimeOptions{Log: slog.New(slog.DiscardHandler)})
+	err := runDevAgent(context.Background(), backend, rt, nil, func() *agent.Server {
+		t.Error("a server was built on a backend that failed its check")
+		return nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "has no adapter") {
+		t.Errorf("running the agent on a backend without adapters: %v", err)
+	}
+}
+
+// Without a socket, the simulated agent still starts its runtime, which
+// looks for what drifted on the machine, and runs until its context ends.
+func TestDevAgentStartsItsRuntimeWithoutASocket(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	backend := sim.New(sim.Options{Hostname: "racksail-dev"}).Backend()
+	rt := agent.NewRuntime(backend, agent.RuntimeOptions{DriftInterval: 20 * time.Millisecond, Log: slog.New(slog.DiscardHandler)})
+	path := "/etc/racksail/generated/dev.conf"
+	if _, err := agent.WriteFile.Call(ctx, agent.NewLocalRuntime(rt), agent.WriteFileInput{Path: path, Content: []byte("kept"), Mode: 0o644}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.Files.WriteFile(ctx, path, []byte("changed by hand"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	events, stop := rt.Subscribe()
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		done <- runDevAgent(ctx, backend, rt, nil, func() *agent.Server {
+			t.Error("a server was built without a socket")
+			return nil
+		})
+	}()
+	select {
+	case e := <-events:
+		if e.Type != agent.EventDrift || e.Drift == nil || e.Drift.Target != path {
+			t.Errorf("the runtime's first event: %+v", e)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the runtime never looked for drift")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("the agent stopped with %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the agent didn't stop with its context")
 	}
 }

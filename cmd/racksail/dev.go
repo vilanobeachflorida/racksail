@@ -173,26 +173,42 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 		log.Warn("the edge has no admin socket", "path", cfg.Edge.Socket, "error", err)
 		admin = nil
 	}
-	// The runtime looks for drift and recovers network changes whether or
-	// not a tool ever reaches the socket.
-	if err := d.runtime.Start(runCtx); err != nil {
-		log.Warn("starting the simulated agent's runtime", "error", err)
-	}
 	go func() {
 		defer close(d.done)
-		tasks := []func() error{func() error { return d.edge.Run(runCtx, admin) }}
-		if agentLn != nil {
-			tasks = append(tasks, func() error {
-				return serveOnFirstConnection(runCtx, agentLn, func() *agent.Server {
+		err := runAll(cancel,
+			func() error { return d.edge.Run(runCtx, admin) },
+			func() error {
+				return runDevAgent(runCtx, backend, d.runtime, agentLn, func() *agent.Server {
 					return agent.NewServerWith(agent.ServerOptions{Backend: backend, Runtime: d.runtime, Version: updates.Build().Version, Log: log})
 				})
 			})
-		}
-		if err := runAll(cancel, tasks...); err != nil {
+		if err != nil {
 			log.Error("racksail dev stopped serving", "error", err)
 		}
 	}()
 	return d, nil
+}
+
+// runDevAgent checks the simulated agent's operations and its backend, as
+// the agent does before it serves, and starts its runtime, which looks for
+// drift and recovers network changes whether or not a tool ever reaches
+// the socket. It runs beside the panel's start rather than before it. Then
+// it serves the socket, when there is one, until ctx ends.
+func runDevAgent(ctx context.Context, backend *system.Backend, rt *agent.Runtime, ln net.Listener, build func() *agent.Server) error {
+	if err := agent.Err(); err != nil {
+		return err
+	}
+	if err := backend.Check(); err != nil {
+		return err
+	}
+	if err := rt.Start(ctx); err != nil {
+		return err
+	}
+	if ln == nil {
+		<-ctx.Done()
+		return nil
+	}
+	return serveOnFirstConnection(ctx, ln, build)
 }
 
 // serveOnFirstConnection serves the simulated agent's socket, building its
