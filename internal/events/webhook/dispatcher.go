@@ -506,11 +506,11 @@ func health(st *WebhookStatus, generation int64, now time.Time) {
 	}
 	if st.ConsecutiveFailures >= failingAfter {
 		message := fmt.Sprintf("The last %d attempts to send events failed.", st.ConsecutiveFailures)
-		st.Phase, st.Message, st.Code = store.PhaseDegraded, message, ""
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseDegraded, message, "", nil
 		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "DeliveriesFailing", Message: message, ObservedGeneration: generation}, now)
 		return
 	}
-	st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
+	st.Phase, st.Message, st.Code, st.Params = store.PhaseReady, "", "", nil
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Delivering", ObservedGeneration: generation}, now)
 }
 

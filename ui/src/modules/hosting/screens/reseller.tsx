@@ -9,6 +9,7 @@ import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState, StatusDot } from "@/design/components/ui/states";
+import { joinDetails } from "@/design/words";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
 import { useFormat } from "@/lib/format";
@@ -208,9 +209,8 @@ export default function ResellerScreen() {
                 )}
               </Fact>
               <Fact label={t(m("hosting.reseller.support"))}>
-                {[r.spec.branding?.supportEmail, r.spec.branding?.supportUrl]
-                  .filter(Boolean)
-                  .join(" · ") || "—"}
+                {joinDetails(intl, [r.spec.branding?.supportEmail, r.spec.branding?.supportUrl]) ||
+                  f.none}
               </Fact>
               <Fact label={t(m("hosting.reseller.theme"))}>
                 {t(m("hosting.reseller.themeHelp"))}

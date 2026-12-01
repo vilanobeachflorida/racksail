@@ -6,6 +6,7 @@ import { Duration, When } from "@/app/screens/resources/values";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { StatTile } from "@/design/components/ui/states";
+import { codedText } from "@/lib/coded";
 import { useFormat } from "@/lib/format";
 import { list, type Machine, machinePath } from "../../api";
 import { m } from "../../m";
@@ -120,13 +121,15 @@ export function OverviewTab({ machine }: { machine: Machine }) {
           {st.problem}
         </Alert>
       ) : null}
-      {st?.phase === "ready" && st.message ? <Alert tone="info">{st.message}</Alert> : null}
+      {st?.phase === "ready" && st.message ? (
+        <Alert tone="info">{codedText(intl, st)}</Alert>
+      ) : null}
       {(st?.phase === "failed" || st?.phase === "degraded") && st.message ? (
         <Alert
           tone={st.phase === "failed" ? "danger" : "warning"}
           title={intl.formatMessage(m("vms.overview.failedTitle"))}
         >
-          {st.message}
+          {codedText(intl, st)}
         </Alert>
       ) : null}
       {running && usage ? (

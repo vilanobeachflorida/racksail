@@ -25,6 +25,7 @@ import {
   TableRow,
 } from "@/design/components/ui/table";
 import { toast } from "@/design/components/ui/toaster";
+import { joinDetails } from "@/design/words";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
 import { useFormat } from "@/lib/format";
@@ -78,7 +79,7 @@ export function PointList({ points, label }: { points: readonly Point[]; label: 
               ) : null}
             </div>
             <span className="text-muted-foreground text-sm">
-              {p.originName ? `${p.reason} · ${p.originName}` : p.reason}
+              {joinDetails(intl, [p.reason, p.originName])}
             </span>
           </div>
           <Button asChild size="sm" variant="outline">
@@ -130,7 +131,7 @@ function CoverageTable({ policies, account }: { policies: readonly Coverage[]; a
             <TableCell>{intl.formatMessage(frequencyMessages[c.frequency])}</TableCell>
             <TableCell>{retentionText(intl, c.keep)}</TableCell>
             <TableCell className="tabular-nums">
-              {c.next && !c.paused ? f.relative(new Date(c.next)) : "—"}
+              {c.next && !c.paused ? f.relative(new Date(c.next)) : f.none}
             </TableCell>
             {account ? null : (
               <TableCell>
@@ -343,10 +344,10 @@ function DestinationSummary({ destinations }: { destinations: readonly Destinati
               </span>
             </TableCell>
             <TableCell className="tabular-nums">
-              {d.status?.sizeBytes ? f.bytes(d.status.sizeBytes) : "—"}
+              {d.status?.sizeBytes ? f.bytes(d.status.sizeBytes) : f.none}
             </TableCell>
             <TableCell className="tabular-nums">
-              {d.status?.lastBackup ? f.relative(new Date(d.status.lastBackup)) : "—"}
+              {d.status?.lastBackup ? f.relative(new Date(d.status.lastBackup)) : f.none}
             </TableCell>
             <TableCell>
               <TestDot test={d.status?.check} />
@@ -483,13 +484,13 @@ function Overview() {
           <StatTile
             icon={ArchiveRestore}
             label={intl.formatMessage(m("backups.overview.lastBackup"))}
-            value={ov?.lastBackup ? f.relative(new Date(ov.lastBackup)) : "—"}
+            value={ov?.lastBackup ? f.relative(new Date(ov.lastBackup)) : f.none}
             delta={ov?.lastBackup ? f.dateTime(new Date(ov.lastBackup)) : undefined}
           />
           <StatTile
             icon={CalendarClock}
             label={intl.formatMessage(m("backups.overview.nextBackup"))}
-            value={nextRun ? f.relative(nextRun) : "—"}
+            value={nextRun ? f.relative(nextRun) : f.none}
             delta={nextRun ? f.dateTime(nextRun) : undefined}
           />
           <StatTile
@@ -501,7 +502,7 @@ function Overview() {
             <StatTile
               icon={Package}
               label={intl.formatMessage(m("backups.overview.plan"))}
-              value={ov?.plan?.name ?? "—"}
+              value={ov?.plan?.name ?? f.none}
               delta={
                 ov?.plan
                   ? ov.plan.backups.frequency === "none"
@@ -514,7 +515,7 @@ function Overview() {
             <StatTile
               icon={KeyRound}
               label={intl.formatMessage(m("backups.overview.key"))}
-              value={key?.exists ? (key.fingerprint ?? "") : "—"}
+              value={key?.exists ? (key.fingerprint ?? "") : f.none}
               delta={
                 key?.rotationDue
                   ? intl.formatMessage(m("backups.overview.keyDue"))

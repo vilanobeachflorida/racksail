@@ -94,7 +94,7 @@ func (m *Module) republishZones(ctx context.Context, zones []*store.Object[ZoneS
 				}
 				continue
 			}
-			st.Phase, st.Message, st.Code = store.PhasePending, reason, ""
+			st.Phase, st.Message, st.Code, st.Params = store.PhasePending, reason, "", nil
 			raw, err := json.Marshal(st)
 			if err != nil {
 				return err

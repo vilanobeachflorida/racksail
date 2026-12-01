@@ -491,7 +491,7 @@ export function FiltersView({
   return (
     <div className="flex flex-col gap-4">
       {allowed(`${kinds.filter}.create`) ? (
-        <Button className="self-start" onClick={() => setEditing("new")}>
+        <Button aria-haspopup="dialog" className="self-start" onClick={() => setEditing("new")}>
           <Plus aria-hidden="true" />
           {intl.formatMessage(t("mail.filter.new"))}
         </Button>
@@ -534,7 +534,12 @@ export function FiltersView({
                         {intl.formatMessage(t("mail.filter.runs"))}
                       </Label>
                     </div>
-                    <Button size="sm" variant="outline" onClick={() => setEditing(f)}>
+                    <Button
+                      aria-haspopup="dialog"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setEditing(f)}
+                    >
                       {intl.formatMessage(t("mail.common.change"))}
                     </Button>
                   </>

@@ -571,7 +571,7 @@ async function openTab(
   await waitFor(() =>
     expect(screen.getByRole("tab", { name: x(tab) })).toHaveAttribute("aria-selected", "true"),
   );
-  await screen.findAllByText(text, {}, { timeout: 3000 });
+  await screen.findAllByText(text);
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(untranslatedText(document.body, formatted), tab).toEqual([]);
 }
@@ -651,17 +651,13 @@ describe("the mail screens in a pseudo-locale", () => {
     ["/settings/mail/webmail", "Colors"],
     ["/settings/notifications", "Mail server settings"],
   ])("take every word of the mail settings at %s from the catalogs", async (path, text) => {
-    const { unmount } = await visit(path, () =>
-      screen.findAllByText(x(text), {}, { timeout: 3000 }),
-    );
+    const { unmount } = await visit(path, () => screen.findAllByText(x(text)));
     expect(untranslatedText(document.body, formatted)).toEqual([]);
     unmount();
   });
 
   it("take every word of the home screen's card from the catalogs", async () => {
-    const { unmount } = await visit("/", () =>
-      screen.findByText(x("Open mail"), {}, { timeout: 3000 }),
-    );
+    const { unmount } = await visit("/", () => screen.findByText(x("Open mail")));
     await screen.findByText(x("1 mail domain with 2 mailboxes"));
     expect(untranslatedText(document.body, formatted)).toEqual([]);
     unmount();

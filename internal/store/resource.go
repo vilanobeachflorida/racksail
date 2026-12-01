@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"regexp"
 	"strings"
 	"time"
@@ -179,10 +180,11 @@ type Condition struct {
 	Status  ConditionStatus `json:"status" enum:"true,false,unknown" doc:"Whether the condition holds, doesn't, or isn't known yet"`
 	Reason  string          `json:"reason,omitempty" doc:"Machine-readable reason in CamelCase"`
 	Message string          `json:"message,omitempty" doc:"English explanation"`
-	// Code lets the UI translate Message.
-	Code               i18n.Code `json:"code,omitempty" doc:"The error code that translates the message, when it has one"`
-	ObservedGeneration int64     `json:"observedGeneration,omitempty" doc:"The generation of the settings the condition was found for"`
-	LastTransitionTime time.Time `json:"lastTransitionTime" doc:"When the condition last turned from holding to not, or back"`
+	// Code and Params let the UI translate Message.
+	Code               i18n.Code      `json:"code,omitempty" doc:"The error code that translates the message, when it has one"`
+	Params             map[string]any `json:"params,omitempty" doc:"The values the code's message names"`
+	ObservedGeneration int64          `json:"observedGeneration,omitempty" doc:"The generation of the settings the condition was found for"`
+	LastTransitionTime time.Time      `json:"lastTransitionTime" doc:"When the condition last turned from holding to not, or back"`
 }
 
 // Status is the part of a status every kind shares. Kind status types embed
@@ -195,10 +197,11 @@ type Condition struct {
 type Status struct {
 	Phase   Phase  `json:"phase,omitempty" enum:"pending,applying,ready,degraded,failed,deleting" doc:"Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed"`
 	Message string `json:"message,omitempty" doc:"English summary of the current state"`
-	// Code lets the UI translate Message.
-	Code               i18n.Code   `json:"code,omitempty" doc:"The error code that translates the message, when it has one"`
-	ObservedGeneration int64       `json:"observedGeneration,omitempty" doc:"The generation the reconciler last acted on"`
-	Conditions         []Condition `json:"conditions,omitempty" doc:"What the reconciler found about each aspect of the resource, such as whether it is Ready"`
+	// Code and Params let the UI translate Message.
+	Code               i18n.Code      `json:"code,omitempty" doc:"The error code that translates the message, when it has one"`
+	Params             map[string]any `json:"params,omitempty" doc:"The values the code's message names"`
+	ObservedGeneration int64          `json:"observedGeneration,omitempty" doc:"The generation the reconciler last acted on"`
+	Conditions         []Condition    `json:"conditions,omitempty" doc:"What the reconciler found about each aspect of the resource, such as whether it is Ready"`
 }
 
 // CommonStatus returns s. Through embedding it gives generic code access to
@@ -234,7 +237,7 @@ func (s *Status) SetCondition(c Condition, now time.Time) bool {
 		} else {
 			c.LastTransitionTime = now.UTC()
 		}
-		if old == c {
+		if old.same(c) {
 			return false
 		}
 		s.Conditions[i] = c
@@ -243,6 +246,14 @@ func (s *Status) SetCondition(c Condition, now time.Time) bool {
 	c.LastTransitionTime = now.UTC()
 	s.Conditions = append(s.Conditions, c)
 	return true
+}
+
+// same says whether two conditions say the same, since then and with the
+// same values for their code.
+func (c Condition) same(o Condition) bool {
+	return c.Type == o.Type && c.Status == o.Status && c.Reason == o.Reason && c.Message == o.Message &&
+		c.Code == o.Code && reflect.DeepEqual(c.Params, o.Params) &&
+		c.ObservedGeneration == o.ObservedGeneration && c.LastTransitionTime == o.LastTransitionTime
 }
 
 var (

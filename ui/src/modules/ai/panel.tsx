@@ -315,7 +315,12 @@ function HistoryView({
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-semibold">{intl.formatMessage(m("ai.history"))}</h3>
         {rows.length > 0 ? (
-          <Button size="sm" variant="outline" onClick={() => setConfirm(true)}>
+          <Button
+            aria-haspopup="dialog"
+            size="sm"
+            variant="outline"
+            onClick={() => setConfirm(true)}
+          >
             {intl.formatMessage(m("ai.history.deleteAll"))}
           </Button>
         ) : null}

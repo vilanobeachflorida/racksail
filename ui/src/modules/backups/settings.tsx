@@ -3,6 +3,7 @@ import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
 import { updateResource } from "@/app/screens/resources/api";
 import { useResource } from "@/app/screens/resources/queries";
+import { moduleSettingsWords } from "@/app/screens/resources/words";
 import { SchemaForm } from "@/design/components/schema-form";
 import { Card, CardContent } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
@@ -14,19 +15,6 @@ import { useKind } from "./api";
 import { BackupsMessages } from "./catalog";
 import { m } from "./ids";
 import { useBackupsChange } from "./parts";
-
-/** The settings' fields, in the person's language. */
-const labels: Record<string, Parameters<typeof m>[0]> = {
-  concurrency: "backups.settings.concurrency",
-  windowStart: "backups.settings.windowStart",
-  windowHours: "backups.settings.windowHours",
-  pruneDays: "backups.settings.pruneDays",
-  restoreTests: "backups.settings.restoreTests",
-  testSampleMB: "backups.settings.testSampleMB",
-  snapshotKeepDays: "backups.settings.snapshotKeepDays",
-  archiveKeepDays: "backups.settings.archiveKeepDays",
-  rotateKeyDays: "backups.settings.rotateKeyDays",
-};
 
 /**
  * The module's own settings: how many backups run at once, the window
@@ -72,10 +60,7 @@ function Settings() {
           initialValue={spec.settings ?? {}}
           mode="update"
           submitLabel={intl.formatMessage(m("backups.form.preview"))}
-          label={(field) => {
-            const id = labels[field.path];
-            return id ? intl.formatMessage(m(id)) : undefined;
-          }}
+          {...moduleSettingsWords(intl, "backups")}
           onSubmit={(result) => {
             if (!allowed("core.module.update")) {
               return;

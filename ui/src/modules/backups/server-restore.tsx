@@ -208,6 +208,7 @@ function ServerRestoreScreen() {
                     </RadioGroup>
                     <div>
                       <Button
+                        aria-haspopup="dialog"
                         variant="critical"
                         disabled={!picked}
                         onClick={() => setConfirming(true)}

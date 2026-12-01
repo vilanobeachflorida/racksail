@@ -322,6 +322,7 @@ var Customer = store.Define[CustomerSpec, CustomerStatus](store.KindInfo{
 			"state": {Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 func init() {

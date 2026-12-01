@@ -332,5 +332,9 @@ export function useBackupsChange(): { launch: (change: BackupsChange) => void; d
 
 /** A path, shown so it breaks where it has to rather than overflows. */
 export function PathText({ path, className }: { path: string; className?: string }) {
-  return <span className={cn("break-all font-mono text-sm", className)}>{path}</span>;
+  return (
+    <span translate="no" className={cn("break-all font-mono text-sm", className)}>
+      {path}
+    </span>
+  );
 }

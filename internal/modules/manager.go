@@ -69,6 +69,20 @@ var (
 	ErrCreatedBySystem = i18n.Define("modules.created_by_system", http.StatusForbidden, "Modules come with Racksail; the panel adds them itself.")
 )
 
+// Why a module can't run on a machine (HardwareProblems), each a reason
+// ErrHardware gives, and why a profile leaves a module out.
+var (
+	ErrNeedsArch           = i18n.Define("modules.needs_arch", http.StatusConflict, "it runs on {needs}, this machine is {arch}")
+	ErrNeedsMemory         = i18n.Define("modules.needs_memory", http.StatusConflict, "it needs {needs} MB of memory, this machine has {has} MB")
+	ErrNeedsDisk           = i18n.Define("modules.needs_disk", http.StatusConflict, "it needs {needs} GB of disk, this machine has {has} GB")
+	ErrNeedsVirtualization = i18n.Define("modules.needs_virtualization", http.StatusConflict, "the processor has no hardware virtualization (VT-x or AMD-V), or it is turned off in the firmware")
+	ErrNeedsKVM            = i18n.Define("modules.needs_kvm", http.StatusConflict, "/dev/kvm isn't available")
+	ErrNeedsIOMMU          = i18n.Define("modules.needs_iommu", http.StatusConflict, "no IOMMU is active")
+	ErrNeedsTPM            = i18n.Define("modules.needs_tpm", http.StatusConflict, "there is no TPM")
+	ErrNeedsUEFI           = i18n.Define("modules.needs_uefi", http.StatusConflict, "the machine didn't boot with UEFI")
+	ErrNeedsSkipped        = i18n.Define("modules.needs_skipped", http.StatusConflict, "a module it needs can't run here")
+)
+
 // Transition is what observe hooks at modules.<id>.on and modules.<id>.off
 // receive as their data.
 type Transition struct {

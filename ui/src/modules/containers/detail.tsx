@@ -40,6 +40,7 @@ import {
 } from "@/design/components/ui/overlay";
 import { ErrorState } from "@/design/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
+import { codedText } from "@/lib/coded";
 import { messages as m } from "./messages";
 
 /** A tab of an app's or a stack's screen. */
@@ -284,7 +285,7 @@ function Loaded({
           tone={phase === "failed" ? "danger" : "warning"}
           title={intl.formatMessage(rm.phase, { phase })}
         >
-          {status.message}
+          {codedText(intl, status)}
         </Alert>
       ) : null}
 
@@ -373,7 +374,7 @@ export function ActionButton({
     return null;
   }
   return (
-    <Button onClick={() => launch(action)}>
+    <Button aria-haspopup="dialog" onClick={() => launch(action)}>
       {icon}
       {actionTitle(intl, kind, action)}
     </Button>

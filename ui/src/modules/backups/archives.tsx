@@ -316,10 +316,10 @@ function ArchiveRow({ archive }: { archive: Archive }) {
               size: f.bytes(archive.status.sizeBytes),
               items: archive.status.items ?? 0,
             })
-          : "—"}
+          : f.none}
       </TableCell>
       <TableCell className="tabular-nums">
-        {archive.status?.expires ? f.date(new Date(archive.status.expires)) : "—"}
+        {archive.status?.expires ? f.date(new Date(archive.status.expires)) : f.none}
       </TableCell>
       <TableCell>
         <span className="flex flex-wrap justify-end gap-2">
@@ -333,6 +333,7 @@ function ArchiveRow({ archive }: { archive: Archive }) {
           ) : null}
           {kind && allowed("backups.archive.delete") ? (
             <Button
+              aria-haspopup="dialog"
               size="sm"
               variant="ghost"
               aria-label={intl.formatMessage(m("backups.archives.delete"))}

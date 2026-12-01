@@ -199,7 +199,7 @@ func (m *Module) rebuilt(ctx context.Context, list []*built) {
 			}
 			st.Nameservers, st.Glue, st.TTL, st.Records = b.nameservers, b.glue, b.file.TTL, b.records
 			if waited {
-				st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
+				st.Phase, st.Message, st.Code, st.Params = store.PhaseReady, "", "", nil
 				st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Published", ObservedGeneration: z.Generation}, now)
 			}
 			raw, err := json.Marshal(st)
@@ -887,8 +887,8 @@ func (m *Module) serving(ctx context.Context, rd store.Reader, server store.ID) 
 // failWith marks a status failed with what went wrong.
 func failWith(st *store.Status, generation int64, err error) error {
 	e := i18n.From(err)
-	st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
-	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, time.Now())
+	st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
+	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: generation}, time.Now())
 	return err
 }
 

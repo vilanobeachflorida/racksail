@@ -149,7 +149,7 @@ export function ResourceLayout() {
   const intl = useIntl();
   const { kind, id } = useRouteKind();
   const resource = useResource(kind, id);
-  const title = kind && resource.data ? resourceTitle(kind, resource.data) : undefined;
+  const title = kind && resource.data ? resourceTitle(kind, resource.data, intl) : undefined;
   usePageTitle(title, title && kind ? `${title} · ${kindTitle(intl, kind)}` : undefined);
   if (!kind) {
     return null;

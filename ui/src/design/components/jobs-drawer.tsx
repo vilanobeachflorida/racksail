@@ -1,6 +1,7 @@
 import { ListChecks, RotateCcw, Square } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { type Job, type JobState, jobDone, type LogLine } from "@/lib/changes";
+import { codedText } from "@/lib/coded";
 import { useFormat } from "@/lib/format";
 import { cn, withKeys } from "@/lib/utils";
 import { words as m, useDesignIntl } from "../words";
@@ -212,7 +213,7 @@ function JobItem({
           </p>
         </div>
       ) : null}
-      {job.error ? <p className="text-danger text-sm">{job.error.message}</p> : null}
+      {job.error ? <p className="text-danger text-sm">{codedText(intl, job.error)}</p> : null}
       <Collapsible open={open} onOpenChange={setOpen}>
         <CollapsibleTrigger className="text-muted-foreground text-xs">
           {intl.formatMessage(m.jobsLog)}

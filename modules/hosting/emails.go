@@ -220,6 +220,7 @@ var EmailTemplate = store.Define[EmailTemplateSpec, EmailTemplateStatus](store.K
 			"subject": {Order: 2}, "body": {Order: 3, Widget: "textarea"},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 func init() {

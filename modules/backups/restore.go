@@ -165,7 +165,7 @@ func (r *restoreReconciler) Apply(ctx context.Context, obj *store.Object[Restore
 		return st, err
 	}
 	f.apply(&st)
-	st.ObservedGeneration, st.Phase, st.Message, st.Code = obj.Generation, store.PhaseReady, "", ""
+	st.ObservedGeneration, st.Phase, st.Message, st.Code, st.Params = obj.Generation, store.PhaseReady, "", "", nil
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Started", ObservedGeneration: obj.Generation}, r.m.clock())
 	return st, nil
 }

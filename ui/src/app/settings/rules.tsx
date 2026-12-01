@@ -472,6 +472,7 @@ function Tester({ owner }: { owner: Owner }) {
               <Label htmlFor={`${id}-kinds`}>{intl.formatMessage(m.rulesKinds)}</Label>
               <Input
                 id={`${id}-kinds`}
+                translate="no"
                 placeholder="web.site"
                 translate="no"
                 value={rule.kinds}
@@ -543,6 +544,7 @@ function Tester({ owner }: { owner: Owner }) {
               <Input
                 id={`${id}-kind`}
                 required
+                translate="no"
                 placeholder="web.site"
                 translate="no"
                 value={change.kind}
@@ -768,6 +770,7 @@ function Points() {
           <Input
             id={`${id}-prefix`}
             className="font-mono"
+            translate="no"
             placeholder="web.site."
             translate="no"
             value={prefix}

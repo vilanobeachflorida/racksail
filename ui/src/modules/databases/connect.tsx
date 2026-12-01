@@ -108,7 +108,7 @@ function Where({ resource }: { resource: ResourceContext["resource"] }) {
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {server.isPending && kinds.server ? (
+        {server.isPending && kinds.server && spec.server ? (
           <Skeleton className="h-16 w-full" />
         ) : (
           <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1 text-sm">

@@ -467,9 +467,7 @@ describe("the deliverability checklist", () => {
 describe("the mail module's entries", () => {
   it("adds a mail card to the home screen", async () => {
     render("/");
-    expect(
-      await screen.findByText("1 mail domain with 1 mailbox", {}, { timeout: 3000 }),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("1 mail domain with 1 mailbox")).toBeInTheDocument();
     expect(await screen.findByText("1 message waits in the queue")).toBeInTheDocument();
     expect(screen.getByText("1 message is held in quarantine")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open mail" })).toHaveAttribute("href", "/mail");

@@ -20,6 +20,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState, StatusDot } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
+import { codedText } from "@/lib/coded";
 import { errorMessage } from "@/lib/errors";
 import { useFormat } from "@/lib/format";
 import {
@@ -351,7 +352,9 @@ function NamesSection({
                       address: at,
                       when: status.changedAt ? format.relative(new Date(status.changedAt)) : "",
                     })
-                  : (status.message ?? intl.formatMessage(m("home.overview.checking")))
+                  : status.message
+                    ? codedText(intl, status)
+                    : intl.formatMessage(m("home.overview.checking"))
               }
             />
           </div>
@@ -457,6 +460,7 @@ function WakeSection({
             </Link>
             {kind && allowed("home.wake_device.wake") ? (
               <Button
+                aria-haspopup="dialog"
                 variant="outline"
                 size="sm"
                 onClick={() =>

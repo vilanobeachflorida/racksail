@@ -116,6 +116,7 @@ var UPS = store.Define[UPSSpec, UPSStatus](store.KindInfo{
 			"serial":         {Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // VPNSpec is a WireGuard server on this server, which peers such as phones
@@ -227,6 +228,7 @@ var VPNPeer = store.Define[VPNPeerSpec, VPNPeerStatus](store.KindInfo{
 			"publicKey":    {Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // MeshSpec is the Headscale server that devices running Tailscale join, so
@@ -321,6 +323,7 @@ var MeshUser = store.Define[MeshUserSpec, MeshUserStatus](store.KindInfo{
 		Columns: []store.Column{{Field: "spec.name"}, {Field: "spec.displayName"}, {Field: "status.nodes"}, {Field: "status.phase", Format: "status"}},
 		Fields:  map[string]store.FieldHint{"name": {CreateOnly: true}, "displayName": {CreateOnly: true}, "email": {CreateOnly: true}},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // WakeDeviceSpec is a machine on the local network that Racksail wakes
@@ -370,6 +373,7 @@ var WakeDevice = store.Define[WakeDeviceSpec, WakeDeviceStatus](store.KindInfo{
 			"port":     {Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // DynamicDNSSpec is a name kept pointing at the address the internet sees
@@ -431,6 +435,7 @@ var DynamicDNS = store.Define[DynamicDNSSpec, DynamicDNSStatus](store.KindInfo{
 			"zone":      {Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // SensorsSpec are the settings of the hardware sensors: how often they are
@@ -478,6 +483,7 @@ var Sensors = store.Define[SensorsSpec, SensorsStatus](store.KindInfo{
 			"interval": {Placeholder: "60"},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // SSOAppSpec is an app served through the edge with the panel's sign-in in
@@ -516,6 +522,7 @@ var SSOApp = store.Define[SSOAppSpec, SSOAppStatus](store.KindInfo{
 			"publicPaths": {Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // OIDCClientSpec is an app that signs people in with Racksail through
@@ -553,6 +560,7 @@ var OIDCClient = store.Define[OIDCClientSpec, OIDCClientStatus](store.KindInfo{
 			"secret":   {Sensitive: true, Widget: "password"},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 var kinds = []store.Kind{UPS, VPN, VPNPeer, Mesh, MeshUser, WakeDevice, DynamicDNS, Sensors, SSOApp, OIDCClient}

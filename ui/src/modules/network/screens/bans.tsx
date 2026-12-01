@@ -56,6 +56,7 @@ function BansScreen() {
       actions={
         canBan && kind && fw ? (
           <Button
+            aria-haspopup="dialog"
             onClick={() => changes.start({ type: "action", kind, resource: fw, action: "ban" })}
           >
             <BanIcon aria-hidden="true" />
@@ -126,6 +127,7 @@ function BansScreen() {
                   <TableCell className="text-end">
                     {canBan && kind && fw ? (
                       <Button
+                        aria-haspopup="dialog"
                         variant="outline"
                         size="sm"
                         aria-label={intl.formatMessage(m("network.bans.lift_named"), {
@@ -171,6 +173,7 @@ function BansScreen() {
         actions={
           canBan && kind && fw ? (
             <Button
+              aria-haspopup="dialog"
               variant="outline"
               size="sm"
               onClick={() => changes.start({ type: "edit", kind, resource: fw })}

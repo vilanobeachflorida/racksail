@@ -235,7 +235,7 @@ function AccessRules() {
           back={{ to: "/ai", label: intl.formatMessage(m("ai.overview.title")) }}
           actions={
             allowed("ai.access.create") && editing === null ? (
-              <Button onClick={() => setEditing("new")}>
+              <Button aria-expanded={false} onClick={() => setEditing("new")}>
                 {intl.formatMessage(m("ai.access.add"))}
               </Button>
             ) : null
@@ -294,6 +294,7 @@ function AccessRules() {
                     ) : null}
                     {allowed("ai.access.delete") && kind ? (
                       <Button
+                        aria-haspopup="dialog"
                         size="sm"
                         variant="ghost"
                         onClick={() =>

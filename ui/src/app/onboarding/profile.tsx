@@ -8,6 +8,9 @@ import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
 import { ApiError, type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
+import { codedText } from "@/lib/coded";
+import { selectKey } from "@/lib/i18n";
+import { useModules } from "../modules";
 import { ChangeDialog, useChangeFlow } from "../settings/change-flow";
 import { onboardingMessages as m } from "./messages";
 import type { StepProps } from "./step";
@@ -22,6 +25,12 @@ export default function ProfileStep({ onDone }: StepProps) {
   const intl = useIntl();
   const api = useApi();
   const id = useId();
+  const modules = useModules();
+  // A module the panel has no screens for, such as an add-on's, is shown by its id.
+  const moduleName = (module: string) => {
+    const shown = modules.find((s) => s.id === module);
+    return shown ? intl.formatMessage(shown.name) : <span translate="no">{module}</span>;
+  };
   const flow = useChangeFlow({ onApplied: onDone });
   const [chosen, setChosen] = useState<Profile["id"] | "">("");
   const [skipped, setSkipped] = useState<Schemas["ProfileChange"]["skipped"]>(null);
@@ -77,12 +86,19 @@ export default function ProfileStep({ onDone }: StepProps) {
           >
             <RadioGroupItem id={`${id}-${p.id}`} value={p.id} className="mt-1" />
             <span className="flex flex-col gap-1">
-              <span className="font-medium">{p.name}</span>
-              <span className="text-muted-foreground text-sm">{p.description}</span>
+              <span className="font-medium">
+                {intl.formatMessage(m.profileName, { profile: selectKey(p.id), name: p.name })}
+              </span>
+              <span className="text-muted-foreground text-sm">
+                {intl.formatMessage(m.profileDescription, {
+                  profile: selectKey(p.id),
+                  description: p.description,
+                })}
+              </span>
               <span className="flex flex-wrap gap-1">
                 {(p.modules ?? []).map((module) => (
                   <Badge key={module} variant="outline">
-                    {module}
+                    {moduleName(module)}
                   </Badge>
                 ))}
               </span>
@@ -95,7 +111,10 @@ export default function ProfileStep({ onDone }: StepProps) {
           <ul className="list-disc ps-4">
             {skipped.map((s) => (
               <li key={s.module}>
-                {intl.formatMessage(m.profileSkippedItem, { module: s.module, reason: s.reason })}
+                {intl.formatMessage(m.profileSkippedItem, {
+                  module: moduleName(s.module),
+                  reason: codedText(intl, { code: s.code, message: s.reason, params: s.params }),
+                })}
               </li>
             ))}
           </ul>

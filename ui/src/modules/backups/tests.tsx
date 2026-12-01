@@ -115,7 +115,7 @@ export function TestTable({
                   })
                 : t.bytes
                   ? f.bytes(t.bytes)
-                  : "—"}
+                  : f.none}
             </TableCell>
           </TableRow>
         ))}

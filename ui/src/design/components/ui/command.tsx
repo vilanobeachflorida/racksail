@@ -43,6 +43,11 @@ export function CommandInput({
   );
 }
 
+/**
+ * The commands that match. Give it a label in the person's language:
+ * cmdk names the list in English when it has none, which the pseudo-locale
+ * sweeps report.
+ */
 export function CommandList({ className, ...props }: ComponentProps<typeof CommandPrimitive.List>) {
   return (
     <CommandPrimitive.List

@@ -20,31 +20,33 @@ func TestParsePublicIP(t *testing.T) {
 		{"100.72.1.9", 4, false, "100.72.1.9", errCarrierNAT, false},
 		// The ranges set aside for examples reach nothing, except on the
 		// simulated server, which is reached at them.
-		{"203.0.113.7", 4, false, "", nil, false},
+		{"203.0.113.7", 4, false, "", ErrAddressExample, false},
 		{"203.0.113.7", 4, true, "203.0.113.7", nil, true},
 		{"2001:db8::10", 6, true, "2001:db8::10", nil, true},
-		{"2001:db8::10", 6, false, "", nil, false},
+		{"2001:db8::10", 6, false, "", ErrAddressExample, false},
 		// Private, loopback, link-local and the other special-purpose
 		// ranges never are.
-		{"192.168.1.10", 4, true, "", nil, false},
-		{"127.0.0.1", 4, true, "", nil, false},
-		{"fe80::1", 6, true, "", nil, false},
-		{"198.18.0.1", 4, true, "", nil, false},
-		{"240.0.0.9", 4, true, "", nil, false},
-		{"192.0.0.8", 4, true, "", nil, false},
-		{"0.1.2.3", 4, true, "", nil, false},
-		{"64:ff9b::808:808", 6, true, "", nil, false},
-		{"2002:c000:204::1", 6, true, "", nil, false},
-		{"fd00::1", 6, true, "", nil, false},
-		{"93.184.215.14", 6, false, "", nil, false},
-		{"<html>nope</html>", 4, false, "", nil, false},
-		{"", 4, false, "", nil, false},
+		{"192.168.1.10", 4, true, "", ErrAddressPrivate, false},
+		{"127.0.0.1", 4, true, "", ErrAddressPrivate, false},
+		{"fe80::1", 6, true, "", ErrAddressPrivate, false},
+		{"fe80::1%eth0", 6, true, "", ErrAddressPrivate, false},
+		{"198.18.0.1", 4, true, "", ErrAddressPrivate, false},
+		{"240.0.0.9", 4, true, "", ErrAddressPrivate, false},
+		{"192.0.0.8", 4, true, "", ErrAddressPrivate, false},
+		{"0.1.2.3", 4, true, "", ErrAddressPrivate, false},
+		{"64:ff9b::808:808", 6, true, "", ErrAddressPrivate, false},
+		{"2002:c000:204::1", 6, true, "", ErrAddressPrivate, false},
+		{"fd00::1", 6, true, "", ErrAddressPrivate, false},
+		{"93.184.215.14", 6, false, "", ErrAddressFamily, false},
+		{"<html>nope</html>", 4, false, "", ErrAddressUnusable, false},
+		{"", 4, false, "", ErrAddressUnusable, false},
 	} {
 		addr, err := ParsePublicIP([]byte(tc.body), tc.want, tc.examples)
 		if (err == nil) != tc.ok {
 			t.Errorf("ParsePublicIP(%q) error = %v", tc.body, err)
 			continue
 		}
+		// Each refusal has a code, which screens say in the person's language.
 		if tc.err != nil && !errors.Is(err, tc.err) {
 			t.Errorf("ParsePublicIP(%q) error = %v, want %v", tc.body, err, tc.err)
 		}

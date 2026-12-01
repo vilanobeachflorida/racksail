@@ -64,7 +64,7 @@ func releaseSteps(slug string) []agent.Step {
 // markReady records a reconcile that had nothing to run on the server.
 func markReady(st *store.Status, generation int64, now time.Time) {
 	st.ObservedGeneration = generation
-	st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
+	st.Phase, st.Message, st.Code, st.Params = store.PhaseReady, "", "", nil
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: generation}, now)
 }
 
@@ -72,16 +72,16 @@ func markReady(st *store.Status, generation int64, now time.Time) {
 func markFailed(st *store.Status, generation int64, err error, now time.Time) {
 	e := i18n.From(err)
 	st.ObservedGeneration = generation
-	st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
-	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, now)
+	st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
+	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: generation}, now)
 }
 
 // markDegraded records a reconcile that worked only in part.
 func markDegraded(st *store.Status, generation int64, err error, now time.Time) {
 	e := i18n.From(err)
 	st.ObservedGeneration = generation
-	st.Phase, st.Message, st.Code = store.PhaseDegraded, e.Message, e.Code
-	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "Degraded", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, now)
+	st.Phase, st.Message, st.Code, st.Params = store.PhaseDegraded, e.Message, e.Code, e.Params
+	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "Degraded", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: generation}, now)
 }
 
 // planReconciler keeps the quotas and throttles of a plan's accounts in

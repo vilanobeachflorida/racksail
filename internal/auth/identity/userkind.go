@@ -124,6 +124,7 @@ var UserKind = store.Define[UserSpec, UserStatus](store.KindInfo{
 			"allowFrom": {Order: 5, Advanced: true}, "disabled": {Order: 6, Widget: "toggle"}, "sshKeys": {Order: 7, Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithDefaults(defaultUser).WithValidator(validateUser)
 
 func init() {

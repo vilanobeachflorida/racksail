@@ -227,7 +227,7 @@ func (m *Module) handleImport(ctx context.Context, job *jobs.Job, args json.RawM
 		for _, f := range result.Folders {
 			st.Folders = append(st.Folders, FolderInfo{Name: f.Name, Messages: f.Messages, Copied: f.Copied, Skipped: f.Skipped, Error: f.Error})
 		}
-		st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseReady, "", "", nil
 	}); err != nil {
 		return nil, err
 	}

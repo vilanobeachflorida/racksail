@@ -189,14 +189,16 @@ function Overview() {
               <StatTile
                 icon={Cpu}
                 label={intl.formatMessage(m("monitoring.overview.cpu"))}
-                value={system.cpu === undefined ? "—" : f.percent(system.cpu / 100)}
+                value={system.cpu === undefined ? f.none : f.percent(system.cpu / 100)}
                 delta={intl.formatMessage(m("monitoring.overview.cpus"), { count: system.cpus })}
               />
               <StatTile
                 icon={MemoryStick}
                 label={intl.formatMessage(m("monitoring.overview.memory"))}
                 value={
-                  system.memoryPercent === undefined ? "—" : f.percent(system.memoryPercent / 100)
+                  system.memoryPercent === undefined
+                    ? f.none
+                    : f.percent(system.memoryPercent / 100)
                 }
                 delta={intl.formatMessage(m("monitoring.overview.memoryOf"), {
                   used: f.bytes(system.memoryUsed ?? 0, { binary: true }),

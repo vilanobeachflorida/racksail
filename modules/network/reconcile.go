@@ -222,14 +222,14 @@ func (m *Module) applyNetworkd(ctx context.Context, plan reconcile.Plan, ex reco
 	}
 	if err != nil {
 		e := i18n.From(err)
-		status.Phase, status.Message, status.Code = store.PhaseFailed, e.Message, e.Code
-		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, now)
+		status.Phase, status.Message, status.Code, status.Params = store.PhaseFailed, e.Message, e.Code, e.Params
+		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: generation}, now)
 		return nil, false, e
 	}
 	if waits {
 		e := ErrChangeWaits.New()
-		status.Phase, status.Message, status.Code = store.PhasePending, e.Message, e.Code
-		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ChangeWaiting", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, now)
+		status.Phase, status.Message, status.Code, status.Params = store.PhasePending, e.Message, e.Code, e.Params
+		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ChangeWaiting", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: generation}, now)
 		return nil, false, nil
 	}
 	if held(plan) {
@@ -237,8 +237,8 @@ func (m *Module) applyNetworkd(ctx context.Context, plan reconcile.Plan, ex reco
 		if st, ok := m.settingsStatus(ctx); ok && st.Undone {
 			e = ErrWentBack.New()
 		}
-		status.Phase, status.Message, status.Code = store.PhasePending, e.Message, e.Code
-		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "RolledBack", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, now)
+		status.Phase, status.Message, status.Code, status.Params = store.PhasePending, e.Message, e.Code, e.Params
+		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "RolledBack", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: generation}, now)
 		return nil, false, nil
 	}
 	var state *agent.NetworkState
@@ -262,7 +262,7 @@ func (m *Module) applyNetworkd(ctx context.Context, plan reconcile.Plan, ex reco
 		}
 	}
 	m.movedOn(ctx)
-	status.Phase, status.Message, status.Code = store.PhaseReady, "", ""
+	status.Phase, status.Message, status.Code, status.Params = store.PhaseReady, "", "", nil
 	status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: generation}, now)
 	return state, true, nil
 }
@@ -535,7 +535,7 @@ func (r bridgeReconciler) Apply(ctx context.Context, obj *store.Object[BridgeSpe
 	}
 	if err == nil && !applied && held(plan) && obj.Spec.Mode != capabilities.BridgeLAN && obj.Spec.Uplink == "" {
 		// Nothing is bridged into it, so it was applied all the same.
-		st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseReady, "", "", nil
 		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: obj.Generation}, time.Now())
 		state, applied = r.m.networkState(ctx), true
 	}
@@ -588,8 +588,8 @@ func (m *Module) runFirewall(ctx context.Context, ex reconcile.Executor) ([]agen
 func (m *Module) applyFirewall(ctx context.Context, ex reconcile.Executor, generation int64, status *store.Status) error {
 	if _, err := m.runFirewall(ctx, ex); err != nil {
 		e := i18n.From(err)
-		status.Phase, status.Message, status.Code = store.PhaseFailed, e.Message, e.Code
-		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, time.Now())
+		status.Phase, status.Message, status.Code, status.Params = store.PhaseFailed, e.Message, e.Code, e.Params
+		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: generation}, time.Now())
 		return e
 	}
 	return nil
@@ -730,11 +730,11 @@ func (r firewallReconciler) Apply(ctx context.Context, obj *store.Object[Firewal
 	st.ObservedGeneration = obj.Generation
 	if err != nil {
 		e := i18n.From(err)
-		st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
-		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: obj.Generation}, now)
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
+		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: obj.Generation}, now)
 		return st, err
 	}
-	st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
+	st.Phase, st.Message, st.Code, st.Params = store.PhaseReady, "", "", nil
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: obj.Generation}, now)
 	if obj.Deleted() {
 		return st, nil
@@ -883,7 +883,7 @@ func (r openingReconciler) Plan(ctx context.Context, obj *store.Object[OpeningSp
 
 func (r openingReconciler) Apply(ctx context.Context, obj *store.Object[OpeningSpec, OpeningStatus], plan reconcile.Plan, ex reconcile.Executor) (OpeningStatus, error) {
 	st := obj.Status
-	st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
+	st.Phase, st.Message, st.Code, st.Params = store.PhaseReady, "", "", nil
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: obj.Generation}, time.Now())
 	st.ObservedGeneration = obj.Generation
 	err := r.m.applyFirewall(ctx, ex, obj.Generation, &st.Status)
@@ -970,12 +970,12 @@ func (r failoverReconciler) Apply(ctx context.Context, obj *store.Object[Failove
 	addrs, err := r.m.failoverAddresses(ctx, obj, r.m.secretsReader())
 	if err != nil {
 		e := i18n.From(err)
-		st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
-		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ProviderFailed", Message: e.Message, Code: e.Code, ObservedGeneration: obj.Generation}, now)
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
+		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ProviderFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: obj.Generation}, now)
 		return st, err
 	}
 	st.Addresses, st.CheckedAt = addrs, &now
-	st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
+	st.Phase, st.Message, st.Code, st.Params = store.PhaseReady, "", "", nil
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Checked", ObservedGeneration: obj.Generation}, now)
 	return st, nil
 }

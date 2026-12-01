@@ -563,8 +563,8 @@ func (r *Runner) fail(ctx context.Context, res *store.Resource, err error, reaso
 	e := i18n.From(err)
 	setErr := r.writeCommon(context.WithoutCancel(ctx), res, func(st *store.Status) {
 		st.Phase = store.PhaseFailed
-		st.Message, st.Code = e.Message, e.Code
-		st.SetCondition(store.Condition{Type: ConditionReady, Status: store.ConditionFalse, Reason: reason, Message: e.Message, Code: e.Code, ObservedGeneration: res.Generation}, r.now())
+		st.Message, st.Code, st.Params = e.Message, e.Code, e.Params
+		st.SetCondition(store.Condition{Type: ConditionReady, Status: store.ConditionFalse, Reason: reason, Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: res.Generation}, r.now())
 	})
 	if setErr != nil {
 		return errors.Join(err, setErr)

@@ -19,6 +19,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/design/components/ui/table";
+import { joinDetails } from "@/design/words";
 import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
 import {
@@ -68,11 +69,14 @@ export function RunTable({ runs, label }: { runs: readonly RunRecord[]; label: s
               <span className="flex flex-col">
                 <span>{f.dateTime(new Date(r.started))}</span>
                 <span className="text-muted-foreground text-xs">
-                  {intl.formatMessage(frequencyMessages[r.frequency])}
-                  {r.manual ? ` · ${intl.formatMessage(m("backups.run.manual"))}` : ""}
-                  {r.finished
-                    ? ` · ${f.duration((new Date(r.finished).getTime() - new Date(r.started).getTime()) / 1000)}`
-                    : ""}
+                  {joinDetails(intl, [
+                    intl.formatMessage(frequencyMessages[r.frequency]),
+                    r.manual && intl.formatMessage(m("backups.run.manual")),
+                    r.finished &&
+                      f.duration(
+                        (new Date(r.finished).getTime() - new Date(r.started).getTime()) / 1000,
+                      ),
+                  ])}
                 </span>
               </span>
             </TableCell>
@@ -177,6 +181,7 @@ function PolicyScreen() {
                       </Link>
                     </Button>
                     <Button
+                      aria-haspopup="dialog"
                       variant="outline"
                       onClick={() =>
                         change.launch({
@@ -209,6 +214,7 @@ function PolicyScreen() {
                 ) : null}
                 {allowed("backups.policy.delete") ? (
                   <Button
+                    aria-haspopup="dialog"
                     variant="outline"
                     onClick={() =>
                       change.launch({
@@ -229,6 +235,7 @@ function PolicyScreen() {
                 ) : null}
                 {allowed("backups.policy.run") ? (
                   <Button
+                    aria-haspopup="dialog"
                     onClick={() =>
                       change.launch({
                         title: intl.formatMessage(m("backups.policy.runTitle"), {
@@ -271,16 +278,16 @@ function PolicyScreen() {
             </Fact>
             <Fact label={intl.formatMessage(m("backups.col.next"))}>
               {p.spec.paused
-                ? "—"
+                ? f.none
                 : Object.values(p.status?.next ?? {})
                     .map((t) => new Date(t).getTime())
                     .sort((a, b) => a - b)
                     .slice(0, 1)
                     .map((t) => f.dateTime(t))
-                    .join("") || "—"}
+                    .join("") || f.none}
             </Fact>
             <Fact label={intl.formatMessage(m("backups.col.lastSuccess"))}>
-              {p.status?.lastSuccess ? f.dateTime(new Date(p.status.lastSuccess)) : "—"}
+              {p.status?.lastSuccess ? f.dateTime(new Date(p.status.lastSuccess)) : f.none}
             </Fact>
           </Facts>
           <Section title={intl.formatMessage(m("backups.policy.runs"))}>

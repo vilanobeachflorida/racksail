@@ -419,6 +419,26 @@ describe("the network screens", () => {
     );
   });
 
+  it("say so when the firewall isn't there, rather than wait for it", async () => {
+    render("/network/bans", { "GET /api/v1/network/firewall": () => json({ items: [] }) });
+    const watchers = await screen.findByRole("region", { name: "Watchers" });
+    expect(
+      await within(watchers).findByText("The firewall's settings aren't there yet"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ban an address" })).not.toBeInTheDocument();
+  });
+
+  it("say so when the network settings aren't there, rather than wait for them", async () => {
+    render("/settings/network/general", {
+      "GET /api/v1/network/settings": () => json({ items: [] }),
+    });
+    const own = await screen.findByRole("region", { name: "Name and checks" });
+    expect(
+      await within(own).findByText("The network settings aren't there yet"),
+    ).toBeInTheDocument();
+    expect(within(own).queryByRole("button", { name: "Change" })).not.toBeInTheDocument();
+  });
+
   it("say what the firewall lets in and why, and what it keeps out", {
     timeout: axeTimeout(1),
   }, async () => {

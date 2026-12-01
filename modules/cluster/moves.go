@@ -116,9 +116,11 @@ var Move = store.Define[MoveSpec, MoveStatus](store.KindInfo{
 	},
 	UI: store.UIHints{
 		Icon: "move", TitleField: "account",
-		Columns: []store.Column{{Field: "spec.account"}, {Field: "spec.to"}, {Field: "status.stage", Format: "badge"}, {Field: "status.lastCopy", Format: "relative"}},
+		Columns: []store.Column{{Field: "spec.account"}, {Field: "spec.to"}, {Field: "status.stage", Format: "badge"}, {Field: "status.lastCopy", Format: "date"}},
 		Fields:  map[string]store.FieldHint{"cutover": {Widget: "select"}},
 	},
+	// What it copies is the account's, whose resources' kinds contribute it.
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(func(ctx context.Context, obj, old *store.Object[MoveSpec, MoveStatus]) error {
 	var f fields
 	if !obj.Spec.Account.Valid() {

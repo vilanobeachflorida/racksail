@@ -11,6 +11,7 @@ import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
 import { ErrorState } from "@/design/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
+import { joinDetails } from "@/design/words";
 import { useApi } from "@/lib/api/context";
 import {
   actionPermission,
@@ -170,8 +171,10 @@ function Detail({ kind }: { kind: Kind }) {
             <StageBadge stage={mig.status?.stage} />
           </div>
           <p className="text-muted-foreground">
-            {intl.formatMessage(m("migration.detail.from"), { host: whereFrom(mig.spec) })}
-            {running ? ` · ${running}` : ""}
+            {joinDetails(intl, [
+              intl.formatMessage(m("migration.detail.from"), { host: whereFrom(mig.spec) }),
+              running,
+            ])}
           </p>
         </div>
         {next && may(nextPermission(next)) ? (

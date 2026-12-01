@@ -135,6 +135,12 @@ var addonUI = store.UIHints{
 // never a small thing.
 var addonRisks = store.Risks{Create: store.RiskHigh, Update: store.RiskHigh, Delete: store.RiskMedium}
 
+// An add-on's settings are all backups keep of it: its program is
+// downloaded and its service made again from them. Its own directory is
+// where it works on one server; what must outlast a restore it keeps in
+// the panel, as settings or resources of its kinds.
+var addonBackup = store.Backup{SettingsOnly: true}
+
 // The kinds of installed add-ons: those a server admin installed, which
 // may see and do whatever was approved across the server, and those an
 // account owner installed, which only ever see and change their account.
@@ -144,14 +150,14 @@ var (
 		Description: "An add-on a server admin installed: a program from a catalog that runs in a sandboxed service of its own and takes part " +
 			"in the panel through hooks, providers, API routes and screens, with the permissions that were approved for it.",
 		Indexes: []store.Index{{Name: "addon", Path: "id", Unique: true}},
-		Risks:   addonRisks, UI: addonUI,
+		Risks:   addonRisks, UI: addonUI, Backup: addonBackup,
 	}).WithValidator(validateAddon[AddonStatus](false))
 	AccountAddon = store.Define[AddonSpec, AddonStatus](store.KindInfo{
 		Name: "core.account_addon", Prefix: "acaddon", Scope: store.ScopeAccount, Title: "Account add-on", Plural: "account-addons",
 		Description: "An add-on an account owner installed for their account. It only sees and changes what belongs to the account, " +
 			"and can never patch services' configuration or hold core.override.",
 		Indexes: []store.Index{{Name: "addon", Path: "id", Unique: true, PerScope: true}},
-		Risks:   addonRisks, UI: addonUI,
+		Risks:   addonRisks, UI: addonUI, Backup: addonBackup,
 	}).WithValidator(validateAddon[AddonStatus](true))
 )
 

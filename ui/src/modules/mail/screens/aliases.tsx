@@ -228,6 +228,7 @@ function Aliases({ adding }: { adding?: boolean }) {
         <span className="flex justify-end gap-1">
           {allowed(`${kinds.alias}.update`) ? (
             <Button
+              aria-haspopup="dialog"
               variant="ghost"
               size="icon-sm"
               aria-label={intl.formatMessage(t("mail.aliases.change"), { address: a.spec.address })}
@@ -258,7 +259,7 @@ function Aliases({ adding }: { adding?: boolean }) {
       back={{ to: "/mail", label: intl.formatMessage(t("mail.common.backToMail")) }}
       actions={
         allowed(`${kinds.alias}.create`) && list.length > 0 ? (
-          <Button onClick={() => setEditing("new")}>
+          <Button aria-haspopup="dialog" onClick={() => setEditing("new")}>
             <Plus aria-hidden="true" />
             {intl.formatMessage(t("mail.aliases.add"))}
           </Button>

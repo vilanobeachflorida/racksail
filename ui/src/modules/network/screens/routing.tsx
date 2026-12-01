@@ -109,7 +109,7 @@ function RoutingScreen() {
       kind={kinds.route}
       actions={
         kind && allowed("network.route.create") ? (
-          <Button onClick={() => changes.start({ type: "edit", kind })}>
+          <Button aria-haspopup="dialog" onClick={() => changes.start({ type: "edit", kind })}>
             <Plus aria-hidden="true" />
             {intl.formatMessage(m("network.routing.add"))}
           </Button>

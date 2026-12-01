@@ -24,7 +24,9 @@ const keep = 2000;
 function Line({ line }: { line: LogLine }) {
   const a = line.access;
   return (
+    // A log's lines are what the site and the edge wrote, not for translating.
     <div
+      translate="no"
       className={cn(
         "whitespace-pre-wrap break-all",
         line.level === "error"

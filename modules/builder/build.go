@@ -153,8 +153,8 @@ func (m *Module) runBuildJob(ctx context.Context, job *jobs.Job, raw json.RawMes
 		e := i18n.From(err)
 		m.counters.failed.Add(1)
 		m.markBuilds(context.WithoutCancel(ctx), job.ID, func(st *RecipeStatus) {
-			st.Build.State, st.Build.Finished, st.Build.Message, st.Build.Code = BuildFailed, time.Now().UTC(), e.Message, e.Code
-			st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
+			st.Build.State, st.Build.Finished, st.Build.Message, st.Build.Code, st.Build.Params = BuildFailed, time.Now().UTC(), e.Message, e.Code, e.Params
+			st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
 		})
 		m.publish(context.WithoutCancel(ctx), events.Event{
 			Type: "builder.recipe.build_failed", Severity: events.SeverityError, Subject: obj.ID, Kind: Recipe.Name(), Scope: obj.Scope,
@@ -200,7 +200,7 @@ func (m *Module) runBuildJob(ctx context.Context, job *jobs.Job, raw json.RawMes
 	m.counters.succeeded.Add(1)
 	finished := time.Now().UTC()
 	m.markBuilds(ctx, job.ID, func(st *RecipeStatus) {
-		st.Build.State, st.Build.Finished, st.Build.Message, st.Build.Code = BuildSucceeded, finished, "", ""
+		st.Build.State, st.Build.Finished, st.Build.Message, st.Build.Code, st.Build.Params = BuildSucceeded, finished, "", "", nil
 	})
 	m.publish(ctx, events.Event{
 		Type: "builder.recipe.built", Severity: events.SeverityInfo, Subject: obj.ID, Kind: Recipe.Name(), Scope: obj.Scope,
@@ -451,7 +451,7 @@ func (m *Module) buildEnded(ctx context.Context, job *jobs.Job) {
 		case job.State == jobs.StateCanceled || code == i18n.ErrCanceled.Code:
 			e = i18n.From(ErrBuildCanceled.New("what", what))
 		case job.Error != nil && job.Error.Message != "":
-			e.Message, e.Code = job.Error.Message, job.Error.Code
+			e.Message, e.Code, e.Params = job.Error.Message, job.Error.Code, job.Error.Params
 		}
 		now := time.Now().UTC()
 		m.markBuilds(ctx, job.ID, func(st *RecipeStatus) {
@@ -462,11 +462,11 @@ func (m *Module) buildEnded(ctx context.Context, job *jobs.Job) {
 				// No job builds the hash now, so the recipe's next
 				// reconcile starts a new one.
 				st.Build.State, st.Build.Started = BuildQueued, time.Time{}
-				st.Phase, st.Message, st.Code = store.PhasePending, "The build stopped with the panel or the builder and starts again.", ""
+				st.Phase, st.Message, st.Code, st.Params = store.PhasePending, "The build stopped with the panel or the builder and starts again.", "", nil
 				return
 			}
-			st.Build.State, st.Build.Message, st.Build.Code, st.Build.Finished = BuildFailed, e.Message, e.Code, now
-			st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
+			st.Build.State, st.Build.Message, st.Build.Code, st.Build.Params, st.Build.Finished = BuildFailed, e.Message, e.Code, e.Params, now
+			st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
 		})
 	}
 	m.kick(context.WithoutCancel(ctx))

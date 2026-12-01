@@ -125,6 +125,7 @@
   "format.tebibytes": "{value} TiB",
   "format.pebibytes": "{value} PiB",
   "format.perSecond": "{value}/s",
+  "format.none": "—",
   "error.core.already_exists": "{what} already exists.",
   "error.core.bad_request": "The request couldn't be read: {reason}.",
   "error.core.bad_value": "This value isn't valid: {reason}.",

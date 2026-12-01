@@ -16,6 +16,7 @@ import {
   TableRow,
 } from "@/design/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
+import { useFormat } from "@/lib/format";
 import {
   type Customer,
   customerState,
@@ -64,6 +65,7 @@ function matches(c: Customer, filter: Filter): boolean {
  */
 export function CustomersScreen({ opening: openAtStart = false }: { opening?: boolean }) {
   const intl = useIntl();
+  const f = useFormat();
   const navigate = useNavigate();
   const t = intl.formatMessage;
   const meterWords = useMeterWords();
@@ -153,7 +155,7 @@ export function CustomersScreen({ opening: openAtStart = false }: { opening?: bo
                       what: meterWords.title(worst.meter, worst.title),
                       percent: worst.percent ?? 0,
                     })
-                  : "—"}
+                  : f.none}
               </TableCell>
               <TableCell className="font-mono text-xs">{c.spec.billing?.service ?? ""}</TableCell>
             </TableRow>
@@ -183,7 +185,7 @@ export function CustomersScreen({ opening: openAtStart = false }: { opening?: bo
             </Link>
           </Button>
           {can("core.account.create") ? (
-            <Button onClick={() => setOpening(true)}>
+            <Button aria-haspopup="dialog" onClick={() => setOpening(true)}>
               <Plus aria-hidden="true" />
               {t(m("hosting.open.title"))}
             </Button>

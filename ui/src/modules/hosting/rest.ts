@@ -19,6 +19,13 @@ export default defineRest({
   icon: Users,
   settings: [
     {
+      id: "general",
+      title: m("hosting.settings.general"),
+      description: m("hosting.settings.generalHelp"),
+      page: screen("general"),
+      permission: "core.module.read",
+    },
+    {
       id: "emails",
       title: m("hosting.settings.emails"),
       description: m("hosting.settings.emailsHelp"),

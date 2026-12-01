@@ -341,7 +341,7 @@ function Tokens() {
     }
   };
   const create = viewing ? null : (
-    <Button onClick={() => setCreating(true)}>
+    <Button aria-haspopup="dialog" onClick={() => setCreating(true)}>
       <Plus aria-hidden="true" />
       {intl.formatMessage(t.tokenCreate)}
     </Button>

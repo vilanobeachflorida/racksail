@@ -39,7 +39,7 @@ type Sample struct {
 
 // DayValue is the highest usage of one day.
 type DayValue struct {
-	Day   string `json:"day" doc:"The day, as YYYY-MM-DD in UTC" example:"2026-10-19"`
+	Day   string `json:"day" format:"date" doc:"The day, as YYYY-MM-DD in UTC" example:"2026-10-19"`
 	Value int64  `json:"value" doc:"The highest usage measured that day"`
 }
 

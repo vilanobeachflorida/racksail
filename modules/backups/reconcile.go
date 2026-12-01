@@ -87,7 +87,7 @@ func (r *destinationReconciler) Apply(ctx context.Context, obj *store.Object[Des
 		if !ready {
 			msg := "Its repository is made once its volume on the storage pool is there."
 			st.ObservedGeneration = obj.Generation
-			st.Phase, st.Message, st.Code = store.PhasePending, msg, ""
+			st.Phase, st.Message, st.Code, st.Params = store.PhasePending, msg, "", nil
 			st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: conditionWaitingVolume, Message: msg, ObservedGeneration: obj.Generation}, now)
 			return st, nil
 		}
@@ -96,8 +96,8 @@ func (r *destinationReconciler) Apply(ctx context.Context, obj *store.Object[Des
 	st.ObservedGeneration = obj.Generation
 	if err != nil {
 		e := i18n.From(err)
-		st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
-		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: obj.Generation}, now)
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
+		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: obj.Generation}, now)
 		return st, err
 	}
 	for _, res := range results {
@@ -119,7 +119,7 @@ func (r *destinationReconciler) Apply(ctx context.Context, obj *store.Object[Des
 		}
 	}
 	st.Restic = ResticVersion
-	st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
+	st.Phase, st.Message, st.Code, st.Params = store.PhaseReady, "", "", nil
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: obj.Generation}, now)
 	return st, nil
 }

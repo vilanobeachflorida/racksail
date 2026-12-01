@@ -358,23 +358,23 @@ func (r machineReconciler) Apply(ctx context.Context, obj *store.Object[MachineS
 	}
 	if err != nil {
 		e := i18n.From(err)
-		st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
-		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: obj.Generation}, now)
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
+		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: obj.Generation}, now)
 		return st, err
 	}
 	if waitingBackup {
 		msg := "It is made once its backup, " + obj.Spec.Source.Backup + ", is there."
-		st.Phase, st.Message, st.Code = store.PhasePending, msg, ""
+		st.Phase, st.Message, st.Code, st.Params = store.PhasePending, msg, "", nil
 		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: conditionWaitingBackup, Message: msg, ObservedGeneration: obj.Generation}, now)
 		return st, nil
 	}
 	if waitingFor != "" {
 		msg := "It starts once the bridge " + waitingFor + " of its network is there."
-		st.Phase, st.Message, st.Code = store.PhasePending, msg, ""
+		st.Phase, st.Message, st.Code, st.Params = store.PhasePending, msg, "", nil
 		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: conditionWaiting, Message: msg, ObservedGeneration: obj.Generation}, now)
 		return st, nil
 	}
-	st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
+	st.Phase, st.Message, st.Code, st.Params = store.PhaseReady, "", "", nil
 	switch {
 	case st.State == "error":
 		st.Phase, st.Message = store.PhaseDegraded, "Incus reports the machine in an error state."
@@ -760,11 +760,11 @@ func (r isoReconciler) Apply(ctx context.Context, obj *store.Object[ISOSpec, ISO
 	}
 	if err != nil {
 		e := i18n.From(err)
-		st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
-		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: obj.Generation}, now)
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
+		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: obj.Generation}, now)
 		return st, err
 	}
-	st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
+	st.Phase, st.Message, st.Code, st.Params = store.PhaseReady, "", "", nil
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: obj.Generation}, now)
 	return st, nil
 }

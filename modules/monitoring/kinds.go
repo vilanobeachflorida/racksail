@@ -400,6 +400,7 @@ var Check = store.Define[CheckSpec, CheckStatus](store.KindInfo{
 			"resource": {Widget: "resource", Order: 11, Advanced: true}, "note": {Widget: "textarea", Order: 12, Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validateCheck)
 
 // AlertRule is monitoring.alert_rule.
@@ -431,6 +432,7 @@ var AlertRule = store.Define[AlertRuleSpec, AlertRuleStatus](store.KindInfo{
 			"condition.minSeverity": {Order: 12}, "condition.count": {Order: 13}, "condition.security": {Order: 14},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validateAlertRule)
 
 // SiteAnalytics is monitoring.site_analytics.

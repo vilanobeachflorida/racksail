@@ -214,6 +214,7 @@ var Plan = store.Define[PlanSpec, PlanStatus](store.KindInfo{
 			"shell": {Widget: "toggle"}, "dedicatedIp": {Widget: "toggle"},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 func init() {

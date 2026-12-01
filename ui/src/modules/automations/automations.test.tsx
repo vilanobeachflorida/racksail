@@ -288,6 +288,12 @@ describe("the automations screens", () => {
     );
   });
 
+  it("list workflows at the address the API keeps them at, too", async () => {
+    renderShell({ modules: [automations], messages, path: "/automations/workflows", api: api() });
+    expect(await screen.findByText("Deploy the shop")).toBeInTheDocument();
+    expect(screen.getByText("When something posts to its webhook")).toBeInTheDocument();
+  });
+
   it("say how each workflow last ran, or that it hasn't, once that is known", async () => {
     const nightly = {
       ...deploy,

@@ -169,7 +169,7 @@ function UsersScreen() {
             </p>
           </div>
           {allowed(`${kindNames.user}.create`) ? (
-            <Button onClick={() => setAdding(true)}>
+            <Button aria-haspopup="dialog" onClick={() => setAdding(true)}>
               <UserPlus aria-hidden="true" />
               {intl.formatMessage(m("shares.users.add"))}
             </Button>
@@ -248,7 +248,12 @@ function UsersScreen() {
         description={intl.formatMessage(m("shares.groups.description"))}
         actions={
           allowed(`${kindNames.group}.create`) ? (
-            <Button variant="outline" size="sm" onClick={() => setAddingGroup(true)}>
+            <Button
+              aria-haspopup="dialog"
+              variant="outline"
+              size="sm"
+              onClick={() => setAddingGroup(true)}
+            >
               <Plus aria-hidden="true" />
               {intl.formatMessage(m("shares.groups.add"))}
             </Button>

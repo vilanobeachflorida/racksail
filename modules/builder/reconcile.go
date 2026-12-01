@@ -188,8 +188,8 @@ func (m *Module) applyRecipe(ctx context.Context, obj *store.Object[RecipeSpec, 
 	}
 	fail := func(err error, reason string) (RecipeStatus, error) {
 		e := i18n.From(err)
-		st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
-		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: reason, Message: e.Message, Code: e.Code, ObservedGeneration: obj.Generation}, now)
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
+		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: reason, Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: obj.Generation}, now)
 		return st, err
 	}
 	results, err := run(ctx, steps)
@@ -220,23 +220,23 @@ func (m *Module) applyRecipe(ctx context.Context, obj *store.Object[RecipeSpec, 
 	}
 	if !known {
 		e := i18n.From(ErrNotBuildable.New("runtime", runtimeTitles[c.Runtime], "version", c.Version))
-		st.Phase, st.Message, st.Code = store.PhaseDegraded, e.Message, e.Code
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseDegraded, e.Message, e.Code, e.Params
 		if st.Active == nil {
 			st.Phase = store.PhaseFailed
 		}
-		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "NotBuildable", Message: e.Message, Code: e.Code, ObservedGeneration: obj.Generation}, now)
+		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "NotBuildable", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: obj.Generation}, now)
 		return st, nil
 	}
 	if install.State == BundleBuild {
 		switch b := st.Build; {
 		case m.building(ctx, b, hash):
 		case b != nil && b.Hash == hash && b.State == BuildFailed && b.Generation == obj.Generation:
-			msg := i18n.From(ErrBuildStopped.New("what", recipeTitle(c))).Message
+			e := ErrBuildStopped.New("what", recipeTitle(c))
 			if b.Message != "" {
-				msg = b.Message
+				e = &i18n.Error{Code: b.Code, Message: b.Message, Params: b.Params}
 			}
-			st.Phase, st.Message, st.Code = store.PhaseFailed, msg, b.Code
-			st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "BuildFailed", Message: msg, Code: b.Code, ObservedGeneration: obj.Generation}, now)
+			st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
+			st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "BuildFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: obj.Generation}, now)
 			return st, nil
 		case !queue:
 			return fail(fmt.Errorf("builder: the build of %s isn't installed", shortHash(hash)), "ApplyFailed")
@@ -253,7 +253,7 @@ func (m *Module) applyRecipe(ctx context.Context, obj *store.Object[RecipeSpec, 
 		} else if st.Active == nil {
 			msg = fmt.Sprintf("Compiling %s on this server.", recipeTitle(c))
 		}
-		st.Phase, st.Message, st.Code = store.PhasePending, msg, ""
+		st.Phase, st.Message, st.Code, st.Params = store.PhasePending, msg, "", nil
 		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "Building", Message: msg, ObservedGeneration: obj.Generation}, now)
 		return st, nil
 	}
@@ -290,17 +290,17 @@ func (m *Module) applyRecipe(ctx context.Context, obj *store.Object[RecipeSpec, 
 	if f := st.Failed; f != nil && f.Hash == hash && f.Generation == obj.Generation {
 		// Back on the build before, what runs on the recipe works; on a
 		// build that didn't work, with nothing to go back to, it doesn't.
-		st.Phase, st.Message, st.Code = store.PhaseFailed, f.Message, f.Code
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, f.Message, f.Code, f.Params
 		if f.SwitchedBack {
 			st.Phase = store.PhaseDegraded
 		}
-		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "SwitchFailed", Message: f.Message, Code: f.Code, ObservedGeneration: obj.Generation}, now)
+		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "SwitchFailed", Message: f.Message, Code: f.Code, Params: f.Params, ObservedGeneration: obj.Generation}, now)
 		return st, nil
 	}
 	if st.Active != nil && install.Size > 0 && st.Active.Hash == hash {
 		st.Active.Size = install.Size
 	}
-	st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
+	st.Phase, st.Message, st.Code, st.Params = store.PhaseReady, "", "", nil
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: obj.Generation}, now)
 	return st, nil
 }
@@ -356,7 +356,7 @@ func (m *Module) switchBack(ctx context.Context, obj *store.Object[RecipeSpec, R
 			failed = ErrSwitchBackFailed.Wrap(cause, "what", title, "reason", reason, "back", i18n.From(err).Message)
 		}
 	}
-	st.Failed = &SwitchFailure{Hash: a.to.Hash, Generation: obj.Generation, Message: failed.Message, Code: failed.Code, SwitchedBack: back, Time: now}
+	st.Failed = &SwitchFailure{Hash: a.to.Hash, Generation: obj.Generation, Message: failed.Message, Code: failed.Code, Params: failed.Params, SwitchedBack: back, Time: now}
 	if back {
 		m.publish(ctx, events.Event{
 			Type: "builder.recipe.switched_back", Severity: events.SeverityWarning, Subject: obj.ID, Kind: Recipe.Name(), Scope: obj.Scope,

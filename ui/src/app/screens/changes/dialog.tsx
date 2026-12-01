@@ -19,6 +19,7 @@ import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
 import { designMessages } from "@/design/messages";
 import { type ChangeSet, jobDone, type ResourceChange } from "@/lib/changes";
+import { codedText } from "@/lib/coded";
 import { useFollowJob } from "../jobs/follow";
 import { changeMessages as m } from "../messages";
 import type { ChangeFlow } from "./flow";
@@ -92,7 +93,9 @@ function Applied({
               <CircleX className="size-5 text-danger" aria-hidden="true" />
               {intl.formatMessage(job?.state === "canceled" ? m.canceled : m.failed)}
             </p>
-            {job?.error ? <p className="text-danger text-sm">{job.error.message}</p> : null}
+            {job?.error ? (
+              <p className="text-danger text-sm">{codedText(intl, job.error)}</p>
+            ) : null}
           </div>
         )}
         {job ? (

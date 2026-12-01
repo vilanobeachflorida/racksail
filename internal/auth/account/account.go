@@ -89,6 +89,8 @@ var Kind = store.Define[AccountSpec, AccountStatus](store.KindInfo{
 			"limits":   {Order: 4},
 		},
 	},
+	// An account's home holds the data of its resources, which their kinds' modules contribute.
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validate)
 
 func init() {

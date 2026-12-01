@@ -19,6 +19,7 @@ import {
   TableRow,
 } from "@/design/components/ui/table";
 import { useApi } from "@/lib/api/context";
+import { codedText } from "@/lib/coded";
 import { useFormat } from "@/lib/format";
 import {
   type CapacityTestSpec,
@@ -94,6 +95,7 @@ function CapacityTest() {
         <div className="flex flex-wrap gap-2">
           {allowed("performance.capacity_test.run") && kind ? (
             <Button
+              aria-haspopup="dialog"
               busy={busy}
               onClick={() =>
                 change.start(
@@ -121,7 +123,7 @@ function CapacityTest() {
 
       {status.phase === "failed" || status.phase === "degraded" ? (
         <Alert tone="danger" title={intl.formatMessage(m("performance.capacityTest.failed"))}>
-          {status.message}
+          {codedText(intl, status)}
         </Alert>
       ) : null}
 

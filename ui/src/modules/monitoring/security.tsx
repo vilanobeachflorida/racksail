@@ -14,6 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/design/components/ui/table";
+import { joinDetails } from "@/design/words";
 import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
 import { withKeys } from "@/lib/utils";
@@ -269,11 +270,13 @@ function Security() {
                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="text-sm">{e.message}</span>
                       <span className="text-muted-foreground text-xs">
-                        {kind ? intl.formatMessage(kind) : e.kind}
-                        {e.source ? ` · ${e.source}` : ""}
-                        {e.count && e.count > 1
-                          ? ` · ${intl.formatMessage(m("monitoring.security.times"), { count: e.count })}`
-                          : ""}
+                        {joinDetails(intl, [
+                          kind ? intl.formatMessage(kind) : e.kind,
+                          e.source,
+                          e.count &&
+                            e.count > 1 &&
+                            intl.formatMessage(m("monitoring.security.times"), { count: e.count }),
+                        ])}
                       </span>
                     </div>
                   </li>

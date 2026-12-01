@@ -203,6 +203,7 @@ function AddressesScreen() {
       actions={
         kind && allowed("network.address.create") ? (
           <Button
+            aria-haspopup="dialog"
             onClick={() => changes.start({ type: "edit", kind, initial: { role: "shared" } })}
           >
             <Plus aria-hidden="true" />
@@ -309,6 +310,7 @@ function AddressesScreen() {
                       !a.status?.routedHere &&
                       allowed("network.address.update") ? (
                         <Button
+                          aria-haspopup="dialog"
                           variant="outline"
                           size="sm"
                           onClick={() =>

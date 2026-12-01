@@ -46,6 +46,7 @@ function Providers() {
       actions={
         kind && allowed("network.failover_provider.create") ? (
           <Button
+            aria-haspopup="dialog"
             variant="outline"
             size="sm"
             onClick={() =>
@@ -121,6 +122,7 @@ function Providers() {
                   <div className="flex items-center justify-end gap-1">
                     {kind && allowed("network.failover_provider.read") ? (
                       <Button
+                        aria-haspopup="dialog"
                         variant="ghost"
                         size="icon-sm"
                         aria-label={intl.formatMessage(m("network.providers.refresh_named"), {
@@ -172,6 +174,7 @@ function NetworkSettings() {
         actions={
           kind && own && allowed("network.settings.update") ? (
             <Button
+              aria-haspopup="dialog"
               variant="outline"
               size="sm"
               onClick={() => changes.start({ type: "edit", kind, resource: own })}
@@ -199,6 +202,7 @@ function NetworkSettings() {
                 actions={
                   allowed("network.settings.update") ? (
                     <Button
+                      aria-haspopup="dialog"
                       size="sm"
                       variant="outline"
                       onClick={() =>

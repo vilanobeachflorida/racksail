@@ -21,6 +21,7 @@ import {
 import { ErrorState } from "@/design/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
 import { useApi } from "@/lib/api/context";
+import { codedText } from "@/lib/coded";
 import {
   deleteZone,
   runZoneAction,
@@ -297,7 +298,7 @@ function ZoneDetail({ initialTab }: { initialTab?: Tab }) {
           tone={phase === "failed" ? "danger" : "warning"}
           title={intl.formatMessage(m("dns.zone.problem"), { phase })}
         >
-          {z.status.message}
+          {codedText(intl, z.status)}
         </Alert>
       ) : null}
       {z.status?.dnssec?.waiting && !deleting ? (

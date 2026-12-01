@@ -19,6 +19,7 @@ import {
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
 import { toast } from "@/design/components/ui/toaster";
+import { codedText } from "@/lib/coded";
 import type { FieldHint } from "@/lib/forms/model";
 import type { JSONSchema } from "@/lib/schema";
 import { EventTimeline } from "../events/list";
@@ -43,9 +44,17 @@ import {
 import { useRouteKind } from "./layout";
 import { useResource } from "./queries";
 import { PhaseBadge, SchemaFields, type ValueContext, When } from "./values";
+import { statusWords } from "./words";
 
 /** The status fields every kind shares, which the status tab shows on their own. */
-const commonFields = new Set(["phase", "message", "code", "observedGeneration", "conditions"]);
+const commonFields = new Set([
+  "phase",
+  "message",
+  "code",
+  "params",
+  "observedGeneration",
+  "conditions",
+]);
 
 /** A resource's ID, which people copy into tickets, commands and the API. */
 function CopyID({ id }: { id: string }) {
@@ -122,7 +131,7 @@ function ConditionsTable({ conditions }: { conditions: Condition[] }) {
                   {c.reason}
                 </span>
               ) : null}
-              {c.message ? <p className="text-muted-foreground">{c.message}</p> : null}
+              {c.message ? <p className="text-muted-foreground">{codedText(intl, c)}</p> : null}
             </td>
             <td className="py-2 text-muted-foreground">
               <When time={c.lastTransitionTime} />
@@ -236,7 +245,7 @@ export default function ResourceDetail() {
     kind && data
       ? {
           path: resourcePath(kind, data.id),
-          title: resourceTitle(kind, data),
+          title: resourceTitle(kind, data, intl),
           what: kindTitle(intl, kind),
         }
       : null,
@@ -261,13 +270,13 @@ export default function ResourceDetail() {
     (k) => !commonFields.has(k),
   );
   const actions = (kind.actions ?? []).filter((a) => may(a.name));
-  const subtitle = resourceSubtitle(kind, data);
+  const subtitle = resourceSubtitle(kind, data, intl);
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1">
           <p className="text-muted-foreground text-sm">{kindTitle(intl, kind)}</p>
-          <h1 className="break-words font-semibold text-2xl">{resourceTitle(kind, data)}</h1>
+          <h1 className="break-words font-semibold text-2xl">{resourceTitle(kind, data, intl)}</h1>
           {subtitle ? <p className="text-muted-foreground">{subtitle}</p> : null}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <PhaseBadge phase={phase} />
@@ -306,6 +315,7 @@ export default function ResourceDetail() {
             ) : null}
             {may("delete") ? (
               <Button
+                aria-haspopup="dialog"
                 variant="outline"
                 onClick={() =>
                   changes.launch({
@@ -330,7 +340,7 @@ export default function ResourceDetail() {
           tone={phase === "failed" ? "danger" : "warning"}
           title={intl.formatMessage(m.phase, { phase })}
         >
-          {status.message}
+          {codedText(intl, status)}
         </Alert>
       ) : null}
 
@@ -380,7 +390,11 @@ export default function ResourceDetail() {
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <PhaseBadge phase={phase} />
-              <p>{status.message || intl.formatMessage(m.phaseHelp, { phase })}</p>
+              <p>
+                {status.message
+                  ? codedText(intl, status)
+                  : intl.formatMessage(m.phaseHelp, { phase })}
+              </p>
               <p className="text-muted-foreground text-xs">
                 {intl.formatMessage(m.observed, {
                   observed: status.observedGeneration ?? 0,
@@ -412,7 +426,12 @@ export default function ResourceDetail() {
                   schema={statusSchema}
                   base=""
                   only={extraStatus}
-                  context={{ ...context, root: statusSchema ?? {}, hints: {}, labels: "status" }}
+                  context={{
+                    ...context,
+                    root: statusSchema ?? {},
+                    hints: {},
+                    words: statusWords(intl, kind.name),
+                  }}
                 />
               </CardContent>
             </Card>

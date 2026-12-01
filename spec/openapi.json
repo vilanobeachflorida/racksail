@@ -246,6 +246,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -490,6 +495,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -727,6 +737,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -1282,6 +1297,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -1698,6 +1718,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "path": {
             "description": "Where the file is on the server",
@@ -2130,6 +2155,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -4256,6 +4286,7 @@
           },
           "ended": {
             "description": "When it ended",
+            "format": "date-time",
             "type": "string"
           },
           "error": {
@@ -4268,6 +4299,7 @@
           },
           "queued": {
             "description": "When it was started",
+            "format": "date-time",
             "type": "string"
           },
           "scope": {
@@ -4973,6 +5005,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -5103,6 +5140,10 @@
       "BackupInfo": {
         "additionalProperties": false,
         "properties": {
+          "archiveReason": {
+            "description": "Why the portable account archive lists the kind's resources without their data, which backups and restores take",
+            "type": "string"
+          },
           "covered": {
             "description": "Whether backups, restores and the portable account archive cover the kind",
             "type": "boolean"
@@ -5377,6 +5418,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -5902,6 +5948,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -6398,6 +6449,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "pending": {
             "description": "The destinations still opening with the key this one replaced",
@@ -6928,6 +6984,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -7328,6 +7389,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -7659,6 +7725,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -8243,6 +8314,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -8741,6 +8817,11 @@
             "description": "Why it failed, in English",
             "type": "string"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "rebuild": {
             "description": "Whether it builds again a bundle that is installed, as the rebuild action does",
             "type": "boolean"
@@ -9103,6 +9184,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -9689,6 +9775,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "path": {
             "description": "Where the recipe's build is installed",
             "type": "string"
@@ -9786,6 +9877,11 @@
           "message": {
             "description": "What went wrong and where the switch ended, in English",
             "type": "string"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "switchedBack": {
             "description": "Whether the build in use before is back; otherwise there was none, or going back to it failed too",
@@ -10040,6 +10136,11 @@
           "official": {
             "description": "Whether the catalog is Racksail's own, signed by a key built into the panel",
             "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -10476,6 +10577,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -11187,6 +11293,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "paths": {
             "description": "The files and directories copied",
             "items": {
@@ -11473,6 +11584,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -11799,6 +11915,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -11917,6 +12038,13 @@
           "roles": {
             "description": "The server's roles",
             "items": {
+              "enum": [
+                "web",
+                "database",
+                "dns",
+                "storage",
+                "vms"
+              ],
               "type": "string"
             },
             "type": [
@@ -11981,6 +12109,13 @@
           },
           "role": {
             "description": "The role it lacks",
+            "enum": [
+              "web",
+              "database",
+              "dns",
+              "storage",
+              "vms"
+            ],
             "type": "string"
           }
         },
@@ -12301,6 +12436,11 @@
           "online": {
             "description": "Whether the server's agent is connected to the panel",
             "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "peers": {
             "description": "The addresses of the cluster's other servers, the panel's included, that the server's firewall lets in",
@@ -12635,6 +12775,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -12794,6 +12939,15 @@
           },
           "format": {
             "description": "How the value is shown: text, date, bytes, duration, status, badge or link",
+            "enum": [
+              "text",
+              "date",
+              "bytes",
+              "duration",
+              "status",
+              "badge",
+              "link"
+            ],
             "type": "string"
           }
         },
@@ -12822,6 +12976,11 @@
             "description": "The generation of the settings the condition was found for",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "reason": {
             "description": "Machine-readable reason in CamelCase",
@@ -13650,6 +13809,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -14402,6 +14566,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -14950,6 +15119,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "parent": {
             "description": "The interface it sits on",
             "type": "string"
@@ -15419,6 +15593,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -19939,6 +20118,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -20273,6 +20457,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -21024,6 +21213,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -21503,6 +21697,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "passwordApplied": {
             "description": "The password the server was last given, as a reference",
@@ -22105,6 +22304,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -22836,6 +23040,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -23271,6 +23480,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -23622,6 +23836,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -23938,6 +24157,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -24646,6 +24870,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -25391,6 +25620,11 @@
           "message": {
             "description": "What went wrong, in English",
             "type": "string"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           }
         },
         "required": [
@@ -26513,6 +26747,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -27042,6 +27281,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -27807,6 +28051,29 @@
         ],
         "type": "object"
       },
+      "HardwareProblem": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The error code that translates the message",
+            "type": "string"
+          },
+          "message": {
+            "description": "What the machine lacks, in English",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "HealthCheck": {
         "additionalProperties": false,
         "properties": {
@@ -28097,6 +28364,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -28720,6 +28992,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -28986,6 +29263,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -29188,6 +29470,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -29553,9 +29840,18 @@
             "description": "Whether the address is in the range carriers use for their own NAT",
             "type": "boolean"
           },
-          "error": {
-            "description": "Why no address was found, such as a connection without IPv6",
+          "code": {
+            "description": "The error code that translates the error",
             "type": "string"
+          },
+          "error": {
+            "description": "Why no address was found, such as a connection without IPv6, in English",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "source": {
             "description": "The service that answered",
@@ -29668,6 +29964,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -29966,6 +30267,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -30478,6 +30784,11 @@
             "format": "double",
             "type": "number"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -30809,6 +31120,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -30985,6 +31301,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "peers": {
             "description": "How many peers it has",
@@ -31547,6 +31868,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -32342,6 +32668,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "pending": {
             "description": "How many notices it couldn't be told yet, which are sent again with longer pauses in between, for up to a week",
             "format": "int64",
@@ -32712,6 +33043,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -32828,6 +33164,7 @@
             "examples": [
               "2026-10-19"
             ],
+            "format": "date",
             "type": "string"
           },
           "value": {
@@ -33135,6 +33472,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -33499,6 +33841,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -34078,6 +34425,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -34662,6 +35014,11 @@
           "panel": {
             "$ref": "#/components/schemas/HostingPanelStatus",
             "description": "Whether the panel is served under the reseller's host name"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -35899,6 +36256,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -37130,6 +37492,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -37391,6 +37758,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -38526,6 +38898,11 @@
             "description": "Whether the address the domain's settings name carries another account's mail now, so the domain's mail leaves from another",
             "type": "boolean"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -39270,6 +39647,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -39992,6 +40374,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -40298,6 +40685,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -41030,6 +41422,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -41277,6 +41674,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -41775,6 +42177,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "code": {
+            "description": "The error code that translates the message",
+            "type": "string"
+          },
           "createdAt": {
             "description": "When it was installed",
             "format": "date-time",
@@ -41836,7 +42242,7 @@
             "type": "boolean"
           },
           "message": {
-            "description": "Why it isn't ready, when it isn't",
+            "description": "Why it isn't ready, when it isn't, in English",
             "type": "string"
           },
           "module": {
@@ -41854,6 +42260,11 @@
           "official": {
             "description": "Whether it came from Racksail's own catalog or a module",
             "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "How it is: ready while its health checks pass",
@@ -44225,6 +44636,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "pending": {
             "description": "Imports previewed and not applied yet, which become imports once they are",
             "items": {
@@ -44614,7 +45030,7 @@
           "hardwareProblems": {
             "description": "Why the module can't be turned on on this server",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/HardwareProblem"
             },
             "type": [
               "array",
@@ -44787,6 +45203,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -45515,6 +45936,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -45928,6 +46354,7 @@
             "examples": [
               "2026-10-19"
             ],
+            "format": "date",
             "type": "string"
           },
           "size": {
@@ -46591,6 +47018,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -47952,6 +48384,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -48194,6 +48631,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -49089,6 +49531,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -49579,6 +50026,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -49962,6 +50414,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -50300,6 +50757,11 @@
               "array",
               "null"
             ]
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -50735,6 +51197,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -51292,6 +51759,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -51636,6 +52108,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -52026,6 +52503,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -53381,6 +53863,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -53718,6 +54205,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -54245,6 +54737,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -54872,6 +55369,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -55275,6 +55777,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -55537,6 +56044,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -56657,6 +57169,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -57051,6 +57568,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -57212,6 +57734,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -57438,6 +57965,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -59498,6 +60030,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -60154,6 +60691,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -60466,6 +61008,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -60873,6 +61420,11 @@
           "packages": {
             "$ref": "#/components/schemas/PackagesStatus",
             "description": "The last upgrade of the server's packages"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -61803,6 +62355,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -62266,6 +62823,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "path": {
             "description": "Where the share's data is on the server",
             "type": "string"
@@ -62683,6 +63245,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "passwordApplied": {
             "description": "The version of the password Samba and the WebDAV server have",
             "type": "string"
@@ -63004,6 +63571,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -63124,18 +63696,28 @@
       "Skipped": {
         "additionalProperties": false,
         "properties": {
+          "code": {
+            "description": "The error code that translates the reason",
+            "type": "string"
+          },
           "module": {
             "description": "The module's id",
             "type": "string"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "reason": {
-            "description": "Why it isn't turned on, such as hardware the server lacks",
+            "description": "Why it isn't turned on, such as hardware the server lacks, in English",
             "type": "string"
           }
         },
         "required": [
           "module",
-          "reason"
+          "reason",
+          "code"
         ],
         "type": "object"
       },
@@ -63505,6 +64087,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -63957,6 +64544,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "pendingSectors": {
             "description": "Sectors waiting to be moved after they failed to read",
@@ -64905,6 +65497,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "parity": {
             "$ref": "#/components/schemas/ParityReport",
             "description": "A parity pool's parity"
@@ -65381,6 +65978,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -65724,6 +66326,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "path": {
             "description": "Where the volume is on the server",
@@ -66219,6 +66826,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -67204,6 +67816,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "passwordSet": {
             "description": "Whether the user has a password",
             "type": "boolean"
@@ -68084,6 +68701,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "path": {
             "description": "Where the image is on the server",
             "type": "string"
@@ -68808,6 +69430,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -69641,6 +70268,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -71476,6 +72108,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -72335,6 +72972,11 @@
               "null"
             ]
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "patch": {
             "description": "The patch release installed",
             "type": "string"
@@ -73147,6 +73789,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
             "enum": [
@@ -73662,6 +74309,11 @@
             "description": "The generation the reconciler last acted on",
             "format": "int64",
             "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "phase": {
             "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
@@ -171830,7 +172482,7 @@
           "Virtual machines"
         ],
         "x-racksail-kind": "vms.iso",
-        "x-racksail-operation": "send",
+        "x-racksail-operation": "upload piece",
         "x-racksail-permission": "vms.iso.create",
         "x-racksail-risk": "low"
       }

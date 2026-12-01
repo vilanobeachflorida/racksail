@@ -12,6 +12,7 @@ import { Field, Label } from "@/design/components/ui/field";
 import { Input, Textarea } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
+import { joinDetails } from "@/design/words";
 import { useApi } from "@/lib/api/context";
 import {
   base,
@@ -31,6 +32,7 @@ import {
   BackupsScreen,
   frequencyMessages,
   Gate,
+  PathText,
   ScreenHeader,
   typeMessages,
   useBackupsChange,
@@ -172,8 +174,7 @@ function PolicyForm({ policy }: { policy?: Policy }) {
               required
               readOnly={policy !== undefined}
               pattern="[a-z][a-z0-9\-]{0,39}"
-              placeholder="nightly"
-              translate="no"
+              placeholder={intl.formatMessage(m("backups.policyForm.namePlaceholder"))}
               onChange={(e) => setName(e.target.value.toLowerCase())}
             />
           </Field>
@@ -356,8 +357,12 @@ function PolicyForm({ policy }: { policy?: Policy }) {
                     >
                       <span>{d.spec.name}</span>
                       <span className="font-normal text-muted-foreground text-xs">
-                        {intl.formatMessage(typeMessages[d.spec.type])}
-                        {d.status?.location ? ` · ${d.status.location}` : ""}
+                        {joinDetails(intl, [
+                          intl.formatMessage(typeMessages[d.spec.type]),
+                          d.status?.location ? (
+                            <PathText key="location" path={d.status.location} className="text-xs" />
+                          ) : null,
+                        ])}
                       </span>
                     </Label>
                   </li>

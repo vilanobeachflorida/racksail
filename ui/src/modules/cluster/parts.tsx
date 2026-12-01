@@ -75,7 +75,7 @@ export function refusalText(intl: IntlShape, refusal: Refusal | undefined): stri
     return "";
   }
   return intl.formatMessage(m(`cluster.refusal.${refusal.code}`), {
-    role: refusal.role ? intl.formatMessage(m(`cluster.role.${refusal.role as Role}`)) : "",
+    role: refusal.role ? intl.formatMessage(m(`cluster.role.${refusal.role}`)) : "",
     label: refusal.label ?? "",
     count: refusal.count ?? 0,
     percent: refusal.percent ?? 0,

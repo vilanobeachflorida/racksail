@@ -18,8 +18,10 @@ export type Phase = "pending" | "applying" | "ready" | "degraded" | "failed" | "
 /** The shared part of every kind's status. */
 export interface CommonStatus {
   phase?: Phase;
+  /** The panel's English, which codedText says in the person's language with code and params. */
   message?: string;
   code?: string;
+  params?: Record<string, unknown> | null;
   observedGeneration?: number;
   conditions?: Condition[] | null;
 }
@@ -30,6 +32,7 @@ export interface Condition {
   reason?: string;
   message?: string;
   code?: string;
+  params?: Record<string, unknown> | null;
   observedGeneration?: number;
   lastTransitionTime: string;
 }
@@ -130,17 +133,39 @@ export function textAt(value: unknown, path: string | undefined): string {
       : "";
 }
 
+/**
+ * The text of the field that names a resource or says more under its
+ * name: one of the field's choices in its words, given the person's
+ * catalogs, as a database server's engine is, or the value itself.
+ */
+function nameText(
+  kind: Kind | undefined,
+  resource: Pick<Resource, "spec">,
+  field: string | undefined,
+  intl: IntlShape | undefined,
+): string {
+  const text = textAt(resource.spec, field);
+  return intl && kind && field && text !== ""
+    ? kindText(intl, kind.name, `values.${field}.${text}`, text)
+    : text;
+}
+
 /** What a resource is called: its kind's title field, or its ID. */
 export function resourceTitle(
   kind: Kind | undefined,
   resource: Pick<Resource, "id" | "spec">,
+  intl?: IntlShape,
 ): string {
-  return textAt(resource.spec, kind?.ui.titleField) || resource.id;
+  return nameText(kind, resource, kind?.ui.titleField, intl) || resource.id;
 }
 
 /** The line under a resource's name, from its kind's subtitle field. */
-export function resourceSubtitle(kind: Kind | undefined, resource: Pick<Resource, "spec">): string {
-  return textAt(resource.spec, kind?.ui.subtitleField);
+export function resourceSubtitle(
+  kind: Kind | undefined,
+  resource: Pick<Resource, "spec">,
+  intl?: IntlShape,
+): string {
+  return nameText(kind, resource, kind?.ui.subtitleField, intl);
 }
 
 /** The shared part of a resource's status. */
@@ -272,36 +297,6 @@ export function actionSummary(
     `actions.${action.name}.description`,
     action.description || action.summary,
   );
-}
-
-/**
- * A field's label when a catalog has one, a spec field's or, with
- * part status, a status field's; forms fall back on the schema.
- */
-export function fieldLabel(
-  intl: IntlShape,
-  kind: string,
-  path: string,
-  part: "fields" | "status" = "fields",
-): string | undefined {
-  const id = kindMessageId(kind, `${part}.${path}`);
-  return Object.hasOwn(intl.messages, id) ? intl.formatMessage({ id }) : undefined;
-}
-
-/** The name of one of a field's choices when a catalog has one, such as a severity's. */
-export function valueLabel(
-  intl: IntlShape,
-  kind: string,
-  path: string,
-  value: string,
-): string | undefined {
-  const id = kindMessageId(kind, `values.${path}.${value}`);
-  return Object.hasOwn(intl.messages, id) ? intl.formatMessage({ id }) : undefined;
-}
-
-/** A field group's name. */
-export function groupLabel(intl: IntlShape, kind: string, group: string): string {
-  return kindText(intl, kind, `groups.${group}`, group);
 }
 
 /** What a module is called: its UI's name, the panel's own word for the core, or its id. */

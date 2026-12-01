@@ -62,6 +62,14 @@ export interface SchemaFormProps {
   problemPrefix?: string;
   /** A translated label for a field, when there is one; the schema's title otherwise. */
   label?: (field: FieldNode) => string | undefined;
+  /** A translated help text for a field, when there is one; the schema's description otherwise. */
+  help?: (field: FieldNode) => string | undefined;
+  /**
+   * A translated example for a field to show while it's empty, when there
+   * is one; the hint's placeholder or, for text, the schema's first example
+   * otherwise.
+   */
+  placeholder?: (field: FieldNode) => string | undefined;
   /** A translated name for a group of fields. */
   groupLabel?: (name: string) => string;
   /** A translated name for one of a field's choices, when there is one; the value itself otherwise. */
@@ -182,9 +190,20 @@ function labelFor(field: FieldNode, props: SchemaFormProps): string {
   return props.label?.(field) ?? field.schema.title ?? humanize(field.key);
 }
 
+/** What a field typed into shows while it's empty, in the person's language when there are words for it. */
+function placeholderFor(field: FieldNode, props: SchemaFormProps): string | undefined {
+  const example = field.schema.examples?.[0];
+  return (
+    props.placeholder?.(field) ??
+    field.hint.placeholder ??
+    (field.kind === "string" && typeof example === "string" && example !== "" ? example : undefined)
+  );
+}
+
 function UnitInput({
   field,
   label,
+  placeholder,
   value,
   units,
   onChange,
@@ -193,6 +212,7 @@ function UnitInput({
 }: {
   field: FieldNode;
   label: string;
+  placeholder: string | undefined;
   value: number | undefined;
   units: readonly (readonly [string, number])[];
   onChange: (next: number | undefined) => void;
@@ -215,7 +235,7 @@ function UnitInput({
           onChange(Number.isNaN(n) ? undefined : Math.round(n * size));
         }}
         onBlur={onBlur}
-        placeholder={field.hint.placeholder}
+        placeholder={placeholder}
       />
       <Select
         value={String(unit)}
@@ -292,7 +312,7 @@ function FieldView({ field, ctx }: { field: FieldNode; ctx: Context }) {
   const value = getAt(ctx.value, field.path);
   const label = labelFor(field, ctx.props);
   const error = ctx.errors[field.path];
-  const description = field.schema.description;
+  const description = ctx.props.help?.(field) ?? field.schema.description;
   const locked = ctx.mode === "update" && field.hint.createOnly;
   const required = field.required;
   const requiredLabel = intl.formatMessage(m.formRequiredMark);
@@ -443,7 +463,7 @@ function FieldView({ field, ctx }: { field: FieldNode; ctx: Context }) {
               placeholder={
                 ctx.mode === "update"
                   ? intl.formatMessage(m.formSecretUnchanged)
-                  : field.hint.placeholder
+                  : placeholderFor(field, ctx.props)
               }
             />
           );
@@ -453,10 +473,13 @@ function FieldView({ field, ctx }: { field: FieldNode; ctx: Context }) {
         if (field.kind === "enum" || field.hint.widget === "select" || resources) {
           const options: readonly { value: string; label?: string }[] =
             resources ??
-            (field.schema.enum ?? []).map((o) => ({
-              value: String(o),
-              label: ctx.props.optionLabel?.(field, String(o)),
-            }));
+            (field.schema.enum ?? [])
+              // An empty choice is what the select shows before one is made, not one of them.
+              .filter((o) => o !== null && o !== "")
+              .map((o) => ({
+                value: String(o),
+                label: ctx.props.optionLabel?.(field, String(o)),
+              }));
           return (
             <Select
               value={value === undefined || value === null ? "" : String(value)}
@@ -487,6 +510,7 @@ function FieldView({ field, ctx }: { field: FieldNode; ctx: Context }) {
             <UnitInput
               field={field}
               label={label}
+              placeholder={placeholderFor(field, ctx.props)}
               control={control}
               value={typeof value === "number" ? value : undefined}
               units={field.hint.widget === "size" ? sizeUnits : durationUnits}
@@ -511,7 +535,7 @@ function FieldView({ field, ctx }: { field: FieldNode; ctx: Context }) {
               }}
               onBlur={blur}
               disabled={locked}
-              placeholder={field.hint.placeholder}
+              placeholder={placeholderFor(field, ctx.props)}
             />
           );
         }
@@ -534,7 +558,7 @@ function FieldView({ field, ctx }: { field: FieldNode; ctx: Context }) {
               onChange={(e) => set(e.target.value === "" ? undefined : e.target.value)}
               onBlur={blur}
               disabled={locked}
-              placeholder={field.hint.placeholder}
+              placeholder={placeholderFor(field, ctx.props)}
             />
           );
         }
@@ -548,9 +572,7 @@ function FieldView({ field, ctx }: { field: FieldNode; ctx: Context }) {
             onBlur={blur}
             disabled={locked}
             maxLength={field.schema.maxLength}
-            placeholder={
-              field.hint.placeholder ?? (field.schema.examples?.[0] as string | undefined)
-            }
+            placeholder={placeholderFor(field, ctx.props)}
             spellCheck={format ? false : undefined}
           />
         );
@@ -620,10 +642,10 @@ function JsonField({
 
 /**
  * A form generated from a JSON Schema and the kind's UI hints: fields in
- * their groups, defaults filled in, help from the schema's descriptions,
- * problems shown as people leave each field, and rarely needed settings in
- * an Advanced section. Every kind gets a usable screen from it before it
- * has one of its own.
+ * their groups, defaults filled in, help from the catalogs or else the
+ * schema's descriptions, problems shown as people leave each field, and
+ * rarely needed settings in an Advanced section. Every kind gets a usable
+ * screen from it before it has one of its own.
  */
 export function SchemaForm(props: SchemaFormProps) {
   const intl = useDesignIntl();

@@ -447,8 +447,11 @@ func TestLookupAddress(t *testing.T) {
 	res = mc.step(t, false, LookupAddress.Step(AddressInput{Family: 4}))
 	got = PublicAddress{}
 	_ = json.Unmarshal(res.Output, &got)
-	if got.Address != "" || got.Error == "" {
+	if got.Address != "" || got.Error == "" || got.Code != ErrAddressUnreached.Code || got.Params["family"] != "4" {
 		t.Errorf("no answer: %+v", got)
+	}
+	if p := got.Problem(); !errors.Is(p, ErrAddressUnreached) || p.Message != got.Error {
+		t.Errorf("the problem a status shows: %+v", p)
 	}
 	if err := (AddressInput{Family: 5}).Validate(); err == nil {
 		t.Error("family 5 passed")

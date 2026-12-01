@@ -107,6 +107,7 @@ var (
 				"comment": {Order: 5, Advanced: true},
 			},
 		},
+		Backup: store.Backup{SettingsOnly: true},
 	})
 
 	Nameservers = store.Define[NameserversSpec, NameserversStatus](store.KindInfo{
@@ -120,6 +121,7 @@ var (
 			Icon: "server", Columns: []store.Column{{Field: "spec.hosts"}, {Field: "status.zones"}, {Field: "status.phase", Format: "status"}},
 			Fields: map[string]store.FieldHint{"hosts": {Order: 0}, "contact": {Order: 1}},
 		},
+		Backup: store.Backup{SettingsOnly: true},
 	})
 
 	Secondary = store.Define[SecondarySpec, SecondaryStatus](store.KindInfo{
@@ -139,6 +141,7 @@ var (
 				"tsigKey": {Order: 8, Sensitive: true, Widget: "password"},
 			},
 		},
+		Backup: store.Backup{SettingsOnly: true},
 	})
 
 	Connection = store.Define[ConnectionSpec, ConnectionStatus](store.KindInfo{
@@ -160,6 +163,7 @@ var (
 				"secret": {Order: 3, Sensitive: true, Widget: "password"},
 			},
 		},
+		Backup: store.Backup{SettingsOnly: true},
 	})
 
 	Settings = store.Define[SettingsSpec, SettingsStatus](store.KindInfo{
@@ -178,6 +182,7 @@ var (
 			},
 			Fields: map[string]store.FieldHint{"ttl": {Widget: "duration"}},
 		},
+		Backup: store.Backup{SettingsOnly: true},
 	})
 )
 

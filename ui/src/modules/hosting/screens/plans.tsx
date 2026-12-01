@@ -14,6 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/design/components/ui/table";
+import { joinDetails } from "@/design/words";
 import { useFormat } from "@/lib/format";
 import { type Plan, usePlans, useResellers } from "../api";
 import { formatAmount } from "../components";
@@ -42,7 +43,7 @@ export function PlanHighlights({ plan }: { plan: Plan }) {
       }),
     );
   }
-  return <span className="text-muted-foreground text-sm">{parts.join(" · ")}</span>;
+  return <span className="text-muted-foreground text-sm">{joinDetails(intl, parts)}</span>;
 }
 
 /**

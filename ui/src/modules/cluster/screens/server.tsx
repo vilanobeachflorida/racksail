@@ -12,6 +12,7 @@ import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
+import { codedText } from "@/lib/coded";
 import { asResource, type JoinTicket, newToken, useServer } from "../api";
 import { m } from "../m";
 import {
@@ -102,19 +103,20 @@ function ServerDetail() {
         </div>
         <div className="flex flex-wrap gap-2">
           {allowed("cluster.server.refresh") ? (
-            <Button variant="outline" onClick={() => launch("refresh")}>
+            <Button aria-haspopup="dialog" variant="outline" onClick={() => launch("refresh")}>
               <RefreshCw aria-hidden="true" />
               {t(m("cluster.server.refresh"))}
             </Button>
           ) : null}
           {joined && allowed("cluster.server.upgrade") ? (
-            <Button variant="outline" onClick={() => launch("upgrade")}>
+            <Button aria-haspopup="dialog" variant="outline" onClick={() => launch("upgrade")}>
               <ArrowUpCircle aria-hidden="true" />
               {t(m("cluster.server.upgrade"))}
             </Button>
           ) : null}
           {!joined && allowed("cluster.server.join") ? (
             <Button
+              aria-haspopup="dialog"
               variant="outline"
               onClick={() =>
                 change.start(
@@ -149,6 +151,7 @@ function ServerDetail() {
           ) : null}
           {allowed("cluster.server.delete") ? (
             <Button
+              aria-haspopup="dialog"
               variant="outline"
               onClick={() =>
                 changes.launch({
@@ -165,7 +168,7 @@ function ServerDetail() {
         </div>
       </header>
       {st?.message ? (
-        <Alert tone={st.phase === "ready" ? "info" : "warning"}>{st.message}</Alert>
+        <Alert tone={st.phase === "ready" ? "info" : "warning"}>{codedText(intl, st)}</Alert>
       ) : null}
       {ticket ? <TicketView ticket={ticket} /> : null}
       <PanelOnlyNote

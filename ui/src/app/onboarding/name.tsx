@@ -92,6 +92,7 @@ export default function NameStep({ wizard, onDone }: StepProps) {
             translate="no"
             autoCapitalize="none"
             spellCheck={false}
+            translate="no"
           />
         </Field>
         <ul className="flex flex-col gap-2" aria-live="polite">
@@ -131,6 +132,7 @@ export default function NameStep({ wizard, onDone }: StepProps) {
                   placeholder={`ns${i + 1}.example.com`}
                   autoCapitalize="none"
                   spellCheck={false}
+                  translate="no"
                 />
               </Field>
             ))}

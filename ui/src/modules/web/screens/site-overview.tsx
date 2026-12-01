@@ -30,6 +30,7 @@ import { Meter } from "./meter";
 /** How the site is doing now, what it runs on, its scheduled jobs and its staging copy. */
 export function Overview({ site, kind }: { site: Site; kind: Kind }) {
   const intl = useIntl();
+  const format = useFormat();
   const st = site.status;
   const runtime = st?.runtime;
   return (
@@ -75,7 +76,7 @@ export function Overview({ site, kind }: { site: Site; kind: Kind }) {
                 {st.url.replace(/^https:\/\//, "")}
               </a>
             ) : (
-              "—"
+              format.none
             )}
           </Fact>
           <Fact label={intl.formatMessage(m("web.overview.runtime"))}>
@@ -109,7 +110,7 @@ export function Overview({ site, kind }: { site: Site; kind: Kind }) {
               : intl.formatMessage(m("web.overview.noFramework"))}
           </Fact>
           <Fact label={intl.formatMessage(m("web.overview.directory"))}>
-            <span className="break-all font-mono text-xs">{st?.dir ?? "—"}</span>
+            <span className="break-all font-mono text-xs">{st?.dir ?? format.none}</span>
           </Fact>
           <Fact label={intl.formatMessage(m("web.overview.database"))}>
             {st?.database
@@ -173,7 +174,7 @@ function Usage({ site }: { site: Site }) {
             />
             <Meter
               label={intl.formatMessage(m("web.overview.cpu"))}
-              value={cpu === undefined ? "—" : format.percent(cpu)}
+              value={cpu === undefined ? format.none : format.percent(cpu)}
               detail={
                 cpuLimit
                   ? intl.formatMessage(m("web.overview.of"), {
@@ -184,7 +185,7 @@ function Usage({ site }: { site: Site }) {
               values={pairs.map(([a, b]) => cpuShare(a, b) ?? null)}
               series={1}
               chartLabel={intl.formatMessage(m("web.overview.cpuChart"), {
-                now: cpu === undefined ? "—" : format.percent(cpu),
+                now: cpu === undefined ? format.none : format.percent(cpu),
               })}
             />
             <Meter
@@ -272,6 +273,7 @@ function Jobs({ site, kind }: { site: Site; kind: Kind }) {
             </span>
             {mayRun ? (
               <Button
+                aria-haspopup="dialog"
                 variant="outline"
                 size="sm"
                 busy={flow.busy}
@@ -356,6 +358,7 @@ function Staging({ site, kind }: { site: Site; kind: Kind }) {
             </div>
           ) : null}
           <Button
+            aria-haspopup="dialog"
             variant="outline"
             busy={flow.busy}
             onClick={() =>
