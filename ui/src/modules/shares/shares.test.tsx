@@ -895,10 +895,13 @@ describe("the shares settings", () => {
     status: { phase: "ready" },
   };
 
-  /** Shows the settings; what is sent to change them lands in the result's body. */
-  function showSettings(): { body?: unknown } {
+  /**
+   * Shows the settings to someone with the permissions can gives, or all of
+   * them; what is sent to change them lands in the result's body.
+   */
+  function showSettings(can?: (permission: string) => boolean): { body?: unknown } {
     const sent: { body?: unknown } = {};
-    show("/settings/shares/general", {
+    const routes: Record<string, Route> = {
       "GET /api/v1/kinds": () => json({ kinds: [shareKind, userKind, groupKind, moduleKind] }),
       "GET /api/v1/modules/shares": () =>
         json({
@@ -915,9 +918,32 @@ describe("the shares settings", () => {
           changeSet({ id: "chg_settings", title: "Change the shares module's settings" }),
         );
       },
-    });
+    };
+    show("/settings/shares/general", routes, can);
     return sent;
   }
+
+  it("show someone who may only see them every setting turned off, and why", async () => {
+    showSettings((permission) => permission !== "core.module.update");
+    const macs = await screen.findByRole("switch", { name: "Announce to Macs" });
+    expect(
+      screen.getByText("Only someone who may change modules can change these."),
+    ).toBeInTheDocument();
+    expect(macs).toBeChecked();
+    expect(macs).toBeDisabled();
+    expect(screen.getByRole("spinbutton", { name: "Lockout minutes" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview the change" })).toBeDisabled();
+  });
+
+  it("let someone who may change modules change them, without the note", async () => {
+    showSettings();
+    const macs = await screen.findByRole("switch", { name: "Announce to Macs" });
+    expect(macs).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Preview the change" })).toBeEnabled();
+    expect(
+      screen.queryByText("Only someone who may change modules can change these."),
+    ).not.toBeInTheDocument();
+  });
 
   it("announce the server to Macs and Windows until someone turns that off", async () => {
     const sent = showSettings();

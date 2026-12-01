@@ -211,6 +211,7 @@
   "shares.groups.descriptionField": "Description",
   "shares.groups.addButton": "Preview the change",
   "shares.groups.addChange": "Add the share group {name}",
+  "shares.settings.readOnly": "Only someone who may change modules can change these.",
   "shares.poolTab.list": "Shares in this pool",
   "shares.poolTab.empty": "No shares keep their data here",
   "shares.poolTab.emptyHelp": "Shares made in this pool show here, with how much of it each takes.",
