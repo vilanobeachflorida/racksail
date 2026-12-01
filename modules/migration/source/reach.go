@@ -601,9 +601,10 @@ func ConnectReach(ctx context.Context, env *Env, r Reacher) error {
 // which, before anything is copied, and Copy fills to.Dest, in the
 // migration's staging directory, with the transfer's data, or with the
 // archive a download or archive transfer with an ID keeps. The framework
-// copies the rest. The archives the source copies itself are had before
-// the migration's archive transfers run, so they read the archive the
-// source was reached by, or one a download keeps.
+// copies the rest. The archives the source copies itself are had after
+// every download, whatever order the transfers come in, and before the
+// migration's archive transfers run, so they read the archive the source
+// was reached by, or one a download keeps.
 type Copier interface {
 	Copies(t hooks.ImportTransfer) bool
 	Copy(ctx context.Context, t hooks.ImportTransfer, to CopyTarget) (CopyStats, error)
