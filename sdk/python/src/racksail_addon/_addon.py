@@ -472,8 +472,11 @@ class Addon:
             return 404, problem(404, "addon.no_method", detail)
         _check_call(body, (("input", dict),))
         call = body.get("input") or {}
-        _check_call(call, (("settings", dict), ("input", dict)), "input")
-        out = fn(call.get("settings") or {}, call.get("input") or {})
+        _check_call(call, (("settings", dict),), "input")
+        # What a method takes is its capability's to say, which the protocol
+        # leaves open, so it gets any JSON; the typed helpers check theirs.
+        given = call.get("input")
+        out = fn(call.get("settings") or {}, {} if given is None else given)
         return 200, out if out is not None else {}
 
     def _answer_kind(self, kind, stage, body):

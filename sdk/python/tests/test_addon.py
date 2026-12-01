@@ -313,7 +313,6 @@ class AddonTest(unittest.TestCase):
             ("/provide/dns/zones", b"[]", "it isn't an object"),
             ("/provide/dns/zones", b'{"input": "zones"}', "its input isn't an object"),
             ("/provide/dns/zones", b'{"input": {"settings": ["token"]}}', "its input.settings isn't an object"),
-            ("/provide/dns/records", b'{"input": {"settings": {}, "input": 1}}', "its input.input isn't an object"),
             ("/kinds/helper.note/plan", b'"note"', "it isn't an object"),
             ("/kinds/helper.note/plan", b'{"resource": []}', "its resource isn't an object"),
             ("/kinds/helper.note/apply", b'{"resource": {}, "results": {}}', "its results isn't a list"),
@@ -324,6 +323,24 @@ class AddonTest(unittest.TestCase):
                 problem = json.loads(raw)
                 self.assertEqual((status, problem["code"]), (400, "addon.bad_call"))
                 self.assertIn(said, problem["detail"])
+
+    def test_methods_take_any_input(self):
+        # What a method takes is its capability's to say, which the protocol
+        # leaves open, as the Go and TypeScript SDKs do; the typed helpers
+        # refuse what isn't theirs as the add-on's own answer.
+        addon = bare()
+        got = []
+        addon.provide("registrar", "check")(lambda settings, given: got.append(given) or {"checked": True})
+        addon.provide_dns(lambda settings: None)
+        with FakePanel(addon) as panel:
+            for given in (1, "example.com", [1, 2], False, 0, {"domain": "example.com"}):
+                self.assertEqual(panel.provide("registrar", "check", {}, given), {"checked": True})
+            status, raw = exchange(panel._addon_sock, [request("POST", "/provide/registrar/check", b'{"input": {"settings": {}}}')])[0]
+            self.assertEqual((status, json.loads(raw)), (200, {"checked": True}))
+            with self.assertRaises(Failure) as refused:
+                panel.provide("dns", "records", {}, 1)
+            self.assertEqual((refused.exception.status, refused.exception.code), (422, "addon.invalid"))
+        self.assertEqual(got, [1, "example.com", [1, 2], False, 0, {"domain": "example.com"}, {}])
 
     def test_keep_alive_after_a_chunked_body(self):
         # The first route never reads its body; what is left of it must not
