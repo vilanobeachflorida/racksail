@@ -204,6 +204,21 @@ describe("the storage screens", () => {
     );
   });
 
+  it("filter the pools with tabs whose panel is the list", async () => {
+    const user = userEvent.setup();
+    renderShell({ modules: [storage], messages, path: "/storage/pools", api: api() });
+    const all = await screen.findByRole("tab", { selected: true });
+    const panel = document.getElementById(all.getAttribute("aria-controls") ?? "");
+    expect(panel).toHaveAttribute("role", "tabpanel");
+    expect(within(panel as HTMLElement).getByText("media")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /ZFS/ }));
+    const zfs = screen.getByRole("tab", { selected: true });
+    const filtered = document.getElementById(zfs.getAttribute("aria-controls") ?? "");
+    expect(filtered).toHaveAttribute("role", "tabpanel");
+    expect(filtered).not.toHaveTextContent("media");
+  });
+
   it("list every disk, and watch one through a preview", async () => {
     let body: unknown;
     let url = "";

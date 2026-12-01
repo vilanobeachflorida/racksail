@@ -5,7 +5,7 @@ import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
 import { Button } from "@/design/components/ui/button";
 import { EmptyState } from "@/design/components/ui/states";
-import { Tabs, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
 import { type PoolType, usePools } from "./data";
 import { m } from "./ids";
 import { base, Gate, ScreenHeader, StorageScreen } from "./parts";
@@ -61,8 +61,26 @@ function Pools() {
             ) : null
           }
         />
-        {pools.items.length > 0 ? (
-          <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)}>
+        {pools.items.length === 0 ? (
+          <EmptyState
+            icon={Database}
+            title={intl.formatMessage(m("storage.pools.empty"))}
+            description={intl.formatMessage(m("storage.pools.emptyHelp"))}
+            action={
+              canCreate ? (
+                <Button asChild>
+                  <Link to={`${base}/pools/new`}>{intl.formatMessage(m("storage.pools.new"))}</Link>
+                </Button>
+              ) : null
+            }
+          />
+        ) : (
+          // The tabs filter the pools below, which are their panel.
+          <Tabs
+            value={filter}
+            onValueChange={(v) => setFilter(v as Filter)}
+            className="flex flex-col gap-6"
+          >
             <TabsList aria-label={intl.formatMessage(m("storage.pools.filter"))}>
               {filters.map((f) => (
                 <TabsTrigger key={f.value} value={f.value}>
@@ -73,29 +91,22 @@ function Pools() {
                 </TabsTrigger>
               ))}
             </TabsList>
+            <TabsContent value={filter} className="pt-0">
+              {shown.length === 0 ? (
+                <EmptyState
+                  icon={Database}
+                  title={intl.formatMessage(m("storage.pools.emptyFilter"))}
+                  description={intl.formatMessage(m("storage.pools.emptyHelp"))}
+                />
+              ) : (
+                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {shown.map((p) => (
+                    <PoolCard key={p.id} pool={p} />
+                  ))}
+                </div>
+              )}
+            </TabsContent>
           </Tabs>
-        ) : null}
-        {shown.length === 0 ? (
-          <EmptyState
-            icon={Database}
-            title={intl.formatMessage(
-              pools.items.length === 0 ? m("storage.pools.empty") : m("storage.pools.emptyFilter"),
-            )}
-            description={intl.formatMessage(m("storage.pools.emptyHelp"))}
-            action={
-              canCreate && pools.items.length === 0 ? (
-                <Button asChild>
-                  <Link to={`${base}/pools/new`}>{intl.formatMessage(m("storage.pools.new"))}</Link>
-                </Button>
-              ) : null
-            }
-          />
-        ) : (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {shown.map((p) => (
-              <PoolCard key={p.id} pool={p} />
-            ))}
-          </div>
         )}
       </div>
     </Gate>
