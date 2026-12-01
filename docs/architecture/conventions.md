@@ -83,6 +83,7 @@ test/                    end-to-end harness and fixtures
 - Loading uses skeletons, not spinners. Optimistic updates where safe. Live data over SSE, never polling.
 - Copy follows the voice in the brand guidelines: sentence case, plain words, no "please", errors say what happened and what to do.
 - Screens are lazy-loaded per module. Bundle budget: the first screen, the shell and what the home screen loads with it, under 250 KB compressed.
+- Module budgets: what a module's rest loads with its words, beyond what the shell has, under 20 KB compressed, and what each screen, card, tab or settings page it loads lazily adds beyond the shell and the rest, with the words it may load as it renders, under 200 KB. `npm run build` fails when one is over, as it does for the first screen.
 - A module's entry, `ui/src/modules/<id>/index.ts`, holds only what the first screen shows of it, which the shell loads before it renders: its name, its rail entries, its routes, so a link to any of its screens opens, and its home cards, with their words in `messages/en.json`. Everything else it adds, its description and icon, settings pages, commands, tabs, inbox actions, settings sections, resource commands, assistant hints and overlays, is in its rest, `rest.ts`, which the entry names as `rest: () => import("./rest")`, with its words in `messages/rest/en.json`. What `index.ts` imports loads before the first screen too, so it imports only what it names, such as its rail's icons, and leaves what only the rest needs to `rest.ts`. The shell loads the rests of the modules that are on once the first screen has rendered, and straight away when something needs them sooner: a module's screens, a resource's page, the settings, the command bar and the inbox wait for them. An entry that keeps everything in `index.ts` still works, at the cost of loading all of it before the first screen; a module with a rest adds well under 1 KB to it.
 
 ## Tests
@@ -90,6 +91,7 @@ test/                    end-to-end harness and fixtures
 - Go: table-driven tests, golden files for renderers, the race detector in CI, simulated end-to-end flows through the `sim` backend.
 - UI: Vitest and Testing Library for components; Playwright against `racksail dev` for flows.
 - End to end on Linux: the QEMU harness boots the ISO, installs unattended, reboots and runs the API and UI suites.
+- Budgets: `make budgets` runs `racksail dev` with realistic data with every module off, with web hosting on, and with everything on, and fails when its idle memory misses decision R5's targets, a list or get operation takes 100 ms or more at the 95th percentile or can't be timed though the data gives it something to read, the panel takes 5 seconds or more to answer once started, or a job the data starts fails other than through a fault the harness names until it's fixed. CI runs it on Linux.
 - Fuzz every parser that reads outside input: zone files, .htaccess, backup archives, recipes, manifests, themes, uploads.
 
 ## Comments and docs

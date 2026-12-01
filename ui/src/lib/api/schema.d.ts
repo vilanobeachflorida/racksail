@@ -13445,7 +13445,7 @@ export interface paths {
         };
         /**
          * List the series of metrics
-         * @description Lists the series of metrics the caller may see, each a metric about one target, optionally only those about one target or resource, or of metrics with names that start with some text.
+         * @description Lists the series of metrics the caller may see, each a metric about one target, a page at a time by metric, then target, optionally only those about one target or resource, or of metrics with names that start with some text.
          */
         get: operations["listMonitoringSeries"];
         put?: never;
@@ -40994,7 +40994,9 @@ export interface components {
             target?: string;
         };
         MonitoringSeriesList: {
-            /** @description The series the caller may see */
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+            /** @description The series the caller may see on this page, by metric, then target */
             series: components["schemas"]["MonitoringSeriesInfo"][] | null;
         };
         MonitoringService: {
@@ -91459,6 +91461,10 @@ export interface operations {
                 resource?: string;
                 /** @description Only metrics whose names start with this, such as system. or resource. */
                 prefix?: string;
+                /** @description Continues a list where the page before it ended */
+                cursor?: string;
+                /** @description How many series a page holds; 500 when left out */
+                limit?: number;
             };
             header?: never;
             path?: never;

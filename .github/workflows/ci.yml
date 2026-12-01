@@ -324,6 +324,36 @@ jobs:
             build/e2e-journeys/playwright-results
           retention-days: 14
 
+  budgets:
+    name: Resource and performance budgets
+    runs-on: ubuntu-24.04
+    # Three scenarios of a few minutes each; a panel that stops answering
+    # shouldn't hold a runner for hours.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      # Idle memory, start-up and the API's latency, measured on Linux as
+      # servers run it; the UI's bundle budgets are held by its build.
+      - run: make budgets
+      # The report has every scenario's measurements, and racksail dev's
+      # logs show what the panel did meanwhile.
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: budgets
+          path: build/budgets
+          retention-days: 14
+
   pseudo-locales:
     name: Pseudo-locales and right to left
     runs-on: ubuntu-24.04

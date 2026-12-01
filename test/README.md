@@ -11,6 +11,7 @@ This directory is for tests that need a whole Racksail: running against the simu
 | [e2e/pseudo/](e2e/pseudo/) | The pseudo-locale suite, with [pseudo.config.ts](e2e/pseudo.config.ts): the UI in en-XA and ar-XB |
 | [e2e/journeys/](e2e/journeys/) | The journeys, with [journeys.config.ts](e2e/journeys.config.ts): what people do with the panel from start to finish, each against a racksail dev of its own |
 | [catalog/](catalog/) | The official catalog's apps installed, checked, upgraded and uninstalled on the simulated server; they run with `make check` |
+| [budgets/](budgets/) | The harness that holds `racksail dev`, filled with realistic data, to its idle memory, start-up and API latency budgets |
 | [qemu/](qemu/) | The harness that installs Racksail on a virtual machine and runs both suites against it |
 | [fixtures/](fixtures/) | Shared test data: answers files, and later synthetic servers to migrate from (CWP, cPanel, DirectAdmin, HestiaCP, Plesk, Unraid), zone files, backup archives and recipes |
 
@@ -70,6 +71,33 @@ It builds the UI with two pseudo-locales next to English and checks every screen
 - **ar-XB** makes every word read right to left, and since the UI takes it for Arabic, the whole panel lays itself out right to left. The suite checks that each landmark sits where it would left to right, mirrored, and that nothing overflows.
 
 [e2e/pseudo/pseudo.mjs](e2e/pseudo/pseudo.mjs) rewrites the messages, leaving their arguments, plurals and tags alone, and [e2e/pseudo/serve.mjs](e2e/pseudo/serve.mjs) builds the UI with them from a copy of `ui/` in `build/pseudo/`, so the source tree stays as it is. `make check` runs the rewriter's own tests over every catalog the UI has. Playwright's report, in `build/e2e-pseudo/`, has a screenshot of every screen in both pseudo-locales; CI keeps it for two weeks. What the API sends is shown as it is and doesn't count. Other text that isn't words to translate, such as a key's fingerprint the UI works out, goes in an element with `translate="no"`, which the suite and browsers' translators both leave alone.
+
+## Budgets
+
+```sh
+make budgets
+```
+
+It builds `bin/racksail` with the UI and runs `go run ./test/budgets`, which holds `racksail dev` to Racksail's resource budgets in three scenarios, each with a data directory of its own:
+
+| Scenario | Modules | Data | Idle memory |
+|---|---|---|---|
+| `core` | every module off but the network, which is always on | 3 admins, 100 accounts with an owner each, and the panel's own settings: a webhook, a notification channel, notification preferences, a policy, sign-in rules, an SMTP relay, a theme, a bridge and a route | under 100 MiB |
+| `web` | web hosting on, the other modules off | the same admins, accounts and settings, each account also with 3 static sites, and a PHP shop in the first | under 250 MiB |
+| `everything` | every module on | the same, each account also with what it has in every module, from its hosting plan, DNS zone and records, mail domain, mailboxes, aliases and filters to its database, SFTP user, SSH access, site check, analytics, performance profile and assistant allowance, and each module's server-wide resources | under 500 MiB |
+
+The memory targets are decision R5's ([decisions.md](../docs/architecture/decisions.md)). For each scenario the harness starts the panel on an empty data directory, turns the scenario's modules on, and adds its data through change sets as people would (`seed.go`): the server-wide resources first, then those that need them, then the first account alone, since it sets up what the others share, the other accounts, and what only the first has, such as its archive. It waits for the jobs and reconciles each stage starts, and checks that the panel carried out every change set before it goes on, and once everything is in, that no job failed: a job that did leaves the data short of what the report says it holds, so it fails the run, unless it failed through a fault of the product's own that the harness names until it's fixed (`faults` in `budgets.go`), which the report lists without failing on it. Then it starts the panel again with that data and, once it's idle, and with the monitoring module on, once the module has recorded two minutes' metrics, since the series there are to read grow with each minute it records:
+
+1. holds both starts to 5 seconds, from starting the process to the panel answering its health check. A check that fails doesn't count against the start, since the simulated machine lacks some of what checks look for, but the report names it: the restic check fails once there is a backup destination, as `racksail dev` downloads no single-file tools,
+2. times every list and get in the operations catalog, histories among them and streams aside, 20 times each after two requests that warm the path up. A read's path parameters take their values from the panel's own lists, as a screen gets them, so a kind's get and history are timed on the first three resources its list answers with, and a read below another's path on what that list gives. Each must answer within 100 ms at the 95th percentile, since every screen answers within that (principle 8 in [overview.md](../docs/architecture/overview.md)),
+3. holds the latency round to the data: a kind's get or history that had nothing to get though its module is on, or a read that answered with an error, fails the run, unless the data can't fill the kind in `racksail dev` (`unfilled` in `seed.go`: add-ons, a second server, downloads it can't make), or only modules that are off would (`needsModules`, such as the certificates mail asks for). The report lists every read it didn't time, with why: those that ask beyond the server, such as outside name servers (`beyond` in `latency.go`), those of modules that are off, kinds the data leaves empty, reads with nothing to read, such as a webhook's deliveries before any was sent, and reads whose parameters no list gives. Reads that aren't lists or gets, such as exports, downloads and checks that ask the network, aren't held to the budget,
+4. lets the panel settle for a minute, long enough to give back the memory the work before took (`releaseIdleMemory` in `cmd/racksail/memory.go`), then samples its memory five times, ten seconds apart, and holds the median to the scenario's target.
+
+On Linux, a sample is the process's working set: the harness clears its pages' referenced bits (`/proc/<pid>/clear_refs`), waits the ten seconds, and adds up from `/proc/<pid>/smaps` its anonymous memory, which a Go heap holds whether it touches it or not, and the pages of its binary and other files it touched meanwhile. That comes close to what the [virtual machine harness](#installing-on-a-virtual-machine) reads from a service's cgroup, without the file cache the kernel drops first. Where the bits can't be cleared, every resident page counts. On macOS it reports the physical footprint `vmmap` gives instead, without holding it to the target, since macOS counts memory differently. CI runs `make budgets` on Linux in the **Resource and performance budgets** job of [ci.yml](../.github/workflows/ci.yml), and keeps its report for two weeks.
+
+The report, in `build/budgets/`, gives each check's measurement against its budget, as `report.txt` and `report.json`, next to each scenario's panel log, `<scenario>.log`. A missed budget, or a run that stops before it has measured everything, fails `make budgets`. `BUDGETS_FLAGS` passes options on: `-scenarios core,web` runs only those, `-settle`, `-samples` and `-every` change the memory measurement, `-requests` how often each read is timed, and `-keep` keeps the data directories, whose paths it logs.
+
+The UI's budgets are held by `npm run build`, which `make check` runs: the first screen's 250 KB, and each module's, 20 KB compressed for its rest and 200 KB for each of its screens, with the words it may load, beyond the shell and the rest ([conventions.md](../docs/architecture/conventions.md)).
 
 ## Installing on a virtual machine
 

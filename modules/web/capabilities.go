@@ -545,6 +545,16 @@ type PackSiteInput struct {
 // accounts' area, where backups and migrations stage them.
 var archiveRoots = []string{system.StateDir + "/", system.AccountsDir + "/", "/srv/racksail/"}
 
+// archiveRootOf is the archive root a path is in.
+func archiveRootOf(p string) string {
+	for _, r := range archiveRoots {
+		if strings.HasPrefix(p, r) {
+			return strings.TrimSuffix(r, "/")
+		}
+	}
+	return path.Dir(p)
+}
+
 // Validate checks the input.
 func (in PackSiteInput) Validate() error {
 	if err := in.Site.Validate(); err != nil {
@@ -596,7 +606,9 @@ var PackSite = agent.Register(agent.Def[PackSiteInput, agent.ArchiveResult]{
 			return agent.ArchiveResult{}, err
 		}
 		defer r.Close()
-		root := env.System.Files.Beneath(path.Dir(in.Dest))
+		// The view starts at the archive root, which is there already, so
+		// the directories below it can be made without following a link.
+		root := env.System.Files.Beneath(archiveRootOf(in.Dest))
 		if err := mkdirAll(ctx, root, path.Dir(in.Dest), system.Owner{}); err != nil {
 			return agent.ArchiveResult{}, err
 		}

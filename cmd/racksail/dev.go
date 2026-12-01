@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -60,6 +61,7 @@ func newDevCommand() *cobra.Command {
 			}
 			log := useLogger(os.Stderr, cfg.Log)
 			ctx := cmd.Context()
+			started := startingUp()
 			d, err := newDevServer(ctx, cfg, dataDir, fresh, log)
 			if err != nil {
 				return err
@@ -90,8 +92,9 @@ func newDevCommand() *cobra.Command {
 				return err
 			}
 			srv := newHTTPServer(cfg.Panel.Listen, d.core.handler(apiServer), apiServer, log)
+			started(ctx)
 			log.Info("racksail dev is running", "panel", "http://"+cfg.Panel.Listen, "data", dataDir, "edge", "https://"+cfg.Edge.HTTPS)
-			return serveUntilDone(ctx, srv, false)
+			return d.serve(ctx, srv)
 		},
 	}
 	cmd.Flags().StringVar(&addrs.Panel, "addr", config.DevPanel, "address the panel listens on")
@@ -112,7 +115,10 @@ type devServer struct {
 	core    *core
 	edge    *edge.Edge
 	cancel  context.CancelFunc
-	done    chan struct{}
+	// done is closed once the edge and the simulated agent stopped, and err
+	// is then why, when they stopped before racksail dev stopped them.
+	done chan struct{}
+	err  error
 }
 
 // newDevServer starts the simulated server, the agent and edge sockets and
@@ -198,13 +204,15 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 	}
 	go func() {
 		defer close(d.done)
-		tasks := []func() error{func() error { return d.edge.Run(runCtx, admin) }}
-		if agentLn != nil {
-			srv := agent.NewServerWith(agent.ServerOptions{Backend: backend, Runtime: d.runtime, Version: updates.Build().Version, Log: log})
-			tasks = append(tasks, func() error { return srv.Serve(runCtx, agentLn) })
-		}
-		if err := runAll(cancel, tasks...); err != nil {
-			log.Error("racksail dev stopped serving", "error", err)
+		d.err = runAll(cancel,
+			func() error { return d.edge.Run(runCtx, admin) },
+			func() error {
+				return runDevAgent(runCtx, backend, d.runtime, agentLn, func() *agent.Server {
+					return agent.NewServerWith(agent.ServerOptions{Backend: backend, Runtime: d.runtime, Version: updates.Build().Version, Log: log})
+				})
+			})
+		if d.err != nil {
+			log.Error("the edge or the simulated agent stopped", "error", d.err)
 		}
 	}()
 	return d, nil
@@ -274,6 +282,94 @@ type requesterTransport struct{ system.Requester }
 // RoundTrip implements http.RoundTripper.
 func (t requesterTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return t.Do(req)
+}
+
+// serve serves the panel's API until ctx ends, or until the edge or the
+// simulated agent stops, as when the agent's check of its operations
+// fails, which ends racksail dev with why.
+func (d *devServer) serve(ctx context.Context, srv *http.Server) error {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	go func() {
+		select {
+		case <-d.done:
+			stop()
+		case <-ctx.Done():
+		}
+	}()
+	if err := serveUntilDone(ctx, srv, false); err != nil {
+		return err
+	}
+	select {
+	case <-d.done:
+		if d.err == nil {
+			return errors.New("racksail dev stopped: the edge and the simulated agent stopped")
+		}
+		return fmt.Errorf("racksail dev stopped: %w", d.err)
+	default:
+	}
+	return nil
+}
+
+// runDevAgent checks the simulated agent's operations and its backend, as
+// the agent does before it serves, and starts its runtime, which looks for
+// drift and recovers network changes whether or not a tool ever reaches
+// the socket. It runs beside the panel's start rather than before it. Then
+// it serves the socket, when there is one, until ctx ends.
+func runDevAgent(ctx context.Context, backend *system.Backend, rt *agent.Runtime, ln net.Listener, build func() *agent.Server) error {
+	if err := agent.Err(); err != nil {
+		return err
+	}
+	if err := backend.Check(); err != nil {
+		return err
+	}
+	if err := rt.Start(ctx); err != nil {
+		return err
+	}
+	if ln == nil {
+		<-ctx.Done()
+		return nil
+	}
+	return serveOnFirstConnection(ctx, ln, build)
+}
+
+// serveOnFirstConnection serves the simulated agent's socket, building its
+// server when a tool first connects. The panel calls the agent in this
+// process, and the server's API takes memory only tools need. It returns
+// nil once ctx ends.
+func serveOnFirstConnection(ctx context.Context, ln net.Listener, build func() *agent.Server) error {
+	stop := context.AfterFunc(ctx, func() { ln.Close() })
+	conn, err := ln.Accept()
+	if !stop() {
+		// ctx ended, closing the listener.
+		if conn != nil {
+			conn.Close()
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return build().Serve(ctx, &pendingListener{Listener: ln, conn: conn})
+}
+
+// pendingListener hands out a connection accepted before it, then those
+// of its listener.
+type pendingListener struct {
+	net.Listener
+	mu   sync.Mutex
+	conn net.Conn
+}
+
+func (l *pendingListener) Accept() (net.Conn, error) {
+	l.mu.Lock()
+	conn := l.conn
+	l.conn = nil
+	l.mu.Unlock()
+	if conn != nil {
+		return conn, nil
+	}
+	return l.Listener.Accept()
 }
 
 // devRouter is the routing table the panel writes to in racksail dev, and

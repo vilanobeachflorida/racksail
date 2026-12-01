@@ -71,6 +71,7 @@ help:
 	@echo "make e2e         install the ISO on a QEMU machine and run the end-to-end suites; ISO, E2E_FLAGS"
 	@echo "make e2e-local   run the end-to-end suites against racksail dev on $(E2E_ADDR)"
 	@echo "make e2e-journeys  run the journeys, each against a racksail dev of its own from port $(E2E_JOURNEY_PORT) up"
+	@echo "make budgets     hold racksail dev to the idle memory, start-up and API latency budgets; BUDGETS_FLAGS"
 	@echo "make e2e-pseudo  check the UI in the pseudo-locales en-XA and ar-XB, right to left included"
 	@echo "make e2e-screenshots  rewrite the browser suite's visual baselines; Linux only, as CI renders them"
 	@echo "make cloud-image download Debian's cloud image for the end-to-end tests; CLOUD_ARCH"
@@ -337,6 +338,18 @@ e2e-journeys: build $(E2E_DEPS)
 	cd test/e2e && GO=$(GO) RACKSAIL_E2E_BINARY=$(CURDIR)/$(BIN)/racksail RACKSAIL_E2E_JOURNEY_PORT=$(E2E_JOURNEY_PORT) \
 		RACKSAIL_E2E_REPORT=$(CURDIR)/build/e2e-journeys/playwright-report \
 		RACKSAIL_E2E_RESULTS=$(CURDIR)/build/e2e-journeys/playwright-results npx playwright test --config journeys.config.ts
+
+# Measures racksail dev in the core, web hosting and everything-on scenarios,
+# filled with realistic data: start-up, the API's list and get operations at
+# the 95th percentile, and idle memory, which only Linux's measurement is
+# held to (test/README.md). The report and racksail dev's logs go to
+# build/budgets. The UI's bundle budgets are held by its build.
+BUDGETS_FLAGS ?=
+
+.PHONY: budgets
+
+budgets: build
+	$(GO) run ./test/budgets -binary $(BIN)/racksail -out build/budgets $(BUDGETS_FLAGS)
 
 # The browser suite compares every screen with the baselines in
 # test/e2e/specs/__screenshots__ when RACKSAIL_E2E_VISUAL is set, as CI sets

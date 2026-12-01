@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { configDefaults } from "vitest/config";
 import { bundleBudget } from "./scripts/bundle-budget.mjs";
+import { moduleBudgets } from "./scripts/module-budgets.mjs";
 
 // The address of `racksail dev`, which serves the API the dev server proxies to.
 const devServer = process.env.RACKSAIL_DEV_ADDR ?? "127.0.0.1:7070";
@@ -13,6 +14,10 @@ const devServer = process.env.RACKSAIL_DEV_ADDR ?? "127.0.0.1:7070";
 // before it renders, whatever state the module is in.
 const moduleEntries = /[\\/]src[\\/]modules[\\/][^\\/]+[\\/]index\.tsx?$/;
 const moduleMessages = /[\\/]src[\\/]modules[\\/][^\\/]+[\\/]messages[\\/]en\.json$/;
+// What the shell loads lazily before it renders: every module's entry file
+// and English messages, and the theme engine when the server or a reseller
+// has a theme.
+const atStart = [moduleEntries, moduleMessages, /\/src\/design\/theme\/(?:css|layers)\.ts$/];
 
 export default defineConfig({
   plugins: [
@@ -25,13 +30,17 @@ export default defineConfig({
     // and the core's kinds', and the quick actions.
     bundleBudget({
       budget: 250_000,
-      atStart: [moduleEntries, moduleMessages, /\/src\/design\/theme\/(?:css|layers)\.ts$/],
+      atStart,
       firstScreen: [
         /\/src\/app\/screens\/inbox\/card\.tsx$/,
         /\/src\/app\/screens\/(?:inbox|kinds)\/messages\/en\.json$/,
         /\/src\/app\/screens\/resources\/(?:kinds|quick)\.tsx?$/,
       ],
     }),
+    // Each module's budgets from the same conventions: what turning it on
+    // adds to every page, its rest with its words, and what each of its
+    // screens then adds as it opens, beyond what the shell has loaded.
+    moduleBudgets({ rest: 20_000, screen: 200_000, atStart }),
   ],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
