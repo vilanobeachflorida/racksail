@@ -127,6 +127,14 @@ func withStandIns(mods []modules.Module) []modules.Module {
 // network and DNS modules.
 func clusterOfTwoWith(t *testing.T, network, dns []capabilities.Provision, more ...modules.Module) (*modulestest.Env, *Module, store.ID, *sim.Machine) {
 	t.Helper()
+	return clusterOfTwoOn(t, modulestest.Options{}, network, dns, more...)
+}
+
+// clusterOfTwoOn is clusterOfTwoWith on a panel with more of its own: the
+// core kinds opts names, and the reconcilers it builds, which may fill in
+// what the panel provides itself, such as its publishing through the edge.
+func clusterOfTwoOn(t *testing.T, opts modulestest.Options, network, dns []capabilities.Provision, more ...modules.Module) (*modulestest.Env, *Module, store.ID, *sim.Machine) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	m := testModule()
@@ -139,13 +147,17 @@ func clusterOfTwoWith(t *testing.T, network, dns []capabilities.Provision, more 
 		}
 	}
 	mods = append(mods, newPagesModule(), m)
-	e := modulestest.New(t, modulestest.Options{
-		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
-			// The panel's own server's edge.
-			svc.Edge = edge.NewTable()
-			return []reconcile.Reconciler{reconcile.Typed(account.Kind, readyAccount{})}
-		},
-	}, withStandIns(append(mods, more...))...)
+	core := opts.Reconcilers
+	opts.Reconcilers = func(svc *modules.Services) []reconcile.Reconciler {
+		// The panel's own server's edge.
+		svc.Edge = edge.NewTable()
+		out := []reconcile.Reconciler{reconcile.Typed(account.Kind, readyAccount{})}
+		if core != nil {
+			out = append(out, core(svc)...)
+		}
+		return out
+	}
+	e := modulestest.New(t, opts, withStandIns(append(mods, more...))...)
 	e.TurnOn(t, "network")
 	if len(dns) > 0 {
 		e.TurnOn(t, "dns")
