@@ -84,8 +84,8 @@ func packEntries(t *testing.T, entries []archiveEntry) []byte {
 }
 
 // exportArchive makes an archive of an account with a site, whose files
-// are its data, and answers with its file.
-func (te *testEnv) exportArchive(t *testing.T) []byte {
+// are its data, and the extra items given, and answers with its file.
+func (te *testEnv) exportArchive(t *testing.T, extra ...capabilities.ArchiveItem) []byte {
 	t.Helper()
 	te.key(t)
 	scope, _ := te.account(t)
@@ -93,11 +93,11 @@ func (te *testEnv) exportArchive(t *testing.T) []byte {
 	id := store.NewID(Archive.Info().Prefix)
 	const files = "data/web/shop.example.com.tar.zst"
 	te.archive.Exported(site, capabilities.ArchiveExport{
-		Items: []capabilities.ArchiveItem{{
+		Items: append([]capabilities.ArchiveItem{{
 			Type: capabilities.ItemSite, Key: "site:shop.example.com", Title: "shop", Resource: site,
 			Site: &capabilities.SiteItem{Domain: "shop.example.com", Runtime: "static"},
 			Data: []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}},
-		}},
+		}}, extra...),
 		Contents: []capabilities.ArchiveContent{{
 			Type: capabilities.ContentFiles, Resource: site, Item: "site:shop.example.com", Name: "files", Path: files, Format: capabilities.FormatTar,
 		}},

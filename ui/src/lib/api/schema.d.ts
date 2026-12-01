@@ -1599,7 +1599,7 @@ export interface paths {
         put?: never;
         /**
          * Import an account archive
-         * @description Imports an account archive, from Racksail or a migration, that is on the server, such as one uploaded into the account's files: its manifest and every file are checked, each module makes again the things it keeps, as one change, and a job then puts their data in place. Secrets encrypted to a key other than the backup key open with the age identity given, which isn't kept.
+         * @description Imports an account archive, from Racksail or a migration, that is on the server, such as one uploaded into the account's files: its manifest and every file are checked, each module makes again the things it keeps, as one change, and a job then puts their data in place. Secrets encrypted to a key other than the backup key open with the age identity given, which isn't kept. A preview applied later by its ID starts the job then, and a retry with the same Idempotency-Key answers with the same change, job and skipped items.
          */
         post: operations["importBackupsArchive"];
         delete?: never;
@@ -21387,7 +21387,7 @@ export interface components {
         BackupsImportResult: {
             /** @description The change that makes the archive's resources */
             changeSet: components["schemas"]["ChangeSet"];
-            /** @description The job that puts the archive's data in place once the change applied */
+            /** @description The job that puts the archive's data in place once the change applied; a preview's starts once it is applied */
             job?: string;
             /** @description What of the archive wasn't imported, with why */
             skipped?: components["schemas"]["SkippedItem"][] | null;
