@@ -38,6 +38,7 @@ export const designWords = {
 
   chartLegend: w("design.chart.legend"),
   chartEvent: w("design.chart.event"),
+  chartEvents: w("design.chart.events"),
   chartTable: w("design.chart.table"),
   chartTime: w("design.chart.time"),
   chartNoValue: w("design.chart.noValue"),

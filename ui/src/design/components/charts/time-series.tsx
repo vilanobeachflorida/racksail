@@ -56,6 +56,26 @@ interface Hover {
 // rebuild the chart on every render.
 const noEvents: readonly ChartEvent[] = [];
 
+// Event flags are 1.5rem across and never smaller than 24 pixels, the
+// smallest target WCAG 2.5.8 allows, however small the text is set. Flags
+// closer than that and a little gap share one, so none overlap.
+const flagMin = 24;
+const flagGap = 4;
+
+function flagSpacing(): number {
+  const root = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  return Math.max(flagMin, 1.5 * root) + flagGap;
+}
+
+const severityRank = { info: 0, warning: 1, error: 2 } as const;
+
+/** One flag over the chart: where it goes, and the events it stands for. */
+interface EventFlag {
+  x: number;
+  events: number[];
+  severity: NonNullable<ChartEvent["severity"]>;
+}
+
 function sameHover(a: Hover | null, b: Hover | null): boolean {
   return (
     a === b ||
@@ -83,7 +103,9 @@ export function TimeSeries({
   const f = useFormat();
   const container = useRef<HTMLDivElement>(null);
   const width = useWidth(container);
-  const tokensKey = useOptionalTheme()?.tokensKey;
+  const theme = useOptionalTheme();
+  const tokensKey = theme?.tokensKey;
+  const textSize = theme?.preferences.textSize;
   const [hover, setHover] = useState<Hover | null>(null);
   // Where uPlot last drew the time axis. New data moves it after React has
   // rendered, so the event flags, which are placed by it, render again.
@@ -189,20 +211,38 @@ export function TimeSeries({
   const plot = useUPlot(container, options, data);
   // biome-ignore lint/correctness/useExhaustiveDependencies: tokensKey changes when the colors read here do
   const colors = useMemo(() => readChartColors(container.current ?? undefined), [tokensKey, plot]);
-  // Where each event's flag goes over the chart, or null when it's off it.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: axis changes when the plot's scale or size does
-  const flags = useMemo(
-    () =>
-      eventTimes.map((time) => {
-        if (!plot) {
-          return null;
+  // The flags of the events on the chart, from left to right. Events too
+  // close together to tell apart share the flag of the first of them,
+  // which is as severe as the worst.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: axis changes when the plot's scale or size does, and textSize when the flags' size does
+  const flags = useMemo(() => {
+    if (!plot) {
+      return [];
+    }
+    const start = plot.over.offsetLeft;
+    const end = start + plot.over.clientWidth + 1;
+    const spacing = flagSpacing();
+    const placed = eventTimes
+      .map((time, index) => ({ index, x: plot.valToPos(time, "x") + start }))
+      .filter(({ x }) => !Number.isNaN(x) && x >= start && x <= end)
+      .sort((a, b) => a.x - b.x || a.index - b.index);
+    const out: EventFlag[] = [];
+    for (const { index, x } of placed) {
+      const severity = events[index]?.severity ?? "info";
+      const last = out.at(-1);
+      if (last && x - last.x < spacing) {
+        last.events.push(index);
+        if (severityRank[severity] > severityRank[last.severity]) {
+          last.severity = severity;
         }
-        const start = plot.over.offsetLeft;
-        const x = plot.valToPos(time, "x") + start;
-        return Number.isNaN(x) || x < start || x > start + plot.over.clientWidth + 1 ? null : x;
-      }),
-    [plot, eventTimes, axis],
-  );
+      } else {
+        out.push({ x, events: [index], severity });
+      }
+    }
+    return out;
+  }, [plot, eventTimes, events, axis, textSize]);
+  const eventLabel = (e: ChartEvent) =>
+    intl.formatMessage(m.chartEvent, { time: f.dateTime(e.time), event: e.label });
 
   const hoverTime = hover ? times[hover.index] : undefined;
   return (
@@ -235,35 +275,47 @@ export function TimeSeries({
       </figcaption>
       <div className="relative">
         <div ref={container} aria-hidden="true" style={{ height }} />
-        {events.map((e, i) => {
-          const x = flags[i];
-          if (x === null || x === undefined) {
-            return null;
-          }
+        {flags.map((flag) => {
+          const shown = flag.events.flatMap((i) => {
+            const e = events[i];
+            return e ? [e] : [];
+          });
+          const lines = shown.map(eventLabel);
+          const label =
+            lines.length === 1
+              ? (lines[0] ?? "")
+              : intl.formatMessage(m.chartEvents, {
+                  count: lines.length,
+                  events: intl.formatList(lines, { type: "conjunction" }),
+                });
           return (
             <Tooltip
-              key={eventKeys[i]}
-              content={intl.formatMessage(m.chartEvent, {
-                time: f.dateTime(e.time),
-                event: e.label,
-              })}
+              key={eventKeys[flag.events[0] ?? 0]}
+              content={
+                lines.length === 1 ? (
+                  label
+                ) : (
+                  <ul>
+                    {withKeys(lines, (line) => line).map(([key, line]) => (
+                      <li key={key}>{line}</li>
+                    ))}
+                  </ul>
+                )
+              }
             >
               <button
                 type="button"
                 className={cn(
-                  "absolute top-0 flex size-5 -translate-x-1/2 items-center justify-center rounded-full border bg-card focus-visible:focus-ring",
-                  e.severity === "error"
+                  "absolute top-0 flex size-[max(1.5rem,24px)] -translate-x-1/2 items-center justify-center rounded-full border bg-card focus-visible:focus-ring",
+                  flag.severity === "error"
                     ? "border-danger text-danger"
-                    : e.severity === "warning"
+                    : flag.severity === "warning"
                       ? "border-warning text-warning"
                       : "border-info text-info",
                 )}
                 // Time runs left to right on the canvas in every direction.
-                style={{ left: x }}
-                aria-label={intl.formatMessage(m.chartEvent, {
-                  time: f.dateTime(e.time),
-                  event: e.label,
-                })}
+                style={{ left: flag.x }}
+                aria-label={label}
               >
                 <Flag className="size-3" aria-hidden="true" />
               </button>
