@@ -1,25 +1,30 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createIntl } from "react-intl";
+import { parse as parseYAML } from "yaml";
 import type { Kind } from "@/app/screens/resources/kinds";
 import { type ApiClient, createApiClient } from "@/lib/api/client";
 import { createFormatters } from "@/lib/format";
 import { json } from "./render";
 
 /**
- * A fake panel made from the API document, spec/openapi.json, which the
- * panel's tests keep in step with what it serves: every operation answers
- * with a value of the schema of its answer, made up from the schema alone,
- * its words in Greek, so a screen shown against it in the en-XA
- * pseudo-locale shows its own words accented and the data in another
- * script. Every kind has one resource, as a module's settings always do,
- * other lists are empty and optional fields are left out, and the session
- * isn't served, so the UI runs as it does without one, with every module
- * on and everything allowed. The kinds are those the document has
- * operations for, with the schemas it gives their settings and status, and
- * a module's settings, which its manifest has rather than the document,
- * are a field of Greek words.
+ * A fake panel made from what the panel's tests keep in step with what it
+ * serves: the API document, spec/openapi.json, the kinds as the panel
+ * describes them, spec/kinds.json, and the modules' manifests. Every
+ * operation answers with a value of the schema of its answer, made up from
+ * the schema alone, its words in Greek, so a screen shown against it in a
+ * pseudo-locale shows its own words marked and the data in another script.
+ * Every list and map holds one item, as every kind has one resource, or,
+ * for a panel with nothing in it yet, none; optional fields are left out,
+ * and the session isn't served, so the UI runs as it does without one,
+ * with every module on and everything allowed. The kinds are the
+ * binary's, with their schemas and UI hints, and a module's settings are
+ * those its manifest declares, both with the panel's English, which
+ * screens show only where no catalog has their words. A kind's resources
+ * are of the kind and belong where its resources do, as the API document
+ * alone can't say: an account's or a reseller's, with its ID, or the
+ * server's.
  */
 
 // A JSON Schema as the API document writes them.
@@ -43,13 +48,6 @@ interface Schema {
 }
 
 interface OperationObject {
-  "x-racksail-kind"?: string;
-  "x-racksail-operation"?: string;
-  "x-racksail-risk"?: string;
-  "x-racksail-long"?: boolean;
-  "x-racksail-destructive"?: boolean;
-  "x-racksail-reversible"?: boolean;
-  requestBody?: { content?: Record<string, { schema?: Schema }> };
   responses?: Record<string, { content?: Record<string, { schema?: Schema }> }>;
 }
 
@@ -62,8 +60,6 @@ interface Operation {
   method: string;
   segments: string[];
   answer: Schema | null;
-  /** Whether it lists a kind's resources. */
-  list: boolean;
 }
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -87,7 +83,6 @@ const operations: Operation[] = Object.entries(document.paths).flatMap(([path, i
     method: method.toUpperCase(),
     segments: path.split("/"),
     answer: success(op),
-    list: op["x-racksail-operation"] === "list" && op["x-racksail-kind"] !== undefined,
   })),
 );
 
@@ -146,8 +141,8 @@ const site = "https://παράδειγμα.ελ/";
 /** The values in answers that screens show as they are and aren't all Greek. */
 export const latinData: readonly string[] = [site];
 
-/** A value of a schema, made from the schema alone. */
-export function sample(given: Schema, depth = 0): unknown {
+/** A value of a schema, made from the schema alone, with lists and maps of one item or, empty, of none. */
+export function sample(given: Schema, depth = 0, empty = false): unknown {
   const schema = resolve(given);
   if (schema.const !== undefined) {
     return schema.const;
@@ -156,11 +151,11 @@ export function sample(given: Schema, depth = 0): unknown {
     return schema.enum.find((v) => v !== null) ?? null;
   }
   if (schema.allOf?.length) {
-    return Object.assign({}, ...schema.allOf.map((s) => sample(s, depth)));
+    return Object.assign({}, ...schema.allOf.map((s) => sample(s, depth, empty)));
   }
   const variant = schema.oneOf?.[0] ?? schema.anyOf?.[0];
   if (variant) {
-    return sample(variant, depth);
+    return sample(variant, depth, empty);
   }
   const type = Array.isArray(schema.type) ? schema.type.find((t) => t !== "null") : schema.type;
   switch (type) {
@@ -171,14 +166,17 @@ export function sample(given: Schema, depth = 0): unknown {
       // Only what the API always sends: an optional field left out is one
       // that isn't set, such as a network change nobody has to keep.
       const required = new Set(schema.required ?? []);
-      return Object.fromEntries(
-        Object.entries(schema.properties ?? {})
-          .filter(([key]) => required.has(key))
-          .map(([key, value]) => [key, sample(value, depth + 1)]),
-      );
+      const fields = Object.entries(schema.properties ?? {})
+        .filter(([key]) => required.has(key))
+        .map(([key, value]) => [key, sample(value, depth + 1, empty)]);
+      const more = schema.additionalProperties;
+      if (fields.length === 0 && more && typeof more === "object" && !empty) {
+        fields.push([dataWord, sample(more, depth + 1, empty)]);
+      }
+      return Object.fromEntries(fields);
     }
     case "array":
-      return [];
+      return empty || !schema.items || depth > 6 ? [] : [sample(schema.items, depth + 1, empty)];
     case "string":
       switch (schema.format) {
         case "date-time":
@@ -213,110 +211,32 @@ export function sample(given: Schema, depth = 0): unknown {
 }
 
 /**
- * A schema as a kind's description carries it: with every reference put in
- * place, as forms read it, and its words, which are the panel's English
- * that screens show when no catalog has a field's, in Greek.
+ * The kinds as the panel describes them, with their schemas, from
+ * spec/kinds.json. Their prefixes are in Greek, so the IDs forms choose
+ * for new resources are data in another script too.
  */
-function served(given: Schema, depth = 0): Schema {
-  const schema = resolve(given);
-  if (depth > 8) {
-    return {};
-  }
-  const { examples: _examples, ...out } = schema;
-  if (out.title !== undefined) {
-    out.title = dataWord;
-  }
-  if (out.description !== undefined) {
-    out.description = dataWord;
-  }
-  if (out.properties) {
-    out.properties = Object.fromEntries(
-      Object.entries(out.properties).map(([key, value]) => [key, served(value, depth + 1)]),
-    );
-  }
-  if (out.items) {
-    out.items = served(out.items, depth + 1);
-  }
-  if (out.additionalProperties && typeof out.additionalProperties === "object") {
-    out.additionalProperties = served(out.additionalProperties, depth + 1);
-  }
-  for (const key of ["allOf", "oneOf", "anyOf"] as const) {
-    if (out[key]) {
-      out[key] = out[key].map((s) => served(s, depth + 1));
-    }
-  }
-  return out;
-}
-
-/** The kinds the API document has operations for: a list of each, and its actions. */
-function documentKinds(): Kind[] {
-  const kinds: Kind[] = [];
-  for (const [path, item] of Object.entries(document.paths)) {
-    const name = item.get?.["x-racksail-kind"];
-    if (!name || item.get?.["x-racksail-operation"] !== "list") {
-      continue;
-    }
-    // A kind listed at two paths, as the modules are, is the one at its
-    // module's.
-    const module = name.slice(0, name.indexOf("."));
-    const listed = kinds.findIndex((k) => k.name === name);
-    if (listed >= 0 && !path.startsWith(`/api/v1/${module}/`)) {
-      continue;
-    }
-    const resource = document.paths[`${path}/{id}`]?.get;
-    const shape = resource && success(resource) ? resolve(success(resource) as Schema) : {};
-    const actions = Object.entries(document.paths)
-      .filter(([p, it]) => p.startsWith(`${path}/{id}/actions/`) && it.post)
-      .map(([p, it]) => {
-        const op = it.post as OperationObject;
-        const input = jsonSchema(op.requestBody?.content);
-        return {
-          name: p.slice(p.lastIndexOf("/") + 1),
-          op,
-          input: input ? served(input) : null,
-        };
-      });
-    const kind: Kind = {
-      name,
-      module,
-      title: dataWord,
-      plural: path.slice(path.lastIndexOf("/") + 1),
-      description: dataWord,
-      prefix: `ψ${listed >= 0 ? listed : kinds.length}`,
-      scope: "server",
-      path,
-      risks: { create: "low", update: "low", delete: "high" },
-      actions: actions.map((a) => ({
-        name: a.name,
-        title: dataWord,
-        summary: dataWord,
-        description: dataWord,
-        risk: (a.op["x-racksail-risk"] ?? "low") as NonNullable<Kind["actions"]>[number]["risk"],
-        event: `${name}.${a.name}`,
-        hasInput: a.input !== null,
-        long: a.op["x-racksail-long"] === true,
-        destructive: a.op["x-racksail-destructive"] === true,
-        reversible: a.op["x-racksail-reversible"] === true,
-      })),
-      inputs: Object.fromEntries(actions.flatMap((a) => (a.input ? [[a.name, a.input]] : []))),
-      indexes: [],
-      events: [],
-      ui: {},
-      backup: { covered: true },
-      spec: shape.properties?.spec ? served(shape.properties.spec) : { type: "object" },
-      status: shape.properties?.status ? served(shape.properties.status) : { type: "object" },
-    };
-    if (listed >= 0) {
-      kinds[listed] = kind;
-    } else {
-      kinds.push(kind);
-    }
-  }
-  return kinds;
+function describedKinds(): Kind[] {
+  const described = JSON.parse(readFileSync(join(repo, "spec", "kinds.json"), "utf8")) as {
+    kinds: Kind[];
+  };
+  return described.kinds.map((kind, i) => ({ ...kind, prefix: `ψ${i}` }));
 }
 
 /** The kinds every fake panel of this file describes. */
-export const kinds: readonly Kind[] = documentKinds();
+export const kinds: readonly Kind[] = describedKinds();
+
+/** The modules' manifests, by id. */
+export const manifests: Readonly<Record<string, Record<string, unknown>>> = Object.fromEntries(
+  readdirSync(join(repo, "modules"))
+    .filter((id) => existsSync(join(repo, "modules", id, "manifest.yaml")))
+    .map((id) => [
+      id,
+      parseYAML(readFileSync(join(repo, "modules", id, "manifest.yaml"), "utf8")) as Record<
+        string,
+        unknown
+      >,
+    ]),
+);
 
 /** The numbers screens show: 1, or a field's least when it's more, and 0 counting what's empty. */
 const numbers = new Set<number>([0, 1]);
@@ -353,6 +273,16 @@ export function formattedValues(locale: string): string[] {
     }
   }
   const units = Intl.supportedValuesOf("unit");
+  // Inputs name their units as Intl does, without a number.
+  for (const unit of units) {
+    for (const unitDisplay of ["long", "short", "narrow"] as const) {
+      for (const part of intl.formatNumberToParts(1, { style: "unit", unit, unitDisplay })) {
+        if (part.type === "unit") {
+          out.add(part.value.trim());
+        }
+      }
+    }
+  }
   for (const value of numbers) {
     out
       .add(f.bytes(value))
@@ -367,32 +297,82 @@ export function formattedValues(locale: string): string[] {
   return [...out];
 }
 
-/** A module as the panel describes it, with its resource and settings. */
-function moduleInfo(id: string): unknown {
-  const info = sample({ $ref: "#/components/schemas/ModuleInfo" }) as Record<string, unknown>;
+/**
+ * The ID the sweeps' addresses give a resource, which is also the account
+ * or reseller the fake panel's resources belong to and each module's
+ * resource.
+ */
+const owner = "ψκ_01";
+
+/** A module as the panel describes it: on, with its resource and its manifest. */
+function moduleInfo(id: string, empty: boolean): unknown {
+  const info = sample({ $ref: "#/components/schemas/ModuleInfo" }, 0, empty) as Record<
+    string,
+    unknown
+  >;
   return {
     ...info,
-    resource: "ψκ_01",
-    manifest: {
-      ...(info.manifest as Record<string, unknown>),
-      id,
-      settings: {
-        type: "object",
-        properties: { [dataWord]: { type: "string", title: dataWord } },
-      },
-    },
+    state: "on",
+    resource: owner,
+    manifest: manifests[id] ?? { ...(info.manifest as Record<string, unknown>), id },
   };
+}
+
+/** The kind whose resources an address of the API is for, by the longest path of a kind it starts with. */
+function kindAt(pathname: string): Kind | undefined {
+  let found: Kind | undefined;
+  for (const kind of kinds) {
+    const at = kind.path;
+    if (
+      (pathname === at || pathname.startsWith(`${at}/`)) &&
+      at.length > (found?.path.length ?? 0)
+    ) {
+      found = kind;
+    }
+  }
+  return found;
+}
+
+/** An answer whose resources, and the items of whose list, are of the kind, where its resources belong. */
+function ofKind(value: unknown, kind: Kind): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => ofKind(item, kind));
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  const answer = value as Record<string, unknown>;
+  if ("spec" in answer && "scope" in answer && "kind" in answer) {
+    return {
+      ...answer,
+      kind: kind.name,
+      scope: kind.scope === "server" ? { level: "server" } : { level: kind.scope, id: owner },
+    };
+  }
+  return Array.isArray(answer.items) ? { ...answer, items: ofKind(answer.items, kind) } : answer;
+}
+
+/** A kind as the list of kinds describes it, without its schemas. */
+function listed(kind: Kind): Kind {
+  const { spec: _spec, status: _status, inputs: _inputs, outputs: _outputs, ...rest } = kind;
+  return rest;
 }
 
 type Route = (request: Request) => Response | Promise<Response>;
 
+export interface SpecApiOptions {
+  /** Answers by method and path, such as "GET /api/v1/version", which take precedence. */
+  routes?: Record<string, Route>;
+  /** Whether lists and maps hold nothing, as on a panel nobody has used yet. */
+  empty?: boolean;
+}
+
 /**
  * An API client that answers every operation of the API document with a
- * value made from its schema, and the kinds with those of the document, or
- * from the given routes, by method and path, such as "GET /api/v1/version",
- * which take precedence.
+ * value made from its schema, the kinds with the panel's and the modules
+ * with their manifests, or from the given routes.
  */
-export function specApi(routes: Record<string, Route> = {}): ApiClient {
+export function specApi({ routes = {}, empty = false }: SpecApiOptions = {}): ApiClient {
   const byName = new Map(kinds.map((k) => [k.name, k]));
   return createApiClient({
     baseUrl: "http://panel.test",
@@ -403,16 +383,20 @@ export function specApi(routes: Record<string, Route> = {}): ApiClient {
         return route(request);
       }
       if (request.method === "GET" && pathname === "/api/v1/kinds") {
-        return json({ kinds });
+        return json({ kinds: kinds.map(listed) });
       }
       const kind = /^\/api\/v1\/kinds\/([^/]+)$/.exec(pathname);
       if (request.method === "GET" && kind) {
         const found = byName.get(decodeURIComponent(kind[1] ?? ""));
         return found ? json(found) : new Response("not found", { status: 404 });
       }
+      // A panel nobody has used yet has its modules on all the same.
+      if (request.method === "GET" && pathname === "/api/v1/modules") {
+        return json({ modules: Object.keys(manifests).map((id) => moduleInfo(id, empty)) });
+      }
       const module = /^\/api\/v1\/modules\/([^/]+)$/.exec(pathname);
       if (request.method === "GET" && module) {
-        return json(moduleInfo(decodeURIComponent(module[1] ?? "")));
+        return json(moduleInfo(decodeURIComponent(module[1] ?? ""), empty));
       }
       const op =
         pathname === "/api/v1/session" ? undefined : operationFor(request.method, pathname);
@@ -422,9 +406,9 @@ export function specApi(routes: Record<string, Route> = {}): ApiClient {
       if (!op.answer) {
         return new Response(null, { status: 204 });
       }
-      const answer = sample(op.answer) as Record<string, unknown>;
-      const item = resolve(op.answer).properties?.items?.items;
-      return json(op.list && item ? { ...answer, items: [sample(item)] } : answer);
+      const answer = sample(op.answer, 0, empty);
+      const of = request.method === "GET" ? kindAt(pathname) : undefined;
+      return json(of ? ofKind(answer, of) : answer);
     },
   });
 }

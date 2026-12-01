@@ -1,17 +1,27 @@
+import type { PseudoLocale } from "@/lib/pseudo-locales";
+
 /**
  * Finds text that didn't come from the message catalogs. Under the en-XA
- * pseudo-locale every message is bracketed and its letters accented, so
- * with test data written in another script (these tests use Greek), Latin
- * letters or separators outside brackets, or punctuation that joins two
- * messages, were written into the code.
+ * pseudo-locale every message is bracketed and its letters accented, and
+ * under ar-XB it's marked to read right to left, so with test data written
+ * in another script (these tests use Greek), Latin letters or separators
+ * outside a message, or punctuation that joins two messages, were written
+ * into the code.
  */
+
+// Where a message starts and ends in each pseudo-locale.
+const marks: Record<PseudoLocale, { open: string; close: string }> = {
+  "en-XA": { open: "[", close: "]" },
+  "ar-XB": { open: "\u202E", close: "\u202C" },
+};
 
 // What data and formatting may put outside a message: Greek test data,
 // digits, spaces, the punctuation of numbers, paths and addresses, and
 // symbols drawn in place of icons, such as a diff's + and ~ or a close
-// button's ×. Words, and separators such as · or →, belong in messages,
+// button's ×, and the marks that keep text of one direction apart from
+// the other's. Words, and separators such as · or →, belong in messages,
 // where translators can change them.
-const allowedOutside = /^[\s\d.,:/_\-+%#@()=$✓✗!~−×›⌄\p{Script=Greek}]*$/u;
+const allowedOutside = /^[\s\d.,:/_\-+%#@()=$✓✗!~−×›⌄\u200e\u200f\u2066-\u2069\p{Script=Greek}]*$/u;
 
 // A key cap on its own, such as the K of Ctrl K.
 const keyCap = /^\s*[A-Z0-9⌘⇧⌥?.]\s*$/;
@@ -80,22 +90,23 @@ interface Join {
   where: string;
 }
 
-function outsideBrackets(
+function outsideMessages(
   text: string,
   reading: Reading,
   where: string,
+  { open, close }: { open: string; close: string },
 ): { outside: string; joins: Join[]; reading: Reading } {
   let outside = "";
   const joins: Join[] = [];
   let { depth, gap, where: gapWhere } = reading;
   for (const ch of text) {
-    if (ch === "[") {
+    if (ch === open) {
       if (depth === 0 && gap !== null && separator.test(gap)) {
         joins.push({ text: gap.trim(), where: gapWhere });
       }
       depth++;
       gap = null;
-    } else if (ch === "]") {
+    } else if (ch === close) {
       depth = Math.max(0, depth - 1);
       if (depth === 0) {
         gap = "";
@@ -112,13 +123,15 @@ function outsideBrackets(
 }
 
 /**
- * Text and labels under root that aren't from a message, one entry each.
- * formatted lists words the browser's Intl writes in the locale, such as
- * unit names, which aren't the catalogs' to translate.
+ * Text and labels under root that aren't from a message in the
+ * pseudo-locale, one entry each. formatted lists words the browser's Intl
+ * writes in the locale, such as unit names, which aren't the catalogs' to
+ * translate.
  */
 export function untranslatedText(
   root: Element = document.body,
   formatted: readonly string[] = [],
+  locale: PseudoLocale = "en-XA",
 ): string[] {
   const problems: string[] = [];
   const values = shownAsValues(root);
@@ -135,7 +148,7 @@ export function untranslatedText(
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const text = node.textContent ?? "";
     const where = `<${node.parentElement?.tagName.toLowerCase()}>`;
-    const result = outsideBrackets(text, reading, where);
+    const result = outsideMessages(text, reading, where, marks[locale]);
     reading = result.reading;
     for (const join of result.joins) {
       problems.push(`${JSON.stringify(join.text)} joins two messages in ${join.where}`);
@@ -157,7 +170,12 @@ export function untranslatedText(
       if (value === null || dataAttribute.test(value)) {
         continue;
       }
-      const { outside, joins } = outsideBrackets(value, { depth: 0, gap: null, where: "" }, "");
+      const { outside, joins } = outsideMessages(
+        value,
+        { depth: 0, gap: null, where: "" },
+        "",
+        marks[locale],
+      );
       if (!allowedOutside.test(outside) || joins.length > 0) {
         problems.push(`${name}=${JSON.stringify(value)} on <${element.tagName.toLowerCase()}>`);
       }
