@@ -233,8 +233,9 @@ class AddonTest(unittest.TestCase):
         cs = self.panel.change_set({"op": "update", "kind": "mail.mailbox", "id": "mbox_01", "before": {"quota": 1},
                                     "after": {"quota": 2}, "labels": {"team": "a"}})
         sent = self.panel.grants.filter_set(cs)
+        # A planned change hasn't started, so it has no state of its own.
         self.assertEqual(sent["changes"][0], {"op": "update", "kind": "mail.mailbox", "id": "mbox_01", "scope": {"level": "server"},
-                                              "source": {"type": "request"}, "state": "planned"})
+                                              "source": {"type": "request"}})
         self.assertEqual(diff({"a": [1, 2], "b": {"c": True}}, {"a": [1], "b": {"c": True}, "d e": 1}),
                          [{"path": "a[1]", "op": "remove", "before": 2}, {"path": '["d e"]', "op": "add", "after": 1}])
 
@@ -382,7 +383,7 @@ class AddonTest(unittest.TestCase):
         self.panel.defaults("backups.policy", {"schedule": "daily", "retention": {"days": 7}})
         cs = panel.create("backups.policy", {"destinations": ["bdst_local"]})
         created = cs["changes"][0]
-        self.assertEqual(cs["state"], "applied")
+        self.assertEqual((cs["state"], created["state"]), ("applied", "done"))
         self.assertEqual(cs["actor"]["type"], "addon")
         self.assertEqual(cs["title"], "Create backup policy")
         self.assertEqual(created["diff"][0], {"path": "destinations", "op": "add", "after": ["bdst_local"]})

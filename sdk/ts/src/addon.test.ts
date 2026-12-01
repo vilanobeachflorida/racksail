@@ -191,7 +191,7 @@ describe("an add-on", () => {
   test("is sent nothing of a change set it may not read", () => {
     const cs = panel.changeSet([{ op: "update", kind: "mail.mailbox", id: "mbox_01", before: { quota: 1 }, after: { quota: 2 }, labels: { team: "a" } }]);
     assert.deepEqual(panel.grants.filterSet(cs).changes[0], {
-      op: "update", kind: "mail.mailbox", id: "mbox_01", scope: { level: "server" }, source: { type: "request" }, state: "planned",
+      op: "update", kind: "mail.mailbox", id: "mbox_01", scope: { level: "server" }, source: { type: "request" },
     });
     assert.deepEqual(diff({ a: [1, 2], b: { c: true } }, { a: [1], b: { c: true }, "d e": 1 }), [
       { path: "a[1]", op: "remove", before: 2 }, { path: '["d e"]', op: "add", after: 1 },
@@ -328,7 +328,7 @@ describe("an add-on", () => {
     panel.defaults("backups.policy", { schedule: "daily", retention: { days: 7 } });
     let cs = await client.create("backups.policy", { spec: { destinations: ["bdst_local"] } });
     const created = cs.changes[0];
-    assert.equal(cs.state, "applied");
+    assert.deepEqual([cs.state, created?.state], ["applied", "done"]);
     assert.equal(cs.actor?.type, "addon");
     assert.equal(cs.title, "Create backup policy");
     assert.deepEqual(created?.diff?.[0], { path: "destinations", op: "add", after: ["bdst_local"] });

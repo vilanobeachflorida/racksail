@@ -128,7 +128,8 @@ export interface ResourceChange<S = JSONObject> {
   diff?: FieldDiff[];
   revision?: number;
   source: Source;
-  state?: string;
+  /** How far carrying out the change got: started while it runs or after it failed, done once it is in place; left out until it starts. */
+  state?: "started" | "done";
   steps?: Step[];
   checks?: HealthCheck[];
   output?: JSONValue;
