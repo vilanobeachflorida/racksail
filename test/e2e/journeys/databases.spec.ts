@@ -47,7 +47,8 @@ test("creates a database server, a database and its user, and opens the database
     await choose(page, field(page, "combobox", "Account"), "Acme");
     await page.getByRole("button", { name: "Add to Databases" }).click();
     await choose(page, field(page, "combobox", "Access"), "all");
-    await field(page, "textbox", "Database").fill(database);
+    // The database is chosen by its name, from the databases there are.
+    await choose(page, field(page, "combobox", "Database"), "acme_shop");
     // A password of the run's own, which the change carries as a secret.
     await field(page, "textbox", "Password").fill(randomBytes(18).toString("base64url"));
     await field(page, "textbox", "User name").fill("acme_shop");

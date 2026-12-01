@@ -110,7 +110,10 @@ export function buildField(
     schema: s,
     kind,
     required,
-    hint: hints.fields?.[path] ?? {},
+    // Hints name a field by its path through lists as through objects, as
+    // indexes do: grants.database is the database of each of the grants,
+    // and a list's hint is its items' too.
+    hint: hints.fields?.[path.replaceAll("[]", "")] ?? {},
   };
   if (kind === "object" && s.properties) {
     const requiredKeys = new Set(s.required ?? []);

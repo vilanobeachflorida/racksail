@@ -415,4 +415,62 @@ describe("the schema form", () => {
       secrets: {},
     });
   });
+
+  it("offers the resources the items of a list refer to, by the hints of their paths", async () => {
+    const onSubmit = vi.fn();
+    const user: JSONSchema = {
+      type: "object",
+      properties: {
+        grants: {
+          type: "array",
+          title: "Grants",
+          items: {
+            type: "object",
+            properties: { database: { type: "string", title: "Database" } },
+          },
+        },
+        destinations: { type: "array", title: "Destinations", items: { type: "string" } },
+      },
+    };
+    const hints = {
+      fields: {
+        "grants.database": { widget: "resource" as const, kind: "databases.database" },
+        destinations: { widget: "resource" as const, kind: "backups.destination" },
+      },
+    };
+    const fields = buildForm(user, hints)[0]?.fields ?? [];
+    expect(fields.map((f) => f.item?.children?.[0]?.hint.kind ?? f.item?.hint.kind)).toEqual([
+      "databases.database",
+      "backups.destination",
+    ]);
+    renderWithProviders(
+      <SchemaForm
+        schema={user}
+        hints={hints}
+        resourceOptions={(field) =>
+          field.hint.kind === "databases.database"
+            ? [{ value: "db_01jq0000000000000000000001", label: "shop" }]
+            : field.hint.kind === "backups.destination"
+              ? [{ value: "bkdest_01jq0000000000000000000003", label: "offsite" }]
+              : undefined
+        }
+        submitLabel="Save"
+        onSubmit={onSubmit}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add to Grants" }));
+    await userEvent.click(screen.getByRole("combobox", { name: "Database" }));
+    await userEvent.click(await screen.findByRole("option", { name: "shop" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add to Destinations" }));
+    await userEvent.click(screen.getByRole("combobox", { name: "Destinations 1" }));
+    await userEvent.click(await screen.findByRole("option", { name: "offsite" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSubmit).toHaveBeenCalledWith({
+      spec: {
+        grants: [{ database: "db_01jq0000000000000000000001" }],
+        destinations: ["bkdest_01jq0000000000000000000003"],
+      },
+      secrets: {},
+    });
+  });
 });
