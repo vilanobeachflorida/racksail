@@ -807,6 +807,115 @@ func TestTurningOnWhileWhatItNeedsTurnsOn(t *testing.T) {
 	}
 }
 
+// A module that failed to start is wanted on but off, which the modules
+// page offers to turn on: turning it on, or a module that needs it, starts
+// it again rather than refusing it as on, and what needs it starts after
+// it.
+func TestTurningOnAgainAfterAFailedStart(t *testing.T) {
+	ctx := context.Background()
+	flaky := &starter{Base: modules.NewBase(manifest("flaky", "dependencies: {}\nupstream: []\n")), broken: true}
+	reader := &starter{Base: modules.NewBase(manifest("reader", "dependencies: {requires: [flaky]}\nupstream: []\n"))}
+	e := modulestest.New(t, modulestest.Options{}, newNet(), flaky, reader)
+	cs, err := e.Submit(t, mustRequest(t)(e.Manager.TurnOnRequest(ctx, "flaky")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	if cs.State != changeset.StateFailed || !e.Manager.Enabled("flaky") || e.Manager.State("flaky") != modules.StateOff {
+		t.Fatalf("a module that can't start stays off, wanted on: %s, %v, %s", cs.State, e.Manager.Enabled("flaky"), e.Manager.State("flaky"))
+	}
+	flakyID, _ := e.Manager.Resource("flaky")
+	readerID, _ := e.Manager.Resource("reader")
+
+	// Turning it on again tries it again.
+	again, err := e.Manager.TurnOnRequest(ctx, "flaky")
+	if err != nil {
+		t.Fatalf("turning on a module that didn't start: %v", err)
+	}
+	if len(again.Changes) != 1 || again.Changes[0].ID != flakyID {
+		t.Errorf("turning flaky on again = %+v", again.Changes)
+	}
+	if cs, err := e.Submit(t, again); err != nil || cs.State != changeset.StateFailed {
+		t.Fatalf("a module that still can't start fails again: %v, %+v", err, cs)
+	}
+	if failed := e.Manager.Failed(); failed["flaky"] == nil {
+		t.Errorf("failed = %v", failed)
+	}
+
+	// What needs it starts it first, once it can.
+	req := mustRequest(t)(e.Manager.TurnOnRequest(ctx, "reader"))
+	if len(req.Changes) != 2 || req.Changes[0].ID != flakyID || req.Changes[1].ID != readerID {
+		t.Fatalf("turning reader on = %+v", req.Changes)
+	}
+	flaky.mu.Lock()
+	flaky.broken = false
+	flaky.mu.Unlock()
+	e.MustApply(t, req)
+	e.Settle(t)
+	e.RequireState(t, "flaky", modules.StateOn)
+	e.RequireState(t, "reader", modules.StateOn)
+	if failed := e.Manager.Failed(); failed["flaky"] != nil {
+		t.Errorf("flaky started, yet failed = %v", failed)
+	}
+	for name, s := range map[string]*starter{"flaky": flaky, "reader": reader} {
+		s.mu.Lock()
+		if strings.Join(s.log, ",") != "start" {
+			t.Errorf("%s's lifecycle = %v", name, s.log)
+		}
+		s.mu.Unlock()
+	}
+	// Once it is on, it is refused as on.
+	if _, err := e.Manager.TurnOnRequest(ctx, "flaky"); !modules.ErrAlreadyOn.Is(err) {
+		t.Errorf("turning flaky on once it is on = %v", err)
+	}
+}
+
+// A module that needs one of several others, of which one is wanted on but
+// not on yet, turns that one on with it rather than asking which.
+func TestTurningOnWithTheOneOfSeveralWantedOn(t *testing.T) {
+	ctx := context.Background()
+	notes := &slowStarter{Base: modules.NewBase(manifest("notes", "dependencies: {}\nupstream: []\n")), order: &startOrder{},
+		entered: make(chan struct{}), gate: make(chan struct{})}
+	e := modulestest.New(t, modulestest.Options{}, newNet(), newWeb(), notes, newShop())
+	turnOn := mustRequest(t)(e.Manager.TurnOnRequest(ctx, "notes"))
+	turnOn.Actor = e.Admin
+	first, err := e.Pipeline.Submit(ctx, turnOn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-notes.entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("notes didn't start turning on")
+	}
+	req, err := e.Manager.TurnOnRequest(ctx, "shop")
+	if err != nil {
+		close(notes.gate)
+		t.Fatalf("shop needs web or notes, and notes is turning on: %v", err)
+	}
+	notesID, _ := e.Manager.Resource("notes")
+	if len(req.Changes) != 2 || req.Changes[0].ID != notesID {
+		t.Errorf("turning shop on = %+v", req.Changes)
+	}
+	req.Actor = e.Admin
+	second, err := e.Pipeline.Submit(ctx, req)
+	close(notes.gate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	for _, job := range []store.ID{first.Job, second.Job} {
+		if _, err := e.Queue.Wait(wait, job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.Settle(t)
+	e.RequireState(t, "notes", modules.StateOn)
+	e.RequireState(t, "shop", modules.StateOn)
+	e.RequireState(t, "web", modules.StateOff)
+}
+
 // A module that turns itself on for what needs it does so only while what
 // it needs is on, so it never brings another module along.
 func TestModulesThatTurnThemselvesOn(t *testing.T) {

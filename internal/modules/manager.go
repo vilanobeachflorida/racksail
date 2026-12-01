@@ -525,22 +525,25 @@ func action(rid store.ID, name string, input any) changeset.Change {
 }
 
 // TurnOnRequest builds the change set that turns a module on, together
-// with the modules it needs that are off, dependencies first. A module
-// that needs any one of several others, none of them on, needs the person
-// to choose which. It asks the server what each would install, for the
-// preview.
+// with the modules it needs that aren't on, dependencies first. A module
+// that is wanted on but isn't on, as while another change set turns it on
+// or after it failed to start, stays in the change set, whose turn on
+// reconciles it again; only a module that is on is refused. A module that
+// needs any one of several others, none of them on or wanted on, needs the
+// person to choose which. It asks the server what each would install, for
+// the preview.
 func (m *Manager) TurnOnRequest(ctx context.Context, id string) (changeset.Request, error) {
 	man, err := m.manifest(id)
 	if err != nil {
 		return changeset.Request{}, err
 	}
-	if m.Enabled(id) {
+	if m.State(id).IsOn() {
 		return changeset.Request{}, ErrAlreadyOn.New("module", man.Name)
 	}
 	var need []string
 	var visit func(id string) error
 	visit = func(id string) error {
-		if slices.Contains(need, id) || m.Enabled(id) {
+		if slices.Contains(need, id) || m.State(id).IsOn() {
 			return nil
 		}
 		man, err := m.manifest(id)
@@ -552,14 +555,33 @@ func (m *Manager) TurnOnRequest(ctx context.Context, id string) (changeset.Reque
 				return err
 			}
 		}
-		if anyOf := man.Dependencies.RequiresAny; len(anyOf) > 0 && !slices.ContainsFunc(anyOf, func(d string) bool { return m.Enabled(d) || slices.Contains(need, d) }) {
-			var names []string
-			for _, d := range anyOf {
-				if dm, err := m.manifest(d); err == nil {
-					names = append(names, dm.Name)
+		if anyOf := man.Dependencies.RequiresAny; len(anyOf) > 0 && !slices.ContainsFunc(anyOf, func(d string) bool { return m.State(d).IsOn() || slices.Contains(need, d) }) {
+			// One that is wanted on is the one chosen, and comes first.
+			// Its stored spec says so before the manager's cache does,
+			// while another change set turns it on.
+			chosen := -1
+			for i, d := range anyOf {
+				on, err := m.plannedOn(ctx, m.opts.Services.Store, d)
+				if err != nil {
+					return err
+				}
+				if on {
+					chosen = i
+					break
 				}
 			}
-			return ErrDependency.New("module", man.Name, "needs", "one of "+strings.Join(names, ", "))
+			if chosen < 0 {
+				var names []string
+				for _, d := range anyOf {
+					if dm, err := m.manifest(d); err == nil {
+						names = append(names, dm.Name)
+					}
+				}
+				return ErrDependency.New("module", man.Name, "needs", "one of "+strings.Join(names, ", "))
+			}
+			if err := visit(anyOf[chosen]); err != nil {
+				return err
+			}
 		}
 		need = append(need, id)
 		return nil
