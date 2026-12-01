@@ -202,7 +202,7 @@ cs, err := svc.Pipeline.Submit(ctx, changeset.Request{
 })
 ```
 
-The changes of a request are planned in order against a `store.Overlay`, so each one sees what the earlier ones create, update or delete. Choose IDs up front to refer from one change to another:
+The changes of a request are planned in order against a `store.Overlay`, so each one sees what the earlier ones create, update or delete. The overlay finds its planned resources by kind and by the values of their kind's indexes, so a list during a change set of thousands of resources, such as an import of DNS records, each checked against the others at its name, looks only at those that can match. Choose IDs up front to refer from one change to another:
 
 ```go
 dbID := store.NewID("db")
