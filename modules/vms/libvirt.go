@@ -303,6 +303,12 @@ func parseLibvirt(data []byte, paths map[string]string) (Imported, error) {
 	for i, ifc := range d.Devices.Interfaces {
 		n := NIC{Name: "eth" + strconv.Itoa(i), Mode: "nat"}
 		switch {
+		// libvirt's networks are on bridges it calls virbr0, virbr1 and on,
+		// virbr0 the default network's, which Unraid names its VMs' cards
+		// behind NAT by.
+		case ifc.Type == "bridge" && ifc.Source.Bridge == "virbr0":
+		case ifc.Type == "bridge" && strings.HasPrefix(ifc.Source.Bridge, "virbr"):
+			n.Mode = "isolated"
 		case ifc.Type == "bridge" || ifc.Type == "direct" || ifc.Type == "macvtap":
 			n.Mode = "lan"
 		case ifc.Type == "network" && ifc.Source.Network != "default":
