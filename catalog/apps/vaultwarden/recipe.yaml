@@ -65,10 +65,10 @@ resources:
       env:
         DOMAIN: "https://${inputs.domain}"
         SIGNUPS_ALLOWED: "${inputs.signups}"
-        # The edge says who connected in X-Forwarded-For, which it sets
-        # itself rather than passing on a client's, and never in the
-        # X-Real-IP Vaultwarden reads by default; without this every
-        # sign-in would seem to come from the edge, sharing one rate limit.
+        # Every sign-in reaches Vaultwarden from the edge, so it reads who
+        # connected from X-Forwarded-For, which the edge writes itself
+        # rather than passing on a client's, and its rate limit tells
+        # them apart.
         IP_HEADER: X-Forwarded-For
       secretEnv: "ADMIN_TOKEN=${inputs.adminToken}"
       secretEnvNames: [ADMIN_TOKEN]

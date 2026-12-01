@@ -178,6 +178,15 @@ func proxyHandler(h Handler, transport obj) json.RawMessage {
 		"upstreams":      upstreams,
 		"load_balancing": lb,
 		"transport":      transport,
+		// The upstream sees the edge as its client, so the edge writes the
+		// headers that name the client: Caddy writes X-Forwarded-For over
+		// what the client sent, X-Real-IP is set here, and True-Client-IP,
+		// which apps such as those built on chi's RealIP believe first, is
+		// never the client's to send.
+		"headers": obj{"request": obj{
+			"set":    http.Header{"X-Real-Ip": {"{http.vars.client_ip}"}},
+			"delete": []string{"True-Client-Ip"},
+		}},
 	}
 	health := obj{}
 	if len(upstreams) > 1 {
