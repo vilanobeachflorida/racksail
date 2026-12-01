@@ -1025,17 +1025,24 @@ func formatBytes(v int64) string { return formatBytesIn(v, i18n.English) }
 // formatBytesIn writes a size with binary units, to a tenth, with its
 // numbers written as a language writes them.
 func formatBytesIn(v int64, l i18n.Locale) string {
+	n, symbol := byteAmount(v)
+	return amountWords(l, "hosting.amount.bytes", map[string]any{"count": n, "unit": symbol})
+}
+
+// byteAmount is a size in the binary unit that suits it, as the panel
+// shows sizes: the number, to a tenth, and the unit's symbol, such as 1.5
+// and GiB.
+func byteAmount(v int64) (any, string) {
 	const unit = 1024
 	if v < unit {
-		return amountWords(l, "hosting.amount.bytes", map[string]any{"count": v, "unit": "B"})
+		return v, "B"
 	}
 	div, exp := int64(unit), 0
 	for n := v / unit; n >= unit && exp < 5; n /= unit {
 		div *= unit
 		exp++
 	}
-	value := math.Round(float64(v)/float64(div)*10) / 10
-	return amountWords(l, "hosting.amount.bytes", map[string]any{"count": value, "unit": string("KMGTPE"[exp]) + "iB"})
+	return math.Round(float64(v)/float64(div)*10) / 10, string("KMGTPE"[exp]) + "iB"
 }
 
 // amountWords writes an amount's message with a language's numbers, even

@@ -15,7 +15,6 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
-	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
@@ -300,7 +299,10 @@ func TestResellerRemoval(t *testing.T) {
 	plan := e.plan(t, store.ResellerScope(reseller), starter)
 	e.theme(t, store.ResellerScope(reseller), theme.Default(), "Brightweb Hosting", nil)
 	_, err := e.Submit(t, changeset.Request{Title: "Delete the reseller", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Reseller.Name(), ID: reseller}}})
-	if !ErrResellerNotEmpty.Is(err) || !strings.Contains(i18n.From(err).Message, "1 plan") {
+	// The refusal counts what is left in its own words, and names its kinds
+	// as the panel does.
+	if r := refusal(err, ErrResellerNotEmpty); r == nil || r.Params["count"] != 2 || r.Params["kinds"] != "Theme: 1, Plan: 1" ||
+		r.Message != "Brightweb still has 2 resources of its own (Theme: 1, Plan: 1). Delete them first, or remove the reseller with everything it has." {
 		t.Errorf("deleting a reseller that has a plan and a theme: %v", err)
 	}
 	// Not while it has accounts.

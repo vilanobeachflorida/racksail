@@ -3,6 +3,7 @@ package hosting
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"path/filepath"
 	"slices"
@@ -321,6 +322,41 @@ func hasField(err error, path string, d *i18n.Def) bool {
 		}
 	}
 	return false
+}
+
+// fieldMessage is what err says is wrong with a field, for the reason d
+// gives, or "".
+func fieldMessage(err error, path string, d *i18n.Def) string {
+	if err == nil {
+		return ""
+	}
+	for _, f := range i18n.From(err).Fields {
+		if f.Path == path && f.Code == d.Code {
+			return f.Message
+		}
+	}
+	return ""
+}
+
+// refusal is the error of d's code that err holds, as a hook's refusal
+// holds the error of the hook that refused, or nil.
+func refusal(err error, d *i18n.Def) *i18n.Error {
+	switch e := err.(type) {
+	case nil:
+		return nil
+	case *i18n.Error:
+		if e.Code == d.Code {
+			return e
+		}
+	case interface{ Unwrap() []error }:
+		for _, err := range e.Unwrap() {
+			if r := refusal(err, d); r != nil {
+				return r
+			}
+		}
+		return nil
+	}
+	return refusal(errors.Unwrap(err), d)
 }
 
 // person is someone with a grant on one scope, making changes.

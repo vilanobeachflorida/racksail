@@ -182,10 +182,16 @@ var (
 	ErrPlanInUse     = i18n.Define("hosting.plan_in_use", http.StatusConflict, "{plan} is the plan of {count, plural, one {# account} other {# accounts}}. Move them to another plan first.")
 	ErrPlanCodeTaken = i18n.Define("hosting.plan_code_taken", http.StatusConflict, "{value} is already the code of another plan.")
 	// ErrOutsideAllocation's what is cpu, memory, processes or meter, and
-	// asked is none for no limit.
+	// asked is none for no limit. Memory's limit and asked are numbers of
+	// the binary units limitSymbol and askedSymbol, such as GiB, and a
+	// meter is named and its amounts are written as ErrAllocation's are.
 	ErrOutsideAllocation = i18n.Define("hosting.outside_allocation", http.StatusUnprocessableEntity,
-		"{reseller} may sell up to {what, select, cpu {{limit}% of a CPU} memory {{limit} of memory} processes {{limit, plural, one {# process} other {# processes}}} other {{limit} of {title}}}, "+
-			"and this asks for {asked, select, none {no limit} other {{what, select, cpu {{asked}% of a CPU} processes {{asked, plural, one {# process} other {# processes}}} other {{asked}}}}}.")
+		"{reseller} may sell up to {what, select, cpu {{limit}% of a CPU} memory {{limit, number} {limitSymbol} of memory} "+
+			"processes {{limit, plural, one {# process} other {# processes}}} "+
+			"other {{unit, select, bytes {{limit, number} {limitSymbol}} per_hour {{limit, number}/h} other {{limit, number}}} of "+meterSelect("title")+"}}, "+
+			"and this asks for {asked, select, none {no limit} other {{what, select, cpu {{asked}% of a CPU} memory {{asked, number} {askedSymbol}} "+
+			"processes {{asked, plural, one {# process} other {# processes}}} "+
+			"other {{unit, select, bytes {{asked, number} {askedSymbol}} per_hour {{asked, number}/h} other {{asked, number}}}}}}}.")
 )
 
 // Plan is hosting.plan.
@@ -337,7 +343,8 @@ func checkPlanAllocation(ctx context.Context, rd store.Reader, reseller store.ID
 		over("spec.resources.cpu", "what", "cpu", "limit", max.CPU, "asked", askedOrNone(res.CPU > 0, res.CPU))
 	}
 	if max := a.Resources; max.Memory > 0 && (res.Memory == 0 || res.Memory > max.Memory) {
-		over("spec.resources.memory", "what", "memory", "limit", formatBytes(max.Memory), "asked", askedOrNone(res.Memory > 0, formatBytes(res.Memory)))
+		over("spec.resources.memory", slices.Concat([]any{"what", "memory"},
+			amountParams("limit", capabilities.UsageBytes, max.Memory), askedParams(capabilities.UsageBytes, res.Memory, res.Memory > 0))...)
 	}
 	if max := a.Resources; max.Processes > 0 && (res.Processes == 0 || res.Processes > max.Processes) {
 		over("spec.resources.processes", "what", "processes", "limit", max.Processes, "asked", askedOrNone(res.Processes > 0, res.Processes))
@@ -345,8 +352,9 @@ func checkPlanAllocation(ctx context.Context, rd store.Reader, reseller store.ID
 	for _, meter := range slices.Sorted(maps.Keys(a.Limits)) {
 		limit, ok := spec.Limits[meter]
 		if !ok || limit > a.Limits[meter] {
-			over("spec.limits."+meter, "what", "meter", "meter", meter, "title", meterText(meter),
-				"limit", amountText(meter, a.Limits[meter]), "asked", askedOrNone(ok, amountText(meter, limit)))
+			unit := newMeterSet().unit(meter)
+			over("spec.limits."+meter, slices.Concat([]any{"what", "meter", "meter", meterKey(meter), "title", meterText(meter), "unit", unitWord(unit)},
+				amountParams("limit", unit, a.Limits[meter]), askedParams(unit, limit, ok))...)
 		}
 	}
 	if len(fields) > 0 {
@@ -377,8 +385,7 @@ func checkPlanTotals(ctx context.Context, rd store.Reader, reseller, plan store.
 	var fields []i18n.FieldError
 	for _, meter := range slices.Sorted(maps.Keys(a.Limits)) {
 		if totals[meter] > a.Limits[meter] {
-			fields = append(fields, i18n.Field("spec.limits."+meter, ErrAllocation, "reseller", r.Spec.Name, "what", "meter", "meter", meter,
-				"title", meterText(meter), "limit", amountText(meter, a.Limits[meter]), "total", amountText(meter, totals[meter])))
+			fields = append(fields, i18n.Field("spec.limits."+meter, ErrAllocation, allocationParams(r.Spec.Name, meter, a.Limits[meter], totals[meter])...))
 		}
 	}
 	if len(fields) > 0 {
@@ -396,15 +403,43 @@ func askedOrNone(limited bool, amount any) any {
 	return amount
 }
 
+// askedParams are the parameters that write what a limit asks for, as
+// asked: none when it asks for no limit, which messages put in words, and
+// otherwise the amount, as amountParams writes it.
+func askedParams(unit capabilities.UsageUnit, v int64, limited bool) []any {
+	if !limited {
+		return []any{"asked", "none"}
+	}
+	return amountParams("asked", unit, v)
+}
+
+// amountParams are the parameters that write an amount of a unit under
+// name: the number, which a message writes as its language writes
+// numbers, and for a size, which is in the binary unit that suits it,
+// that unit beside it under name+"Symbol", such as limitSymbol: GiB.
+func amountParams(name string, unit capabilities.UsageUnit, v int64) []any {
+	if unitWord(unit) == "bytes" {
+		n, symbol := byteAmount(v)
+		return []any{name, n, name + "Symbol", symbol}
+	}
+	return []any{name, v}
+}
+
+// unitWord is how messages write the amounts of a unit, which they choose
+// with it: bytes for sizes, per_hour for rates and count for the rest.
+func unitWord(unit capabilities.UsageUnit) string {
+	switch unit {
+	case capabilities.UsageBytes, capabilities.UsageBytesPerMonth:
+		return "bytes"
+	case capabilities.UsagePerHour:
+		return "per_hour"
+	}
+	return "count"
+}
+
 // meterText names a meter as English messages say it.
 func meterText(meter string) string {
 	return meterWords(meter, newMeterSet().title(meter))(string(i18n.English))
-}
-
-// amountText writes an amount of a meter as English messages say it, in
-// the meter's unit when the panel knows it.
-func amountText(meter string, v int64) string {
-	return formatAmount(v, newMeterSet().unit(meter), string(i18n.English))
 }
 
 // sortedLimits returns a plan's limits in a stable order, for messages and
