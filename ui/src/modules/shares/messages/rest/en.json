@@ -30,6 +30,7 @@
   "shares.kinds.share.noun": "share",
   "shares.kinds.share.nouns": "shares",
   "shares.kinds.share.description": "A folder shared over SMB, NFS or WebDAV, with its own quota, recycle bin and snapshots.",
+  "shares.kinds.share.status.nfsGroupId": "Group ID for NFS clients",
   "shares.kinds.share.actions.snapshot.title": "Take a snapshot",
   "shares.kinds.share.actions.snapshot.description": "Takes a read-only snapshot of the share now. Windows lists it among the previous versions of its files and folders.",
   "shares.kinds.share.actions.empty_recycle_bin.title": "Empty the recycle bin",

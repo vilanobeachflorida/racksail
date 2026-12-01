@@ -324,6 +324,9 @@ type ExportResult struct {
 	// Waiting is set while the share's directory isn't there yet, so
 	// nothing is exported until its volume is made.
 	Waiting bool `json:"waiting,omitempty" doc:"Whether the export waits for the share's directory to be made"`
+	// GroupID is the shares' group's ID, which the users of a client who
+	// keep their own IDs need among their groups to open the share.
+	GroupID int `json:"groupId,omitempty" doc:"The ID of the group the share's files belong to"`
 }
 
 // ApplyExport writes a share's exports file, rendered here from the
@@ -335,7 +338,8 @@ var ApplyExport = agent.Register(agent.Def[ExportInput, ExportResult]{
 	Description: "Writes the share's file under /etc/exports.d, rendered from its clients: each an address or network, read-only or " +
 		"not, whose users act as nobody in the shares' group unless asked otherwise, and has the NFS server read every export again. " +
 		"Unless the share is a filesystem of its own, the NFS server checks that each file a client asks for is below the share. " +
-		"A share whose directory isn't there yet isn't exported until it is. Nothing happens when the file already says the same.",
+		"A share whose directory isn't there yet isn't exported until it is. Nothing happens when the file already says the same. " +
+		"It answers with the shares' group's ID, which the users of a client who keep their own IDs need to open the share.",
 	Effects: func(in ExportInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: exportFile(store.ID(in.Share))},
 			{Type: system.EffectService, Action: "reload", Target: nfsUnit}}
@@ -365,7 +369,7 @@ var ApplyExport = agent.Register(agent.Def[ExportInput, ExportResult]{
 		files := env.System.Files
 		same, err := sameContent(ctx, files, file, content)
 		if err != nil || same {
-			return ExportResult{Result: agent.Unchanged()}, err
+			return ExportResult{Result: agent.Unchanged(), GroupID: grp.GID}, err
 		}
 		effects := []system.Effect{{Type: system.EffectFile, Action: "write", Target: file}}
 		running, err := unitActive(ctx, env, nfsUnit)
@@ -376,7 +380,7 @@ var ApplyExport = agent.Register(agent.Def[ExportInput, ExportResult]{
 			effects = append(effects, system.Effect{Type: system.EffectService, Action: "reload", Target: nfsUnit})
 		}
 		if env.Check {
-			return ExportResult{Result: agent.Changed(effects...)}, nil
+			return ExportResult{Result: agent.Changed(effects...), GroupID: grp.GID}, nil
 		}
 		if err := ensureDir(ctx, files, exportsDir); err != nil {
 			return ExportResult{}, err
@@ -389,7 +393,7 @@ var ApplyExport = agent.Register(agent.Def[ExportInput, ExportResult]{
 				return ExportResult{}, err
 			}
 		}
-		return ExportResult{Result: agent.Changed(effects...)}, nil
+		return ExportResult{Result: agent.Changed(effects...), GroupID: grp.GID}, nil
 	},
 })
 

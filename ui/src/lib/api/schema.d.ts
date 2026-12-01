@@ -47906,6 +47906,12 @@ export interface components {
             nfs?: string;
             /**
              * Format: int64
+             * @description The ID of the group the share's files belong to, which the users of an NFS client who keep their own IDs need among their groups to open the share; set while the share is exported over NFS
+             * @example 996
+             */
+            nfsGroupId?: number;
+            /**
+             * Format: int64
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;

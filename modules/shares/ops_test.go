@@ -178,7 +178,7 @@ func TestApplyExport(t *testing.T) {
 	// Until the storage module made the share's directory, nothing is
 	// exported.
 	res, err := ApplyExport.Call(ctx, c, in, agent.CallOptions{})
-	if err != nil || !res.Waiting || res.Changed {
+	if err != nil || !res.Waiting || res.Changed || res.GroupID != 0 {
 		t.Fatalf("export before the directory = %+v, %v", res, err)
 	}
 	makeShareDir(t, c, dir)
@@ -191,6 +191,11 @@ func TestApplyExport(t *testing.T) {
 	if err != nil || !res.Changed || res.Waiting {
 		t.Fatalf("export = %+v, %v", res, err)
 	}
+	// Client users who keep their own IDs open the share only in a group
+	// with the shares' group's ID, so the export says which that is.
+	if res.GroupID != grp.GID {
+		t.Errorf("the export gives the group ID %d, want the shares' group's %d", res.GroupID, grp.GID)
+	}
 	got, err := m.Backend().Files.ReadFile(ctx, exportFile(share), maxConfig)
 	if err != nil || string(got) != string(renderExport(nfsExport{ID: string(share), Path: dir, Clients: in.Clients}, grp.GID)) {
 		t.Fatalf("the exports file = %q, %v", got, err)
@@ -202,7 +207,7 @@ func TestApplyExport(t *testing.T) {
 		t.Errorf("exportfs ran %d times, want once", n)
 	}
 	again, err := ApplyExport.Call(ctx, c, in, agent.CallOptions{})
-	if err != nil || again.Changed {
+	if err != nil || again.Changed || again.GroupID != grp.GID {
 		t.Fatalf("exporting again = %+v, %v", again, err)
 	}
 	for i, want := range []bool{true, false} {

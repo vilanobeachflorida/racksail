@@ -185,6 +185,11 @@ func TestShareFlow(t *testing.T) {
 	if s = te.share(t, media); s.Status.NFS != host+":"+dir {
 		t.Errorf("NFS clients mount %q", s.Status.NFS)
 	}
+	// The share says which group ID the users of clients who keep their
+	// own IDs need, since the share's files are the shares' group's alone.
+	if grp, err := te.Machine.Backend().Users.LookupGroup(ctx, sharesGroup); err != nil || s.Status.NFSGroupID != grp.GID {
+		t.Errorf("the share gives NFS clients the group ID %d, want the shares' group's (%+v, %v)", s.Status.NFSGroupID, grp, err)
+	}
 
 	// A new password reaches Samba and the WebDAV server.
 	u = te.user(t, bob)
@@ -553,4 +558,33 @@ func TestGroupsCountTheirMembers(t *testing.T) {
 
 	te.apply(t, "Remove bob", remove(User.Name(), bob))
 	eventually(t, "the family to count nobody", func() bool { return members() == 0 })
+}
+
+// The users of an NFS client who keep their own IDs open a share only in
+// a group with the shares' group's ID, which the share gives while it is
+// exported over NFS and drops once it isn't.
+func TestSharesGiveTheirGroupToNFSClients(t *testing.T) {
+	te := newEnv(t)
+	server := store.ServerScope()
+	media := store.NewID("share")
+	spec := ShareSpec{Name: "Media", Protocols: Protocols{SMB: true, NFS: true},
+		NFS: NFSSettings{Clients: []NFSClient{{Network: "192.168.1.40", Squash: SquashRoot}}}}
+	te.apply(t, "Media", create(t, Share.Name(), media, server, spec, nil))
+	if s := te.share(t, media); s.Status.NFSGroupID != 0 {
+		t.Errorf("a share that isn't exported yet gives NFS clients the group ID %d", s.Status.NFSGroupID)
+	}
+	te.makeVolumes(t, media)
+	grp, err := te.Machine.Backend().Users.LookupGroup(context.Background(), sharesGroup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := te.share(t, media); s.Status.NFSGroupID != grp.GID || s.Status.NFS == "" {
+		t.Errorf("the exported share gives NFS clients the group ID %d at %q, want %d", s.Status.NFSGroupID, s.Status.NFS, grp.GID)
+	}
+
+	spec.Protocols.NFS, spec.NFS = false, NFSSettings{}
+	te.apply(t, "SMB alone", change(t, Share.Name(), media, spec, nil))
+	if s := te.share(t, media); s.Status.NFSGroupID != 0 || s.Status.NFS != "" {
+		t.Errorf("a share no longer exported gives NFS clients the group ID %d at %q", s.Status.NFSGroupID, s.Status.NFS)
+	}
 }

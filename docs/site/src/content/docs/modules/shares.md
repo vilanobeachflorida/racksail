@@ -89,9 +89,11 @@ Snapshots need a pool that takes them: a Btrfs or ZFS pool, or an mdadm array fo
 
 NFS has no passwords: it trusts the machines you name. List the addresses or networks that may mount the share, such as `192.168.1.0/24`, and for each one whether it may only read, and who its users act as:
 
-- **Everyone acts as the shares' guest**, the default: whatever user writes on the client, the server treats it as nobody in the shares' group. It suits a media player or a machine many people use.
-- **Only root acts as the guest**: other users keep their user IDs, so files belong to whoever made them on their own machine.
+- **Everyone acts as the shares' guest**, the default: whatever user writes on the client, the server treats it as nobody in the shares' group. It suits a media player or a machine many people use, and works with any client as it is.
+- **Only root acts as the guest**: root on the client acts as the guest, and other users keep their user and group IDs.
 - **Users keep who they are**, root too, for a machine you trust completely.
+
+A share's files belong to the shares' group, and nobody outside it may open them. So where users keep who they are, a user on the client other than root opens the share only as a member of a group with the same ID as the shares' group on the server. The share's page gives that ID under **How to connect**: make a group with it on the client, such as with `groupadd -g 996 racksail-shares`, and add the people who use the share to it. Files they make belong to them and to their own main group, with the permissions their umask leaves, so others with access change those files only when that main group is the shares' group and the umask leaves the group write access, as `umask 002` does. Where a client's users can't line up with the shares' group, let everyone on it act as the shares' guest.
 
 The server speaks NFS version 4 only, on port 2049. Only the server's own shares are reached over NFS, since NFS can't tell an account's people from anyone else on a trusted machine. The shares of a Btrfs, mdadm or parity pool are folders of one filesystem, so the NFS server checks that every file a machine asks for is in the share it mounted, and no machine reaches another share of the pool; a share on ZFS is a filesystem of its own, which needs no such check.
 

@@ -19373,6 +19373,11 @@
               "null"
             ]
           },
+          "groupId": {
+            "description": "The ID of the group the share's files belong to",
+            "format": "int64",
+            "type": "integer"
+          },
           "waiting": {
             "description": "Whether the export waits for the share's directory to be made",
             "type": "boolean"
@@ -69224,7 +69229,7 @@
     },
     "/v1/ops/shares.ApplyExport": {
       "post": {
-        "description": "Writes the share's file under /etc/exports.d, rendered from its clients: each an address or network, read-only or not, whose users act as nobody in the shares' group unless asked otherwise, and has the NFS server read every export again. Unless the share is a filesystem of its own, the NFS server checks that each file a client asks for is below the share. A share whose directory isn't there yet isn't exported until it is. Nothing happens when the file already says the same.",
+        "description": "Writes the share's file under /etc/exports.d, rendered from its clients: each an address or network, read-only or not, whose users act as nobody in the shares' group unless asked otherwise, and has the NFS server read every export again. Unless the share is a filesystem of its own, the NFS server checks that each file a client asks for is below the share. A share whose directory isn't there yet isn't exported until it is. Nothing happens when the file already says the same. It answers with the shares' group's ID, which the users of a client who keep their own IDs need to open the share.",
         "operationId": "shares.ApplyExport",
         "parameters": [
           {

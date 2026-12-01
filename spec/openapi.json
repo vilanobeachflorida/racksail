@@ -62261,6 +62261,14 @@
             ],
             "type": "string"
           },
+          "nfsGroupId": {
+            "description": "The ID of the group the share's files belong to, which the users of an NFS client who keep their own IDs need among their groups to open the share; set while the share is exported over NFS",
+            "examples": [
+              996
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
           "observedGeneration": {
             "description": "The generation the reconciler last acted on",
             "format": "int64",

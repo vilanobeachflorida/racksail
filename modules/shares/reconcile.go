@@ -357,6 +357,11 @@ func (r *shareReconciler) Apply(ctx context.Context, obj *store.Object[ShareSpec
 		return st, err
 	}
 	r.m.describeShare(ctx, obj, &st)
+	var export ExportResult
+	st.NFSGroupID = 0
+	if output(c.results, ApplyExport.Name(), &export) {
+		st.NFSGroupID = export.GroupID
+	}
 	var info ShareInfo
 	if output(c.results, InspectShare.Name(), &info) {
 		st.Snapshots = snapshotInfos(info.Snapshots)

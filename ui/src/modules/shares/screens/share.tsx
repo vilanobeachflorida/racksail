@@ -296,7 +296,32 @@ function Connect({ share }: { share: Share }) {
           {intl.formatMessage(m("shares.connect.timeMachine"))}
         </p>
       ) : null}
+      {s?.nfs ? <KeptIDs share={share} /> : null}
     </Section>
+  );
+}
+
+/**
+ * Which group the users of NFS clients who keep their own IDs need: the
+ * share's files are the shares' group's alone, so without a group of the
+ * same ID on their machine the share looks broken to them.
+ */
+function KeptIDs({ share }: { share: Share }) {
+  const intl = useIntl();
+  const clients = (share.spec.nfs?.clients ?? [])
+    .filter((c) => c.squash === "root" || c.squash === "none")
+    .map((c) => c.network);
+  if (clients.length === 0) {
+    return null;
+  }
+  const values = { clients: intl.formatList(clients) };
+  const gid = share.status?.nfsGroupId;
+  return (
+    <p className="text-muted-foreground text-sm">
+      {gid
+        ? intl.formatMessage(m("shares.connect.nfsGroup"), { ...values, gid: String(gid) })
+        : intl.formatMessage(m("shares.connect.nfsGroupUnknown"), values)}
+    </p>
   );
 }
 

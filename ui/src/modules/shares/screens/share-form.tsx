@@ -845,6 +845,11 @@ function Form({ share }: { share?: Share }) {
                 {intl.formatMessage(m("shares.form.addClient"))}
               </Button>
             </div>
+            {form.clients.some((c) => c.squash !== "all") ? (
+              <p className="text-muted-foreground text-sm">
+                {intl.formatMessage(m("shares.form.keptIDs"))}
+              </p>
+            ) : null}
             {found.clients ? (
               <p className="text-danger text-xs" role="alert">
                 {found.clients}

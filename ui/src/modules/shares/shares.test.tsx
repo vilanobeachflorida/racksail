@@ -404,6 +404,36 @@ describe("a share's screen", () => {
     expect(screen.getByText(volumePath)).toBeInTheDocument();
   });
 
+  it("gives the group NFS clients' users need when they keep their own IDs", async () => {
+    const clients = [
+      { network: "192.168.1.0/24", squash: "all" },
+      { network: "192.168.1.40", squash: "root" },
+      { network: "10.0.0.5", squash: "none" },
+    ];
+    show(`/shares/shares/${media.id}`, {
+      [`GET /api/v1/shares/shares/${media.id}`]: () =>
+        json({
+          ...media,
+          spec: { ...media.spec, nfs: { clients } },
+          status: { ...media.status, nfsGroupId: 1001 },
+        }),
+    });
+    expect(
+      await screen.findByText(
+        "Users on 192.168.1.40 and 10.0.0.5 keep their own IDs over NFS, so only those in a group with ID 1001 there, the ID of the shares' group on the server, open the share.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says nothing of groups while every NFS client's users act as the guest", async () => {
+    show(`/shares/shares/${media.id}`, {
+      [`GET /api/v1/shares/shares/${media.id}`]: () =>
+        json({ ...media, status: { ...media.status, nfsGroupId: 1001 } }),
+    });
+    expect(await screen.findByText(`mount -t nfs4 nas:${volumePath} /mnt/Media`)).toBeVisible();
+    expect(screen.queryByText(/keep their own IDs/)).not.toBeInTheDocument();
+  });
+
   it("takes a snapshot through the preview", async () => {
     const { sent } = show(`/shares/shares/${media.id}`, {
       [`POST /api/v1/shares/shares/${media.id}/actions/snapshot`]: () =>
@@ -570,6 +600,20 @@ describe("adding a share", () => {
     });
     expect(sentRequest.body).not.toHaveProperty("scope");
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("says which group an NFS client's users need once they keep who they are", async () => {
+    show("/shares/shares/new");
+    await userEvent.type(await screen.findByRole("textbox", { name: "Name" }), "Media");
+    await userEvent.click(screen.getByRole("checkbox", { name: "NFS" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add a client" }));
+    const note = /open the share only as members of a group with the ID of the shares' group/;
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("combobox", { name: "Who client 1's users act as" }));
+    await userEvent.click(
+      await screen.findByRole("option", { name: "Only root acts as the guest" }),
+    );
+    expect(screen.getByText(note)).toBeInTheDocument();
   });
 
   it("stops Time Machine from backing up where guests come in", async () => {
