@@ -41,8 +41,8 @@ type RunSummary struct {
 	Steps        int         `json:"steps" doc:"How many steps the workflow had"`
 	Waiting      *Waiting    `json:"waiting,omitempty" doc:"What it waits for, while it waits"`
 	Error        string      `json:"error,omitempty" doc:"Why it failed, was rejected or skipped"`
-	Queued       string      `json:"queued" doc:"When it was started"`
-	Ended        string      `json:"ended,omitempty" doc:"When it ended"`
+	Queued       string      `json:"queued" format:"date-time" doc:"When it was started"`
+	Ended        string      `json:"ended,omitempty" format:"date-time" doc:"When it ended"`
 }
 
 // RunPage is a page of runs.

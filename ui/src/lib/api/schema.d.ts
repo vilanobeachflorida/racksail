@@ -20485,13 +20485,19 @@ export interface components {
         AutomationsRunSummary: {
             /** @description Whether it is a dry run */
             dryRun?: boolean;
-            /** @description When it ended */
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
             ended?: string;
             /** @description Why it failed, was rejected or skipped */
             error?: string;
             /** @description The run's ID */
             id: string;
-            /** @description When it was started */
+            /**
+             * Format: date-time
+             * @description When it was started
+             */
             queued: string;
             /** @description Who the workflow belongs to */
             scope: components["schemas"]["Scope"];
@@ -34252,6 +34258,7 @@ export interface components {
         };
         HostingDayValue: {
             /**
+             * Format: date
              * @description The day, as YYYY-MM-DD in UTC
              * @example 2026-10-19
              */
@@ -40173,6 +40180,7 @@ export interface components {
         };
         MonitoringArchiveDay: {
             /**
+             * Format: date
              * @description The day, as YYYY-MM-DD in UTC
              * @example 2026-10-19
              */

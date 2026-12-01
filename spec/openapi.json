@@ -4256,6 +4256,7 @@
           },
           "ended": {
             "description": "When it ended",
+            "format": "date-time",
             "type": "string"
           },
           "error": {
@@ -4268,6 +4269,7 @@
           },
           "queued": {
             "description": "When it was started",
+            "format": "date-time",
             "type": "string"
           },
           "scope": {
@@ -32832,6 +32834,7 @@
             "examples": [
               "2026-10-19"
             ],
+            "format": "date",
             "type": "string"
           },
           "value": {
@@ -45932,6 +45935,7 @@
             "examples": [
               "2026-10-19"
             ],
+            "format": "date",
             "type": "string"
           },
           "size": {

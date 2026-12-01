@@ -248,7 +248,7 @@ func readArchive(name string, fn func(edge.AccessEntry)) error {
 
 // ArchiveDay is one day's file of a site's archive.
 type ArchiveDay struct {
-	Day  string `json:"day" doc:"The day, as YYYY-MM-DD in UTC" example:"2026-10-19"`
+	Day  string `json:"day" format:"date" doc:"The day, as YYYY-MM-DD in UTC" example:"2026-10-19"`
 	Size int64  `json:"size" doc:"The file's size, compressed, in bytes"`
 }
 
