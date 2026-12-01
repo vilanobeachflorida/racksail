@@ -30,8 +30,21 @@ describe("the untranslated text sweep", () => {
     document.body.innerHTML =
       "<p>[Ţýþéš] <span translate='no'>AAAA</span></p>" +
       "<input translate='no' placeholder='example.com'>" +
-      "<select aria-hidden='true'><option>CNAME</option></select>" +
       "<p translate='yes'>MX</p><select><option>TXT</option></select>";
     expect(untranslatedText()).toEqual(['text "MX" in <p>', 'text "TXT" in <option>']);
+  });
+
+  it("checks the options of a select hidden for autofill but for the values they show", () => {
+    document.body.innerHTML =
+      "<button role='combobox'><span translate='no'>RSASHA256</span></button>" +
+      "<select aria-hidden='true'>" +
+      "<option value='default'>[Ďéƒåûļţ]</option>" +
+      "<option value='rsasha256'>RSASHA256</option>" +
+      "<option value='ed25519'>ED25519</option>" +
+      "<option value='bdi'>Ed25519 keys</option>" +
+      "<option value='afterwards'>Later</option>" +
+      "</select>" +
+      "<div role='option'><span translate='no'>Ed25519 keys</span></div>";
+    expect(untranslatedText()).toEqual(['text "Later" in <option>']);
   });
 });

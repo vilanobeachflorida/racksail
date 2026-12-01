@@ -33,10 +33,33 @@ const textAttributes = [
 // a text area's text is the value being edited. What's marked
 // translate="no" is a value, such as a domain, a path or a record type,
 // rather than language, to the browser suite and the browser's own
-// translation alike. The select Radix hides in a form for autofill, which
-// nobody sees or hears, repeats its items' text without those marks.
-const skipped =
-  "style, script, noscript, template, time, textarea, [translate='no'], select[aria-hidden='true']";
+// translation alike.
+const skipped = "style, script, noscript, template, time, textarea, [translate='no']";
+
+// The select Radix hides in a form for autofill repeats its items' text
+// in options without the items' marks, so an option is a value when it
+// shows its own value, as a record type does, or when its item, on screen
+// in the open select or as the chosen one in the select's trigger, marks
+// it as one. Its other options are checked as text, so a word written into
+// the code shows even while its select is closed.
+const hiddenOption = "select[aria-hidden='true'] option";
+
+function shownAsValues(root: Element): Set<string> {
+  const values = new Set<string>();
+  for (const marked of root.querySelectorAll(
+    "[role='option'] [translate='no'], [role='combobox'] [translate='no']",
+  )) {
+    const item = marked.closest("[role='option'], [role='combobox']");
+    values.add((item?.textContent ?? "").trim());
+  }
+  return values;
+}
+
+function isValueOption(option: Element, values: ReadonlySet<string>): boolean {
+  const text = (option.textContent ?? "").trim();
+  const value = option.getAttribute("value") ?? "";
+  return text.toLowerCase() === value.toLowerCase() || values.has(text);
+}
 
 // Punctuation that joins two messages, as in "[Jobs], [2 running]". The
 // punctuation of numbers is allowed outside messages, so a separator
@@ -98,9 +121,15 @@ export function untranslatedText(
   formatted: readonly string[] = [],
 ): string[] {
   const problems: string[] = [];
+  const values = shownAsValues(root);
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) =>
-      node.parentElement?.closest(skipped) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+    acceptNode: (node) => {
+      const parent = node.parentElement;
+      const option = parent?.closest(hiddenOption);
+      return parent?.closest(skipped) || (option && isValueOption(option, values))
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT;
+    },
   });
   let reading: Reading = { depth: 0, gap: null, where: "" };
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
