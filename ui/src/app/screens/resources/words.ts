@@ -111,6 +111,34 @@ export function actionFormWords(intl: IntlShape, kind: string, action: string): 
   };
 }
 
+/**
+ * One of the words of a module's settings, as its manifest declares them,
+ * in its catalogs under <module>.settings.: a field's label, fields.<path>,
+ * what a form says under it, help.<path>, the example it shows while
+ * empty, placeholders.<path>, and the names of its choices,
+ * values.<path>.<value>.
+ */
+export function moduleSettingWord(
+  intl: IntlShape,
+  module: string,
+  part: "fields" | "help" | "placeholders" | "values",
+  path: string,
+): string | undefined {
+  return message(intl, `${module}.settings.${part}.${path}`);
+}
+
+/** What the form of a module's settings takes from its catalogs. */
+export function moduleSettingsWords(intl: IntlShape, module: string): FormWords {
+  return {
+    label: (field) => moduleSettingWord(intl, module, "fields", catalogPath(field.path)),
+    help: (field) => moduleSettingWord(intl, module, "help", catalogPath(field.path)),
+    placeholder: (field) =>
+      moduleSettingWord(intl, module, "placeholders", catalogPath(field.path)),
+    optionLabel: (field, value) =>
+      moduleSettingWord(intl, module, "values", `${choicesPath(field.path)}.${value}`),
+  };
+}
+
 /** How a screen names the fields of what it shows, and the values they hold. */
 export interface ValueWords {
   label: (path: string) => string | undefined;

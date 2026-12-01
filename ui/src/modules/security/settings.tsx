@@ -6,6 +6,7 @@ import { ScreenMessages } from "@/app/screens/catalog";
 import { updateResource } from "@/app/screens/resources/api";
 import { useKinds } from "@/app/screens/resources/kinds";
 import { useResource } from "@/app/screens/resources/queries";
+import { moduleSettingsWords, moduleSettingWord } from "@/app/screens/resources/words";
 import { SchemaForm } from "@/design/components/schema-form";
 import { Button } from "@/design/components/ui/button";
 import {
@@ -27,14 +28,6 @@ import { m } from "./ids";
 
 type ModuleSpec = Schemas["ModuleSpec"];
 type Upstream = Schemas["Upstream"];
-
-/** The settings' fields, in the person's language. */
-const labels: Record<string, Parameters<typeof m>[0]> = {
-  maxFileMB: "security.settings.maxFileMB",
-  signatureChecks: "security.settings.signatureChecks",
-  quarantineDays: "security.settings.quarantineDays",
-  blockDeploys: "security.settings.blockDeploys",
-};
 
 /**
  * The module's settings, which are its core.module resource's and change
@@ -123,10 +116,7 @@ function Settings() {
               initialValue={spec.settings ?? {}}
               mode="update"
               submitLabel={intl.formatMessage(m("security.settings.save"))}
-              label={(field) => {
-                const id = labels[field.path];
-                return id ? intl.formatMessage(m(id)) : undefined;
-              }}
+              {...moduleSettingsWords(intl, "security")}
               onSubmit={(result) => {
                 const settings = (result.spec ?? {}) as Record<string, unknown>;
                 save({ ...spec, settings }, intl.formatMessage(m("security.settings.change")));
@@ -149,17 +139,17 @@ function SettingsList({ schema, values }: { schema: JSONSchema; values: Record<s
     <div className="flex flex-col gap-4 text-sm">
       <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[1fr_auto]">
         {Object.entries(schema.properties ?? {}).map(([key, field]) => {
-          const id = labels[key];
           const value = values[key] ?? field.default;
           return (
             <div key={key} className="contents">
               <dt className="text-muted-foreground">
-                {id ? intl.formatMessage(m(id)) : (field.title ?? key)}
+                {moduleSettingWord(intl, "security", "fields", key) ?? field.title ?? key}
               </dt>
               <dd className="font-medium">
                 {typeof value === "boolean"
                   ? intl.formatMessage(m("security.settings.on"), { on: String(value) })
-                  : String(value ?? "")}
+                  : (moduleSettingWord(intl, "security", "values", `${key}.${String(value)}`) ??
+                    String(value ?? ""))}
               </dd>
             </div>
           );
@@ -190,7 +180,7 @@ function OptIn({
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
           <ShieldCheck className="size-5" aria-hidden="true" />
-          {u.name}
+          <span translate="no">{u.name}</span>
           <Badge variant={allowed ? "success" : "outline"}>
             {intl.formatMessage(m("security.settings.allowed"), { allowed: String(allowed) })}
           </Badge>

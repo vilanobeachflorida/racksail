@@ -3,6 +3,7 @@ import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
 import { updateResource } from "@/app/screens/resources/api";
 import { useResource } from "@/app/screens/resources/queries";
+import { moduleSettingsWords } from "@/app/screens/resources/words";
 import { SchemaForm } from "@/design/components/schema-form";
 import { Card, CardContent } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
@@ -14,21 +15,6 @@ import { useKind, useStatus } from "./api";
 import { AiMessages } from "./catalog";
 import { m } from "./ids";
 import { NoModel, useAiChange } from "./parts";
-
-/** The settings' fields, in the person's language. */
-const labels: Record<string, Parameters<typeof m>[0]> = {
-  permissionMode: "ai.settings.permissionMode",
-  retentionDays: "ai.settings.retentionDays",
-  defaultModel: "ai.settings.defaultModel",
-  routing: "ai.settings.routing",
-  "routing.command": "ai.settings.routing.command",
-  "routing.chat": "ai.settings.routing.chat",
-  "routing.diagnosis": "ai.settings.routing.diagnosis",
-  "routing.automations": "ai.settings.routing.automations",
-  localOnly: "ai.settings.localOnly",
-  maxToolRounds: "ai.settings.maxToolRounds",
-  shellTool: "ai.settings.shellTool",
-};
 
 /**
  * The assistant's own settings: the permission mode new conversations
@@ -77,10 +63,7 @@ function Settings() {
             initialValue={spec.settings ?? {}}
             mode="update"
             submitLabel={intl.formatMessage(m("ai.settings.preview"))}
-            label={(field) => {
-              const id = labels[field.path];
-              return id ? intl.formatMessage(m(id)) : undefined;
-            }}
+            {...moduleSettingsWords(intl, "ai")}
             onSubmit={(result) => {
               if (!allowed("core.module.update")) {
                 return;

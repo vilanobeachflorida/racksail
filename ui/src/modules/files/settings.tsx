@@ -4,6 +4,7 @@ import { usePermission } from "@/app/modules";
 import { updateResource } from "@/app/screens/resources/api";
 import { useKinds } from "@/app/screens/resources/kinds";
 import { useResource } from "@/app/screens/resources/queries";
+import { moduleSettingsWords } from "@/app/screens/resources/words";
 import { SchemaForm } from "@/design/components/schema-form";
 import { Card, CardContent } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
@@ -13,14 +14,6 @@ import { useApi } from "@/lib/api/context";
 import type { JSONSchema } from "@/lib/schema";
 import { FilesMessages } from "./i18n";
 import { m, useChange } from "./parts";
-
-/** The settings' fields, in the person's language. */
-const labels: Record<string, Parameters<typeof m>[0]> = {
-  terminalIdleMinutes: "files.settings.terminalIdleMinutes",
-  rootTerminal: "files.settings.rootTerminal",
-  sessionLogDays: "files.settings.sessionLogDays",
-  trashDays: "files.settings.trashDays",
-};
 
 /**
  * The module's own settings: how long terminals stay open idle, whether
@@ -66,10 +59,7 @@ function Settings() {
           initialValue={spec.settings ?? {}}
           mode="update"
           submitLabel={intl.formatMessage(m("files.settings.save"))}
-          label={(field) => {
-            const id = labels[field.path];
-            return id ? intl.formatMessage(m(id)) : undefined;
-          }}
+          {...moduleSettingsWords(intl, "files")}
           onSubmit={(result) => {
             if (!allowed("core.module.update")) {
               return;
