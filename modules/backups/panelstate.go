@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/installer/setupapi"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -81,12 +82,15 @@ const (
 	stateSecrets    = "secrets"
 	stateKeyFile    = "secrets.key"
 	stateCredential = "credential"
+	// stateSetup is how far the setup wizard got, which a restored panel
+	// keeps, so a server set up before isn't offered the wizard again.
+	stateSetup = setupapi.ProgressFile
 )
 
 // panelStater writes a copy of the panel's state.
 type panelStater interface {
 	// Save writes the panel's state, as a gzipped tar of its database,
-	// its secrets and their key, to w.
+	// its secrets and their key, and the setup wizard's progress, to w.
 	Save(ctx context.Context, w io.Writer) error
 }
 
@@ -168,9 +172,11 @@ func (p livePanel) Save(ctx context.Context, w io.Writer) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(p.state, stateKeyFile)); err == nil {
-		if err := add(stateKeyFile, filepath.Join(p.state, stateKeyFile)); err != nil {
-			return err
+	for _, name := range []string{stateKeyFile, stateSetup} {
+		if _, err := os.Stat(filepath.Join(p.state, name)); err == nil {
+			if err := add(name, filepath.Join(p.state, name)); err != nil {
+				return err
+			}
 		}
 	}
 	if p.agent != nil {
@@ -338,6 +344,7 @@ func panelStateEffects() []system.Effect {
 		{Type: system.EffectService, Action: "restart", Target: panelUnit},
 		{Type: system.EffectFile, Action: "replace", Target: system.StateDir + "/" + stateDatabase, Destructive: true},
 		{Type: system.EffectFile, Action: "replace", Target: system.StateDir + "/" + stateSecrets, Destructive: true},
+		{Type: system.EffectFile, Action: "replace", Target: system.StateDir + "/" + stateSetup},
 	}
 }
 
@@ -354,7 +361,7 @@ func checkRestoredState(ctx context.Context, work system.Files) error {
 	}
 	for _, e := range entries {
 		switch name := path.Base(e.Path); {
-		case name == stateDatabase || name == stateKeyFile || name == stateCredential:
+		case name == stateDatabase || name == stateKeyFile || name == stateCredential || name == stateSetup:
 			if !e.Mode.IsRegular() {
 				return ErrServerRestore.New("reason", name+" isn't a file")
 			}
@@ -398,7 +405,10 @@ func placePanelState(ctx context.Context, env *agent.Env) error {
 	if err := ensureDir(ctx, state, aside, 0o700); err != nil {
 		return err
 	}
-	for _, name := range []string{stateDatabase, stateDatabase + "-wal", stateDatabase + "-shm", stateSecrets, stateKeyFile} {
+	// The wizard's progress goes with the database it describes: the
+	// running panel's is kept aside with it, and the restored one, when
+	// the backup holds it, takes its place.
+	for _, name := range []string{stateDatabase, stateDatabase + "-wal", stateDatabase + "-shm", stateSecrets, stateKeyFile, stateSetup} {
 		from := system.StateDir + "/" + name
 		if _, err := state.Stat(ctx, from); errors.Is(err, system.ErrNotFound) {
 			continue
@@ -459,9 +469,11 @@ func placePanelState(ctx context.Context, env *agent.Env) error {
 	if err := walk(""); err != nil {
 		return err
 	}
-	if _, err := restored.Stat(ctx, restoredState+"/"+stateKeyFile); err == nil {
-		if err := copyFile(restoredState+"/"+stateKeyFile, system.StateDir+"/"+stateKeyFile); err != nil {
-			return err
+	for _, name := range []string{stateKeyFile, stateSetup} {
+		if _, err := restored.Stat(ctx, restoredState+"/"+name); err == nil {
+			if err := copyFile(restoredState+"/"+name, system.StateDir+"/"+name); err != nil {
+				return err
+			}
 		}
 	}
 	if cred, err := restored.ReadFile(ctx, restoredState+"/"+stateCredential, 64<<10); err == nil && len(cred) > 0 {
