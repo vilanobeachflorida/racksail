@@ -517,7 +517,17 @@ func stagingParents(ctx context.Context, files system.Files, dest string) error 
 		case !missing(err):
 			return err
 		}
-		if err := files.Mkdir(ctx, dir, 0o700, system.Owner{User: User}); err != nil && !errors.Is(err, fs.ErrExist) {
+		// Copies run at the same time, such as the settings of several
+		// accounts, and another may make the directory first.
+		err = files.Mkdir(ctx, dir, 0o700, system.Owner{User: User})
+		if errors.Is(err, system.ErrExists) || errors.Is(err, fs.ErrExist) {
+			info, serr := files.Stat(ctx, dir)
+			if serr == nil && info.IsDir() && !info.IsSymlink() {
+				continue
+			}
+			return fmt.Errorf("%s isn't a directory", dir)
+		}
+		if err != nil {
 			return err
 		}
 	}
