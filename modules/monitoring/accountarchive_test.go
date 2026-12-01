@@ -445,12 +445,33 @@ func TestAccountArchiveCarriesSiteAnalytics(t *testing.T) {
 	if err != nil || got.Spec.Site != newSite || got.Scope != other || !slices.Equal(got.Spec.Ignore, []string{"198.51.100.0/24", "203.0.113.9"}) {
 		t.Fatalf("the imported analytics = %+v, %v", got, err)
 	}
+	// The new site's first moments here are logged already, on a day the
+	// archive has too: the archive's access logs go beside them, where the
+	// site's archive reads them with its own, and replace none of them.
+	newLogs := system.StateDir + "/monitoring/access/" + string(newSite)
+	first := gzipped(t, `{"time":"2026-10-19T09:40:00Z","host":"shop.example.com","path":"/new","status":200,"ip":"203.0.113.8"}`)
+	if _, err := agent.Execute(ctx, e.Agent, []agent.Step{
+		agent.EnsureDir.Step(agent.EnsureDirInput{Path: newLogs, Mode: 0o750, Parents: true}),
+		agent.WriteFile.Step(agent.WriteFileInput{Path: newLogs + "/2026-10-19.jsonl.gz", Content: first, Mode: 0o640}),
+	}, agent.CallOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := agent.Execute(ctx, e.Agent, plan.Steps, agent.CallOptions{}, nil); err != nil {
 		t.Fatalf("putting the analytics' data in place: %v", err)
 	}
-	back, err := agent.ReadFile.Call(ctx, e.Agent, agent.ReadFileInput{Path: system.StateDir + "/monitoring/access/" + string(newSite) + "/2026-10-19.jsonl.gz"}, agent.CallOptions{})
+	back, err := agent.ReadFile.Call(ctx, e.Agent, agent.ReadFileInput{Path: newLogs + "/" + importedDir + "/2026-10-19.jsonl.gz"}, agent.CallOptions{})
 	if err != nil || !bytes.Equal(back.Content, day) {
 		t.Errorf("the imported site's access logs = %v", err)
+	}
+	if own, err := agent.ReadFile.Call(ctx, e.Agent, agent.ReadFileInput{Path: newLogs + "/2026-10-19.jsonl.gz"}, agent.CallOptions{}); err != nil || !bytes.Equal(own.Content, first) {
+		t.Errorf("the import replaced what the new site logged: %v", err)
+	}
+	if size, err := filesSize(ctx, e.Agent, newLogs); err != nil || size != int64(len(first)+len(day)) {
+		t.Errorf("the new site's access logs take %d bytes, want %d: %v", size, len(first)+len(day), err)
+	}
+	// Running the steps again, as a retried job does, unpacks the same.
+	if _, err := agent.Execute(ctx, e.Agent, plan.Steps, agent.CallOptions{}, nil); err != nil {
+		t.Fatalf("putting the analytics' data in place again: %v", err)
 	}
 
 	// The next minute loads the figures and clears what waited for it.

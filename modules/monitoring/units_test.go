@@ -2,13 +2,16 @@ package monitoring
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/md5"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -429,6 +432,96 @@ func TestAccessLogArchive(t *testing.T) {
 	}
 	if got, _ := a.Search(site, AccessQuery{}); len(got) != 0 {
 		t.Errorf("a forgotten site's log = %+v", got)
+	}
+}
+
+// What account archives brought of a site's access logs is read with the
+// site's own, a day from all its files, newest first by time wherever an
+// entry is; appends never touch it, and pruning drops it with its days.
+func TestAccessLogArchiveWithImports(t *testing.T) {
+	a := accessArchive{dir: t.TempDir(), locks: &fileLocks{}}
+	site := store.NewID("site")
+	entry := func(at time.Time, path string) edge.AccessEntry {
+		return edge.AccessEntry{Time: at, Host: "shop.example.com", Method: "GET", Path: path, Status: 200, IP: "198.51.100.7"}
+	}
+	// What the site logged since it was made, today.
+	if err := a.Append(site, []edge.AccessEntry{entry(start.Add(40*time.Minute), "/new"), entry(start.Add(50*time.Minute), "/newer")}); err != nil {
+		t.Fatal(err)
+	}
+	// What two imports brought: the archive's today and yesterday, and,
+	// a level deeper, what an earlier import had brought the site that
+	// was exported.
+	write := func(rel string, entries ...edge.AccessEntry) {
+		t.Helper()
+		var buf bytes.Buffer
+		zw := gzip.NewWriter(&buf)
+		enc := json.NewEncoder(zw)
+		for _, e := range entries {
+			if err := enc.Encode(e); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		name := filepath.Join(a.dir, string(site), rel)
+		if err := os.MkdirAll(filepath.Dir(name), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, buf.Bytes(), 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	today, yesterday, before := start.Format(time.DateOnly), start.AddDate(0, 0, -1).Format(time.DateOnly), start.AddDate(0, 0, -2).Format(time.DateOnly)
+	// One entry of the archive is later than some the site logged, as a
+	// clock that was ahead leaves it.
+	write(importedDir+"/"+today+dayFile, entry(start.Add(10*time.Minute), "/archived"), entry(start.Add(45*time.Minute), "/archived-late"))
+	write(importedDir+"/"+yesterday+dayFile, entry(start.AddDate(0, 0, -1), "/yesterday"))
+	write(importedDir+"/"+importedDir+"/"+before+dayFile, entry(start.AddDate(0, 0, -2), "/before"))
+
+	got, err := a.Search(site, AccessQuery{})
+	paths := make([]string, 0, len(got))
+	for _, e := range got {
+		paths = append(paths, e.Path)
+	}
+	if want := []string{"/newer", "/archived-late", "/new", "/archived", "/yesterday", "/before"}; err != nil || !slices.Equal(paths, want) {
+		t.Fatalf("search = %v, %v, want %v", paths, err, want)
+	}
+	got, err = a.Search(site, AccessQuery{Limit: 2})
+	if err != nil || len(got) != 2 || got[0].Path != "/newer" || got[1].Path != "/archived-late" {
+		t.Errorf("the newest two = %+v, %v", got, err)
+	}
+	days, err := a.Days(site)
+	if err != nil || len(days) != 3 || days[2].Day != today {
+		t.Fatalf("days = %+v, %v", days, err)
+	}
+	own, _ := os.Stat(filepath.Join(a.dir, string(site), today+dayFile))
+	brought, _ := os.Stat(filepath.Join(a.dir, string(site), importedDir, today+dayFile))
+	if days[2].Size != own.Size()+brought.Size() {
+		t.Errorf("today takes %d bytes, want %d", days[2].Size, own.Size()+brought.Size())
+	}
+
+	// Appending today adds to the site's own file alone.
+	if err := a.Append(site, []edge.AccessEntry{entry(start.Add(55*time.Minute), "/newest")}); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := os.Stat(filepath.Join(a.dir, string(site), importedDir, today+dayFile)); again.Size() != brought.Size() {
+		t.Error("an append changed what the archive brought")
+	}
+
+	// Pruning drops the old days wherever they are, and the directories
+	// they leave empty.
+	if err := a.Prune(start, 0); err != nil {
+		t.Fatal(err)
+	}
+	if days, _ := a.Days(site); len(days) != 1 || days[0].Day != today {
+		t.Errorf("after pruning = %+v", days)
+	}
+	if _, err := os.Stat(filepath.Join(a.dir, string(site), importedDir, importedDir)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("pruning left an empty directory: %v", err)
+	}
+	if got, _ := a.Search(site, AccessQuery{}); len(got) != 5 {
+		t.Errorf("today after pruning = %+v", got)
 	}
 }
 
