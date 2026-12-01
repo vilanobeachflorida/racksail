@@ -617,7 +617,9 @@ describe("the backups screens", () => {
     runs = [run];
     act(() => stream?.emit("notice", { op: "status", id: "bkpol_1", kind: "backups.policy" }));
     const table = await screen.findByRole("table", { name: "Backups that ran" });
-    const row = within(table).getAllByRole("row")[1];
+    // The newest backup is the first row after the header.
+    const newest = () => within(table).getAllByRole("row")[1] as HTMLElement;
+    const row = newest();
     expect(row).toHaveTextContent("started by hand");
     expect(within(row).getAllByRole("cell")[1]).toHaveTextContent(/^Running/);
 
@@ -630,9 +632,7 @@ describe("the backups screens", () => {
 
     act(() => stream?.emit("notice", { op: "status", id: "bkpol_1", kind: "backups.policy" }));
     await waitFor(() =>
-      expect(
-        within(within(table).getAllByRole("row")[1]).getAllByRole("cell")[1],
-      ).toHaveTextContent(/^Worked/),
+      expect(within(newest()).getAllByRole("cell")[1]).toHaveTextContent(/^Worked/),
     );
   });
 });
