@@ -132,7 +132,7 @@ resources:
       secretEnvNames: [DB_PASSWORD, MAIL_PASSWORD]
       web:
         - {service: ghost, port: 2368, publish: true, host: "${inputs.domain}", access: public, healthPath: /ghost/api/admin/site/}
-      updates: {policy: notify}
+      updates: {policy: manual}
 health:
   - {type: http, target: "https://${inputs.domain}/ghost/api/admin/site/", expect: "200", timeoutSeconds: 300}
 upgrade:

@@ -111,6 +111,8 @@ Images are checked against their registries every 12 hours by default: the panel
 | On a schedule, and tell me | Checked on the schedule; a newer image shows in the attention inbox, where **Update now** applies it. This is the default. |
 | On a schedule, and update in the update window | Also updated by itself in the engine's update window, 03:00 to 05:00 UTC unless you change it. |
 
+Apps and stacks installed from the catalog are checked only when you ask: their new versions come from the catalog, as upgrades in the marketplace, with the images each release pins, while **Update** would move them off those pins to whatever their tag points to now.
+
 **Update** pulls the newest image of the tag, takes a snapshot of the app's data first when the Backups module is on, and starts the app on the new image. The images it ran before are kept, two by default, and **Roll back** pins the app to the one before, or to a digest you name, optionally putting its data back as the snapshot before the update had it. A pinned app stays on that image until it is updated again. Images nothing uses or keeps are removed after updates unless the engine's settings keep them, and **Remove unused images** clears them at once.
 
 ## An app's screen
@@ -165,6 +167,7 @@ resources:
       secretEnvNames: [ADMIN_TOKEN]
       volumes: [{name: data, path: /data}]
       web: {port: 80, publish: true, host: "${inputs.domain}", access: public}
+      updates: {policy: manual}
 ```
 
 A password input anywhere else, such as in `env`, is refused, since it would be kept in plain text.

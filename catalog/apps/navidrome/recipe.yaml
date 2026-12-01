@@ -50,6 +50,7 @@ resources:
       # renovate: datasource=docker depName=deluan/navidrome
       image: deluan/navidrome:0.64.2
       digest: sha256:38dc2727bfcfd5ede290f8ada114fc90368146f265ae4701ddddbcbe2a44ee52
+      updates: {policy: manual}
       volumes:
         - {name: data, path: /data}
         - {type: share, share: "${inputs.music}", path: /music, readOnly: true}

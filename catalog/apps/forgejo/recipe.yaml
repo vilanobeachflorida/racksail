@@ -66,7 +66,7 @@ resources:
         - {name: data, path: /data}
       web: {port: 3000, publish: true, host: "${inputs.domain}", access: public, healthPath: /api/healthz}
       restart: unless-stopped
-      updates: {policy: notify}
+      updates: {policy: manual}
 health:
   - {type: http, target: "https://${inputs.domain}/api/healthz", expect: "200", timeoutSeconds: 300}
 upgrade:

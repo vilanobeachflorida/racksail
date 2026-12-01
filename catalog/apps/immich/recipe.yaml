@@ -86,6 +86,7 @@ resources:
       description: Immich's PostgreSQL with VectorChord
       image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0
       digest: sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
+      updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       env:
         POSTGRES_USER: postgres
@@ -109,6 +110,7 @@ resources:
       description: Immich's Valkey, for its job queues
       image: docker.io/valkey/valkey:9
       digest: sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd
+      updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       healthCheck:
         shell: redis-cli ping || exit 1
@@ -121,6 +123,7 @@ resources:
       # renovate: datasource=docker depName=ghcr.io/immich-app/immich-machine-learning
       image: ghcr.io/immich-app/immich-machine-learning:v3.4.1
       digest: sha256:8adebf414256f6e4f837bfbb66fa94f14f4da7260e3a1d65cbba49e4e35d8764
+      updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       env:
         MACHINE_LEARNING_MODEL_REVISION: v2
@@ -140,6 +143,7 @@ resources:
       # renovate: datasource=docker depName=ghcr.io/immich-app/immich-server
       image: ghcr.io/immich-app/immich-server:v3.4.1
       digest: sha256:7c489add298fc2f92cda4c777de6462aa206877e04087b815f62c7664af0b53b
+      updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       gpu: "${inputs.gpu}"
       env:
