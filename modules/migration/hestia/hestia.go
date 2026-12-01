@@ -594,6 +594,8 @@ func (b *backup) certificate(w *web) (member string, cert Certificate, problem s
 	}
 	cert, ok := ParseCertificate(b.files[member])
 	switch {
+	case !ok && b.files[member] == nil && (b.unread[dir+".crt"] || b.unread[dir+".pem"]):
+		return "", Certificate{}, fmt.Sprintf("%s's certificate wasn't read, as the backup's settings come to more than a scan reads of them, so it doesn't come over", w.domain)
 	case !ok:
 		return "", Certificate{}, fmt.Sprintf("%s's certificate can't be read, so it doesn't come over", w.domain)
 	case cert.NotAfter.Before(time.Now()):
@@ -819,9 +821,14 @@ const maxReply = 64 << 10
 // subject of their own.
 func (b *backup) autoresponder(m *mailDomain, local, addr string, items *[]capabilities.ArchiveItem, keep keeper) {
 	key := source.Key(capabilities.ItemAutoresponder, addr)
-	data, ok := b.files["mail/"+m.dir+"/"+b.panel+"/"+local+"@"+m.dir+".msg"]
+	name := "mail/" + m.dir + "/" + b.panel + "/" + local + "@" + m.dir + ".msg"
+	data, ok := b.files[name]
 	body := strings.TrimSpace(strings.ToValidUTF8(strings.ReplaceAll(string(data), "\r\n", "\n"), ""))
 	switch {
+	case b.unread[name]:
+		b.warn(source.Key(capabilities.ItemMailbox, addr), "%s replied to mail automatically, but the text of the reply wasn't read, as the backup's settings come to "+
+			"more than a scan reads of them, so it doesn't come over", addr)
+		return
 	case !ok || body == "":
 		b.warn(source.Key(capabilities.ItemMailbox, addr), "%s replied to mail automatically, but the backup has no text of the reply, so it doesn't come over", addr)
 		return

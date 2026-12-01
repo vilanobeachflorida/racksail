@@ -123,8 +123,11 @@ func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveIte
 		domain := strings.TrimPrefix(it.Key, string(capabilities.ItemCertificate)+":")
 		for _, w := range b.webs {
 			if w.domain == domain {
+				// The keys are held with the settings, within what a read
+				// holds of them in all.
 				f := "web/" + w.dir + "/" + b.panel + "/" + w.dir + ".key"
-				if size, ok := b.sizes[f]; ok && size <= maxConf {
+				if size, ok := b.sizes[f]; ok && size <= maxConf && b.held+size <= maxSettings {
+					b.held += size
 					keyFiles = append(keyFiles, f)
 					keyOf[f] = it.Key
 				}
