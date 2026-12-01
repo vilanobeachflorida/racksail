@@ -15,6 +15,7 @@ import { resourcesKey } from "@/app/screens/resources/queries";
 import { Alert } from "@/design/components/ui/display";
 import { ErrorState, type Status } from "@/design/components/ui/states";
 import type { ChangeSet } from "@/lib/changes";
+import { formatMessages } from "@/lib/format-messages";
 import { cn } from "@/lib/utils";
 import { kindNames, statusKey } from "./api";
 import { AiMessages } from "./catalog";
@@ -245,6 +246,10 @@ export function formatBytes(intl: IntlShape, bytes: number): string {
   while (value >= 1000 && unit < units.length - 1) {
     value /= 1000;
     unit++;
+  }
+  if (unit === 0) {
+    // Intl's short unit for a byte reads "byte" whatever the count.
+    return intl.formatMessage(formatMessages.bytes, { value: intl.formatNumber(value) });
   }
   return intl.formatNumber(value, {
     style: "unit",

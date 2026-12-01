@@ -48,7 +48,9 @@ export function createFormatters(intl: IntlShape) {
     bytes: (bytes: number, { binary = false, perSecond = false }: BytesOptions = {}) => {
       const { value, exponent } = scaleBytes(bytes, binary ? 1024 : 1000);
       const maximumFractionDigits = digits(value);
-      if (binary) {
+      // Intl's short unit for a byte reads "byte" whatever the count, so
+      // what's under a kilobyte reads in B, as sizes in binary units do.
+      if (binary || exponent === 0) {
         const message = binaryMessages[exponent] ?? formatMessages.bytes;
         const text = intl.formatMessage(message, {
           value: intl.formatNumber(value, { maximumFractionDigits }),
