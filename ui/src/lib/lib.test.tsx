@@ -329,6 +329,67 @@ describe("live data", () => {
     expect(sources[1]?.closed).toBe(true);
   });
 
+  it("has subscribers read again when a stream opens again after its last one left", () => {
+    const { live, sources } = fakeLive();
+    const resets: string[] = [];
+    const follow = (who: string) =>
+      live.subscribe("/s", ["a"], { onEvent: () => {}, onReset: () => resets.push(who) });
+    const off1 = follow("first");
+    sources[0]?.open();
+    expect(resets).toEqual([]);
+    // The screen goes, its connection with it, and comes back: what
+    // happened in between came over no connection.
+    off1();
+    expect(sources[0]?.closed).toBe(true);
+    follow("again");
+    expect(sources).toHaveLength(2);
+    expect(resets).toEqual([]);
+    sources[1]?.open();
+    expect(resets).toEqual(["again"]);
+    // A stream never open before starts from what its subscribers load.
+    live.subscribe("/t", ["a"], { onEvent: () => {}, onReset: () => resets.push("other") });
+    sources[2]?.open();
+    expect(resets).toEqual(["again"]);
+  });
+
+  it("reads a live query again once a screen shown again has its stream back", async () => {
+    const { Wrapper, sources } = wrapper();
+    let calls = 0;
+    function Names() {
+      const { data } = useLiveQuery<string[], string>({
+        queryKey: ["names"],
+        queryFn: async () => {
+          calls++;
+          return [`load ${calls}`];
+        },
+        stream: { url: "/api/v1/events/stream", types: ["event"] },
+        apply: (current, event) => [...(current ?? []), event.data],
+      });
+      return <p>{(data ?? []).join(", ")}</p>;
+    }
+    const { rerender } = render(
+      <Wrapper>
+        <Names />
+      </Wrapper>,
+    );
+    expect(await screen.findByText("load 1")).toBeInTheDocument();
+    act(() => sources[0]?.open());
+    rerender(<Wrapper>{null}</Wrapper>);
+    expect(sources[0]?.closed).toBe(true);
+    // Shown again, it has what it loaded, which is older than its new
+    // connection, until that connection opens.
+    rerender(
+      <Wrapper>
+        <Names />
+      </Wrapper>,
+    );
+    expect(screen.getByText("load 1")).toBeInTheDocument();
+    expect(sources).toHaveLength(2);
+    act(() => sources[1]?.open());
+    expect(await screen.findByText("load 2")).toBeInTheDocument();
+    expect(calls).toBe(2);
+  });
+
   it("carries what subscribers pick by kind or type over one connection a stream", () => {
     const { live, sources } = fakeLive();
     const seen: string[] = [];
