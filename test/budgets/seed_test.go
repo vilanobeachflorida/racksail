@@ -558,3 +558,66 @@ func TestTheAssistantsProviderSpeaksAnAPIThePanelLists(t *testing.T) {
 		t.Error("a panel whose assistant speaks no API itself gave a provider type")
 	}
 }
+
+// jobsPanel lists failed jobs a page at a time.
+type jobsPanel struct {
+	pages [][]string
+}
+
+func (f *jobsPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/api/v1/jobs" || r.URL.Query().Get("state") != "failed" {
+		http.NotFound(w, r)
+		return
+	}
+	n := 0
+	if c := r.URL.Query().Get("cursor"); c != "" {
+		fmt.Sscanf(c, "page%d", &n)
+	}
+	var jobs []map[string]any
+	for _, id := range f.pages[n] {
+		jobs = append(jobs, map[string]any{"id": id, "type": "backups.archive", "title": "Make an archive of the account", "resource": "bkarch_1",
+			"error": map[string]string{"code": "core.internal", "message": "Something went wrong on the server."}})
+	}
+	next := ""
+	if n+1 < len(f.pages) {
+		next = fmt.Sprintf("page%d", n+1)
+	}
+	json.NewEncoder(w).Encode(map[string]any{"jobs": jobs, "next": next})
+}
+
+func TestFailedJobsListsEveryPage(t *testing.T) {
+	srv := httptest.NewServer(&jobsPanel{pages: [][]string{{"job_1", "job_2"}, {"job_3"}}})
+	defer srv.Close()
+	got, err := failedJobs(context.Background(), &panel{base: srv.URL, client: srv.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, j := range got {
+		ids = append(ids, j.ID)
+	}
+	if !slices.Equal(ids, []string{"job_1", "job_2", "job_3"}) {
+		t.Errorf("failed jobs = %v", ids)
+	}
+	if want := "Make an archive of the account (backups.archive of bkarch_1, job_1): Something went wrong on the server."; got[0].String() != want {
+		t.Errorf("a failed job reads %q, want %q", got[0], want)
+	}
+}
+
+// A job that fails fails the run, but those of a known fault of the
+// product's, which the report names with the fault.
+func TestJobsCheckFailsOnJobsThatFailedThroughNoKnownFault(t *testing.T) {
+	if c := jobsCheck(nil); !c.Passed || c.Missed() || c.Detail != "" || c.Measured != "0 failed" {
+		t.Errorf("no failed jobs: %+v", c)
+	}
+	archive := failedJob{ID: "job_1", Type: "backups.archive", Title: "Make an archive of the account", Error: "Something went wrong."}
+	c := jobsCheck([]failedJob{archive})
+	if !c.Passed || !strings.Contains(c.Detail, "known fault") || !strings.Contains(c.Detail, "archive schema") || c.Measured != "0 failed, 1 through known faults" {
+		t.Errorf("a job of a known fault: %+v", c)
+	}
+	site := failedJob{ID: "job_2", Type: "web.deploy", Title: "Deploy shop", Error: "The disk is full."}
+	c = jobsCheck([]failedJob{archive, site})
+	if c.Passed || !c.Missed() || !strings.Contains(c.Detail, "failed: Deploy shop (web.deploy, job_2): The disk is full.") {
+		t.Errorf("a job that failed otherwise: %+v", c)
+	}
+}

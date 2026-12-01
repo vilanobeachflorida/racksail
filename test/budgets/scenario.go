@@ -21,7 +21,8 @@ type ScenarioResult struct {
 
 // runScenario starts the panel on a fresh data directory, turns the
 // scenario's modules on and puts its data in, starts the panel again with
-// that data, times the reads, lets it settle and measures its memory.
+// that data, lets it record its metrics, times the reads, lets it settle
+// and measures its memory.
 func runScenario(ctx context.Context, cfg Config, binary string, s Scenario) (ScenarioResult, error) {
 	result := ScenarioResult{Name: s.Name, Title: s.Title, Data: s.Data.String()}
 	dataDir, err := os.MkdirTemp("", "racksail-budgets-"+s.Name+"-")
@@ -44,22 +45,40 @@ func runScenario(ctx context.Context, cfg Config, binary string, s Scenario) (Sc
 	}
 	result.Checks = append(result.Checks, startCheck("start-up, fresh", took, p.failing))
 	log.Printf("  answered %s after starting on a fresh data directory", seconds(took))
-	description, err := prepare(ctx, p, s)
+	prepared, err := prepare(ctx, p, s)
 	p.stop()
 	if err != nil {
 		return result, err
 	}
-	result.Data = description
+	result.Data = prepared.description
+	jobs := jobsCheck(prepared.failed)
+	if jobs.Detail != "" {
+		log.Printf("  %s", jobs.Detail)
+	}
 
 	p, took, err = startPanel(ctx, binary, dataDir, logPath, false)
 	if err != nil {
 		return result, err
 	}
 	defer p.stop()
-	result.Checks = append(result.Checks, startCheck("start-up, with its data", took, p.failing))
+	started := time.Now().Add(-took)
+	result.Checks = append(result.Checks, jobs, startCheck("start-up, with its data", took, p.failing))
 	log.Printf("  answered %s after starting again with its data", seconds(took))
 	if err := p.waitIdle(ctx, workTimeout); err != nil {
 		return result, err
+	}
+	// How many series of metrics there are to read grows with the minutes
+	// the monitoring module records, so the reads wait for the same number
+	// of them in every run.
+	waited, err := p.waitRecorded(ctx, recordedMinutes)
+	if err != nil {
+		return result, err
+	}
+	if waited {
+		log.Printf("  the monitoring module recorded %d minutes' metrics %s after the panel started", recordedMinutes, seconds(time.Since(started)))
+		if err := p.waitIdle(ctx, workTimeout); err != nil {
+			return result, err
+		}
 	}
 
 	latency, err := measureLatency(ctx, p, cfg.Requests)
@@ -78,20 +97,31 @@ func runScenario(ctx context.Context, cfg Config, binary string, s Scenario) (Sc
 	return result, nil
 }
 
+// prepared is what went into a scenario: its description, and the jobs
+// that failed meanwhile.
+type prepared struct {
+	description string
+	failed      []failedJob
+}
+
 // prepare turns the scenario's modules on and puts its data in, and says
-// what went in.
-func prepare(ctx context.Context, p *panel, s Scenario) (string, error) {
+// what went in and which jobs failed.
+func prepare(ctx context.Context, p *panel, s Scenario) (prepared, error) {
 	started := time.Now()
 	if err := p.waitIdle(ctx, workTimeout); err != nil {
-		return "", err
+		return prepared{}, err
 	}
 	if err := turnOn(ctx, p, s.Modules, s.All); err != nil {
-		return "", err
+		return prepared{}, err
 	}
 	description, err := seed(ctx, p, s.Data)
 	if err != nil {
-		return "", err
+		return prepared{}, err
+	}
+	failed, err := failedJobs(ctx, p)
+	if err != nil {
+		return prepared{}, err
 	}
 	log.Printf("  ready to measure after %s", seconds(time.Since(started)))
-	return description, nil
+	return prepared{description: description, failed: failed}, nil
 }

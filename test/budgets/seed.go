@@ -804,3 +804,51 @@ func carriedOut(ctx context.Context, p *panel, sets []takenSet) error {
 	}
 	return nil
 }
+
+// failedJob is a job that failed while the modules came on and the data
+// went in, such as an archive the data asked for that couldn't be made,
+// though its change set was carried out.
+type failedJob struct {
+	ID, Type, Title string
+	Resource        string
+	Error           string
+}
+
+func (j failedJob) String() string {
+	s := j.Title + " (" + j.Type
+	if j.Resource != "" {
+		s += " of " + j.Resource
+	}
+	return s + ", " + j.ID + "): " + j.Error
+}
+
+// failedJobs lists the jobs that failed. The panel started on a fresh data
+// directory, so every job it has is the scenario's.
+func failedJobs(ctx context.Context, p *panel) ([]failedJob, error) {
+	var out []failedJob
+	query := url.Values{"state": {"failed"}, "limit": {"1000"}}
+	for {
+		var page struct {
+			Jobs []struct {
+				ID       string `json:"id"`
+				Type     string `json:"type"`
+				Title    string `json:"title"`
+				Resource string `json:"resource"`
+				Error    struct {
+					Message string `json:"message"`
+				} `json:"error"`
+			} `json:"jobs"`
+			Next string `json:"next"`
+		}
+		if err := p.getJSON(ctx, "/api/v1/jobs?"+query.Encode(), &page); err != nil {
+			return nil, err
+		}
+		for _, j := range page.Jobs {
+			out = append(out, failedJob{ID: j.ID, Type: j.Type, Title: j.Title, Resource: j.Resource, Error: cmp.Or(j.Error.Message, "the panel didn't say why")})
+		}
+		if page.Next == "" {
+			return out, nil
+		}
+		query.Set("cursor", page.Next)
+	}
+}

@@ -76,6 +76,7 @@ func sampleReport() *Report {
 			Name: "core", Title: "every module off", Data: "3 admins and 25 accounts",
 			Checks: []Check{
 				startCheck("start-up, fresh", 900*time.Millisecond, []string{"network.firewall"}),
+				jobsCheck([]failedJob{{ID: "job_1", Type: "backups.archive", Title: "Make an archive of the account", Error: "Something went wrong on the server."}}),
 				startCheck("start-up, with its data", 6*time.Second, nil),
 				latencyCheck(latency),
 				coverageCheck(latency),
@@ -100,6 +101,8 @@ func TestReportSaysWhatWasMissedAndWhatWasntTimed(t *testing.T) {
 		"OVER BUDGET",
 		"reported",
 		"start-up, fresh: it answered that these health checks failed: network.firewall",
+		"0 failed, 1 through known faults",
+		"data, jobs: failed through known faults, which don't fail the run: Make an archive of the account (backups.archive, job_1)",
 		"not held to the budget: not Linux",
 		"list and get, coverage: timed 2 of the 9 lists and gets in the catalog; missed getCoreUser",
 		"over budget: listJobs (/api/v1/jobs), 120.0 ms at the 95th percentile, 130.0 ms at most",

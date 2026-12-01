@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -262,35 +263,103 @@ var busyMetrics = []string{
 
 // busy adds up the work the metrics say is left.
 func busy(metrics io.Reader) (float64, error) {
-	found := map[string]bool{}
-	var total float64
-	s := bufio.NewScanner(metrics)
-	for s.Scan() {
-		f := strings.Fields(s.Text())
-		if len(f) != 2 || strings.HasPrefix(f[0], "#") {
-			continue
-		}
-		for _, name := range busyMetrics {
-			if f[0] != name {
-				continue
-			}
-			v, err := strconv.ParseFloat(f[1], 64)
-			if err != nil {
-				return 0, fmt.Errorf("reading %s: %w", name, err)
-			}
-			found[name] = true
-			total += v
-		}
-	}
-	if err := s.Err(); err != nil {
+	values, err := readMetrics(metrics, busyMetrics...)
+	if err != nil {
 		return 0, err
 	}
-	for _, name := range busyMetrics {
-		if !found[name] {
-			return 0, fmt.Errorf("the metrics have no %s", name)
-		}
+	var total float64
+	for _, v := range values {
+		total += v
 	}
 	return total, nil
+}
+
+// readMetrics reads the values of metrics without labels from text in
+// Prometheus's format, failing when one of them isn't there.
+func readMetrics(text io.Reader, names ...string) (map[string]float64, error) {
+	values := map[string]float64{}
+	s := bufio.NewScanner(text)
+	s.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for s.Scan() {
+		f := strings.Fields(s.Text())
+		if len(f) != 2 || !slices.Contains(names, f[0]) {
+			continue
+		}
+		v, err := strconv.ParseFloat(f[1], 64)
+		if err != nil {
+			return nil, fmt.Errorf("reading %s: %w", f[0], err)
+		}
+		values[f[0]] = v
+	}
+	if err := s.Err(); err != nil {
+		return nil, err
+	}
+	for _, name := range names {
+		if _, ok := values[name]; !ok {
+			return nil, fmt.Errorf("the metrics have no %s", name)
+		}
+	}
+	return values, nil
+}
+
+// metric reads a metric without labels from one of the panel's endpoints
+// in Prometheus's format.
+func (p *panel) metric(ctx context.Context, path, name string) (float64, error) {
+	status, body, err := p.call(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return 0, err
+	}
+	if status != http.StatusOK {
+		return 0, fmt.Errorf("GET %s: %d %s", path, status, snippet(body))
+	}
+	values, err := readMetrics(bytes.NewReader(body), name)
+	if err != nil {
+		return 0, err
+	}
+	return values[name], nil
+}
+
+// recordedMinutes is how many minutes' metrics the monitoring module
+// records after the panel starts again before the reads are timed. Its
+// series come from what it measures each minute, a rate from the values of
+// two, and its checks run every minute, so by then it has the series of
+// everything the data has, however many minutes the data took to go in.
+const recordedMinutes = 2
+
+// waitRecorded waits, when the monitoring module is on, until it has
+// recorded the metrics of n minutes since the panel started, as its count
+// of rounds says, and says whether it waited.
+func (p *panel) waitRecorded(ctx context.Context, n int) (bool, error) {
+	modules, err := p.modules(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !onSet(modules)["monitoring"] {
+		return false, nil
+	}
+	// The first round starts with the next minute.
+	timeout := time.Duration(n+1) * time.Minute
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	late := fmt.Errorf("the monitoring module didn't record %d minutes' metrics within %s", n, timeout)
+	for {
+		rounds, err := p.metric(ctx, "/api/v1/monitoring/prometheus", "racksail_monitoring_rounds_total")
+		switch {
+		case err != nil && ctx.Err() != nil:
+			return true, late
+		case err != nil:
+			return true, err
+		case rounds >= float64(n):
+			return true, nil
+		}
+		select {
+		case <-ctx.Done():
+			return true, late
+		case <-p.exited:
+			return true, errors.New("racksail dev exited")
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 // waitIdle returns once the panel has had no work queued or running for a

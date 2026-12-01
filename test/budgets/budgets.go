@@ -46,11 +46,13 @@ type Scenario struct {
 	Memory int64
 }
 
+// scenarios all have the same admins and accounts, so what sets them apart
+// is what the modules that are on add to them.
 var scenarios = []Scenario{
 	{
 		Name:   "core",
 		Title:  "a fresh install, every module off but the network, which is always on",
-		Data:   Data{Admins: 3, Accounts: 25},
+		Data:   Data{Admins: 3, Accounts: 100},
 		Memory: 100 << 20,
 	},
 	{
@@ -157,6 +159,44 @@ func coverageCheck(l LatencyResult) Check {
 			names[i] = u.ID + " (" + u.Detail + ")"
 		}
 		c.Detail += "; missed " + strings.Join(names, ", ")
+	}
+	return c
+}
+
+// faults are the jobs the data starts that fail through a fault of the
+// product's own that isn't fixed yet, by type, with the fault. The run
+// reports them without failing on them; any other job that fails fails it,
+// since the data is then short of what the report says it holds.
+var faults = map[string]string{
+	"backups.archive": "the mail module names each mailbox's data in an account's archive by the mailbox's address, " +
+		"and the archive schema's paths can't have an @, so archiving an account with mailboxes fails",
+}
+
+// jobsCheck holds the data to every job it started succeeding, but those
+// that failed through one of the faults.
+func jobsCheck(failed []failedJob) Check {
+	var unknown, known []string
+	for _, j := range failed {
+		if why := faults[j.Type]; why != "" {
+			known = append(known, j.String()+", through a known fault: "+why)
+		} else {
+			unknown = append(unknown, j.String())
+		}
+	}
+	c := Check{
+		What: "data, jobs", Measured: fmt.Sprintf("%d failed", len(unknown)), Budget: "0 failed",
+		Passed: len(unknown) == 0, Enforced: true,
+	}
+	var details []string
+	if len(unknown) > 0 {
+		details = append(details, "failed: "+strings.Join(unknown, "; "))
+	}
+	if len(known) > 0 {
+		c.Measured += fmt.Sprintf(", %d through known faults", len(known))
+		details = append(details, "failed through known faults, which don't fail the run: "+strings.Join(known, "; "))
+	}
+	if len(details) > 0 {
+		c.Detail = strings.Join(details, "; ") + "; racksail dev's log says more"
 	}
 	return c
 }

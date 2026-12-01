@@ -188,3 +188,59 @@ func TestWaitIdleWaitsForTheWorkToBeDone(t *testing.T) {
 		t.Error("no timeout")
 	}
 }
+
+func TestReadMetricsReadsMetricsWithoutLabels(t *testing.T) {
+	text := "# HELP racksail_monitoring_rounds_total Rounds\n# TYPE racksail_monitoring_rounds_total counter\nracksail_monitoring_rounds_total 3\n" +
+		"racksail_monitoring_warnings{kind=\"disk\"} 1\nracksail_monitoring_series 5340\n"
+	got, err := readMetrics(strings.NewReader(text), "racksail_monitoring_rounds_total", "racksail_monitoring_series")
+	if err != nil || got["racksail_monitoring_rounds_total"] != 3 || got["racksail_monitoring_series"] != 5340 {
+		t.Errorf("readMetrics = %v, %v", got, err)
+	}
+	if _, err := readMetrics(strings.NewReader(text), "racksail_monitoring_warnings"); err == nil {
+		t.Error("a metric with labels was read as one without")
+	}
+}
+
+// monitoringPanel has the monitoring module on or off, and records a
+// minute's metrics at each look at its count of rounds.
+type monitoringPanel struct {
+	on     bool
+	rounds atomic.Int32
+}
+
+func (f *monitoringPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Path {
+	case "/api/v1/modules":
+		state := "off"
+		if f.on {
+			state = "on"
+		}
+		fmt.Fprintf(w, `{"modules":[{"manifest":{"id":"monitoring"},"state":%q}]}`, state)
+	case "/api/v1/monitoring/prometheus":
+		fmt.Fprintf(w, "# TYPE racksail_monitoring_rounds_total counter\nracksail_monitoring_rounds_total %d\n", f.rounds.Add(1)-1)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func TestWaitRecordedWaitsForTheMinutesWhileMonitoringIsOn(t *testing.T) {
+	f := &monitoringPanel{}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	p := &panel{base: srv.URL, client: srv.Client(), exited: make(chan struct{})}
+	if waited, err := p.waitRecorded(context.Background(), 2); waited || err != nil || f.rounds.Load() != 0 {
+		t.Errorf("with monitoring off: waited %v, %v, after %d looks", waited, err, f.rounds.Load())
+	}
+	if testing.Short() {
+		t.Skip("looks at the count of rounds once a second")
+	}
+	f.on = true
+	if waited, err := p.waitRecorded(context.Background(), 2); !waited || err != nil || f.rounds.Load() != 3 {
+		t.Errorf("with monitoring on: waited %v, %v, after %d looks", waited, err, f.rounds.Load())
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	if _, err := p.waitRecorded(ctx, 100); err == nil || !strings.Contains(err.Error(), "didn't record 100 minutes") {
+		t.Errorf("minutes that never come: %v", err)
+	}
+}
