@@ -70,6 +70,7 @@ help:
 	@echo "make iso         build the installer ISO in a Debian container; ISO_ARCH, ISO_VARIANT"
 	@echo "make e2e         install the ISO on a QEMU machine and run the end-to-end suites; ISO, E2E_FLAGS"
 	@echo "make e2e-local   run the end-to-end suites against racksail dev on $(E2E_ADDR)"
+	@echo "make e2e-journeys  run the journeys, each against a racksail dev of its own from port $(E2E_JOURNEY_PORT) up"
 	@echo "make e2e-pseudo  check the UI in the pseudo-locales en-XA and ar-XB, right to left included"
 	@echo "make e2e-screenshots  rewrite the browser suite's visual baselines; Linux only, as CI renders them"
 	@echo "make cloud-image download Debian's cloud image for the end-to-end tests; CLOUD_ARCH"
@@ -216,6 +217,8 @@ ISO         ?= $(DIST)/racksail-$(RELEASE_VERSION)-$(ISO_ARCH)$(if $(filter firm
 # Where make e2e-local runs racksail dev, apart from make dev's instance.
 E2E_ADDR  ?= 127.0.0.1:7170
 E2E_DATA  ?= .dev-e2e
+# The first port the journeys' panels listen on, one port per worker.
+E2E_JOURNEY_PORT ?= 7370
 E2E_FLAGS ?=
 E2E_DEPS  := test/e2e/node_modules/.package-lock.json
 SDK_TS_DEPS := sdk/ts/node_modules/.package-lock.json
@@ -246,7 +249,7 @@ CATALOG_PUBLIC ?= catalog/keys/official.pub
 
 FUZZ_TIME ?= 1m
 
-.PHONY: release deb sbom notices iso e2e e2e-local e2e-pseudo e2e-screenshots e2e-check cloud-image catalog \
+.PHONY: release deb sbom notices iso e2e e2e-local e2e-journeys e2e-pseudo e2e-screenshots e2e-check cloud-image catalog \
 	catalog-check catalog-publish licenses vulncheck fuzz fuzz-list gen-check sdk-check ci-lint
 
 check: sdk-check e2e-check
@@ -327,6 +330,14 @@ e2e: $(E2E_DEPS)
 e2e-local: build $(E2E_DEPS)
 	E2E_ADDR=$(E2E_ADDR) E2E_DATA=$(E2E_DATA) test/e2e/local.sh $(BIN)/racksail
 
+# What people do with the panel from start to finish, each journey against a
+# racksail dev of its own that starts afresh for it. Playwright's report goes
+# to build/e2e-journeys.
+e2e-journeys: build $(E2E_DEPS)
+	cd test/e2e && GO=$(GO) RACKSAIL_E2E_BINARY=$(CURDIR)/$(BIN)/racksail RACKSAIL_E2E_JOURNEY_PORT=$(E2E_JOURNEY_PORT) \
+		RACKSAIL_E2E_REPORT=$(CURDIR)/build/e2e-journeys/playwright-report \
+		RACKSAIL_E2E_RESULTS=$(CURDIR)/build/e2e-journeys/playwright-results npx playwright test --config journeys.config.ts
+
 # The browser suite compares every screen with the baselines in
 # test/e2e/specs/__screenshots__ when RACKSAIL_E2E_VISUAL is set, as CI sets
 # it. This rewrites them from this machine's rendering; CI's are Linux's, so
@@ -346,7 +357,7 @@ e2e-pseudo: $(UI_DEPS) $(E2E_DEPS)
 
 # The end-to-end suites' own tools and sources.
 e2e-check: $(E2E_DEPS)
-	cd test/e2e && node --test '*.test.mjs' 'pseudo/*.test.mjs'
+	cd test/e2e && node --test '*.test.mjs' 'pseudo/*.test.mjs' 'journeys/*.test.mjs'
 
 cloud-image:
 	mkdir -p $(dir $(CLOUD_IMAGE))
