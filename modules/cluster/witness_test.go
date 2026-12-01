@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"context"
 	"encoding/json"
 	"net/netip"
 	"strings"
@@ -202,38 +203,32 @@ func TestFailedAutomaticFailoverWaitsToTryAgain(t *testing.T) {
 	e, m, web2, _ := clusterOfTwo(t)
 	web3 := storeServer(t, e, ServerSpec{Name: "web3", Address: "10.0.0.13"}, true)
 	id := standbyPairOf(t, e, web3, web2)
-	// web2 answers the check, then runs a release the panel gives no work
-	// while the failover runs, which fails it before it moves anything.
-	setSkew := func(skew string) {
-		t.Helper()
-		if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
-			r, err := tx.Get(ctx, web2)
-			if err != nil {
-				return err
-			}
-			var st ServerStatus
-			if err := json.Unmarshal(r.Status, &st); err != nil {
-				return err
-			}
-			st.Skew = skew
-			raw, err := json.Marshal(st)
-			if err != nil {
-				return err
-			}
-			return tx.UpdateStatus(ctx, web2, raw)
-		}); err != nil {
-			t.Fatal(err)
+	// web2 runs a release the panel gives no work, which fails the
+	// failover before it moves anything. The check still reaches web2, as
+	// an upgrade reaches a server whatever release it runs, while the
+	// failover it starts runs as the queue's own job and doesn't, so the
+	// failover never runs before web2's release says it can't.
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		r, err := tx.Get(ctx, web2)
+		if err != nil {
+			return err
 		}
-	}
-	was, err := Server.Get(ctx, e.Store, web2)
-	if err != nil {
+		var st ServerStatus
+		if err := json.Unmarshal(r.Status, &st); err != nil {
+			return err
+		}
+		st.Skew = SkewUnsupported
+		raw, err := json.Marshal(st)
+		if err != nil {
+			return err
+		}
+		return tx.UpdateStatus(ctx, web2, raw)
+	}); err != nil {
 		t.Fatal(err)
 	}
 	watch := func() {
 		t.Helper()
-		setSkew(was.Status.Skew)
-		m.watchStandbys(ctx)
-		setSkew(SkewUnsupported)
+		m.watchStandbys(context.WithValue(ctx, upgradeCall{}, true))
 	}
 	tries := func() int {
 		t.Helper()
