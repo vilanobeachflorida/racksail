@@ -144,17 +144,25 @@ func mayName(ctx context.Context, svc *modules.Services, actor *auth.Actor, user
 
 // checkRecipients checks everyone a workflow tells, as it is saved: its
 // notifications' recipients, the approvers it asks, who may decide, and
-// who hears of failures.
-func checkRecipients(ctx context.Context, svc *modules.Services, rd store.Reader, wf store.Meta, spec WorkflowSpec) error {
+// who hears of failures. A change checks only those it adds to before,
+// the version saved before, if any: those it keeps were checked as they
+// were named, and each message is checked again as it is sent, so a
+// change such as pausing the workflow isn't held up by someone whose
+// access changed since.
+func checkRecipients(ctx context.Context, svc *modules.Services, rd store.Reader, wf store.Meta, spec WorkflowSpec, before *WorkflowSpec) error {
 	var fields []i18n.FieldError
 	bad := func(path string, err error) {
 		fields = append(fields, i18n.Field(path, i18n.ErrBadValue, "reason", err.Error()))
 	}
+	told, asked := namedRecipients(before)
 	approve := auth.KindPermission(Workflow.Name(), "approve")
 	for i, st := range spec.Steps {
 		p := "steps[" + strconv.Itoa(i) + "]"
 		if st.Notify != nil {
 			for j, r := range st.Notify.To {
+				if told[r] {
+					continue
+				}
 				if err := mayTell(ctx, svc, rd, wf, r); err != nil {
 					bad(p+".notify.to["+strconv.Itoa(j)+"]", err)
 				}
@@ -162,6 +170,9 @@ func checkRecipients(ctx context.Context, svc *modules.Services, rd store.Reader
 		}
 		if st.Approval != nil {
 			for j, u := range st.Approval.Approvers {
+				if asked[u] {
+					continue
+				}
 				if err := personMay(ctx, svc, u, approve, wf, "may not approve this workflow's runs"); err != nil {
 					bad(p+".approval.approvers["+strconv.Itoa(j)+"]", err)
 				}
@@ -169,6 +180,9 @@ func checkRecipients(ctx context.Context, svc *modules.Services, rd store.Reader
 		}
 	}
 	for i, r := range spec.OnFailure {
+		if told[r] {
+			continue
+		}
 		if err := mayTell(ctx, svc, rd, wf, r); err != nil {
 			bad("onFailure["+strconv.Itoa(i)+"]", err)
 		}
@@ -177,4 +191,29 @@ func checkRecipients(ctx context.Context, svc *modules.Services, rd store.Reader
 		return i18n.Invalid(fields...)
 	}
 	return nil
+}
+
+// namedRecipients is whom a workflow tells, by its notifications or of
+// failures, which the same checks allow, and the approvers it asks.
+func namedRecipients(spec *WorkflowSpec) (told map[Recipient]bool, asked map[store.ID]bool) {
+	told, asked = map[Recipient]bool{}, map[store.ID]bool{}
+	if spec == nil {
+		return told, asked
+	}
+	for _, st := range spec.Steps {
+		if st.Notify != nil {
+			for _, r := range st.Notify.To {
+				told[r] = true
+			}
+		}
+		if st.Approval != nil {
+			for _, u := range st.Approval.Approvers {
+				asked[u] = true
+			}
+		}
+	}
+	for _, r := range spec.OnFailure {
+		told[r] = true
+	}
+	return told, asked
 }

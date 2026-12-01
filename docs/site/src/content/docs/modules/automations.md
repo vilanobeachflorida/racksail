@@ -89,7 +89,7 @@ Expressions are checked when the workflow is saved, and a run can't spend unboun
 
 ## What runs act as
 
-A run never acts as the person who made the workflow, nor as whoever started it. It acts as the workflow's own identity, inside what the workflow belongs to, with the permissions given under **How it runs**, such as `web.site.deploy` or `databases.*`, besides reading. Nobody can give a workflow permissions they don't have themselves: the preview refuses it. Each change a run makes is recorded with the workflow as its actor, and the audit log has every run, how it ended and what started it.
+A run never acts as the person who made the workflow, nor as whoever started it. It acts as the workflow's own identity, inside what the workflow belongs to, with the permissions given under **How it runs**, such as `web.site.deploy` or `databases.*`, besides reading. Nobody can give a workflow permissions they don't have themselves: the preview refuses it. Nor can anyone change what its runs do, its steps, triggers, inputs or variables, unless they could give it its permissions; pausing, resuming or renaming it, or changing who hears of failures, needs only the permission to change workflows. Each change a run makes is recorded with the workflow as its actor, and the audit log has every run, how it ended and what started it.
 
 A run keeps the identity it started with. Changing the workflow's permissions doesn't widen what its queued and waiting runs may do: each of their steps acts with the permissions the run started with, narrowed to those the workflow has now, so a permission taken away applies to them at once.
 
@@ -125,7 +125,7 @@ A notification says what the workflow's author wrote and links to the run, so a 
 - **Email addresses** in a server workflow can be any address. An account's workflow emails only its own people who may see it, by the address on their user. A reseller's workflow tells people, who get it by their notification settings, rather than addresses.
 - **Notification channels** are the server's, so only the server's own workflows use them.
 
-Saving a workflow refuses a recipient it may not tell, with why. People's access changes, so each message is checked again as a run sends it: someone who may no longer see the workflow isn't told, the step's log says so, and a notify step that told nobody fails.
+Saving a workflow refuses a recipient it may not tell, with why; a change checks the recipients it adds, and the approvers it asks, and not those named before, so pausing a workflow isn't held up by someone whose access changed since. People's access changes, so each message is checked again as a run sends it: someone who may no longer see the workflow isn't told, the step's log says so, and a notify step that told nobody fails.
 
 ## Import and export
 

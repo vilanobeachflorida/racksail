@@ -851,6 +851,104 @@ func TestRecipients(t *testing.T) {
 	}
 }
 
+// A change is checked for what it adds to the workflow saved before:
+// someone who may change workflows but couldn't give the workflow's
+// identity pauses, resumes and renames it, but can't change its steps or
+// widen its identity, and nobody whose access changed since it named them
+// holds a change up, while anyone a change adds, or asks to approve, is
+// checked.
+func TestChangesCheckWhatTheyAdd(t *testing.T) {
+	e := newEnv(t)
+	acct, other := e.Account(t), e.Account(t)
+	member := auth.DirectoryUser{ID: store.NewID("user"), Username: "member", Email: "member@example.com",
+		Grants: []auth.Grant{{Role: auth.RoleCollaborator, Scope: acct}}}
+	lead := auth.DirectoryUser{ID: store.NewID("user"), Username: "lead", Email: "lead@example.com",
+		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: acct}}}
+	stranger := auth.DirectoryUser{ID: store.NewID("user"), Username: "stranger", Email: "stranger@example.com",
+		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: other}}}
+	for _, u := range []auth.DirectoryUser{member, lead, stranger} {
+		e.people.add(u)
+	}
+	wf := e.create(t, acct, WorkflowSpec{
+		Name: "Deploy",
+		Steps: []Step{
+			{ID: "ask", Type: StepApproval, Approval: &ApprovalStep{Approvers: []store.ID{lead.ID}}},
+			{ID: "tell", Type: StepNotify, Notify: &NotifyStep{To: []Recipient{{Person: member.ID}}, Title: "Deployed"}},
+		},
+		Identity:  Identity{Permissions: []string{"web.site.deploy"}},
+		OnFailure: []Recipient{{Email: member.Email}},
+	})
+	editor := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "editor", Source: auth.SourceUI,
+		Grants: []auth.Grant{{Role: auth.RoleCollaborator, Scope: acct, Permissions: []auth.Permission{"automations.workflow.*", "*.read"}}}}
+	save := func(by *auth.Actor, spec WorkflowSpec) error {
+		t.Helper()
+		_, err := e.Submit(t, changeset.Request{Actor: by, Title: "Change " + spec.Name, Changes: []changeset.Change{{
+			Op: changeset.OpUpdate, Kind: Workflow.Name(), ID: wf.ID, Spec: modulestest.JSON(t, spec)}}})
+		e.Settle(t)
+		return err
+	}
+	stored := func() WorkflowSpec {
+		t.Helper()
+		got, err := Workflow.Get(ctx, e.Store, wf.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Spec
+	}
+
+	// The member leaves the account, and the editor pauses, renames and
+	// resumes the workflow all the same.
+	member.Grants = nil
+	e.people.add(member)
+	paused := stored()
+	paused.Disabled, paused.Name, paused.Description = true, "Deploy, paused", "Paused while the site moves"
+	if err := save(editor, paused); err != nil {
+		t.Fatalf("pausing and renaming a workflow one couldn't give the identity of = %v", err)
+	}
+	resumed := stored()
+	resumed.Disabled, resumed.OnFailure = false, nil
+	if err := save(editor, resumed); err != nil {
+		t.Fatalf("resuming it = %v", err)
+	}
+	if got := stored(); got.Disabled || got.Name != "Deploy, paused" || len(got.OnFailure) > 0 {
+		t.Errorf("after resuming, the workflow = %+v", got)
+	}
+
+	// Changing what its runs do, or widening its identity, is for someone
+	// who could give the identity.
+	changed := stored()
+	changed.Steps[1].Notify.Title = "Deployed at last"
+	if err := save(editor, changed); !auth.ErrGrantNotAllowed.Is(err) {
+		t.Errorf("changing a step of a workflow one couldn't give the identity of = %v", err)
+	}
+	wider := stored()
+	wider.Identity.Permissions = []string{"web.site.deploy", "web.site.update"}
+	if err := save(editor, wider); !auth.ErrGrantNotAllowed.Is(err) {
+		t.Errorf("widening the identity = %v", err)
+	}
+	if err := save(e.Admin, changed); err != nil {
+		t.Errorf("the admin changing a step = %v", err)
+	}
+
+	// Whom a change adds is checked: a stranger told of failures, and the
+	// member, told before, asked to approve now.
+	failures := stored()
+	failures.OnFailure = []Recipient{{Email: stranger.Email}}
+	if err := save(editor, failures); !i18n.ErrInvalid.Is(err) || fieldPaths(err) != "onFailure[0]" {
+		t.Errorf("telling a stranger of failures = %v (%s)", err, fieldPaths(err))
+	}
+	asked := stored()
+	asked.Steps[0].Approval.Approvers = []store.ID{lead.ID, member.ID}
+	if err := save(e.Admin, asked); !i18n.ErrInvalid.Is(err) || fieldPaths(err) != "steps[0].approval.approvers[1]" {
+		t.Errorf("asking someone told before to approve = %v (%s)", err, fieldPaths(err))
+	}
+	told := stored()
+	told.Steps[1].Notify.To = append(told.Steps[1].Notify.To, Recipient{Person: stranger.ID})
+	if err := save(e.Admin, told); !i18n.ErrInvalid.Is(err) || fieldPaths(err) != "steps[1].notify.to[1]" {
+		t.Errorf("telling a stranger = %v (%s)", err, fieldPaths(err))
+	}
+}
+
 // A run's record shows its steps' results, variables, trigger data and
 // what its expressions gave its log only to those who may read all that
 // the workflow's identity may; others who may see the workflow see how the
