@@ -20,6 +20,9 @@ import (
 // read out of the backup.
 const maxConf = 4 << 20
 
+// maxNamed is how many names a warning lists before it counts the rest.
+const maxNamed = 10
+
 // maxDump bounds a compressed dump read for the first lines that say what
 // it came from; larger dumps are taken for the engine the panel's settings
 // name.

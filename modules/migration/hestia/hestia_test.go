@@ -758,8 +758,13 @@ func TestAliases(t *testing.T) {
 	ctx := context.Background()
 	files := fixture.Files(false)
 	aliases := []string{"www.example.com", "*.example.com", "Shop.Example.com", "bad alias", "*.", "example.com", "www.example.com"}
-	for i := range 100 {
+	// More names than a site answers on, and more that aren't domain
+	// names than the plan names.
+	for i := range 700 {
 		aliases = append(aliases, fmt.Sprintf("a%d.example.com", i))
+	}
+	for i := range 15 {
+		aliases = append(aliases, fmt.Sprintf("bad %d", i))
 	}
 	files["web/example.com/hestia/web.conf"] = []byte(strings.Replace(string(files["web/example.com/hestia/web.conf"]), "ALIAS='www.example.com,*.example.com'",
 		"ALIAS='"+strings.Join(aliases, ",")+"'", 1))
@@ -771,10 +776,27 @@ func TestAliases(t *testing.T) {
 	if s == nil || len(s.Aliases) != maxAliases || !slices.Equal(s.Aliases[:4], []string{"www.example.com", "*.example.com", "shop.example.com", "a0.example.com"}) {
 		t.Fatalf("the site = %+v", s)
 	}
-	for _, text := range []string{`alias "bad alias" isn't a domain name`, `alias "*." isn't a domain name`, "more than 100 other names, so a97.example.com and those after it don't come over"} {
+	for _, text := range []string{`alias "bad alias" isn't a domain name`, `alias "*." isn't a domain name`, "more than 100 other names, so a97.example.com and those after it don't come over",
+		"example.com has 7 more aliases that aren't domain names"} {
 		if !warned(inv, "site:example.com", text) {
 			t.Errorf("no warning of %q: %+v", text, inv.Warnings)
 		}
+	}
+	// Each is said once, and the warnings after them are kept.
+	count := func(text string) int {
+		n := 0
+		for _, w := range inv.Warnings {
+			if strings.Contains(w.Message, text) {
+				n++
+			}
+		}
+		return n
+	}
+	if n, bad := count("other names, so"), count("isn't a domain name"); n != 1 || bad != maxNamed {
+		t.Errorf("%d warnings of the names past the site's, %d of those that aren't domain names: %+v", n, bad, inv.Warnings)
+	}
+	if !warned(inv, "*", "DKIM") {
+		t.Errorf("the warnings after the site's were pushed out: %+v", inv.Warnings)
 	}
 }
 

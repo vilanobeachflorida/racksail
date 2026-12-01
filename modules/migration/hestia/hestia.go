@@ -136,16 +136,29 @@ func (b *backup) findSites() []site {
 	var out []site
 	for _, w := range b.webs {
 		s := site{key: source.Key(capabilities.ItemSite, w.domain), domain: w.domain, web: w, from: w, docroot: "public_html"}
+		// However many aliases a domain lists, its notes stay few, so they
+		// don't push the plan's other warnings out of those it keeps.
+		bad, past := 0, ""
 		for _, a := range List(Text(w.conf["ALIAS"]), ",") {
 			switch name := Alias(a); {
 			case name == "":
-				s.note("%s's alias %q isn't a domain name, so the site doesn't answer on it here", w.domain, oneLine(a, 255))
+				if bad++; bad <= maxNamed {
+					s.note("%s's alias %q isn't a domain name, so the site doesn't answer on it here", w.domain, oneLine(a, 255))
+				}
 			case name == w.domain || slices.Contains(s.aliases, name):
 			case len(s.aliases) == maxAliases:
-				s.note("%s answered on more than %d other names, so %s and those after it don't come over", w.domain, maxAliases, name)
+				if past == "" {
+					past = name
+				}
 			default:
 				s.aliases = append(s.aliases, name)
 			}
+		}
+		if bad > maxNamed {
+			s.note("%s has %d more aliases that aren't domain names, which the site doesn't answer on here either", w.domain, bad-maxNamed)
+		}
+		if past != "" {
+			s.note("%s answered on more than %d other names, so %s and those after it don't come over", w.domain, maxAliases, past)
 		}
 		root := absolute(strings.TrimSpace(w.conf["CUSTOM_DOCROOT"]))
 		if root == "" {
