@@ -1162,6 +1162,76 @@ func TestCatchAllOfMailService(t *testing.T) {
 	}
 }
 
+// An automatic reply of a mail account that only forwards its mail, which
+// comes over as an alias, is in the plan, as an automatic reply here is a
+// mailbox's.
+func TestReplyWithoutMailbox(t *testing.T) {
+	files := tree(t)
+	files["mysql/autoresponders.tsv"] = append(files["mysql/autoresponders.tsv"], "3\tAway\tBack soon.\tNULL\n"...)
+	imp, _ := openTree(t, "192.0.2.50", files)
+	inv, err := imp.Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	com := inv.Accounts[0].Items
+	if find(com, "autoresponder:contact@example.com") != nil || find(com, "mail_alias:contact@example.com") == nil || find(com, "autoresponder:info@example.com") == nil {
+		t.Errorf("items = %+v", com)
+	}
+	if !slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
+		return w.Item == "mail_alias:contact@example.com" && strings.HasPrefix(w.Message, "contact@example.com answers mail with an automatic reply on Plesk, though it has no mailbox there")
+	}) {
+		t.Errorf("warnings = %+v", inv.Warnings)
+	}
+}
+
+// Sites that share a document root each have its .htaccess files, and so
+// each runs on the stack they need.
+func TestSharedDocumentRoot(t *testing.T) {
+	files := tree(t)
+	files["mysql/domains.tsv"] = bytes.Replace(files["mysql/domains.tsv"], []byte("/var/www/vhosts/example.com/example.org"), []byte("/var/www/vhosts/example.com/httpdocs"), 1)
+	files["files/var/www/vhosts/example.com/httpdocs/.htaccess"] = []byte("RewriteEngine On\nRewriteRule ^shop/(.*)$ /store.php?item=$1 [L]\n")
+	imp, _ := openTree(t, "192.0.2.51", files)
+	inv, err := imp.Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"site:example.com", "site:example.org"} {
+		rep := imp.Htaccess()[key]
+		it := find(inv.Accounts[0].Items, key)
+		if !rep.Apache || len(rep.Lines) == 0 || it == nil || !it.Site.Htaccess {
+			t.Errorf("%s = %+v, its .htaccess %+v", key, it, rep)
+		}
+	}
+}
+
+// PostgreSQL that says its version but not its databases' sizes, or which
+// hashes it keeps, has its databases come over, and the plan says what it
+// couldn't read.
+func TestPostgresPartlyUnreadable(t *testing.T) {
+	saved := maps.Clone(PostgresQueries)
+	t.Cleanup(func() { PostgresQueries = saved })
+	imp, _ := open(t, "192.0.2.52")
+	PostgresQueries = maps.Clone(saved)
+	PostgresQueries["pgDatabases"] = "SELECT datname FROM pg_database_of_another_server"
+	PostgresQueries["pgPasswords"] = "SELECT rolname FROM pg_authid_of_another_server"
+	inv, err := imp.Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	com := inv.Accounts[0].Items
+	if it := find(com, "database:analytics"); it == nil || it.Data[0].SizeBytes != 0 || find(com, "database_user:pg_user") == nil {
+		t.Errorf("items = %+v", com)
+	}
+	for _, part := range []string{
+		"PostgreSQL's databases' sizes couldn't be read, so the room the copy is checked to have leaves them out: ",
+		"Which hashes PostgreSQL keeps of its users' passwords couldn't be read, so the plan goes by the passwords Plesk keeps alone",
+	} {
+		if !slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool { return strings.HasPrefix(w.Message, part) }) {
+			t.Errorf("no warning says %q: %+v", part, inv.Warnings)
+		}
+	}
+}
+
 // A PostgreSQL user whose password comes over only as an MD5 hash, salted
 // with its name, is in the plan: its password stops working if the import
 // names it otherwise.

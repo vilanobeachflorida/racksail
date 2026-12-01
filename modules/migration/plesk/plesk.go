@@ -781,6 +781,8 @@ func (im *Importer) readPostgres(ctx context.Context, srv *server) {
 		for _, r := range rows {
 			srv.pgSizes[r[0]] = num(r[1])
 		}
+	} else {
+		srv.warn("", "PostgreSQL's databases' sizes couldn't be read, so the room the copy is checked to have leaves them out: %v", err)
 	}
 	if rows, err := im.pgQuery(ctx, "pgPasswords"); err == nil {
 		for _, r := range rows {
@@ -788,6 +790,9 @@ func (im *Importer) readPostgres(ctx context.Context, srv *server) {
 				srv.pgPasswords[r[0]] = r[1]
 			}
 		}
+	} else {
+		srv.warn("", "Which hashes PostgreSQL keeps of its users' passwords couldn't be read, so the plan goes by the passwords Plesk keeps alone, "+
+			"and a PostgreSQL user it says gets a new password may keep its own: %v", err)
 	}
 }
 
@@ -850,12 +855,13 @@ func (im *Importer) readSites(ctx context.Context, srv *server) error {
 			srv.sizes[p] = n
 		}
 	}
-	// A file is of the site whose document root is the deepest it is in,
+	// A file is of the sites whose document root is the deepest it is in,
 	// so one of a site inside another's is that site's alone, and it is
-	// taken once, though the finds of both roots find it.
-	byRoot, seen := map[string]string{}, map[string]bool{}
+	// taken once, though the finds of both roots find it. Sites that share
+	// a document root each have its files.
+	byRoot, seen := map[string][]string{}, map[string]bool{}
 	for _, s := range sites {
-		byRoot[s.docroot] = s.key
+		byRoot[s.docroot] = append(byRoot[s.docroot], s.key)
 	}
 	for start := 0; start < len(roots); start += perCall / 2 {
 		batch := roots[start:min(start+perCall/2, len(roots))]
@@ -893,8 +899,10 @@ func (im *Importer) readSites(ctx context.Context, srv *server) error {
 			}
 			seen[p] = true
 			for dir := path.Dir(p); dir != "/" && dir != "."; dir = path.Dir(dir) {
-				if key, ok := byRoot[dir]; ok {
-					srv.htaccess[key] = append(srv.htaccess[key], htaccess.File{Path: strings.TrimPrefix(p, dir+"/"), Data: data})
+				if keys, ok := byRoot[dir]; ok {
+					for _, key := range keys {
+						srv.htaccess[key] = append(srv.htaccess[key], htaccess.File{Path: strings.TrimPrefix(p, dir+"/"), Data: data})
+					}
 					break
 				}
 			}
@@ -1524,7 +1532,9 @@ func (srv *server) mailItems(sub subscription, items *[]capabilities.ArchiveItem
 			}
 		}
 	}
-	boxes := map[int64]string{}
+	// boxes are the addresses of the accounts that came over as mailboxes,
+	// and forwarded the accounts that came over as aliases.
+	boxes, forwarded := map[int64]string{}, map[int64]bool{}
 	for _, m := range accounts {
 		addr := srv.address(m)
 		if !capabilities.ValidEmail(addr) {
@@ -1563,7 +1573,7 @@ func (srv *server) mailItems(sub subscription, items *[]capabilities.ArchiveItem
 				srv.warn(source.Key(capabilities.ItemMailbox, addr), "%s keeps its mail and also forwards it to %s on Plesk; the mailbox comes over without that, so set its forwarding again in the mailbox's settings here",
 					addr, strings.Join(dests, ", "))
 			default:
-				keep(items, capabilities.ArchiveItem{Type: capabilities.ItemMailAlias, Key: source.Key(capabilities.ItemMailAlias, addr), Title: addr,
+				forwarded[m.id] = keep(items, capabilities.ArchiveItem{Type: capabilities.ItemMailAlias, Key: source.Key(capabilities.ItemMailAlias, addr), Title: addr,
 					MailAlias: &capabilities.MailAliasItem{Address: addr, Destinations: dests}})
 			}
 		}
@@ -1580,6 +1590,15 @@ func (srv *server) mailItems(sub subscription, items *[]capabilities.ArchiveItem
 	for _, m := range accounts {
 		addr, ok := boxes[m.id]
 		if !ok {
+			// An automatic reply here is a mailbox's.
+			if a := srv.address(m); !m.postbox && len(ix.vacations[m.id]) > 0 && capabilities.ValidEmail(a) {
+				key := ""
+				if forwarded[m.id] {
+					key = source.Key(capabilities.ItemMailAlias, a)
+				}
+				srv.warn(key, "%s answers mail with an automatic reply on Plesk, though it has no mailbox there, and an automatic reply here is a mailbox's, so it doesn't come over; "+
+					"set it up on a mailbox here if that address should still answer", a)
+			}
 			continue
 		}
 		for _, v := range ix.vacations[m.id] {
