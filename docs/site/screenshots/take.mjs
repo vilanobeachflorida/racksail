@@ -8,13 +8,25 @@
 // set. The script gives the simulated server something to show first,
 // through the API as the developer racksail dev signs everyone in as: a
 // customer's account with a site, a DNS zone and mail. Then it opens each
-// screen in Chromium, as Playwright installs it for the end-to-end suites
-// (npm --prefix test/e2e run browsers), and writes it to
+// screen in Chromium, with the Playwright the end-to-end suites pin
+// (npm --prefix test/e2e ci, and npm --prefix test/e2e run browsers once),
+// so the site installs nothing for it, and writes it to
 // src/assets/screenshots/, in the light theme unless its name says dark.
 import { mkdir } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright";
 
+/** Loads Playwright from the end-to-end suites' packages. */
+function playwright() {
+  const require = createRequire(new URL("../../../test/e2e/package.json", import.meta.url));
+  try {
+    return require("@playwright/test");
+  } catch (err) {
+    throw new Error("the screenshots use the end-to-end suites' Playwright: run npm --prefix test/e2e ci first", { cause: err });
+  }
+}
+
+const { chromium } = playwright();
 const panel = (process.env.RACKSAIL_DOCS_PANEL ?? "http://127.0.0.1:7070").replace(/\/$/, "");
 const out = fileURLToPath(new URL("../src/assets/screenshots/", import.meta.url));
 const domain = "northwind.example";

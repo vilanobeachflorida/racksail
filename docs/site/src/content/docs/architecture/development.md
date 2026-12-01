@@ -76,7 +76,7 @@ bin/racksail dev --fresh --data .dev-docs
 and in another terminal:
 
 ```sh
-npm --prefix docs/site ci
+npm --prefix test/e2e ci             # the end-to-end suites' Playwright, which the script uses
 npm --prefix test/e2e run browsers   # Chromium for Playwright, once
 npm --prefix docs/site run screenshots
 ```
