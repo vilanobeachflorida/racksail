@@ -343,7 +343,7 @@ func (m *Module) activateHash(ctx context.Context, own store.ID, args buildArgs,
 	}); err != nil {
 		return err
 	}
-	err := m.activate(ctx, own, args.Hash, args.Replace, func(level slog.Level, msg string) { r.Log(level, msg) })
+	err := m.activate(ctx, own, args.Hash, args.Replace, false, func(level slog.Level, msg string) { r.Log(level, msg) })
 	bg := auth.WithActor(context.WithoutCancel(ctx), auth.System("builder"))
 	for _, id := range ids {
 		quiet := func(level slog.Level, msg string) {
@@ -351,7 +351,7 @@ func (m *Module) activateHash(ctx context.Context, own store.ID, args buildArgs,
 				svc.Log.Warn(msg, "recipe", id)
 			}
 		}
-		if err := m.activate(bg, id, args.Hash, args.Replace, quiet); err != nil && svc.Log != nil {
+		if err := m.activate(bg, id, args.Hash, args.Replace, false, quiet); err != nil && svc.Log != nil {
 			svc.Log.Warn("switching a recipe to the build it shares", "recipe", id, "error", err)
 		}
 	}
@@ -361,8 +361,10 @@ func (m *Module) activateHash(ctx context.Context, own store.ID, args buildArgs,
 // activate switches a recipe to the build of hash once it is installed:
 // the reconcile its build job stands in for. A rebuild restarts what runs
 // on the recipe although its link stays, since its bundle was replaced in
-// place; the agent restarts only what may run on the recipe.
-func (m *Module) activate(ctx context.Context, id store.ID, hash string, replaced bool, log func(slog.Level, string)) error {
+// place; the agent restarts only what may run on the recipe. queue lets a
+// build of the hash start when it isn't installed, as for a recipe that
+// joined a job which then found nothing to build.
+func (m *Module) activate(ctx context.Context, id store.ID, hash string, replaced, queue bool, log func(slog.Level, string)) error {
 	svc := m.services()
 	unlock, err := m.recipeLocks.lock(ctx, string(id))
 	if err != nil {
@@ -395,7 +397,7 @@ func (m *Module) activate(ctx context.Context, id store.ID, hash string, replace
 	run := func(ctx context.Context, steps []agent.Step) ([]agent.StepResult, error) {
 		return agent.Execute(ctx, svc.Agent, steps, agent.CallOptions{Owner: id}, func(_ int, s agent.Step) { log(slog.LevelInfo, s.Title) })
 	}
-	st, applyErr := m.applyRecipe(ctx, obj, m.recipeSteps(obj, archOf(facts), cache, slice, replaced), run, false)
+	st, applyErr := m.applyRecipe(ctx, obj, m.recipeSteps(obj, archOf(facts), cache, slice, replaced), run, queue)
 	if err := m.writeStatus(ctx, Recipe.Name(), id, st); err != nil {
 		return err
 	}
@@ -434,8 +436,12 @@ func (m *Module) waitForQueued(ctx context.Context, job store.ID) {
 // that wait for the slot it frees. A build the panel stopped under, or the
 // module as it was turned off, is queued again, which the recipe's next
 // reconcile starts; one someone canceled stays canceled until the recipe
-// is rebuilt or changed; any other ended failed.
+// is rebuilt or changed; any other ended failed. A build that succeeded
+// switches the recipes that joined it too late for its handler.
 func (m *Module) buildEnded(ctx context.Context, job *jobs.Job) {
+	if job.State == jobs.StateSucceeded {
+		m.switchLateJoiners(context.WithoutCancel(ctx), job)
+	}
 	if job.State == jobs.StateCanceled || job.State == jobs.StateFailed {
 		ctx := context.WithoutCancel(ctx)
 		var code i18n.Code
@@ -470,4 +476,41 @@ func (m *Module) buildEnded(ctx context.Context, job *jobs.Job) {
 		})
 	}
 	m.kick(context.WithoutCancel(ctx))
+}
+
+// switchLateJoiners switches the recipes whose status still says they wait
+// for a build job that succeeded: those that joined it after it recorded
+// the build as done, or whose reconcile wrote that it joined after the job
+// switched them. Their statuses would otherwise say they are building until
+// their next reconcile. A job that found no recipe asking for its hash
+// built nothing, so the recipes that joined it meanwhile start a build.
+func (m *Module) switchLateJoiners(ctx context.Context, job *jobs.Job) {
+	svc := m.services()
+	if svc == nil || svc.Store == nil {
+		return
+	}
+	var args buildArgs
+	if err := json.Unmarshal(job.Args, &args); err != nil || !ValidHash(args.Hash) {
+		return
+	}
+	var ids []store.ID
+	err := eachRecipe(ctx, svc.Store, func(o *store.Object[RecipeSpec, RecipeStatus]) {
+		if b := o.Status.Build; b.pending() && b.Job == job.ID && b.Hash == args.Hash {
+			ids = append(ids, o.ID)
+		}
+	})
+	if err != nil && svc.Log != nil {
+		svc.Log.Warn("listing the recipes of a build", "job", job.ID, "error", err)
+	}
+	bg := auth.WithActor(ctx, auth.System("builder"))
+	for _, id := range ids {
+		quiet := func(level slog.Level, msg string) {
+			if level >= slog.LevelWarn && svc.Log != nil {
+				svc.Log.Warn(msg, "recipe", id)
+			}
+		}
+		if err := m.activate(bg, id, args.Hash, args.Replace, true, quiet); err != nil && svc.Log != nil {
+			svc.Log.Warn("switching a recipe to the build it joined", "recipe", id, "error", err)
+		}
+	}
 }

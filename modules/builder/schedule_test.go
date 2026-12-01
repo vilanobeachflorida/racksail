@@ -17,7 +17,8 @@ import (
 )
 
 // settleBuilds waits until no build runs or waits, starting the waiting
-// ones as a build that ends does.
+// ones as a build that ends does, and until no recipe's status says it
+// builds, which the end of a job records after the job is done.
 func settleBuilds(t *testing.T, e *modulestest.Env, m *Module) {
 	t.Helper()
 	ctx := context.Background()
@@ -33,9 +34,19 @@ func settleBuilds(t *testing.T, e *modulestest.Env, m *Module) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(waiting) == 0 && len(pending) == 0 {
+		building := 0
+		err = eachRecipe(ctx, e.Store, func(o *store.Object[RecipeSpec, RecipeStatus]) {
+			if o.Status.Build.pending() {
+				building++
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(waiting) == 0 && len(pending) == 0 && building == 0 {
 			return
 		}
+		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatal("builds still wait")
 }
@@ -98,6 +109,107 @@ func TestRecipesWithOneHashShareABuild(t *testing.T) {
 		if linkTarget(t, e, id) != obj.Status.Path {
 			t.Errorf("%s links to %q", id, linkTarget(t, e, id))
 		}
+	}
+}
+
+// A recipe that joins a build after the job recorded it done, so the job
+// switched it without saying the build ended, or whose join was recorded
+// after the job switched it, is switched once the job ends. A recipe that
+// waits for another job is left to it.
+func TestLateJoinersSwitchWhenTheirBuildEnds(t *testing.T) {
+	m := newModule()
+	e := newEnv(t, m)
+	ctx := context.Background()
+	spec := RecipeSpec{Runtime: PHP, Version: "8.3", Extensions: []RecipeExtension{{Name: "intl"}}}
+	hash := spec.Hash()
+	createRecipes(t, e, store.ServerScope(), spec)
+	settleBuilds(t, e, m)
+	list := buildJobs(t, e)
+	if len(list) != 1 || list[0].State != jobs.StateSucceeded {
+		t.Fatalf("builds: %+v", list)
+	}
+	job := list[0]
+	ids := createRecipes(t, e, store.ServerScope(), spec, spec, spec)
+	settleBuilds(t, e, m)
+	switched, unswitched, other := ids[0], ids[1], ids[2]
+	joined := func(st *RecipeStatus, job store.ID) {
+		st.Build = &BuildRun{Hash: hash, Job: job, State: BuildRunning, Source: "local", Generation: 1, Asked: time.Now().UTC(), Started: time.Now().UTC()}
+	}
+	forge := func(id store.ID, change func(*RecipeStatus)) {
+		t.Helper()
+		if err := m.updateRecipeStatus(ctx, id, change); err != nil {
+			t.Fatal(err)
+		}
+	}
+	forge(switched, func(st *RecipeStatus) { joined(st, job.ID) })
+	forge(unswitched, func(st *RecipeStatus) {
+		joined(st, job.ID)
+		st.Active, st.Phase, st.Message = nil, store.PhasePending, "Compiling PHP 8.3 on this server."
+	})
+	forge(other, func(st *RecipeStatus) { joined(st, "job_01aaaaaaaaaaaaaaaaaaaaaaaa") })
+
+	m.buildEnded(ctx, job)
+	for _, id := range []store.ID{switched, unswitched} {
+		obj := getRecipe(t, e, id)
+		if b := obj.Status.Build; b == nil || b.State != BuildSucceeded || b.Finished.IsZero() {
+			t.Errorf("%s still builds: %+v", id, obj.Status.Build)
+		}
+		if obj.Status.Phase != store.PhaseReady || obj.Status.Active == nil || obj.Status.Active.Hash != hash {
+			t.Errorf("%s: %+v", id, obj.Status)
+		}
+		if got := linkTarget(t, e, id); got != BundlePath(hash) {
+			t.Errorf("%s links to %q", id, got)
+		}
+	}
+	if b := getRecipe(t, e, other).Status.Build; b == nil || b.State != BuildRunning || b.Job != "job_01aaaaaaaaaaaaaaaaaaaaaaaa" {
+		t.Errorf("a recipe waiting for another job: %+v", b)
+	}
+	if n := len(buildJobs(t, e)); n != 1 {
+		t.Errorf("%d builds of one hash", n)
+	}
+}
+
+// A job that found no recipe asking for its hash built nothing, so a
+// recipe that joined it meanwhile goes on to a build of its hash rather
+// than failing for a build that isn't there.
+func TestJoinersOfABuildThatBuiltNothing(t *testing.T) {
+	m := newModule()
+	e := newEnv(t, m)
+	ctx := context.Background()
+	started, release := holdBuilds(e)
+	defer release()
+	spec := RecipeSpec{Runtime: Ruby, Version: "3.4"}
+	id := createRecipes(t, e, store.ServerScope(), spec)[0]
+	select {
+	case <-started:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the build didn't start")
+	}
+	running := getRecipe(t, e, id).Status.Build
+	if running == nil || running.Job == "" {
+		t.Fatalf("the build has no job: %+v", running)
+	}
+	gone := &jobs.Job{
+		ID: "job_01bbbbbbbbbbbbbbbbbbbbbbbb", Type: BuildJob, State: jobs.StateSucceeded,
+		Args:   modulestest.JSON(t, buildArgs{Recipe: id, Hash: spec.Hash()}),
+		Result: modulestest.JSON(t, BuildResult{Hash: spec.Hash(), Superseded: true}),
+	}
+	if err := m.updateRecipeStatus(ctx, id, func(st *RecipeStatus) { st.Build.Job = gone.ID }); err != nil {
+		t.Fatal(err)
+	}
+
+	m.buildEnded(ctx, gone)
+	obj := getRecipe(t, e, id)
+	if obj.Status.Phase == store.PhaseFailed || obj.Status.Build == nil || obj.Status.Build.Job != running.Job || !obj.Status.Build.pending() {
+		t.Fatalf("a recipe whose build built nothing: %+v, %+v", obj.Status, obj.Status.Build)
+	}
+	release()
+	settleBuilds(t, e, m)
+	if obj := getRecipe(t, e, id); obj.Status.Phase != store.PhaseReady || obj.Status.Active == nil || obj.Status.Active.Hash != spec.Hash() {
+		t.Errorf("after the build: %+v", obj.Status)
+	}
+	if n := len(buildJobs(t, e)); n != 1 {
+		t.Errorf("%d builds of one hash", n)
 	}
 }
 
