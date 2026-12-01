@@ -46,6 +46,7 @@
   "app.resource.columnName": "Name",
   "app.resource.columnState": "State",
   "app.resource.columnOwner": "Owner",
+  "app.resource.columnCreated": "Created",
   "app.resource.columnChanged": "Changed",
   "app.resource.columnActions": "Actions",
   "app.resource.rowActions": "Actions for {name}",

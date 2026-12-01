@@ -229,7 +229,7 @@ function OwnerField({
             <SelectContent>
               {(choices ?? []).map((r) => (
                 <SelectItem key={r.id} value={r.id}>
-                  {resourceTitle(owners, r)}
+                  {resourceTitle(owners, r, intl)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -298,6 +298,7 @@ function placeProblems(error: unknown): {
  */
 function useResourceChoices(kind: Kind, kinds: readonly Kind[]) {
   const api = useApi();
+  const intl = useDesignIntl();
   const targets = useMemo(
     () =>
       [
@@ -328,7 +329,7 @@ function useResourceChoices(kind: Kind, kinds: readonly Kind[]) {
     const target = targets[i];
     const items = target && listed.current?.has(target.name) ? lists[i]?.data?.items : undefined;
     return target && items
-      ? items.map((r) => ({ value: r.id, label: resourceTitle(target, r) }))
+      ? items.map((r) => ({ value: r.id, label: resourceTitle(target, r, intl) }))
       : undefined;
   };
   return { pending, choices };
@@ -598,7 +599,7 @@ export function ResourceForm({
         onOpenChange={setOpen}
         title={intl.formatMessage(resource ? m.reviewUpdate : m.reviewCreate, {
           kind: kindNoun(intl, kind),
-          name: resource ? resourceTitle(kind, resource) : "",
+          name: resource ? resourceTitle(kind, resource, intl) : "",
         })}
         flow={flow}
         kindLabel={labels.kind}
@@ -643,7 +644,7 @@ export function EditResource() {
   const resource = useResource(kind, id);
   // Bumped to open the form again on the latest settings.
   const [opened, setOpened] = useState(0);
-  const name = kind && resource.data ? resourceTitle(kind, resource.data) : undefined;
+  const name = kind && resource.data ? resourceTitle(kind, resource.data, intl) : undefined;
   usePageTitle(
     name ? intl.formatMessage(m.editCrumb) : undefined,
     name ? intl.formatMessage(m.editTitle, { name }) : undefined,

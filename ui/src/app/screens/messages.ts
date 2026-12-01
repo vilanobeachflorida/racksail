@@ -64,6 +64,7 @@ export const resourceMessages = {
   columnName: m("app.resource.columnName"),
   columnState: m("app.resource.columnState"),
   columnOwner: m("app.resource.columnOwner"),
+  columnCreated: m("app.resource.columnCreated"),
   columnChanged: m("app.resource.columnChanged"),
   columnActions: m("app.resource.columnActions"),
   rowActions: m("app.resource.rowActions"),

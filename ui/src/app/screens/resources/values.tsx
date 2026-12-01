@@ -86,6 +86,12 @@ export function ColumnValue({
   if (value === undefined || value === null || value === "") {
     return <span className="text-muted-foreground">{intl.formatMessage(m.none)}</span>;
   }
+  // Yes or no, in whatever format the column has: a switch has no words of
+  // its own to show.
+  if (typeof value === "boolean") {
+    const word = intl.formatMessage(value ? m.yes : m.no);
+    return format === "badge" ? <Badge variant="neutral">{word}</Badge> : word;
+  }
   switch (format) {
     case "status":
       return typeof value === "string" ? <PhaseBadge phase={value as Phase} /> : String(value);
@@ -142,13 +148,34 @@ function PlainValue({ value }: { value: unknown }): ReactNode {
     return value;
   }
   if (Array.isArray(value)) {
-    return value.map((v) => (typeof v === "object" ? JSON.stringify(v) : String(v))).join(", ");
+    const items = value.map(itemName);
+    return items.every((item) => item !== undefined) ? (
+      items.join(", ")
+    ) : (
+      <code className="break-all font-mono text-xs" translate="no">
+        {value.map((v) => itemName(v) ?? JSON.stringify(v)).join(", ")}
+      </code>
+    );
   }
   return (
-    <code className="whitespace-pre-wrap break-all font-mono text-xs">
+    <code className="whitespace-pre-wrap break-all font-mono text-xs" translate="no">
       {JSON.stringify(value, null, 2)}
     </code>
   );
+}
+
+/**
+ * What an item of a list is called: itself, or an object's name, title or
+ * ID, as a name server's host is called by its name. Other objects have
+ * nothing to show but their JSON.
+ */
+function itemName(item: unknown): string | undefined {
+  if (item === null || typeof item !== "object") {
+    return String(item);
+  }
+  const fields = item as Record<string, unknown>;
+  const name = ["name", "title", "id"].map((key) => fields[key]).find((v) => typeof v === "string");
+  return typeof name === "string" && name !== "" ? name : undefined;
 }
 
 export interface ValueContext {

@@ -130,17 +130,39 @@ export function textAt(value: unknown, path: string | undefined): string {
       : "";
 }
 
+/**
+ * The text of the field that names a resource or says more under its
+ * name: one of the field's choices in its words, given the person's
+ * catalogs, as a database server's engine is, or the value itself.
+ */
+function nameText(
+  kind: Kind | undefined,
+  resource: Pick<Resource, "spec">,
+  field: string | undefined,
+  intl: IntlShape | undefined,
+): string {
+  const text = textAt(resource.spec, field);
+  return intl && kind && field && text !== ""
+    ? kindText(intl, kind.name, `values.${field}.${text}`, text)
+    : text;
+}
+
 /** What a resource is called: its kind's title field, or its ID. */
 export function resourceTitle(
   kind: Kind | undefined,
   resource: Pick<Resource, "id" | "spec">,
+  intl?: IntlShape,
 ): string {
-  return textAt(resource.spec, kind?.ui.titleField) || resource.id;
+  return nameText(kind, resource, kind?.ui.titleField, intl) || resource.id;
 }
 
 /** The line under a resource's name, from its kind's subtitle field. */
-export function resourceSubtitle(kind: Kind | undefined, resource: Pick<Resource, "spec">): string {
-  return textAt(resource.spec, kind?.ui.subtitleField);
+export function resourceSubtitle(
+  kind: Kind | undefined,
+  resource: Pick<Resource, "spec">,
+  intl?: IntlShape,
+): string {
+  return nameText(kind, resource, kind?.ui.subtitleField, intl);
 }
 
 /** The shared part of a resource's status. */

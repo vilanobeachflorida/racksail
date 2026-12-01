@@ -1,7 +1,7 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo } from "react";
-import { type IntlShape, useIntl } from "react-intl";
+import { type IntlShape, type MessageDescriptor, useIntl } from "react-intl";
 import { useShowOnScreen } from "@/app/contributions";
 import { usePermission } from "@/app/modules";
 import { DataTable } from "@/design/components/data-table/data-table";
@@ -65,8 +65,20 @@ function columnSchema(field: string, schemas: Schemas): JSONSchema | undefined {
   }
 }
 
+// The fields every resource has, which columns may show beside its spec's
+// and status's, in the list's own words.
+const ownFields: Readonly<Record<string, MessageDescriptor>> = {
+  createdAt: m.columnCreated,
+  updatedAt: m.columnChanged,
+  "scope.id": m.columnOwner,
+};
+
 /** A column's heading: the field's label in the kind's catalog, its schema's title, or its name. */
 function columnHeader(intl: IntlShape, kind: Kind, field: string, schemas: Schemas): string {
+  const own = ownFields[field];
+  if (own) {
+    return intl.formatMessage(own);
+  }
   const [part, ...rest] = field.split(".");
   const path = rest.join(".");
   if (part === "spec" || part === "status") {
@@ -136,18 +148,18 @@ export function kindColumns(
     {
       id: "name",
       header: intl.formatMessage(m.columnName),
-      value: (r) => resourceTitle(kind, r),
+      value: (r) => resourceTitle(kind, r, intl),
       sortable: true,
       width: "minmax(14rem, 2fr)",
       cell: (r) => {
-        const subtitle = resourceSubtitle(kind, r);
+        const subtitle = resourceSubtitle(kind, r, intl);
         return (
           <div className="flex min-w-0 flex-col">
             <Link
               to={resourcePath(kind, r.id)}
               className="truncate rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:focus-ring"
             >
-              {resourceTitle(kind, r)}
+              {resourceTitle(kind, r, intl)}
             </Link>
             {subtitle ? (
               <span className="truncate text-muted-foreground text-xs">{subtitle}</span>
@@ -299,7 +311,7 @@ export default function KindList() {
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={intl.formatMessage(m.rowActions, { name: resourceTitle(kind, r) })}
+            aria-label={intl.formatMessage(m.rowActions, { name: resourceTitle(kind, r, intl) })}
           >
             <MoreHorizontal aria-hidden="true" />
           </Button>

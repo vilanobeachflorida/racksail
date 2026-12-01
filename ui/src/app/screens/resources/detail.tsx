@@ -237,7 +237,7 @@ export default function ResourceDetail() {
     kind && data
       ? {
           path: resourcePath(kind, data.id),
-          title: resourceTitle(kind, data),
+          title: resourceTitle(kind, data, intl),
           what: kindTitle(intl, kind),
         }
       : null,
@@ -262,13 +262,13 @@ export default function ResourceDetail() {
     (k) => !commonFields.has(k),
   );
   const actions = (kind.actions ?? []).filter((a) => may(a.name));
-  const subtitle = resourceSubtitle(kind, data);
+  const subtitle = resourceSubtitle(kind, data, intl);
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1">
           <p className="text-muted-foreground text-sm">{kindTitle(intl, kind)}</p>
-          <h1 className="break-words font-semibold text-2xl">{resourceTitle(kind, data)}</h1>
+          <h1 className="break-words font-semibold text-2xl">{resourceTitle(kind, data, intl)}</h1>
           {subtitle ? <p className="text-muted-foreground">{subtitle}</p> : null}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <PhaseBadge phase={phase} />

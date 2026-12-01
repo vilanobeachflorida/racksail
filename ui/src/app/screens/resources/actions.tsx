@@ -191,7 +191,7 @@ export function useResourceChanges(): { launch: (launch: Launch) => void; dialog
   }
   const { kind, resources, action } = current;
   const [only] = resources;
-  const name = only ? resourceTitle(kind, only) : "";
+  const name = only ? resourceTitle(kind, only, intl) : "";
   const several = resources.length > 1;
   const title = action
     ? several
