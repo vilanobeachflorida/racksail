@@ -85,7 +85,14 @@ var Queries = map[string]string{
 	"mailAliases":   "SELECT a.mn_id, a.alias FROM mail_aliases a ORDER BY a.mn_id, a.alias",
 	"autoresponders": "SELECT r.mn_id, r.subject, r.text, r.end_date FROM mail_resp r JOIN mail m ON m.id = r.mn_id " +
 		"WHERE m.autoresponder = 'true' ORDER BY r.mn_id",
-	"catchAll":      "SELECT p.dom_id, p.val FROM dom_param p WHERE p.param = 'nonexist_mail' ORDER BY p.dom_id",
+	// The same of a Plesk whose automatic replies have no end date.
+	"autorespondersWithoutEnd": "SELECT r.mn_id, r.subject, r.text, NULL FROM mail_resp r JOIN mail m ON m.id = r.mn_id " +
+		"WHERE m.autoresponder = 'true' ORDER BY r.mn_id",
+	// A domain's catch-all is nonexist_mail and catch_addr, which a Plesk
+	// keeps as the domain's own parameters or as those of its mail service.
+	"catchAll": "SELECT p.dom_id, p.param, p.val FROM dom_param p WHERE p.param IN ('nonexist_mail', 'catch_addr') ORDER BY p.dom_id, p.param",
+	"catchAllService": "SELECT s.dom_id, p.parameter, p.value FROM DomainServices s JOIN Parameters p ON p.id = s.parameters_id " +
+		"WHERE s.type = 'mail' AND p.parameter IN ('nonexist_mail', 'catch_addr') ORDER BY s.dom_id, p.parameter",
 	"databases":     "SELECT b.id, b.name, b.type, b.dom_id, b.db_server_id, s.host FROM data_bases b LEFT JOIN DatabaseServers s ON s.id = b.db_server_id ORDER BY b.name",
 	"databaseSizes": "SELECT table_schema, SUM(data_length + index_length) FROM information_schema.TABLES GROUP BY table_schema",
 	// A user of one database has its ID; one Plesk lets use every database
@@ -112,14 +119,21 @@ var Queries = map[string]string{
 // columns are how many columns each query answers with.
 var columns = map[string]int{
 	"version": 1, "subscriptions": 8, "plans": 2, "planLimits": 3, "domains": 9, "aliases": 4, "mail": 10, "forwards": 2,
-	"mailAliases": 2, "autoresponders": 4, "catchAll": 2, "databases": 6, "databaseSizes": 2, "databaseUsers": 7, "databaseUsersByDatabase": 7,
+	"mailAliases": 2, "autoresponders": 4, "autorespondersWithoutEnd": 4, "catchAll": 3, "catchAllService": 3, "databases": 6, "databaseSizes": 2,
+	"databaseUsers": 7, "databaseUsersByDatabase": 7,
 	"mysqlUsers": 3, "grants": 22, "zones": 6, "records": 6, "certificates": 3, "certificateKeys": 2, "ftpUsers": 3,
 	"pgVersion": 1, "pgDatabases": 2, "pgPasswords": 2, "pgRoleHashes": 2,
 }
 
 // fallbacks are what is asked instead of one of scanQueries that fails,
 // for a Plesk whose tables are older than the query reads.
-var fallbacks = map[string]string{"databaseUsers": "databaseUsersByDatabase"}
+var fallbacks = map[string]string{"databaseUsers": "databaseUsersByDatabase", "autoresponders": "autorespondersWithoutEnd"}
+
+// alongside are what is asked with one of scanQueries, of where another
+// Plesk keeps the same: their rows follow its own, so they say what they
+// keep where both do, and the plan says that can't be read only when
+// neither can.
+var alongside = map[string]string{"catchAll": "catchAllService"}
 
 // perCall is how many paths, users or roots one command on the source is
 // given at most, well short of the arguments the agent lets a command have.
@@ -337,6 +351,9 @@ type server struct {
 	// locked are the system and FTP users who can't sign in with a
 	// password on the Plesk server: locked, or without one.
 	locked map[string]bool
+	// lostCatchAll are the domains whose catch-all forwards their mail to
+	// no address that can be read.
+	lostCatchAll map[int64]bool
 	// resolved is where the homes and sites' directories led on the
 	// source when it was read, links followed.
 	resolved map[string]string
@@ -372,6 +389,8 @@ type index struct {
 	subDBs     map[int64][]database
 	subUsers   map[int64][]dbUser
 	subFTP     map[int64][]ftpUser
+	// strayUsers are the database users of no subscription Plesk lists.
+	strayUsers []dbUser
 }
 
 // index returns the server's index, made the first time it is asked for.
@@ -413,11 +432,16 @@ func (srv *server) index() *index {
 		if u.db != 0 {
 			d, ok := ix.databases[u.db]
 			if !ok {
+				ix.strayUsers = append(ix.strayUsers, u)
 				continue
 			}
 			dom = d.domain
 		}
 		w := srv.webspace(dom)
+		if _, ok := ix.subs[w]; !ok {
+			ix.strayUsers = append(ix.strayUsers, u)
+			continue
+		}
 		ix.subUsers[w] = append(ix.subUsers[w], u)
 	}
 	for _, m := range srv.mail {
@@ -556,6 +580,16 @@ func (im *Importer) read(ctx context.Context, full bool) (*server, error) {
 				r, err = older, nil
 			}
 		}
+		if also := alongside[name]; also != "" {
+			more, aerr := im.query(ctx, also)
+			switch {
+			case aerr != nil:
+			case err == nil:
+				r = append(r, more...)
+			case !errors.Is(err, remote.ErrOutputCut):
+				r, err = more, nil
+			}
+		}
 		switch {
 		case err == nil:
 			rows[name] = r
@@ -612,11 +646,7 @@ func (im *Importer) read(ctx context.Context, full bool) (*server, error) {
 	for _, r := range rows["autoresponders"] {
 		srv.vacations = append(srv.vacations, vacation{mail: num(r[0]), subject: r[1], body: r[2], until: r[3]})
 	}
-	for _, r := range rows["catchAll"] {
-		if addr := CatchAll(r[1]); addr != "" {
-			srv.catchAll[num(r[0])] = addr
-		}
-	}
+	srv.catchAll, srv.lostCatchAll = CatchAlls(rows["catchAll"])
 	for _, r := range rows["databases"] {
 		srv.databases = append(srv.databases, database{id: num(r[0]), name: r[1], engine: strings.ToLower(r[2]), domain: num(r[3]),
 			server: num(r[4]), host: r[5]})
@@ -1174,6 +1204,18 @@ func (srv *server) inventory() (*hooks.ImportInventory, map[string]htaccess.Resu
 		capabilities.SortItems(acct.Items)
 		inv.Accounts = append(inv.Accounts, acct)
 	}
+	for _, u := range srv.index().strayUsers {
+		switch {
+		case u.db != 0:
+			srv.warn("", "The database user %s uses a database of none of Plesk's subscriptions, so it doesn't come over", u.login)
+		case u.domain == 0:
+			// Such as from a Plesk whose db_users doesn't say whose a user
+			// of every database of a subscription is.
+			srv.warn("", "The database user %s may use every database of a subscription on Plesk, and Plesk doesn't say whose, so it doesn't come over; make it again here", u.login)
+		default:
+			srv.warn("", "The database user %s may use every database of a subscription Plesk doesn't list, so it doesn't come over", u.login)
+		}
+	}
 	inv.Warnings = srv.warnings
 	if len(inv.Warnings) > 500 {
 		inv.Warnings = inv.Warnings[:500]
@@ -1453,12 +1495,12 @@ func (srv *server) siteItem(s site, dbs map[string]string, items *[]capabilities
 }
 
 // mailDomains are the domains of a subscription whose mail Plesk serves:
-// those with mail accounts or a catch-all address.
+// those with mail accounts or a catch-all.
 func (srv *server) mailDomains(sub subscription) []domain {
 	ix := srv.index()
 	var out []domain
 	for _, d := range ix.subDomains[sub.id] {
-		if srv.catchAll[d.id] != "" || len(ix.mail[d.id]) > 0 {
+		if srv.catchAll[d.id] != "" || srv.lostCatchAll[d.id] || len(ix.mail[d.id]) > 0 {
 			out = append(out, d)
 		}
 	}
@@ -1471,8 +1513,11 @@ func (srv *server) mailItems(sub subscription, items *[]capabilities.ArchiveItem
 	var accounts []mailAccount
 	for _, d := range domains {
 		accounts = append(accounts, ix.mail[d.id]...)
-		keep(items, capabilities.ArchiveItem{Type: capabilities.ItemMailDomain, Key: source.Key(capabilities.ItemMailDomain, d.name), Title: d.name,
-			MailDomain: &capabilities.MailDomainItem{Domain: d.name, CatchAll: srv.catchAll[d.id]}})
+		key := source.Key(capabilities.ItemMailDomain, d.name)
+		if keep(items, capabilities.ArchiveItem{Type: capabilities.ItemMailDomain, Key: key, Title: d.name,
+			MailDomain: &capabilities.MailDomainItem{Domain: d.name, CatchAll: srv.catchAll[d.id]}}) && srv.lostCatchAll[d.id] {
+			srv.warn(key, "Plesk forwards %s's mail to addresses nobody has there to an address that can't be read, so that catch-all doesn't come over; set it again in the mail domain's settings here", d.name)
+		}
 		for _, a := range ix.aliases[d.id] {
 			if a.mail {
 				srv.warn("", "%s receives %s's mail on Plesk as its alias, which doesn't come over; add it as a mail domain here", a.name, d.name)

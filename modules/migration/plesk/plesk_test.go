@@ -941,14 +941,26 @@ func TestQueryFails(t *testing.T) {
 	saved := maps.Clone(Queries)
 	t.Cleanup(func() { Queries = saved })
 	Queries = maps.Clone(saved)
+	unread := func(inv *hooks.ImportInventory) bool {
+		return slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
+			return strings.HasPrefix(w.Message, "Plesk's automatic replies couldn't be read, and what depends on that may not come over: ")
+		})
+	}
+	// A Plesk whose automatic replies have no end date has them read
+	// without one.
 	Queries["autoresponders"] = "SELECT r.mn_id, r.subject, r.text, r.end_date FROM mail_resp_old r"
 	inv, err := imp.Scan(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if find(inv.Accounts[0].Items, "autoresponder:info@example.com") != nil || !slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
-		return strings.HasPrefix(w.Message, "Plesk's automatic replies couldn't be read, and what depends on that may not come over: ")
-	}) {
+	if ar := find(inv.Accounts[0].Items, "autoresponder:info@example.com"); ar == nil || ar.Autoresponder.Subject != "Out of office" || !ar.Autoresponder.End.IsZero() || unread(inv) {
+		t.Errorf("the reply without its end date = %+v, warnings %+v", ar, inv.Warnings)
+	}
+	Queries["autorespondersWithoutEnd"] = "SELECT r.mn_id, r.subject, r.text, NULL FROM mail_resp_old r"
+	if inv, err = imp.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if find(inv.Accounts[0].Items, "autoresponder:info@example.com") != nil || !unread(inv) {
 		t.Errorf("warnings = %+v", inv.Warnings)
 	}
 	Queries["domains"] = "SELECT d.id FROM domains_old d"
@@ -1036,9 +1048,117 @@ func TestOlderDatabaseUsers(t *testing.T) {
 	if unread(inv) {
 		t.Errorf("warnings = %+v", inv.Warnings)
 	}
+	// A user of every database of a subscription has neither its database
+	// nor its subscription there, so it stays behind, and the plan says so.
+	if find(com, "database_user:example_all") != nil || !slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
+		return strings.HasPrefix(w.Message, "The database user example_all may use every database of a subscription on Plesk, and Plesk doesn't say whose, so it doesn't come over")
+	}) {
+		t.Errorf("the user of every database = %+v, warnings %+v", find(com, "database_user:example_all"), inv.Warnings)
+	}
 	Queries["databaseUsersByDatabase"] = "SELECT u.login FROM db_users_of_yet_another_plesk u"
 	if inv, err = imp.Scan(ctx); err != nil || !unread(inv) || find(inv.Accounts[0].Items, "database_user:wp_user") != nil {
 		t.Errorf("without either = %v, %+v", err, inv)
+	}
+}
+
+// A database user of no subscription Plesk lists stays behind, and the
+// plan says so; the users of the subscriptions it lists say nothing.
+func TestStrayDatabaseUsers(t *testing.T) {
+	stray := func(inv *hooks.ImportInventory) []string {
+		var out []string
+		for _, w := range inv.Warnings {
+			if strings.HasPrefix(w.Message, "The database user ") && strings.Contains(w.Message, "doesn't come over") && !strings.Contains(w.Message, "uses only the database") {
+				out = append(out, w.Message)
+			}
+		}
+		return out
+	}
+	imp, _ := open(t, "192.0.2.47")
+	inv, err := imp.Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := stray(inv); len(s) != 0 || find(inv.Accounts[0].Items, "database_user:example_all") == nil {
+		t.Errorf("the fixture's users = %q", s)
+	}
+	files := tree(t)
+	files["mysql/databaseUsers.tsv"] = append(files["mysql/databaseUsers.tsv"],
+		"orphan_user\t99\tplain\tx\t1\t1\tmysql\nelsewhere_all\t0\tplain\tx\t77\t1\tmysql\nnobodys_all\t0\tplain\tx\tNULL\tNULL\tNULL\n"...)
+	imp, _ = openTree(t, "192.0.2.48", files)
+	if inv, err = imp.Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"The database user orphan_user uses a database of none of Plesk's subscriptions, so it doesn't come over",
+		"The database user elsewhere_all may use every database of a subscription Plesk doesn't list, so it doesn't come over",
+		"The database user nobodys_all may use every database of a subscription on Plesk, and Plesk doesn't say whose, so it doesn't come over; make it again here",
+	}
+	if got := stray(inv); !slices.Equal(got, want) {
+		t.Errorf("warnings = %q, want %q", got, want)
+	}
+}
+
+// A Plesk that keeps a domain's catch-all as its mail service's parameters
+// has it read from there, over what the domain's own parameters say. One
+// whose address can't be read is in the plan, which says the catch-alls
+// couldn't be read only when neither place can be.
+func TestCatchAllOfMailService(t *testing.T) {
+	ctx := context.Background()
+	files := tree(t)
+	files["mysql/catchAllService.tsv"] = []byte("1\tcatch_addr\tSales@Example.com\n1\tnonexist_mail\tcatch\n4\tnonexist_mail\tcatch:office@example.net\n6\tnonexist_mail\tcatch\n")
+	imp, _ := openTree(t, "192.0.2.49", files)
+	saved := maps.Clone(Queries)
+	t.Cleanup(func() { Queries = saved })
+	Queries = maps.Clone(saved)
+	catchAlls := func(inv *hooks.ImportInventory) map[string]string {
+		out := map[string]string{}
+		for _, a := range inv.Accounts {
+			for _, it := range a.Items {
+				if it.MailDomain != nil {
+					out[it.MailDomain.Domain] = it.MailDomain.CatchAll
+				}
+			}
+		}
+		return out
+	}
+	lost := func(inv *hooks.ImportInventory) bool {
+		return slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
+			return w.Item == "mail_domain:example.info" &&
+				w.Message == "Plesk forwards example.info's mail to addresses nobody has there to an address that can't be read, so that catch-all doesn't come over; set it again in the mail domain's settings here"
+		})
+	}
+	unread := func(inv *hooks.ImportInventory) bool {
+		return slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
+			return strings.HasPrefix(w.Message, "Plesk's catch-all addresses couldn't be read")
+		})
+	}
+	inv, err := imp.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := catchAlls(inv), map[string]string{"example.com": "sales@example.com", "example.net": "office@example.net", "example.info": ""}; !maps.Equal(got, want) {
+		t.Errorf("catch-alls = %v, want %v", got, want)
+	}
+	if !lost(inv) || unread(inv) {
+		t.Errorf("warnings = %+v", inv.Warnings)
+	}
+	// A Plesk without those tables has its domains' own.
+	Queries["catchAllService"] = "SELECT s.dom_id, p.parameter, p.value FROM DomainServices_of_another_plesk s"
+	if inv, err = imp.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := catchAlls(inv), map[string]string{"example.com": "info@example.com", "example.net": "", "example.info": ""}; !maps.Equal(got, want) {
+		t.Errorf("the domains' own catch-alls = %v, want %v", got, want)
+	}
+	if lost(inv) || unread(inv) {
+		t.Errorf("warnings = %+v", inv.Warnings)
+	}
+	Queries["catchAll"] = "SELECT p.dom_id, p.param, p.val FROM dom_param_of_another_plesk p"
+	if inv, err = imp.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if catchAlls(inv)["example.com"] != "" || !unread(inv) {
+		t.Errorf("without either = %v, warnings %+v", catchAlls(inv), inv.Warnings)
 	}
 }
 
