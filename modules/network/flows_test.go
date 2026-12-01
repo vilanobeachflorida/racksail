@@ -110,8 +110,8 @@ func firewallOf(t *testing.T, e *modulestest.Env) *store.Object[FirewallSpec, Fi
 }
 
 // takeOver has Racksail configure enp1s0 with the addresses and routes it
-// has, plus another address.
-func takeOver(t *testing.T, e *modulestest.Env) {
+// has, plus another address, by the change set it returns.
+func takeOver(t *testing.T, e *modulestest.Env) *changeset.ChangeSet {
 	t.Helper()
 	shared4, shared6 := addressOf(t, e, "203.0.113.10"), addressOf(t, e, "2001:db8::10")
 	update := func(a *store.Object[AddressSpec, AddressStatus]) changeset.Change {
@@ -119,7 +119,7 @@ func takeOver(t *testing.T, e *modulestest.Env) {
 		s.External = false
 		return changeset.Change{Op: changeset.OpUpdate, Kind: Address.Name(), ID: a.ID, Spec: spec(t, s)}
 	}
-	e.MustApply(t, changeset.Request{Title: "Configure enp1s0", Changes: []changeset.Change{
+	return e.MustApply(t, changeset.Request{Title: "Configure enp1s0", Changes: []changeset.Change{
 		{Op: changeset.OpCreate, Kind: Interface.Name(), Scope: store.ServerScope(), Spec: spec(t, InterfaceSpec{Name: "enp1s0", Type: TypeEthernet})},
 		update(shared4), update(shared6),
 		{Op: changeset.OpCreate, Kind: Address.Name(), Scope: store.ServerScope(), Spec: spec(t, AddressSpec{Address: "203.0.113.20", Prefix: 24, Interface: "enp1s0", Role: capabilities.AddressDedicated})},

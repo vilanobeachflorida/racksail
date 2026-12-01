@@ -189,6 +189,9 @@ type NetworkConfigInput struct {
 	// StandaloneOnly applies only the standalone files, leaving the others
 	// as they are.
 	StandaloneOnly bool `json:"standaloneOnly,omitempty" doc:"Apply only the standalone files: those in files are written, those missing from it removed, and every other file left as it is"`
+	// Again puts on probation even the files whose change on probation was
+	// the last to go back, as when someone asks to try them once more.
+	Again bool `json:"again,omitempty" doc:"Put the files on probation even when the last change waiting for confirmation was of the same fingerprint and went back, which is otherwise refused until files of another fingerprint were applied for good"`
 }
 
 // target is the files the input leaves in place of current.
@@ -265,7 +268,9 @@ var ApplyNetworkConfig = Register(Def[NetworkConfigInput, NetworkApplyResult]{
 	Name:    "ApplyNetworkConfig",
 	Summary: "Apply network configuration",
 	Description: "Replaces the systemd-networkd files Racksail manages and reloads networkd. With confirmWithin, the previous " +
-		"files come back automatically unless ConfirmNetworkConfig is called in time, so a change that cuts the server off undoes itself.",
+		"files come back automatically unless ConfirmNetworkConfig is called in time, so a change that cuts the server off undoes itself. " +
+		"Files of the fingerprint whose change went back last aren't put on probation again unless again asks for it, or files of " +
+		"another fingerprint were applied for good since.",
 	Effects: func(in NetworkConfigInput) []system.Effect {
 		return networkEffects(in.Files)
 	},
@@ -335,22 +340,26 @@ var ConfirmNetworkConfig = Register(Def[ConfirmNetworkInput, Result]{
 	},
 })
 
-// NetworkStatus reports a network change waiting for confirmation.
+// NetworkStatus reports a network change waiting for confirmation, and how
+// the last one ended.
 type NetworkStatus struct {
-	Pending *NetworkChange `json:"pending,omitempty"`
+	Pending *NetworkChange  `json:"pending,omitempty"`
+	Last    *NetworkOutcome `json:"last,omitempty" doc:"How the last change waiting for confirmation ended"`
 }
 
-// GetNetworkChange reports whether a network change waits for confirmation.
+// GetNetworkChange reports whether a network change waits for confirmation,
+// and how the last one ended.
 var GetNetworkChange = Register(Def[Empty, NetworkStatus]{
-	Name:     "GetNetworkChange",
-	Summary:  "Report a network change waiting for confirmation",
+	Name:    "GetNetworkChange",
+	Summary: "Report a network change waiting for confirmation",
+	Description: "Reports the network change waiting for confirmation, if any, and how the last one ended, with the fingerprint its files were applied with, " +
+		"so a caller that missed hearing it went back doesn't put the same files on probation again.",
 	ReadOnly: true,
 	Run: func(ctx context.Context, env *Env, _ Empty) (NetworkStatus, error) {
 		if env.Runtime == nil {
 			return NetworkStatus{}, errNoRuntime
 		}
-		st, err := env.Runtime.networkStatus(ctx)
-		return NetworkStatus{Pending: st}, err
+		return env.Runtime.networkStatus(ctx)
 	},
 })
 

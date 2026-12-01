@@ -46,7 +46,7 @@ The agent remembers what it wrote for each resource. Every minute it checks the 
 
 ## Network changes that undo themselves
 
-A network change that could cut the server off is applied on probation. Unless the panel confirms it in time, which it can only do while it can still reach the server, the agent puts the previous configuration back on its own, even if it restarts in between. If putting the previous configuration back fails, the agent keeps trying. A confirmation that arrives after the deadline is refused as a conflict, so it is never mistaken for one that worked.
+A network change that could cut the server off is applied on probation. Unless the panel confirms it in time, which it can only do while it can still reach the server, the agent puts the previous configuration back on its own, even if it restarts in between. If putting the previous configuration back fails, the agent keeps trying. A confirmation that arrives after the deadline is refused as a conflict, so it is never mistaken for one that worked. A configuration that went back isn't put on probation again until the panel asks for it again or has moved on to another configuration since, so a panel that missed hearing it went back can't cut the server off a second time.
 
 ## Reaching other servers
 
