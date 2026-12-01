@@ -62,9 +62,9 @@ var List = agent.Register(agent.Def[PathInput, Listing]{
 		if !info.IsDir() {
 			return Listing{}, ErrNotDir.New("path", shown(in.Path))
 		}
-		children, err := a.files.ReadDir(ctx, a.abs(in.Path))
+		children, err := a.reads.ReadDir(ctx, a.abs(in.Path))
 		if err != nil {
-			return Listing{}, fileErr(in.Path, err)
+			return Listing{}, readErr(in.Path, err)
 		}
 		out := Listing{Path: in.Path, Folder: a.entryOf(in.Path, info), Entries: []Entry{}}
 		for _, c := range children {
@@ -183,9 +183,13 @@ var Read = agent.Register(agent.Def[ReadInput, FileContent]{
 		if !a.may(info, accessRead) {
 			return FileContent{}, ErrFileDenied.New("action", "read", "path", in.Path)
 		}
-		f, err := files.OpenRandom(ctx, full)
+		reads, err := a.readingAs(files)
 		if err != nil {
-			return FileContent{}, fileErr(in.Path, err)
+			return FileContent{}, err
+		}
+		f, err := reads.OpenRandom(ctx, full)
+		if err != nil {
+			return FileContent{}, readErr(in.Path, err)
 		}
 		defer f.Close()
 		size := f.Size()
@@ -584,9 +588,9 @@ var Copy = agent.Register(agent.Def[CopyInput, CopyResult]{
 				if err := a.files.Mkdir(ctx, a.abs(to), info.Mode.Perm()|0o700, a.owner()); err != nil {
 					return fileErr(to, err)
 				}
-				children, err := a.files.ReadDir(ctx, a.abs(from))
+				children, err := a.reads.ReadDir(ctx, a.abs(from))
 				if err != nil {
-					return fileErr(from, err)
+					return readErr(from, err)
 				}
 				for _, c := range children {
 					name := path.Base(c.Path)
@@ -604,9 +608,9 @@ var Copy = agent.Register(agent.Def[CopyInput, CopyResult]{
 				if !a.may(info, accessRead) {
 					return ErrFileDenied.New("action", "read", "path", from)
 				}
-				f, err := a.files.Open(ctx, a.abs(from))
+				f, err := a.reads.Open(ctx, a.abs(from))
 				if err != nil {
-					return fileErr(from, err)
+					return readErr(from, err)
 				}
 				counted := &countingReader{r: f}
 				err = a.files.WriteFrom(ctx, a.abs(to), counted, info.Mode.Perm(), a.owner())

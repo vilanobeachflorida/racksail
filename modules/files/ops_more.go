@@ -107,7 +107,7 @@ var Search = agent.Register(agent.Def[SearchInput, SearchResult]{
 		out := SearchResult{Matches: []Match{}}
 		var walk func(dir string) error
 		walk = func(dir string) error {
-			children, err := a.files.ReadDir(ctx, a.abs(dir))
+			children, err := a.reads.ReadDir(ctx, a.abs(dir))
 			if err != nil {
 				return nil
 			}
@@ -178,7 +178,7 @@ func nameMatches(want, name string) bool {
 // grep returns the first lines of a text file that hold text, ignoring
 // case; a file that looks binary has none.
 func grep(ctx context.Context, a accountFS, rel string, text []byte) ([]MatchLine, error) {
-	f, err := a.files.Open(ctx, a.abs(rel))
+	f, err := a.reads.Open(ctx, a.abs(rel))
 	if err != nil {
 		return nil, err
 	}
@@ -293,9 +293,11 @@ var Pack = agent.Register(agent.Def[PackInput, ArchiveResult]{
 		if env.Check {
 			return ArchiveResult{Result: agent.Changed(effect), Entry: Entry{Name: path.Base(in.Dest), Path: in.Dest, Type: "file"}}, nil
 		}
-		tree, err := a.files.OpenTree(ctx, a.root)
+		// The archive is read from a tree reading as the account's user,
+		// which refuses what was swapped for what it may not read since.
+		tree, err := a.reads.OpenTree(ctx, a.root)
 		if err != nil {
-			return ArchiveResult{}, fileErr("", err)
+			return ArchiveResult{}, readErr("", err)
 		}
 		defer tree.Close()
 		src := in.Dir
@@ -306,6 +308,9 @@ var Pack = agent.Register(agent.Def[PackInput, ArchiveResult]{
 			Source: src, Dest: in.Dest, Format: in.Format, Only: in.Names, Exclude: []string{trashDir},
 			Perm: 0o644, Owner: a.owner(), MaxBytes: maxArchiveBytes,
 		})
+		if errors.Is(err, system.ErrDenied) {
+			return ArchiveResult{}, readErr(in.Dir, err)
+		}
 		if err != nil {
 			return ArchiveResult{}, fileErr(in.Dest, err)
 		}
@@ -445,14 +450,24 @@ var Unpack = agent.Register(agent.Def[UnpackInput, ArchiveResult]{
 			return ArchiveResult{}, fileErr("", err)
 		}
 		defer tree.Close()
+		// The archive is read as the account's user, so one swapped for an
+		// archive it may not read since the check isn't unpacked for it.
+		from, err := a.reads.OpenTree(ctx, a.root)
+		if err != nil {
+			return ArchiveResult{}, readErr("", err)
+		}
+		defer from.Close()
 		dst := in.Dest
 		if dst == "" {
 			dst = "."
 		}
 		stats, err := system.Unpack(ctx, tree, system.UnpackSpec{
-			Archive: in.Archive, Dest: dst, Format: system.FormatOf(in.Archive), Owner: a.owner(), Merge: in.Merge,
+			Archive: in.Archive, From: from, Dest: dst, Format: system.FormatOf(in.Archive), Owner: a.owner(), Merge: in.Merge,
 			MaxBytes: maxArchiveBytes, MaxEntries: maxArchiveEntries,
 		})
+		if errors.Is(err, system.ErrDenied) {
+			return ArchiveResult{}, readErr(in.Archive, err)
+		}
 		if err != nil {
 			if errors.Is(err, system.ErrInvalid) || errors.Is(err, system.ErrTooLarge) || errors.Is(err, system.ErrNotEmpty) {
 				return ArchiveResult{}, ErrArchive.Wrap(err, "path", in.Archive, "reason", err.Error())
