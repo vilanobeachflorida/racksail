@@ -127,15 +127,15 @@ const withALanguage = [otherLanguage, /\/messages\/errors\//, /\/src\/lib\/pseud
 /**
  * The chunks outside its module that a module's screen may load lazily as it
  * renders: the shared parts that its own code, or shared code it imports
- * that the shell hasn't loaded, loads lazily, such as the code editor and
- * the terminal, with what those load lazily in turn, and the libraries its
- * own code loads lazily, such as a console's client. Which of them it asks
- * for is only known as it runs, so each counts toward every screen that
- * could load it. What code the shell has loaded loads lazily, such as a
- * language's catalogs or a dialog the shell opens, is the shell's, and a
- * library that shared code loads lazily, such as the language the code
- * editor highlights a file in, is one of several it chooses from, so none
- * counts.
+ * directly that the shell hasn't loaded, loads lazily, such as the code
+ * editor and the terminal, with what those load lazily in turn, and the
+ * libraries its own code loads lazily, such as a console's client. Which of
+ * them it asks for is only known as it runs, so each counts toward every
+ * screen that could load it. What code the shell has loaded loads lazily,
+ * such as a language's catalogs or a dialog the shell opens, is the shell's,
+ * and a library that shared code loads lazily, such as the language the
+ * code editor highlights a file in, is one of several it chooses from, so
+ * none counts.
  * @param {Bundle} bundle
  * @param {string} file the screen's chunk
  * @param {ModuleGraph} graph
@@ -161,7 +161,8 @@ export function lazyParts(bundle, file, graph, loaded) {
     return isShared(id) && !(chunk && loaded.has(chunk));
   };
 
-  // The module's own code the screen runs, and the shared code it imports.
+  // The module's own code the screen runs, and the shared code it imports
+  // directly.
   /** @type {Set<string>} */
   const own = new Set();
   /** @type {string[]} */
