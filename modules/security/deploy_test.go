@@ -217,6 +217,18 @@ func TestDeployOfUploadIsChecked(t *testing.T) {
 	}}}); !ErrWebShell.Is(err) {
 		t.Fatalf("the preview of the deploy = %v", err)
 	}
+	if refused := e.refusals(t); len(refused) != 1 {
+		t.Fatalf("refusals after the preview = %+v", refused)
+	}
+	e.upload(t, "blog", "u0000000000000004.zip", map[string]string{"y.php": evalShell})
+	if _, err := e.Submit(t, changeset.Request{Title: "Preview", DryRun: true, Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: web.Site.Name(), ID: blog, Action: "deploy", Input: mustJSON(web.DeployInput{Upload: "u0000000000000004.zip"}),
+	}}}); !ErrWebShell.Is(err) {
+		t.Fatalf("the preview of another deploy = %v", err)
+	}
+	if got := e.findings(t); len(got) != 1 || len(e.refusals(t)) != 1 {
+		t.Fatalf("a preview recorded findings %+v and refusals %+v", got, e.refusals(t))
+	}
 
 	e.upload(t, "blog", "u0000000000000002.zip", map[string]string{"index.php": "<?php echo 'hello';"})
 	if _, err := e.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000002.zip"}); err != nil {
