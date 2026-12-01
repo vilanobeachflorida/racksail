@@ -1,14 +1,17 @@
 import { expect, type Page, test } from "@playwright/test";
 import { waitForQuota } from "../quota";
 import { screens } from "../screens";
+import { intlWords, readPage, untranslated } from "./sweep";
 
 // Every screen of a panel built with the pseudo-locales in pseudo.mjs, shown
-// in each of them on a desktop and on a phone. In en-XA every word that
-// came from a message catalog is accented, so unaccented words are either
-// the server's data or text that skipped the catalogs; text there is a
-// third longer than in English, and must neither push the page sideways nor
-// get cut off. In ar-XB the panel lays itself out right to left, and every
-// part of the page must sit where it sits left to right, mirrored.
+// in each of them on a desktop and on a phone. In en-XA every message is
+// bracketed and its letters accented, so unaccented words outside brackets
+// are the server's data, the browser's own words for units, dates and
+// lists, or text that skipped the catalogs, as sweep.ts tells apart; text
+// there is a third longer than in English, and must neither push the page
+// sideways nor get cut off. In ar-XB the panel lays itself out right to
+// left, and every part of the page must sit where it sits left to right,
+// mirrored.
 
 /** Records every string and number the API sends, which the panel shows as it is. */
 function recordData(page: Page): Set<string> {
@@ -39,33 +42,13 @@ async function show(page: Page, path: string): Promise<void> {
   await expect(page.getByRole("main")).toBeVisible();
 }
 
-/** Text outside code and translate="no" with letters no catalog accented. */
-async function untranslated(page: Page, data: Set<string>): Promise<string[]> {
-  return page.evaluate((data) => {
-    const skip = "code, pre, kbd, samp, time, script, style, [translate='no']";
-    const english = /[A-Za-z]{2,}/;
-    // Data longest first, so a value inside another goes with it.
-    const values = data.filter((d) => /[A-Za-z]{2,}/.test(d)).sort((a, b) => b.length - a.length);
-    const withoutData = (text: string) => values.reduce((t, d) => t.split(d).join(" "), text);
-    const found = new Set<string>();
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const el = node.parentElement;
-      const text = node.textContent ?? "";
-      if (el && !el.closest(skip) && el.checkVisibility() && english.test(withoutData(text))) {
-        found.add(text.trim());
-      }
-    }
-    for (const el of document.body.querySelectorAll("[aria-label], [title], [placeholder], [alt]")) {
-      for (const attr of ["aria-label", "title", "placeholder", "alt"]) {
-        const value = el.getAttribute(attr);
-        if (value && !el.closest(skip) && english.test(withoutData(value))) {
-          found.add(`${attr}="${value}"`);
-        }
-      }
-    }
-    return [...found];
-  }, [...data]);
+/** Text and labels on the page that no catalog wrote. */
+async function untranslatedText(page: Page, data: Set<string>): Promise<string[]> {
+  const reading = await page.evaluate(readPage);
+  // The panel names regions whose codes the data holds in the browser's words.
+  const regions = [...data].filter((d) => /^[A-Z]{2}$/.test(d));
+  const words = await page.evaluate(intlWords, [reading.locale, regions] as [string, string[]]);
+  return untranslated(reading, [...data], words);
 }
 
 /** A page wider than the window, and text cut off without an ellipsis. */
@@ -125,7 +108,7 @@ test("every screen reads and fits in the pseudo-locale", async ({ page }, testIn
 
       expect.soft(await overflow(page), `${name} doesn't fit`).toEqual([]);
       if (!rightToLeft) {
-        expect.soft(await untranslated(page, data), `${name} shows text that isn't from a message catalog`).toEqual([]);
+        expect.soft(await untranslatedText(page, data), `${name} shows text that isn't from a message catalog`).toEqual([]);
         return;
       }
 
