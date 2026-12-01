@@ -25,7 +25,10 @@ var everyModule = []string{
 // testSeeding is the seeding newSeeding would read from a panel with the
 // given modules on, with a prefix for each kind the data gives IDs ahead.
 func testSeeding(d Data, on ...string) *seeding {
-	s := &seeding{data: d, on: map[string]bool{}, prefixes: map[string]string{}, developer: string(store.NewID("user")), disks: []string{"D1", "D2", "D3"}}
+	s := &seeding{
+		data: d, on: map[string]bool{}, prefixes: map[string]string{}, developer: string(store.NewID("user")),
+		disks: []string{"D1", "D2", "D3"}, providerType: "compatible",
+	}
 	for _, module := range on {
 		s.on[module] = true
 	}
@@ -257,7 +260,11 @@ func (f *seedingPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/v1/kinds":
 		w.Write([]byte(`{"kinds":[{"name":"core.account","prefix":"acct"},{"name":"web.site","prefix":"site"}]}`))
 	case "GET /api/v1/modules":
-		w.Write([]byte(`{"modules":[{"manifest":{"id":"storage"},"state":"on"},{"manifest":{"id":"backups"},"state":"active"},{"manifest":{"id":"web"},"state":"off"}]}`))
+		w.Write([]byte(`{"modules":[{"manifest":{"id":"storage"},"state":"on"},{"manifest":{"id":"backups"},"state":"active"},{"manifest":{"id":"web"},"state":"off"},
+			{"manifest":{"id":"ai"},"state":"on"}]}`))
+	case "GET /api/v1/ai/provider-types":
+		// An add-on's type needs its add-on, which racksail dev doesn't have.
+		w.Write([]byte(`{"types":[{"type":"addon","addon":"gateway","title":"Gateway"},{"type":"compatible","title":"Compatible"},{"type":"other","title":"Other"}]}`))
 	case "GET /api/v1/session":
 		w.Write([]byte(`{"user":{"id":"user_dev"}}`))
 	case "GET /api/v1/storage/inventory":
@@ -301,6 +308,10 @@ func TestNewSeedingReadsWhatTheChangeSetsNeed(t *testing.T) {
 	// Only disks nothing uses, with a serial to name them by.
 	if !slices.Equal(s.disks, []string{"A", "B"}) {
 		t.Errorf("disks = %v, want A and B", s.disks)
+	}
+	// The assistant's provider speaks the first API it speaks itself.
+	if s.providerType != "compatible" {
+		t.Errorf("providerType = %q, want the first that isn't an add-on's", s.providerType)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -517,5 +528,33 @@ func TestTurnOnFailsWhenAModuleDoesntComeOn(t *testing.T) {
 	}
 	if err := turnOn(ctx, p, nil, false); err != nil {
 		t.Errorf("turning nothing on: %v", err)
+	}
+}
+
+// The assistant's provider is set up with an API the panel says the
+// assistant speaks, under names of the data's own.
+func TestTheAssistantsProviderSpeaksAnAPIThePanelLists(t *testing.T) {
+	s := testSeeding(Data{Admins: 1, Accounts: 1}, "ai")
+	var provider *change
+	for _, set := range s.serverWide() {
+		for i, c := range set.Changes {
+			if c.Kind == "ai.provider" {
+				provider = &set.Changes[i]
+			}
+		}
+	}
+	if provider == nil {
+		t.Fatal("the assistant has no provider")
+	}
+	if provider.Spec["type"] != "compatible" || provider.Spec["name"] != "primary" || len(provider.Secrets["apiKey"]) == 0 {
+		t.Errorf("the provider = %+v", provider)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"types":[{"type":"addon","addon":"gateway"}]}`))
+	}))
+	defer srv.Close()
+	if _, err := providerType(context.Background(), &panel{base: srv.URL, client: srv.Client()}); err == nil {
+		t.Error("a panel whose assistant speaks no API itself gave a provider type")
 	}
 }

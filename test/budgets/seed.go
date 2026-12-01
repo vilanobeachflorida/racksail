@@ -206,6 +206,9 @@ type seeding struct {
 	developer string
 	// disks are the serials of the server's disks that nothing uses.
 	disks []string
+	// providerType is an API the assistant speaks itself, which its model
+	// provider is set up with.
+	providerType string
 
 	// IDs given out ahead, of what later changes refer to.
 	dbServer, plan, reseller, pool, group string
@@ -327,9 +330,11 @@ func (s *seeding) serverWide() []changeSet {
 		create("hosting.reseller", &scope{Level: "reseller", ID: s.reseller}, fields{"name": "Brightweb Hosting"}).withID(s.reseller),
 		create("hosting.billing", serverScope, fields{"provider": "invoiceninja", "events": []string{"hosting.customer.*"}}).
 			withSecrets(map[string]string{"secret": "budgets-billing-token"}))
+	// Nothing during the run asks the provider anything, so neither its
+	// address nor its model's name matters.
 	add("ai", "Set up the assistant",
-		create("ai.provider", serverScope, fields{"name": "openai", "type": "openai", "models": []string{"gpt-4o-mini"}}).
-			withSecrets(map[string]string{"apiKey": "sk-budgets-0000"}),
+		create("ai.provider", serverScope, fields{"name": "primary", "type": s.providerType, "models": []string{"general"}}).
+			withSecrets(map[string]string{"apiKey": "budgets-provider-key"}),
 		create("ai.local", serverScope, fields{}))
 	add("automations", "Set up automations",
 		create("automations.workflow", serverScope, fields{
@@ -634,9 +639,9 @@ func joinAnd(parts []string) string {
 }
 
 // newSeeding reads what the change sets need from the panel: the kinds'
-// prefixes, the modules that are on, the signed-in user and the disks
-// nothing uses. With backups on it also makes the backup key, which an
-// admin confirms by typing it back.
+// prefixes, the modules that are on, the signed-in user, the disks nothing
+// uses and an API the assistant speaks. With backups on it also makes the
+// backup key, which an admin confirms by typing it back.
 func newSeeding(ctx context.Context, p *panel, d Data) (*seeding, error) {
 	s := &seeding{data: d, prefixes: map[string]string{}}
 	var kinds struct {
@@ -682,12 +687,39 @@ func newSeeding(ctx context.Context, p *panel, d Data) (*seeding, error) {
 			}
 		}
 	}
+	if s.has("ai") {
+		t, err := providerType(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		s.providerType = t
+	}
 	if s.has("backups") {
 		if err := makeBackupKey(ctx, p); err != nil {
 			return nil, fmt.Errorf("making the backup key: %w", err)
 		}
 	}
 	return s, nil
+}
+
+// providerType is the first of the APIs the assistant lists that it speaks
+// itself, rather than through an add-on, which racksail dev has none of.
+func providerType(ctx context.Context, p *panel) (string, error) {
+	var answer struct {
+		Types []struct {
+			Type  string `json:"type"`
+			Addon string `json:"addon"`
+		} `json:"types"`
+	}
+	if err := p.getJSON(ctx, "/api/v1/ai/provider-types", &answer); err != nil {
+		return "", err
+	}
+	for _, t := range answer.Types {
+		if t.Addon == "" && t.Type != "" {
+			return t.Type, nil
+		}
+	}
+	return "", errors.New("the assistant lists no API it speaks itself, so no model provider can be set up")
 }
 
 // makeBackupKey makes the key backups are encrypted to and confirms it.
