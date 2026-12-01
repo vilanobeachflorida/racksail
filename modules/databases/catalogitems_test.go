@@ -38,12 +38,16 @@ const serviceHeader = "# Written from the databases module's engines by go test 
 // serviceEnds are the days upstream stops fixing engine versions, from
 // each project's published lifecycle, by item: the items name the day, or
 // say it came. A version upstream gives no day for says nothing of one.
+// Percona matches the upstream MySQL version's day, and Debian's package
+// of a version takes upstream's fixes, so it has upstream's day too.
 var serviceEnds = map[string]string{
 	"mariadb-10-11":      "2028-02-16",
 	"mariadb-11-4":       "2029-05-29",
+	"mariadb-11-8":       "2028-06-04",
 	"mysql-8-0":          "2026-04-30",
 	"mysql-8-4":          "2032-04-30",
 	"percona-server-8-0": "2026-04-30",
+	"percona-server-8-4": "2032-04-30",
 	"postgresql-14":      "2026-11-12",
 	"postgresql-15":      "2027-11-11",
 	"postgresql-16":      "2028-11-09",
@@ -60,23 +64,26 @@ type serviceItem struct {
 	// What it is, for the summary and the description.
 	What string
 	Icon string
+	// Ends says upstream publishes the end of life of every version, so
+	// each of the engine's versions has its day in serviceEnds.
+	Ends bool
 }
 
 var serviceItems = map[string]serviceItem{
 	engineMariaDB: {
-		Slug: "mariadb", Source: "https://github.com/MariaDB/server", Category: "mysql",
+		Slug: "mariadb", Ends: true, Source: "https://github.com/MariaDB/server", Category: "mysql",
 		What: "the community fork of MySQL, compatible with what MySQL clients and apps expect", Icon: serviceIcon("#C0765A"),
 	},
 	engineMySQL: {
-		Slug: "mysql", Source: "https://github.com/mysql/mysql-server", Category: "mysql",
+		Slug: "mysql", Ends: true, Source: "https://github.com/mysql/mysql-server", Category: "mysql",
 		What: "Oracle's MySQL Community Server", Icon: serviceIcon("#00758F"),
 	},
 	enginePercona: {
-		Slug: "percona-server", Source: "https://github.com/percona/percona-server", Category: "mysql",
+		Slug: "percona-server", Ends: true, Source: "https://github.com/percona/percona-server", Category: "mysql",
 		What: "Percona's build of MySQL with its own instrumentation and performance features, a drop-in replacement for MySQL", Icon: serviceIcon("#E2622C"),
 	},
 	enginePostgreSQL: {
-		Slug: "postgresql", Source: "https://github.com/postgres/postgres", Category: "postgresql",
+		Slug: "postgresql", Ends: true, Source: "https://github.com/postgres/postgres", Category: "postgresql",
 		What: "the open source relational database", Icon: serviceIcon("#336791"),
 	},
 	engineValkey: {
@@ -134,6 +141,12 @@ func serviceOrigin(e engine, v engineVersion) string {
 	}
 	return fmt.Sprintf("Racksail installs Debian 13's %s %s the first time a server of the engine is made, and keeps the service the "+
 		"package starts stopped, since each server is a unit of its own.", e.Title, v.Version)
+}
+
+// debianPackage reports whether an engine version installs Debian 13's own
+// package rather than one from upstream's archives or repository.
+func debianPackage(e engine, v engineVersion) bool {
+	return v.Release == nil && e.Source != sourcePGDG
 }
 
 func renderServiceItem(t *testing.T, e engine, v engineVersion) string {
@@ -203,6 +216,9 @@ func renderServiceItem(t *testing.T, e engine, v engineVersion) string {
 	case ended:
 		desc += fmt.Sprintf(" %s reached its end of life on %s: upstream no longer fixes it, even for security. It stays available "+
 			"for the databases that can't leave it yet; move them to a newer version's server when you can.", name, end)
+	case end != "" && debianPackage(e, v):
+		desc += fmt.Sprintf(" Upstream fixes %s until its end of life on %s, and Debian 13's package follows upstream's fixes; "+
+			"plan to move its databases to a newer version's server by then.", name, end)
 	case end != "":
 		desc += fmt.Sprintf(" Upstream fixes %s until its end of life on %s; plan to move its databases to a newer version's server by then.", name, end)
 	}
@@ -296,6 +312,9 @@ func TestTheCatalogHasEveryEngineVersion(t *testing.T) {
 		for _, v := range e.Versions {
 			id := serviceID(e, v)
 			ids[id] = true
+			if _, ok := serviceEnds[id]; !ok && serviceItems[e.ID].Ends {
+				t.Errorf("%s names no end of life, though upstream publishes one for every %s version; add its day to serviceEnds", id, e.Title)
+			}
 			text := renderServiceItem(t, e, v)
 			r, err := recipes.Parse([]byte(text))
 			if err != nil {
