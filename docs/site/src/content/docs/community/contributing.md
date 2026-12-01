@@ -50,7 +50,7 @@ New dependencies need a reason, and a license approved by the Open Source Initia
 
 ## Recipes and the catalog
 
-Recipes for the official catalog live in [catalog/](https://github.com/vilanobeachflorida/racksail/tree/main/catalog). Every item names its maintainers, has an icon and health checks, declares an install test with a value for every input it requires, and pins its downloads by checksum. `make catalog-check` checks your item the way CI does, the install test's inputs included. `make check` also runs the install tests of the official apps: each PHP app and each app for home servers is installed on a simulated server with its install test's inputs, checked, upgraded and uninstalled, with stand-ins for its downloads, so nothing goes over the network. See [Recipes](../../recipes/overview/).
+Recipes for the official catalog live in [catalog/](https://github.com/vilanobeachflorida/racksail/tree/main/catalog). Every item names its maintainers, has an icon and health checks, declares an install test with a value for every input it requires, and pins its downloads by checksum. `make catalog-check` checks your item the way CI does, the install test's inputs included. `make check` also runs the install tests of the official apps and stacks: each PHP app, web app, starter, stack and app for home servers is installed on a simulated server with its install test's inputs, checked, upgraded and uninstalled, with stand-ins for its downloads, so nothing goes over the network. Every runtime, service and theme is installed on a simulated server too, by the tests of the module that installs it. See [Recipes](../../recipes/overview/).
 
 ## Licenses
 
