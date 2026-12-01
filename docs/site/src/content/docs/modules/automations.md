@@ -164,7 +164,7 @@ The module's settings are part of its `core.module` resource, which you change l
 
 ## Health, metrics and events
 
-The module's health check says whether runs are being moved on, and warns when a run has been due for more than ten minutes without moving. Its metrics give the number of workflows, active and paused, the runs going on by state, the runs waiting for approval, and the runs that ended in the last day by how they ended. It sends events when a run starts, succeeds, fails, is canceled or skipped, and when an approval is asked for or expires without a decision.
+The module's health check says whether runs are being moved on, and warns when a run has been due for more than ten minutes without moving. Its metrics give the number of workflows, active and paused, the runs going on by state, the runs waiting for approval, and the runs that ended in the last day by how they ended. It sends events when a run starts, succeeds, fails, is canceled or skipped, and when an approval is asked for or expires without a decision. An approval's events name the run, the workflow, the step and who may decide, and leave out what the step asks, which the run's page shows only to those allowed to see it.
 
 ## For add-ons
 

@@ -439,6 +439,47 @@ func TestRejectCancelPauseSkip(t *testing.T) {
 	}
 }
 
+// The events of an approval name the run, the step and who may decide,
+// and leave out what the step asks, which anyone who reads events would
+// read; the run keeps it for those who may decide.
+func TestApprovalEventsLeaveOutTheMessage(t *testing.T) {
+	e := newEnv(t)
+	asked := "Ship release 4f9c to the customers of ACME?"
+	wf := e.create(t, store.ServerScope(), WorkflowSpec{
+		Name:  "release",
+		Steps: []Step{{ID: "ask", Type: StepApproval, Approval: &ApprovalStep{Message: asked, Approvers: []store.ID{e.Admin.Person()}, TimeoutMinutes: 5}}},
+	})
+	run := e.settle(t, e.runNow(t, wf.ID, RunInput{}).ID)
+	if run.State != RunWaiting || run.Waiting == nil || run.Waiting.Message != asked {
+		t.Fatalf("the run = %s %+v", run.State, run.Waiting)
+	}
+	e.clock.Add(6 * time.Minute)
+	if run = e.settle(t, run.ID); run.State != RunFailed {
+		t.Fatalf("the unanswered run = %s %s", run.State, run.Error)
+	}
+	evts, _, err := e.Events.QueryEvents(ctx, events.Query{Types: []string{"automations.approval.*"}, Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, ev := range evts {
+		seen[ev.Type] = true
+		if strings.Contains(string(ev.Data), "4f9c") || strings.Contains(ev.Message, "4f9c") {
+			t.Errorf("the %s event carries what the step asks: %s %s", ev.Type, ev.Message, ev.Data)
+		}
+		var data ApprovalEvent
+		if err := json.Unmarshal(ev.Data, &data); err != nil {
+			t.Fatal(err)
+		}
+		if data.Run != run.ID || data.Step != "ask" || data.Workflow != "release" || !slices.Equal(data.Approvers, []store.ID{e.Admin.Person()}) {
+			t.Errorf("the %s event's data = %+v", ev.Type, data)
+		}
+	}
+	if !seen[EventApprovalRequested] || !seen[EventApprovalExpired] {
+		t.Errorf("events = %v", seen)
+	}
+}
+
 // Retries try a failing step again after a delay, and a step that may
 // fail lets the run go on.
 func TestRetries(t *testing.T) {

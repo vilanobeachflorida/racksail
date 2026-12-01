@@ -964,7 +964,7 @@ func (m *Module) approvalStep(ctx context.Context, svc *modules.Services, wf *st
 	now := m.clock()
 	if waiting != nil && waiting.Reason == "approval" {
 		if !waiting.Until.IsZero() && !now.Before(waiting.Until) {
-			data := ApprovalEvent{Run: run.ID, Workflow: run.WorkflowName, Step: st.ID, Message: waiting.Message, Approvers: waiting.Approvers}
+			data := ApprovalEvent{Run: run.ID, Workflow: run.WorkflowName, Step: st.ID, Approvers: waiting.Approvers}
 			publish(ctx, svc, events.Event{Type: EventApprovalExpired, Severity: events.SeverityWarning, Subject: wf.ID, Kind: Workflow.Name(), Scope: wf.Scope,
 				Message: "Nobody decided on run " + string(run.ID) + " of " + run.WorkflowName + " in time"}, data)
 			return outcome{fail: "nobody approved the run in time", jump: -1, result: map[string]any{"approved": false}}
@@ -1000,7 +1000,7 @@ func (m *Module) approvalStep(ctx context.Context, svc *modules.Services, wf *st
 	} else {
 		m.logStep(run, "info", "Waiting for approval: "+text)
 	}
-	data := ApprovalEvent{Run: run.ID, Workflow: run.WorkflowName, Step: st.ID, Message: text, Approvers: a.Approvers}
+	data := ApprovalEvent{Run: run.ID, Workflow: run.WorkflowName, Step: st.ID, Approvers: a.Approvers}
 	publish(ctx, svc, events.Event{Type: EventApprovalRequested, Severity: events.SeverityNotice, Subject: wf.ID, Kind: Workflow.Name(), Scope: wf.Scope,
 		Message: "Run " + string(run.ID) + " of " + run.WorkflowName + " waits for approval"}, data)
 	if svc.Notify != nil {
