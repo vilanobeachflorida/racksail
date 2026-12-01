@@ -11,7 +11,7 @@ Installing an item asks for the recipe's inputs, such as a domain and an admin p
 
 Before the preview, the panel checks that the item can be installed here:
 
-- The modules it needs are on; the error says which to turn on. A module that turns itself on for what needs it, as the [builder](../../modules/builder/) does for an item that needs a custom build, is turned on first in the same change set instead, when the modules it needs are on, and the preview shows it.
+- The modules it needs are on; the error says which to turn on. A module that turns itself on for what needs it, as the [builder](../../modules/builder/) does for an item that needs a custom build, is turned on first in the same change set instead, when the modules it needs are on and the person installing may turn modules on, and the preview shows it; anyone else, such as an account's owner, is told which module to have turned on.
 - The server has the memory, the architecture and the hardware features it needs, such as hardware virtualization.
 - Its catalog doesn't mark it broken.
 - Software that isn't open source needs its license accepted first. The panel shows its license class, free to use or proprietary, and its license, and installs nothing that isn't open source unless you accept it.

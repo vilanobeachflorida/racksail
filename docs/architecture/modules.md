@@ -87,7 +87,7 @@ Profiles are bundles of modules turned on by the setup wizard. They can be chang
 | DNS server | network, dns, backups, monitoring |
 | Minimal | network |
 
-The assistant, migration, cluster, builder, security and home extras are offered separately in the wizard or turned on later. Builder turns itself on when a recipe needs a custom build; migration turns itself on for an import.
+The assistant, migration, cluster, builder, security and home extras are offered separately in the wizard or turned on later. Builder turns itself on when a recipe needs a custom build, for someone who may turn modules on; migration turns itself on for an import.
 
 ## Registration
 

@@ -200,11 +200,12 @@ type EngineOptions struct {
 	// ModuleOn says whether a module is on.
 	ModuleOn func(id string) bool
 	// OnDemand says a module that is off turns itself on now when a recipe
-	// needs it, as the builder does for a custom build while the modules
-	// it needs are on, and TurnOn returns the changes that turn it on,
-	// which go first in the recipe's change set. Without them, a recipe
-	// that needs a module that is off waits for it to be turned on.
-	OnDemand func(id string) bool
+	// needs it, for the person ctx carries, as the builder does for a
+	// custom build while the modules it needs are on and they may turn it
+	// on, and TurnOn returns the changes that turn it on, which go first in
+	// the recipe's change set. Without them, a recipe that needs a module
+	// that is off waits for it to be turned on.
+	OnDemand func(ctx context.Context, id string) bool
 	TurnOn   func(ctx context.Context, id string) (changeset.Request, error)
 	// DataKinds says whether resources of a kind hold data, which
 	// uninstalling may keep; DataPaths says where, for snapshots.
@@ -298,10 +299,11 @@ func (e *Engine) Recipe(ctx context.Context, src Source) (*Recipe, *provenance, 
 }
 
 // Fit checks a recipe's requirements against the server: the modules it
-// needs, memory, architecture and hardware features.
+// needs, of which one that is off must turn itself on for the person ctx
+// carries, memory, architecture and hardware features.
 func (e *Engine) Fit(ctx context.Context, r *Recipe) error {
 	for _, m := range r.Requires.Modules {
-		if e.opts.ModuleOn != nil && !e.opts.ModuleOn(m) && !e.onDemand(m) {
+		if e.opts.ModuleOn != nil && !e.opts.ModuleOn(m) && !e.onDemand(ctx, m) {
 			return ErrModuleOff.New("name", r.Name, "module", m)
 		}
 	}
@@ -351,9 +353,10 @@ func HasFeature(facts system.MachineFacts, f string) bool {
 // SAHF, POPCNT, SSE3 (pni), SSE4.1, SSE4.2 and SSSE3.
 var x8664v2 = []string{"cx16", "lahf_lm", "pni", "popcnt", "sse4_1", "sse4_2", "ssse3"}
 
-// onDemand reports whether a module turns itself on for a recipe.
-func (e *Engine) onDemand(id string) bool {
-	return e.opts.OnDemand != nil && e.opts.TurnOn != nil && e.opts.OnDemand(id)
+// onDemand reports whether a module turns itself on for a recipe the
+// person ctx carries asks for.
+func (e *Engine) onDemand(ctx context.Context, id string) bool {
+	return e.opts.OnDemand != nil && e.opts.TurnOn != nil && e.opts.OnDemand(ctx, id)
 }
 
 // turnOn returns the changes that turn on the modules a recipe needs that
@@ -361,7 +364,7 @@ func (e *Engine) onDemand(id string) bool {
 func (e *Engine) turnOn(ctx context.Context, r *Recipe) ([]changeset.Change, error) {
 	var out []changeset.Change
 	for _, m := range r.Requires.Modules {
-		if e.opts.ModuleOn == nil || e.opts.ModuleOn(m) || !e.onDemand(m) {
+		if e.opts.ModuleOn == nil || e.opts.ModuleOn(m) || !e.onDemand(ctx, m) {
 			continue
 		}
 		req, err := e.opts.TurnOn(ctx, m)

@@ -694,7 +694,8 @@ func TestTurningOnWithWhatItNeeds(t *testing.T) {
 }
 
 // A module that turns itself on for what needs it does so only while what
-// it needs is on, so it never brings another module along.
+// it needs is on, so it never brings another module along, and only for
+// someone who may turn it on.
 func TestModulesThatTurnThemselvesOn(t *testing.T) {
 	builds := &netModule{modules.NewBase(manifest("builds", "onDemand: true\ndependencies: {requires: [web]}\nupstream: []\n"))}
 	e := modulestest.New(t, modulestest.Options{}, newNet(), newWeb(), newNotes(), builds)
@@ -713,6 +714,24 @@ func TestModulesThatTurnThemselvesOn(t *testing.T) {
 		if e.Manager.TurnsItselfOn(id) {
 			t.Errorf("%s turns itself on", id)
 		}
+	}
+	owner := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(store.NewID("acct"))}}}
+	for _, tc := range []struct {
+		who  string
+		ctx  context.Context
+		want bool
+	}{
+		{"an admin", auth.WithActor(context.Background(), e.Admin), true},
+		{"an account's owner", auth.WithActor(context.Background(), owner), false},
+		// The change pipeline decides when the change set turns it on.
+		{"nobody named", context.Background(), true},
+	} {
+		if got := e.Manager.TurnsItselfOnFor(tc.ctx, "builds"); got != tc.want {
+			t.Errorf("builds turns itself on for %s: %v", tc.who, got)
+		}
+	}
+	if e.Manager.TurnsItselfOnFor(auth.WithActor(context.Background(), e.Admin), "notes") {
+		t.Error("notes turns itself on for an admin")
 	}
 }
 
