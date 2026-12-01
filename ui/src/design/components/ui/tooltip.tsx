@@ -189,6 +189,8 @@ export function Tooltip({
   // the control: once closed, it stays closed until the pointer leaves.
   const pointed = useRef(false);
   const [state, setState] = useState<OpenState | null>(null);
+  const says = content !== null && content !== undefined && content !== "";
+  const shown = state !== null && says;
   // This tooltip as its group knows it, so the next one to open can close it.
   const self = useMemo(() => {
     const tooltip = {
@@ -209,6 +211,9 @@ export function Tooltip({
   const open = (how: OpenState) => {
     window.clearTimeout(timer.current);
     timer.current = 0;
+    if (!says) {
+      return;
+    }
     if (group.shown !== self) {
       group.shown?.close();
       group.shown = self;
@@ -217,7 +222,7 @@ export function Tooltip({
   };
 
   useEffect(() => {
-    if (state === null) {
+    if (!shown) {
       return;
     }
     const onKey = (event: KeyboardEvent) => {
@@ -244,7 +249,7 @@ export function Tooltip({
       window.removeEventListener("keydown", onKey, { capture: true });
       window.removeEventListener("scroll", onScroll, { capture: true });
     };
-  }, [state, self]);
+  }, [shown, self]);
   useEffect(
     () => () => {
       window.clearTimeout(timer.current);
@@ -278,7 +283,6 @@ export function Tooltip({
     );
     close();
   };
-  const shown = state !== null && content !== null && content !== undefined && content !== "";
   return (
     <>
       <Slot.Root

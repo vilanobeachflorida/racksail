@@ -110,6 +110,24 @@ describe("tooltips", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("leave Escape to the dialog when they have nothing to say", async () => {
+    renderWithProviders(
+      <Dialog defaultOpen>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Share</DialogTitle>
+          <Tooltip content="">
+            <Button aria-label="Copy the link">C</Button>
+          </Tooltip>
+        </DialogContent>
+      </Dialog>,
+    );
+    const copy = await screen.findByRole("button", { name: "Copy the link" });
+    act(() => copy.focus());
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
   it("don't open for touch", async () => {
     renderWithProviders(
       <Tooltip content="Theme">
