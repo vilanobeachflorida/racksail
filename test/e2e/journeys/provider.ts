@@ -52,8 +52,12 @@ export function offered(request: ChatRequest): string[] {
   return (request.tools ?? []).map((t) => t.function.name);
 }
 
-/** The chunks a reply streams as, in the server-sent events of the OpenAI API. */
-export function chunks(model: string, reply: Reply, id = "chatcmpl-scripted"): string[] {
+/**
+ * The chunks a reply streams as, in the server-sent events of the OpenAI
+ * API. Its tool calls are numbered from first, as a provider numbers each
+ * call of a conversation apart from the others.
+ */
+export function chunks(model: string, reply: Reply, first = 1, id = "chatcmpl-scripted"): string[] {
   const base = { id, object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model };
   const events: unknown[] = [{ ...base, choices: [{ index: 0, delta: { role: "assistant", content: "" }, finish_reason: null }] }];
   // Text comes a few words at a time, as a model writes it.
@@ -70,7 +74,7 @@ export function chunks(model: string, reply: Reply, id = "chatcmpl-scripted"): s
             tool_calls: [
               {
                 index,
-                id: `call_${index + 1}`,
+                id: `call_${first + index}`,
                 type: "function",
                 function: { name: call.name, arguments: JSON.stringify(call.arguments) },
               },
@@ -110,6 +114,9 @@ export interface ScriptedProvider {
 /** Starts a provider that answers every round with the script's next step. */
 export async function scriptedProvider(script: Step[], models = ["scripted-model"]): Promise<ScriptedProvider> {
   const requests: ChatRequest[] = [];
+  // How many tool calls it has made, so no two share an ID: the panel
+  // matches each result to its call by the ID.
+  let calls = 0;
   const server: Server = createServer(async (req, res) => {
     const path = new URL(req.url ?? "/", "http://provider").pathname;
     if (req.method === "GET" && path === "/v1/models") {
@@ -134,9 +141,10 @@ export async function scriptedProvider(script: Step[], models = ["scripted-model
     const step = script[Math.min(round(request.messages), script.length - 1)];
     const reply = typeof step === "function" ? step(request) : (step ?? { text: "" });
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
-    for (const chunk of chunks(request.model, reply)) {
+    for (const chunk of chunks(request.model, reply, calls + 1)) {
       res.write(chunk);
     }
+    calls += reply.toolCalls?.length ?? 0;
     res.end();
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
