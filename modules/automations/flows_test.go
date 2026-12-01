@@ -1052,6 +1052,8 @@ func TestPausedSchedules(t *testing.T) {
 	spec := WorkflowSpec{Name: "Hourly", Triggers: []Trigger{{ID: "hourly", Type: TriggerSchedule, Schedule: "0 * * * *"}},
 		Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}}
 	wf := e.create(t, store.ServerScope(), spec)
+	// Pausing keeps everything else as saved, the person responsible too.
+	spec = wf.Spec
 	runs := func() int {
 		list, _, err := e.m.records().Runs(ctx, runQuery{Workflows: []store.ID{wf.ID}})
 		if err != nil {
