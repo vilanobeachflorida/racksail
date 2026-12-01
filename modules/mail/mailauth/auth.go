@@ -69,8 +69,12 @@ func (a *Authenticator) log() *slog.Logger {
 }
 
 // dummy is checked for names nobody has, so a refusal takes as long either
-// way.
-var dummy = HashPassword("racksail does not use this password", []byte("racksail-dummy-salt"))
+// way. It's made the first time it's needed: hashing takes the memory a
+// password hash does, which every process that only links this package
+// would otherwise hold while it starts.
+var dummy = sync.OnceValue(func() string {
+	return HashPassword("racksail does not use this password", []byte("racksail-dummy-salt"))
+})
 
 // Listener says where a sign-in came in: the ports the world reaches, the
 // loopback ones only the server's own processes reach, or the loopback
@@ -150,7 +154,7 @@ func (a *Authenticator) check(ctx context.Context, on Listener, user, password, 
 		return false, reasonUnknown, ""
 	}
 	if !found {
-		_, _ = Verify(ctx, dummy, password)
+		_, _ = Verify(ctx, dummy(), password)
 		a.failed(user)
 		return false, reasonUnknown, ""
 	}
