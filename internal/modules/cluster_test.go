@@ -349,6 +349,69 @@ func TestRemovingReachesWhereItRan(t *testing.T) {
 	}
 }
 
+// removalWeb clears its pages' directory on the other servers of a cluster
+// as it does on the panel's own when it is removed with its data, but
+// can't stop what it runs there.
+type removalWeb struct{ *webModule }
+
+func (w removalWeb) PlanServerRemoval(ctx context.Context, req modules.TransitionRequest) (reconcile.Plan, error) {
+	if req.Server == "" || !req.Remove {
+		return reconcile.Plan{}, fmt.Errorf("asked to plan a removal on %q, remove %v", req.Server, req.Remove)
+	}
+	if req.KeepData {
+		return reconcile.Plan{}, nil
+	}
+	return w.PlanTransition(ctx, req)
+}
+
+// A module that can't stop what it runs on another server of the cluster,
+// but plans what its removal clears there, still refuses to be turned off
+// while its resources run there. Removed with its data, it clears there,
+// previewing it, what its removal clears on the panel's own server, and
+// removed keeping its data, where none of its resources runs any more,
+// it keeps the data there.
+func TestRemovingClearsElsewhereWhatItClearsHere(t *testing.T) {
+	ctx := context.Background()
+	for _, keep := range []bool{false, true} {
+		e, _, web2, machine := clusterEnv(t, removalWeb{newWeb()})
+		cs := e.MustApply(t, changeset.Request{Changes: []changeset.Change{pageOn(t, web2, "a.html", "A"), page(t, "b.html", "B")}})
+		off, err := e.Manager.TurnOffRequest("web")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.Submit(t, off); !errors.Is(err, modules.ErrElsewhere) {
+			t.Errorf("keep %v: turning web off with a page on web2: %v", keep, err)
+		}
+		if keep {
+			// Kept data stays where it is, so what runs on web2 goes first.
+			e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: cs.Changes[0].Kind, ID: cs.Changes[0].ID}}})
+		}
+		req, err := e.Manager.RemoveRequest(ctx, "web", "web", keep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.DryRun = true
+		preview, err := e.Submit(t, req)
+		if err != nil {
+			t.Fatalf("keep %v: %v", keep, err)
+		}
+		cleared := slices.ContainsFunc(preview.Effects, func(eff system.Effect) bool {
+			return eff.Server == string(web2) && eff.Type == system.EffectFile && eff.Action == "delete" && eff.Target == pagesDir
+		})
+		if cleared == keep {
+			t.Errorf("keep %v: the preview clears the pages' directory on web2: %v", keep, cleared)
+		}
+
+		e.Remove(t, "web", keep)
+		if installed(t, machine, "webd") {
+			t.Errorf("keep %v: webd is still installed on web2", keep)
+		}
+		if got := exists(machine, pagesDir); got != keep {
+			t.Errorf("keep %v: the pages' directory is on web2: %v", keep, got)
+		}
+	}
+}
+
 // dataWeb keeps its pages' directory on the other servers of a cluster
 // when it is removed keeping its data.
 type dataWeb struct{ serverWeb }

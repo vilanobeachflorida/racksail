@@ -45,6 +45,19 @@ type ServerTransitionPlanner interface {
 	PlanServerTransition(ctx context.Context, req TransitionRequest) (reconcile.Plan, error)
 }
 
+// ServerRemovalPlanner is implemented by modules without a
+// ServerTransitionPlanner whose removal clears more on a server than
+// their resources and software, such as what container engines kept: it
+// plans that for another server of a cluster, as PlanTransition does with
+// Remove for the panel's own, with the request's Server set, and its steps
+// run there after UninstallPlan's, on every server the module ran
+// something on. It plans removal alone, so the module still can't be
+// turned off, or removed keeping its data, while its resources run on
+// another server.
+type ServerRemovalPlanner interface {
+	PlanServerRemoval(ctx context.Context, req TransitionRequest) (reconcile.Plan, error)
+}
+
 // TransitionRequest is what a TransitionPlanner plans for.
 type TransitionRequest struct {
 	Module *Manifest
@@ -333,12 +346,22 @@ func (m *Manager) elsewhere(ctx context.Context, mod Module, obj *store.Object[M
 		if err != nil {
 			return nil, err
 		}
+		remover, removes := mod.(ServerRemovalPlanner)
 		for _, server := range servers {
 			plans[server] = merge(plans[server], UninstallPlan(man, shared))
 			if planner {
 				if err := plan(server, TransitionRequest{From: current, To: StateOff, Remove: true, KeepData: usage.Resources > 0}); err != nil {
 					return nil, err
 				}
+			} else if removes {
+				extra, err := remover.PlanServerRemoval(ctx, TransitionRequest{
+					Module: man, Server: server, From: current, To: StateOff, Remove: true, KeepData: usage.Resources > 0,
+					Usage: usageOf(placed[server]), Shared: shared, Read: rd,
+				})
+				if err != nil {
+					return nil, err
+				}
+				plans[server] = merge(plans[server], extra)
 			}
 		}
 	}
