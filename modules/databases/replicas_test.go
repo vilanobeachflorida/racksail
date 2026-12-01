@@ -18,13 +18,14 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
-// onNetwork puts simulated machines on the simulated network for a test,
-// by address, so a replica on one reaches its server on another.
+// onNetwork puts simulated machines on a simulated network of their own,
+// by address, so a replica on one reaches its server on another, and
+// nothing on another test's network.
 func onNetwork(t *testing.T, machines map[string]*sim.Machine) {
 	t.Helper()
+	lan := sim.NewLAN()
 	for addr, m := range machines {
-		simNetwork.Store(addr, m)
-		t.Cleanup(func() { simNetwork.Delete(addr) })
+		lan.Join(addr, m)
 	}
 }
 
@@ -213,6 +214,44 @@ func TestReplicaFollowsItsServer(t *testing.T) {
 				t.Error("unlocked, the server still takes no writes")
 			}
 		})
+	}
+}
+
+// Simulated networks are apart: two clusters at the same addresses, each
+// with a server at the same port that keeps a replica, seed and follow
+// their own servers alone.
+func TestReplicaNetworksStayApart(t *testing.T) {
+	ctx := context.Background()
+	type cluster struct {
+		te      *testEnv
+		reps    capabilities.DatabaseReplicas
+		machine *sim.Machine
+		srv     store.ID
+		db      string
+	}
+	var clusters []cluster
+	for _, db := range []string{"first", "second"} {
+		te, db1, machine, reps := replicasOnDB1(t)
+		srv := store.NewID(Server.Info().Prefix)
+		te.apply(t, "A shared server with a database",
+			create(t, Server.Name(), srv, store.ServerScope(), ServerSpec{Name: "shared", Engine: engineMariaDB, Port: 3306}, nil),
+			create(t, Database.Name(), store.NewID(Database.Info().Prefix), store.ServerScope(), DatabaseSpec{Server: srv, Name: db}, nil))
+		keepReplica(t, te, reps, db1, srv)
+		clusters = append(clusters, cluster{te: te, reps: reps, machine: machine, srv: srv, db: db})
+	}
+	for i, c := range clusters {
+		rep, err := c.reps.SyncReplica(ctx, c.te.Store, c.srv)
+		if err != nil || rep.State != capabilities.ReplicaFollowing {
+			t.Fatalf("the replica of the %s cluster seeded as %+v, %v", c.db, rep, err)
+		}
+		other := clusters[1-i].db
+		dbs := stateOn(t, c.machine, "shared").Databases
+		if _, own := dbs[c.db]; !own {
+			t.Errorf("the replica of the %s cluster doesn't hold its server's database: %v", c.db, sortedKeys(dbs))
+		}
+		if _, theirs := dbs[other]; theirs {
+			t.Errorf("the replica of the %s cluster holds the %s cluster's database", c.db, other)
+		}
 	}
 }
 

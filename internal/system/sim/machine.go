@@ -104,6 +104,9 @@ type Machine struct {
 	store *store
 	// packets are the datagrams operations sent, latest last.
 	packets []system.UDPPacket
+	// lan is the network the machine was put on, which holds its
+	// address there; nil while it is on none.
+	lan *LAN
 }
 
 // Call records one adapter call, for test assertions.
