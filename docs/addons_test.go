@@ -271,9 +271,11 @@ func TestGoAddonRunsByHand(t *testing.T) {
 func TestSDKsPageListsCapabilityMethods(t *testing.T) {
 	md := read(t, page("addons/sdks"))
 	methods := map[string][]string{
-		"dns":      {hooks.MethodDNSZones, hooks.MethodDNSRecords, hooks.MethodDNSSetRecords},
-		"importer": {hooks.MethodImportScan, hooks.MethodImportTransfers},
-		"billing":  {hooks.MethodBillingNotify},
+		"dns":         {hooks.MethodDNSZones, hooks.MethodDNSRecords, hooks.MethodDNSSetRecords},
+		"importer":    {hooks.MethodImportScan, hooks.MethodImportTransfers},
+		"ai":          {hooks.MethodAIChat},
+		"billing":     {hooks.MethodBillingNotify},
+		"failover-ip": {hooks.MethodFailoverList, hooks.MethodFailoverRoute},
 	}
 	rows := map[string][]string{}
 	capability := ""

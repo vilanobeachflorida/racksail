@@ -8,6 +8,7 @@ import binascii
 import copy
 import http
 import http.server
+import ipaddress
 import json
 import logging
 import os
@@ -211,6 +212,19 @@ def _unbase64(value, what):
         raise Invalid(f"{what} isn't base64") from None
 
 
+def _is_number(value):
+    # JSON's true and false read as Python's bools, which are ints too.
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_address(value):
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return True
+
+
 class Addon:
     """An add-on: its manifest, and what it answers on its socket. Each
     registration adds itself to the manifest with the hook level it needs."""
@@ -376,6 +390,73 @@ class Addon:
             return {}
 
         self.provide("notifier", "send")(send)
+
+    def provide_ai(self, open_provider):
+        """Provide ai: the assistant sends each round of a conversation to
+        open_provider(settings), an object with chat(round). A round has the
+        model, the system instructions, the messages so far, each with a
+        role of user, assistant or tool, the tools the model may call and
+        maxTokens; chat returns {"text", "toolCalls": [{"id", "name",
+        "arguments"}], "usage": {"input", "output"}, "stop"}. The panel
+        refuses an answer that calls a tool the round didn't offer or gives
+        two calls one ID."""
+
+        def chat(settings, round_):
+            # A round may carry more than this SDK knows of, which the model
+            # does without.
+            if not isinstance(round_, dict):
+                raise Invalid("the round can't be read: it isn't an object")
+            if not isinstance(round_.get("model"), str):
+                raise Invalid("the round can't be read: model isn't a string")
+            messages = round_.get("messages")
+            if not isinstance(messages, list) or not all(isinstance(m, dict) for m in messages):
+                raise Invalid("the round can't be read: messages isn't a list of messages")
+            if not _is_number(round_.get("maxTokens")):
+                raise Invalid("the round can't be read: maxTokens isn't a number")
+            answer = dict(open_provider(settings).chat(round_))
+            if answer.get("toolCalls"):
+                answer["toolCalls"] = [{**c, "arguments": c.get("arguments") or {}} for c in answer["toolCalls"]]
+            return answer
+
+        self.provide("ai", "chat")(chat)
+
+    def provide_billing(self, open_billing):
+        """Provide billing: the hosting module tells open_billing(settings),
+        an object with notify(notice), what happens to the accounts it
+        bills. A notice has its id, the hosting module's event, its time,
+        the account, and the plan, reason, usage and period where they
+        apply; one that fails comes again later with the same id."""
+
+        def notify(settings, notice):
+            # The hosting module may tell more than this SDK knows of.
+            if not isinstance(notice, dict):
+                raise Invalid("the notice can't be read: it isn't an object")
+            for key in ("id", "event", "time"):
+                if not isinstance(notice.get(key), str):
+                    raise Invalid(f"the notice can't be read: {key} isn't a string")
+            if not isinstance(notice.get("account"), dict):
+                raise Invalid("the notice can't be read: account isn't an object")
+            open_billing(settings).notify(notice)
+            return {}
+
+        self.provide("billing", "notify")(notify)
+
+    def provide_failover_ips(self, open_account):
+        """Provide failover-ip: open_account(settings) returns a hosting
+        provider's account with list(), returning its movable addresses as
+        {"address", "target", "id"}, each once, and route(address, server),
+        which routes an address to a server by the provider's ID of it."""
+
+        def route(settings, call):
+            call = _strict(call, ("address", "server"), "the route call")
+            address, server = call.get("address"), call.get("server")
+            if not isinstance(address, str) or not _is_address(address) or not isinstance(server, str) or not server:
+                raise Invalid("the route call needs an address and a server")
+            open_account(settings).route(address, server)
+            return {}
+
+        self.provide("failover-ip", "list")(lambda s, _: {"addresses": list(open_account(s).list())})
+        self.provide("failover-ip", "route")(route)
 
     def kind(self, decl, plan, apply):
         """Add a kind: plan(call) returns its plan, and apply(call) what

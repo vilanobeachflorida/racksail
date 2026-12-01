@@ -28,7 +28,7 @@ func main() {
 }
 ```
 
-`addon.New` starts from the manifest, and every registration adds itself to it with the hook level it needs: `Validate`, `Modify`, `Observe` and `System` for hooks, `ProvideDNS`, `ProvideSignIn`, `ProvideSecondStep`, `ProvideNotifier` or `Provide` for capabilities, `Kind` for kinds the add-on adds, `Route` and `Screens` for its API routes and pages. `Main` serves the socket systemd hands the add-on, or `--socket` when it runs by hand, and with the argument `manifest` prints the matching `addon.yaml`:
+`addon.New` starts from the manifest, and every registration adds itself to it with the hook level it needs: `Validate`, `Modify`, `Observe` and `System` for hooks, `ProvideDNS`, `ProvideSignIn`, `ProvideSecondStep`, `ProvideNotifier`, `ProvideAI`, `ProvideBilling`, `ProvideFailoverIPs` or `Provide` for capabilities, `Kind` for kinds the add-on adds, `Route` and `Screens` for its API routes and pages. `Main` serves the socket systemd hands the add-on, or `--socket` when it runs by hand, and with the argument `manifest` prints the matching `addon.yaml`:
 
 ```sh
 go run . manifest > addon.yaml
@@ -38,7 +38,7 @@ go run . --socket /tmp/guard.sock
 | What | Where |
 |---|---|
 | Hooks of every kind, with `addon.Deny` for a validate hook's refusal | `Validate`, `Modify`, `Observe`, `System` |
-| Capabilities | `ProvideDNS`, `ProvideSignIn`, `ProvideSecondStep`, `ProvideNotifier`, and `Provide` for any method |
+| Capabilities | `ProvideDNS`, `ProvideSignIn`, `ProvideSecondStep`, `ProvideNotifier`, `ProvideAI`, `ProvideBilling` and `ProvideFailoverIPs`, and `Provide` for any method, such as importer's, whose bodies [spec/addon-protocol.json](../../spec/addon-protocol.json) describes |
 | Kinds an add-on adds, with the steps their plans may use | `Kind`, `addon.WriteFile`, `addon.EnsureDir`, `addon.RemovePath`, `addon.ReadFile`, `addon.StatPath`, `addon.ListDir`. A kind's `Secrets` are its secret fields, which hold references whose values `Panel.Secret` reads |
 | Routes and screens, and who asks for them | `Route`, `Screens`, `addon.RequestActor`, `addon.FrameOf` |
 | The panel's API, as the add-on and within its permissions | `addon.Panel`, from `addon.Connect`, with `List`, `All`, `Get`, `Create`, `Update`, `Delete`, `Action` and `Secret` |

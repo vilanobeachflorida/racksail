@@ -712,6 +712,129 @@ class ProvideTest(unittest.TestCase):
                 panel.provide("dns", "zones")
         self.assertEqual(sent, [("ops", "Disk full", "ntf_01")])
 
+    def test_a_helper_for_each_capability_the_protocol_describes(self):
+        # Importer, whose inventories hold the archive's items, takes provide
+        # and the bodies the document describes.
+        spec = pathlib.Path(__file__).resolve().parents[3] / "spec" / "addon-protocol.json"
+        described = {}
+        for path in json.loads(spec.read_text())["paths"]:
+            parts = path.split("/")
+            if len(parts) == 4 and parts[1] == "provide" and not parts[2].startswith("{") and parts[2] != "importer":
+                described.setdefault(parts[2], set()).add(parts[3])
+        self.assertTrue(described, "the protocol document describes no capability's methods")
+        addon = racksail_addon.Addon(MANIFEST)
+        for helper in (addon.provide_dns, addon.provide_sign_in, addon.provide_second_step, addon.provide_notifier,
+                       addon.provide_ai, addon.provide_billing, addon.provide_failover_ips):
+            helper(lambda settings: None)
+        for capability, methods in described.items():
+            self.assertEqual(set(addon._provides.get(capability, {})), methods, capability)
+
+    def test_ai(self):
+        addon = racksail_addon.Addon(MANIFEST)
+        rounds = []
+
+        class Model:
+            def __init__(self, settings):
+                if not racksail_addon.decode_settings(settings, ["apiKey"]).get("apiKey"):
+                    raise racksail_addon.Invalid("give the provider's API key")
+
+            def chat(self, round_):
+                rounds.append(round_)
+                last = round_["messages"][-1]
+                if last["role"] == "tool":
+                    return {"text": f"The tool said {last['content']}", "usage": {"input": 20, "output": 5}, "stop": "end_turn"}
+                # No arguments at all go out as an empty object.
+                return {"toolCalls": [{"id": "call_1", "name": round_["tools"][0]["name"]}], "usage": {"input": 12, "output": 4}}
+
+        addon.provide_ai(Model)
+        round_ = {"model": "large-2", "system": "Be brief.", "maxTokens": 512,
+                  "messages": [{"role": "user", "content": "Which sites are down?"}],
+                  "tools": [{"name": "list_sites", "description": "Lists the sites", "schema": {"type": "object"}}],
+                  # What a later panel adds to a round doesn't stop the model.
+                  "temperature": 0.2}
+        with FakePanel(addon) as panel:
+            answer = panel.provide("ai", "chat", {"apiKey": "k-123"}, round_)
+            self.assertEqual(answer, {"toolCalls": [{"id": "call_1", "name": "list_sites", "arguments": {}}],
+                                      "usage": {"input": 12, "output": 4}})
+            following = {**round_, "messages": round_["messages"] + [
+                {"role": "assistant", "toolCalls": answer["toolCalls"]},
+                {"role": "tool", "toolCallId": "call_1", "name": "list_sites", "content": "none"}]}
+            self.assertEqual(panel.provide("ai", "chat", {"apiKey": "k-123"}, following),
+                             {"text": "The tool said none", "usage": {"input": 20, "output": 5}, "stop": "end_turn"})
+            with self.assertRaisesRegex(Failure, "API key") as caught:
+                panel.provide("ai", "chat", {}, round_)
+            self.assertEqual(caught.exception.status, 422)
+            with self.assertRaisesRegex(Failure, "messages isn't a list"):
+                panel.provide("ai", "chat", {"apiKey": "k"}, {**round_, "messages": "hi"})
+            with self.assertRaisesRegex(Failure, "maxTokens isn't a number"):
+                panel.provide("ai", "chat", {"apiKey": "k"}, {**round_, "maxTokens": True})
+        self.assertEqual(rounds[0]["model"], "large-2")
+
+    def test_billing(self):
+        addon = racksail_addon.Addon(MANIFEST)
+        notices = {}
+
+        class Ledger:
+            def __init__(self, settings):
+                pass
+
+            def notify(self, notice):
+                if notice["account"]["slug"] == "unknown":
+                    raise racksail_addon.Failed(f"the billing system doesn't know {notice['account']['slug']}")
+                notices.setdefault(notice["id"], notice)
+
+        addon.provide_billing(Ledger)
+        notice = {"id": "evt_01", "event": "hosting.usage.monthly", "time": "2026-11-01T00:00:00Z", "plan": "starter",
+                  "account": {"id": "acct_01", "slug": "acme", "customer": "C-7", "service": "S-9"},
+                  "usage": [{"meter": "hosting.bandwidth", "unit": "bytes", "value": 5 << 30, "limit": 100 << 30}],
+                  "period": {"start": "2026-10-01T00:00:00Z", "end": "2026-11-01T00:00:00Z"}}
+        with FakePanel(addon) as panel:
+            self.assertEqual(panel.provide("billing", "notify", {}, notice), {})
+            # A notice sent again after a failure keeps its id.
+            self.assertEqual(panel.provide("billing", "notify", {}, notice), {})
+            with self.assertRaises(Failure) as caught:
+                panel.provide("billing", "notify", {}, {**notice, "id": "evt_02", "account": {"id": "acct_02", "slug": "unknown"}})
+            self.assertEqual(caught.exception.status, 502)
+            with self.assertRaisesRegex(Failure, "id isn't a string"):
+                panel.provide("billing", "notify", {}, {**notice, "id": 7})
+            with self.assertRaisesRegex(Failure, "account isn't an object"):
+                panel.provide("billing", "notify", {}, {**notice, "account": "acme"})
+        self.assertEqual(list(notices), ["evt_01"])
+        self.assertEqual(notices["evt_01"]["usage"][0]["value"], 5 << 30)
+
+    def test_failover_ips(self):
+        addon = racksail_addon.Addon(MANIFEST)
+        routes = {"198.51.100.40": "101", "2001:db8::1": ""}
+
+        class Floating:
+            def __init__(self, settings):
+                pass
+
+            def list(self):
+                return [{"address": a, "id": f"ip-{a}", **({"target": t} if t else {})} for a, t in routes.items()]
+
+            def route(self, address, server):
+                if address not in routes:
+                    raise racksail_addon.Error(f"the account has no address {address}", "floating.unknown_address", 404)
+                routes[address] = server
+
+        addon.provide_failover_ips(Floating)
+        with FakePanel(addon) as panel:
+            self.assertEqual(panel.provide("failover-ip", "list"), {"addresses": [
+                {"address": "198.51.100.40", "id": "ip-198.51.100.40", "target": "101"},
+                {"address": "2001:db8::1", "id": "ip-2001:db8::1"}]})
+            self.assertEqual(panel.provide("failover-ip", "route", {}, {"address": "2001:db8::1", "server": "102"}), {})
+            self.assertEqual(routes["2001:db8::1"], "102")
+            with self.assertRaises(Failure) as caught:
+                panel.provide("failover-ip", "route", {}, {"address": "203.0.113.9", "server": "102"})
+            self.assertEqual(caught.exception.status, 404)
+            for bad in ({"address": "not-an-address", "server": "102"}, {"address": 3325256745, "server": "102"},
+                        {"address": "198.51.100.40"}):
+                with self.assertRaisesRegex(Failure, "needs an address and a server"):
+                    panel.provide("failover-ip", "route", {}, bad)
+            with self.assertRaisesRegex(Failure, "doesn't take"):
+                panel.provide("failover-ip", "route", {}, {"address": "198.51.100.40", "server": "102", "zone": "x"})
+
 
 def request(method, path, body=b"", chunked=False, keep_alive=False, chunks=None):
     head = f"{method} {path} HTTP/1.1\r\nHost: addon\r\nContent-Type: application/json\r\n"

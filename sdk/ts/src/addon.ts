@@ -5,6 +5,7 @@
  */
 import { existsSync, unlinkSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { isIP } from "node:net";
 import { checkSteps } from "./kinds.ts";
 import type { Capability, HookDecl, KindDecl, Manifest, ManifestInput, RouteDecl } from "./manifest.ts";
 import { apiVersions, levels, matchPoint, permissionFields, topFields, validateManifest } from "./manifest.ts";
@@ -354,6 +355,126 @@ export interface Notifier {
   send(message: Message): Promise<void> | void;
 }
 
+/** One round of a conversation the assistant has, for a model: the conversation so far and the tools the model may call. */
+export interface AIChatRequest {
+  /** The model, by the name the provider gives it. */
+  model: string;
+  /** The instructions the model follows. */
+  system?: string;
+  /** The conversation so far, oldest first. */
+  messages: AIMessage[];
+  tools?: AITool[];
+  /** The most tokens the answer may take. */
+  maxTokens: number;
+}
+
+/** One message of a conversation: the person's, the model's with the tools it called, or a tool's result, which toolCallId and name say the call of. */
+export interface AIMessage {
+  role: "user" | "assistant" | "tool";
+  content?: string;
+  toolCalls?: AIToolCall[];
+  toolCallId?: string;
+  name?: string;
+}
+
+/** A model's call of a tool, with its arguments as a JSON object. */
+export interface AIToolCall {
+  id: string;
+  name: string;
+  arguments: JSONObject;
+}
+
+/** A tool a model may call, with the JSON Schema of its arguments. */
+export interface AITool {
+  name: string;
+  description?: string;
+  schema: JSONValue;
+}
+
+/** A model's whole answer to a round: what it wrote, the tools it calls, of those the round offers and each with an ID of its own, and what the round cost. */
+export interface AIChatAnswer {
+  text?: string;
+  toolCalls?: AIToolCall[];
+  usage: AIUsage;
+  /** Why the model stopped, as the provider puts it. */
+  stop?: string;
+}
+
+/** What a round cost, in tokens. */
+export interface AIUsage {
+  input: number;
+  output: number;
+}
+
+/** A model provider the assistant asks. */
+export interface AIProvider {
+  /** Answers one round of a conversation. */
+  chat(request: AIChatRequest): Promise<AIChatAnswer> | AIChatAnswer;
+}
+
+/** What happened to an account a billing system bills, as the hosting module tells it: an account opened, suspended or moved to another plan, a limit reached, or a month's usage. */
+export interface BillingNotice {
+  /** The same every time the notice is sent, so repeats can be dropped. */
+  id: string;
+  /** The hosting module's event, such as hosting.customer.suspended, or hosting.usage.monthly for a month's usage. */
+  event: string;
+  /** When it happened, in RFC 3339. */
+  time: string;
+  account: BillingAccount;
+  /** The code of the plan the account is on. */
+  plan?: string;
+  /** Why it happened, such as over_limit for a suspension. */
+  reason?: string;
+  usage?: BillingUsage[];
+  /** The month a usage report covers. */
+  period?: BillingPeriod;
+}
+
+/** An account the way both sides know it: customer and service are the billing system's own references, as it gave them when it opened the account. */
+export interface BillingAccount {
+  id: string;
+  slug: string;
+  customer?: string;
+  service?: string;
+}
+
+/** An account's usage on one meter, such as hosting.bandwidth; limit is the plan's, left out when there is none. */
+export interface BillingUsage {
+  meter: string;
+  unit: "count" | "bytes" | "bytes-per-month" | "per-hour";
+  value: number;
+  limit?: number;
+}
+
+/** The stretch of time a report covers, in RFC 3339, end not included. */
+export interface BillingPeriod {
+  start: string;
+  end: string;
+}
+
+/** A billing system the hosting module keeps informed about the accounts it bills. */
+export interface BillingSystem {
+  notify(notice: BillingNotice): Promise<void> | void;
+}
+
+/** A movable address at a hosting provider, or the network of a floating IPv6 block, with the provider's ID of the server it is routed to. */
+export interface FailoverAddress {
+  address: string;
+  target?: string;
+  id?: string;
+}
+
+/**
+ * An account at a hosting provider whose floating or failover addresses can
+ * be routed to any of its servers, which go by the provider's IDs of them.
+ */
+export interface FailoverIPs {
+  /** Lists the account's movable addresses, each once. */
+  list(): Promise<FailoverAddress[]> | FailoverAddress[];
+  /** Routes an address to a server. */
+  route(address: string, server: string): Promise<void> | void;
+}
+
 /** Where the add-on reports what goes wrong; the console by default, which systemd's journal keeps. */
 export interface Logger {
   warn(message: string): void;
@@ -594,6 +715,53 @@ export class Addon {
         if (typeof (message[key] ?? "") !== "string") throw invalid(`the message can't be read: ${key} isn't a string`);
       }
       await (await open(s)).send(message as unknown as Message);
+      return {};
+    });
+  }
+
+  /**
+   * Provides ai: the assistant sends each round of a conversation to the
+   * provider open returns. The panel refuses an answer that calls a tool the
+   * round didn't offer or gives two calls one ID, and runs the calls with the
+   * permissions of the person asking.
+   */
+  provideAI(open: Opener<AIProvider>): void {
+    this.provide("ai", "chat", async (s, round) => {
+      // A round may carry more than this SDK knows of, which the model does without.
+      if (!isObject(round)) throw invalid("the round can't be read: it isn't an object");
+      if (typeof round["model"] !== "string") throw invalid("the round can't be read: model isn't a string");
+      if (!Array.isArray(round["messages"]) || !round["messages"].every(isObject)) throw invalid("the round can't be read: messages isn't a list of messages");
+      if (typeof round["maxTokens"] !== "number") throw invalid("the round can't be read: maxTokens isn't a number");
+      const answer = await (await open(s)).chat(round as unknown as AIChatRequest);
+      const out: AIChatAnswer = { ...answer };
+      if (answer.toolCalls) out.toolCalls = answer.toolCalls.map((c) => ({ ...c, arguments: c.arguments ?? {} }));
+      return out;
+    });
+  }
+
+  /** Provides billing: the hosting module tells the billing system open returns what happens to the accounts it bills. A notice that fails comes again later with the same id. */
+  provideBilling(open: Opener<BillingSystem>): void {
+    this.provide("billing", "notify", async (s, notice) => {
+      // The hosting module may tell more than this SDK knows of.
+      if (!isObject(notice)) throw invalid("the notice can't be read: it isn't an object");
+      for (const key of ["id", "event", "time"]) {
+        if (typeof notice[key] !== "string") throw invalid(`the notice can't be read: ${key} isn't a string`);
+      }
+      if (!isObject(notice["account"])) throw invalid("the notice can't be read: account isn't an object");
+      await (await open(s)).notify(notice as unknown as BillingNotice);
+      return {};
+    });
+  }
+
+  /** Provides failover-ip with the provider account open returns, whose addresses the network module moves to the server it runs on. */
+  provideFailoverIPs(open: Opener<FailoverIPs>): void {
+    this.provide("failover-ip", "list", async (s) => ({ addresses: [...(await (await open(s)).list())] }));
+    this.provide("failover-ip", "route", async (s, i) => {
+      const call = strict(i, ["address", "server"], "the route call");
+      const address = str(call, "address", "the route call");
+      const server = str(call, "server", "the route call");
+      if (!isIP(address) || !server) throw invalid("the route call needs an address and a server");
+      await (await open(s)).route(address, server);
       return {};
     });
   }
