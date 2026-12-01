@@ -131,6 +131,8 @@ The panel refuses a manifest, with the reason, when:
 - a route's path starts with `/ui/` or `/frames/`, where the panel serves the add-on's [screens](../ui-extensions/#screens);
 - its `id` isn't the id the add-on is installed under.
 
+The panel checks the manifests of installed add-ons again each time it starts, so a check a newer Racksail adds, such as the one on hooks that cover the same points, applies to add-ons installed before it too. An add-on that no longer passes doesn't start, and the kinds it adds are left out, their resources kept, until a version of it that passes is installed; its status says why.
+
 An add-on an account owner installs, a `core.account_addon`, also may not ask for `system` hooks or `override`, provide a capability, or attach to a point outside the change pipeline, such as `core.boot` or `auth.login.validate`; see [Permissions and sandboxing](../permissions/#add-ons-of-an-account).
 
 `go run ./catalog/tool validate` checks the manifests of a catalog's add-ons the same way, and that each one's id, version and license are those of its recipe; see [Publishing add-ons](../publishing/).
