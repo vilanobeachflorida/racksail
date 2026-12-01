@@ -113,7 +113,12 @@ describe("the setup wizard", () => {
       "GET /api/v1/modules/profiles": () =>
         json({
           profiles: [
-            { id: "minimal", name: "Minimal", description: "Only the network module.", modules: ["network"] },
+            {
+              id: "minimal",
+              name: "Minimal",
+              description: "Only the network module.",
+              modules: ["network"],
+            },
           ],
         }),
       "POST /api/v1/modules/profiles/minimal": () =>
@@ -156,12 +161,12 @@ describe("the setup wizard", () => {
     });
     const key = await screen.findByRole("heading", { name: "The backup key" });
     const destination = screen.getByRole("heading", { name: "Where backups go" });
-    expect(key.compareDocumentPosition(destination) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      key.compareDocumentPosition(destination) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Make the backup key" })).toBeInTheDocument();
     // The panel refuses a destination until there is a key, so it isn't asked for yet.
-    expect(
-      screen.getByText(/a destination comes once the key is kept/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/a destination comes once the key is kept/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Preview and add" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
   });
