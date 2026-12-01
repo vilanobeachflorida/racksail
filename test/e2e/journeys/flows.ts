@@ -21,13 +21,13 @@ export function preview(page: Page, title?: string | RegExp): Locator {
 export async function applyPreview(page: Page, title?: string | RegExp): Promise<void> {
   const dialog = preview(page, title).last();
   await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "Apply", exact: true }).click();
-  const confirm = page.getByRole("alertdialog", { name: /^Apply / });
-  const asked = await confirm
-    .waitFor({ timeout: 1_500 })
-    .then(() => true)
-    .catch(() => false);
-  if (asked) {
+  const apply = dialog.getByRole("button", { name: "Apply", exact: true });
+  // The button says when applying asks to confirm first, by the dialog it opens.
+  const asks = (await apply.getAttribute("aria-haspopup")) === "dialog";
+  await apply.click();
+  if (asks) {
+    const confirm = page.getByRole("alertdialog", { name: /^Apply / });
+    await expect(confirm).toBeVisible();
     const typed = confirm.locator("label code");
     if ((await typed.count()) > 0) {
       await confirm.getByRole("textbox").fill((await typed.first().innerText()).trim());

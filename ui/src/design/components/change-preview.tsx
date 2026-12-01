@@ -482,6 +482,8 @@ export function ChangePreview({
             {onApply ? (
               <Button
                 variant={confirm ? "destructive" : "default"}
+                // Applying a change that asks to be confirmed opens a dialog first.
+                aria-haspopup={confirm ? "dialog" : undefined}
                 disabled={conflicts.length > 0}
                 busy={applying}
                 onClick={() => (confirm ? setConfirming(true) : void apply())}

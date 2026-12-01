@@ -195,6 +195,17 @@ describe("the change preview", () => {
     expect(await screen.findByRole("alertdialog")).toHaveTextContent("Type site_01 to confirm");
   });
 
+  it("says on its Apply button whether applying asks to confirm first", () => {
+    const { unmount } = renderWithProviders(<ChangePreview changeSet={base} onApply={() => {}} />);
+    expect(screen.getByRole("button", { name: "Apply" })).not.toHaveAttribute("aria-haspopup");
+    unmount();
+    renderWithProviders(<ChangePreview changeSet={deletion} onApply={() => {}} />);
+    expect(screen.getByRole("button", { name: "Apply" })).toHaveAttribute(
+      "aria-haspopup",
+      "dialog",
+    );
+  });
+
   it("names the resource a change set is about", () => {
     const update = base.changes?.[1];
     expect(confirmationTarget(deletion)?.id).toBe("site_01");
