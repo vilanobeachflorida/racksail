@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 // The generic screens every kind gets, against racksail dev, which signs
 // everyone in: a webhook created through the change preview, edited, the
@@ -16,6 +16,19 @@ function hookURL(name: string): string {
 /** A toast that says it, from Sonner's list of them. */
 function toast(page: Page, text: string) {
   return page.locator("[data-sonner-toast]").filter({ hasText: text });
+}
+
+/**
+ * Shows every item of the home screen's inbox, once it has loaded: it shows
+ * the first five until asked for the rest, and other tests' items may come
+ * before this one's.
+ */
+async function showWholeInbox(inbox: Locator): Promise<void> {
+  await expect(inbox).toHaveAttribute("aria-busy", "false");
+  const all = inbox.getByRole("button", { name: /^Show all/ });
+  if (await all.isVisible()) {
+    await all.click();
+  }
 }
 
 /** Creates a webhook through its form and preview, waits for its page, and returns its ID. */
@@ -132,7 +145,11 @@ test("shows what needs attention on the home screen", async ({ page }) => {
   await page.goto("/");
   const inbox = page.getByRole("region", { name: /Needs your attention/ });
   const item = inbox.getByRole("listitem", { name: `Webhook ${url} works only in part` });
-  await expect(item).toBeVisible();
+  // Items other tests make meanwhile can push it past the first five again.
+  await expect(async () => {
+    await showWholeInbox(inbox);
+    await expect(item).toBeVisible({ timeout: 1_000 });
+  }).toPass();
   await expect(item.getByText("The last 5 attempts to send events failed.")).toBeVisible();
 
   // It opens the webhook, and once that's gone, so is what it needed.
@@ -140,7 +157,7 @@ test("shows what needs attention on the home screen", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: url })).toBeVisible();
   await deleteWebhook(page, url);
   await page.goto("/");
-  await expect(inbox).toBeVisible();
+  await showWholeInbox(inbox);
   await expect(item).toHaveCount(0);
 });
 
