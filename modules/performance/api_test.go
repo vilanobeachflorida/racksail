@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,7 +13,9 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/humatest"
 
+	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -116,4 +119,54 @@ func TestMeasuringNowIsOnceAMinute(t *testing.T) {
 		t.Errorf("a measurement that failed answered %d", code)
 	}
 	refused(shop.ID, false, 60)
+}
+
+// The assistant's brief holds only the hints of the kinds of the tools it
+// offers, so every operation the module adds is named by a hint of its own
+// kind, the one-click page cache's under web hosting's sites. The hints are
+// about the module's kinds and their actions, or the sites it adds to.
+func TestHintsNameEveryOperation(t *testing.T) {
+	_, a := humatest.New(t)
+	m := New()
+	m.RegisterAPI(a, &modules.Services{})
+	hints := m.Hints()
+	count := 0
+	for p, item := range a.OpenAPI().Paths {
+		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete} {
+			if op == nil {
+				continue
+			}
+			count++
+			kind, _ := op.Extensions[api.ExtKind].(string)
+			if !slices.ContainsFunc(hints, func(h modules.Hint) bool { return h.Kind == kind && strings.Contains(h.Description, op.OperationID) }) {
+				t.Errorf("no hint about %q names %s (%s)", kind, op.OperationID, p)
+			}
+		}
+	}
+	if count != 9 {
+		t.Errorf("%d operations, want 9", count)
+	}
+	for _, h := range hints {
+		if h.Description == "" || len(h.Examples) == 0 {
+			t.Errorf("the hint about %s %s needs a description and examples", h.Kind, h.Action)
+		}
+		if h.Kind == kindSite && h.Action == "" {
+			continue
+		}
+		i := slices.IndexFunc(kinds, func(k store.Kind) bool { return k.Info().Name == h.Kind })
+		if i < 0 {
+			t.Errorf("a hint is about %q, which isn't one of the module's kinds", h.Kind)
+			continue
+		}
+		if _, ok := kinds[i].Info().Action(h.Action); h.Action != "" && !ok {
+			t.Errorf("a hint is about %s's action %q, which it doesn't have", h.Kind, h.Action)
+		}
+	}
+	for _, k := range kinds {
+		for _, act := range k.Info().Actions {
+			if !slices.ContainsFunc(hints, func(h modules.Hint) bool { return h.Kind == k.Info().Name && h.Action == act.Name }) {
+				t.Errorf("%s's action %s has no hint", k.Info().Name, act.Name)
+			}
+		}
+	}
 }
