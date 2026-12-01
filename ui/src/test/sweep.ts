@@ -37,14 +37,16 @@ export const routerScreens: readonly string[] = [
   ...new Set(routes.filter((r) => !generic.test(r)).map(address)),
 ];
 
-/** Every module's settings pages. */
-export const settingsScreens: readonly string[] = [];
+const settings: string[] = [];
 for (const module of modules) {
   const rest = hasRest(module) ? (await module.rest()).default : module;
   for (const page of rest.settings ?? []) {
-    settingsScreens.push(`/settings/${module.id}/${page.id}`);
+    settings.push(`/settings/${module.id}/${page.id}`);
   }
 }
+
+/** Every module's settings pages. */
+export const settingsScreens: readonly string[] = settings;
 
 const own = new Set([...routerScreens, ...settingsScreens]);
 const shown = kinds.filter((kind) => !kind.ui.hidden);

@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { Blocks } from "lucide-react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { shellMessages } from "@/lib/i18n";
+import type { ModuleId } from "@/modules/registry";
+import type { ModuleEntry } from "@/modules/types";
 import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 
@@ -141,13 +143,14 @@ describe("the modules page", () => {
           ],
         }),
     });
-    const notes = {
-      id: "notes",
+    // The registry doesn't know the fictional module this file's panel has.
+    const notes: ModuleEntry = {
+      id: "notes" as ModuleId,
       name: { id: "test.notes.name" },
       rest: async () => ({
         default: { description: { id: "test.notes.description" }, icon: Blocks },
       }),
-    } as const;
+    };
     renderShell({
       modules: [notes],
       messages: {
