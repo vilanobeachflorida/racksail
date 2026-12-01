@@ -43,7 +43,14 @@ export function CommandInput({
   );
 }
 
-export function CommandList({ className, ...props }: ComponentProps<typeof CommandPrimitive.List>) {
+/**
+ * The commands that match, under a name of their own: cmdk's, when it's
+ * given none, is English.
+ */
+export function CommandList({
+  className,
+  ...props
+}: ComponentProps<typeof CommandPrimitive.List> & { label: string }) {
   return (
     <CommandPrimitive.List
       data-slot="command-list"

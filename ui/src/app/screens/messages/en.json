@@ -226,6 +226,7 @@
   "app.generalSettings.timeZoneHelp": "Times show in this time zone. The server keeps them in UTC either way.",
   "app.generalSettings.timeZoneBrowser": "This browser's time zone ({zone})",
   "app.generalSettings.timeZoneSearch": "Find a time zone",
+  "app.generalSettings.timeZones": "Time zones",
   "app.generalSettings.timeZoneNone": "No time zone has that name.",
   "app.generalSettings.languageProfile": "As in your profile ({language})",
   "app.generalSettings.clock": "Clock",

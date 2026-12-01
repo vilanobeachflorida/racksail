@@ -272,6 +272,7 @@ export const generalMessages = {
   timeZoneHelp: m("app.generalSettings.timeZoneHelp"),
   timeZoneBrowser: m("app.generalSettings.timeZoneBrowser"),
   timeZoneSearch: m("app.generalSettings.timeZoneSearch"),
+  timeZones: m("app.generalSettings.timeZones"),
   timeZoneNone: m("app.generalSettings.timeZoneNone"),
   languageProfile: m("app.generalSettings.languageProfile"),
   clock: m("app.generalSettings.clock"),
