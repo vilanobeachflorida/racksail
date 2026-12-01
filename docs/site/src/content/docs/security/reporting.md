@@ -44,7 +44,7 @@ These belong elsewhere:
 
 ## Supported versions
 
-There is no release yet. Once there is, security fixes go to the latest stable release and to the beta and nightly channels, which servers receive as described in [Updates](../../install/updates/).
+There is no stable release yet, only nightly builds of `main`, which get security fixes with everything else that lands there. Once there is, security fixes go to the latest stable release and to the beta and nightly channels, which servers receive as described in [Updates](../../install/updates/).
 
 ## Safe harbor
 
