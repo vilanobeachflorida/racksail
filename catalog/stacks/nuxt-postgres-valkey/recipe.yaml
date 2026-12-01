@@ -58,7 +58,7 @@ downloads:
 resources:
   - name: postgres
     kind: databases.server
-    spec: {name: "${inputs.name}-db", engine: postgresql, version: "17", description: "PostgreSQL for ${inputs.domain}"}
+    spec: {name: "${inputs.name}-db", engine: postgresql, version: "17", description: "PostgreSQL for the site ${inputs.name}"}
   - name: valkey
     kind: databases.server
     spec:
@@ -68,10 +68,10 @@ resources:
       memoryMB: 128
       persistence: none
       eviction: allkeys-lru
-      description: Valkey cache for ${inputs.domain}
+      description: Valkey cache for the site ${inputs.name}
   - name: database
     kind: databases.database
-    spec: {server: "${resources.postgres.id}", name: app, description: "The database of ${inputs.domain}"}
+    spec: {server: "${resources.postgres.id}", name: app, description: "The database of the site ${inputs.name}"}
     dependsOn: [postgres]
   - name: user
     kind: databases.user
@@ -80,7 +80,7 @@ resources:
       username: app
       password: "${inputs.databasePassword}"
       grants: [{database: "${resources.database.id}", access: all}]
-      description: The user ${inputs.domain} connects as
+      description: The user the site ${inputs.name} connects as
     dependsOn: [database]
   - name: site
     kind: web.site
