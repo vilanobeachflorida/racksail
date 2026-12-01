@@ -64,8 +64,8 @@ export async function moduleOn(request: APIRequestContext, id: string): Promise<
 /**
  * Turns modules on through the API, with what they need, as the modules'
  * switches do, for journeys about what comes after; the setup and modules
- * journeys turn them on in the panel. Each is on before the next is asked
- * for, since turning one on turns on what it needs that is still off.
+ * journeys turn them on in the panel. They are all asked for before any is
+ * on: one that needs a module still turning on waits for it.
  */
 export async function turnOn(request: APIRequestContext, ...ids: string[]): Promise<void> {
   for (const id of ids) {
@@ -73,7 +73,13 @@ export async function turnOn(request: APIRequestContext, ...ids: string[]): Prom
       continue;
     }
     const answer = await request.post(`/api/v1/modules/${id}/actions/turn_on`, { data: {} });
+    // A module asked for before may have turned it on, as one it needs, meanwhile.
+    if (answer.status() === 409 && (await moduleOn(request, id))) {
+      continue;
+    }
     expect(answer.ok(), await answer.text()).toBe(true);
+  }
+  for (const id of ids) {
     await expect.poll(() => moduleOn(request, id), { timeout: 60_000, message: `${id} turns on` }).toBe(true);
   }
 }
