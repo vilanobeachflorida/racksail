@@ -106,7 +106,7 @@ downloads:
 | `gpg` | The name of a vendor's OpenPGP key the panel has, which a module adds. Recipes name keys and never carry them |
 | `sigstore` | The signer's identity, then after a space the OIDC issuer; GitHub Actions when there is none. The Sigstore bundle at `url` is checked against Sigstore's trusted root as Racksail pins it |
 
-New upstream releases wait a few days before an official recipe offers them, unless they fix a security problem. `go run ./catalog/tool pin -write <item>` downloads what a recipe lists and fills in the checksums and sizes.
+New upstream releases wait a few days before an official recipe offers them, unless they fix a security problem. A recipe that starts from a commit of a starter project, rather than a release, pins GitHub's archive of the commit and carries the day of the commit, in UTC, as its version, such as `2026.11.09`; its commits have no release time to wait from, so a new commit comes on the next run, reviewed like any update. `go run ./catalog/tool pin -write <item>` downloads what a recipe lists and fills in the checksums and sizes, and the day of the commit such a recipe starts from.
 
 ## Health checks
 
