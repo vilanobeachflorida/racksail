@@ -94,7 +94,12 @@ export default function ResellerEditor() {
   }
   if (!isNew && (reseller.isError || !reseller.data)) {
     return (
-      <ErrorState headingLevel={1} title={t(m("hosting.reseller.failed"))} error={reseller.error} />
+      <ErrorState
+        headingLevel={1}
+        title={t(m("hosting.reseller.failed"))}
+        error={reseller.error}
+        onRetry={() => void reseller.refetch()}
+      />
     );
   }
   const set = (patch: Partial<ResellerSpec>) => setDraft((d) => ({ ...d, ...patch }));
@@ -145,7 +150,7 @@ export default function ResellerEditor() {
           <p className="text-muted-foreground text-sm">{t(m("hosting.reseller.editHelp"))}</p>
         </div>
         <Button type="submit" form={formId} disabled={!draft.name.trim()}>
-          {t(m("hosting.reseller.save"))}
+          {t(m("hosting.preview"))}
         </Button>
       </header>
       <form id={formId} className="flex flex-col gap-6" onSubmit={save}>
@@ -181,6 +186,13 @@ export default function ResellerEditor() {
             m(admin ? "hosting.reseller.allocationHelp" : "hosting.reseller.allocationGiven"),
           )}
         >
+          {meters.isError ? (
+            <ErrorState
+              title={t(m("hosting.plan.metersFailed"))}
+              error={meters.error}
+              onRetry={() => void meters.refetch()}
+            />
+          ) : null}
           <div className="grid gap-4 md:grid-cols-3">
             <Field label={t(m("hosting.reseller.accounts"))}>
               <Input

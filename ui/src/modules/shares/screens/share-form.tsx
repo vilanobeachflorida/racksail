@@ -258,6 +258,7 @@ function ShareForm() {
         className="mx-auto max-w-3xl"
         title={intl.formatMessage(m("shares.share.failed"))}
         error={existing.error}
+        headingLevel={1}
         onRetry={() => void existing.refetch()}
       />
     );
@@ -330,6 +331,7 @@ function Form({ share }: { share?: Share }) {
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <header className="flex flex-col gap-3">
         <Link
+          activeOptions={{ exact: true }}
           to={share ? paths.share(share.id) : paths.shares}
           className="flex w-fit items-center gap-1 text-muted-foreground text-sm hover:text-foreground"
         >
@@ -861,7 +863,7 @@ function Form({ share }: { share?: Share }) {
           {intl.formatMessage(m(share ? "shares.form.save" : "shares.form.submit"))}
         </Button>
         <Button asChild variant="ghost">
-          <Link to={share ? paths.share(share.id) : paths.shares}>
+          <Link activeOptions={{ exact: true }} to={share ? paths.share(share.id) : paths.shares}>
             {intl.formatMessage(m("shares.form.cancel"))}
           </Link>
         </Button>

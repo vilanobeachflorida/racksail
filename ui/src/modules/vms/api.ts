@@ -59,6 +59,7 @@ export function useVmsKinds() {
     kinds: kinds.data ?? [],
     pending: kinds.isPending,
     error: kinds.error,
+    refetch: () => void kinds.refetch(),
   };
 }
 

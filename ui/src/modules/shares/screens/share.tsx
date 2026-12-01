@@ -68,6 +68,7 @@ function ShareScreen() {
         className="mx-auto max-w-4xl"
         title={intl.formatMessage(m("shares.share.failed"))}
         error={error}
+        headingLevel={1}
         onRetry={() => void refetch()}
       />
     );
@@ -109,6 +110,7 @@ function ShareScreen() {
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <header className="flex flex-col gap-3">
         <Link
+          activeOptions={{ exact: true }}
           to={paths.shares}
           className="flex w-fit items-center gap-1 text-muted-foreground text-sm hover:text-foreground"
         >

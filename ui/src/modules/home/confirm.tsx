@@ -3,8 +3,6 @@ import { useState } from "react";
 import { useIntl } from "react-intl";
 import { useStepUp } from "@/app/identity/step-up";
 import { Button } from "@/design/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
-import { EmptyState } from "@/design/components/ui/states";
 import { HomeMessages } from "./catalog";
 import { m } from "./m";
 
@@ -44,12 +42,20 @@ export function Confirm({
   const intl = useIntl();
   const [id] = useState(signInId);
   const [asking, setAsking] = useState(false);
+  // The screen's title says what it's for in both cases: confirming, or
+  // finding there's nothing to confirm.
+  const title = (
+    <h1 className="flex items-center gap-2 font-semibold text-2xl">
+      <ShieldCheck className="size-6 shrink-0" aria-hidden="true" />
+      {intl.formatMessage(m("home.confirm.title"))}
+    </h1>
+  );
   if (id === "") {
     return (
-      <EmptyState
-        title={intl.formatMessage(m("home.confirm.title"))}
-        description={intl.formatMessage(m("home.confirm.none"))}
-      />
+      <div className="mx-auto flex w-full max-w-lg flex-col gap-2">
+        {title}
+        <p className="text-muted-foreground">{intl.formatMessage(m("home.confirm.none"))}</p>
+      </div>
     );
   }
   const goOn = async () => {
@@ -61,25 +67,20 @@ export function Confirm({
     setAsking(false);
   };
   return (
-    <Card className="mx-auto w-full max-w-lg" aria-labelledby="home-confirm-title">
-      <CardHeader>
-        <CardTitle id="home-confirm-title" className="flex items-center gap-2">
-          <ShieldCheck className="size-4" aria-hidden="true" />
-          {intl.formatMessage(m("home.confirm.title"))}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <p className="text-sm">{intl.formatMessage(m("home.confirm.lead"))}</p>
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={() => void goOn()} disabled={asking}>
-            {intl.formatMessage(m("home.confirm.goOn"))}
-          </Button>
-          <Button variant="ghost" onClick={() => go(signInStep(id, true))}>
-            {intl.formatMessage(m("home.confirm.back"))}
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+    <div className="mx-auto flex w-full max-w-lg flex-col gap-6">
+      <header className="flex flex-col gap-2">
+        {title}
+        <p className="text-muted-foreground">{intl.formatMessage(m("home.confirm.lead"))}</p>
+      </header>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => void goOn()} disabled={asking}>
+          {intl.formatMessage(m("home.confirm.goOn"))}
+        </Button>
+        <Button variant="ghost" onClick={() => go(signInStep(id, true))}>
+          {intl.formatMessage(m("home.confirm.back"))}
+        </Button>
+      </div>
+    </div>
   );
 }
 

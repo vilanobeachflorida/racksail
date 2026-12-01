@@ -49,6 +49,8 @@ function Details({ me }: { me: Me }) {
     setEmail(me.email ?? "");
     setLocale(me.locale || browser);
   }, [me]);
+  const changed =
+    name !== me.name || email !== (me.email ?? "") || locale !== (me.locale || browser);
   const save = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
@@ -132,7 +134,14 @@ function Details({ me }: { me: Me }) {
           </Select>
         </Field>
         {error ? <Alert tone="danger">{failureMessage(intl, error)}</Alert> : null}
-        <Button type="submit" busy={busy} className="self-start">
+        {/* The page has a form per part: only one being changed shows its
+            button as the primary action. */}
+        <Button
+          type="submit"
+          variant={changed ? "default" : "outline"}
+          busy={busy}
+          className="self-start"
+        >
           {intl.formatMessage(t.save)}
         </Button>
       </form>
@@ -241,7 +250,13 @@ function Password({ me }: { me: Me }) {
           </Label>
         </div>
         {error ? <Alert tone="danger">{failureMessage(intl, error)}</Alert> : null}
-        <Button type="submit" busy={busy} disabled={mismatch} className="self-start">
+        <Button
+          type="submit"
+          variant={next !== "" ? "default" : "outline"}
+          busy={busy}
+          disabled={mismatch}
+          className="self-start"
+        >
           {intl.formatMessage(me.passwordSet ? t.passwordChange : t.passwordAdd)}
         </Button>
       </form>

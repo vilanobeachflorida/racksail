@@ -359,7 +359,7 @@ describe("the marketplace's screens", () => {
     await userEvent.type(screen.getByRole("textbox", { name: /Title/ }), "Welcome");
     await userEvent.type(screen.getByLabelText(/Password/), "correct horse battery");
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Review the change" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Preview the change" }));
     await waitFor(() => expect(sent.some((r) => r.path === "/api/v1/catalog/install")).toBe(true));
     const request = sent.find((r) => r.path === "/api/v1/catalog/install");
     expect(request?.search).toContain("dryRun=true");
@@ -381,7 +381,7 @@ describe("the marketplace's screens", () => {
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: /I accept the license of Shop/ }));
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Review the change" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Preview the change" }));
     await waitFor(() => expect(sent.some((r) => r.path === "/api/v1/catalog/install")).toBe(true));
     expect(sent.find((r) => r.path === "/api/v1/catalog/install")?.body).toMatchObject({
       scope: { level: "server" },
@@ -407,7 +407,7 @@ describe("the marketplace's screens", () => {
       screen.getByRole("checkbox", { name: "I approve everything Site notes asks for" }),
     );
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Review the change" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
       expect(sent.some((r) => r.path === "/api/v1/marketplace/addons")).toBe(true),
     );
@@ -435,7 +435,7 @@ describe("the marketplace's screens", () => {
     expect(sent.find((r) => r.path.endsWith("/upgrade"))?.search).toContain("dryRun=true");
     await userEvent.keyboard("{Escape}");
     await userEvent.click(screen.getByRole("switch", { name: "Keep what holds data" }));
-    await userEvent.click(screen.getByRole("button", { name: "Review the uninstall" }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview the uninstall" }));
     await waitFor(() => expect(sent.some((r) => r.path.endsWith("/uninstall"))).toBe(true));
     expect(sent.find((r) => r.path.endsWith("/uninstall"))?.body).toEqual({ keepData: false });
     expect(screen.getByText("c".repeat(64))).toBeInTheDocument();
@@ -483,7 +483,7 @@ describe("the marketplace's screens", () => {
     expect(screen.getByText("Can't be fetched")).toBeInTheDocument();
     expect(await screen.findByText((await fingerprint(officialKey)) ?? "")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Add a catalog" }));
-    await userEvent.click(screen.getByRole("button", { name: "Review the change" }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(await screen.findByText("Paste the catalog's public key.")).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: /Title/ }), "Beta apps");
     await userEvent.type(screen.getByRole("textbox", { name: /Name/ }), "beta");
@@ -492,7 +492,7 @@ describe("the marketplace's screens", () => {
       screen.getByRole("textbox", { name: /Public key/ }),
       `# beta\n${officialKey}`,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Review the change" }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
       expect(sent.some((r) => r.method === "POST" && r.path === "/api/v1/core/catalogs")).toBe(
         true,

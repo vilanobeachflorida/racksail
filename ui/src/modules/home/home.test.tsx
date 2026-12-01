@@ -671,7 +671,7 @@ describe("the sensor settings", () => {
     });
     renderPart(SensorSettings, {}, api, undefined, shellOnly);
     expect(await screen.findByText("CPU fan")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview the change" })).toBeDisabled();
     await userEvent.click(screen.getByRole("combobox", { name: "Sensor" }));
     await userEvent.click(
       await screen.findByRole("option", { name: /Package id 0 on coretemp-isa-0000/ }),
@@ -679,7 +679,7 @@ describe("the sensor settings", () => {
     await userEvent.type(screen.getByLabelText("Above"), "85");
     await userEvent.click(screen.getByRole("button", { name: "Add the alert" }));
     expect(screen.getByText("Package id 0")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
     const dialog = await screen.findByRole("dialog");
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual({

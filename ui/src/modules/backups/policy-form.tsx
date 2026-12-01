@@ -3,13 +3,15 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { useIntl } from "react-intl";
 import { createResource, updateResource } from "@/app/screens/resources/api";
 import { resourceTitle } from "@/app/screens/resources/kinds";
-import { useResourceList } from "@/app/screens/resources/queries";
+import { isForbidden, useResourceList } from "@/app/screens/resources/queries";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent } from "@/design/components/ui/card";
 import { Checkbox, RadioGroup, RadioGroupItem, Switch } from "@/design/components/ui/choice";
 import { Alert } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
 import { Input, Textarea } from "@/design/components/ui/input";
+import { Skeleton } from "@/design/components/ui/skeleton";
+import { ErrorState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
 import {
   base,
@@ -144,7 +146,7 @@ function PolicyForm({ policy }: { policy?: Policy }) {
   };
   return (
     <form className="flex flex-col gap-6" onSubmit={submit}>
-      {ready.length === 0 ? (
+      {ready.length === 0 && !destinations.error && !destinations.pending ? (
         <Alert
           tone="warning"
           title={intl.formatMessage(m("backups.policyForm.noDestinations"))}
@@ -171,6 +173,7 @@ function PolicyForm({ policy }: { policy?: Policy }) {
               readOnly={policy !== undefined}
               pattern="[a-z][a-z0-9\-]{0,39}"
               placeholder="nightly"
+              translate="no"
               onChange={(e) => setName(e.target.value.toLowerCase())}
             />
           </Field>
@@ -208,7 +211,13 @@ function PolicyForm({ policy }: { policy?: Policy }) {
                 </div>
               ))}
             </RadioGroup>
-            {taken === "some" ? (
+            {taken === "some" && accounts.isError && !isForbidden(accounts.error) ? (
+              <ErrorState
+                title={intl.formatMessage(m("backups.policyForm.accountsFailed"))}
+                error={accounts.error}
+                onRetry={() => void accounts.refetch()}
+              />
+            ) : taken === "some" ? (
               <ul className="ms-7 grid max-h-64 gap-2 overflow-y-auto sm:grid-cols-2">
                 {list(accounts.data?.items)
                   .filter((a) => !a.deletedAt)
@@ -242,6 +251,7 @@ function PolicyForm({ policy }: { policy?: Policy }) {
                 className="font-mono"
                 value={paths}
                 placeholder="/mnt/racksail/tank/media"
+                translate="no"
                 onChange={(e) => setPaths(e.target.value)}
               />
             </Field>
@@ -254,6 +264,7 @@ function PolicyForm({ policy }: { policy?: Policy }) {
                 className="font-mono"
                 value={exclude}
                 placeholder="*.tmp"
+                translate="no"
                 onChange={(e) => setExclude(e.target.value)}
               />
             </Field>
@@ -311,7 +322,15 @@ function PolicyForm({ policy }: { policy?: Policy }) {
             </div>
           </Group>
           <Group title={intl.formatMessage(m("backups.policyForm.where"))}>
-            {destinations.items.length === 0 ? (
+            {destinations.error ? (
+              <ErrorState
+                title={intl.formatMessage(m("backups.destinations.failed"))}
+                error={destinations.error}
+                onRetry={() => void destinations.refetch()}
+              />
+            ) : destinations.pending ? (
+              <Skeleton className="h-16 w-full" />
+            ) : destinations.items.length === 0 ? (
               <p className="text-muted-foreground text-sm">
                 {intl.formatMessage(m("backups.policyForm.noDestinations"))}
               </p>
@@ -357,7 +376,10 @@ function PolicyForm({ policy }: { policy?: Policy }) {
       </Card>
       <div className="flex flex-wrap justify-end gap-2">
         <Button asChild variant="outline">
-          <Link to={policy ? `${base}/policies/${policy.id}` : `${base}/policies`}>
+          <Link
+            activeOptions={{ exact: true }}
+            to={policy ? `${base}/policies/${policy.id}` : `${base}/policies`}
+          >
             {intl.formatMessage(m("backups.form.cancel"))}
           </Link>
         </Button>

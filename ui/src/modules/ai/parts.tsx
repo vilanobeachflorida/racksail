@@ -47,6 +47,7 @@ export function ScreenHeader({
     <div className="flex flex-col gap-3">
       {back ? (
         <Link
+          activeOptions={{ exact: true }}
           to={back.to}
           className="inline-flex w-fit items-center gap-1 text-muted-foreground text-sm hover:text-foreground focus-visible:focus-ring"
         >
@@ -90,7 +91,12 @@ export function Gate({
   if (error) {
     return (
       <div className="mx-auto max-w-3xl">
-        <ErrorState title={failed} error={error} {...(onRetry ? { onRetry } : {})} />
+        <ErrorState
+          title={failed}
+          error={error}
+          headingLevel={1}
+          {...(onRetry ? { onRetry } : {})}
+        />
       </div>
     );
   }

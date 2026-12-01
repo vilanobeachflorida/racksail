@@ -128,7 +128,16 @@ export function OwnerField({
   onChange: (place: string) => void;
 }) {
   const intl = useIntl();
-  const { places, pending } = usePlaceChoices();
+  const { places, pending, error, retry } = usePlaceChoices();
+  if (error) {
+    return (
+      <ErrorState
+        title={intl.formatMessage(m("automations.owner.failed"))}
+        error={error}
+        onRetry={retry}
+      />
+    );
+  }
   if (pending) {
     return null;
   }
@@ -217,7 +226,12 @@ export function Gate({
   if (error) {
     return (
       <div className="mx-auto max-w-3xl">
-        <ErrorState title={failed} error={error} {...(onRetry ? { onRetry } : {})} />
+        <ErrorState
+          title={failed}
+          error={error}
+          headingLevel={1}
+          {...(onRetry ? { onRetry } : {})}
+        />
       </div>
     );
   }
@@ -293,6 +307,7 @@ export function SwitchRow({
 export function BackLink({ to, children }: { to: string; children: ReactNode }) {
   return (
     <Link
+      activeOptions={{ exact: true }}
       to={to}
       className="flex w-fit items-center gap-1 text-muted-foreground text-sm hover:text-foreground"
     >

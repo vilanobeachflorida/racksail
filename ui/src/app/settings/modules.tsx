@@ -284,10 +284,14 @@ function ModuleCard({
       !bundled.has(u.source.type) && (!u.arch?.length || !info.arch || u.arch.includes(info.arch)),
   );
   return (
-    <Card aria-labelledby={`${id}-name`} data-module={man.id}>
+    // A group rather than a landmark: the cards sit in their category's
+    // section, which may share a module's name, as Storage does.
+    <Card role="group" aria-labelledby={`${id}-name`} data-module={man.id}>
       <CardHeader className="gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <CardTitle id={`${id}-name`}>{man.name}</CardTitle>
+          <CardTitle id={`${id}-name`} level={3}>
+            {man.name}
+          </CardTitle>
           <StatusDot
             className="text-sm"
             status={stateStatus[info.state]}
@@ -557,7 +561,11 @@ export default function ModulesSettings() {
           <Skeleton className="h-48" />
         </div>
       ) : list.isError ? (
-        <ErrorState title={intl.formatMessage(m.modulesLoadFailed)} error={list.error} />
+        <ErrorState
+          title={intl.formatMessage(m.modulesLoadFailed)}
+          error={list.error}
+          onRetry={() => void list.refetch()}
+        />
       ) : groups.length === 0 ? (
         <EmptyState icon={Blocks} title={intl.formatMessage(m.modulesNone)} />
       ) : (

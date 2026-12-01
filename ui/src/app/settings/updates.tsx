@@ -322,6 +322,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
                 <Input
                   id={`${id}-tz`}
                   placeholder="UTC"
+                  translate="no"
                   value={window?.timeZone ?? ""}
                   onChange={(e) =>
                     setSpec({
@@ -475,7 +476,11 @@ export default function UpdateSettings() {
           <Skeleton className="h-64" />
         </div>
       ) : settings.isError ? (
-        <ErrorState title={intl.formatMessage(m.updatesLoadFailed)} error={settings.error} />
+        <ErrorState
+          title={intl.formatMessage(m.updatesLoadFailed)}
+          error={settings.error}
+          onRetry={() => void settings.refetch()}
+        />
       ) : !current ? (
         <Alert tone="info" title={intl.formatMessage(m.updatesNotSetUp)} />
       ) : (

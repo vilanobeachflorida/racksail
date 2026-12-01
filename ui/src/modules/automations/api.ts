@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { type ChangeOptions, getResource, listResources } from "@/app/screens/resources/api";
 import { type Kind, type Resource, resourceTitle, useKinds } from "@/app/screens/resources/kinds";
 import { useResource, useResourceList } from "@/app/screens/resources/queries";
-import { type ApiClient, type Schemas, unwrap } from "@/lib/api/client";
+import { type ApiClient, ApiError, type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { streams } from "@/lib/api/operations";
 import type { ChangeSet, ResourceChange } from "@/lib/changes";
@@ -346,7 +346,14 @@ function useOwnerList(level: "reseller" | "account", enabled: boolean) {
     kind,
     items: list.data ?? [],
     pending: enabled && (kinds.isPending || (kind !== undefined && list.isPending)),
+    error: failure(list.error),
+    refetch: () => void list.refetch(),
   };
+}
+
+/** What failed loading a list the person may be refused, which only leaves it shorter. */
+function failure(error: unknown): unknown {
+  return error && !(error instanceof ApiError && error.status === 403) ? error : null;
 }
 
 /** A place a new workflow can belong to. */
@@ -372,7 +379,13 @@ export function ownerScope(key: string): Scope {
  * reseller and account the person can see. Screens that add nothing pass
  * enabled false, and get none.
  */
-export function usePlaceChoices(enabled = true): { places: Place[]; pending: boolean } {
+export function usePlaceChoices(enabled = true): {
+  places: Place[];
+  pending: boolean;
+  /** Why the places, or the resellers and accounts that name them, didn't load. */
+  error: unknown;
+  retry: () => void;
+} {
   const places = usePlaces(enabled);
   const server = places.data?.server ?? false;
   const scopes = places.data?.scopes ?? [];
@@ -395,6 +408,18 @@ export function usePlaceChoices(enabled = true): { places: Place[]; pending: boo
   return {
     places: [...top, ...named(resellers, "reseller"), ...named(accounts, "account")],
     pending: enabled && (places.isPending || resellers.pending || accounts.pending),
+    error: (enabled && failure(places.error)) || resellers.error || accounts.error,
+    retry: () => {
+      if (places.isError) {
+        void places.refetch();
+      }
+      if (resellers.error) {
+        resellers.refetch();
+      }
+      if (accounts.error) {
+        accounts.refetch();
+      }
+    },
   };
 }
 
@@ -414,8 +439,10 @@ export function usePeople() {
       kind,
       people: (list.data ?? []).filter((u) => !u.deletedAt),
       pending: kinds.isPending || (kind !== undefined && list.isPending),
+      error: failure(list.error),
+      refetch: () => void list.refetch(),
     }),
-    [kind, list.data, kinds.isPending, list.isPending],
+    [kind, list.data, kinds.isPending, list.isPending, list.error, list.refetch],
   );
 }
 

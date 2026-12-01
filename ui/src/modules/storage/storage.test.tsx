@@ -275,7 +275,7 @@ describe("the storage screens", () => {
     await user.click(within(row).getByRole("button", { name: "Replace" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Everything on N0001 is destroyed");
-    await user.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await user.click(within(dialog).getByRole("button", { name: "Preview the change" }));
     await waitFor(() => expect(body).toEqual({ serial: "H0002", with: "N0001", confirm: "N0001" }));
     await user.click(
       await within(await screen.findByRole("dialog")).findByRole("button", { name: "Apply" }),
@@ -432,7 +432,7 @@ describe("the storage screens", () => {
     await user.click(screen.getByRole("button", { name: "Add a disk" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("The disk is encrypted with the pool's key");
-    await user.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await user.click(within(dialog).getByRole("button", { name: "Preview the change" }));
     await waitFor(() => expect(body).toMatchObject({ serial: "N0001" }));
   });
 
@@ -490,7 +490,7 @@ describe("the storage screens", () => {
     await user.click(within(role).getByRole("radio", { name: "Parity" }));
     await user.type(screen.getByRole("textbox", { name: "Name" }), "vault");
     expect(screen.getByText("Everything on the chosen disks is destroyed")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
       expect(body).toEqual({
         spec: {
@@ -569,7 +569,7 @@ describe("the storage screens", () => {
     expect(screen.getByText("8 TB, encrypted")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Take in a disk" }));
     const dialog = await screen.findByRole("dialog");
-    const preview = within(dialog).getByRole("button", { name: "Preview" });
+    const preview = within(dialog).getByRole("button", { name: "Preview the change" });
     expect(preview).toBeDisabled();
     await user.type(within(dialog).getByLabelText("Key"), "old server passphrase");
     await user.click(preview);
@@ -623,6 +623,64 @@ describe("the storage screens", () => {
         revision: 3,
       }),
     );
+  });
+
+  it("enroll the module key only after a dry run, with the key its preview made", async () => {
+    const calls: { dryRun: boolean; key: string | null; body: unknown }[] = [];
+    const user = userEvent.setup();
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/settings/storage/disks",
+      api: api({
+        "GET /api/v1/storage/zfs": () => json({ ...zfs, allowed: true, installed: true }),
+        "POST /api/v1/storage/zfs/key": async (request) => {
+          calls.push({
+            dryRun: new URL(request.url).searchParams.get("dryRun") === "true",
+            key: request.headers.get("Idempotency-Key"),
+            body: await request.json(),
+          });
+          return json({ pending: true });
+        },
+      }),
+    });
+    await user.type(await screen.findByLabelText("One-time password"), "blue screen");
+    await user.type(screen.getByLabelText("The password again"), "blue screen");
+    await user.click(screen.getByRole("button", { name: "Enroll the key" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(/until then, ZFS doesn't load/)).toBeInTheDocument();
+    expect(calls).toEqual([{ dryRun: true, key: null, body: { password: "blue screen" } }]);
+    await user.click(within(dialog).getByRole("button", { name: "Enroll the key" }));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]).toEqual({
+      dryRun: false,
+      key: expect.any(String),
+      body: { password: "blue screen" },
+    });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  });
+
+  it("enroll nothing when the dry run finds the firmware needs no key", async () => {
+    const calls: boolean[] = [];
+    const user = userEvent.setup();
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/settings/storage/disks",
+      api: api({
+        "GET /api/v1/storage/zfs": () => json({ ...zfs, allowed: true, installed: true }),
+        "POST /api/v1/storage/zfs/key": (request) => {
+          calls.push(new URL(request.url).searchParams.get("dryRun") === "true");
+          return json({ pending: false });
+        },
+      }),
+    });
+    await user.type(await screen.findByLabelText("One-time password"), "blue screen");
+    await user.type(screen.getByLabelText("The password again"), "blue screen");
+    await user.click(screen.getByRole("button", { name: "Enroll the key" }));
+    expect(await screen.findByText(/there is nothing to enroll/)).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(calls).toEqual([true]);
   });
 });
 

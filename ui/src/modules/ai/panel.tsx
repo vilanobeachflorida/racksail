@@ -405,6 +405,11 @@ function Panel({ question, questionId, excerpt, onClose, hints }: AssistantPanel
         })
       : kindTitle(intl, shownKind ?? { name: shown.kind, title: shown.kind })
     : null;
+  const about = onScreen
+    ? intl.formatMessage(withContext ? m("ai.context.on") : m("ai.context.off"), {
+        what: onScreen,
+      })
+    : "";
 
   const open = useCallback((id: string | null) => {
     following.current?.abort();
@@ -948,12 +953,15 @@ function Panel({ question, questionId, excerpt, onClose, hints }: AssistantPanel
       <footer className="flex flex-col gap-2 border-border border-t px-3 py-2">
         {onScreen ? (
           <div className="flex items-center gap-1">
-            <Badge variant={withContext ? "accent" : "outline"} className="max-w-full">
-              <span className="truncate">
-                {intl.formatMessage(withContext ? m("ai.context.on") : m("ai.context.off"), {
-                  what: onScreen,
-                })}
-              </span>
+            {/* The badge gives way to the button beside it, so a long name
+                is cut short rather than pushing the button out of the panel;
+                pointing at it shows the whole name. */}
+            <Badge
+              variant={withContext ? "accent" : "outline"}
+              className="min-w-0 max-w-full shrink"
+              title={about}
+            >
+              <span className="truncate">{about}</span>
             </Badge>
             <Button
               size="sm"

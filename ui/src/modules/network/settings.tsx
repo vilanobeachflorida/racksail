@@ -184,8 +184,12 @@ function NetworkSettings() {
       >
         {settings.error ? (
           <LoadFailed error={settings.error} onRetry={() => void settings.refetch()} />
-        ) : !own ? (
+        ) : !settings.items ? (
           <Skeleton className="h-24 w-full" />
+        ) : !own ? (
+          // The module makes them when it first starts, once the server's
+          // agent answers, and the list follows when it does.
+          <EmptyState title={intl.formatMessage(m("network.settings.missing"))} />
         ) : (
           <div className="flex flex-col gap-4">
             {own.status?.rolledBack && kind ? (

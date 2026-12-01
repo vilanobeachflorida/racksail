@@ -640,7 +640,7 @@ describe("the mail screens in a pseudo-locale", () => {
     "/mail/autoresponders/new",
     "/mail/filters/new",
   ])("take every word of the form at %s from the catalogs", async (path) => {
-    const { unmount } = await visit(path, () => screen.findByText(x("Review the change")));
+    const { unmount } = await visit(path, () => screen.findByText(x("Preview the change")));
     expect(untranslatedText(document.body, formatted)).toEqual([]);
     unmount();
   });

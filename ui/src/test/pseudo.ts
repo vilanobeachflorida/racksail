@@ -29,9 +29,18 @@ const textAttributes = [
   "alt",
 ];
 
-// Dates and times come from the browser's Intl, in the locale's words, and
-// a text area's text is the value being edited.
-const skipped = "style, script, noscript, template, time, textarea";
+// Dates and times come from the browser's Intl, in the locale's words, a
+// text area's text is the value being edited, and code, keys and what's
+// marked translate="no", such as record types or example addresses, are
+// the same in every language, as the browser suite's sweep has them. The
+// native select a form's select keeps hidden from everyone holds its
+// items' text without their markup, translate="no" included.
+const skipped =
+  "style, script, noscript, template, time, textarea, code, pre, kbd, samp, [translate=no], select[aria-hidden=true]";
+
+// A dash alone in its element stands for a value there isn't, as in a
+// list of facts; it joins nothing.
+const noValue = /^[–—]$/;
 
 // Punctuation that joins two messages, as in "[Jobs], [2 running]". The
 // punctuation of numbers is allowed outside messages, so a separator
@@ -101,6 +110,10 @@ export function untranslatedText(
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const text = node.textContent ?? "";
     const where = `<${node.parentElement?.tagName.toLowerCase()}>`;
+    if (noValue.test(text) && node.parentElement?.textContent === text) {
+      reading = { ...reading, gap: null };
+      continue;
+    }
     const result = outsideBrackets(text, reading, where);
     reading = result.reading;
     for (const join of result.joins) {

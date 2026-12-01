@@ -342,7 +342,7 @@ function InstallationScreen() {
   const inst = query.data;
   const back = (
     <Button asChild variant="ghost" className="w-fit">
-      <Link to={paths.installed}>
+      <Link activeOptions={{ exact: true }} to={paths.installed}>
         <ArrowLeft className="rtl:rotate-180" aria-hidden="true" />
         {intl.formatMessage(m("marketplace.installation.back"))}
       </Link>
@@ -543,7 +543,9 @@ function InstallationScreen() {
             <dt className="text-muted-foreground">
               {intl.formatMessage(m("marketplace.installation.since"))}
             </dt>
-            <dd>{f.dateTime(new Date(inst.createdAt))}</dd>
+            <dd>
+              <time dateTime={inst.createdAt}>{f.dateTime(new Date(inst.createdAt))}</time>
+            </dd>
           </dl>
           {Object.keys(inst.inputs ?? {}).length > 0 ? (
             <div className="mt-4 flex flex-col gap-2">

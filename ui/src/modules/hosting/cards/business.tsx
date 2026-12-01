@@ -23,7 +23,11 @@ export default function BusinessCard() {
         {overview.isPending ? (
           <Skeleton className="h-20" />
         ) : overview.isError || !o ? (
-          <ErrorState title={t(m("hosting.cards.failed"))} error={overview.error} />
+          <ErrorState
+            title={t(m("hosting.cards.failed"))}
+            error={overview.error}
+            onRetry={() => void overview.refetch()}
+          />
         ) : (
           <>
             <p className="text-sm">

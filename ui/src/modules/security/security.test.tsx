@@ -288,7 +288,8 @@ describe("security scanning", () => {
     });
     expect(await screen.findByText("Nothing found that needs a look")).toBeTruthy();
     open = 3;
-    const events = sources.find((s) => s.url.includes("type=security."));
+    // The timeline's events come over its one open connection.
+    const events = sources.findLast((s) => s.url === "/api/v1/events/stream" && !s.closed);
     expect(events).toBeTruthy();
     events?.open();
     events?.emit("event", { type: "security.finding.created" });
@@ -348,7 +349,7 @@ describe("security scanning", () => {
     ).toBeTruthy();
     expect(screen.getByText("Off")).toBeTruthy();
     expect(screen.getByText("Only someone who may change modules can change these.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Review changes" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Preview the change" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Allow ClamAV" })).toBeNull();
   });
 
@@ -431,7 +432,8 @@ describe("security scanning", () => {
       live,
     });
     expect(await screen.findByText("Nothing needs a look")).toBeTruthy();
-    const events = sources.find((s) => s.url.includes("type=security."));
+    // The timeline's events come over its one open connection.
+    const events = sources.findLast((s) => s.url === "/api/v1/events/stream" && !s.closed);
     expect(events).toBeTruthy();
     events?.open();
     events?.emit("event", { type: "security.finding.created" });

@@ -69,6 +69,13 @@ function Settings() {
   const spec = (current.spec ?? {}) as { settings?: Record<string, unknown> };
   return (
     <div className="flex flex-col gap-4">
+      {status.isError ? (
+        <ErrorState
+          title={intl.formatMessage(m("ai.status.failed"))}
+          error={status.error}
+          onRetry={() => void status.refetch()}
+        />
+      ) : null}
       {status.data && !status.data.configured ? <NoModel /> : null}
       <Card>
         <CardContent>

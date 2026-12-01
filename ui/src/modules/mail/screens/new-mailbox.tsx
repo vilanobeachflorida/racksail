@@ -11,6 +11,7 @@ import {
 } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
 import { Input } from "@/design/components/ui/input";
+import { ErrorState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
 import { kinds, type MailboxSpec } from "../api";
 import { ListField, lines, numberOrUndefined, PasswordField, TextField } from "../forms";
@@ -101,6 +102,12 @@ function NewMailbox() {
     >
       {domains.isPending ? (
         <ListSkeleton />
+      ) : domains.isError ? (
+        <ErrorState
+          title={intl.formatMessage(t("mail.domains.loadFailed"))}
+          error={domains.error}
+          onRetry={() => void domains.refetch()}
+        />
       ) : list.length === 0 ? (
         <NoDomains />
       ) : (

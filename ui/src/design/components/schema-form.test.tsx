@@ -92,6 +92,21 @@ describe("the form model", () => {
     expect(humanize("alwaysOn")).toBe("Always on");
   });
 
+  it("writes abbreviations and units in labels made from property names as English does", () => {
+    expect(humanize("tlsMode")).toBe("TLS mode");
+    expect(humanize("vendorId")).toBe("Vendor ID");
+    expect(humanize("redirect_uris")).toBe("Redirect URIs");
+    expect(humanize("ipv6Subnet")).toBe("IPv6 subnet");
+    expect(humanize("uploadKiB")).toBe("Upload KiB");
+    expect(humanize("memoryMaxMB")).toBe("Memory max MB");
+    expect(humanize("ioWeight")).toBe("I/O weight");
+    expect(humanize("indexSha256")).toBe("Index SHA-256");
+    // Only whole words: idle isn't id, and macvlan isn't mac.
+    expect(humanize("idleMinutes")).toBe("Idle minutes");
+    expect(humanize("macvlan")).toBe("Macvlan");
+    expect(humanize("constructor")).toBe("Constructor");
+  });
+
   it("leaves out optional objects nobody filled in that can't be empty, and keeps the rest", () => {
     const owner: JSONSchema = {
       type: "object",

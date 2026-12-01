@@ -35,7 +35,11 @@ export async function loadClusterMessages(locale: string): Promise<Messages> {
   return Object.assign({}, ...loaded);
 }
 
-/** Shows its children with the module's screens' words beside the rest, once they have loaded. */
+/**
+ * Shows its children with the module's screens' words beside the rest,
+ * once they have loaded. The home card and the account tab need no more,
+ * so the home screen loads none of the panel's screens' words for them.
+ */
 export function ClusterMessages({
   children,
   fallback = <ScreenSkeleton />,

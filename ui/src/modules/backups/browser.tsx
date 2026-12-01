@@ -434,6 +434,7 @@ function PointDetail({ point, owner }: { point: Point; owner: Owner }) {
                     value={to}
                     onChange={(e) => setTo(e.target.value)}
                     placeholder="/srv/racksail/accounts/acme/restored"
+                    translate="no"
                     className="font-mono"
                   />
                 </Field>

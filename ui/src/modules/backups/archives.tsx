@@ -134,7 +134,7 @@ function MakeArchive({ account, onMade }: { account: string; onMade: () => void 
                 className="font-mono text-xs"
                 value={recipients}
                 required={needsRecipients}
-                placeholder="age1... or ssh-ed25519 AAAA..."
+                placeholder={intl.formatMessage(m("backups.archives.recipientsExample"))}
                 onChange={(e) => setRecipients(e.target.value)}
               />
             </Field>
@@ -215,6 +215,7 @@ function ImportArchive({ account }: { account: string }) {
               required
               className="font-mono"
               placeholder="/srv/racksail/accounts/acme/acme.tar.zst"
+              translate="no"
               onChange={(e) => setPath(e.target.value)}
             />
           </Field>
@@ -227,6 +228,7 @@ function ImportArchive({ account }: { account: string }) {
               autoComplete="off"
               value={identity}
               placeholder="AGE-SECRET-KEY-1..."
+              translate="no"
               onChange={(e) => setIdentity(e.target.value)}
             />
           </Field>
@@ -239,6 +241,7 @@ function ImportArchive({ account }: { account: string }) {
               className="font-mono"
               value={renames}
               placeholder="example.com = example.net"
+              translate="no"
               onChange={(e) => setRenames(e.target.value)}
             />
           </Field>

@@ -79,7 +79,7 @@ function AddServer() {
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <div>
         <Button asChild variant="ghost" size="sm">
-          <Link to="/cluster/servers">
+          <Link activeOptions={{ exact: true }} to="/cluster/servers">
             <ArrowLeft aria-hidden="true" />
             {t(m("cluster.servers.title"))}
           </Link>

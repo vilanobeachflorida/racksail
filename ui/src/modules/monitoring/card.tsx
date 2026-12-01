@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useIntl } from "react-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
-import { StatusDot } from "@/design/components/ui/states";
+import { ErrorState, StatusDot } from "@/design/components/ui/states";
 import { useFormat } from "@/lib/format";
 import { useMonitoringPulse, useOverview } from "./api";
 import { MonitoringMessages } from "./catalog";
@@ -54,9 +54,11 @@ function Summary() {
   }
   if (!o) {
     return (
-      <p className="text-muted-foreground text-sm">
-        {intl.formatMessage(m("monitoring.card.failed"))}
-      </p>
+      <ErrorState
+        title={intl.formatMessage(m("monitoring.card.failed"))}
+        error={overview.error}
+        onRetry={() => void overview.refetch()}
+      />
     );
   }
   const problems = o.servicesDown + o.checksDown + o.alertsFiring + o.warnings;

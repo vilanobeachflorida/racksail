@@ -297,7 +297,8 @@ function Machines({ kind }: { kind: Kind }) {
               </Link>
             </Button>
           ) : null}
-          {create}
+          {/* With no machines, making one is the empty list's one step. */}
+          {list.isError || machines.length > 0 ? create : null}
         </div>
       </header>
       {list.data?.truncated ? (

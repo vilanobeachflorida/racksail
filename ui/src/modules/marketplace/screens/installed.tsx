@@ -107,12 +107,15 @@ function Installed() {
             {intl.formatMessage(m("marketplace.installed.description"))}
           </p>
         </div>
-        <Button asChild>
-          <Link to={paths.browse}>
-            <Store aria-hidden="true" />
-            {intl.formatMessage(m("marketplace.installed.browse"))}
-          </Link>
-        </Button>
+        {/* With nothing installed, browsing is the empty list's one step. */}
+        {list.isError || all.length > 0 ? (
+          <Button asChild>
+            <Link to={paths.browse} activeOptions={{ exact: true }}>
+              <Store aria-hidden="true" />
+              {intl.formatMessage(m("marketplace.installed.browse"))}
+            </Link>
+          </Button>
+        ) : null}
       </header>
       {list.isPending ? (
         <Skeleton className="h-48 w-full" />
@@ -129,7 +132,9 @@ function Installed() {
           description={intl.formatMessage(m("marketplace.installed.emptyHelp"))}
           action={
             <Button asChild>
-              <Link to={paths.browse}>{intl.formatMessage(m("marketplace.installed.browse"))}</Link>
+              <Link to={paths.browse} activeOptions={{ exact: true }}>
+                {intl.formatMessage(m("marketplace.installed.browse"))}
+              </Link>
             </Button>
           }
         />

@@ -22,7 +22,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/design/components/ui/select";
-import { EmptyState } from "@/design/components/ui/states";
+import { Skeleton } from "@/design/components/ui/skeleton";
+import { EmptyState, ErrorState } from "@/design/components/ui/states";
 import {
   Table,
   TableBody,
@@ -67,6 +68,22 @@ function patterns(text: string): string[] {
 }
 
 const forbidden = (error: unknown) => error instanceof ApiError && error.status === 403;
+
+/** A value as JSON with each object's keys in order, so equal values read the same. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    v !== null && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : v,
+  );
+}
+
+/** The mail relay's form while there is none. */
+const blankRelay = JSON.stringify({
+  host: "",
+  from: "",
+  security: "starttls",
+} satisfies Schemas["RelaySpec"]);
 
 function SeveritySelect({
   id,
@@ -191,16 +208,29 @@ function MyPreferences() {
       setMuted((prefs.data.muted ?? []).join(", "));
     }
   }, [prefs.data, draft]);
-  if (prefs.isError) {
+  if (prefs.isError && forbidden(prefs.error)) {
     return (
       <Alert tone="info" title={intl.formatMessage(m.notifyMineUnavailable)}>
         {errorMessage(intl, prefs.error)}
       </Alert>
     );
   }
-  if (!draft) {
-    return null;
+  if (prefs.isError) {
+    return (
+      <ErrorState
+        title={intl.formatMessage(m.notifyMineFailed)}
+        error={prefs.error}
+        onRetry={() => void prefs.refetch()}
+      />
+    );
   }
+  if (!draft || !prefs.data) {
+    return <Skeleton className="h-64 w-full" />;
+  }
+  const { updatedAt: _, ...current } = prefs.data;
+  const changed =
+    canonical({ ...draft, events: patterns(events), muted: patterns(muted) }) !==
+    canonical({ ...current, events: current.events ?? [], muted: current.muted ?? [] });
   // Preferences change as every change does, previewed first. Their
   // preview is sent again to apply it, since only this request carries
   // the person's grant on their own preferences.
@@ -245,6 +275,7 @@ function MyPreferences() {
               <Input
                 id={`${id}-events`}
                 placeholder="*.failed, security.*"
+                translate="no"
                 value={events}
                 onChange={(e) => setEvents(e.target.value)}
               />
@@ -276,7 +307,9 @@ function MyPreferences() {
             onChange={(q) => setDraft({ ...draft, quietHours: q })}
           />
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" busy={flow.busy}>
+            {/* The page has a form per part: only one being changed shows its
+                preview as the primary action. */}
+            <Button type="submit" variant={changed ? "default" : "outline"} busy={flow.busy}>
               {intl.formatMessage(m.notifySave)}
             </Button>
             <Button type="button" variant="outline" disabled={!draft.email} onClick={test}>
@@ -434,6 +467,13 @@ function Channels() {
   if (channels.isError && forbidden(channels.error)) {
     return null;
   }
+  const failed = channels.isError ? (
+    <ErrorState
+      title={intl.formatMessage(m.notifyChannelsFailed)}
+      error={channels.error}
+      onRetry={() => void channels.refetch()}
+    />
+  ) : null;
   const test = async (id: string) => {
     try {
       const cs = await unwrap(
@@ -478,7 +518,11 @@ function Channels() {
         </Button>
       </div>
       {adding ? <AddChannel onDone={() => setAdding(false)} /> : null}
-      {items.length === 0 && !channels.isPending ? (
+      {failed ? (
+        failed
+      ) : channels.isPending ? (
+        <Skeleton className="h-24 w-full" />
+      ) : items.length === 0 ? (
         <EmptyState icon={Bell} title={intl.formatMessage(m.notifyNoChannels)} />
       ) : (
         <Table aria-labelledby="notify-channels">
@@ -547,11 +591,7 @@ function Relay() {
   });
   useResourceUpdates(watchedKinds, [["notifications", "relay"]]);
   const current = relays.data?.items?.[0];
-  const [spec, setSpec] = useState<Schemas["RelaySpec"]>({
-    host: "",
-    from: "",
-    security: "starttls",
-  });
+  const [spec, setSpec] = useState<Schemas["RelaySpec"]>(() => JSON.parse(blankRelay));
   const [password, setPassword] = useState("");
   const [to, setTo] = useState("");
   // The form follows the relay's settings when they change, not every
@@ -566,6 +606,7 @@ function Relay() {
   if (relays.isError && forbidden(relays.error)) {
     return null;
   }
+  const changed = password !== "" || JSON.stringify(spec) !== (current ? saved : blankRelay);
   const save = (event: FormEvent) => {
     event.preventDefault();
     const secrets = password !== "" ? { password } : undefined;
@@ -620,117 +661,137 @@ function Relay() {
         <CardDescription>{intl.formatMessage(m.notifyRelayHelp)}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {current?.status?.lastError ? (
-          <Alert tone="warning" title={intl.formatMessage(m.notifyRelayLastError)}>
-            {current.status.lastError}
-          </Alert>
-        ) : current?.status?.lastSent ? (
-          <p className="text-muted-foreground text-sm">
-            {intl.formatMessage(m.notifyRelayLastSent, {
-              when: f.relative(new Date(current.status.lastSent)),
-            })}
-          </p>
-        ) : null}
-        <form className="grid gap-3 md:grid-cols-2" onSubmit={save}>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-host`}>{intl.formatMessage(m.notifyRelayHost)}</Label>
-            <Input
-              id={`${id}-host`}
-              required
-              value={spec.host}
-              onChange={(e) => setSpec({ ...spec, host: e.target.value })}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-port`}>{intl.formatMessage(m.notifyRelayPort)}</Label>
-            <Input
-              id={`${id}-port`}
-              type="number"
-              min={1}
-              max={65535}
-              value={spec.port ?? ""}
-              onChange={(e) =>
-                setSpec({
-                  ...spec,
-                  port: e.target.value === "" ? undefined : Number(e.target.value),
-                })
-              }
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-security`}>{intl.formatMessage(m.notifyRelaySecurity)}</Label>
-            <Select
-              value={spec.security ?? "starttls"}
-              onValueChange={(v) =>
-                setSpec({ ...spec, security: v as Schemas["RelaySpec"]["security"] })
-              }
-            >
-              <SelectTrigger id={`${id}-security`}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(["starttls", "tls", "none"] as const).map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {intl.formatMessage(m.notifyRelaySecurityValue, { security: s })}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-from`}>{intl.formatMessage(m.notifyRelayFrom)}</Label>
-            <Input
-              id={`${id}-from`}
-              type="email"
-              required
-              value={spec.from}
-              onChange={(e) => setSpec({ ...spec, from: e.target.value })}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-user`}>{intl.formatMessage(m.notifyRelayUser)}</Label>
-            <Input
-              id={`${id}-user`}
-              autoComplete="off"
-              value={spec.username ?? ""}
-              onChange={(e) => setSpec({ ...spec, username: e.target.value || undefined })}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-password`}>{intl.formatMessage(m.notifyRelayPassword)}</Label>
-            <Input
-              id={`${id}-password`}
-              type="password"
-              autoComplete="new-password"
-              placeholder={
-                current?.spec.password ? intl.formatMessage(m.notifyRelayPasswordKept) : ""
-              }
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </div>
-          <div className="flex flex-wrap items-end gap-2 md:col-span-2">
-            <Button type="submit" disabled={flow.busy}>
-              {intl.formatMessage(m.notifyPreview)}
-            </Button>
-            {current ? (
-              <>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${id}-to`}>{intl.formatMessage(m.notifyRelayTestTo)}</Label>
-                  <Input
-                    id={`${id}-to`}
-                    type="email"
-                    value={to}
-                    onChange={(e) => setTo(e.target.value)}
-                  />
-                </div>
-                <Button type="button" variant="outline" disabled={to === ""} onClick={test}>
-                  {intl.formatMessage(m.notifyRelayTest)}
-                </Button>
-              </>
+        {relays.isError ? (
+          <ErrorState
+            title={intl.formatMessage(m.notifyRelayFailed)}
+            error={relays.error}
+            onRetry={() => void relays.refetch()}
+          />
+        ) : relays.isPending ? (
+          <Skeleton className="h-48 w-full" />
+        ) : (
+          <>
+            {current?.status?.lastError ? (
+              <Alert tone="warning" title={intl.formatMessage(m.notifyRelayLastError)}>
+                {current.status.lastError}
+              </Alert>
+            ) : current?.status?.lastSent ? (
+              <p className="text-muted-foreground text-sm">
+                {intl.formatMessage(m.notifyRelayLastSent, {
+                  when: f.relative(new Date(current.status.lastSent)),
+                })}
+              </p>
             ) : null}
-          </div>
-        </form>
+            <form className="grid gap-3 md:grid-cols-2" onSubmit={save}>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={`${id}-host`}>{intl.formatMessage(m.notifyRelayHost)}</Label>
+                <Input
+                  id={`${id}-host`}
+                  required
+                  value={spec.host}
+                  onChange={(e) => setSpec({ ...spec, host: e.target.value })}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={`${id}-port`}>{intl.formatMessage(m.notifyRelayPort)}</Label>
+                <Input
+                  id={`${id}-port`}
+                  type="number"
+                  min={1}
+                  max={65535}
+                  value={spec.port ?? ""}
+                  onChange={(e) =>
+                    setSpec({
+                      ...spec,
+                      port: e.target.value === "" ? undefined : Number(e.target.value),
+                    })
+                  }
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={`${id}-security`}>
+                  {intl.formatMessage(m.notifyRelaySecurity)}
+                </Label>
+                <Select
+                  value={spec.security ?? "starttls"}
+                  onValueChange={(v) =>
+                    setSpec({ ...spec, security: v as Schemas["RelaySpec"]["security"] })
+                  }
+                >
+                  <SelectTrigger id={`${id}-security`}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(["starttls", "tls", "none"] as const).map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {intl.formatMessage(m.notifyRelaySecurityValue, { security: s })}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={`${id}-from`}>{intl.formatMessage(m.notifyRelayFrom)}</Label>
+                <Input
+                  id={`${id}-from`}
+                  type="email"
+                  required
+                  value={spec.from}
+                  onChange={(e) => setSpec({ ...spec, from: e.target.value })}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={`${id}-user`}>{intl.formatMessage(m.notifyRelayUser)}</Label>
+                <Input
+                  id={`${id}-user`}
+                  autoComplete="off"
+                  value={spec.username ?? ""}
+                  onChange={(e) => setSpec({ ...spec, username: e.target.value || undefined })}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={`${id}-password`}>
+                  {intl.formatMessage(m.notifyRelayPassword)}
+                </Label>
+                <Input
+                  id={`${id}-password`}
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder={
+                    current?.spec.password ? intl.formatMessage(m.notifyRelayPasswordKept) : ""
+                  }
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </div>
+              <div className="flex flex-wrap items-end gap-2 md:col-span-2">
+                <Button
+                  type="submit"
+                  variant={changed ? "default" : "outline"}
+                  disabled={flow.busy}
+                >
+                  {intl.formatMessage(m.notifyPreview)}
+                </Button>
+                {current ? (
+                  <>
+                    <div className="flex flex-col gap-1.5">
+                      <Label htmlFor={`${id}-to`}>{intl.formatMessage(m.notifyRelayTestTo)}</Label>
+                      <Input
+                        id={`${id}-to`}
+                        type="email"
+                        value={to}
+                        onChange={(e) => setTo(e.target.value)}
+                      />
+                    </div>
+                    <Button type="button" variant="outline" disabled={to === ""} onClick={test}>
+                      {intl.formatMessage(m.notifyRelayTest)}
+                    </Button>
+                  </>
+                ) : null}
+              </div>
+            </form>
+          </>
+        )}
       </CardContent>
       <ChangeDialog flow={flow} />
     </Card>
@@ -785,6 +846,20 @@ function Log() {
   useTimelineUpdates(null, [["notifications", "log"]], 2000);
   const sent = log.data?.notifications ?? [];
   useRefreshAt(firstDue(sent, log.dataUpdatedAt), [["notifications", "log"]]);
+  if (log.isError && !forbidden(log.error)) {
+    return (
+      <section className="flex flex-col gap-3" aria-labelledby="notify-log">
+        <h2 id="notify-log" className="font-semibold text-lg">
+          {intl.formatMessage(m.notifyLog)}
+        </h2>
+        <ErrorState
+          title={intl.formatMessage(m.notifyLogFailed)}
+          error={log.error}
+          onRetry={() => void log.refetch()}
+        />
+      </section>
+    );
+  }
   if (log.isError || sent.length === 0) {
     return null;
   }

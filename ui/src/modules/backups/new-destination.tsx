@@ -19,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/design/components/ui/select";
+import { ErrorState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
 import { base, kindNames, useKeyState, useKind } from "./api";
 import {
@@ -98,6 +99,13 @@ function NewDestinationScreen() {
           label: intl.formatMessage(m("backups.destinations.title")),
         }}
       />
+      {key.isError ? (
+        <ErrorState
+          title={intl.formatMessage(m("backups.key.failed"))}
+          error={key.error}
+          onRetry={() => void key.refetch()}
+        />
+      ) : null}
       {key.data && !key.data.exists ? (
         <Alert
           tone="warning"
@@ -123,6 +131,7 @@ function NewDestinationScreen() {
                 required
                 pattern="[a-z][a-z0-9\-]{0,39}"
                 placeholder="offsite"
+                translate="no"
                 onChange={(e) => setName(e.target.value.toLowerCase())}
               />
             </Field>
@@ -184,10 +193,14 @@ function NewDestinationScreen() {
         </Card>
         <div className="flex flex-wrap justify-end gap-2">
           <Button asChild variant="outline">
-            <Link to={`${base}/destinations`}>{intl.formatMessage(m("backups.form.cancel"))}</Link>
+            <Link activeOptions={{ exact: true }} to={`${base}/destinations`}>
+              {intl.formatMessage(m("backups.form.cancel"))}
+            </Link>
           </Button>
+          {/* Without the backup key, making it is what the page asks first. */}
           <Button
             type="submit"
+            variant={key.data?.exists === false ? "outline" : "default"}
             disabled={!kind || name.trim() === "" || key.data?.exists === false || problem !== null}
           >
             {intl.formatMessage(m("backups.form.preview"))}

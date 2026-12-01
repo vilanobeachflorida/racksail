@@ -57,7 +57,7 @@ The **Records** tab is the zone's editor. Records are edited where they are, in 
 
 A record without a TTL has the zone's, which is the server's default of an hour unless the zone sets another.
 
-Nothing changes while you edit. A bar at the bottom counts what you added, changed and deleted; **Review changes** shows them as one change, which you apply in one go and can undo in one go from the zone's **History** tab. If someone else changes the zone's records meanwhile, the editor says so and offers to load them.
+Nothing changes while you edit. A bar at the bottom counts what you added, changed and deleted; **Preview the change** shows them as one change, which you apply in one go and can undo in one go from the zone's **History** tab. If someone else changes the zone's records meanwhile, the editor says so and offers to load them.
 
 The **History** tab lists the changes to the zone's records and settings, newest first, as far back as the panel keeps them, with who made each and **Undo** for those that can still be undone, when you may undo everything they changed. An action such as **Roll the key-signing key** or **Notify secondaries** changes no settings, so there is nothing of it to undo. **Show older changes** reads further back.
 

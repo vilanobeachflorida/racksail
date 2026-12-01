@@ -93,13 +93,25 @@ export default function CustomerEditor() {
 
   if (customer.isPending || !draft) {
     return customer.isError ? (
-      <ErrorState headingLevel={1} title={t(m("hosting.customer.failed"))} error={customer.error} />
+      <ErrorState
+        headingLevel={1}
+        title={t(m("hosting.customer.failed"))}
+        error={customer.error}
+        onRetry={() => void customer.refetch()}
+      />
     ) : (
       <Skeleton className="h-96" />
     );
   }
   if (!c) {
-    return <ErrorState headingLevel={1} title={t(m("hosting.customer.failed"))} error={null} />;
+    return (
+      <ErrorState
+        headingLevel={1}
+        title={t(m("hosting.customer.failed"))}
+        error={null}
+        onRetry={() => void customer.refetch()}
+      />
+    );
   }
   const offered = plansFor(plans.data ?? [], seller, c.spec.plan);
   const contact = draft.contact ?? {};
@@ -148,7 +160,7 @@ export default function CustomerEditor() {
           </p>
         </div>
         <Button type="submit" form={formId} disabled={!draft.plan}>
-          {t(m("hosting.customerEdit.save"))}
+          {t(m("hosting.preview"))}
         </Button>
       </header>
       <form id={formId} className="flex flex-col gap-6" onSubmit={save}>
@@ -274,6 +286,7 @@ export default function CustomerEditor() {
       </form>
       <p className="text-muted-foreground text-sm">
         <Link
+          activeOptions={{ exact: true }}
           to="/hosting/customers/$customerId"
           params={{ customerId }}
           className="underline-offset-4 hover:underline"

@@ -4,6 +4,7 @@ import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useIntl } from "react-intl";
 import { useStepUp } from "@/app/identity/step-up";
 import { usePermission } from "@/app/modules";
+import { newIdempotencyKey } from "@/app/screens/changes/api";
 import { createResource, updateResource } from "@/app/screens/resources/api";
 import { Button } from "@/design/components/ui/button";
 import {
@@ -14,6 +15,7 @@ import {
   CardTitle,
 } from "@/design/components/ui/card";
 import { RadioGroup, RadioGroupItem, Switch } from "@/design/components/ui/choice";
+import { ConfirmDialog } from "@/design/components/ui/confirm-dialog";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
 import { Input } from "@/design/components/ui/input";
@@ -120,7 +122,11 @@ function MonitoringSettings() {
   }
   if (list.error) {
     return (
-      <ErrorState title={intl.formatMessage(m("storage.settings.failed"))} error={list.error} />
+      <ErrorState
+        title={intl.formatMessage(m("storage.settings.failed"))}
+        error={list.error}
+        onRetry={() => void list.refetch()}
+      />
     );
   }
   const canEdit = allowed(saved ? "storage.settings.update" : "storage.settings.create");
@@ -289,11 +295,19 @@ function ZFSSettings() {
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [busy, setBusy] = useState(false);
+  // The idempotency key of the enrollment previewed, while its dialog is open.
+  const [key, setKey] = useState<string | null>(null);
   if (zfs.isPending) {
     return <Skeleton className="h-64 w-full" />;
   }
   if (zfs.error || !zfs.data) {
-    return <ErrorState title={intl.formatMessage(m("storage.zfs.failed"))} error={zfs.error} />;
+    return (
+      <ErrorState
+        title={intl.formatMessage(m("storage.zfs.failed"))}
+        error={zfs.error}
+        onRetry={() => void zfs.refetch()}
+      />
+    );
   }
   const st = zfs.data;
   const step = (id: ZFSStep["id"]): ZFSStep =>
@@ -318,20 +332,58 @@ function ZFSSettings() {
       onApplied: () => void queryClient.invalidateQueries({ queryKey: zfsKey }),
     });
   };
-  const enroll = async (event: FormEvent) => {
+  const send = (dryRun: boolean, key?: string) =>
+    guard(() =>
+      unwrap(
+        api.POST("/api/v1/storage/zfs/key", {
+          params: {
+            ...(dryRun ? { query: { dryRun: true } } : {}),
+            ...(key ? { header: { "Idempotency-Key": key } } : {}),
+          },
+          body: { password },
+        }),
+      ),
+    );
+  // The key goes to the firmware outside the change pipeline, so its preview
+  // is a dry run that checks the password and the server, and what it found
+  // is asked about before the firmware is.
+  const check = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     try {
-      await guard(() => unwrap(api.POST("/api/v1/storage/zfs/key", { body: { password } })));
-      toast.success(intl.formatMessage(m("storage.zfs.enrolled")));
-      setPassword("");
-      setAgain("");
-      await queryClient.invalidateQueries({ queryKey: zfsKey });
+      const found = await send(true);
+      if (found.pending) {
+        setKey(newIdempotencyKey());
+      } else {
+        // The firmware trusts the key already, or Secure Boot went off, since the card loaded.
+        toast.info(intl.formatMessage(m("storage.zfs.nothingToEnroll")));
+        await queryClient.invalidateQueries({ queryKey: zfsKey });
+      }
     } catch (error) {
       toast.error(errorMessage(intl, error));
     } finally {
       setBusy(false);
     }
+  };
+  const enroll = async () => {
+    if (!key) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await send(false, key);
+    } catch (error) {
+      // The dialog stays open, and a retry sends the same key.
+      toast.error(errorMessage(intl, error));
+      throw error;
+    } finally {
+      setBusy(false);
+    }
+    toast.success(intl.formatMessage(m("storage.zfs.enrolled")));
+    setKey(null);
+    setPassword("");
+    setAgain("");
+    await queryClient.invalidateQueries({ queryKey: zfsKey });
   };
   const short = password.length > 0 && password.length < 8;
   const differ = again.length > 0 && again !== password;
@@ -370,7 +422,7 @@ function ZFSSettings() {
               </p>
             ))}
             {!st.allowed && canAllow ? (
-              <Button className="w-fit" onClick={allow}>
+              <Button className="w-fit" variant="outline" onClick={allow}>
                 {intl.formatMessage(m("storage.zfs.allow"))}
               </Button>
             ) : null}
@@ -390,7 +442,7 @@ function ZFSSettings() {
                 !st.keyEnrolled &&
                 !st.keyPending &&
                 allowed("storage.pool.create") ? (
-                  <form className="flex flex-col gap-3" onSubmit={enroll}>
+                  <form className="flex flex-col gap-3" onSubmit={check}>
                     <Field
                       label={intl.formatMessage(m("storage.zfs.password"))}
                       description={intl.formatMessage(m("storage.zfs.passwordHelp"))}
@@ -427,6 +479,16 @@ function ZFSSettings() {
                       <KeyRound aria-hidden="true" />
                       {intl.formatMessage(m("storage.zfs.enroll"))}
                     </Button>
+                    <ConfirmDialog
+                      open={key !== null}
+                      onOpenChange={(open) => (open ? undefined : setKey(null))}
+                      title={intl.formatMessage(m("storage.zfs.enrollTitle"))}
+                      description={intl.formatMessage(m("storage.zfs.enrollPreview"))}
+                      confirmLabel={intl.formatMessage(m("storage.zfs.enroll"))}
+                      destructive={false}
+                      busy={busy}
+                      onConfirm={enroll}
+                    />
                   </form>
                 ) : null}
               </Step>
@@ -457,23 +519,10 @@ function ZFSSettings() {
 export default function StorageSettingsPage() {
   return (
     <StorageScreen>
-      <div className="mx-auto flex max-w-3xl flex-col gap-6">
-        <SettingsHeading />
+      <div className="flex flex-col gap-6">
         <MonitoringSettings />
         <ZFSSettings />
       </div>
     </StorageScreen>
-  );
-}
-
-function SettingsHeading() {
-  const intl = useIntl();
-  return (
-    <div className="flex flex-col gap-1">
-      <h1 className="font-semibold text-2xl">{intl.formatMessage(m("storage.settings.title"))}</h1>
-      <p className="text-muted-foreground">
-        {intl.formatMessage(m("storage.settings.description"))}
-      </p>
-    </div>
   );
 }

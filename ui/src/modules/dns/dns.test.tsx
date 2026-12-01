@@ -203,7 +203,7 @@ describe("the zones list", () => {
     const dialog = await screen.findByRole("dialog", { name: "Add a zone" });
     expect(await axeViolations(dialog)).toEqual([]);
     await user.type(within(dialog).getByRole("textbox", { name: /Domain/ }), "not a domain");
-    await user.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await user.click(within(dialog).getByRole("button", { name: "Preview the change" }));
     expect(
       await within(dialog).findByText("Enter a domain name, such as example.com."),
     ).toBeInTheDocument();
@@ -211,7 +211,7 @@ describe("the zones list", () => {
     const name = within(dialog).getByRole("textbox", { name: /Domain/ });
     await user.clear(name);
     await user.type(name, "Example.ORG.");
-    await user.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await user.click(within(dialog).getByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
       expect(sent.some((s) => s.path === "/api/v1/dns/zones" && s.method === "POST")).toBe(true),
     );
@@ -238,7 +238,7 @@ describe("the zones list", () => {
       "Acme",
     );
     await user.type(within(dialog).getByRole("textbox", { name: /Domain/ }), "example.net");
-    await user.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await user.click(within(dialog).getByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
       expect(sent.some((s) => s.path === "/api/v1/dns/zones" && s.method === "POST")).toBe(true),
     );
@@ -288,9 +288,9 @@ describe("a zone's records", () => {
       within(bar).getByText("3 unsaved changes: 1 added, 1 changed, 1 deleted"),
     ).toBeInTheDocument();
     await waitFor(() =>
-      expect(within(bar).getByRole("button", { name: "Review changes" })).toBeEnabled(),
+      expect(within(bar).getByRole("button", { name: "Preview the change" })).toBeEnabled(),
     );
-    await user.click(within(bar).getByRole("button", { name: "Review changes" }));
+    await user.click(within(bar).getByRole("button", { name: "Preview the change" }));
     await waitFor(() => expect(sent.some((s) => s.path === "/api/v1/changesets")).toBe(true));
     const request = sent.find((s) => s.path === "/api/v1/changesets");
     expect(request?.search).toBe("?dryRun=true");
@@ -355,7 +355,7 @@ describe("a zone's records", () => {
     ).toBeInTheDocument();
     expect(await screen.findByText("1 error")).toBeInTheDocument();
     expect(screen.getByText("Fix the error first.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Review changes" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview the change" })).toBeDisabled();
   });
 });
 
@@ -500,10 +500,10 @@ describe("the server's DNS settings", () => {
     });
     render("/settings/dns/server", api);
     expect(await screen.findByRole("heading", { level: 1, name: "DNS" })).toBeInTheDocument();
+    const defaults = (await screen.findByText("Zone defaults")).closest("form") as HTMLElement;
     expect(await axeViolations(document.body)).toEqual([]);
-    const defaults = screen.getByText("Zone defaults").closest("form") as HTMLElement;
     await user.type(within(defaults).getByRole("textbox", { name: /^TTL/ }), "600");
-    await user.click(within(defaults).getByRole("button", { name: "Preview" }));
+    await user.click(within(defaults).getByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
       expect(sent.some((s) => s.path === "/api/v1/dns/settings" && s.method === "POST")).toBe(true),
     );
@@ -534,7 +534,7 @@ describe("the server's DNS settings", () => {
       "192.0.2.53",
     );
     expect(await axeViolations(resolver)).toEqual([]);
-    await user.click(within(resolver).getByRole("button", { name: "Preview" }));
+    await user.click(within(resolver).getByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
       expect(sent.some((s) => s.path === "/api/v1/dns/settings" && s.method === "POST")).toBe(true),
     );
@@ -613,7 +613,7 @@ describe("a zone's templates", () => {
     expect(within(mx).getByText("Already in the zone")).toBeInTheDocument();
     expect(within(dialog).getAllByText("Already in the zone")).toHaveLength(1);
     expect(await axeViolations(dialog)).toEqual([]);
-    await user.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await user.click(within(dialog).getByRole("button", { name: "Preview the change" }));
     await waitFor(() => expect(sent.some((s) => s.path === "/api/v1/catalog/install")).toBe(true));
     const request = sent.find((s) => s.path === "/api/v1/catalog/install");
     expect(request?.search).toBe("?dryRun=true");
@@ -653,7 +653,7 @@ describe("a zone's secondaries", () => {
     expect(key.type).toBe("text");
     expect(atob(key.value)).toHaveLength(32);
     expect(await axeViolations(form)).toEqual([]);
-    await user.click(within(form).getByRole("button", { name: "Preview" }));
+    await user.click(within(form).getByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
       expect(sent.some((s) => s.path === `/api/v1/dns/zones/${zoneId}` && s.method === "PUT")).toBe(
         true,
@@ -809,7 +809,8 @@ describe("reverse zones", () => {
       });
     const owner = shown(who({ level: "account", id: account }), "/dns/zones/reverse");
     expect(await screen.findByRole("heading", { level: 1, name: "DNS zones" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add a zone" })).toBeInTheDocument();
+    // With no zones yet, the empty list offers adding the first.
+    expect(await screen.findByRole("button", { name: "Add a zone" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add a reverse zone" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     // The command bar's command, which a permission can't keep from them,
@@ -852,7 +853,7 @@ describe("reverse zones", () => {
     expect(name).toHaveAttribute("placeholder", "8-29.113.0.203.in-addr.arpa");
     await user.type(name, "8-15.113.0.203.in-addr.arpa");
     expect(await axeViolations(dialog)).toEqual([]);
-    await user.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await user.click(within(dialog).getByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
       expect(sent.some((s) => s.path === "/api/v1/dns/zones/reverse")).toBe(true),
     );

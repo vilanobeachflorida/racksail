@@ -128,7 +128,7 @@ describe("users", () => {
     await userEvent.click(screen.getAllByRole("button", { name: "Add a user" })[0] as HTMLElement);
     const form = await screen.findByRole("dialog", { name: "Add a user" });
     await userEvent.type(within(form).getByLabelText("Username"), "Bea");
-    await userEvent.click(within(form).getByRole("button", { name: "Preview" }));
+    await userEvent.click(within(form).getByRole("button", { name: "Preview the change" }));
 
     // The preview is the change set of a dry run; nothing is added yet.
     const preview = await screen.findByRole("dialog", { name: "Add a user" });
@@ -272,7 +272,7 @@ describe("the security settings", () => {
 });
 
 describe("roles and permissions", () => {
-  it("scroll the permission matrix in a region named after it, as on a phone", async () => {
+  it("scroll the permission matrix in a group named after it, as on a phone", async () => {
     // A phone's screen is narrower than the matrix.
     vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(900);
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(360);
@@ -301,9 +301,9 @@ describe("roles and permissions", () => {
         }),
     });
     renderApp(api, "/roles");
-    const region = await screen.findByRole("region", { name: "Permission matrix" });
-    expect(region).toHaveAttribute("tabindex", "0");
-    const matrix = within(region).getByRole("table", { name: "Permission matrix" });
+    const group = await screen.findByRole("group", { name: "Permission matrix" });
+    expect(group).toHaveAttribute("tabindex", "0");
+    const matrix = within(group).getByRole("table", { name: "Permission matrix" });
     expect(within(matrix).getByText("web.site.read")).toBeInTheDocument();
   });
 });

@@ -278,7 +278,7 @@ describe("the command bar", () => {
       api,
     });
     await user.type(await screen.findByLabelText("Description"), "Ops");
-    await user.click(screen.getByRole("button", { name: "Review the change" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await user.click(
       await within(await screen.findByRole("dialog")).findByRole("button", { name: "Apply" }),
     );

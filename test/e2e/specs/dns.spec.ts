@@ -46,7 +46,7 @@ async function addZone(page: Page, name: string): Promise<string> {
   await page.goto("/dns/zones/new");
   const dialog = page.getByRole("dialog", { name: "Add a zone" });
   await dialog.getByRole("textbox", { name: /Domain/ }).fill(name);
-  await dialog.getByRole("button", { name: "Preview" }).click();
+  await dialog.getByRole("button", { name: "Preview the change" }).click();
   await apply(page, `Add the zone ${name}`);
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   return new URL(page.url()).pathname;
@@ -69,11 +69,11 @@ test("adds a zone and edits its records in place, with the linter's word", async
   await table.getByRole("textbox", { name: "Value" }).first().fill("203.0.113.30");
   await expect(table.getByText("A CNAME can't share www with other records.")).toBeVisible();
   const bar = page.getByRole("region", { name: "Unsaved changes" });
-  await expect(bar.getByRole("button", { name: "Review changes" })).toBeDisabled();
+  await expect(bar.getByRole("button", { name: "Preview the change" })).toBeDisabled();
 
   await table.getByRole("textbox", { name: "Name" }).first().fill("mail");
-  await expect(bar.getByRole("button", { name: "Review changes" })).toBeEnabled();
-  await bar.getByRole("button", { name: "Review changes" }).click();
+  await expect(bar.getByRole("button", { name: "Preview the change" })).toBeEnabled();
+  await bar.getByRole("button", { name: "Preview the change" }).click();
   await apply(page, `Change the records of ${name}`);
   await expect(table.getByText("203.0.113.30")).toBeVisible();
   await expect(bar).toBeHidden();

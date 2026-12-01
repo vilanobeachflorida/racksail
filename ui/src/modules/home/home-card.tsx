@@ -4,7 +4,7 @@ import { House } from "lucide-react";
 import { useIntl } from "react-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
-import { StatusDot } from "@/design/components/ui/states";
+import { ErrorState, StatusDot } from "@/design/components/ui/states";
 import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { useLiveEvents } from "@/lib/live";
@@ -81,6 +81,7 @@ function Summary() {
     (n) => n.status?.phase === "degraded" || n.status?.phase === "failed",
   ).length;
   const pending = ups.isPending && peers.isPending && names.isPending;
+  const failed = [ups, peers, names].find((list) => list.isError);
   const nothing = upsItems.length === 0 && peerItems.length === 0 && nameItems.length === 0;
   return (
     <Card aria-labelledby="home-card" className="h-full">
@@ -94,7 +95,14 @@ function Summary() {
       </CardHeader>
       <CardContent className="flex flex-col gap-2 text-sm">
         {pending ? <Skeleton className="h-12 w-full" /> : null}
-        {!pending && nothing ? (
+        {failed ? (
+          <ErrorState
+            title={intl.formatMessage(m("home.home.failed"))}
+            error={failed.error}
+            onRetry={reload}
+          />
+        ) : null}
+        {!pending && !failed && nothing ? (
           <p className="text-muted-foreground">{intl.formatMessage(m("home.home.empty"))}</p>
         ) : null}
         {onBattery.map((u) => (

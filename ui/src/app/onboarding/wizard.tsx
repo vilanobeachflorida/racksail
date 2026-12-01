@@ -125,6 +125,7 @@ function WizardScreen() {
       <ErrorState
         title={intl.formatMessage(m.failed)}
         error={wizard.error}
+        headingLevel={1}
         onRetry={() => void wizard.refetch()}
       />
     );

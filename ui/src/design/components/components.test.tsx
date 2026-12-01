@@ -427,7 +427,7 @@ describe("tables", () => {
     const container = () =>
       screen.getByRole("table", { name: "What each role may do" }).parentElement as HTMLElement;
     expect(container()).not.toHaveAttribute("tabindex");
-    expect(screen.queryByRole("region")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
     unmount();
 
     tooWide();
@@ -435,13 +435,15 @@ describe("tables", () => {
     expect(container()).toHaveAttribute("tabindex", "0");
   });
 
-  it("scroll in a region named as the table, so a screen reader says what took focus", () => {
+  it("scroll in a group named as the table, so a screen reader says what took focus", () => {
     tooWide();
     const named = (ui: ReactNode, name: string) => {
       const { unmount } = renderWithProviders(ui);
-      const region = screen.getByRole("region", { name });
-      expect(region).toHaveAttribute("tabindex", "0");
-      expect(region).toContainElement(screen.getByRole("table", { name }));
+      const group = screen.getByRole("group", { name });
+      expect(group).toHaveAttribute("tabindex", "0");
+      expect(group).toContainElement(screen.getByRole("table", { name }));
+      // A group, not a landmark, as the section around it may be one of the same name.
+      expect(screen.queryByRole("region")).not.toBeInTheDocument();
       unmount();
     };
     named(table, "What each role may do");
@@ -470,10 +472,10 @@ describe("tables", () => {
     );
   });
 
-  it("aren't regions without a name, which a region needs", () => {
+  it("aren't groups without a name, which says what took focus", () => {
     tooWide();
     renderWithProviders(<Table>{body}</Table>);
-    expect(screen.queryByRole("region")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
     expect(screen.getByRole("table").parentElement).toHaveAttribute("tabindex", "0");
   });
 });

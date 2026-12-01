@@ -48,12 +48,15 @@ function Pools() {
                     {intl.formatMessage(m("storage.import.open"))}
                   </Link>
                 </Button>
-                <Button asChild>
-                  <Link to={`${base}/pools/new`}>
-                    <Plus aria-hidden="true" />
-                    {intl.formatMessage(m("storage.pools.new"))}
-                  </Link>
-                </Button>
+                {/* With no pools, making one is the empty list's one step. */}
+                {pools.items.length > 0 ? (
+                  <Button asChild>
+                    <Link to={`${base}/pools/new`}>
+                      <Plus aria-hidden="true" />
+                      {intl.formatMessage(m("storage.pools.new"))}
+                    </Link>
+                  </Button>
+                ) : null}
               </>
             ) : null
           }
@@ -80,7 +83,7 @@ function Pools() {
             )}
             description={intl.formatMessage(m("storage.pools.emptyHelp"))}
             action={
-              canCreate ? (
+              canCreate && pools.items.length === 0 ? (
                 <Button asChild>
                   <Link to={`${base}/pools/new`}>{intl.formatMessage(m("storage.pools.new"))}</Link>
                 </Button>

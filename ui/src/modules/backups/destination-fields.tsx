@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/design/components/ui/select";
+import { ErrorState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
 import {
@@ -194,6 +195,7 @@ function HostKeyField({
           value={value}
           required
           placeholder="ssh-ed25519 AAAA..."
+          translate="no"
           onChange={(e) => onChange(e.target.value)}
         />
       </Field>
@@ -252,7 +254,8 @@ export function DestinationFields({
   const intl = useIntl();
   const poolKind = useKind("storage.pool").kind;
   const poolList = useResourceList(pools ? poolKind : undefined);
-  const providers = list(useProviders().data?.providers);
+  const providerList = useProviders();
+  const providers = list(providerList.data?.providers);
   const types: DestinationType[] = [
     ...destinationTypes,
     ...(providers.length > 0 ? ["provider" as const] : []),
@@ -284,7 +287,10 @@ export function DestinationFields({
         value={f[k] ?? ""}
         type={options.type ?? "text"}
         required={options.required ?? false}
-        {...(options.placeholder ? { placeholder: options.placeholder } : {})}
+        // The examples are addresses, paths and names, the same in every language.
+        {...(options.placeholder
+          ? { placeholder: options.placeholder, translate: "no" as const }
+          : {})}
         {...(options.mono ? { className: "font-mono" } : {})}
         onChange={(e) => set(k, e.target.value)}
       />
@@ -339,8 +345,22 @@ export function DestinationFields({
           </div>
         ))}
       </RadioGroup>
+      {providerList.isError ? (
+        <ErrorState
+          title={intl.formatMessage(m("backups.dest.providersFailed"))}
+          error={providerList.error}
+          onRetry={() => void providerList.refetch()}
+        />
+      ) : null}
       {draft.type === "local" ? (
         <>
+          {pools && poolList.isError ? (
+            <ErrorState
+              title={intl.formatMessage(m("backups.dest.poolsFailed"))}
+              error={poolList.error}
+              onRetry={() => void poolList.refetch()}
+            />
+          ) : null}
           {pools && poolItems.length > 0 ? (
             <Field
               label={intl.formatMessage(m("backups.dest.pool"))}

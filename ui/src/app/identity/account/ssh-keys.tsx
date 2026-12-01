@@ -114,6 +114,7 @@ function NewKey({ onAdded, onCancel }: { onAdded: (name: string) => void; onCanc
           autoFocus
           className="font-mono text-xs"
           placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5… you@laptop"
+          translate="no"
         />
       </Field>
       <Field

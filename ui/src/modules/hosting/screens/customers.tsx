@@ -15,7 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/design/components/ui/table";
-import { Tabs, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
 import {
   type Customer,
   customerState,
@@ -99,6 +99,69 @@ export function CustomersScreen({ opening: openAtStart = false }: { opening?: bo
   }, [customers.data, accounts.data, filter, search]);
 
   const o = overview.data;
+  const list = customers.isPending ? (
+    <Skeleton className="h-48" />
+  ) : customers.isError ? (
+    <ErrorState
+      title={t(m("hosting.customers.failed"))}
+      error={customers.error}
+      onRetry={() => void customers.refetch()}
+    />
+  ) : (customers.data ?? []).length === 0 ? (
+    <EmptyState
+      icon={BriefcaseBusiness}
+      title={t(m("hosting.customers.empty"))}
+      description={t(m("hosting.customers.emptyHelp"))}
+      action={
+        <Button asChild variant="outline">
+          <Link to="/hosting/plans">{t(m("hosting.nav.plans"))}</Link>
+        </Button>
+      }
+    />
+  ) : (
+    <Table aria-label={t(m("hosting.nav.customers"))}>
+      <TableHeader>
+        <TableRow>
+          <TableHead>{t(m("hosting.customers.account"))}</TableHead>
+          <TableHead>{t(m("hosting.customers.plan"))}</TableHead>
+          <TableHead>{t(m("hosting.customers.state"))}</TableHead>
+          <TableHead>{t(m("hosting.customers.closest"))}</TableHead>
+          <TableHead>{t(m("hosting.customers.billing"))}</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((c) => {
+          const a = accounts.data?.get(c.scope.id ?? "");
+          const worst = worstLine(c.status?.usage);
+          return (
+            <TableRow key={c.id}>
+              <TableCell>
+                <CustomerLink id={c.id}>{a?.spec.name ?? c.scope.id}</CustomerLink>
+                {a ? (
+                  <span className="block text-muted-foreground text-xs">{a.spec.slug}</span>
+                ) : null}
+              </TableCell>
+              <TableCell>
+                {c.status?.plan?.name ?? planNames.get(c.spec.plan) ?? c.spec.plan}
+              </TableCell>
+              <TableCell>
+                <CustomerStateBadges customer={c} />
+              </TableCell>
+              <TableCell>
+                {worst
+                  ? t(m("hosting.customers.closestValue"), {
+                      what: meterWords.title(worst.meter, worst.title),
+                      percent: worst.percent ?? 0,
+                    })
+                  : "—"}
+              </TableCell>
+              <TableCell className="font-mono text-xs">{c.spec.billing?.service ?? ""}</TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
+  );
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -141,8 +204,13 @@ export function CustomersScreen({ opening: openAtStart = false }: { opening?: bo
         )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)}>
+      {/* The tabs filter the list below, which is their panel. */}
+      <Tabs
+        value={filter}
+        onValueChange={(v) => setFilter(v as Filter)}
+        className="flex flex-col gap-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <TabsList aria-label={t(m("hosting.customers.filter"))}>
             {(["all", "active", "suspended", "terminated", "limits"] as const).map((f) => (
               <TabsTrigger key={f} value={f}>
@@ -150,82 +218,19 @@ export function CustomersScreen({ opening: openAtStart = false }: { opening?: bo
               </TabsTrigger>
             ))}
           </TabsList>
-        </Tabs>
-        <Input
-          type="search"
-          className="w-full max-w-xs"
-          value={search}
-          placeholder={t(m("hosting.customers.search"))}
-          aria-label={t(m("hosting.customers.search"))}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-      </div>
-
-      {customers.isPending ? (
-        <Skeleton className="h-48" />
-      ) : customers.isError ? (
-        <ErrorState
-          title={t(m("hosting.customers.failed"))}
-          error={customers.error}
-          onRetry={() => void customers.refetch()}
-        />
-      ) : (customers.data ?? []).length === 0 ? (
-        <EmptyState
-          icon={BriefcaseBusiness}
-          title={t(m("hosting.customers.empty"))}
-          description={t(m("hosting.customers.emptyHelp"))}
-          action={
-            <Button asChild variant="outline">
-              <Link to="/hosting/plans">{t(m("hosting.nav.plans"))}</Link>
-            </Button>
-          }
-        />
-      ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t(m("hosting.customers.account"))}</TableHead>
-              <TableHead>{t(m("hosting.customers.plan"))}</TableHead>
-              <TableHead>{t(m("hosting.customers.state"))}</TableHead>
-              <TableHead>{t(m("hosting.customers.closest"))}</TableHead>
-              <TableHead>{t(m("hosting.customers.billing"))}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((c) => {
-              const a = accounts.data?.get(c.scope.id ?? "");
-              const worst = worstLine(c.status?.usage);
-              return (
-                <TableRow key={c.id}>
-                  <TableCell>
-                    <CustomerLink id={c.id}>{a?.spec.name ?? c.scope.id}</CustomerLink>
-                    {a ? (
-                      <span className="block text-muted-foreground text-xs">{a.spec.slug}</span>
-                    ) : null}
-                  </TableCell>
-                  <TableCell>
-                    {c.status?.plan?.name ?? planNames.get(c.spec.plan) ?? c.spec.plan}
-                  </TableCell>
-                  <TableCell>
-                    <CustomerStateBadges customer={c} />
-                  </TableCell>
-                  <TableCell>
-                    {worst
-                      ? t(m("hosting.customers.closestValue"), {
-                          what: meterWords.title(worst.meter, worst.title),
-                          percent: worst.percent ?? 0,
-                        })
-                      : "—"}
-                  </TableCell>
-                  <TableCell className="font-mono text-xs">
-                    {c.spec.billing?.service ?? ""}
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      )}
+          <Input
+            type="search"
+            className="w-full max-w-xs"
+            value={search}
+            placeholder={t(m("hosting.customers.search"))}
+            aria-label={t(m("hosting.customers.search"))}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <TabsContent value={filter} className="pt-0">
+          {list}
+        </TabsContent>
+      </Tabs>
       <OpenAccount open={opening} onOpenChange={setOpening} {...(back ? { onCancel: back } : {})} />
     </div>
   );

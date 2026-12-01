@@ -55,7 +55,12 @@ export default function ResellerScreen() {
   }
   if (reseller.isError || !reseller.data) {
     return (
-      <ErrorState headingLevel={1} title={t(m("hosting.reseller.failed"))} error={reseller.error} />
+      <ErrorState
+        headingLevel={1}
+        title={t(m("hosting.reseller.failed"))}
+        error={reseller.error}
+        onRetry={() => void reseller.refetch()}
+      />
     );
   }
   const r = reseller.data;

@@ -126,7 +126,7 @@ function Overview() {
             {...(allowed("databases.server.create")
               ? {
                   action: (
-                    <Button asChild>
+                    <Button asChild variant="outline">
                       <Link to={`${paths.servers}/new`}>
                         {intl.formatMessage(m("databases.overview.newServer"))}
                       </Link>
@@ -145,7 +145,12 @@ function Overview() {
       </section>
 
       {allowed("databases.server.read") ? (
-        <Engines engines={engines.data} pending={engines.isPending} error={engines.error} />
+        <Engines
+          engines={engines.data}
+          pending={engines.isPending}
+          error={engines.error}
+          onRetry={() => void engines.refetch()}
+        />
       ) : null}
       <AdminerCard />
     </div>
@@ -284,10 +289,12 @@ function Engines({
   engines,
   pending,
   error,
+  onRetry,
 }: {
   engines: EngineInfo[] | undefined;
   pending: boolean;
   error: unknown;
+  onRetry: () => void;
 }) {
   const intl = useIntl();
   return (
@@ -305,6 +312,7 @@ function Engines({
           <ErrorState
             title={intl.formatMessage(m("databases.overview.enginesFailed"))}
             error={error}
+            onRetry={onRetry}
           />
         ) : (
           <ul className="flex flex-col divide-y divide-border">
@@ -433,6 +441,7 @@ function AdminerCard() {
               ? {
                   action: (
                     <Button
+                      variant="outline"
                       onClick={() => {
                         const kind = kinds.adminer;
                         if (!kind) {

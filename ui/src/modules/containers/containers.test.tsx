@@ -294,7 +294,7 @@ describe("installing an app from an image", () => {
     await user.click(screen.getByRole("switch", { name: "It has a web interface" }));
     await user.type(screen.getByRole("textbox", { name: "Its port in the container" }), "8096");
     expect(await axeViolations(document.body)).toEqual([]);
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(await screen.findByRole("dialog", { name: "Install jellyfin" })).toBeInTheDocument();
     const [request] = bodies(sent, "POST", "/api/v1/containers/apps");
     expect(request?.search).toBe("?dryRun=true");
@@ -364,13 +364,13 @@ describe("installing an app from an image", () => {
       screen.getByRole("textbox", { name: "Path in the container, row 1" }),
       "/media",
     );
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
     await user.click(screen.getByRole("combobox", { name: "File share, row 1" }));
     // The server's apps mount the server's shares, never an account's.
     expect(screen.queryByRole("option", { name: "notes" })).not.toBeInTheDocument();
     await user.click(await screen.findByRole("option", { name: "media" }));
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() => expect(bodies(sent, "POST", "/api/v1/containers/apps")).toHaveLength(1));
     expect(bodies(sent, "POST", "/api/v1/containers/apps")[0]?.body).toMatchObject({
       spec: {
@@ -402,11 +402,11 @@ describe("installing an app from an image", () => {
     await user.type(screen.getByRole("textbox", { name: /^Memory limit/ }), "512");
     await user.click(screen.getByRole("combobox", { name: "Health check" }));
     await user.click(await screen.findByRole("option", { name: "A shell line" }));
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(screen.getByText("Give the line that checks the app.")).toBeInTheDocument();
     expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
     await user.type(screen.getByRole("textbox", { name: /^Check/ }), "curl -f http://localhost/");
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() => expect(bodies(sent, "POST", "/api/v1/containers/apps")).toHaveLength(1));
     expect(bodies(sent, "POST", "/api/v1/containers/apps")[0]?.body).toMatchObject({
       spec: {
@@ -426,12 +426,12 @@ describe("installing an app from an image", () => {
     await user.type(await screen.findByRole("textbox", { name: /^Image/ }), "ghcr.io/acme/app:1");
     await user.click(screen.getByRole("button", { name: "More settings" }));
     await user.type(screen.getByRole("textbox", { name: /^Registry/ }), "ghcr.io");
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(screen.getByText("Say who signs in to the registry.")).toBeInTheDocument();
     expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
     await user.type(screen.getByRole("textbox", { name: /^Username/ }), "acme");
     await user.type(screen.getByLabelText(/^Password or token/), "ghp_token");
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() => expect(bodies(sent, "POST", "/api/v1/containers/apps")).toHaveLength(1));
     const body = bodies(sent, "POST", "/api/v1/containers/apps")[0]?.body as {
       spec: { registry?: unknown };
@@ -471,7 +471,7 @@ describe("installing an app from an image", () => {
     // The account's addresses are where it opens, so there's none to choose.
     expect(screen.queryByRole("textbox", { name: "Address, row 1" })).not.toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: "Who it lets in, row 1" }), "10.8.0.0/24");
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() => expect(bodies(sent, "POST", "/api/v1/containers/apps")).toHaveLength(1));
     expect(bodies(sent, "POST", "/api/v1/containers/apps")[0]?.body).toMatchObject({
       spec: {
@@ -510,7 +510,7 @@ describe("installing an app from an image", () => {
     await user.tab();
     expect(screen.getByText(/Give the port the web interface listens on/)).toBeInTheDocument();
     // Sending the form shows the rest.
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(screen.getByRole("textbox", { name: "On the server, row 1" })).toHaveAttribute(
       "aria-invalid",
       "true",
@@ -538,7 +538,7 @@ describe("installing an app from an image", () => {
     expect(from).toHaveAttribute("placeholder", "Everyone, or networks such as 192.168.1.0/24");
     await user.type(from, "192.168.1.0/24, the office");
     expect(from).not.toHaveAttribute("aria-invalid");
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(from).toHaveAttribute("aria-invalid", "true");
     expect(
       screen.getByText(
@@ -552,7 +552,7 @@ describe("installing an app from an image", () => {
     const address = screen.getByRole("textbox", { name: "Address, row 1" });
     expect(address).toHaveAttribute("placeholder", "Every address");
     await user.type(address, "192.168.1.300");
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(address).toHaveAttribute("aria-invalid", "true");
     expect(
       screen.getByText(
@@ -562,7 +562,7 @@ describe("installing an app from an image", () => {
     expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
     await user.clear(address);
     await user.type(address, "192.168.1.10");
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() => expect(bodies(sent, "POST", "/api/v1/containers/apps")).toHaveLength(1));
     expect(bodies(sent, "POST", "/api/v1/containers/apps")[0]?.body).toMatchObject({
       spec: {
@@ -601,12 +601,12 @@ describe("installing an app from an image", () => {
     expect(screen.queryByText(/Line 2 doesn't say what it holds/)).toBeNull();
     await user.tab();
     expect(screen.getByText(/Line 2 doesn't say what it holds/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
     const vars = screen.getByRole("textbox", { name: /^Variables for the connection/ });
     await user.clear(vars);
     await user.type(vars, "PAPERLESS_DBHOST=host{enter}PAPERLESS_DBPASS=password");
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() => expect(bodies(sent, "POST", "/api/v1/containers/apps")).toHaveLength(1));
     expect(bodies(sent, "POST", "/api/v1/containers/apps")[0]?.body).toMatchObject({
       spec: {
@@ -624,7 +624,7 @@ describe("installing an app from an image", () => {
     const user = userEvent.setup();
     const { api, sent } = panel();
     render("/containers/install", api);
-    await user.click(await screen.findByRole("button", { name: "Review" }));
+    await user.click(await screen.findByRole("button", { name: "Preview the change" }));
     expect(screen.getByText("Name the image to run.")).toBeInTheDocument();
     expect(screen.getByText("Give it a name.")).toBeInTheDocument();
     expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
@@ -642,13 +642,13 @@ describe("installing an app from an image", () => {
       screen.getByRole("checkbox", { name: "Run with every privilege of the server" }),
     );
     expect(screen.getByText("A privileged app can take over the server")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(screen.getByText("Accept the warnings above to go ahead.")).toBeInTheDocument();
     expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
     await user.click(
       screen.getByRole("checkbox", { name: "I understand the risk and want to go ahead" }),
     );
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await screen.findByRole("dialog", { name: "Install disks" });
     const [request] = bodies(sent, "POST", "/api/v1/containers/apps");
     expect(request?.body).toMatchObject({
@@ -674,7 +674,7 @@ describe("installing an app from an image", () => {
     });
     render("/containers/install", api);
     await user.type(await screen.findByRole("textbox", { name: /^Image/ }), "jellyfin/jellyfin");
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(
       await screen.findByText("Port 8096/tcp is already published by emby."),
     ).toBeInTheDocument();
@@ -727,7 +727,7 @@ describe("installing an app from an Unraid template", () => {
       template: "<Container><Repository>plexinc/pms-docker</Repository></Container>",
       scope: { level: "server" },
     });
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await screen.findByRole("dialog", { name: "Install plex" });
     expect(bodies(sent, "POST", "/api/v1/containers/apps")[0]?.body).toMatchObject({
       spec: {
@@ -799,12 +799,12 @@ describe("adding a compose stack", () => {
       screen.getByRole("textbox", { name: "Who port 8080/tcp lets in" }),
       "192.168.1.0/24",
     );
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(screen.getByText("Accept the warnings above to go ahead.")).toBeInTheDocument();
     await user.click(
       screen.getByRole("checkbox", { name: "I understand the risk and want to go ahead" }),
     );
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await screen.findByRole("dialog", { name: "Add the stack site" });
     expect(bodies(sent, "POST", "/api/v1/containers/compose/parse")[0]?.body).toEqual({
       compose,
@@ -1105,7 +1105,7 @@ describe("the engine settings", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Container engine" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("The engine runs with its defaults")).toBeInTheDocument();
+    expect(await screen.findByText("The engine runs with its defaults")).toBeInTheDocument();
     const engines = await screen.findByRole("table", { name: "Engines" });
     expect(within(engines).getByText("Docker Engine")).toBeInTheDocument();
     expect(within(engines).getByText("27.3.1")).toBeInTheDocument();
@@ -1306,7 +1306,7 @@ describe("an app's screen", () => {
     const image = screen.getByRole("textbox", { name: /^Image/ });
     await user.clear(image);
     await user.type(image, "jellyfin/jellyfin:10.11");
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(await screen.findByRole("dialog", { name: "Change jellyfin" })).toBeInTheDocument();
     const [request] = bodies(sent, "PUT", "/api/v1/containers/apps/app_01jq0000000000000000000001");
     expect(request?.search).toBe("?dryRun=true");
@@ -1377,7 +1377,7 @@ describe("a stack's screen", () => {
     await user.click(screen.getByRole("tab", { name: "Settings" }));
     await user.type(await screen.findByRole("textbox", { name: /^Variables/ }), "TZ=UTC");
     await user.click(await screen.findByRole("checkbox", { name: "Publish app on port 80" }));
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(
       await screen.findByRole("dialog", { name: "Change the stack nextcloud" }),
     ).toBeInTheDocument();
@@ -1445,13 +1445,13 @@ describe("a stack's screen", () => {
     );
     const from = screen.getByRole("textbox", { name: "Who port 57080/tcp lets in" });
     await user.type(from, "192.168.1");
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(from).toHaveAttribute("aria-invalid", "true");
     expect(
       bodies(sent, "PUT", "/api/v1/containers/stacks/stack_01jq0000000000000000000001"),
     ).toEqual([]);
     await user.clear(from);
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await screen.findByRole("dialog", { name: "Change the stack nextcloud" });
     const [request] = bodies(
       sent,
@@ -1490,7 +1490,7 @@ describe("publishing a web interface", () => {
     await user.click(
       screen.getByRole("radio", { name: "Everyone, for interfaces with a sign-in of their own" }),
     );
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     await screen.findByRole("dialog", { name: "Install nginx" });
     expect(bodies(sent, "POST", "/api/v1/containers/apps")[0]?.body).toMatchObject({
       spec: { web: { port: 80, publish: true, access: "public" } },

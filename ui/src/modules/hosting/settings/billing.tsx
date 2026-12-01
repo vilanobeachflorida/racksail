@@ -121,24 +121,32 @@ export default function BillingSettings() {
         title={t(m("hosting.billing.provisioning"))}
         description={t(m("hosting.billing.provisioningHelp"))}
       >
-        <ul className="flex flex-col gap-2 text-sm">
-          <li>
-            <code className="font-mono text-xs">POST /api/v1/hosting/provisioning/accounts</code>
-            <span className="text-muted-foreground"> — {t(m("hosting.billing.apiOpen"))}</span>
-          </li>
-          <li>
-            <code className="font-mono text-xs">
-              GET /api/v1/hosting/provisioning/accounts/{"{ref}"}
-            </code>
-            <span className="text-muted-foreground"> — {t(m("hosting.billing.apiGet"))}</span>
-          </li>
-          <li>
-            <code className="font-mono text-xs">
-              POST /api/v1/hosting/provisioning/accounts/{"{ref}"}
-            </code>
-            <span className="text-muted-foreground"> — {t(m("hosting.billing.apiChange"))}</span>
-          </li>
-        </ul>
+        {/* Each call with what it does, as terms and their meaning, so no
+            punctuation outside the catalogs joins the two. */}
+        <dl className="flex flex-col gap-2 text-sm">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <dt>
+              <code className="font-mono text-xs">POST /api/v1/hosting/provisioning/accounts</code>
+            </dt>
+            <dd className="text-muted-foreground">{t(m("hosting.billing.apiOpen"))}</dd>
+          </div>
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <dt>
+              <code className="font-mono text-xs">
+                GET /api/v1/hosting/provisioning/accounts/{"{ref}"}
+              </code>
+            </dt>
+            <dd className="text-muted-foreground">{t(m("hosting.billing.apiGet"))}</dd>
+          </div>
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <dt>
+              <code className="font-mono text-xs">
+                POST /api/v1/hosting/provisioning/accounts/{"{ref}"}
+              </code>
+            </dt>
+            <dd className="text-muted-foreground">{t(m("hosting.billing.apiChange"))}</dd>
+          </div>
+        </dl>
         <Alert tone="info">{t(m("hosting.billing.fossbilling"))}</Alert>
         <p className="text-sm">
           {t(m("hosting.billing.webhooks"))}{" "}

@@ -383,8 +383,10 @@ describe("what modules add to other screens", () => {
     const user = userEvent.setup();
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
     renderShell({ modules: [web, files], messages, path: "/settings/notifications" });
-    expect(await screen.findByText("the chunk didn't load")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Try again" }));
+    const failed = (await screen.findByText("the chunk didn't load")).closest(
+      "[data-slot=error-state]",
+    ) as HTMLElement;
+    await user.click(within(failed).getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Loaded on the second try")).toBeInTheDocument();
     expect(flakyLoads).toBe(2);
     quiet.mockRestore();

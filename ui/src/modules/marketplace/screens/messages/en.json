@@ -144,7 +144,7 @@
   "marketplace.install.reviewHelp": "The preview lists everything it installs, downloads, starts and opens before anything changes. Applying it does all of it, or none, and it can be undone.",
   "marketplace.install.previous": "Back",
   "marketplace.install.continue": "Continue",
-  "marketplace.install.review": "Review the change",
+  "marketplace.install.review": "Preview the change",
   "marketplace.install.changeTitle": "Install {name} {version}",
 
   "marketplace.installed.description": "What is installed from catalogs and modules' recipes, into accounts and onto the server: how it's doing, upgrades its catalog offers and what its catalog says of it now.",
@@ -197,7 +197,7 @@
   "marketplace.installation.keep": "Keep what holds data",
   "marketplace.installation.keepOn": "Databases, files and the rest of its data stay, labelled as kept from it, to use again or remove later.",
   "marketplace.installation.keepOff": "Its data is removed too. A snapshot is taken first.",
-  "marketplace.installation.uninstall": "Review the uninstall",
+  "marketplace.installation.uninstall": "Preview the uninstall",
   "marketplace.installation.uninstallChange": "Uninstall {name}",
 
   "marketplace.catalogs.description": "The catalogs the marketplace offers items from: Racksail's own, and those you add with the key that signs them. Each is fetched daily while the marketplace is on, and every file is checked against its signed index.",
@@ -221,7 +221,7 @@
   "marketplace.catalogs.mirrors": "Mirrors",
   "marketplace.catalogs.mirrors.help": "Other URLs serving the same files, one per line, tried after the URL. They needn't be trusted, since every file is checked against the signed index.",
   "marketplace.catalogs.cancel": "Cancel",
-  "marketplace.catalogs.review": "Review the change",
+  "marketplace.catalogs.review": "Preview the change",
   "marketplace.catalogs.addTitle": "Add the {catalog} catalog",
   "marketplace.catalogs.thirdParty": "Third-party",
   "marketplace.catalogs.state": "{state, select, fetched {Fetched} failing {Can't be fetched} off {Turned off} other {Not fetched yet}}",

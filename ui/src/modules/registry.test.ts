@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { emptyPanelKinds } from "@/test/empty-panel";
 import { trackedFiles } from "../../scripts/tracked.mjs";
 import { isModuleId, loadModules, moduleIds, moduleRegistry } from "./registry";
 import { hasRest } from "./types";
@@ -125,6 +126,30 @@ describe("module registry", () => {
         const words = { ...catalog(module.id), ...catalog(module.id, "rest") };
         for (const id of messageIdsIn(rest)) {
           expect(Object.hasOwn(words, id), `${id} in ${module.id}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("checks every screen of each module, as a new server shows them", () => {
+    for (const id of moduleIds) {
+      expect(
+        existsSync(join(repo, "ui/src/modules", id, "screens.test.tsx")),
+        `${id}/screens.test.tsx`,
+      ).toBe(true);
+    }
+  });
+
+  // The resources screen, the command bar, the generic screens and change
+  // previews name kinds with these wherever they show, so they're in the
+  // catalogs that load with the module rather than with its screens.
+  it("names each of a module's kinds in the catalogs the shell loads", () => {
+    for (const id of moduleIds) {
+      const words = { ...catalog(id), ...catalog(id, "rest") };
+      for (const { name } of emptyPanelKinds(id)) {
+        for (const part of ["title", "plural", "noun", "nouns"]) {
+          const key = `${id}.kinds.${name.slice(name.indexOf(".") + 1)}.${part}`;
+          expect(Object.hasOwn(words, key), key).toBe(true);
         }
       }
     }

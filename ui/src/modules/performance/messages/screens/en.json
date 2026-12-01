@@ -156,7 +156,7 @@
   "performance.setting.php.opcache.memoryMB": "OPcache memory",
   "performance.setting.rules.cache": "Page cache",
   "performance.settings.loadFailed": "The settings couldn't load",
-  "performance.settings.save": "Save",
+  "performance.settings.save": "Preview the change",
   "performance.settings.change": "Change the performance settings",
   "performance.settings.collectMinutes": "Measure every, in minutes",
   "performance.settings.retentionDays": "Keep measurements for, in days",

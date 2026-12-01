@@ -4,7 +4,7 @@ import { Database } from "lucide-react";
 import { useIntl } from "react-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
-import { StatusDot } from "@/design/components/ui/states";
+import { ErrorState, StatusDot } from "@/design/components/ui/states";
 import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
@@ -68,6 +68,12 @@ export default function DatabasesCard() {
       <CardContent className="flex flex-col gap-2 text-sm">
         {servers.isPending || databases.isPending ? (
           <Skeleton className="h-12 w-full" />
+        ) : servers.isError || databases.isError ? (
+          <ErrorState
+            title={intl.formatMessage(m("databases.home.failed"))}
+            error={servers.error ?? databases.error}
+            onRetry={reload}
+          />
         ) : (
           <>
             <p>

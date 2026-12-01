@@ -458,7 +458,7 @@ describe("the customer screen", () => {
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Why" }));
     await userEvent.click(await screen.findByRole("option", { name: "Abuse" }));
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Message" }), "Sending spam");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Preview the change" }));
     expect(await within(dialog).findByText("Suspend customer")).toBeInTheDocument();
     expect(sent).toEqual([{ dryRun: "true", input: { reason: "abuse", message: "Sending spam" } }]);
   });
@@ -775,7 +775,7 @@ describe("changing a customer's plan or limits", () => {
     expect(options).toEqual(["Starter", "Business"]);
     await userEvent.click(screen.getByRole("option", { name: "Business" }));
     await userEvent.type(screen.getByRole("spinbutton", { name: "Disk space (GiB)" }), "20");
-    await userEvent.click(screen.getByRole("button", { name: "Save the changes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
     await screen.findByRole("dialog");
     await waitFor(() =>
       expect(sent[0]).toMatchObject({
@@ -840,7 +840,7 @@ describe("the plan and reseller editors", () => {
     renderShell({ modules: [hosting], messages: allMessages, path: "/hosting/plans/new", api });
     await userEvent.type(await screen.findByRole("textbox", { name: /^Name/ }), "Starter");
     await userEvent.type(await screen.findByRole("spinbutton", { name: "Disk space (GiB)" }), "10");
-    await userEvent.click(screen.getByRole("button", { name: "Save the plan" }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText("Add the plan Starter")).toBeInTheDocument();
     expect(sent).toHaveLength(1);
@@ -892,7 +892,7 @@ describe("the plan and reseller editors", () => {
     await waitFor(() => expect(disk).toHaveValue(8));
     await userEvent.clear(disk);
     await userEvent.type(disk, "20");
-    await userEvent.click(screen.getByRole("button", { name: "Save the reseller" }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(
       await within(await screen.findByRole("dialog")).findByText("Change the reseller Brightweb"),
     ).toBeInTheDocument();
@@ -930,7 +930,7 @@ describe("the plan and reseller editors", () => {
     expect(screen.getByRole("spinbutton", { name: "Accounts" })).toBeDisabled();
     expect(screen.queryByRole("spinbutton", { name: "Disk space (GiB)" })).toBeNull();
     await userEvent.type(email, "help@brightweb.example");
-    await userEvent.click(screen.getByRole("button", { name: "Save the reseller" }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
     await screen.findByRole("dialog");
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.body.spec).toMatchObject({

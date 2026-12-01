@@ -6,6 +6,7 @@ import { useIntl } from "react-intl";
 import { createResource, listResources } from "@/app/screens/resources/api";
 import { newResourceID } from "@/app/screens/resources/ids";
 import { useKinds } from "@/app/screens/resources/kinds";
+import { isForbidden } from "@/app/screens/resources/queries";
 import { ChangeDialog, useChangeFlow } from "@/app/settings/change-flow";
 import { Button } from "@/design/components/ui/button";
 import { Field } from "@/design/components/ui/field";
@@ -17,6 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/design/components/ui/select";
+import { ErrorState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
 import { cn } from "@/lib/utils";
 import {
@@ -215,6 +217,7 @@ function NewSite() {
     <div className="mx-auto flex max-w-2xl flex-col gap-6">
       <div className="flex flex-col gap-1">
         <Link
+          activeOptions={{ exact: true }}
           to="/web"
           className="flex w-fit items-center gap-1 text-muted-foreground text-sm hover:text-foreground"
         >
@@ -232,6 +235,30 @@ function NewSite() {
           )}
         </p>
       </div>
+
+      {/* What the second step offers loads with the first; someone who may
+          not list the accounts is offered none, which is no failure. */}
+      {accounts.isError && !isForbidden(accounts.error) ? (
+        <ErrorState
+          title={intl.formatMessage(m("web.new.accountsFailed"))}
+          error={accounts.error}
+          onRetry={() => void accounts.refetch()}
+        />
+      ) : null}
+      {lines.isError ? (
+        <ErrorState
+          title={intl.formatMessage(m("web.new.linesFailed"))}
+          error={lines.error}
+          onRetry={() => void lines.refetch()}
+        />
+      ) : null}
+      {presets.isError ? (
+        <ErrorState
+          title={intl.formatMessage(m("web.new.presetsFailed"))}
+          error={presets.error}
+          onRetry={() => void presets.refetch()}
+        />
+      ) : null}
 
       {step === 1 ? (
         <div className="flex flex-col gap-4">
@@ -290,6 +317,7 @@ function NewSite() {
               autoComplete="off"
               spellCheck={false}
               placeholder="shop.example.com"
+              translate="no"
               onChange={(e) => {
                 const v = e.target.value.trim().toLowerCase();
                 setDomain(v);
@@ -327,6 +355,7 @@ function NewSite() {
                   autoComplete="off"
                   spellCheck={false}
                   placeholder="git@github.com:example/site.git"
+                  translate="no"
                   onChange={(e) => setURL(e.target.value.trim())}
                 />
               </Field>
@@ -334,6 +363,7 @@ function NewSite() {
                 <Input
                   value={branch}
                   placeholder="main"
+                  translate="no"
                   spellCheck={false}
                   onChange={(e) => setBranch(e.target.value.trim())}
                 />

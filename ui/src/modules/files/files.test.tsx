@@ -739,7 +739,7 @@ describe("SFTP users", () => {
     expect(within(form).getByText("Signs in as shop-backup.")).toBeInTheDocument();
     await user.type(within(form).getByRole("textbox", { name: "Folder" }), "/backups/");
     await user.type(within(form).getByLabelText("Password"), "correct horse");
-    await user.click(within(form).getByRole("button", { name: "Review the change" }));
+    await user.click(within(form).getByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
       expect(
         sent.find((s) => s.path === "/api/v1/files/sftp-users" && s.method === "POST"),

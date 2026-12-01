@@ -90,6 +90,8 @@ function Change({ id: changeSetId }: { id: string }) {
       <ErrorState
         title={intl.formatMessage(isMissing(changeSet.error) ? m.gone : m.changeFailed)}
         error={changeSet.error}
+        headingLevel={1}
+        {...(isMissing(changeSet.error) ? {} : { onRetry: () => void changeSet.refetch() })}
       />
     );
   }

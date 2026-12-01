@@ -100,10 +100,10 @@ describe("the modules page", () => {
       path: "/settings/modules",
     });
     expect(await screen.findByRole("heading", { level: 1, name: "Modules" })).toBeInTheDocument();
-    const notes = await screen.findByRole("region", { name: "Notes" });
+    const notes = await screen.findByRole("group", { name: "Notes" });
     expect(within(notes).getByText("Off")).toBeInTheDocument();
     expect(within(notes).getByText("Needs net, which turn on with it.")).toBeInTheDocument();
-    const net = screen.getByRole("region", { name: "Network" });
+    const net = screen.getByRole("group", { name: "Network" });
     expect(within(net).getByText("Always on")).toBeInTheDocument();
     expect(within(net).getByRole("button", { name: "Turn off" })).toBeDisabled();
 
@@ -195,7 +195,7 @@ describe("the modules page", () => {
       },
     });
     renderShell({ modules: [], messages: shellMessages, api, path: "/settings/modules" });
-    const notes = await screen.findByRole("region", { name: "Notes" });
+    const notes = await screen.findByRole("group", { name: "Notes" });
 
     // What it installs, as the server says.
     await user.click(
@@ -254,7 +254,7 @@ describe("the modules page", () => {
     expect(
       await screen.findByRole("heading", { level: 2, name: "Operations" }),
     ).toBeInTheDocument();
-    const notes = screen.getByRole("region", { name: "Notes" });
+    const notes = screen.getByRole("group", { name: "Notes" });
     const off = within(notes).getByRole("button", { name: "Turn off" });
     expect(off).toBeDisabled();
     expect(off).toHaveAccessibleDescription(
@@ -298,14 +298,16 @@ describe("the modules page", () => {
       "GET /api/v1/modules/profiles": () => json({ profiles: [] }),
     });
     renderShell({ modules: [], messages: shellMessages, api, path: "/settings/modules", live });
-    const notes = await screen.findByRole("region", { name: "Notes" });
+    const notes = await screen.findByRole("group", { name: "Notes" });
     expect(within(notes).getByText("On")).toBeInTheDocument();
     const stream = await waitFor(() => {
       const found = sources.find((s) => s.url.startsWith("/api/v1/resources/stream"));
       expect(found).toBeDefined();
       return found;
     });
-    expect(stream?.url).toBe("/api/v1/resources/stream?kind=core.module");
+    // Notices of every kind come over one connection, and the page hears
+    // those of modules.
+    expect(stream?.url).toBe("/api/v1/resources/stream");
     state = "active";
     stream?.emit("notice", { op: "status", id: "mod_notes", kind: "core.module", phase: "ready" });
     expect(await within(notes).findByText("Active")).toBeInTheDocument();
@@ -602,6 +604,29 @@ describe("the rules page", () => {
     expect(within(hooks).getAllByText("Holds core.override")).toHaveLength(1);
   });
 
+  it("lists each of the hooks a part adds alike at one point", async () => {
+    const errors = vi.spyOn(console, "error");
+    // An importer for each source is a hook of the same kind at the same point.
+    const importer = {
+      owner: "module:migration",
+      kind: "validate",
+      point: "core.account.create.validate",
+      priority: 10,
+    };
+    const api = fakeApi({
+      ...shell,
+      "GET /api/v1/core/policies": () => json({ items: [] }),
+      "GET /api/v1/hooks": () =>
+        json({ hooks: [importer, importer, { ...importer, priority: 20 }] }),
+    });
+    renderShell({ modules: [], messages: shellMessages, api, path: "/settings/rules" });
+    const hooks = await screen.findByRole("region", { name: "Hooks" });
+    const table = await within(hooks).findByRole("table", { name: "Hooks" });
+    expect(within(table).getAllByText("module:migration")).toHaveLength(3);
+    expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+    errors.mockRestore();
+  });
+
   it("says safe mode from the boot option lasts until the server starts without it", async () => {
     const api = fakeApi({
       ...shell,
@@ -680,7 +705,8 @@ describe("the notifications page", () => {
     }
     await user.type(events, "*.failed, security.*");
     await user.click(screen.getByRole("switch", { name: "Quiet hours" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    const mine = screen.getByRole("region", { name: "Your notifications" });
+    await user.click(within(mine).getByRole("button", { name: "Preview the change" }));
     // Like every change, it is previewed first, then sent again to apply.
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Change notification preferences")).toBeInTheDocument();
@@ -907,7 +933,7 @@ describe("the notifications page, live", () => {
     await user.clear(host);
     await user.type(host, "relay.example.net");
     const stream = await waitFor(() => {
-      const found = sources.find((s) => s.url.includes("kind=core.smtp_relay"));
+      const found = sources.find((s) => s.url === "/api/v1/resources/stream");
       expect(found).toBeDefined();
       return found;
     });

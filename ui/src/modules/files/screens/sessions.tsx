@@ -102,6 +102,7 @@ function Replay({ session, onClose }: { session: TerminalSession; onClose: () =>
           <ErrorState
             title={intl.formatMessage(m("files.sessions.replayFailed"))}
             error={shown.error}
+            onRetry={() => void shown.refetch()}
           />
         ) : (
           <Terminal

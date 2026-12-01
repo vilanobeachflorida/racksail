@@ -13,6 +13,7 @@ import {
   updateResource,
 } from "@/app/screens/resources/api";
 import { type Kind, resourceTitle, useKinds } from "@/app/screens/resources/kinds";
+import { Duration, When } from "@/app/screens/resources/values";
 import { Button } from "@/design/components/ui/button";
 import {
   Dialog,
@@ -562,7 +563,7 @@ function WorkflowScreen() {
             })}
           </Fact>
           <Fact label={intl.formatMessage(m("automations.workflow.timeout"))}>
-            {format.duration((spec.timeoutMinutes || 1440) * 60)}
+            <Duration seconds={(spec.timeoutMinutes || 1440) * 60} />
           </Fact>
           <Fact label={intl.formatMessage(m("automations.workflow.onFailure"))}>
             {(spec.onFailure ?? []).length > 0
@@ -570,7 +571,7 @@ function WorkflowScreen() {
               : intl.formatMessage(m("automations.workflow.nobody"))}
           </Fact>
           <Fact label={intl.formatMessage(m("automations.workflow.updated"))}>
-            {format.relative(new Date(workflow.updatedAt ?? workflow.createdAt))}
+            <When time={workflow.updatedAt ?? workflow.createdAt} />
           </Fact>
         </dl>
 
@@ -628,7 +629,9 @@ function WorkflowScreen() {
                     <TableCell>
                       {intl.formatMessage(m("automations.trigger.type"), { type: r.trigger.type })}
                     </TableCell>
-                    <TableCell>{format.dateTime(new Date(r.queued))}</TableCell>
+                    <TableCell>
+                      <time dateTime={r.queued}>{format.dateTime(new Date(r.queued))}</time>
+                    </TableCell>
                     <TableCell className="font-mono text-xs">{r.step ?? ""}</TableCell>
                   </TableRow>
                 ))}

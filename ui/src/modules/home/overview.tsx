@@ -45,6 +45,12 @@ import {
 import { HomeMessages } from "./catalog";
 import { m, percent, sensorValue, useChange } from "./parts";
 
+/** Why a section's list didn't load, and how to load it again. */
+interface Failed {
+  error: unknown;
+  retry: () => void;
+}
+
 /** The live resources of a kind, once the kinds have loaded. */
 function useLive(kinds: readonly Kind[] | undefined, name: string) {
   const kind = kinds?.find((k) => k.name === name);
@@ -53,7 +59,29 @@ function useLive(kinds: readonly Kind[] | undefined, name: string) {
     kind,
     items: (list.data?.items ?? []).filter((r) => !r.deletedAt),
     pending: kind !== undefined && list.isPending,
+    failed: list.isError ? { error: list.error, retry: () => void list.refetch() } : null,
   };
+}
+
+/** The first of a section's lists that failed, which trying again loads with the others. */
+function failedOf(...lists: readonly (Failed | null)[]): Failed | null {
+  const failed = lists.filter((f): f is Failed => f !== null);
+  const first = failed[0];
+  return first
+    ? {
+        error: first.error,
+        retry: () => {
+          for (const f of failed) {
+            f.retry();
+          }
+        },
+      }
+    : null;
+}
+
+/** What a section shows when its list didn't load. */
+function SectionFailed({ title, failed }: { title: string; failed: Failed | null }) {
+  return failed ? <ErrorState title={title} error={failed.error} onRetry={failed.retry} /> : null;
 }
 
 /** A section of the overview: what it's about, a link to all of it, and what to set up. */
@@ -96,7 +124,15 @@ function Section({
 }
 
 /** The UPSes, whether the power is on and how long the battery lasts. */
-function PowerSection({ items, pending }: { items: Resource[]; pending: boolean }) {
+function PowerSection({
+  items,
+  pending,
+  failed,
+}: {
+  items: Resource[];
+  pending: boolean;
+  failed: Failed | null;
+}) {
   const intl = useIntl();
   const format = useFormat();
   const allowed = usePermission();
@@ -112,8 +148,9 @@ function PowerSection({ items, pending }: { items: Resource[]; pending: boolean 
           : undefined
       }
     >
+      <SectionFailed title={intl.formatMessage(m("home.overview.powerFailed"))} failed={failed} />
       {pending ? <Skeleton className="h-10 w-full" /> : null}
-      {!pending && items.length === 0 ? (
+      {!pending && !failed && items.length === 0 ? (
         <p className="text-muted-foreground">{intl.formatMessage(m("home.overview.noUps"))}</p>
       ) : null}
       {items.map((r) => {
@@ -158,11 +195,13 @@ function NetworkSection({
   peers,
   meshes,
   pending,
+  failed,
 }: {
   vpns: Resource[];
   peers: Resource[];
   meshes: Resource[];
   pending: boolean;
+  failed: Failed | null;
 }) {
   const intl = useIntl();
   const allowed = usePermission();
@@ -178,8 +217,9 @@ function NetworkSection({
           : undefined
       }
     >
+      <SectionFailed title={intl.formatMessage(m("home.overview.remoteFailed"))} failed={failed} />
       {pending ? <Skeleton className="h-10 w-full" /> : null}
-      {!pending && vpns.length === 0 && meshes.length === 0 ? (
+      {!pending && !failed && vpns.length === 0 && meshes.length === 0 ? (
         <p className="text-muted-foreground">{intl.formatMessage(m("home.overview.noRemote"))}</p>
       ) : null}
       {vpns.map((r) => {
@@ -229,7 +269,15 @@ function NetworkSection({
  * finds by asking an outside echo service: it does once a name is kept
  * current, or when the person asks, never just because the page opened.
  */
-function NamesSection({ items, pending }: { items: Resource[]; pending: boolean }) {
+function NamesSection({
+  items,
+  pending,
+  failed,
+}: {
+  items: Resource[];
+  pending: boolean;
+  failed: Failed | null;
+}) {
   const intl = useIntl();
   const format = useFormat();
   const allowed = usePermission();
@@ -266,11 +314,12 @@ function NamesSection({ items, pending }: { items: Resource[]; pending: boolean 
           })}
         </p>
       ) : null}
+      <SectionFailed title={intl.formatMessage(m("home.overview.namesFailed"))} failed={failed} />
       {pending ? <Skeleton className="h-10 w-full" /> : null}
-      {!pending && items.length === 0 ? (
+      {!pending && !failed && items.length === 0 ? (
         <p className="text-muted-foreground">{intl.formatMessage(m("home.overview.noNames"))}</p>
       ) : null}
-      {mayRead && !pending && items.length === 0 && !v4?.address ? (
+      {mayRead && !pending && !failed && items.length === 0 && !v4?.address ? (
         <Button
           variant="link"
           size="sm"
@@ -328,6 +377,12 @@ function SensorsSection() {
       icon={Gauge}
       to={paths.sensorReadings}
     >
+      <SectionFailed
+        title={intl.formatMessage(m("home.overview.sensorsFailed"))}
+        failed={
+          sensors.isError ? { error: sensors.error, retry: () => void sensors.refetch() } : null
+        }
+      />
       {sensors.isPending && sensors.fetchStatus !== "idle" ? (
         <Skeleton className="h-10 w-full" />
       ) : null}
@@ -365,10 +420,12 @@ function WakeSection({
   kind,
   items,
   pending,
+  failed,
 }: {
   kind: Kind | undefined;
   items: Resource[];
   pending: boolean;
+  failed: Failed | null;
 }) {
   const intl = useIntl();
   const api = useApi();
@@ -386,8 +443,9 @@ function WakeSection({
           : undefined
       }
     >
+      <SectionFailed title={intl.formatMessage(m("home.overview.wakeFailed"))} failed={failed} />
       {pending ? <Skeleton className="h-10 w-full" /> : null}
-      {!pending && items.length === 0 ? (
+      {!pending && !failed && items.length === 0 ? (
         <p className="text-muted-foreground">{intl.formatMessage(m("home.overview.noWake"))}</p>
       ) : null}
       {items.map((r) => {
@@ -426,10 +484,12 @@ function AppsSection({
   apps,
   clients,
   pending,
+  failed,
 }: {
   apps: Resource[];
   clients: Resource[];
   pending: boolean;
+  failed: Failed | null;
 }) {
   const intl = useIntl();
   const allowed = usePermission();
@@ -445,8 +505,9 @@ function AppsSection({
           : undefined
       }
     >
+      <SectionFailed title={intl.formatMessage(m("home.overview.appsFailed"))} failed={failed} />
       {pending ? <Skeleton className="h-10 w-full" /> : null}
-      {!pending && apps.length === 0 && clients.length === 0 ? (
+      {!pending && !failed && apps.length === 0 && clients.length === 0 ? (
         <p className="text-muted-foreground">{intl.formatMessage(m("home.overview.noApps"))}</p>
       ) : null}
       {apps.map((r) => {
@@ -494,6 +555,7 @@ function Overview() {
       <ErrorState
         title={intl.formatMessage(m("home.overview.failed"))}
         error={kinds.error}
+        headingLevel={1}
         onRetry={() => void kinds.refetch()}
       />
     );
@@ -507,24 +569,35 @@ function Overview() {
         </p>
       </header>
       <div className="grid gap-4 lg:grid-cols-2">
-        <PowerSection items={ups.items} pending={kinds.isPending || ups.pending} />
+        <PowerSection
+          items={ups.items}
+          pending={kinds.isPending || ups.pending}
+          failed={ups.failed}
+        />
         <NetworkSection
           vpns={vpns.items}
           peers={peers.items}
           meshes={meshes.items}
           pending={kinds.isPending || vpns.pending || meshes.pending}
+          failed={failedOf(vpns.failed, peers.failed, meshes.failed)}
         />
-        <NamesSection items={names.items} pending={kinds.isPending || names.pending} />
+        <NamesSection
+          items={names.items}
+          pending={kinds.isPending || names.pending}
+          failed={names.failed}
+        />
         <SensorsSection />
         <WakeSection
           kind={wake.kind}
           items={wake.items}
           pending={kinds.isPending || wake.pending}
+          failed={wake.failed}
         />
         <AppsSection
           apps={apps.items}
           clients={clients.items}
           pending={kinds.isPending || apps.pending || clients.pending}
+          failed={failedOf(apps.failed, clients.failed)}
         />
       </div>
       <p className="text-muted-foreground text-sm">

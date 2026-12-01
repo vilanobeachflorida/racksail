@@ -6,6 +6,7 @@ import { useResourceList } from "@/app/screens/resources/queries";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
+import { ErrorState } from "@/design/components/ui/states";
 import { asMachine, type Machine, machineKind, machinePath, useVmsKinds } from "../api";
 import { VmsMessages } from "../i18n";
 import { m } from "../m";
@@ -43,9 +44,9 @@ function Machines() {
   const machines = (list.data?.items ?? []).map(asMachine).filter((x) => !x.deletedAt);
   const running = machines.filter((x) => x.status?.state === "running").length;
   return (
-    <Card className="h-full">
+    <Card aria-labelledby="vms-card" className="h-full">
       <CardHeader className="flex-row items-center justify-between gap-2">
-        <CardTitle>
+        <CardTitle id="vms-card">
           <Link to="/vms" className="hover:underline focus-visible:focus-ring">
             {intl.formatMessage(m("vms.cards.machines"))}
           </Link>
@@ -57,7 +58,19 @@ function Machines() {
         ) : null}
       </CardHeader>
       <CardContent>
-        {kinds.pending || list.isPending ? (
+        {kinds.error || list.isError ? (
+          <ErrorState
+            title={intl.formatMessage(m("vms.cards.failed"))}
+            error={kinds.error ?? list.error}
+            onRetry={() => {
+              if (kinds.error) {
+                kinds.refetch();
+              } else {
+                void list.refetch();
+              }
+            }}
+          />
+        ) : kinds.pending || list.isPending ? (
           <Skeleton className="h-24 w-full" />
         ) : machines.length === 0 ? (
           <div className="flex flex-col items-start gap-3">
@@ -66,7 +79,7 @@ function Machines() {
               {intl.formatMessage(m("vms.cards.none"))}
             </p>
             {allowed(`${machineKind}.create`) ? (
-              <Button asChild size="sm">
+              <Button asChild size="sm" variant="outline">
                 <Link to="/vms/machines/new">
                   <Plus aria-hidden="true" />
                   {intl.formatMessage(m("vms.machines.new"))}

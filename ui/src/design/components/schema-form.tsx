@@ -451,11 +451,11 @@ function FieldView({ field, ctx }: { field: FieldNode; ctx: Context }) {
         const resources =
           field.hint.widget === "resource" ? ctx.props.resourceOptions?.(field) : undefined;
         if (field.kind === "enum" || field.hint.widget === "select" || resources) {
-          const options =
+          const options: readonly { value: string; label?: string }[] =
             resources ??
             (field.schema.enum ?? []).map((o) => ({
               value: String(o),
-              label: ctx.props.optionLabel?.(field, String(o)) ?? String(o),
+              label: ctx.props.optionLabel?.(field, String(o)),
             }));
           return (
             <Select
@@ -473,7 +473,9 @@ function FieldView({ field, ctx }: { field: FieldNode; ctx: Context }) {
               <SelectContent>
                 {options.map((o) => (
                   <SelectItem key={o.value} value={o.value}>
-                    {o.label}
+                    {/* A choice without words of its own shows as its value,
+                        the panel's English for it. */}
+                    {o.label ?? o.value}
                   </SelectItem>
                 ))}
               </SelectContent>

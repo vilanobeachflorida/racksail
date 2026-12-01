@@ -27,7 +27,7 @@ async function createWebhook(page: Page, url: string): Promise<string> {
   // Events no module of racksail dev sends, so nothing is delivered.
   await page.getByRole("textbox", { name: "Events 1" }).fill("web.site.created");
   await page.getByLabel("Signing secret").fill("end-to-end-signing-secret");
-  await page.getByRole("button", { name: "Review the change" }).click();
+  await page.getByRole("button", { name: "Preview the change" }).click();
   const preview = page.getByRole("dialog", { name: "Create the webhook" });
   await expect(preview.getByText("Create webhook")).toBeVisible();
   await preview.getByRole("button", { name: "Apply" }).click();
@@ -41,7 +41,7 @@ async function describeWebhook(page: Page, url: string, description: string): Pr
   await page.getByRole("link", { name: "Edit" }).click();
   await expect(page.getByRole("heading", { level: 1, name: `Edit ${url}` })).toBeVisible();
   await page.getByRole("textbox", { name: "Description" }).fill(description);
-  await page.getByRole("button", { name: "Review the change" }).click();
+  await page.getByRole("button", { name: "Preview the change" }).click();
   const preview = page.getByRole("dialog", { name: `Change ${url}` });
   await expect(preview.getByText(description)).toBeVisible();
   await preview.getByRole("button", { name: "Apply" }).click();
@@ -175,7 +175,7 @@ test("won't apply an edit over someone else's, and starts again from theirs", as
   const changed = page.getByRole("alert").filter({ hasText: "Someone else changed this webhook since you opened it" });
   await expect(changed).toBeVisible();
   await expect(changed.getByRole("list", { name: "What they changed" })).toContainText("web.site.deleted");
-  await page.getByRole("button", { name: "Review the change" }).click();
+  await page.getByRole("button", { name: "Preview the change" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   // Their change stands.
   const after = await (await page.request.get(path)).json();
@@ -185,7 +185,7 @@ test("won't apply an edit over someone else's, and starts again from theirs", as
   await changed.getByRole("button", { name: "Load the latest settings" }).click();
   await expect(changed).toHaveCount(0);
   await page.getByRole("textbox", { name: "Description" }).fill("Mine");
-  await page.getByRole("button", { name: "Review the change" }).click();
+  await page.getByRole("button", { name: "Preview the change" }).click();
   const preview = page.getByRole("dialog", { name: `Change ${url}` });
   await preview.getByRole("button", { name: "Apply" }).click();
   await expect(page.getByRole("heading", { level: 1, name: url })).toBeVisible();
@@ -202,7 +202,7 @@ test("says a kept preview with a secret can't be applied, and where to make the 
   await page.getByRole("button", { name: "Add to Events" }).click();
   await page.getByRole("textbox", { name: "Events 1" }).fill("web.site.created");
   await page.getByLabel("Signing secret").fill("end-to-end-signing-secret");
-  await page.getByRole("button", { name: "Review the change" }).click();
+  await page.getByRole("button", { name: "Preview the change" }).click();
   const preview = page.getByRole("dialog", { name: "Create the webhook" });
   await expect(preview.getByText("Create webhook")).toBeVisible();
   await preview.getByRole("button", { name: "Cancel" }).click();

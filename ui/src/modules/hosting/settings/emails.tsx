@@ -213,6 +213,7 @@ function Editor({
           value={locale}
           onChange={(e) => setLocale(e.target.value)}
           placeholder="de"
+          translate="no"
           className="max-w-40"
         />
       </Field>

@@ -23,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/design/components/ui/select";
+import { ErrorState } from "@/design/components/ui/states";
 import { ApiError, type Problem } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import {
@@ -1100,7 +1101,7 @@ function ResponsibleField({
 }) {
   const intl = useIntl();
   const { session } = useSession();
-  const { kind, people } = usePeople();
+  const { kind, people, error, refetch } = usePeople();
   const me = session?.user.id ?? "";
   const myName = session?.user.username || session?.user.name || "";
   const namedName = usePersonName(named && named !== me ? named : undefined);
@@ -1153,6 +1154,14 @@ function ResponsibleField({
           </SelectContent>
         </Select>
       </Field>
+      {error ? (
+        <ErrorState
+          className="mt-3"
+          title={intl.formatMessage(m("automations.editor.peopleFailed"))}
+          error={error}
+          onRetry={refetch}
+        />
+      ) : null}
     </div>
   );
 }

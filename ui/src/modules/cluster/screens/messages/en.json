@@ -255,6 +255,7 @@
   "cluster.home.movesFailed": "{count, plural, one {# move failed} other {# moves failed}}",
   "cluster.home.movesWaiting": "{count, plural, one {# move waits for you} other {# moves wait for you}}",
   "cluster.home.fine": "Every server answers",
+  "cluster.home.failed": "The cluster's servers couldn't load",
   "cluster.account.title": "Server",
   "cluster.account.runsOn": "Runs on {server}.",
   "cluster.account.moving": "Moving to {server}",

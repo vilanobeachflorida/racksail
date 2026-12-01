@@ -712,9 +712,7 @@ describe("the module's home card", () => {
     expect(screen.getByText(/Every server is running/)).toBeInTheDocument();
     locked = true;
     const stream = sources.find((source) => source.url.startsWith("/api/v1/resources/stream"));
-    expect(stream?.url).toBe(
-      "/api/v1/resources/stream?kind=databases.server&kind=databases.database",
-    );
+    expect(stream?.url).toBe("/api/v1/resources/stream");
     act(() => {
       stream?.open();
       stream?.emit("notice", { op: "updated", id: "db_01", kind: "databases.database" });

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Eye, EyeOff, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useIntl } from "react-intl";
+import { isForbidden } from "@/app/screens/resources/queries";
 import { Button } from "@/design/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/design/components/ui/choice";
 import { Field, Label } from "@/design/components/ui/field";
@@ -13,6 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/design/components/ui/select";
+import { ErrorState } from "@/design/components/ui/states";
 import { words as designWords, useDesignIntl } from "@/design/words";
 import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
@@ -47,6 +49,16 @@ export function AccountField({
   const intl = useDesignIntl();
   const accounts = useAccounts();
   const list = accounts.data ?? [];
+  // Someone who may not list the accounts has none to choose from, which is no failure.
+  if (accounts.isError && !isForbidden(accounts.error)) {
+    return (
+      <ErrorState
+        title={intl.formatMessage(t("mail.form.accountsFailed"))}
+        error={accounts.error}
+        onRetry={() => void accounts.refetch()}
+      />
+    );
+  }
   return (
     <Field
       label={intl.formatMessage(t("mail.form.account"))}

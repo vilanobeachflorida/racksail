@@ -2,7 +2,7 @@ import { useIntl } from "react-intl";
 import { useResourceList } from "@/app/screens/resources/queries";
 import { Badge } from "@/design/components/ui/display";
 import { Skeleton } from "@/design/components/ui/skeleton";
-import { EmptyState } from "@/design/components/ui/states";
+import { EmptyState, ErrorState } from "@/design/components/ui/states";
 import type { Schemas } from "@/lib/api/client";
 import { runtimeKind, useRuntimeLines, useWebKind } from "../api";
 import { m } from "../messages";
@@ -29,7 +29,13 @@ function Runtimes() {
         title={intl.formatMessage(m("web.runtimes.installed"))}
         description={intl.formatMessage(m("web.runtimes.installedHelp"))}
       >
-        {installed.isPending ? (
+        {installed.isError ? (
+          <ErrorState
+            title={intl.formatMessage(m("web.runtimes.installedFailed"))}
+            error={installed.error}
+            onRetry={() => void installed.refetch()}
+          />
+        ) : installed.isPending ? (
           <Skeleton className="h-24 w-full" />
         ) : runtimes.length === 0 ? (
           <EmptyState
@@ -85,7 +91,13 @@ function Runtimes() {
         title={intl.formatMessage(m("web.runtimes.lines"))}
         description={intl.formatMessage(m("web.runtimes.linesHelp"))}
       >
-        {lines.isPending ? (
+        {lines.isError ? (
+          <ErrorState
+            title={intl.formatMessage(m("web.runtimes.linesFailed"))}
+            error={lines.error}
+            onRetry={() => void lines.refetch()}
+          />
+        ) : lines.isPending ? (
           <Skeleton className="h-48 w-full" />
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">

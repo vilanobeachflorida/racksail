@@ -160,7 +160,9 @@ function MachineDetail({ kind, isoKind, id }: { kind: Kind; isoKind: Kind; id: s
           description={intl.formatMessage(m("vms.machine.notFoundHelp"))}
           action={
             <Button asChild variant="outline">
-              <Link to="/vms">{intl.formatMessage(m("vms.machine.back"))}</Link>
+              <Link activeOptions={{ exact: true }} to="/vms">
+                {intl.formatMessage(m("vms.machine.back"))}
+              </Link>
             </Button>
           }
         />
@@ -170,6 +172,7 @@ function MachineDetail({ kind, isoKind, id }: { kind: Kind; isoKind: Kind; id: s
       <ErrorState
         title={intl.formatMessage(m("vms.machine.failed"))}
         error={resource.error}
+        headingLevel={1}
         onRetry={() => void resource.refetch()}
       />
     );

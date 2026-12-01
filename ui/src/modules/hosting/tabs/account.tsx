@@ -119,7 +119,13 @@ export default function AccountTab({ resource }: ResourceContext) {
     return <Skeleton className="h-32" />;
   }
   if (customer.isError) {
-    return <ErrorState title={t(m("hosting.customer.failed"))} error={customer.error} />;
+    return (
+      <ErrorState
+        title={t(m("hosting.customer.failed"))}
+        error={customer.error}
+        onRetry={() => void customer.refetch()}
+      />
+    );
   }
   const c = customer.data;
   if (!c) {

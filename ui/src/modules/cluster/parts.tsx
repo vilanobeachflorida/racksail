@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useState } from "react";
 import { type IntlShape, useIntl } from "react-intl";
 import { copyText } from "@/app/identity/util";
 import { usePermission } from "@/app/modules";
+import { ScreenMessages } from "@/app/screens/catalog";
 import { ChangeDialog } from "@/app/screens/changes/dialog";
 import { type ChangeRequest, useChangeFlow } from "@/app/screens/changes/flow";
 import { useKindLabels } from "@/app/screens/resources/labels";
@@ -25,9 +26,17 @@ import {
 import { ClusterMessages } from "./i18n";
 import { m } from "./m";
 
-/** Shows a screen once the module's screens' words have loaded. */
+/**
+ * Shows a screen once its words have loaded: the module's screens' and
+ * the panel's, which the parts it shares with the panel's screens use,
+ * such as a resource's phase.
+ */
 export function ClusterScreen({ children }: { children: () => ReactNode }) {
-  return <ClusterMessages>{children()}</ClusterMessages>;
+  return (
+    <ScreenMessages>
+      <ClusterMessages>{children()}</ClusterMessages>
+    </ScreenMessages>
+  );
 }
 
 /** Whether a server answers, has yet to join, or doesn't answer. */

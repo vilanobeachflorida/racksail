@@ -76,7 +76,7 @@ With the [hosting module](../hosting/) on, an account's sites have visitor analy
 
 ## Bots
 
-A site's **Bots** tab shows who crawls it, by the classes the edge tells clients apart by: people, search engines, AI crawlers and other bots, with each class's share of the requests, a chart by day, and the bots that asked the most, by name. Under **What the edge does with bots**, choose for each class to let them in, limit how many requests a minute one address may make, or block them, and what the site's `robots.txt` says: the site's own, keep AI crawlers out, or keep every crawler out. **Review the change** previews it as a change of the site, which the edge applies without a reload and you can undo like any other.
+A site's **Bots** tab shows who crawls it, by the classes the edge tells clients apart by: people, search engines, AI crawlers and other bots, with each class's share of the requests, a chart by day, and the bots that asked the most, by name. Under **What the edge does with bots**, choose for each class to let them in, limit how many requests a minute one address may make, or block them, and what the site's `robots.txt` says: the site's own, keep AI crawlers out, or keep every crawler out. **Preview the change** shows it as a change of the site, which the edge applies without a reload and you can undo like any other.
 
 ## Early warnings
 

@@ -62,11 +62,7 @@ function ServerSettings() {
   const st = srv.status;
   const cert = st?.certificate;
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6">
-      <div className="flex flex-col gap-1">
-        <h1 className="font-semibold text-2xl">{intl.formatMessage(t("mail.server.title"))}</h1>
-        <p className="text-muted-foreground">{intl.formatMessage(t("mail.server.description"))}</p>
-      </div>
+    <div className="flex flex-col gap-6">
       <Section
         title={intl.formatMessage(t("mail.server.state"))}
         actions={

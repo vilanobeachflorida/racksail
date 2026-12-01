@@ -335,7 +335,7 @@ describe("a new mailbox", () => {
     const { api, sent } = panel();
     render("/mail/mailboxes/new", api);
     await user.type(await screen.findByRole("textbox", { name: /^Address/ }), "pat");
-    await user.click(screen.getByRole("button", { name: "Review the change" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     expect(await screen.findByText("Choose a password, or make one up.")).toBeInTheDocument();
     expect(sent.some((s) => s.method === "POST")).toBe(false);
   });
@@ -369,7 +369,7 @@ describe("a new mailbox", () => {
     render("/mail/mailboxes/new", api);
     await user.type(await screen.findByRole("textbox", { name: /^Address/ }), "Pat");
     await user.type(screen.getByLabelText(/^Password/), "correct-horse-battery");
-    await user.click(screen.getByRole("button", { name: "Review the change" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
     // Problems are worded by their codes, or as the server said them.
     expect(
       await screen.findByText("pat@example.com is already a mailbox or an alias."),

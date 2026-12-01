@@ -12,6 +12,7 @@
   "web.card.empty": "No sites yet.",
   "web.card.summary": "{sites, plural, one {# site} other {# sites}}{trouble, plural, =0 {, all running} one {, # needs attention} other {, # need attention}}",
   "web.card.all": "All sites",
+  "web.card.failed": "The sites couldn't load",
 
   "web.tabs.sites": "Sites",
 

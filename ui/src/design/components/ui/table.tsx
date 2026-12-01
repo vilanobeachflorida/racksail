@@ -60,13 +60,16 @@ export function Table({ className, ...props }: ComponentProps<"table">) {
   const labelledBy = props["aria-labelledby"] ?? (label ? undefined : (caption ?? undefined));
   return (
     // The ring is drawn inside, since screens put tables in other scrolling
-    // containers, which would clip one outside.
-    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the container is named only while it scrolls, when it's a region
+    // containers, which would clip one outside. While it scrolls, the
+    // container is a group named as the table, so a screen reader says what
+    // took focus; not a region, as the section a table is in is often one
+    // of the same name already, and two landmarks shouldn't share a name.
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the container is named only while it scrolls, when it's a group
     <div
       ref={container}
       data-slot="table-container"
       className="relative w-full overflow-x-auto focus-visible:focus-ring-inset"
-      role={scrolls && (label || labelledBy) ? "region" : undefined}
+      role={scrolls && (label || labelledBy) ? "group" : undefined}
       aria-label={scrolls ? label : undefined}
       aria-labelledby={scrolls ? labelledBy : undefined}
       tabIndex={scrolls ? 0 : undefined}

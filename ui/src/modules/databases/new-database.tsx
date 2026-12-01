@@ -86,6 +86,7 @@ function NewDatabase() {
       <ErrorState
         title={intl.formatMessage(m("databases.new.accountsFailed"))}
         error={accounts.error}
+        headingLevel={1}
         onRetry={() => void accounts.refetch()}
       />
     );

@@ -236,7 +236,13 @@ function RuleList({ owner }: { owner: Owner }) {
       updateRule(api, owner, rule, { ...rule.spec, enabled: !rule.spec.enabled }, dryRun),
     );
   if (rules.isError) {
-    return <ErrorState title={intl.formatMessage(m.rulesLoadFailed)} error={rules.error} />;
+    return (
+      <ErrorState
+        title={intl.formatMessage(m.rulesLoadFailed)}
+        error={rules.error}
+        onRetry={() => void rules.refetch()}
+      />
+    );
   }
   const items = rules.data ?? [];
   return (
@@ -467,6 +473,7 @@ function Tester({ owner }: { owner: Owner }) {
               <Input
                 id={`${id}-kinds`}
                 placeholder="web.site"
+                translate="no"
                 value={rule.kinds}
                 onChange={(e) => setRule({ ...rule, kinds: e.target.value })}
               />
@@ -537,6 +544,7 @@ function Tester({ owner }: { owner: Owner }) {
                 id={`${id}-kind`}
                 required
                 placeholder="web.site"
+                translate="no"
                 value={change.kind}
                 onChange={(e) => setChange({ ...change, kind: e.target.value })}
               />
@@ -641,6 +649,15 @@ function Hooks() {
     }
   };
   const list = hooks.data.hooks ?? [];
+  // A part may add more than one hook of a kind at a point, as an importer
+  // for each source, so a row's key counts the ones before it.
+  const seen = new Map<string, number>();
+  const rows = list.map((h) => {
+    const base = `${h.owner} ${h.point} ${h.kind} ${h.provider ?? ""} ${h.label ?? ""}`;
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    return { h, key: n === 0 ? base : `${base} ${n}` };
+  });
   return (
     <Card aria-labelledby="hooks-title">
       <CardHeader>
@@ -662,8 +679,8 @@ function Hooks() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {list.map((h) => (
-                <TableRow key={`${h.owner} ${h.point} ${h.kind} ${h.label ?? ""}`}>
+              {rows.map(({ h, key }) => (
+                <TableRow key={key}>
                   <TableCell>
                     <div className="flex flex-col items-start gap-0.5">
                       <span className="font-medium">{h.label || h.owner}</span>
@@ -752,6 +769,7 @@ function Points() {
             id={`${id}-prefix`}
             className="font-mono"
             placeholder="web.site."
+            translate="no"
             value={prefix}
             onChange={(e) => setPrefix(e.target.value.trim())}
           />

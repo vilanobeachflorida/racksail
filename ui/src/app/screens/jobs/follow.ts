@@ -16,6 +16,8 @@ export interface FollowedJob {
   /** Whether the job or its log is still loading. */
   loading: boolean;
   error: unknown;
+  /** Reads again what failed to load. */
+  retry: () => void;
   status: LiveStatus;
 }
 
@@ -59,6 +61,14 @@ export function useFollowJob(id: string | undefined): FollowedJob {
     lines: streamed.length > 0 ? streamed : (history.data ?? []),
     loading: loaded.isPending || (done && streamed.length === 0 && history.isPending),
     error: loaded.error ?? history.error,
+    retry: () => {
+      if (loaded.isError) {
+        void loaded.refetch();
+      }
+      if (history.isError) {
+        void history.refetch();
+      }
+    },
     status,
   };
 }

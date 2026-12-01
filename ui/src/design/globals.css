@@ -238,6 +238,14 @@
     outline-offset: var(--rs-focus-offset);
   }
 
+  /* A link in running text is underlined, so it stands apart from the
+     words around it without its color. Links styled as buttons aren't. */
+  p a:not([data-slot]),
+  [data-slot="alert"] a:not([data-slot]) {
+    text-decoration-line: underline;
+    text-underline-offset: 0.2em;
+  }
+
   ::selection {
     background-color: var(--rs-accent-subtle);
     color: var(--rs-text);

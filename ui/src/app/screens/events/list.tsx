@@ -177,15 +177,19 @@ export function EventTimeline({
   filters,
   emptyTitle,
   emptyHelp,
+  dayLevel = 3,
 }: {
   filters: EventFilters;
   emptyTitle?: string;
   emptyHelp?: string;
+  /** The heading level of each day: 2 on a screen of its own, 3 in a section of one. */
+  dayLevel?: 2 | 3;
 }) {
   const intl = useIntl();
   const f = useFormat();
   const timeline = useTimeline(filters);
   const headingId = useId();
+  const Day = dayLevel === 2 ? "h2" : "h3";
   if (timeline.isPending) {
     return (
       <div className="flex flex-col gap-3" aria-busy="true">
@@ -227,12 +231,12 @@ export function EventTimeline({
     <div className="flex flex-col gap-4">
       {days.map(({ day, date, events }, i) => (
         <section key={day} aria-labelledby={`${headingId}-${i}`} className="flex flex-col">
-          <h3
+          <Day
             id={`${headingId}-${i}`}
             className="sticky top-0 bg-background py-1 font-semibold text-muted-foreground text-xs"
           >
             <time dateTime={date}>{day}</time>
-          </h3>
+          </Day>
           <ol className="flex flex-col divide-y divide-border">
             {events.map((event) => (
               <EventItem key={event.id} event={event} />

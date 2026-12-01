@@ -275,7 +275,9 @@ function Passkeys({ viewing }: SectionProps) {
       description={intl.formatMessage(t.passkeysDescription)}
       actions={
         viewing ? null : (
-          <Button onClick={() => setAdding(true)}>{intl.formatMessage(t.passkeyAdd)}</Button>
+          <Button variant="outline" onClick={() => setAdding(true)}>
+            {intl.formatMessage(t.passkeyAdd)}
+          </Button>
         )
       }
     >

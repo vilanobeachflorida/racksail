@@ -44,6 +44,7 @@ export function useRouteKind() {
     kind,
     pending: kinds.isPending,
     error: kinds.error,
+    refetch: kinds.refetch,
   };
 }
 
@@ -85,14 +86,21 @@ export function ModuleOff({ module }: { module: string }) {
 export default function ModuleLayout() {
   const intl = useIntl();
   const modules = useModules();
-  const { module, kinds, pending, error } = useRouteKind();
+  const { module, kinds, pending, error, refetch } = useRouteKind();
   const known = !pending && knownModule(module, kinds);
   usePageTitle(known ? moduleName(intl, modules, module, panelMessages.resourcesPanel) : undefined);
   if (pending) {
     return <ScreenSkeleton />;
   }
   if (error && kinds.length === 0) {
-    return <ErrorState title={intl.formatMessage(m.kindsFailed)} error={error} />;
+    return (
+      <ErrorState
+        title={intl.formatMessage(m.kindsFailed)}
+        error={error}
+        headingLevel={1}
+        onRetry={() => void refetch()}
+      />
+    );
   }
   if (!known) {
     return <NotFound />;
@@ -128,7 +136,7 @@ function ResourceGone({ kind }: { kind: Kind }) {
       </h1>
       <p className="text-muted-foreground">{intl.formatMessage(m.goneBody)}</p>
       <Button asChild>
-        <Link to={`/${kind.module}/${kind.plural}`}>
+        <Link activeOptions={{ exact: true }} to={`/${kind.module}/${kind.plural}`}>
           {intl.formatMessage(m.goneBack, { kinds: kindNouns(intl, kind) })}
         </Link>
       </Button>
@@ -156,6 +164,7 @@ export function ResourceLayout() {
       <ErrorState
         title={intl.formatMessage(m.resourceFailed, { kind: kindNoun(intl, kind) })}
         error={resource.error}
+        headingLevel={1}
         onRetry={() => void resource.refetch()}
       />
     );

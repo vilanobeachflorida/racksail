@@ -5,6 +5,7 @@
   "databases.home.locked": "{count, plural, one {A database is over its quota and locked.} other {# databases are over their quotas and locked.}}",
   "databases.home.near": "{count, plural, one {A database is close to its quota.} other {# databases are close to their quotas.}}",
   "databases.home.fine": "Every server is running, and no database is close to its quota.",
+  "databases.home.failed": "The databases couldn't load",
   "databases.settings.title": "Databases",
   "databases.settings.description": "Quota warnings, and how often databases are measured and slow queries collected.",
   "databases.command.newDatabase": "New database",

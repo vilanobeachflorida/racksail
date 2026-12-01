@@ -113,6 +113,7 @@ export function ColumnValue({
             href={value}
             target="_blank"
             rel="noopener noreferrer"
+            translate="no"
             className="inline-flex min-w-0 items-center gap-1 break-all rounded-sm text-primary underline-offset-4 hover:underline focus-visible:focus-ring"
           >
             {value}
@@ -225,6 +226,8 @@ export function SchemaValue({
       s?.enum && context.labels !== "status"
         ? valueLabel(intl, context.kind.name, path, value)
         : undefined;
+    // One of a field's choices without words of its own shows as its
+    // value, the panel's English for it.
     return <span className="break-words">{choice ?? value}</span>;
   }
   if (typeof value === "number") {

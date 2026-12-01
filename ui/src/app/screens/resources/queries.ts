@@ -125,3 +125,8 @@ export function useHistory(kind: Kind | undefined, id: string | undefined) {
 export function isMissing(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
+
+/** Whether an error says the person may not see what was asked for. */
+export function isForbidden(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 403;
+}
