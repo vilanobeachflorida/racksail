@@ -13,12 +13,15 @@ description: >-
   compose file does: the server, machine learning, Valkey and PostgreSQL with VectorChord, at the versions
   Immich pins, finding each other by name on a network only they join. Originals, profile pictures and
   Immich's nightly database backups go to the photo share you choose, where they can be read over the network
-  but only Immich changes them; thumbnails, transcoded videos and the downloaded models stay in the app's
-  data, out of backups, since Immich makes them again. With machine learning, Immich needs at least 6 GB of
-  memory, and on an Intel or AMD server a processor with x86-64-v2, as Intel's from 2008 and AMD's from 2011
-  on have. With the server's Intel or AMD graphics passed through, choose VA-API or QuickSync under
-  Administration, Video transcoding settings. Whoever first opens its address creates the administrator, so
-  open it yourself right after installing.
+  but only Immich changes them. Those backups, in the share's backups folder, hold every account's password
+  hash, the sessions and API keys and the server's settings, so give the share only to people you would trust
+  with all of that, or, if Racksail's own backups of the database are enough, turn them off in Immich's backup
+  settings. Thumbnails, transcoded videos and the downloaded models stay in the app's data, out of backups,
+  since Immich makes them again. With machine learning, Immich needs at least 6 GB of memory, and on an Intel
+  or AMD server a processor with x86-64-v2, as Intel's from 2008 and AMD's from 2011 on have. With the
+  server's Intel or AMD graphics passed through, choose VA-API or QuickSync under Administration, Video
+  transcoding settings. Whoever first opens its address creates the administrator, so open it yourself right
+  after installing.
 license: AGPL-3.0-only
 licenseClass: open-source
 homepage: https://immich.app/
@@ -35,7 +38,8 @@ inputs:
     description: >-
       The file share Immich keeps the uploaded originals in, at /data. Immich arranges the files itself, so give
       it a share of its own and leave the files in it to Immich: they can be read over the network, but only
-      Immich changes them.
+      Immich changes them. Its nightly database backups go there too, with every account's password hash,
+      session and API key in them, so choose a share only people you would trust with those can open.
     required: true
   - name: dbPassword
     type: secret
