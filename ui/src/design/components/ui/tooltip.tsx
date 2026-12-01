@@ -189,8 +189,22 @@ export function Tooltip({
   // the control: once closed, it stays closed until the pointer leaves.
   const pointed = useRef(false);
   const [state, setState] = useState<OpenState | null>(null);
-  // This tooltip as the group knows it, the same object on every render.
-  const self = useRef({ close: () => {} }).current;
+  // This tooltip as its group knows it, so the next one to open can close it.
+  const self = useMemo(() => {
+    const tooltip = {
+      close: () => {
+        window.clearTimeout(timer.current);
+        timer.current = 0;
+        if (group.shown === tooltip) {
+          group.shown = null;
+          group.warmUntil = Date.now() + skipDelay;
+        }
+        setState(null);
+      },
+    };
+    return tooltip;
+  }, [group]);
+  const close = () => self.close();
 
   const open = (how: OpenState) => {
     window.clearTimeout(timer.current);
@@ -201,16 +215,6 @@ export function Tooltip({
     }
     setState(how);
   };
-  self.close = () => {
-    window.clearTimeout(timer.current);
-    timer.current = 0;
-    if (group.shown === self) {
-      group.shown = null;
-      group.warmUntil = Date.now() + skipDelay;
-    }
-    setState(null);
-  };
-  const close = () => self.close();
 
   useEffect(() => {
     if (state === null) {
@@ -218,6 +222,9 @@ export function Tooltip({
     }
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        // The tooltip is what's on top, so Escape closes only it: the dialog
+        // or menu it shows over sees the key as handled and stays open.
+        event.preventDefault();
         self.close();
       }
     };
@@ -230,10 +237,11 @@ export function Tooltip({
         self.close();
       }
     };
-    document.addEventListener("keydown", onKey);
+    // Ahead of the dialogs and menus, which listen on the document.
+    window.addEventListener("keydown", onKey, { capture: true });
     window.addEventListener("scroll", onScroll, { capture: true, passive: true });
     return () => {
-      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, { capture: true });
       window.removeEventListener("scroll", onScroll, { capture: true });
     };
   }, [state, self]);

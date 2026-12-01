@@ -1,8 +1,9 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { renderWithProviders } from "@/test/render";
 import { Button } from "./ui/button";
+import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { placeTooltip, Tooltip, TooltipProvider } from "./ui/tooltip";
 
 const view = { width: 1000, height: 800 };
@@ -84,6 +85,29 @@ describe("tooltips", () => {
     await userEvent.click(screen.getByRole("button", { name: "Help" }));
     expect(screen.getByRole("button", { name: "Help" })).toHaveFocus();
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("close on Escape before the dialog they show over", async () => {
+    renderWithProviders(
+      <Dialog defaultOpen>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Share</DialogTitle>
+          <Tooltip content="Copy the link">
+            <Button aria-label="Copy the link">C</Button>
+          </Tooltip>
+        </DialogContent>
+      </Dialog>,
+    );
+    const copy = await screen.findByRole("button", { name: "Copy the link" });
+    act(() => copy.focus());
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Copy the link");
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Share" })).toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("don't open for touch", async () => {
