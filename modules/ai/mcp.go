@@ -322,12 +322,14 @@ func (m *Module) mcpCall(ctx context.Context, svc *modules.Services, actor *auth
 		_ = json.Unmarshal(raw, &dryRun)
 		delete(args, "dryRun")
 	}
-	// A change that routes mail, reaches an address it names or brings
-	// back what the call doesn't show is only ever previewed here: the
-	// person applies its change set in the panel, as no tool applies one.
-	asks := tool.asks(args)
+	// A change that routes mail, reaches an address it names, brings back
+	// what the call doesn't show or accepts something for the person is
+	// only ever previewed here: the person applies its change set in the
+	// panel, as no tool applies one.
+	why := tool.approvalReason(args)
+	asks := why != ""
 	if asks && !tool.DryRun {
-		return text("This change routes mail to or reaches an address it names, or brings back what the call doesn't show, so it needs your approval in the panel; it didn't run.", true), nil
+		return text(why+" in the panel; it didn't run.", true), nil
 	}
 	// A change that runs is judged by what its change set holds once
 	// planned, before anything is written, as composite operations make
@@ -340,7 +342,6 @@ func (m *Module) mcpCall(ctx context.Context, svc *modules.Services, actor *auth
 		call = api.WithPlanCheck(ctx, guard.check)
 	}
 	status, body, err := m.chat.dispatch(call, tool, args, preview)
-	why := "This change routes mail to or reaches an address it names, or brings back what the call doesn't show"
 	if what, refused := guard.refusal(); refused && err == nil {
 		why = "This change holds " + what + ", which needs your approval"
 		if !tool.DryRun {

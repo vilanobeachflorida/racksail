@@ -2525,7 +2525,7 @@
             "type": "boolean"
           },
           "asksFor": {
-            "description": "The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names",
+            "description": "The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names, or accept something for you, such as a license",
             "items": {
               "type": "string"
             },
