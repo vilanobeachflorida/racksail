@@ -476,5 +476,15 @@ func load(data []byte, opts Options) (*Machine, error) {
 			m.makeRuntimeDir(u)
 		}
 	}
+	// One-file downloads installed before the simulation wrote their file
+	// get it, so what looks for the program, such as restic, finds it.
+	for dest, a := range m.archives {
+		if _, ok := m.files[dest]; !ok {
+			continue
+		}
+		if err := m.archiveFile(a); err != nil {
+			return nil, err
+		}
+	}
 	return m, nil
 }

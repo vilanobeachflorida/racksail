@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -366,6 +367,71 @@ func TestInstallCompressedProgram(t *testing.T) {
 	tarball := system.Archive{URL: url, SHA256: a.SHA256, Size: a.Size, Format: "tar.gz", Executable: true, Dest: "/opt/racksail/runtimes/tool/1.0.2"}
 	if err := tarball.Validate(); err == nil {
 		t.Error("a tarball was accepted as a program")
+	}
+}
+
+// A program the simulation has no build of is still there to be found
+// once it's installed, as checks that a tool is installed look for it.
+func TestInstallUnknownProgram(t *testing.T) {
+	ctx := context.Background()
+	b := New(Options{}).Backend()
+	a := system.Archive{URL: "https://vendor.test/releases/v2.0.0/tool_2.0.0_linux_amd64.bz2", SHA256: strings.Repeat("ab", 32), Size: 1 << 20,
+		Format: system.FormatFileBzip2, File: "tool", Executable: true, Dest: "/opt/racksail/runtimes/tool/2.0.0"}
+	if err := b.Packages.InstallArchive(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := b.Files.Stat(ctx, "/opt/racksail/runtimes/tool/2.0.0/tool"); err != nil || info.Perm() != 0o755 {
+		t.Errorf("the program = %v, %v", info, err)
+	}
+	data := a
+	data.URL, data.Format, data.File, data.Executable, data.Dest = "https://vendor.test/download/geo.mmdb", system.FormatFile, "", false, "/opt/racksail/data/geo/1"
+	if err := b.Packages.InstallArchive(ctx, data); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := b.Files.Stat(ctx, "/opt/racksail/data/geo/1/geo.mmdb"); err != nil || info.Perm() != 0o644 {
+		t.Errorf("the data file = %v, %v", info, err)
+	}
+	tarball := system.Archive{URL: "https://vendor.test/download/app-1.0.tar.gz", SHA256: a.SHA256, Size: a.Size, Format: "tar.gz", Dest: "/opt/racksail/runtimes/app/1.0"}
+	if err := b.Packages.InstallArchive(ctx, tarball); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := b.Files.ReadDir(ctx, tarball.Dest); err != nil || len(list) != 1 {
+		t.Errorf("an unpacked archive the simulation knows nothing of has %+v, %v", list, err)
+	}
+}
+
+// Machines saved when the simulation wrote no file for one-file downloads
+// get it when they're loaded.
+func TestSavedMachinesGetTheirPrograms(t *testing.T) {
+	ctx := context.Background()
+	m := New(Options{})
+	a := system.Archive{URL: "https://vendor.test/releases/v2.0.0/tool_2.0.0_linux_amd64.bz2", SHA256: strings.Repeat("ab", 32), Size: 1 << 20,
+		Format: system.FormatFileBzip2, File: "tool", Executable: true, Dest: "/opt/racksail/runtimes/tool/2.0.0"}
+	if err := m.Backend().Packages.InstallArchive(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	gone := a
+	gone.Dest = "/opt/racksail/runtimes/tool/1.9.0"
+	if err := m.Backend().Packages.InstallArchive(ctx, gone); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	delete(m.files, a.Dest+"/tool")
+	m.removeTree(gone.Dest)
+	data, err := json.Marshal(m.snapshot())
+	m.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := load(data, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, err := loaded.Backend().Files.Stat(ctx, a.Dest+"/tool"); err != nil || info.Perm() != 0o755 {
+		t.Errorf("the program after loading = %v, %v", info, err)
+	}
+	if _, err := loaded.Backend().Files.Stat(ctx, gone.Dest+"/tool"); err == nil {
+		t.Error("a program whose directory was removed came back")
 	}
 }
 

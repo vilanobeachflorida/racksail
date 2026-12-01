@@ -915,10 +915,25 @@ func (p simPackages) FetchSize(ctx context.Context, url string) (int64, error) {
 	return int64(len(data)), nil
 }
 
+// archiveFile writes the file of an installed one-file download that has
+// none, empty, as for a download the simulation has no contents for.
+func (m *Machine) archiveFile(a system.Archive) error {
+	if a.Format != system.FormatFile && a.Format != system.FormatFileBzip2 {
+		return nil
+	}
+	name := path.Join(a.Dest, a.FileName())
+	if _, ok := m.files[name]; ok {
+		return nil
+	}
+	return m.writeFile(name, nil, a.FileMode(), system.Owner{})
+}
+
 // InstallArchive downloads a vendor archive. Archives whose URL has
 // simulated contents (RegisterDownload) are verified and unpacked exactly
 // as on a real server; any other archive is taken as verified and becomes
-// an empty versioned directory, since a simulated server has no network.
+// an empty versioned directory, since a simulated server has no network,
+// with an empty file for a one-file download, so what looks for the
+// program finds it.
 func (p simPackages) InstallArchive(ctx context.Context, a system.Archive) error {
 	if err := a.Validate(); err != nil {
 		return err
@@ -947,6 +962,9 @@ func (p simPackages) InstallArchive(ctx context.Context, a system.Archive) error
 			return err
 		}
 		m.archives[a.Dest] = a
+		if err := m.archiveFile(a); err != nil {
+			return err
+		}
 		marker := fmt.Sprintf("url=%s\nsha256=%s\n", a.URL, a.SHA256)
 		return m.writeFile(path.Join(a.Dest, ".racksail-archive"), []byte(marker), 0o644, system.Owner{})
 	}
