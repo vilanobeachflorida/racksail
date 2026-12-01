@@ -21,8 +21,12 @@ func NewLAN() *LAN { return &LAN{at: map[string]*Machine{}} }
 // address stays plugged in without one, and so reaches nothing, as two
 // servers that took the same address would.
 func (l *LAN) Join(addr string, m *Machine) {
-	// The machine's lock and a network's are never held together, so
-	// joining never waits on a machine that is busy reaching another.
+	// Joins of one machine take turns, so it never ends up on two
+	// networks' maps at once. The machine's lock and a network's are never
+	// held together, so joining never waits on a machine that is busy
+	// reaching another.
+	m.joining.Lock()
+	defer m.joining.Unlock()
 	m.mu.Lock()
 	before := m.lan
 	m.lan = l

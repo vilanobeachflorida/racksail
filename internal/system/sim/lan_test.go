@@ -70,3 +70,29 @@ func TestLANsInParallel(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// A machine that joins several networks at once ends up on one of them,
+// the one it says it is on, and the others no longer have it.
+func TestLANJoinsOfOneMachineAtOnce(t *testing.T) {
+	for round := range 500 {
+		m := New(Options{})
+		lans := make([]*LAN, 8)
+		for i := range lans {
+			lans[i] = NewLAN()
+		}
+		var wg sync.WaitGroup
+		for _, lan := range lans {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				lan.Join("10.0.0.13", m)
+			}()
+		}
+		wg.Wait()
+		for i, lan := range lans {
+			if on := lan.AddressOf(m) != ""; on != (m.LAN() == lan) {
+				t.Fatalf("round %d: network %d has the machine: %v, and it says it is on it: %v", round, i, on, m.LAN() == lan)
+			}
+		}
+	}
+}

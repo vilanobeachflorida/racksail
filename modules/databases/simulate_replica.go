@@ -18,11 +18,11 @@ import (
 // A simulated replica follows its server as a real one does, over a
 // network of simulated machines: a machine is on one at an address once
 // put there (sim.LAN), and a replica on one reaches a database server of
-// another on the same network by that address and the server's port. The replica catches up
-// whenever it is used, from what its server last saved, signing in as real
-// replicas do, with their user, password and TLS, through what the
-// server's configuration, host rules and grants let in. A machine that
-// isn't on the network reaches no other.
+// another on the same network by that address and the server's port. The
+// replica catches up whenever it is used, from what its server last saved,
+// signing in as real replicas do, with their user, password and TLS,
+// through what the server's configuration, host rules and grants let in.
+// A machine that isn't on a network reaches no other.
 
 // simMachineAt returns the simulated machine at an address on the network
 // m is on, or nil.

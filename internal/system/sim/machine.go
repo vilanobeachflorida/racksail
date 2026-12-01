@@ -107,6 +107,8 @@ type Machine struct {
 	// lan is the network the machine was put on, which holds its
 	// address there; nil while it is on none.
 	lan *LAN
+	// joining has the machine's joins take turns (LAN.Join).
+	joining sync.Mutex
 }
 
 // Call records one adapter call, for test assertions.
