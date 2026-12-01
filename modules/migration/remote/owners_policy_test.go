@@ -1,6 +1,10 @@
 package remote
 
 import (
+	"bufio"
+	"bytes"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -92,6 +96,71 @@ func TestReadListing(t *testing.T) {
 	if _, err := c.readListing(strings.NewReader("99 100 " + strings.Repeat("x", maxListedName) + "\x00")); err == nil {
 		t.Error("an entry longer than any name was read")
 	}
+}
+
+// What find prints comes from the source, so whatever it holds the copy
+// is given no owners but those this server lets it keep and the migration
+// user's, a copy of one file has that file alone given owners, and each
+// entry read is counted once.
+func FuzzReadListing(f *testing.F) {
+	f.Add([]byte("99 100 \x0099 100 a dir/with\nnewline\x00garbage\x000 0 root.pid\x0099 100 last"), false)
+	f.Add([]byte("33 27 www\x00-1 +0 x\x0099999999999999999999 1 big\x00 1 1 lead\x001000 1700 docker\x0060000 100 nobody"), false)
+	f.Add([]byte("0 0 ../../etc/shadow\x000 0 /etc\x000 0 ./\x00100 100 a\\b\x001000 1000 \x00"), true)
+	policy := &ownerPolicy{
+		users:  map[int]system.User{0: {Name: "root", System: true}, 33: {Name: "www-data", UID: 33, System: true}, 1000: {Name: "admin", UID: 1000}, 1600: {Name: "postgres", UID: 1600}},
+		groups: map[int]system.Group{0: {Name: "root", System: true}, 27: {Name: "sudo", GID: 27, System: true}, 100: {Name: usersGroup, GID: 100, System: true}, 1700: {Name: "docker", GID: 1700}},
+	}
+	mine := [2]int{990, 990}
+	f.Fuzz(func(t *testing.T, data []byte, file bool) {
+		got := &listedOwners{}
+		c := &ownedCopy{owners: got, policy: policy, mine: mine}
+		if file {
+			c.file = "settings.tar.gz"
+		}
+		n, err := c.readListing(bytes.NewReader(data))
+		if err != nil && !errors.Is(err, bufio.ErrTooLong) {
+			t.Fatalf("read %d entries: %v", n, err)
+		}
+		if n > int64(bytes.Count(data, []byte{0})+1) {
+			t.Fatalf("read %d entries of %q", n, data)
+		}
+		for _, g := range got.given {
+			if g.ids != mine && (!policy.userKept(g.ids[0]) || !policy.groupKept(g.ids[1]) || g.ids[0] >= firstReservedID || g.ids[1] >= firstReservedID) {
+				t.Fatalf("%q was given %v", g.name, g.ids)
+			}
+			if file && g.name != c.file {
+				t.Fatalf("a copy of %s gave %q owners", c.file, g.name)
+			}
+		}
+		st := c.st
+		if st.Set+st.Refused+st.Missing+st.Skipped != n || st.Set+st.Refused != int64(len(got.given)) {
+			t.Fatalf("read %d entries and gave %d owners, counted %+v", n, len(got.given), st)
+		}
+		if len(st.RefusedOwners) > maxRefusedNamed || len(slices.Compact(slices.Sorted(slices.Values(st.RefusedOwners)))) != len(st.RefusedOwners) {
+			t.Fatalf("named the owners refused %q", st.RefusedOwners)
+		}
+	})
+}
+
+// listedOwners is a tree that notes the owners each name it has is given,
+// and refuses a name outside it, as a tree does.
+type listedOwners struct {
+	given []struct {
+		name string
+		ids  [2]int
+	}
+}
+
+func (l *listedOwners) SetOwnerIDs(name string, uid, gid int) error {
+	name, err := system.CleanTreeName(name)
+	if err != nil {
+		return err
+	}
+	l.given = append(l.given, struct {
+		name string
+		ids  [2]int
+	}{name, [2]int{uid, gid}})
+	return nil
 }
 
 // What has an owner this server keeps for itself is given the migration
