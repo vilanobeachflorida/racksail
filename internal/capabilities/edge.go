@@ -25,7 +25,7 @@ var (
 	// Certificates is edge.certificates: certificates the edge obtains and
 	// renews for services that aren't websites, such as mail's IMAP and
 	// SMTP or DNS over TLS, installed where the service reads them. Mail
-	// uses it.
+	// and DNS use it.
 	Certificates = Define[ServiceCertificates](Info{
 		Name: "edge.certificates", Title: "Certificates for services", Core: true,
 		Description: "Obtains and renews certificates for services that aren't websites, such as mail and DNS over TLS, and installs them where the service reads them.",
