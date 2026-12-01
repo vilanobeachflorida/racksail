@@ -21,7 +21,8 @@ import (
 var migrations embed.FS
 
 // Migrations implements modules.MigrationProvider: the tables of backups
-// that ran, restore points and restore tests.
+// that ran, restore points, restore tests, what jobs found about
+// resources, and archive imports with the jobs that unpack them.
 func (m *Module) Migrations() fs.FS {
 	sub, err := fs.Sub(migrations, "migrations")
 	if err != nil {
