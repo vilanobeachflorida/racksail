@@ -358,9 +358,15 @@ func run(ctx context.Context, c Config) error {
 		}
 	}
 	// A server the image installed shows Racksail's status on its screen in
-	// place of a login prompt from its first boot.
+	// place of a login prompt from its first boot, and a login prompt on the
+	// serial console it was installed over.
 	if sshReady && c.ISO != "" {
 		if err := checkConsole(ctx, ssh, logs, consoleWithin, 5*time.Second); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if c.ISO != "" {
+		if err := checkSerialLogin(ctx, m.SerialLog, consoleWithin, 2*time.Second); err != nil {
 			errs = append(errs, err)
 		}
 	}
