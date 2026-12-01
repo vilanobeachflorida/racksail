@@ -81,10 +81,18 @@ func TestHealthAndVersion(t *testing.T) {
 	if resp.StatusCode != 200 || report.Status != "ok" || len(report.Checks) != 1 || resp.Header.Get("X-Request-Id") == "" {
 		t.Errorf("health = %d %+v", resp.StatusCode, report)
 	}
-	failing := newServer(HealthCheck{Name: "agent", Check: func(context.Context) error { return errors.New("connection refused") }})
+	var logged lockedBuffer
+	failing := New(Options{Auth: auth.NoAuthenticator{}, Log: slog.New(slog.NewTextHandler(&logged, nil)), Health: []HealthCheck{
+		{Name: "agent", Check: func(context.Context) error { return errors.New("connection refused") }},
+		{Name: "mail", Check: func(context.Context) error { return i18n.ErrUnavailable.New("what", "Postfix") }},
+	}})
 	resp, body = do(t, failing.Handler(), "GET", "/api/v1/health", nil)
 	if resp.StatusCode != 503 || !strings.Contains(body, `"degraded"`) || strings.Contains(body, "connection refused") {
 		t.Errorf("failing health = %d %s", resp.StatusCode, body)
+	}
+	// What the answer leaves out of an error is in the log, and only that.
+	if got := logged.String(); !strings.Contains(got, "check=agent") || !strings.Contains(got, `error="connection refused"`) || strings.Contains(got, "check=mail") {
+		t.Errorf("the log has %q", got)
 	}
 	off := newServer(
 		HealthCheck{Name: "agent", Check: func(context.Context) error { return nil }},
