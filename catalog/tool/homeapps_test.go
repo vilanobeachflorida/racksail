@@ -665,6 +665,7 @@ var homeChecks = map[string]homeCheck{
 		if c.Health == nil || c.Health.StartPeriod != 900*time.Second {
 			t.Errorf("Immich's server counts failed health checks from the start: %+v", c.Health)
 		}
+		homeValkey(t, h, apps["redis"], "redis-cli")
 	},
 	"home-assistant": func(t *testing.T, h *homeEnv, apps map[string]*homeApp) {
 		c, _ := h.container(t, apps["app"])
@@ -740,6 +741,7 @@ var homeChecks = map[string]homeCheck{
 		// The broker takes tasks from anyone who reaches it, so only
 		// Paperless does.
 		h.ownNetwork(t, apps, "paperless-ngx")
+		homeValkey(t, h, apps["broker"], "valkey-cli")
 		// The first start installs OCR languages, and an upgrade migrates
 		// the database, before Paperless answers, which its health check
 		// waits for.
@@ -865,6 +867,77 @@ func homeGroup(t *testing.T, c system.ContainerSpec, share, variable string, var
 	}
 	if _, _, err := homeStart(t, c, "/elsewhere", vars...); err == nil {
 		t.Errorf("%s starts without the group of the share at %s", c.Name, share)
+	}
+}
+
+// homeBin is a directory holding stand-ins for the programs a container
+// runs, each a shell script, and links to the programs named in real on
+// this machine, to be the whole of a PATH: a shell line run with it can
+// run nothing else, so nothing it does reaches this machine unasked. ok
+// is false on a machine without the shell or one of those programs.
+func homeBin(t *testing.T, fakes map[string]string, real ...string) (bin string, ok bool) {
+	t.Helper()
+	for _, name := range append([]string{"/bin/sh"}, real...) {
+		if _, err := exec.LookPath(name); err != nil {
+			t.Logf("what needs %s isn't run on this machine", name)
+			return "", false
+		}
+	}
+	bin = t.TempDir()
+	for name, script := range fakes {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range real {
+		p, _ := exec.LookPath(name)
+		if err := os.Symlink(p, filepath.Join(bin, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return bin, true
+}
+
+// homeHealthCheck runs a container's shell health check on this machine,
+// with stand-ins for what it runs, and reports whether it passes; ok is
+// false on a machine without what it needs.
+func homeHealthCheck(t *testing.T, c system.ContainerSpec, fakes map[string]string, real ...string) (passed, ok bool) {
+	t.Helper()
+	if c.Health == nil || len(c.Health.Test) != 2 || c.Health.Test[0] != "CMD-SHELL" {
+		t.Fatalf("%s's health check is %+v, not a shell line", c.Name, c.Health)
+	}
+	bin, ok := homeBin(t, fakes, real...)
+	if !ok {
+		return false, false
+	}
+	cmd := exec.Command("/bin/sh", "-c", c.Health.Test[1])
+	cmd.Env = []string{"PATH=" + bin}
+	return cmd.Run() == nil, true
+}
+
+// homeValkey checks that a Valkey's health check passes once the server
+// answers PONG, and not while it answers with an error, such as LOADING
+// as it loads its data, which its client prints with a zero exit status,
+// nor when the client can't reach it.
+func homeValkey(t *testing.T, h *homeEnv, app *homeApp, client string) {
+	t.Helper()
+	c, _ := h.container(t, app)
+	for _, answer := range []struct {
+		script  string
+		healthy bool
+	}{
+		{"echo PONG", true},
+		{"echo 'LOADING Valkey is loading the dataset in memory'", false},
+		{"echo 'MASTERDOWN Link with MASTER is down and replica-serve-stale-data is set to no'", false},
+		{"echo 'Could not connect to Valkey at 127.0.0.1:6379: Connection refused' >&2; exit 1", false},
+	} {
+		passed, ok := homeHealthCheck(t, c, map[string]string{client: "[ \"$*\" = ping ] || exit 2\n" + answer.script + "\n"}, "grep")
+		if !ok {
+			return
+		}
+		if passed != answer.healthy {
+			t.Errorf("%s's health check passes: %v, when %s does: %s", app.Spec.Name, passed, client, answer.script)
+		}
 	}
 }
 
