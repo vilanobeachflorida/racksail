@@ -63922,7 +63922,7 @@
     },
     "/v1/ops/migration.CopyMounted": {
       "post": {
-        "description": "Copies a directory or file of a source mounted on this server, such as the old server's disk, into a migration's staging directory as the migration's own user, never following a link: links that stay inside are kept as links, the rest left out with devices and pipes, and set-ID bits dropped. Copying again only copies what changed, and removes what the source no longer has.",
+        "description": "Copies a directory or file of a source mounted on this server, such as the old server's disk, into a migration's staging directory as the migration's own user, never following a link: links that stay inside are kept as links, the rest left out with devices and pipes. Files and directories keep their permissions, as rsync's copies do, without set-ID and sticky bits and always open to their owner. Copying again only copies what changed, brings the permissions of the rest up to date, and removes what the source no longer has.",
         "operationId": "migration.CopyMounted",
         "parameters": [
           {

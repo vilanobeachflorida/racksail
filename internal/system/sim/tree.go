@@ -363,6 +363,35 @@ func (t *simTree) SetOwnerIDs(name string, uid, gid int) error {
 	return nil
 }
 
+var _ system.TreeModes = (*simTree)(nil)
+
+// SetMode implements system.TreeModes: a name that passes through a link is
+// refused, as is what isn't a file or a directory.
+func (t *simTree) SetMode(name string, perm fs.FileMode) error {
+	full, err := t.full(name)
+	if err != nil {
+		return err
+	}
+	m := t.m
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := t.through(full); err != nil {
+		return err
+	}
+	n, ok := m.files[full]
+	if !ok {
+		return notFound(full)
+	}
+	if n.mode.Type()&^fs.ModeDir != 0 {
+		return invalid("%s isn't a file or a directory", full)
+	}
+	if err := m.record("files", "chmod", full); err != nil {
+		return err
+	}
+	n.mode = n.mode.Type() | perm.Perm() | perm&fs.ModeSticky
+	return nil
+}
+
 func (t *simTree) Remove(name string) error {
 	full, err := t.full(name)
 	if err != nil {

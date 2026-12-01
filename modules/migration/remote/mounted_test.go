@@ -146,3 +146,69 @@ func TestStagingDirectoriesFollowNoLink(t *testing.T) {
 		t.Errorf("checking an upload followed the link: %+v", out)
 	}
 }
+
+// A copy gives what it makes the permissions the disk has, as rsync's
+// copies keep them, so an app whose user doesn't own a directory, as one
+// Docker made root's holding files of 99:100, can still enter it once the
+// owners are kept: without set-ID and sticky bits, and always open to its
+// owner, the migration's user until then, who copies again. A copy again
+// brings the permissions of what an earlier copy made, and of what didn't
+// change, up to the disk's.
+func TestCopyMountedKeepsPermissions(t *testing.T) {
+	ctx := context.Background()
+	env := remotetest.New(t)
+	files := env.Machine.Backend().Files
+	root := "/mnt/olddisk"
+	for _, d := range []struct {
+		path string
+		perm fs.FileMode
+	}{
+		{"/mnt", 0o755}, {root, 0o755}, {root + "/appdata", 0o777}, {root + "/appdata/plex", 0o755},
+		{root + "/appdata/plex/Library", 0o750}, {root + "/appdata/plex/keys", 0o500}, {root + "/appdata/plex/tmp", 0o777 | fs.ModeSticky},
+	} {
+		if err := files.Mkdir(ctx, d.path, d.perm, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) && !errors.Is(err, fs.ErrExist) {
+			t.Fatal(err)
+		}
+	}
+	for p, perm := range map[string]fs.FileMode{"plex/Preferences.xml": 0o644, "plex/Library/db": 0o664, "plex/keys/server.key": 0o400} {
+		if err := files.WriteFile(ctx, root+"/appdata/"+p, []byte("data"), perm, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stage(t, env, ".keep", nil)
+	dest := remote.StagingDir(migID) + "/plex/files"
+	// What a copy before kept no permissions of was made 0700.
+	for _, d := range []string{path.Dir(dest), dest, dest + "/Library"} {
+		if err := files.Mkdir(ctx, d, 0o700, system.Owner{User: remote.User}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	modes := func(want map[string]fs.FileMode) {
+		t.Helper()
+		for p, perm := range want {
+			info, err := files.Stat(ctx, path.Join(dest, p))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := info.Mode &^ fs.ModeType; got != perm {
+				t.Errorf("%s has the mode %v, want %v", p, got, perm)
+			}
+		}
+	}
+	in := remote.CopyMountedInput{Root: root, Path: "appdata/plex", Dest: dest, Directory: true, MaxBytes: 1 << 20}
+	if _, err := remote.CopyMountedPath(ctx, env.Agent, migID, in); err != nil {
+		t.Fatal(err)
+	}
+	modes(map[string]fs.FileMode{".": 0o755, "Library": 0o750, "keys": 0o700, "tmp": 0o777, "Preferences.xml": 0o644, "Library/db": 0o664, "keys/server.key": 0o600})
+
+	for p, perm := range map[string]fs.FileMode{"appdata/plex": 0o711, "appdata/plex/Library": 0o770, "appdata/plex/Preferences.xml": 0o640} {
+		if err := files.Chmod(ctx, root+"/"+p, perm); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stats, err := remote.CopyMountedPath(ctx, env.Agent, migID, in)
+	if err != nil || stats.Copied != 0 {
+		t.Fatalf("a copy again of what only changed permissions: %+v %v", stats, err)
+	}
+	modes(map[string]fs.FileMode{".": 0o711, "Library": 0o770, "Preferences.xml": 0o640, "Library/db": 0o664})
+}

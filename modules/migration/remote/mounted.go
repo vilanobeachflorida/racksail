@@ -270,7 +270,9 @@ var CopyMounted = agent.Register(agent.Def[CopyMountedInput, CopyStats]{
 	Summary: "Copy files from a mounted source",
 	Description: "Copies a directory or file of a source mounted on this server, such as the old server's disk, into a migration's staging " +
 		"directory as the migration's own user, never following a link: links that stay inside are kept as links, the rest left out with " +
-		"devices and pipes, and set-ID bits dropped. Copying again only copies what changed, and removes what the source no longer has.",
+		"devices and pipes. Files and directories keep their permissions, as rsync's copies do, without set-ID and sticky bits and always " +
+		"open to their owner. Copying again only copies what changed, brings the permissions of the rest up to date, and removes what " +
+		"the source no longer has.",
 	Effects: func(in CopyMountedInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "copy", Target: in.Dest, Source: path.Join(in.Root, in.Path)}}
 	},
@@ -304,6 +306,7 @@ var CopyMounted = agent.Register(agent.Def[CopyMountedInput, CopyStats]{
 		defer dst.Close()
 		c := &mountedCopy{ctx: ctx, src: src, dst: dst, owner: system.Owner{User: User}, exclude: in.Exclude, left: in.MaxBytes, st: &st}
 		c.times, _ = dst.(system.TreeTimes)
+		c.modes, _ = dst.(system.TreeModes)
 		if !in.Directory {
 			if info.Mode.Type() != 0 {
 				return st, fmt.Errorf("%s isn't a file", path.Join(in.Root, in.Path))
@@ -313,7 +316,7 @@ var CopyMounted = agent.Register(agent.Def[CopyMountedInput, CopyStats]{
 		if !info.IsDir() {
 			return st, fmt.Errorf("%s isn't a directory", path.Join(in.Root, in.Path))
 		}
-		if err := c.ensureDir(destName); err != nil {
+		if err := c.ensureDir(destName, dirMode(info)); err != nil {
 			return st, err
 		}
 		if err := c.dir(from, destName, ""); err != nil {
@@ -334,6 +337,27 @@ type mountedCopy struct {
 	// times keeps files' and directories' modification times, as rsync -a
 	// does, when the staging tree can.
 	times system.TreeTimes
+	// modes brings the permissions of what an earlier copy made up to the
+	// source's, when the staging tree can.
+	modes system.TreeModes
+}
+
+// dirMode and fileMode are the permissions a copy gives what it makes:
+// the source's, as rsync's --perms with --chmod=ug-s,a-t keeps them, and
+// the owner's to read and write, which the migration's user is until the
+// owners are kept and needs to be to copy again. A directory made 0700
+// would keep out an app whose user isn't its owner, as one Docker made
+// root's holding files of 99:100.
+func dirMode(src system.FileInfo) fs.FileMode  { return src.Perm() | 0o700 }
+func fileMode(src system.FileInfo) fs.FileMode { return src.Perm() | 0o600 }
+
+// keepMode gives what is there the permissions the source's has now.
+func (c *mountedCopy) keepMode(name string, cur system.FileInfo, perm fs.FileMode) error {
+	const bits = fs.ModePerm | fs.ModeSticky | fs.ModeSetuid | fs.ModeSetgid
+	if c.modes == nil || cur.Mode&bits == perm {
+		return nil
+	}
+	return c.modes.SetMode(name, perm)
 }
 
 func (c *mountedCopy) keepTime(name string, t time.Time) error {
@@ -356,17 +380,17 @@ func (c *mountedCopy) same(cur, src system.FileInfo) bool {
 	return !cur.ModTime.Before(src.ModTime)
 }
 
-func (c *mountedCopy) ensureDir(name string) error {
+func (c *mountedCopy) ensureDir(name string, perm fs.FileMode) error {
 	info, err := c.dst.Lstat(name)
 	if err == nil && info.IsDir() {
-		return nil
+		return c.keepMode(name, info, perm)
 	}
 	if err == nil {
 		if err := c.dst.Remove(name); err != nil {
 			return err
 		}
 	}
-	if err := c.dst.Mkdir(name, 0o700, c.owner); err != nil && !errors.Is(err, system.ErrExists) {
+	if err := c.dst.Mkdir(name, perm, c.owner); err != nil && !errors.Is(err, system.ErrExists) {
 		return err
 	}
 	return nil
@@ -393,7 +417,7 @@ func (c *mountedCopy) dir(from, to, rel string) error {
 		switch {
 		case f.IsDir():
 			keep[base] = true
-			if err := c.ensureDir(d); err != nil {
+			if err := c.ensureDir(d, dirMode(f)); err != nil {
 				return err
 			}
 			if err := c.dir(s, d, r); err != nil {
@@ -444,7 +468,7 @@ func (c *mountedCopy) file(from, to string, info system.FileInfo, alone bool) er
 	c.st.Files++
 	c.st.Bytes += info.Size
 	if cur, err := c.dst.Lstat(to); err == nil && c.same(cur, info) {
-		return nil
+		return c.keepMode(to, cur, fileMode(info))
 	}
 	if cur, err := c.dst.Lstat(to); err == nil && cur.Mode.Type() != 0 {
 		if err := c.removeAll(to); err != nil {
@@ -468,7 +492,7 @@ func (c *mountedCopy) file(from, to string, info system.FileInfo, alone bool) er
 		return nil
 	}
 	defer r.Close()
-	if _, err := c.dst.Create(to, r, fs.FileMode(info.Perm())|0o600, c.owner); err != nil {
+	if _, err := c.dst.Create(to, r, fileMode(info), c.owner); err != nil {
 		return fmt.Errorf("copying %s: %w", from, err)
 	}
 	if err := c.keepTime(to, info.ModTime); err != nil {

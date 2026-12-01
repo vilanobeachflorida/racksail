@@ -55,6 +55,16 @@ type TreeOwners interface {
 	SetOwnerIDs(name string, uid, gid int) error
 }
 
+// TreeModes is a Tree that sets the mode of a file or directory in it,
+// never following a link, as copies that keep the source's modes need for
+// what an earlier copy made: the permission bits and the sticky bit, never
+// set-ID bits. A link, which has no mode of its own, is refused with
+// ErrInvalid, as is a file with more than one name, as its other names may
+// be outside the tree.
+type TreeModes interface {
+	SetMode(name string, perm fs.FileMode) error
+}
+
 // RandomReader reads a file at any offset, as zip archives need.
 type RandomReader interface {
 	io.ReaderAt
