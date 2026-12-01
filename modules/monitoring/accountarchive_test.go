@@ -3,6 +3,7 @@ package monitoring
 import (
 	"bytes"
 	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -384,8 +385,11 @@ func TestAccountArchiveCarriesSiteAnalytics(t *testing.T) {
 		t.Fatalf("the figures before the export = %+v, %v", before.Totals, err)
 	}
 
-	// The access logs, as the panel keeps them on the server.
-	e.Services.Config.Paths.State = system.StateDir
+	// The access logs, as the panel keeps them on the server. racksail dev
+	// keeps the panel's state under its data directory, where the agent
+	// doesn't go, so what the agent reads and writes is where it is on a
+	// server whatever the panel's own path.
+	e.Services.Config.Paths.State = filepath.Join(t.TempDir(), "state")
 	logs := system.StateDir + "/monitoring/access/" + string(shop.ID)
 	day := gzipped(t, `{"time":"2026-10-19T09:00:01Z","host":"shop.example.com","path":"/","status":200,"ip":"203.0.113.5"}`)
 	if _, err := agent.Execute(ctx, e.Agent, []agent.Step{

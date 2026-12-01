@@ -236,7 +236,7 @@ func (a accountArchive) exportAnalytics(ctx context.Context, rd store.Reader, r 
 		agent.RemovePath.Titled("Clean up after the export", agent.RemovePathInput{Path: work, Recursive: true}),
 	)
 	if svc := a.m.services(); svc != nil && svc.Agent != nil && svc.Config.Paths.State != "" {
-		logs := path.Join(svc.Config.Paths.State, "monitoring", "access", string(sa.Spec.Site))
+		logs := path.Join(machineState, "access", string(sa.Spec.Site))
 		size, err := filesSize(ctx, svc.Agent, logs)
 		if err != nil {
 			return capabilities.ArchiveExport{}, fmt.Errorf("looking at the access logs of %s: %w", site.Title, err)
@@ -539,17 +539,16 @@ func (a accountArchive) analyticsSteps(req capabilities.ArchiveImport, it capabi
 	if svc == nil || svc.Config.Paths.State == "" {
 		return nil
 	}
-	state := path.Join(svc.Config.Paths.State, "monitoring")
 	var steps []agent.Step
 	if d, ok := req.DataOf(it.Key, capabilities.SiteAnalyticsAccessLogs); ok && made && !d.Unpacked && !d.InPlace {
-		if in, ok := unpackInput(d.Path, path.Join(state, "access", string(site))); ok {
+		if in, ok := unpackInput(d.Path, path.Join(machineState, "access", string(site))); ok {
 			// The site's first moments here may be logged already.
 			in.Merge = true
 			steps = append(steps, agent.ExtractArchive.Titled("Bring back the access logs of "+it.Title, in))
 		}
 	}
 	if d, ok := req.DataOf(it.Key, capabilities.SiteAnalyticsFigures); ok && !d.Unpacked && !d.InPlace {
-		dest := path.Join(state, importsDir, string(site))
+		dest := path.Join(machineState, importsDir, string(site))
 		if in, ok := unpackInput(d.Path, dest); ok {
 			in.MaxBytes, in.MaxEntries = maxImportedFigures, maxFigureFiles+8
 			steps = append(steps,
