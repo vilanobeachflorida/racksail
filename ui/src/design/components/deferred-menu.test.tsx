@@ -6,6 +6,13 @@ import { renderWithProviders } from "@/test/render";
 import { Button } from "./ui/button";
 import { DeferredMenu } from "./ui/deferred-menu";
 
+// How many times the menus' code has loaded.
+const menuCode = vi.hoisted(() => ({ loads: 0 }));
+vi.mock("./ui/menu-entries", async (importOriginal) => {
+  menuCode.loads += 1;
+  return importOriginal();
+});
+
 function Appearance({ onPick }: { onPick: (mode: string) => void }) {
   const [mode, setMode] = useState("system");
   return (
@@ -40,6 +47,31 @@ function Appearance({ onPick }: { onPick: (mode: string) => void }) {
 }
 
 describe("deferred menus", () => {
+  it("load their code only once someone reaches for one", async () => {
+    // A copy of its own, whose menus haven't loaded anything yet.
+    vi.resetModules();
+    const { DeferredMenu: Menu } = await import("./ui/deferred-menu");
+    const before = menuCode.loads;
+    renderWithProviders(
+      <Menu
+        trigger={
+          <Button variant="ghost" size="icon" aria-label="Help">
+            ?
+          </Button>
+        }
+        entries={[{ kind: "item", key: "docs", content: "Docs" }]}
+      />,
+    );
+    // Nothing loads while the screen sits there.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(menuCode.loads).toBe(before);
+
+    await userEvent.hover(screen.getByRole("button", { name: "Help" }));
+    await waitFor(() => expect(menuCode.loads).toBe(before + 1));
+    await userEvent.click(screen.getByRole("button", { name: "Help" }));
+    expect(await screen.findByRole("menuitem", { name: "Docs" })).toBeInTheDocument();
+  });
+
   it("open when their button is first pressed, as menus", async () => {
     const pick = vi.fn();
     renderWithProviders(<Appearance onPick={pick} />);

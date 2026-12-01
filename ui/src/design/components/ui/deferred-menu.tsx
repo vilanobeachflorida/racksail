@@ -5,7 +5,6 @@ import {
   type KeyboardEvent,
   type ReactElement,
   type ReactNode,
-  useEffect,
   useState,
 } from "react";
 import { Tooltip } from "./tooltip";
@@ -50,15 +49,11 @@ type Loaded = ComponentType<LoadedMenuProps>;
 // Every deferred menu shares one load of the menus' code. A load that
 // failed, such as when the panel was updated since the page loaded, is
 // tried again the next time a menu asks.
-let loaded: Loaded | undefined;
 let loading: Promise<Loaded> | undefined;
 
 function loadMenu(): Promise<Loaded> {
   loading ??= import("./menu-entries").then(
-    (module) => {
-      loaded = module.default;
-      return module.default;
-    },
+    (module) => module.default,
     (error: unknown) => {
       loading = undefined;
       throw error;
@@ -72,33 +67,16 @@ function preload() {
   loadMenu().catch(() => {});
 }
 
-/** Runs fn once the browser has nothing else to do, and returns what cancels it. */
-function whenIdle(fn: () => void): () => void {
-  if (typeof window.requestIdleCallback === "function") {
-    const id = window.requestIdleCallback(fn, { timeout: 2000 });
-    return () => window.cancelIdleCallback(id);
-  }
-  const id = window.setTimeout(fn, 200);
-  return () => window.clearTimeout(id);
-}
-
 /**
- * A dropdown menu whose code loads after the screen shows, so the menus
- * the first screen has stay out of what it loads before it renders. The
- * code loads when the browser is first idle, or when the menu's button is
- * pointed at or focused; until the button is pressed it is a plain button
- * that looks the same, and pressing it opens the menu, which from then on
- * is the menu itself.
+ * A dropdown menu whose code loads once someone reaches for it, so the
+ * menus the first screen has stay out of what it loads: when the menu's
+ * button is pointed at, focused or pressed. Until the button is pressed it
+ * is a plain button that looks the same, and pressing it opens the menu as
+ * soon as its code has loaded; from then on it is the menu itself.
  */
 export function DeferredMenu(spec: DeferredMenuSpec) {
   const [Menu, setMenu] = useState<Loaded | undefined>(undefined);
   const [pressed, setPressed] = useState(false);
-  useEffect(() => {
-    if (loaded) {
-      return;
-    }
-    return whenIdle(preload);
-  }, []);
   if (Menu) {
     return <Menu {...spec} />;
   }
