@@ -824,6 +824,55 @@ func NarrowLimit(limit, more []string) (out []string, ok bool) {
 	return out, len(out) > 0
 }
 
+// TokenGrants narrows a person's grants to what an API token of theirs
+// may do, which is what signing in with the token gives, and what anything
+// done later in the token's name, such as a rollback of a change it made,
+// may do: special permissions stay with the person unless the token names
+// them, the token's permissions limit every grant, and grants on the
+// server or a reseller reach the token's accounts only, as their owner.
+// covers says whether a grant on outer reaches inner, as
+// GrantChecker.Covers does; without it, a token narrowed to accounts has
+// nothing.
+func TokenGrants(ctx context.Context, grants []Grant, permissions []string, accounts []store.ID,
+	covers func(ctx context.Context, outer, inner store.Scope) (bool, error)) ([]Grant, error) {
+	if len(accounts) > 0 && covers == nil {
+		return nil, nil
+	}
+	var out []Grant
+	for _, g := range grants {
+		n := g.Clone()
+		n.Permissions = slices.DeleteFunc(n.Permissions, func(p Permission) bool {
+			return p.Special() && !slices.Contains(permissions, string(p))
+		})
+		limit, ok := NarrowLimit(g.Limit, permissions)
+		if !ok {
+			continue
+		}
+		n.Limit = limit
+		if len(accounts) == 0 {
+			out = append(out, n)
+			continue
+		}
+		for _, id := range accounts {
+			scope := store.AccountScope(id)
+			reaches, err := covers(ctx, g.Scope, scope)
+			if err != nil {
+				return nil, err
+			}
+			if !reaches {
+				continue
+			}
+			on := n.Clone()
+			on.Scope = scope
+			if on.Role == RoleAdmin || on.Role == RoleReseller {
+				on.Role = RoleOwner
+			}
+			out = append(out, on)
+		}
+	}
+	return out, nil
+}
+
 // Patterns returns what an actor may do somewhere, as permission names and
 // patterns, for the UI to decide what to show. The server still checks
 // every request against the scope it is about.

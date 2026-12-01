@@ -149,49 +149,15 @@ func (m *Module) rollbackActor(ctx context.Context, c *comparisonObj) *auth.Acto
 }
 
 // tokenGrants narrows a person's grants as signing in with an API token
-// narrows them: special permissions stay with the person unless the token
-// names them, the token's permissions limit every grant, and grants on the
-// server or a reseller reach the token's accounts only, as their owner.
-// Without a way to tell which accounts a grant reaches, a token narrowed
-// to accounts has nothing.
+// narrows them, with the one rule both follow (auth.TokenGrants), asking
+// the authorizer which accounts a grant reaches. Without a way to tell, a
+// token narrowed to accounts has nothing.
 func tokenGrants(ctx context.Context, az auth.Authorizer, grants []auth.Grant, limit []string, accounts []store.ID) ([]auth.Grant, error) {
-	gc, _ := az.(auth.GrantChecker)
-	if len(accounts) > 0 && gc == nil {
-		return nil, nil
+	var covers func(ctx context.Context, outer, inner store.Scope) (bool, error)
+	if gc, ok := az.(auth.GrantChecker); ok {
+		covers = gc.Covers
 	}
-	var out []auth.Grant
-	for _, g := range grants {
-		n := g.Clone()
-		n.Permissions = slices.DeleteFunc(n.Permissions, func(p auth.Permission) bool {
-			return p.Special() && !slices.Contains(limit, string(p))
-		})
-		narrowed, ok := auth.NarrowLimit(g.Limit, limit)
-		if !ok {
-			continue
-		}
-		n.Limit = narrowed
-		if len(accounts) == 0 {
-			out = append(out, n)
-			continue
-		}
-		for _, id := range accounts {
-			scope := store.AccountScope(id)
-			reaches, err := gc.Covers(ctx, g.Scope, scope)
-			if err != nil {
-				return nil, err
-			}
-			if !reaches {
-				continue
-			}
-			on := n.Clone()
-			on.Scope = scope
-			if on.Role == auth.RoleAdmin || on.Role == auth.RoleReseller {
-				on.Role = auth.RoleOwner
-			}
-			out = append(out, on)
-		}
-	}
-	return out, nil
+	return auth.TokenGrants(ctx, grants, limit, accounts, covers)
 }
 
 // recordMaker is the modify hook of a comparison's create: the comparison
