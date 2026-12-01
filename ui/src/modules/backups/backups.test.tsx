@@ -1,10 +1,10 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createIntl } from "react-intl";
 import { describe, expect, it } from "vitest";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
-import { fakeApi, json, renderShell } from "@/test/render";
+import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import { draftProblem, draftSecrets, draftSpec } from "./destination-fields";
 import backups from "./index";
@@ -548,5 +548,50 @@ describe("the backups screens", () => {
     await user.click(screen.getByRole("button", { name: "Back up now" }));
     await waitFor(() => expect(new URL(url).searchParams.get("dryRun")).toBe("true"));
     expect(await screen.findByRole("dialog")).toHaveTextContent("Back up nightly now");
+  });
+
+  it("show a backup that ran as its policy says it started and ended", async () => {
+    const { live, sources } = fakeLive();
+    const run = {
+      id: "bkrun_2",
+      policy: "bkpol_1",
+      frequency: "daily",
+      manual: true,
+      started: "2026-10-27T09:00:00Z",
+      outcome: "running",
+      destinations: [{ destination: "bkdest_1", name: "offsite", outcome: "running" }],
+    };
+    let runs: unknown[] = [];
+    renderShell({
+      modules: [backups],
+      messages,
+      live,
+      path: "/backups/policies/bkpol_1",
+      api: api({ "GET /api/v1/backups/runs": () => json({ runs }) }),
+    });
+    expect(await screen.findByText("No backups yet")).toBeInTheDocument();
+    const stream = sources.find((source) => source.url.startsWith("/api/v1/resources/stream"));
+    act(() => stream?.open());
+
+    runs = [run];
+    act(() => stream?.emit("notice", { op: "status", id: "bkpol_1", kind: "backups.policy" }));
+    const table = await screen.findByRole("table", { name: "Backups that ran" });
+    const row = within(table).getAllByRole("row")[1];
+    expect(row).toHaveTextContent("started by hand");
+    expect(within(row).getAllByRole("cell")[1]).toHaveTextContent(/^Running/);
+
+    // Another policy's notice says nothing about this one's backups.
+    runs = [{ ...run, outcome: "succeeded", finished: "2026-10-27T09:01:00Z" }];
+    act(() => stream?.emit("notice", { op: "status", id: "bkpol_2", kind: "backups.policy" }));
+    act(() => stream?.emit("notice", { op: "status", id: "bkpol_1", kind: "backups.destination" }));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(within(row).getAllByRole("cell")[1]).toHaveTextContent(/^Running/);
+
+    act(() => stream?.emit("notice", { op: "status", id: "bkpol_1", kind: "backups.policy" }));
+    await waitFor(() =>
+      expect(
+        within(within(table).getAllByRole("row")[1]).getAllByRole("cell")[1],
+      ).toHaveTextContent(/^Worked/),
+    );
   });
 });
