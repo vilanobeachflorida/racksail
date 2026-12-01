@@ -42,6 +42,7 @@ func (m *Module) Hooks(svc *servicesT) []hooks.Registration {
 		modify("create", m.siteNeeds),
 		modify("update", m.siteNeeds),
 		modify("delete", m.siteGone),
+		modify(actionPush, m.pushedRelease),
 		{
 			Point: hooks.KindPoint(Site.Name(), "*", changeset.StageValidate), Kind: hooks.Validate, Owner: hookOwner,
 			Security: true, Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Web hosting", OnValidate: m.checkZones,
@@ -264,6 +265,49 @@ func followNewRelease(ctx context.Context, rd store.Reader, rc changeset.Resourc
 	}
 	after.Release = ""
 	return after, true
+}
+
+// pushedRelease keeps production at the release a push of a staging copy's
+// files makes live. Production's settings name the release it runs, which
+// its reconciles keep live, so the push changes them in its own change set:
+// otherwise production's next reconcile would go back to the release it ran
+// before, and undoing the push now goes back to it.
+func (m *Module) pushedRelease(ctx context.Context, c *hooks.Context) error {
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok {
+		return nil
+	}
+	var changes []changeset.Change
+	for _, i := range c.Changes {
+		rc := c.ChangeSet.Changes[i]
+		var in PushInput
+		if err := decodeInput(rc.Input, &in); err != nil {
+			return err
+		}
+		if !in.Files {
+			continue
+		}
+		staging, err := Site.Get(ctx, rd, rc.ID)
+		if err != nil {
+			return err
+		}
+		// The action itself refuses a site that isn't a staging copy.
+		if staging.Spec.Staging == nil {
+			continue
+		}
+		prod, err := Site.Get(ctx, rd, staging.Spec.Staging.Of)
+		if err != nil {
+			return err
+		}
+		// A site edited in place has its files replaced, with no release.
+		if prod.Spec.Source.Type == SourceDirect {
+			continue
+		}
+		spec := prod.Spec
+		spec.Release = nextRelease(prod.Status, prod.Spec)
+		changes = append(changes, changeset.Change{Op: changeset.OpUpdate, Kind: Site.Name(), ID: prod.ID, Spec: mustJSON(spec)})
+	}
+	return capabilities.Contribute(c.ChangeSet, changes)
 }
 
 // siteGone takes away what deleted sites had: their previews, their

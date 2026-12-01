@@ -22,7 +22,7 @@ To work on Racksail itself, `make dev` runs the same thing plus the UI's develop
 
 ## What's simulated
 
-The simulated server looks like a fresh install with a few empty disks and a network interface. When the panel installs a package, writes a file, starts a service or creates a disk pool, the simulated server changes the way a real one would, so previews, jobs, health checks and undo all behave as they do on a server. It also takes about as long as a small real server to install packages and start services. What reaches the outside world, such as certificates and email delivery, is simulated too.
+The simulated server looks like a fresh install with a few empty disks and a network interface. When the panel installs a package, writes a file, starts a service or creates a disk pool, the simulated server changes the way a real one would, so previews, jobs, health checks and undo all behave as they do on a server. It also takes about as long as a small real server to install packages and start services. What reaches the outside world, such as certificates and email delivery, is simulated too, and the world's DNS answers with what the simulated server's own name server serves, so checks of a domain's records find what it publishes.
 
 ## Options
 
@@ -33,6 +33,7 @@ The simulated server looks like a fresh install with a few empty disks and a net
 | `--data` | The directory it keeps the simulated server, the panel's state and its sockets in, `.dev` by default |
 | `--fresh` | Starts over with a newly installed server and no saved state; deleting the data directory does the same |
 | `--sign-in` | Asks you to sign in, as a server does, instead of signing you in as the developer. The first start prints a setup code for making the first admin |
+| `--downloads` | A directory whose files the simulated server downloads, each at `https://` and its path there, such as stand-ins for the archives a catalog's items download, which installs check and unpack |
 
 To run two instances side by side, give each its own addresses and data directory:
 

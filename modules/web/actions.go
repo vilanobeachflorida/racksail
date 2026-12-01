@@ -436,6 +436,16 @@ func (r *siteReconciler) planTransfer(ctx context.Context, obj *store.Object[Sit
 		}
 		steps = append(steps, db...)
 	}
+	if !push && in.Files && c.Source != SourceDirect {
+		// The staging copy runs production's files from now on, as it
+		// would a release it deployed; a push does the same for
+		// production in its hook (pushedRelease).
+		spec := obj.Spec
+		spec.Release = nextRelease(obj.Status, obj.Spec)
+		plan, err := specPlan(spec)
+		plan.Plan.Steps = steps
+		return plan, err
+	}
 	return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: steps}}, nil
 }
 

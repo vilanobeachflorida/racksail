@@ -214,8 +214,22 @@ export default function BackupsStep({ onDone }: StepProps) {
   }
   const first = destinations.data?.items?.[0];
   const hasKey = key.data?.exists === true;
+  // The panel only takes a destination once there is a key to encrypt
+  // backups with, so the key comes first.
   return (
     <div className="flex flex-col gap-6">
+      <section className="flex flex-col gap-3" aria-labelledby="setup-key">
+        <h3 id="setup-key" className="font-medium">
+          {intl.formatMessage(m.backupsKey)}
+        </h3>
+        {hasKey ? (
+          <p className="text-sm">
+            {intl.formatMessage(m.backupsKeySet, { fingerprint: key.data?.fingerprint ?? "" })}
+          </p>
+        ) : (
+          <KeyCeremony />
+        )}
+      </section>
       <section className="flex flex-col gap-3" aria-labelledby="setup-destination">
         <h3 id="setup-destination" className="font-medium">
           {intl.formatMessage(m.backupsDestination)}
@@ -229,20 +243,12 @@ export default function BackupsStep({ onDone }: StepProps) {
             <p className="text-muted-foreground text-sm">
               {intl.formatMessage(m.backupsDestinationHelp)}
             </p>
-            <Destination />
+            {hasKey ? (
+              <Destination />
+            ) : (
+              <p className="text-sm">{intl.formatMessage(m.backupsDestinationAfterKey)}</p>
+            )}
           </>
-        )}
-      </section>
-      <section className="flex flex-col gap-3" aria-labelledby="setup-key">
-        <h3 id="setup-key" className="font-medium">
-          {intl.formatMessage(m.backupsKey)}
-        </h3>
-        {hasKey ? (
-          <p className="text-sm">
-            {intl.formatMessage(m.backupsKeySet, { fingerprint: key.data?.fingerprint ?? "" })}
-          </p>
-        ) : (
-          <KeyCeremony />
         )}
       </section>
       <div>

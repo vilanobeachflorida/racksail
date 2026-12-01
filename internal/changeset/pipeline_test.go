@@ -371,6 +371,58 @@ func TestStalePreviewsAreNotApplied(t *testing.T) {
 	}
 }
 
+// A hook adds resources with new IDs every time a change is planned, and
+// one may name another, as a certificate names the server it is for:
+// applying the preview still does what it showed.
+func TestPreviewsOfResourcesHooksAddThatNameEachOther(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, Retention{}, nil)
+	var plans int
+	// named picks which of the two resources the second one names.
+	pair := func(named func(plan int, first, second store.ID) store.ID) func(cs *ChangeSet, _ []int) {
+		return func(cs *ChangeSet, _ []int) {
+			plans++
+			first, second := store.NewID("label"), store.NewID("label")
+			owner := string(named(plans, first, second))
+			source := Source{Type: "addon", Name: "pair", Hook: "test.page.create.plan"}
+			cs.Changes = append(cs.Changes,
+				ResourceChange{Op: OpCreate, Kind: "test.label", ID: first, Scope: store.AccountScope(e.acct), After: json.RawMessage(`{"name":"server"}`), Source: source},
+				ResourceChange{Op: OpCreate, Kind: "test.label", ID: second, Scope: store.AccountScope(e.acct),
+					After: json.RawMessage(`{"name":"certificate of ` + owner + `"}`), Labels: map[string]string{"owner": owner}, Source: source},
+			)
+		}
+	}
+	e.hooks.rewrite = pair(func(_ int, first, _ store.ID) store.ID { return first })
+	preview := e.submit(t, true, e.createPage(pageSpec{Path: "home.html", Content: "home"}))
+	applied, err := e.engine.Apply(ctx, ApplyRequest{Actor: e.owner, ChangeSet: preview.ID})
+	if err != nil {
+		t.Fatalf("applying the preview: %v", err)
+	}
+	applied = e.wait(t, applied)
+	if applied.State != StateApplied || len(applied.Changes) != 3 {
+		t.Fatalf("applied = %+v", applied)
+	}
+	server, certificate := applied.Changes[1].ID, applied.Changes[2].ID
+	got, err := labelKind.Get(ctx, e.store, certificate)
+	if err != nil || got.Spec.Name != "certificate of "+string(server) || got.Labels["owner"] != string(server) {
+		t.Errorf("the certificate names its server, %s: %+v, %v", server, got, err)
+	}
+
+	// Which of them is named still counts.
+	e.hooks.rewrite = pair(func(plan int, first, second store.ID) store.ID {
+		if plan%2 == 0 {
+			return second
+		}
+		return first
+	})
+	plans = 0
+	preview = e.submit(t, true, e.createPage(pageSpec{Path: "about.html", Content: "about"}))
+	if _, err := e.engine.Apply(ctx, ApplyRequest{Actor: e.owner, ChangeSet: preview.ID}); !errors.Is(err, ErrPreviewStale) {
+		t.Errorf("a resource that names another than the preview showed: %v", err)
+	}
+	e.hooks.rewrite = nil
+}
+
 func TestPreviewsWithSecretsAreSentAgain(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, Retention{}, nil)

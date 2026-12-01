@@ -78,6 +78,8 @@ A deploy:
 
 A release that doesn't build never goes live, and the inbox says so with its log. The last five releases are kept, or as many as the site's settings say, and **Go back to this** on the **Deploys** tab makes an older one live again.
 
+`racksail dev` runs against a simulated server with no network, which deploys from one simulated repository, `https://git.example.com/demo/site.git`: a static site whose `main` branch has its first page and whose `next` branch a newer one. None of it exists outside development.
+
 ### Apps' releases
 
 A site can also deploy an app's release, such as WordPress's zip, which is how apps from the catalog install. Its settings name the release's address, its SHA-256 checksum and its size: the server downloads it into the site's folder, checks both and unpacks it as the site's account, so a release that isn't what its checksum says is refused before anything of it is unpacked.
@@ -123,7 +125,7 @@ Variables in **Settings → Environment** reach every process, build and job of 
 
 ## Staging
 
-**Make a staging copy** on a site's **Overview** makes a copy with the same settings at a temporary address, filled with production's live files and, when asked, a copy of its database in one of its own, with production's address rewritten for WordPress. Search engines are kept out. **Push to production** copies the staging site's files, its database or both back, after a snapshot of production where the storage allows one; **Copy production again** starts over.
+**Make a staging copy** on a site's **Overview** makes a copy with the same settings at a temporary address, filled with production's live files and, when asked, a copy of its database in one of its own, with production's address rewritten for WordPress. Search engines are kept out. **Push to production** copies the staging site's files, its database or both back, after a snapshot of production where the storage allows one; **Copy production again** starts over. Both are in the staging site's **More actions**. For a site with releases, the files pushed become a new release of production, which stays live until the next deploy or rollback, and undoing the push goes back to the release production ran before.
 
 ## PHP
 

@@ -141,6 +141,9 @@ export function PlanPanel({ mig, kind, change, editable }: PanelProps) {
   };
   const inventory = mig.status?.inventory;
   const sourcePlans = list(inventory?.items).filter((it) => it.type === "plan");
+  // The source's own items, such as a home server's shares, apps and
+  // virtual machines, beside its accounts.
+  const serverItems = list(inventory?.items).filter((it) => it.type !== "plan");
   const names = sourceDomains(mig);
   const htaccess = Object.entries(mig.status?.htaccess ?? {});
   const setSkip = (key: string, comes: boolean) => {
@@ -246,7 +249,7 @@ export function PlanPanel({ mig, kind, change, editable }: PanelProps) {
             </Table>
           </CardContent>
         </Card>
-        {list(inventory?.accounts).length > 0 ? (
+        {list(inventory?.accounts).length > 0 || serverItems.length > 0 ? (
           <Card>
             <CardHeader>
               <CardTitle>{intl.formatMessage(m("migration.plan.items"))}</CardTitle>
@@ -255,6 +258,32 @@ export function PlanPanel({ mig, kind, change, editable }: PanelProps) {
               <p className="text-muted-foreground text-sm">
                 {intl.formatMessage(m("migration.plan.itemsDescription"))}
               </p>
+              {serverItems.length > 0 ? (
+                <details className="rounded-md border border-border p-3">
+                  <summary className="cursor-pointer font-medium">
+                    {intl.formatMessage(m("migration.plan.serverItemsOf"), {
+                      count: serverItems.filter((it) => !skip.has(it.key)).length,
+                      total: serverItems.length,
+                    })}
+                  </summary>
+                  <ul className="mt-3 flex flex-col gap-2">
+                    {serverItems.map((it) => (
+                      <li key={it.key} className="flex items-center gap-2">
+                        <Checkbox
+                          id={`${ids}-${it.key}`}
+                          checked={!skip.has(it.key)}
+                          disabled={!editable}
+                          onCheckedChange={(v) => setSkip(it.key, v === true)}
+                        />
+                        <Label htmlFor={`${ids}-${it.key}`} className="font-normal">
+                          {it.title}{" "}
+                          <span className="text-muted-foreground">{itemWords(it.type)}</span>
+                        </Label>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
               {list(inventory?.accounts)
                 .filter((a) => !merged[a.account.slug]?.skip)
                 .map((a) => (

@@ -72,6 +72,7 @@
   "onboarding.backupsTurnOn": "Preview and turn on backups",
   "onboarding.backupsDestination": "Where backups go",
   "onboarding.backupsDestinationHelp": "A destination keeps the backups: another disk, an SFTP server, or object storage such as S3 or B2.",
+  "onboarding.backupsDestinationAfterKey": "Backups are encrypted with the key before they go anywhere, so a destination comes once the key is kept.",
   "onboarding.backupsDestinationSet": "Backups go to {name}.",
   "onboarding.backupsAddDestination": "Preview and add",
   "onboarding.backupsKey": "The backup key",

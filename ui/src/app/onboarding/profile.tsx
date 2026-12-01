@@ -6,7 +6,7 @@ import { RadioGroup, RadioGroupItem } from "@/design/components/ui/choice";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
-import { type Schemas, unwrap } from "@/lib/api/client";
+import { ApiError, type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { ChangeDialog, useChangeFlow } from "../settings/change-flow";
 import { onboardingMessages as m } from "./messages";
@@ -43,13 +43,23 @@ export default function ProfileStep({ onDone }: StepProps) {
   }
   const apply = () =>
     flow.preview(async (dryRun) => {
-      const out = await unwrap(
-        api.POST("/api/v1/modules/profiles/{profile}", {
-          params: { path: { profile: chosen as Profile["id"] }, query: { dryRun } },
-        }),
-      );
-      setSkipped(out.skipped ?? null);
-      return out.changeSet;
+      try {
+        const out = await unwrap(
+          api.POST("/api/v1/modules/profiles/{profile}", {
+            params: { path: { profile: chosen as Profile["id"] }, query: { dryRun } },
+          }),
+        );
+        setSkipped(out.skipped ?? null);
+        return out.changeSet;
+      } catch (error) {
+        // A profile whose modules are all on already, as Minimal's are on
+        // a new server, has nothing to preview: choosing it is the step.
+        if (dryRun && error instanceof ApiError && error.code === "modules.nothing_to_turn_on") {
+          onDone();
+          return null;
+        }
+        throw error;
+      }
     });
   return (
     <div className="flex flex-col gap-4">

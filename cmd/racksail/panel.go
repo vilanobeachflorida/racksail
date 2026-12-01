@@ -51,7 +51,7 @@ func newPanelCommand() *cobra.Command {
 			agentClient := agent.DialUnix(cfg.Agent.Socket)
 			link := edgeLink(ctx, cfg, agentClient, socket != nil, log)
 			defer link.Close()
-			c, err := newCore(ctx, cfg, log, agentClient, link, socket != nil)
+			c, err := newCore(ctx, cfg, log, agentClient, link, socket != nil, outside{})
 			if err != nil {
 				return err
 			}

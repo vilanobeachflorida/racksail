@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Globe, Plus, Signpost, Sparkles } from "lucide-react";
 import { describe, expect, it, vi } from "vitest";
@@ -7,7 +7,7 @@ import type { PanelSession } from "@/lib/api/session";
 import { permits, sessionModuleStates, themeFileURL } from "@/lib/api/session";
 import { pseudoMessage } from "@/lib/pseudo";
 import type { ModuleUI } from "@/modules/types";
-import { fakeApi, json, renderApp } from "@/test/render";
+import { fakeApi, fakeLive, json, renderApp } from "@/test/render";
 import { defaultGeneral, generalKey } from "./general";
 
 // The bundled modules don't add navigation yet, so these stand in for
@@ -137,6 +137,63 @@ describe("the session", () => {
     await userEvent.click(await screen.findByRole("menuitemradio", { name: "Light" }));
     await waitFor(() => expect(saved).toEqual([expect.objectContaining({ mode: "light" })]));
     expect(document.documentElement).toHaveAttribute("data-theme", "light");
+  });
+
+  it("follows modules turned on or off anywhere, once the change has applied", async () => {
+    const { live, sources } = fakeLive();
+    let states = session.modules;
+    let reads = 0;
+    renderApp(
+      panel({
+        session: () => {
+          reads++;
+          return json({ ...session, modules: states });
+        },
+      }),
+      "/",
+      { live },
+    );
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    expect(within(nav).queryByRole("link", { name: "DNS" })).not.toBeInTheDocument();
+    const before = reads;
+
+    // Someone turns DNS on, through a profile, another tab or the API.
+    states = { ...states, dns: "on" };
+    const stream = await waitFor(() => {
+      const found = sources.find((s) => s.url === "/api/v1/events/stream");
+      expect(found).toBeDefined();
+      return found;
+    });
+    act(() =>
+      stream?.emit("event", {
+        id: "evt_1",
+        type: "core.module.turned_on",
+        kind: "core.module",
+        subject: "dns",
+        time: new Date().toISOString(),
+        severity: "notice",
+        scope: { level: "server" },
+        message: "Turned on DNS",
+      }),
+    );
+    expect(await within(nav).findByRole("link", { name: "DNS" })).toBeInTheDocument();
+    expect(reads).toBeGreaterThan(before);
+
+    // Events about anything else leave the session alone.
+    const after = reads;
+    act(() =>
+      stream?.emit("event", {
+        id: "evt_2",
+        type: "web.site.created",
+        kind: "web.site",
+        time: new Date().toISOString(),
+        severity: "info",
+        scope: { level: "account", id: "acct_1" },
+        message: "Created the site example.com",
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(reads).toBe(after);
   });
 
   it("says when preferences couldn't be kept with the account", async () => {

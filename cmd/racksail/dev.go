@@ -2,13 +2,18 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -17,15 +22,17 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
+	"github.com/vilanobeachflorida/racksail/modules/dns"
 )
 
 func newDevCommand() *cobra.Command {
 	var addrs config.DevAddresses
-	var dataDir string
+	var dataDir, downloads string
 	var fresh, signIn bool
 	cmd := &cobra.Command{
 		Use:   "dev",
@@ -36,8 +43,9 @@ func newDevCommand() *cobra.Command {
 			"installed one. The edge serves what the simulated server holds, with certificates from a local CA. " +
 			"Everyone who reaches it is signed in as the developer, an admin, unless they sign in themselves, so it only listens on loopback " +
 			"addresses; --sign-in makes it ask, as a server does. Give each " +
-			"instance its own addresses and data directory to run several side by side. `make dev` also starts the UI " +
-			"dev server with hot reload.",
+			"instance its own addresses and data directory to run several side by side. The simulated server has no " +
+			"network: it downloads what modules register, and with --downloads the files of a directory, such as stand-ins " +
+			"for the archives a catalog's items download. `make dev` also starts the UI dev server with hot reload.",
 		Example: "  racksail dev\n  racksail dev --addr 127.0.0.1:7170 --edge-http 127.0.0.1:0 --edge-https 127.0.0.1:0 --data .dev-2",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -57,6 +65,13 @@ func newDevCommand() *cobra.Command {
 				return err
 			}
 			defer d.close(context.WithoutCancel(ctx))
+			if downloads != "" {
+				n, err := d.addDownloads(downloads)
+				if err != nil {
+					return err
+				}
+				log.Info("the simulated server downloads the files of a directory", "dir", downloads, "files", n)
+			}
 			var authn auth.Authenticator = d.core.identity
 			if signIn {
 				if err := d.core.bootstrap(ctx, cmd.ErrOrStderr()); err != nil {
@@ -85,6 +100,7 @@ func newDevCommand() *cobra.Command {
 	cmd.Flags().StringVar(&dataDir, "data", "./.dev", "directory for the development state")
 	cmd.Flags().BoolVar(&fresh, "fresh", false, "start over with a newly installed simulated server and no saved state")
 	cmd.Flags().BoolVar(&signIn, "sign-in", false, "sign in as on a server instead of as the developer; the first start prints a setup code for the first admin")
+	cmd.Flags().StringVar(&downloads, "downloads", "", "directory whose files the simulated server downloads, each at https:// and its path there, such as DIR/example.com/app.zip at https://example.com/app.zip")
 	return cmd
 }
 
@@ -142,7 +158,17 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 		machine.Close()
 		return nil, err
 	}
-	if d.core, err = newCore(ctx, cfg, log, agent.NewLocalRuntime(d.runtime), devRouter{Table: table, edge: d.edge}, false); err != nil {
+	// Nothing reaches outside the simulated server: recipes' downloads come
+	// from its own, and their health checks visit sites on the edge here.
+	reach := outside{downloads: simulatedUpstream(backend), visits: edgeVisitor(d.edge)}
+	// What the world's DNS answers, which deliverability and propagation
+	// checks ask, is what the simulated server's name server serves.
+	if m, ok := modules.Default().Get("dns"); ok {
+		if names, ok := m.(*dns.Module); ok {
+			names.UseResolver(dns.SimulatedWorld(machine))
+		}
+	}
+	if d.core, err = newCore(ctx, cfg, log, agent.NewLocalRuntime(d.runtime), devRouter{Table: table, edge: d.edge}, false, reach); err != nil {
 		machine.Close()
 		return nil, err
 	}
@@ -182,6 +208,72 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 		}
 	}()
 	return d, nil
+}
+
+// simulatedUpstream is what the panel checks recipes' downloads with in
+// racksail dev: the simulated server's own downloads, so an install checks
+// the very file it unpacks, such as a stand-in --downloads gives.
+func simulatedUpstream(backend *system.Backend) *http.Client {
+	rq, ok := backend.Packages.(system.Requester)
+	if !ok {
+		return nil
+	}
+	return &http.Client{Transport: requesterTransport{rq}}
+}
+
+// edgeVisitor is what health checks visit sites with in racksail dev:
+// whatever name a check visits, it reaches the edge in this process, as the
+// name's DNS would send a visitor to the server, trusting the local CA the
+// edge's certificates come from. Like the checks' own client, it doesn't
+// follow redirects, so a check can expect one.
+func edgeVisitor(e *edge.Edge) *http.Client {
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		httpAddr, httpsAddr := e.Addrs()
+		target := httpAddr
+		if _, port, _ := net.SplitHostPort(addr); port == "443" {
+			target = httpsAddr
+		}
+		if target == "" {
+			return nil, errors.New("the edge doesn't serve yet")
+		}
+		return dialer.DialContext(ctx, network, target)
+	}
+	dialTLS := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, _, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		// The edge makes its CA when it first starts, after the panel.
+		root, err := e.LocalRoot()
+		if err != nil {
+			return nil, fmt.Errorf("the edge's local CA: %w", err)
+		}
+		roots := x509.NewCertPool()
+		roots.AppendCertsFromPEM(root)
+		conn, err := dial(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		tc := tls.Client(conn, &tls.Config{ServerName: host, RootCAs: roots, MinVersion: tls.VersionTLS12})
+		if err := tc.HandshakeContext(ctx); err != nil {
+			conn.Close()
+			return nil, err
+		}
+		return tc, nil
+	}
+	return &http.Client{
+		Transport:     &http.Transport{DialContext: dial, DialTLSContext: dialTLS},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+// requesterTransport sends an HTTP client's requests through a Requester.
+type requesterTransport struct{ system.Requester }
+
+// RoundTrip implements http.RoundTripper.
+func (t requesterTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return t.Do(req)
 }
 
 // devRouter is the routing table the panel writes to in racksail dev, and
@@ -226,6 +318,44 @@ func (r devRouter) AccessLog(_ context.Context, owner store.ID, q edge.AccessQue
 // RouteCertificate returns a bundle route's certificate and key.
 func (r devRouter) RouteCertificate(ctx context.Context, owner store.ID, route string) (edge.ExportedCertificate, error) {
 	return r.edge.RouteCertificate(ctx, owner, route)
+}
+
+// addDownloads makes the files under dir downloadable on the simulated
+// server, each at https:// and its path under dir: dir/example.com/app.zip
+// at https://example.com/app.zip. A simulated server has no network, so
+// this is how a catalog whose items download upstream archives is tried
+// with stand-ins for them. Hidden files and directories are left out.
+func (d *devServer) addDownloads(dir string) (int, error) {
+	n := 0
+	err := filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p != dir && strings.HasPrefix(e.Name(), ".") {
+			if e.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !e.Type().IsRegular() {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		d.machine.SetDownload("https://"+filepath.ToSlash(rel), data)
+		n++
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("--downloads: %w", err)
+	}
+	return n, nil
 }
 
 // close stops the edge and the sockets, then the panel's modules, and

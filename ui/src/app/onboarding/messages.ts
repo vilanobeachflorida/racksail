@@ -78,6 +78,7 @@ export const onboardingMessages = {
   backupsTurnOn: m("onboarding.backupsTurnOn"),
   backupsDestination: m("onboarding.backupsDestination"),
   backupsDestinationHelp: m("onboarding.backupsDestinationHelp"),
+  backupsDestinationAfterKey: m("onboarding.backupsDestinationAfterKey"),
   backupsDestinationSet: m("onboarding.backupsDestinationSet"),
   backupsAddDestination: m("onboarding.backupsAddDestination"),
   backupsKey: m("onboarding.backupsKey"),
