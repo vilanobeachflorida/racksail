@@ -3,6 +3,7 @@ package cwp
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"reflect"
 	"slices"
 	"strings"
@@ -328,6 +329,57 @@ func TestLinkMadeAfterTransfers(t *testing.T) {
 	}
 	if _, err := files.Stat(ctx, dest+"/.my.cnf"); err == nil {
 		t.Fatal("root's MySQL password came over among acme's files")
+	}
+}
+
+// An FTP user comes over as an SFTP user kept to the folder of the
+// account's files it was kept to, and the plan says which, and whether it
+// brings its password; one kept outside the account's files stays behind.
+func TestFTPUsers(t *testing.T) {
+	files := remote.MemFS{}
+	err := fs.WalkDir(fixtures.CWP(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		files[p], err = fs.ReadFile(fixtures.CWP(), p)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["files/etc/pure-ftpd/pureftpd.passwd"] = append(files["files/etc/pure-ftpd/pureftpd.passwd"],
+		"web@example.com:5f4dcc3b5aa765d61d8327deb882cf99:1001:1001::/home/acme/./::::::::::::\n"+
+			"stray@example.com:$6$s$h:1001:1001::/srv/elsewhere/./::::::::::::\n"...)
+	env := remotetest.New(t)
+	src := remotetest.Serve(t, "192.0.2.13", files, Queries)
+	id := store.NewID("mig")
+	s, _ := source.Lookup(Name)
+	imp, err := s.Open(context.Background(), source.Env{Migration: id, Session: env.Dial(t, src, id),
+		Settings: source.Settings{SSH: &source.SSHSettings{Host: "192.0.2.13", User: "root", HostKey: src.Fingerprint}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, err := imp.Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	acme := inv.Accounts[0]
+	if u := find(acme.Items, "sftp_user:web@example.com"); u == nil || u.SFTPUser.Home != "" {
+		t.Errorf("the user kept to the account's files = %+v", u)
+	}
+	if find(acme.Items, "sftp_user:stray@example.com") != nil {
+		t.Error("the user kept outside the account's files came over")
+	}
+	for item, want := range map[string]string{
+		"sftp_user:designer@example.com": "designer@example.com used FTP, which Racksail doesn't serve, so it comes over as an SFTP user kept to the folder public_html of the account's files, " +
+			"with the password it has there; the sites' files are in folders of their own here, so check that it reaches what it should",
+		"sftp_user:web@example.com": "web@example.com used FTP, which Racksail doesn't serve, so it comes over as an SFTP user kept to the account's files, " +
+			"without a password, as Pure-FTPd keeps its own in a form Racksail can't carry over, so give it one here; the sites' files are in folders of their own here, so check that it reaches what it should",
+		"": "The FTP user stray@example.com is kept to /srv/elsewhere, outside acme's files, so it doesn't come over",
+	} {
+		if !slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool { return w.Item == item && w.Message == want }) {
+			t.Errorf("no warning of %q says %q: %+v", item, want, inv.Warnings)
+		}
 	}
 }
 
