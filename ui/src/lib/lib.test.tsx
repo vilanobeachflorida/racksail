@@ -27,11 +27,9 @@ describe("formatters", () => {
 
   it("format sizes in decimal units, or binary ones for memory", () => {
     expect(en.bytes(0)).toBe("0 B");
-    expect(en.bytes(1)).toBe("1 B");
-    expect(en.bytes(54)).toBe("54 B");
-    expect(en.bytes(999)).toBe("999 B");
-    expect(en.bytes(54, { perSecond: true })).toBe("54 B/s");
-    expect(en.bytes(1000)).toBe("1 kB");
+    expect(en.bytes(512)).toBe("512 B");
+    expect(en.bytes(999, { perSecond: true })).toBe("999 B/s");
+    expect(de.bytes(512)).toBe("512 B");
     expect(en.bytes(1_500_000)).toBe("1.5 MB");
     expect(en.bytes(26_000_000_000)).toBe("26 GB");
     expect(en.bytes(64 * 1024 * 1024, { binary: true })).toBe("64 MiB");
@@ -59,6 +57,14 @@ describe("formatters", () => {
     expect(en.relative(now - 2 * 3600_000, now)).toBe("2 hours ago");
     expect(en.date(now)).toMatch(/2026/);
     expect(en.dateTime(now)).toMatch(/2026/);
+  });
+
+  it("write a size under a kilobyte in B, whatever its count", () => {
+    expect(en.bytes(1)).toBe("1 B");
+    expect(en.bytes(54)).toBe("54 B");
+    expect(en.bytes(54, { perSecond: true })).toBe("54 B/s");
+    expect(en.bytes(999)).toBe("999 B");
+    expect(en.bytes(1000)).toBe("1 kB");
   });
 });
 

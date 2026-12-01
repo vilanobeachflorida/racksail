@@ -256,28 +256,6 @@ const tower: Migration = {
   },
 } as unknown as Migration;
 
-// The home server once its share is copied.
-const copied: Migration = {
-  ...tower,
-  id: "mig_01k00000000000000000000007",
-  status: {
-    ...tower.status,
-    transfers: [
-      {
-        item: "share:photos",
-        data: "files",
-        method: "rsync",
-        sizeBytes: 54,
-        copied: 3,
-        readAs: "nobody",
-        unreadable: 1,
-        ownersKept: 2,
-        syncedAt: "2026-10-26T10:30:00Z",
-      },
-    ],
-  },
-} as unknown as Migration;
-
 function panel() {
   const sent: { method: string; path: string; body: unknown }[] = [];
   const preview = (id: string) =>
@@ -306,7 +284,6 @@ function panel() {
       return preview(mapped.id);
     },
     [`GET /api/v1/migration/migrations/${tower.id}`]: () => json(tower),
-    [`GET /api/v1/migration/migrations/${copied.id}`]: () => json(copied),
     [`PUT /api/v1/migration/migrations/${tower.id}`]: async (request) => {
       sent.push({
         method: "PUT",
@@ -372,9 +349,32 @@ function panel() {
       });
     },
     "GET /api/v1/changesets": () => json({ changeSets: [] }),
+    [`GET /api/v1/migration/migrations/${copied.id}`]: () => json(copied),
   });
   return { api, sent };
 }
+
+// The home server once its share is copied.
+const copied: Migration = {
+  ...tower,
+  id: "mig_01k000000000000000000000c7",
+  status: {
+    ...tower.status,
+    transfers: [
+      {
+        item: "share:photos",
+        data: "files",
+        method: "rsync",
+        sizeBytes: 54,
+        copied: 3,
+        readAs: "nobody",
+        unreadable: 1,
+        ownersKept: 2,
+        syncedAt: "2026-10-26T10:30:00Z",
+      },
+    ],
+  },
+} as unknown as Migration;
 
 const MiB = 1 << 20;
 
