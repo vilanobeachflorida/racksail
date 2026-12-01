@@ -175,8 +175,8 @@ uninstall:
   keepData: true
   notes: >-
     The documents, their archived copies, the database and the search index are kept unless you choose
-    otherwise, with the network Paperless joins, while the broker, whose queue holds nothing worth keeping,
-    goes. The inbox share belongs to the Shares module and is kept either way.
+    otherwise, with the broker Paperless hands its work to and the network they join. The inbox share belongs
+    to the Shares module and is kept either way.
 tests:
   inputs:
     consume: share_052d6xep82czfg5thpw6qzp4n0

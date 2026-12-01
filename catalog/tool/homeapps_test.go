@@ -617,6 +617,12 @@ var homeData = map[string][]string{
 	"plex":                    {"config"},
 }
 
+// homeNeeded are the apps, by name, that hold nothing worth keeping but
+// that an app that does can't do without, which its recipe says it
+// depends on, so they stay with it when it is kept: Paperless-ngx hands
+// its work to its broker, which it reaches by its host name.
+var homeNeeded = map[string]bool{"paperless-broker": true}
+
 // homeCheck checks what is particular to one of the apps.
 type homeCheck func(t *testing.T, h *homeEnv, apps map[string]*homeApp)
 
@@ -975,15 +981,16 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 
 	// Uninstalling keeps the apps' data, as every one of these recipes
 	// says it does unless asked otherwise: the apps that hold data stay,
-	// with it, detached from the installation, and so do the networks they
-	// join, while those whose volumes are all caches, as Immich's machine
-	// learning with its models, go. Navidrome and Paperless-ngx are
-	// uninstalled without their data, which goes with them, network and
-	// all. The shares are never touched.
+	// running, with it, detached from the installation, and so do the
+	// networks they join and the apps they can't do without, as
+	// Paperless-ngx's broker, while the rest, whose volumes are all
+	// caches, as Immich's machine learning with its models, go. Navidrome
+	// and Syncthing are uninstalled without their data, which goes with
+	// them, network and all. The shares are never touched.
 	files := h.Machine.Backend().Files
 	for _, id := range homeAppIDs {
 		var in recipes.UninstallInput
-		keep := id != "navidrome" && id != "paperless-ngx"
+		keep := id != "navidrome" && id != "syncthing"
 		if !keep {
 			in.KeepData = &keep
 		}
@@ -1001,7 +1008,7 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 			res, err := h.Store.Get(ctx, app.ID)
 			info, exists := h.Machine.ContainerState(homeDocker, app.Spec.Name)
 			_, statErr := files.Stat(ctx, app.Spec.DataDir)
-			switch kept := keep && len(homeData[app.Spec.Name]) > 0; {
+			switch kept := keep && (len(homeData[app.Spec.Name]) > 0 || homeNeeded[app.Spec.Name]); {
 			case kept && (err != nil || res.Labels["racksail.com/kept-from"] != id || !exists || info.State != "running" || statErr != nil):
 				t.Errorf("uninstalling %s didn't keep %s and its data: %v, %+v, %v", id, app.Spec.Name, err, info, statErr)
 			case !kept && (!store.ErrNotFound.Is(err) || exists || statErr == nil):
