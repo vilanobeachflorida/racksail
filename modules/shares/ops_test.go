@@ -391,6 +391,22 @@ func TestSambaConfigInputRefusesWhatRacksailDoesNotWrite(t *testing.T) {
 	}
 }
 
+// Every share's section Racksail writes names its path, so one that names
+// none isn't Racksail's, wherever it is in the file.
+func TestSambaConfigInputRefusesSharesWithoutAPath(t *testing.T) {
+	base := string(renderSamba(sambaConfig{Shares: []sambaShare{{Name: "media", Path: "/mnt/racksail/tank/shares/media/data", Write: []string{unixUser("alice")}}}}))
+	pathless := "[scans]\n   valid users = " + unixUser("alice") + "\n   read only = no\n"
+	for name, conf := range map[string]string{
+		"last":  base + pathless,
+		"first": strings.Replace(base, "[media]", pathless+"\n[media]", 1),
+	} {
+		err := (SambaConfigInput{Config: []byte(conf)}).Validate()
+		if err == nil || !strings.Contains(err.Error(), "[scans] shares no path") {
+			t.Errorf("a share without a path, %s: %v\n%s", name, err, conf)
+		}
+	}
+}
+
 func TestStopServices(t *testing.T) {
 	ctx := context.Background()
 	m, c := newSim(t)

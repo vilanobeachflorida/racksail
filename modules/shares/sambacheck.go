@@ -232,6 +232,16 @@ func checkShadow(section string, values map[string]string) error {
 	return nil
 }
 
+// checkSection checks what a section says as a whole once it ends: a
+// share's section names the directory it shares, as every one Racksail
+// writes does, and its snapshots are its own.
+func checkSection(section string, values map[string]string) error {
+	if section != "" && section != "global" && values["path"] == "" {
+		return fmt.Errorf("[%s] shares no path", section)
+	}
+	return checkShadow(section, values)
+}
+
 // checkSambaConfig reports the first thing in an smb.conf that renderSamba
 // wouldn't have written.
 func checkSambaConfig(conf []byte) error {
@@ -257,7 +267,7 @@ func checkSambaConfig(conf []byte) error {
 			case seen[name]:
 				return fmt.Errorf("line %d: [%s] appears twice", n+1, m[1])
 			}
-			if err := checkShadow(section, values); err != nil {
+			if err := checkSection(section, values); err != nil {
 				return err
 			}
 			seen[name] = true
@@ -291,7 +301,7 @@ func checkSambaConfig(conf []byte) error {
 	if !seen["global"] {
 		return fmt.Errorf("the configuration has no [global] section")
 	}
-	return checkShadow(section, values)
+	return checkSection(section, values)
 }
 
 var sambaMapLine = regexp.MustCompile(`^(\S+) = ([a-z][a-z0-9._-]{0,16})$`)
