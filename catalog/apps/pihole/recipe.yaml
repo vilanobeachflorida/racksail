@@ -25,8 +25,11 @@ inputs:
   - name: password
     type: password
     label: Web interface password
-    description: The password of Pi-hole's web interface.
+    description: >-
+      The password of Pi-hole's web interface: letters, digits, spaces and symbols, with no space at either end
+      and no double quote first.
     required: true
+    pattern: "[!#-~]([ -~]{0,254}[!-~])?"
   - name: address
     type: string
     label: Address to answer on

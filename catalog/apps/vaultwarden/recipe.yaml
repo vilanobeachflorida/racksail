@@ -31,9 +31,11 @@ inputs:
   - name: adminToken
     type: password
     label: Admin page token
-    description: What opens the admin page at /admin, where you invite people and change settings. Use at least 20 characters.
+    description: >-
+      What opens the admin page at /admin, where you invite people and change settings: at least 20 letters,
+      digits, spaces and symbols, with no space at either end and no double quote first.
     required: true
-    pattern: ".{20,256}"
+    pattern: "[!#-~][ -~]{18,254}[!-~]"
   - name: signups
     type: select
     label: New accounts

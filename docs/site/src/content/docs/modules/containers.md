@@ -153,7 +153,7 @@ For recipe authors: a recipe makes a `containers.app` resource, and a password o
 ```yaml
 inputs:
   - {name: domain, type: domain, label: Domain, required: true}
-  - {name: adminToken, type: password, label: Admin token, required: true}
+  - {name: adminToken, type: password, label: Admin token, required: true, pattern: "[!#-~][ -~]{18,254}[!-~]"}
 resources:
   - name: app
     kind: containers.app
@@ -168,6 +168,8 @@ resources:
 ```
 
 A password input anywhere else, such as in `env`, is refused, since it would be kept in plain text.
+
+`secretEnv` is read as an env file is, a variable to a line: the spaces a line ends with go, a value in double quotes loses them, and a line break starts another variable. Give each input written into it a `pattern` that refuses those, so a value is refused rather than reach the app changed: `[!#-~]([ -~]{0,254}[!-~])?` takes letters, digits, spaces and symbols, with no space at either end and no double quote first.
 
 ## From the API
 

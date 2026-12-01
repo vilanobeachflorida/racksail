@@ -40,16 +40,21 @@ inputs:
   - name: adminPassword
     type: password
     label: Administrator's password
-    description: The administrator's password. Change it in Paperless afterwards if you like; this one is only used to create the account.
+    description: >-
+      The administrator's password: letters, digits, spaces and symbols, with no space at either end and no
+      double quote first. Change it in Paperless afterwards if you like; this one is only used to create the
+      account.
     required: true
+    pattern: "[!#-~]([ -~]{0,254}[!-~])?"
   - name: secretKey
     type: secret
     label: Secret key
     description: >-
-      A long random string Paperless signs sessions and tasks with, such as one from a password generator, of at
-      least 32 characters. Changing it later signs everyone out.
+      A long random string Paperless signs sessions and tasks with, such as one from a password generator: at
+      least 32 letters, digits and symbols, with no spaces and no double quote first. Changing it later signs
+      everyone out.
     required: true
-    pattern: "[!-~]{32,256}"
+    pattern: "[!#-~][!-~]{31,255}"
   - name: ocrLanguage
     type: string
     label: OCR languages

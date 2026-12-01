@@ -32,8 +32,11 @@ inputs:
   - name: claimToken
     type: secret
     label: Claim token
-    description: A token from https://plex.tv/claim that links the server to your Plex account on its first start. It lasts four minutes; leave it empty to claim the server from your own network instead.
+    description: >-
+      A token from https://plex.tv/claim, starting with claim-, that links the server to your Plex account on its
+      first start. It lasts four minutes; leave it empty to claim the server from your own network instead.
     default: ""
+    pattern: "claim-[A-Za-z0-9_-]+"
   - name: advertise
     type: string
     label: Addresses to advertise
