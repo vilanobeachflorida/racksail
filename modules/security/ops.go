@@ -885,12 +885,15 @@ const (
 	onlyUnnamed = "unnamed"
 )
 
+// releaseFormats are what a release check reads.
+var releaseFormats = []string{"zip", "tar", "tar.gz", "dir"}
+
 // Validate implements agent.Input.
 func (in ScanReleaseInput) Validate() error {
 	switch {
 	case !slugPattern.MatchString(in.Account):
 		return fmt.Errorf("%q isn't an account", in.Account)
-	case in.Format != "zip" && in.Format != "tar" && in.Format != "tar.gz" && in.Format != "dir":
+	case !slices.Contains(releaseFormats, in.Format):
 		return fmt.Errorf("format %q", in.Format)
 	case in.From < 0:
 		return fmt.Errorf("from %d", in.From)

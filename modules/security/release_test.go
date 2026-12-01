@@ -195,6 +195,16 @@ func TestDeployThatCantBeCheckedIsRefused(t *testing.T) {
 		t.Fatalf("the check of a missing folder = %v", err)
 	}
 
+	// An archive in a format the check doesn't read is refused, not let
+	// through unread.
+	err = e.m.checkDeploy(ctx, &hooks.Context{Change: &changeset.ResourceChange{
+		Op: changeset.OpAction, Kind: web.Site.Name(), ID: blog, Action: "deploy", Scope: e.scope,
+		Steps: []agent.Step{{Op: opExtractArchive, Input: extractStep{Root: root + "/sites/blog", Archive: ".racksail/uploads/u0000000000000003.tar.zst", Format: "tar.zst"}}},
+	}})
+	if !ErrUncheckable.Is(err) || !strings.Contains(err.Error(), "tar.zst") {
+		t.Fatalf("the check of a tar.zst archive = %v", err)
+	}
+
 	// A check that runs out of time says so, and what to do about it.
 	e.upload(t, "blog", "u0000000000000002.zip", map[string]string{"a.php": "<?php echo 1;"})
 	savedDeadline := deployCheckDeadline

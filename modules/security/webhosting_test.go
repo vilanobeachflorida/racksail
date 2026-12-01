@@ -124,3 +124,51 @@ func TestWebHostingAsTheModuleReadsIt(t *testing.T) {
 		t.Errorf("web hosting fetches a release into %v, and the module reads it at %s", effects, want)
 	}
 }
+
+// What a plan's steps bring into a site is read as the check reads it, and
+// a step whose files the check can't read fails it rather than being
+// passed over, so they never go live unread. Steps of another account, or
+// that read from outside its files, which web hosting refuses itself, and
+// a switch to the release that is live already bring nothing.
+func TestReleaseTargetsFailClosed(t *testing.T) {
+	root := system.AccountDir("acme")
+	st := siteStatus{Release: "r1", Releases: []siteRelease{{ID: "r1", Ready: true}, {ID: "r2", Ready: true}, {ID: "r3"}}}
+	switchTo := func(release string) agent.Step {
+		in := switchStep{Release: release}
+		in.Site.Account, in.Site.Name = "acme", "blog"
+		return agent.Step{Op: opSwitchRelease, Input: in}
+	}
+	targets, err := releaseTargets("acme", []agent.Step{
+		{Op: opExtractArchive, Input: extractStep{Root: root + "/sites/blog", Archive: ".racksail/uploads/u0000000000000001.tar.gz", Format: "tar.gz"}},
+		{Op: opCopyTree, Input: copyTreeStep{Account: "acme", From: root + "/sites/shop/current"}},
+		switchTo("r2"), switchTo("r1"), switchTo("r3"),
+		{Op: opCopyTree, Input: copyTreeStep{Account: "other", From: system.AccountDir("other") + "/sites/x/files"}},
+		{Op: opCopyTree, Input: copyTreeStep{Account: "acme", From: "/srv/elsewhere"}},
+		{Op: "EnsureDir", Input: "anything"},
+	}, "blog", st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []releaseTarget{
+		{input: ScanReleaseInput{Account: "acme", Path: "sites/blog/.racksail/uploads/u0000000000000001.tar.gz", Format: "tar.gz"}, archive: true},
+		{input: ScanReleaseInput{Account: "acme", Path: "sites/shop/current", Format: "dir"}},
+		{input: ScanReleaseInput{Account: "acme", Path: "sites/blog/releases/r2", Format: "dir"}, kept: "r2"},
+	}
+	if !reflect.DeepEqual(targets, want) {
+		t.Errorf("targets = %+v", targets)
+	}
+
+	for _, c := range []struct {
+		step agent.Step
+		why  string
+	}{
+		{agent.Step{Op: opExtractArchive, Input: extractStep{Root: root + "/sites/blog", Archive: ".racksail/uploads/u0000000000000002.tar.zst", Format: "tar.zst"}}, "tar.zst archive"},
+		{agent.Step{Op: opCopyTree, Input: copyTreeStep{Account: "acme", From: root + "/sites/../sites/shop/files"}}, "isn't a clean path"},
+		{agent.Step{Op: opSwitchRelease, Input: "r2"}, "couldn't be read"},
+		{agent.Step{Op: opCopyTree, Input: func() {}}, "couldn't be read"},
+	} {
+		if targets, err := releaseTargets("acme", []agent.Step{c.step}, "blog", st); err == nil || !strings.Contains(err.Error(), c.why) {
+			t.Errorf("%s of %T: %v, %v", c.step.Op, c.step.Input, targets, err)
+		}
+	}
+}

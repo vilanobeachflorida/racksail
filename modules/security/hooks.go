@@ -182,10 +182,14 @@ func (m *Module) checkDeploy(ctx context.Context, c *hooks.Context) error {
 			})
 		}
 	} else {
-		targets = releaseTargets(slug, c.Change.Steps, site.Name, st)
+		read, err := releaseTargets(slug, c.Change.Steps, site.Name, st)
 		if after, ok := m.siteOf(ctx, c.Change.ID, c.Change.After); ok {
 			site = after
 		}
+		if err != nil {
+			return ErrUncheckable.New("site", site.Name, "reason", err.Error())
+		}
+		targets = read
 	}
 	if len(targets) == 0 {
 		return nil

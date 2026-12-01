@@ -3,6 +3,7 @@ package security
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -175,52 +176,65 @@ type switchStep struct {
 // live now. A release the plan itself builds, here or on the site a push
 // goes to, is read through the step that fills it. Steps of another
 // account, or that read from outside its files, are left out; web
-// hosting's own checks refuse them.
-func releaseTargets(slug string, steps []agent.Step, site string, st siteStatus) []releaseTarget {
+// hosting's own checks refuse them. A step whose files the check can't
+// read, such as an archive in a format it doesn't read, fails it with why,
+// as the check fails closed rather than let them go live unread.
+func releaseTargets(slug string, steps []agent.Step, site string, st siteStatus) ([]releaseTarget, error) {
 	root := system.AccountDir(slug) + "/"
 	var out []releaseTarget
 	for _, s := range steps {
+		if s.Op != opSwitchRelease && s.Op != opCopyTree && s.Op != opExtractArchive {
+			continue
+		}
+		unreadable := fmt.Errorf("the step that brings them, %s, couldn't be read", s.Op)
 		raw, err := json.Marshal(s.Input)
 		if err != nil {
-			continue
+			return nil, unreadable
 		}
 		var t releaseTarget
 		switch s.Op {
 		case opSwitchRelease:
 			var in switchStep
-			if json.Unmarshal(raw, &in) != nil || in.Site.Account != slug || in.Site.Name != site || in.Site.Sub != "" ||
-				in.Release == st.Release || !st.ready(in.Release) {
+			if json.Unmarshal(raw, &in) != nil {
+				return nil, unreadable
+			}
+			if in.Site.Account != slug || in.Site.Name != site || in.Site.Sub != "" || in.Release == st.Release || !st.ready(in.Release) {
 				continue
 			}
 			t.input, t.kept = ScanReleaseInput{Account: slug, Path: releaseDir(in.Site.Name, in.Release), Format: "dir"}, in.Release
 		case opCopyTree:
 			var in copyTreeStep
-			if json.Unmarshal(raw, &in) != nil || in.Account != slug {
-				continue
+			if json.Unmarshal(raw, &in) != nil {
+				return nil, unreadable
 			}
 			rel, ok := strings.CutPrefix(in.From, root)
-			if !ok {
+			if in.Account != slug || !ok {
 				continue
 			}
 			t.input = ScanReleaseInput{Account: slug, Path: rel, Format: "dir"}
 		case opExtractArchive:
 			var in extractStep
 			if json.Unmarshal(raw, &in) != nil {
-				continue
+				return nil, unreadable
 			}
 			rel, ok := strings.CutPrefix(path.Join(in.Root, in.Archive), root)
 			if !ok {
 				continue
 			}
 			t.input, t.archive = ScanReleaseInput{Account: slug, Path: rel, Format: in.Format}, true
-		default:
-			continue
 		}
-		if t.input.Validate() == nil {
-			out = append(out, t)
+		if err := t.input.Validate(); err != nil {
+			switch {
+			case !slices.Contains(releaseFormats, t.input.Format):
+				return nil, fmt.Errorf("they are a %s archive, and the check reads zip, tar and tar.gz archives", t.input.Format)
+			case checkRelative("path", t.input.Path) != nil:
+				return nil, fmt.Errorf("%s isn't a clean path within the account's files", t.input.Path)
+			}
+			return nil, fmt.Errorf("the check can't read them: %w", err)
 		}
+		out = append(out, t)
 	}
-	return out
+	return out, nil
 }
 
 // siteOf reads a site's settings from a change's spec, or from the store.
