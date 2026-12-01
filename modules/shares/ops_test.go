@@ -405,6 +405,35 @@ func TestSambaConfigInputRefusesWhatRacksailDoesNotWrite(t *testing.T) {
 	}
 }
 
+// A hook may ask for another log level, but the file always logs the
+// sign-ins Samba refuses, so the watchers keep seeing them, and logs the
+// sessions it sets up only where guests are let in.
+func TestSambaConfigInputKeepsTheAuditOfSignIns(t *testing.T) {
+	media := sambaShare{Name: "media", Path: "/mnt/racksail/tank/shares/media/data", Write: []string{unixUser("alice")}}
+	base := string(renderSamba(sambaConfig{Shares: []sambaShare{media}}))
+	guests := string(renderSamba(sambaConfig{Global: sambaGlobal{Guests: true}, Shares: []sambaShare{media}}))
+	if !strings.Contains(guests, "   log level = 1 "+sambaGuestAudit+"\n") {
+		t.Fatalf("a configuration letting guests in doesn't log their sessions:\n%s", guests)
+	}
+	for name, conf := range map[string]string{"without guests": base, "with guests": guests} {
+		if err := (SambaConfigInput{Config: []byte(conf)}).Validate(); err != nil {
+			t.Errorf("%s: the module's own configuration was refused: %v", name, err)
+		}
+	}
+	for name, conf := range map[string]string{
+		"a level alone":         strings.Replace(base, "log level = 1 "+sambaAuthAudit, "log level = 2", 1),
+		"a level alone, guests": strings.Replace(guests, "log level = 1 "+sambaGuestAudit, "log level = 3", 1),
+		"no level":              strings.Replace(base, "   log level = 1 "+sambaAuthAudit+"\n", "", 1),
+		"sessions, no guests":   strings.Replace(base, sambaAuthAudit, sambaGuestAudit, 1),
+		"a level too verbose":   strings.Replace(base, "log level = 1 ", "log level = 10 ", 1),
+		"another class":         strings.Replace(base, sambaAuthAudit, "auth_json_audit:2 auth:10", 1),
+	} {
+		if err := (SambaConfigInput{Config: []byte(conf)}).Validate(); err == nil {
+			t.Errorf("%s: the configuration was accepted:\n%s", name, conf)
+		}
+	}
+}
+
 // Every share's section Racksail writes names its path, so one that names
 // none isn't Racksail's, wherever it is in the file.
 func TestSambaConfigInputRefusesSharesWithoutAPath(t *testing.T) {

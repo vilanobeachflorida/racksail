@@ -146,7 +146,7 @@ var sambaSharePatches = map[string]sambaRule{
 	"store dos attributes":    yesOrNo,
 }
 
-var sambaGlobalRules = withPatches(map[string]sambaRule{
+var sambaGlobalRules = audited(withPatches(map[string]sambaRule{
 	"workgroup":     sambaWorkgroup.MatchString,
 	"server string": freeText,
 	"server role":   fixed("standalone server"), "security": fixed("user"), "passdb backend": fixed("tdbsam"),
@@ -158,7 +158,15 @@ var sambaGlobalRules = withPatches(map[string]sambaRule{
 	"vfs objects": vfsObjects, "fruit:metadata": fixed("stream"), "fruit:model": fixed(deviceModel),
 	"fruit:posix_rename": fixed("yes"), "fruit:veto_appledouble": fixed("no"), "fruit:nfs_aces": fixed("no"),
 	"fruit:wipe_intentionally_left_blank_rfork": fixed("yes"), "fruit:delete_empty_adfiles": fixed("yes"),
-}, sambaGlobalPatches)
+}, sambaGlobalPatches))
+
+// audited holds the log level to the ones renderSamba writes: it adds the
+// audit of refused sign-ins to whatever level a patch asked for, so a level
+// without it, which a patch's rule alone would take, never passes.
+func audited(rules map[string]sambaRule) map[string]sambaRule {
+	rules["log level"] = auditedLogLevel
+	return rules
+}
 
 var sambaShareRules = withPatches(map[string]sambaRule{
 	"path": sharePath, "comment": freeText,
@@ -194,10 +202,11 @@ func withPatches(own, patches map[string]sambaRule) map[string]sambaRule {
 }
 
 // auditedLogLevel is the log level renderSamba writes: Racksail's own or
-// one a patch asked for, with the sign-ins Samba refuses logged.
+// one a patch asked for, with the sign-ins Samba refuses logged, and the
+// sessions it sets up too where guests are let in.
 func auditedLogLevel(v string) bool {
 	level, audit, ok := strings.Cut(v, " ")
-	return ok && audit == sambaAuthAudit && intRange(0, 3)(level)
+	return ok && (audit == sambaAuthAudit || audit == sambaGuestAudit) && intRange(0, 3)(level)
 }
 
 var sambaSection = regexp.MustCompile(`^\[([^\]]*)\]$`)
@@ -241,8 +250,17 @@ func checkShadow(section string, values map[string]string) error {
 
 // checkSection checks what a section says as a whole once it ends: a
 // share's section names the directory it shares, as every one Racksail
-// writes does, and its snapshots are its own.
+// writes does, and its snapshots are its own; [global] logs the sessions
+// Samba sets up only where guests are let in.
 func checkSection(section string, values map[string]string) error {
+	if section == "global" {
+		switch _, audit, _ := strings.Cut(values["log level"], " "); {
+		case audit == sambaGuestAudit && values["map to guest"] != "Bad User":
+			return fmt.Errorf("[global] logs the sessions Samba sets up without letting guests in")
+		case audit != sambaAuthAudit && audit != sambaGuestAudit:
+			return fmt.Errorf("[global] doesn't log the sign-ins Samba refuses")
+		}
+	}
 	if section != "" && section != "global" && values["path"] == "" {
 		return fmt.Errorf("[%s] shares no path", section)
 	}

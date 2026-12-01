@@ -23,6 +23,12 @@ const (
 // client sent unquoted, which could pass for another address.
 const sambaAuthAudit = "auth_json_audit:2"
 
+// sambaGuestAudit also logs the sessions Samba sets up, for when guests
+// are let in: Samba logs a name it doesn't know as a refused sign-in before
+// it lets the client in as the guest account, and the watchers only tell a
+// guest from a guess by the guest's session that follows.
+const sambaGuestAudit = "auth_json_audit:4"
+
 // snapshotDir is where a share's snapshots go: beside its volume rather
 // than in it, so they never show up in the share or count against its
 // quota, and named after the volume, so no two shares share one.
@@ -189,7 +195,11 @@ func renderSamba(c sambaConfig) []byte {
 	}
 	g.patch(c.Global.Extra)
 	// The refused sign-ins are logged at whatever level a patch asked for.
-	g.set("log level", g.get("log level")+" "+sambaAuthAudit)
+	audit := sambaAuthAudit
+	if c.Global.Guests {
+		audit = sambaGuestAudit
+	}
+	g.set("log level", g.get("log level")+" "+audit)
 	g.write(&b)
 	shares := slices.Clone(c.Shares)
 	slices.SortFunc(shares, func(a, b sambaShare) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
