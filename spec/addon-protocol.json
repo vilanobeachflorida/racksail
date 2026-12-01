@@ -1,6 +1,190 @@
 {
   "components": {
     "schemas": {
+      "AIChatAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "stop": {
+            "description": "Why the model stopped, as the provider puts it",
+            "examples": [
+              "end_turn"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "What the model wrote",
+            "type": "string"
+          },
+          "toolCalls": {
+            "description": "The tools it calls",
+            "items": {
+              "$ref": "#/components/schemas/AIToolCall"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "usage": {
+            "$ref": "#/components/schemas/AIUsage",
+            "description": "What the round cost"
+          }
+        },
+        "required": [
+          "usage"
+        ],
+        "type": "object"
+      },
+      "AIChatRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "maxTokens": {
+            "description": "The most tokens the answer may take",
+            "format": "int64",
+            "type": "integer"
+          },
+          "messages": {
+            "description": "The conversation so far, oldest first",
+            "items": {
+              "$ref": "#/components/schemas/AIMessage"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "model": {
+            "description": "The model, by the name the provider gives it",
+            "examples": [
+              "large-2"
+            ],
+            "type": "string"
+          },
+          "system": {
+            "description": "The instructions the model follows",
+            "type": "string"
+          },
+          "tools": {
+            "description": "The tools the model may call",
+            "items": {
+              "$ref": "#/components/schemas/AITool"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "model",
+          "messages",
+          "maxTokens"
+        ],
+        "type": "object"
+      },
+      "AIMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "description": "What it says",
+            "type": "string"
+          },
+          "name": {
+            "description": "A tool message's tool",
+            "type": "string"
+          },
+          "role": {
+            "description": "Who wrote it: the person, the model, or a tool that ran",
+            "enum": [
+              "user",
+              "assistant",
+              "tool"
+            ],
+            "type": "string"
+          },
+          "toolCallId": {
+            "description": "A tool message's call, which it answers",
+            "type": "string"
+          },
+          "toolCalls": {
+            "description": "An assistant message's calls of tools",
+            "items": {
+              "$ref": "#/components/schemas/AIToolCall"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "type": "object"
+      },
+      "AITool": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "What it does",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the model calls it by",
+            "type": "string"
+          },
+          "schema": {
+            "description": "The JSON Schema of its arguments"
+          }
+        },
+        "required": [
+          "name",
+          "schema"
+        ],
+        "type": "object"
+      },
+      "AIToolCall": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "description": "What the tool is given, as a JSON object"
+          },
+          "id": {
+            "description": "The call's ID, which its result answers",
+            "type": "string"
+          },
+          "name": {
+            "description": "The tool, one of those the request offered",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "arguments"
+        ],
+        "type": "object"
+      },
+      "AIUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "description": "Tokens the model read",
+            "format": "int64",
+            "type": "integer"
+          },
+          "output": {
+            "description": "Tokens the model wrote",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "input",
+          "output"
+        ],
+        "type": "object"
+      },
       "Actor": {
         "additionalProperties": false,
         "properties": {
@@ -583,6 +767,150 @@
           "address",
           "subject",
           "body"
+        ],
+        "type": "object"
+      },
+      "BillingAccount": {
+        "additionalProperties": false,
+        "properties": {
+          "customer": {
+            "description": "The billing system's reference of the customer",
+            "type": "string"
+          },
+          "id": {
+            "description": "The account's ID in Racksail",
+            "type": "string"
+          },
+          "service": {
+            "description": "The billing system's reference of the service the account is",
+            "type": "string"
+          },
+          "slug": {
+            "description": "The account's short name",
+            "examples": [
+              "acme"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug"
+        ],
+        "type": "object"
+      },
+      "BillingNotice": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/BillingAccount",
+            "description": "The account it happened to"
+          },
+          "event": {
+            "description": "What happened, as the hosting module's event type",
+            "examples": [
+              "hosting.customer.suspended"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "description": "The same every time the notice is sent, so repeats can be dropped",
+            "type": "string"
+          },
+          "period": {
+            "$ref": "#/components/schemas/BillingPeriod",
+            "description": "The month a usage report covers"
+          },
+          "plan": {
+            "description": "The code of the plan the account is on",
+            "examples": [
+              "starter"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it happened, such as over_limit for a suspension",
+            "type": "string"
+          },
+          "time": {
+            "description": "When it happened",
+            "format": "date-time",
+            "type": "string"
+          },
+          "usage": {
+            "description": "The account's usage, by meter",
+            "items": {
+              "$ref": "#/components/schemas/BillingUsage"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "event",
+          "time",
+          "account"
+        ],
+        "type": "object"
+      },
+      "BillingPeriod": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "description": "When it ends, not included",
+            "format": "date-time",
+            "type": "string"
+          },
+          "start": {
+            "description": "When it starts",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "type": "object"
+      },
+      "BillingUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "The plan's limit; left out when there is none",
+            "format": "int64",
+            "type": "integer"
+          },
+          "meter": {
+            "description": "The meter, such as hosting.bandwidth",
+            "examples": [
+              "hosting.bandwidth"
+            ],
+            "type": "string"
+          },
+          "unit": {
+            "description": "What the meter counts in",
+            "enum": [
+              "count",
+              "bytes",
+              "bytes-per-month",
+              "per-hour"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "The usage, in the meter's unit; for a month's report, the highest it reached",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "meter",
+          "unit",
+          "value"
         ],
         "type": "object"
       },
@@ -1337,6 +1665,74 @@
           "downloadBytes",
           "diskBytes",
           "memoryBytes"
+        ],
+        "type": "object"
+      },
+      "FailoverAddress": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The address, or the network of a floating IPv6 block",
+            "examples": [
+              "198.51.100.40"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "description": "The provider's own ID of the address",
+            "type": "string"
+          },
+          "target": {
+            "description": "The provider's ID of the server it is routed to",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "type": "object"
+      },
+      "FailoverAddressList": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "description": "The account's movable addresses, each once",
+            "items": {
+              "$ref": "#/components/schemas/FailoverAddress"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "addresses"
+        ],
+        "type": "object"
+      },
+      "FailoverRoute": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The address to route",
+            "examples": [
+              "198.51.100.40"
+            ],
+            "format": "ip",
+            "type": "string"
+          },
+          "server": {
+            "description": "The provider's ID of the server to route it to",
+            "examples": [
+              "4815162342"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "server"
         ],
         "type": "object"
       },
@@ -3117,6 +3513,147 @@
         ]
       }
     },
+    "/provide/ai/chat": {
+      "post": {
+        "description": "Answers with the model's whole answer to the round: what it wrote, the tools it calls, and what the round cost. The panel refuses an answer that calls a tool the round didn't offer, gives two calls one ID, or calls a tool with arguments that aren't a JSON object.",
+        "operationId": "provideAiChat",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "additionalProperties": false,
+                    "description": "What the call needs: the provider's settings and the method's input",
+                    "properties": {
+                      "input": {
+                        "$ref": "#/components/schemas/AIChatRequest"
+                      },
+                      "settings": {
+                        "additionalProperties": true,
+                        "description": "The settings an admin saved when they connected the add-on, with its secret settings filled in; null when none were saved",
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "settings",
+                      "input"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIChatAnswer"
+                }
+              }
+            },
+            "description": "What the method answers"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The method failed, which the panel reports to whoever used the capability"
+          }
+        },
+        "summary": "Answer one round of a conversation",
+        "tags": [
+          "Capabilities"
+        ]
+      }
+    },
+    "/provide/billing/notify": {
+      "post": {
+        "description": "Takes what happened to an account the billing system bills, such as a suspension or a month's usage, and answers with an empty object once it is taken. A notice sent again after a failure keeps its ID, so repeats can be dropped.",
+        "operationId": "provideBillingNotify",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "additionalProperties": false,
+                    "description": "What the call needs: the provider's settings and the method's input",
+                    "properties": {
+                      "input": {
+                        "$ref": "#/components/schemas/BillingNotice"
+                      },
+                      "settings": {
+                        "additionalProperties": true,
+                        "description": "The settings an admin saved when they connected the add-on, with its secret settings filled in; null when none were saved",
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "settings",
+                      "input"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The method answers with nothing: an empty object",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "What the method answers"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The method failed, which the panel reports to whoever used the capability"
+          }
+        },
+        "summary": "Tell the billing system what happened to an account",
+        "tags": [
+          "Capabilities"
+        ]
+      }
+    },
     "/provide/dns/records": {
       "post": {
         "description": "Answers with every record of the zone asked about. Each must be valid and in that zone, with no owner: only the panel knows which records it keeps for what.",
@@ -3325,6 +3862,149 @@
           }
         },
         "summary": "List the zones the DNS service holds",
+        "tags": [
+          "Capabilities"
+        ]
+      }
+    },
+    "/provide/failover-ip/list": {
+      "post": {
+        "description": "Answers with the floating or failover addresses of the provider's account, each once, with the provider's ID of the server each is routed to. The panel refuses an answer with something that isn't an address or a network, or an ID that isn't a number, a name or an address.",
+        "operationId": "provideFailoverIpList",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "additionalProperties": false,
+                    "description": "What the call needs: the provider's settings and the method's input",
+                    "properties": {
+                      "input": {
+                        "additionalProperties": false,
+                        "description": "The method takes nothing: an empty object",
+                        "type": "object"
+                      },
+                      "settings": {
+                        "additionalProperties": true,
+                        "description": "The settings an admin saved when they connected the add-on, with its secret settings filled in; null when none were saved",
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "settings",
+                      "input"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FailoverAddressList"
+                }
+              }
+            },
+            "description": "What the method answers"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The method failed, which the panel reports to whoever used the capability"
+          }
+        },
+        "summary": "List the account's movable addresses",
+        "tags": [
+          "Capabilities"
+        ]
+      }
+    },
+    "/provide/failover-ip/route": {
+      "post": {
+        "description": "Routes the address to the server, by the provider's ID of it, and answers with an empty object once it is done.",
+        "operationId": "provideFailoverIpRoute",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "additionalProperties": false,
+                    "description": "What the call needs: the provider's settings and the method's input",
+                    "properties": {
+                      "input": {
+                        "$ref": "#/components/schemas/FailoverRoute"
+                      },
+                      "settings": {
+                        "additionalProperties": true,
+                        "description": "The settings an admin saved when they connected the add-on, with its secret settings filled in; null when none were saved",
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "settings",
+                      "input"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The method answers with nothing: an empty object",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "What the method answers"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The method failed, which the panel reports to whoever used the capability"
+          }
+        },
+        "summary": "Route an address to a server",
         "tags": [
           "Capabilities"
         ]
