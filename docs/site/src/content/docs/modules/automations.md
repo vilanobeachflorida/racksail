@@ -89,7 +89,7 @@ Expressions are checked when the workflow is saved, and a run can't spend unboun
 
 ## What runs act as
 
-A run never acts as the person who made the workflow, nor as whoever started it. It acts as the workflow's own identity, inside what the workflow belongs to, with the permissions given under **How it runs**, such as `web.site.deploy` or `databases.*`, besides reading. Nobody can give a workflow permissions they don't have themselves: the preview refuses it. Each change a run makes is recorded with the workflow as its actor, and the audit log has every run, how it ended and what started it.
+A run never acts as the person who made the workflow, nor as whoever started it. It acts as the workflow's own identity, inside what the workflow belongs to, with the permissions given under **How it runs**, such as `web.site.deploy` or `databases.*`, besides reading. Nobody can give a workflow permissions they don't have themselves: the preview refuses it. An action step can do no more than the same change sent through the API with those permissions: it can't set the labels Racksail sets itself, change what Racksail keeps for something else, such as the publication of an app's web interface, or say where a database server keeps its replica. Each change a run makes is recorded with the workflow as its actor, and the audit log has every run, how it ended and what started it.
 
 A run keeps the identity it started with. Changing the workflow's permissions doesn't widen what its queued and waiting runs may do: each of their steps acts with the permissions the run started with, narrowed to those the workflow has now, so a permission taken away applies to them at once.
 

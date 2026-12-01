@@ -673,7 +673,11 @@ func (m *Module) actionStep(ctx context.Context, svc *modules.Services, wf *stor
 		}
 	}
 	title := wf.Spec.Name + ": " + stepTitle(st)
-	cs, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: identity, Changes: []changeset.Change{change}, Title: title, DryRun: run.DryRun})
+	// The step's kind, resource and settings are what the workflow's author
+	// wrote, as a request's body is, so the change can do no more than the
+	// same change sent to the API: it can't set what only Racksail does,
+	// such as its own labels or an app's publication on the edge.
+	cs, err := svc.Pipeline.Submit(store.WithOutsideChanges(ctx), changeset.Request{Actor: identity, Changes: []changeset.Change{change}, Title: title, DryRun: run.DryRun})
 	if err != nil {
 		return failed(errors.New(i18n.From(err).Message))
 	}
