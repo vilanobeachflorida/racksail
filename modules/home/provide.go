@@ -266,7 +266,12 @@ func (p *singleSignOn) Ensure(ctx context.Context, rd store.Reader, req capabili
 		spec.ClientID = ownedClientID(req.Name, req.Owner.ID)
 	}
 	// The secret is made here and kept as the client's own, so the
-	// changes carry only its reference and a hook may add them.
+	// changes carry only its reference and a hook may add them. It is
+	// listed first, so it goes if the client never comes or is deleted
+	// for good.
+	if err := p.m.noteMadeSecret(ctx, id); err != nil {
+		return capabilities.SignOnPlan{}, err
+	}
 	ref := secrets.NewRef(id, clientSecretName)
 	if _, err := svc.Secrets.Get(ctx, ref); secrets.ErrNotFound.Is(err) {
 		raw := make([]byte, 32)
