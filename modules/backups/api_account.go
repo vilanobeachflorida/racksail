@@ -270,12 +270,13 @@ type importInput struct {
 }
 
 // ImportResult is an archive's import: the change that makes its
-// resources, and what was left out.
+// resources, what was left out and what comes over otherwise.
 type ImportResult struct {
 	ChangeSet *changeset.ChangeSet `json:"changeSet" doc:"The change that makes the archive's resources"`
 	// Job puts the data in place once the change applied.
 	Job     store.ID                   `json:"job,omitempty" doc:"The job that puts the archive's data in place once the change applied"`
 	Skipped []capabilities.SkippedItem `json:"skipped,omitempty" doc:"What of the archive wasn't imported, with why"`
+	Notes   []capabilities.ItemNote    `json:"notes,omitempty" doc:"What of the archive comes over otherwise than it has it, with why"`
 }
 
 // ImportOutput answers an archive's import.
@@ -370,7 +371,7 @@ func (m *Module) registerArchives(a huma.API, svc *modules.Services) {
 			return nil, err
 		}
 		out := &ImportOutput{Status: submitted.Status}
-		out.Body.ChangeSet, out.Body.Skipped = submitted.Body, plan.Skipped
+		out.Body.ChangeSet, out.Body.Skipped, out.Body.Notes = submitted.Body, plan.Skipped, plan.Notes
 		if in.DryRun {
 			return out, nil
 		}

@@ -222,6 +222,10 @@ func (a *Addresses) Release(ctx context.Context, rd store.Reader, owner store.ID
 type Bridges struct {
 	// Err, when set, is what every call answers.
 	Err error
+	// NoUplink says the server has no interface to bridge onto the local
+	// network, as when Racksail configures none with the default route:
+	// a new lan bridge is refused.
+	NoUplink bool
 
 	mu      sync.Mutex
 	bridges []capabilities.NetworkBridge
@@ -236,10 +240,41 @@ type Bridges struct {
 var (
 	_ capabilities.BridgeAllocation = (*Bridges)(nil)
 	_ capabilities.BridgeLeaver     = (*Bridges)(nil)
+	_ capabilities.LANUplinks       = (*Bridges)(nil)
 )
+
+// errNoUplink is the fake's refusal of a lan bridge while NoUplink is set.
+var errNoUplink = errors.New("the server has no interface to bridge onto the local network")
 
 // NewBridges returns a fake without bridges.
 func NewBridges() *Bridges { return &Bridges{} }
+
+// LANUplink implements capabilities.LANUplinks: eth0 unless another
+// interface is named, and none while NoUplink is set, but for one a lan
+// bridge has already.
+func (b *Bridges) LANUplink(ctx context.Context, rd store.Reader, uplink string) (string, bool, error) {
+	if b.Err != nil {
+		return "", false, b.Err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.lanUplink(uplink)
+}
+
+func (b *Bridges) lanUplink(uplink string) (string, bool, error) {
+	if uplink == "" {
+		uplink = "eth0"
+	}
+	if !b.NoUplink {
+		return uplink, true, nil
+	}
+	for _, br := range b.bridges {
+		if br.Mode == capabilities.BridgeLAN && br.Uplink == uplink {
+			return uplink, true, nil
+		}
+	}
+	return "", false, nil
+}
 
 // Bridges implements capabilities.BridgeAllocation.
 func (b *Bridges) Bridges(ctx context.Context, rd store.Reader) ([]capabilities.NetworkBridge, error) {
@@ -264,8 +299,11 @@ func (b *Bridges) Ensure(ctx context.Context, rd store.Reader, req capabilities.
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	uplink := req.Uplink
-	if req.Mode == capabilities.BridgeLAN && uplink == "" {
-		uplink = "eth0"
+	if req.Mode == capabilities.BridgeLAN {
+		var ok bool
+		if uplink, ok, _ = b.lanUplink(uplink); !ok {
+			return capabilities.BridgePlan{}, errNoUplink
+		}
 	}
 	var scope store.Scope
 	if req.Separate && req.Owner.Scope.Level != store.ScopeServer {

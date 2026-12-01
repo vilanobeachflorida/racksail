@@ -149,6 +149,45 @@ func TestBridgeAllocation(t *testing.T) {
 	}
 }
 
+// Whether a bridge on the local network can be had is told before anything
+// asks for one, the way Ensure picks its interface: none while Racksail
+// configures no interface with the default route, nor one Racksail doesn't
+// configure, and the default route's once Racksail configures it.
+func TestLANUplink(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	ctx := context.Background()
+	alloc, err := capabilities.Bridges.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uplinks, ok := alloc.(capabilities.LANUplinks)
+	if !ok {
+		t.Fatal("the network module doesn't tell whether a lan bridge can be had")
+	}
+	for _, name := range []string{"", "enp1s0"} {
+		if got, ok, err := uplinks.LANUplink(ctx, e.Store, name); err != nil || ok || got != "" {
+			t.Errorf("%q before Racksail configures an interface = %q, %v, %v", name, got, ok, err)
+		}
+	}
+	e.MustApply(t, changeset.Request{Title: "Configure enp1s0", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Interface.Name(), Scope: store.ServerScope(), Spec: spec(t, InterfaceSpec{Name: "enp1s0", Type: TypeEthernet}),
+	}}})
+	keep(t, e, m)
+	if got, ok, err := uplinks.LANUplink(ctx, e.Store, ""); err != nil || !ok || got != "enp1s0" {
+		t.Errorf("the default route's = %q, %v, %v", got, ok, err)
+	}
+	if got, ok, err := uplinks.LANUplink(ctx, e.Store, "enp9s0"); err != nil || ok || got != "" {
+		t.Errorf("an interface Racksail doesn't configure = %q, %v, %v", got, ok, err)
+	}
+	vm := capabilities.Owner{ID: store.NewID("vm"), Kind: "vms.machine", Scope: store.ServerScope()}
+	if plan, err := alloc.Ensure(ctx, e.Store, capabilities.BridgeRequest{Owner: vm, Mode: capabilities.BridgeLAN}); err != nil || plan.Bridge.Uplink != "enp1s0" {
+		t.Errorf("Ensure = %+v, %v", plan, err)
+	}
+	if _, err := alloc.Ensure(ctx, e.Store, capabilities.BridgeRequest{Owner: vm, Mode: capabilities.BridgeLAN, Uplink: "enp9s0"}); !ErrInterfaceUnknown.Is(err) {
+		t.Errorf("Ensure on an interface Racksail doesn't configure: %v", err)
+	}
+}
+
 // An owner leaves one of its bridges and stays on the others; a bridge
 // made for its users goes with the last of them, and one an admin made
 // stays.

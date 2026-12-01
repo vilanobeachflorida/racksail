@@ -6114,6 +6114,16 @@
             "description": "The job that puts the archive's data in place once the change applied",
             "type": "string"
           },
+          "notes": {
+            "description": "What of the archive comes over otherwise than it has it, with why",
+            "items": {
+              "$ref": "#/components/schemas/ItemNote"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "skipped": {
             "description": "What of the archive wasn't imported, with why",
             "items": {
@@ -36201,6 +36211,36 @@
         ],
         "type": "object"
       },
+      "ItemNote": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "What it is, as a code the screens translate",
+            "type": "string"
+          },
+          "key": {
+            "description": "The item's key",
+            "type": "string"
+          },
+          "message": {
+            "description": "What came over otherwise and what to do about it, in English",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What the note names",
+            "type": "object"
+          }
+        },
+        "required": [
+          "key",
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "Job": {
         "additionalProperties": false,
         "properties": {
@@ -43154,6 +43194,16 @@
             "description": "The steps that put the imported data in place, by module",
             "items": {
               "$ref": "#/components/schemas/MigrationModuleLoad"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "notes": {
+            "description": "What the importers made otherwise than the source has it, with why",
+            "items": {
+              "$ref": "#/components/schemas/ItemNote"
             },
             "type": [
               "array",

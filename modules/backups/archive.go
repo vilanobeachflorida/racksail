@@ -586,6 +586,7 @@ type importPlan struct {
 	Request changeset.Request
 	Steps   []agent.Step
 	Skipped []capabilities.SkippedItem
+	Notes   []capabilities.ItemNote
 }
 
 // maxArchiveMeta bounds an archive's manifest and its secrets file.
@@ -819,6 +820,7 @@ func (m *Module) planImport(ctx context.Context, svc *modules.Services, scope st
 			plan.Request.Changes = append(plan.Request.Changes, out.Changes...)
 			plan.Steps = append(plan.Steps, out.Steps...)
 			plan.Skipped = append(plan.Skipped, out.Skipped...)
+			plan.Notes = append(plan.Notes, out.Notes...)
 			for k, v := range out.IDs {
 				ids[k] = v
 			}

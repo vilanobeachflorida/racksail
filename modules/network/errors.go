@@ -18,7 +18,7 @@ var (
 	ErrSubnetInUse        = i18n.Define("network.subnet_in_use", http.StatusConflict, "{subnet} overlaps {network}, a network the server is on. Pick another network for the bridge.")
 	ErrNoFreeAddress      = i18n.Define("network.no_free_address", http.StatusConflict, "No address is free to dedicate. Add one, or free one that is dedicated to something else.")
 	ErrNotFree            = i18n.Define("network.not_free", http.StatusConflict, "{address} isn't free to dedicate.")
-	ErrNoUplink           = i18n.Define("network.no_uplink", http.StatusConflict, "The server has no default route, so there is no interface to bridge. Name the interface to bridge.")
+	ErrNoUplink           = i18n.Define("network.no_uplink", http.StatusConflict, "None of the interfaces Racksail configures has the server's default route, so there is no interface to bridge onto the local network. Configure the interface the server reaches its network through in the network settings, or name one Racksail configures.")
 	ErrNoSubnet           = i18n.Define("network.no_subnet", http.StatusConflict, "Every private network Racksail gives bridges is taken.")
 	ErrChangePending      = i18n.Define("network.change_pending", http.StatusConflict, "A network change is waiting to be kept. Keep it or undo it, then try again.")
 	ErrChangeWaits        = i18n.Define("network.change_waits", http.StatusConflict, "Another network change is waiting to be kept. This one is applied, with a countdown of its own, once that one is kept or undone.")

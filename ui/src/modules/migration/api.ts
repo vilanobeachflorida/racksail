@@ -27,6 +27,7 @@ export type Discovery = Schemas["MigrationDiscovery"];
 export type Selection = Schemas["MigrationSelection"];
 export type AccountChoice = Schemas["MigrationAccountChoice"];
 export type ImportRecord = Schemas["MigrationImportRecord"];
+export type ItemNote = Schemas["ItemNote"];
 export type SiteMapping = Schemas["MigrationSiteMapping"];
 export type DNSRecord = Schemas["DNSRecord"];
 

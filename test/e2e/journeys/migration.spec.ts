@@ -99,9 +99,9 @@ test("migrates a CentOS Web Panel server's account, previews it, switches and fi
   });
 });
 
-test("migrates an Unraid server's shares, share user and app over SSH", async ({ page }) => {
+test("migrates an Unraid server's shares, share user, app and VM over SSH", async ({ page }) => {
   test.setTimeout(8 * 60_000);
-  await turnOn(page.request, "migration", "storage", "shares", "containers");
+  await turnOn(page.request, "migration", "storage", "shares", "containers", "vms");
   // Shares come over to the default pool, which the storage journey builds
   // in the panel.
   await make(page.request, "/api/v1/storage/pools", "storage.pool", {
@@ -127,22 +127,27 @@ test("migrates an Unraid server's shares, share user and app over SSH", async ({
     await expect(plan.getByText("The server's own: 7 of 7")).toBeVisible();
   });
 
-  await test.step("the virtual machine left behind", async () => {
+  await test.step("the virtual machine, behind NAT until this server bridges onto its network", async () => {
     // The VM is bridged to the old server's network, which this server has
-    // no bridge onto until its network is set up, so it stays behind.
+    // no bridge onto until Racksail configures the interface it reaches its
+    // network through, so the plan says it comes over behind NAT.
     const plan = page.getByRole("tabpanel", { name: "Plan" });
-    await plan.getByText("The server's own: 7 of 7").click();
-    await plan.getByRole("checkbox", { name: "Debian virtual machines" }).uncheck();
-    await expect(plan.getByText("The server's own: 6 of 7")).toBeVisible();
-    await plan.getByRole("button", { name: "Save the choices" }).click();
-    await applyPreview(page, "Change what comes over");
-    await expect(plan.getByRole("button", { name: "Save the choices" })).toBeDisabled();
-    await expect(plan.getByRole("checkbox", { name: "Debian virtual machines" })).not.toBeChecked();
+    await expect(plan.getByText(/^Debian comes over behind NAT, since this server can't bridge onto its network/)).toBeVisible();
   });
 
-  await test.step("the copy and the import", async () => {
+  await test.step("the copy and the import, which says what came over otherwise", async () => {
     await next(page, "Copy the data", "Copied");
     await next(page, "Import the accounts", "Imported");
+    await page.getByRole("tab", { name: "Copies" }).click();
+    await expect(page.getByRole("tabpanel", { name: "Copies" }).getByText(/^Changed: Debian, debian's cards eth0 are behind NAT/)).toBeVisible();
+  });
+
+  await test.step("the virtual machine here, stopped until someone starts it", async () => {
+    await page.goto("/vms");
+    await page.getByRole("main").getByRole("link", { name: "debian", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "debian" })).toBeVisible({ timeout: 60_000 });
+    const state = page.getByRole("tabpanel", { name: "Overview" }).getByRole("term").filter({ hasText: /^State$/ }).locator("xpath=following-sibling::dd[1]");
+    await expect(state).toHaveText("Stopped", { timeout: 60_000 });
   });
 
   await test.step("the shares, the share user and the app here", async () => {

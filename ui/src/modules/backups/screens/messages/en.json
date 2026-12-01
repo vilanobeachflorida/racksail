@@ -206,6 +206,7 @@
   "backups.import.pathHelp": "A .tar, .tar.gz or .tar.zst file, such as one uploaded with the file manager or over SFTP.",
   "backups.import.preview": "Preview the import",
   "backups.import.skipped": "{count, plural, one {# thing of the archive won't be imported} other {# things of the archive won't be imported}}",
+  "backups.import.notes": "{count, plural, one {# thing of the archive comes over otherwise than it has it} other {# things of the archive come over otherwise than it has them}}",
   "backups.import.title": "Import an archive",
   "backups.keep.daily": "{count, plural, one {# daily} other {# daily}}",
   "backups.keep.hourly": "{count, plural, one {# hourly} other {# hourly}}",

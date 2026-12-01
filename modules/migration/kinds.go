@@ -300,6 +300,8 @@ type ImportRecord struct {
 	Resources map[string]store.ID `json:"resources,omitempty" doc:"What it made of each item, by the item's key"`
 	// Skipped are the items the modules' importers left out, with why.
 	Skipped []capabilities.SkippedItem `json:"skipped,omitempty" doc:"What the importers left out, with why"`
+	// Notes say what the importers made otherwise than the source has it.
+	Notes []capabilities.ItemNote `json:"notes,omitempty" doc:"What the importers made otherwise than the source has it, with why"`
 	// ServerItems are the source's own items it imported.
 	ServerItems []string `json:"serverItems,omitempty" doc:"The keys of the source's own items it imported, beside the accounts"`
 	// Loads are the steps that put the imported data in place, by the
