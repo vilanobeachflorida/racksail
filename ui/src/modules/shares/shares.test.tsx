@@ -233,14 +233,14 @@ function show(
   can?: (permission: string) => boolean,
 ) {
   const p = panel(routes);
-  renderShell({
+  const { router } = renderShell({
     modules: [shares],
     messages: { ...shellMessages, ...messages },
     path,
     api: p.api,
     ...(can ? { can } : {}),
   });
-  return p;
+  return { ...p, router };
 }
 
 const acme = {
@@ -740,12 +740,16 @@ describe("the share users", () => {
     const add = sharesRest.commands?.find((c) => c.id === "new-user");
     const navigate = vi.fn();
     void add?.run({ navigate });
-    expect(navigate).toHaveBeenCalledWith("/shares/users?add=user");
-    const { sent } = show("/shares/users?add=user", {
+    expect(navigate).toHaveBeenCalledWith("/shares/users?new=1");
+    const { sent, router } = show("/shares/users?new=1", {
       "POST /api/v1/shares/users": () =>
         json(changeSet({ id: "chg_user", title: "Add the share user carol" })),
     });
     let dialog = await screen.findByRole("dialog", { name: "Add a share user" });
+    // The address loses the request, so going back or reloading doesn't open
+    // the form again.
+    await waitFor(() => expect(router.state.location.searchStr).toBe(""));
+    expect(router.state.location.pathname).toBe("/shares/users");
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByText("alice")).toBeInTheDocument();
@@ -762,7 +766,7 @@ describe("the share users", () => {
   });
 
   it("keeps the form that adds one closed for those who may not add one", async () => {
-    show("/shares/users?add=user", {}, (p) => p !== "shares.user.create");
+    show("/shares/users?new=1", {}, (p) => p !== "shares.user.create");
     expect(await screen.findByText("alice")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add a share user" })).not.toBeInTheDocument();
