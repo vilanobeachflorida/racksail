@@ -222,7 +222,20 @@ func TestVersions(t *testing.T) {
 			t.Errorf("upstreamVersion(%s) = %s", v, got)
 		}
 	}
-	for origin, want := range map[string]bool{"Debian-Security:13/stable-security": true, "Debian:13.1/stable": false, "packages.sury.org": false} {
+	for origin, want := range map[string]bool{
+		"Debian-Security:13/stable-security":                     true,
+		"Debian:13.1/stable, Debian-Security:13/stable-security": true,
+		"Debian:13/trixie-security":                              true,
+		"Debian:13.1/stable":                                     false,
+		"packages.sury.org":                                      false,
+		// Third-party repositories with security in their names.
+		"security.example.com":           false,
+		"Wazuh Security:stable":          false,
+		"Example:1.0/trixie-security":    false,
+		"Acme:security-tools":            false,
+		"Debian:13.1/stable-securityish": false,
+		"":                               false,
+	} {
 		if securityArchive(origin) != want {
 			t.Errorf("securityArchive(%s) != %v", origin, want)
 		}
