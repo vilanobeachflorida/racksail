@@ -108,6 +108,9 @@ if (isset($_GET['racksail-ticket'])) {
         'password' => $ticket['password'], 'db' => $ticket['db'], 'permanent' => '',
     ]];
     $_SERVER['REQUEST_METHOD'] = 'POST';
+    // Adminer sends the browser on to the database with the rest of the
+    // address, which must not name the ticket just used.
+    $_SERVER['REQUEST_URI'] = parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/';
 } else {
     $signed = $_SESSION['racksail'] ?? null;
     if (!is_array($signed) || $signed['until'] < time()) {

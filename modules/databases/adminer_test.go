@@ -3,6 +3,11 @@ package databases
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -118,4 +123,68 @@ func mustJSON(v any) json.RawMessage {
 		panic(err)
 	}
 	return raw
+}
+
+// The front page as PHP runs it, where PHP is installed: a ticket signs in
+// once, and the address Adminer sends the browser on with doesn't name it.
+func TestAdminerFrontPageUnderPHP(t *testing.T) {
+	php, err := exec.LookPath("php")
+	if err != nil {
+		t.Skip("php isn't on the PATH")
+	}
+	dir := t.TempDir()
+	tickets, sessions := filepath.Join(dir, "tickets"), filepath.Join(dir, "sessions")
+	for _, d := range []string{tickets, sessions} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page := filepath.Join(dir, "index.php")
+	if err := os.WriteFile(page, []byte(strings.ReplaceAll(adminerEntry, "@TICKETS@", tickets)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ticket := strings.Repeat("t", 43)
+	data, _ := json.Marshal(map[string]any{"driver": "server", "server": "localhost:/run/racksail-db/main/mysqld.sock", "username": "acme_shop", "password": "pw", "db": "acme_shop", "expires": time.Now().Add(time.Minute).Unix()})
+	if err := os.WriteFile(filepath.Join(tickets, ticket+".json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// What PHP's web server would set for the request, and what the page
+	// leaves for Adminer, which isn't installed here.
+	prepend := filepath.Join(dir, "request.php")
+	if err := os.WriteFile(prepend, []byte(`<?php
+$_GET = ['racksail-ticket' => '`+ticket+`'];
+$_SERVER['REQUEST_URI'] = '/?racksail-ticket=`+ticket+`';
+register_shutdown_function(function () {
+    fwrite(STDERR, json_encode(['uri' => $_SERVER['REQUEST_URI'], 'method' => $_SERVER['REQUEST_METHOD'], 'post' => $_POST, 'session' => $_SESSION]));
+});
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := func() (string, map[string]any) {
+		t.Helper()
+		cmd := exec.Command(php, "-n", "-d", "auto_prepend_file="+prepend, "-d", "session.save_path="+sessions, "-d", "display_errors=0", page)
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("php: %v\n%s%s", err, out, stderr.String())
+		}
+		var left map[string]any
+		if err := json.Unmarshal([]byte(stderr.String()), &left); err != nil {
+			t.Fatalf("what the page left: %v\n%s", err, stderr.String())
+		}
+		return string(out), left
+	}
+	_, left := run()
+	form, _ := left["post"].(map[string]any)["auth"].(map[string]any)
+	signed, _ := left["session"].(map[string]any)["racksail"].(map[string]any)
+	if left["uri"] != "/" || left["method"] != "POST" || form["password"] != "pw" || form["db"] != "acme_shop" || signed["username"] != "acme_shop" {
+		t.Errorf("what the page left for Adminer: %v", left)
+	}
+	if _, err := os.Stat(filepath.Join(tickets, ticket+".json")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the ticket is left: %v", err)
+	}
+	if out, _ := run(); !strings.Contains(out, "This link was used already or has expired.") {
+		t.Errorf("the ticket again: %s", out)
+	}
 }
