@@ -583,13 +583,16 @@ func (r sshFiles) top(ctx context.Context) (folders, loose map[string][]string, 
 func parseTop(out []byte) (folders, loose map[string][]string) {
 	var dirs, other []string
 	for entry := range strings.SplitSeq(string(out), "\x00") {
-		kind, p, ok := strings.Cut(entry, " ")
+		kind, p, _ := strings.Cut(entry, " ")
+		// find prints /mnt/user and an entry's name, which is never empty,
+		// . nor .., nor has a slash: anything else is no entry of it.
+		name, ok := strings.CutPrefix(p, userDir+"/")
 		switch {
-		case !ok || path.Dir(p) != userDir:
+		case !ok || !folderName(name):
 		case kind == "d":
-			dirs = append(dirs, path.Base(p))
+			dirs = append(dirs, name)
 		default:
-			other = append(other, path.Base(p))
+			other = append(other, name)
 		}
 	}
 	if len(dirs) == 0 {
