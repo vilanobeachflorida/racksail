@@ -426,6 +426,12 @@ const (
 // panelOwner owns what the panel reads and writes itself.
 var panelOwner = system.Owner{User: "racksail", Group: "racksail"}
 
+// importsPath is where the figures archives bring wait, which only the
+// agent reads and writes: under the server's own state directory, even
+// when the panel keeps its state elsewhere, as racksail dev does, since
+// the agent reaches nothing outside Racksail's own locations.
+func importsPath() string { return path.Join(system.StateDir, "monitoring", importsDir) }
+
 // loadImports loads the figures archives brought, once their steps have
 // put them in place, into their sites, when those still count their
 // visitors. What an import left unfinished goes after a day.
@@ -434,7 +440,7 @@ func (m *Module) loadImports(ctx context.Context) error {
 	if svc == nil || svc.Agent == nil || svc.Config.Paths.State == "" {
 		return nil
 	}
-	dir := path.Join(svc.Config.Paths.State, "monitoring", importsDir)
+	dir := importsPath()
 	info, err := agent.StatPath.Call(ctx, svc.Agent, agent.PathInput{Path: dir}, agent.CallOptions{})
 	if err != nil || !info.Exists {
 		return err

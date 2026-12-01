@@ -3,6 +3,7 @@ package monitoring
 import (
 	"bytes"
 	"context"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -538,5 +539,53 @@ func TestAccountArchiveLeavesOutAnalyticsThatCantBeHere(t *testing.T) {
 	e.sites.Exported(shop.ID, capabilities.ArchiveExport{})
 	if _, err := (accountArchive{m: e.m}).Export(ctx, e.Store, e.mustResource(t, cs.Changes[0].ID), archiveDir); err == nil {
 		t.Error("analytics of a site the archive doesn't carry were exported")
+	}
+}
+
+// The figures an archive brings wait under the server's own state
+// directory, where the import's steps put them and the module looks for
+// them, even when the panel keeps its state elsewhere, as racksail dev
+// does: looking for them asks the agent for nothing outside Racksail's own
+// locations.
+func TestImportsWaitInTheServersState(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnv(t)
+	e.Services.Config.Paths.State = t.TempDir() + "/state"
+	if err := e.m.loadImports(ctx); err != nil {
+		t.Fatalf("looking for figures to load, with the panel's state elsewhere = %v", err)
+	}
+
+	site := store.NewID(siteKind.Info().Prefix)
+	waiting := path.Join(system.StateDir, "monitoring", importsDir)
+	steps := accountArchive{m: e.m}.analyticsSteps(capabilities.ArchiveImport{Data: []capabilities.ImportData{{
+		Item: "analytics:shop", Name: capabilities.SiteAnalyticsFigures, Type: capabilities.ContentAppData, Format: capabilities.FormatTar,
+		Path: system.StateDir + "/imports/archive/data/monitoring/shop-figures.tar",
+	}}}, capabilities.ArchiveItem{Key: "analytics:shop", Title: "shop"}, site, true)
+	var unpacked, marked []string
+	for _, st := range steps {
+		switch in := st.Input.(type) {
+		case agent.ExtractArchiveInput:
+			unpacked = append(unpacked, path.Join(in.Root, in.Dest))
+		case agent.WriteFileInput:
+			marked = append(marked, in.Path)
+		}
+	}
+	if want := path.Join(waiting, string(site)); !slices.Equal(unpacked, []string{want}) || !slices.Equal(marked, []string{want + readyMark}) {
+		t.Errorf("the import unpacks the figures to %v and marks %v, want %s", unpacked, marked, want)
+	}
+
+	// What waits there for a site that doesn't count its visitors goes.
+	if _, err := agent.Execute(ctx, e.Agent, []agent.Step{
+		agent.EnsureDir.Step(agent.EnsureDirInput{Path: path.Join(waiting, string(site)), Mode: 0o700, Parents: true}),
+		agent.WriteFile.Step(agent.WriteFileInput{Path: path.Join(waiting, string(site)) + readyMark, Content: []byte("analytics:shop\n"), Mode: 0o600}),
+	}, agent.CallOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.m.loadImports(ctx); err != nil {
+		t.Fatal(err)
+	}
+	list, err := agent.ListDir.Call(ctx, e.Agent, agent.PathInput{Path: waiting}, agent.CallOptions{})
+	if err != nil || len(list.Entries) != 0 {
+		t.Errorf("what waited to be loaded = %+v, %v", list.Entries, err)
 	}
 }

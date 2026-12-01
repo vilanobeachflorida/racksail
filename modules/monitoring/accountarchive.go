@@ -549,7 +549,7 @@ func (a accountArchive) analyticsSteps(req capabilities.ArchiveImport, it capabi
 		}
 	}
 	if d, ok := req.DataOf(it.Key, capabilities.SiteAnalyticsFigures); ok && !d.Unpacked && !d.InPlace {
-		dest := path.Join(state, importsDir, string(site))
+		dest := path.Join(importsPath(), string(site))
 		if in, ok := unpackInput(d.Path, dest); ok {
 			in.MaxBytes, in.MaxEntries = maxImportedFigures, maxFigureFiles+8
 			steps = append(steps,
