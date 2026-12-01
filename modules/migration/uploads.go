@@ -39,6 +39,8 @@ var (
 		"This migration's source isn't read from an uploaded archive, so nothing is uploaded to it.")
 	ErrUploadChunk = i18n.Define("migration.upload_chunk", http.StatusUnprocessableEntity,
 		"Piece {index} of the archive has {size} bytes, and it needs {want}: every piece but the last is 8 MiB.")
+	ErrUploadPastEnd = i18n.Define("migration.upload_past_end", http.StatusUnprocessableEntity,
+		"The archive has no piece {index}: it goes up in {pieces, plural, one {# piece} other {# pieces}} of up to 8 MiB, numbered from 0.")
 	ErrUploadFinished = i18n.Define("migration.upload_finished", http.StatusConflict,
 		"The migration is finished, and its staging directory with the upload is gone.")
 )
@@ -167,7 +169,7 @@ func (m *Module) putPiece(ctx context.Context, id store.ID, index int, data []by
 	}
 	n := remote.PartsOf(up.SizeBytes)
 	if index >= n {
-		return nil, ErrUploadChunk.New("index", index, "size", len(data), "want", 0)
+		return nil, ErrUploadPastEnd.New("index", index, "pieces", n)
 	}
 	if want := remote.PartSize(up.SizeBytes, index); int64(len(data)) != want {
 		return nil, ErrUploadChunk.New("index", index, "size", len(data), "want", want)

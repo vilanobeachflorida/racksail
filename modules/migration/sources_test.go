@@ -314,6 +314,20 @@ func TestMigrationFromUploadedArchive(t *testing.T) {
 	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("a short piece: %v %v", resp, err)
 	}
+	// So is one past the last, which says how many there are.
+	req, _ = http.NewRequest(http.MethodPut, base+"/migrations/"+string(id)+"/upload/chunks/2", strings.NewReader("past"))
+	req.Header.Set("Content-Type", "application/octet-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var problem struct{ Code, Detail string }
+	err = json.NewDecoder(resp.Body).Decode(&problem)
+	resp.Body.Close()
+	if err != nil || resp.StatusCode != http.StatusUnprocessableEntity || problem.Code != "migration.upload_past_end" ||
+		problem.Detail != "The archive has no piece 2: it goes up in 2 pieces of up to 8 MiB, numbered from 0." {
+		t.Fatalf("a piece past the last: %d %+v %v", resp.StatusCode, problem, err)
+	}
 	if st := upload(t, base, id, archive, 0); !st.Complete || st.Bytes != int64(len(archive)) {
 		t.Fatalf("after every piece: %+v", st)
 	}
