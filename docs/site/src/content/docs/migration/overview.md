@@ -44,6 +44,8 @@ Change the names and the accounts that come over, untick single items that stay 
 
 **Import the accounts** previews one change with every account, plan, site, database, mailbox and zone it makes, and a user for each account's owner when the old server has the owner's email. Applying it makes them, then a job puts the data in place: files copied into each site, dumps loaded and mail imported, messages the mailbox has already left out. The preview can be applied later from **Changes** too; the migration notices and puts the data in place all the same. Accounts that are already imported aren't imported again, so you can import some accounts now and the rest later.
 
+A home server such as [Unraid](../unraid/) has no accounts, so its step is **Import what comes over**: one change, previewed the same way, with the server's own items, its shares and their users, apps and virtual machines, whose data a job then puts in place.
+
 Zones come over with the records that pointed at the old server pointing here, and with SPF policies that let this server send the domains' mail, so they are ready once the domains are delegated to this server.
 
 ## 5. Check the previews

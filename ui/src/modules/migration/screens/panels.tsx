@@ -191,11 +191,21 @@ export function CopiesPanel(props: PanelProps) {
                   >
                     {intl.formatMessage(importWords[r.state])}
                   </Badge>
-                  <span>
-                    {intl.formatMessage(m("migration.copies.importAccounts"), {
-                      count: Object.keys(r.accounts ?? {}).length,
-                    })}
-                  </span>
+                  {/* A home server's import brings the server's own items, with no accounts. */}
+                  {Object.keys(r.accounts ?? {}).length > 0 || list(r.serverItems).length === 0 ? (
+                    <span>
+                      {intl.formatMessage(m("migration.copies.importAccounts"), {
+                        count: Object.keys(r.accounts ?? {}).length,
+                      })}
+                    </span>
+                  ) : null}
+                  {list(r.serverItems).length > 0 ? (
+                    <span>
+                      {intl.formatMessage(m("migration.copies.importItems"), {
+                        count: list(r.serverItems).length,
+                      })}
+                    </span>
+                  ) : null}
                   <span className="text-muted-foreground text-sm">
                     {format.dateTime(new Date(r.at))}
                   </span>

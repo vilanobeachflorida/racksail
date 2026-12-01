@@ -13,6 +13,7 @@ import { ErrorState } from "@/design/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
 import { useApi } from "@/lib/api/context";
 import {
+  accountsWaiting,
   actionPermission,
   asMigration,
   importAccounts,
@@ -53,6 +54,16 @@ const nextWords = {
   cutover: m("migration.next.cutover"),
   finish: m("migration.next.finish"),
 } as const;
+
+/**
+ * What the next step is called: an import with no accounts waiting brings
+ * the source's own items alone, such as a home server's shares and apps.
+ */
+function nextName(next: Exclude<Next, null>, mig: Migration) {
+  return next === "import" && !accountsWaiting(mig.status)
+    ? m("migration.next.importItems")
+    : nextWords[next];
+}
 
 /** The permission each next step takes. */
 function nextPermission(next: Exclude<Next, null>): string {
@@ -105,7 +116,7 @@ function runNext(
   if (next === null) {
     return;
   }
-  const title = intl.formatMessage(nextWords[next]);
+  const title = intl.formatMessage(nextName(next, mig));
   switch (next) {
     case "map":
       showMapping();
@@ -179,7 +190,7 @@ function Detail({ kind }: { kind: Kind }) {
             disabled={running !== null || change.busy || (next === "scan" && uploading)}
             onClick={() => runNext(next, mig, kind, change, intl, api, () => setTab("mapping"))}
           >
-            {intl.formatMessage(nextWords[next])}
+            {intl.formatMessage(nextName(next, mig))}
           </Button>
         ) : null}
       </header>

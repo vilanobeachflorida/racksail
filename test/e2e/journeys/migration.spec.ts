@@ -142,7 +142,7 @@ test("migrates an Unraid server's shares, share user and app over SSH", async ({
 
   await test.step("the copy and the import", async () => {
     await next(page, "Copy the data", "Copied");
-    await next(page, "Import the accounts", "Imported");
+    await next(page, "Import what comes over", "Imported");
   });
 
   await test.step("the shares, the share user and the app here", async () => {

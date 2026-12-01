@@ -147,20 +147,24 @@ export function allCopied(st: MigrationStatus | null | undefined): boolean {
   return transfers.length > 0 && transfers.every((t) => !t.error);
 }
 
+/** The imports that brought something over: those neither failed nor rolled back. */
+function broughtOver(st: MigrationStatus | null | undefined) {
+  return list(st?.imports).filter((r) => r.state !== "rolled_back" && r.state !== "failed");
+}
+
+/** Whether accounts of the plan are waiting to be imported. */
+export function accountsWaiting(st: MigrationStatus | null | undefined): boolean {
+  const done = new Set(broughtOver(st).flatMap((r) => Object.keys(r.accounts ?? {})));
+  return list(st?.plan?.accounts).some((a) => !a.skip && !done.has(a.source));
+}
+
 /**
  * Whether accounts, or the source's own items such as a home server's
  * shares and virtual machines, are waiting to be imported.
  */
 export function importable(st: MigrationStatus | null | undefined): boolean {
-  const imported = list(st?.imports).filter(
-    (r) => r.state !== "rolled_back" && r.state !== "failed",
-  );
-  const done = new Set(imported.flatMap((r) => Object.keys(r.accounts ?? {})));
-  const brought = new Set(imported.flatMap((r) => list(r.serverItems)));
-  return (
-    list(st?.plan?.accounts).some((a) => !a.skip && !done.has(a.source)) ||
-    list(st?.plan?.server).some((key) => !brought.has(key))
-  );
+  const brought = new Set(broughtOver(st).flatMap((r) => list(r.serverItems)));
+  return accountsWaiting(st) || list(st?.plan?.server).some((key) => !brought.has(key));
 }
 
 /** What comes next, from where the migration is. */

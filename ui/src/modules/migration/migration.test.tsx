@@ -350,6 +350,7 @@ function panel() {
     },
     "GET /api/v1/changesets": () => json({ changeSets: [] }),
     [`GET /api/v1/migration/migrations/${copied.id}`]: () => json(copied),
+    [`GET /api/v1/migration/migrations/${homeImported.id}`]: () => json(homeImported),
   });
   return { api, sent };
 }
@@ -371,6 +372,26 @@ const copied: Migration = {
         unreadable: 1,
         ownersKept: 2,
         syncedAt: "2026-10-26T10:30:00Z",
+      },
+    ],
+  },
+} as unknown as Migration;
+
+// The home server once its share and VM are imported, with no accounts.
+const homeImported: Migration = {
+  ...tower,
+  id: "mig_01k000000000000000000000c8",
+  status: {
+    ...tower.status,
+    stage: "imported",
+    plan: { accounts: [], server: ["share:photos", "vm:Debian"], sizeBytes: 54_000_000 },
+    imports: [
+      {
+        changeSet: "chg_3",
+        at: "2026-10-26T11:00:00Z",
+        accounts: {},
+        serverItems: ["share:photos", "vm:Debian"],
+        state: "loaded",
       },
     ],
   },
@@ -1081,6 +1102,29 @@ describe("the migrations", () => {
     expect(body.spec.name).toBe("Old VPS");
   });
 
+  it("show a home server's plan and import by the server's own items, with no accounts", async () => {
+    const user = userEvent.setup();
+    const { api } = panel();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: `/migration/${homeImported.id}`,
+      api,
+      states: { migration: "on" },
+    });
+    await screen.findByRole("heading", { level: 1, name: "Tower" });
+    const plan = screen.getByRole("tabpanel", { name: "Plan" });
+    expect(within(plan).queryByRole("heading", { name: "Accounts" })).not.toBeInTheDocument();
+    expect(within(plan).queryByRole("table")).not.toBeInTheDocument();
+    // What comes over says how much it is, as the accounts would.
+    const comes = within(plan).getByRole("heading", { name: "What comes over" });
+    expect(comes.closest("[data-slot=card]")).toHaveTextContent("54 MB of data comes over");
+    await user.click(screen.getByRole("tab", { name: "Copies" }));
+    const copies = screen.getByRole("tabpanel", { name: "Copies" });
+    expect(within(copies).getByText("The server's own: 2 items")).toBeInTheDocument();
+    expect(within(copies).queryByText(/accounts?$/)).not.toBeInTheDocument();
+  });
+
   it("keep the words in each of a copy's cells apart", async () => {
     const user = userEvent.setup();
     const { api } = panel();
@@ -1114,7 +1158,8 @@ describe("the migrations", () => {
       states: { migration: "on" },
     });
     await screen.findByRole("heading", { level: 1, name: "Tower" });
-    expect(screen.getByRole("button", { name: "Import the accounts" })).toBeInTheDocument();
+    // It has no accounts to import, only the server's own items.
+    expect(screen.getByRole("button", { name: "Import what comes over" })).toBeInTheDocument();
     await user.click(screen.getByText("The server's own: 2 of 2"));
     await user.click(screen.getByRole("checkbox", { name: "Debian virtual machines" }));
     expect(screen.getByText("The server's own: 1 of 2")).toBeInTheDocument();
