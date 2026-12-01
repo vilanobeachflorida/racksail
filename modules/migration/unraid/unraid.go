@@ -591,23 +591,54 @@ func parseTop(out []byte) (folders, loose map[string][]string) {
 // long leaves few of them unmeasured.
 const duBatch = 20
 
+// duSlowPaths is how many paths measured alone may fail, each after as
+// long as a command may take, before the rest of the batches du couldn't
+// finish are left unsized rather than the scan waiting on each of their
+// paths.
+const duSlowPaths = 2
+
 // measure sizes paths of the server with du. A batch du can't finish, as
-// one of a share of millions of files that takes longer than a command
-// may, leaves its paths unsized for the plan to say, rather than failing
+// one with a share of millions of files that takes longer than a command
+// may, has its paths measured one by one, so only those that take too
+// long themselves stay unsized, for the plan to say, rather than failing
 // the scan.
 func (r sshFiles) measure(ctx context.Context, paths []string) (map[string]int64, error) {
 	out := map[string]int64{}
-	for _, batch := range duBatches(paths, duBatch) {
+	// du says whether it finished.
+	du := func(batch []string) (bool, error) {
 		res, err := r.s.Run(ctx, append([]string{duBin, "-sb", "--"}, batch...)...)
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return false, ctx.Err()
 		}
 		if err != nil {
-			continue
+			return false, nil
 		}
 		for p, n := range source.ParseDu(res.Stdout) {
 			if slices.Contains(batch, p) {
 				out[p] = n
+			}
+		}
+		return true, nil
+	}
+	slow := 0
+	for _, batch := range duBatches(paths, duBatch) {
+		done, err := du(batch)
+		if err != nil {
+			return nil, err
+		}
+		if done || len(batch) == 1 {
+			continue
+		}
+		for _, p := range batch {
+			if slow >= duSlowPaths {
+				break
+			}
+			done, err := du([]string{p})
+			if err != nil {
+				return nil, err
+			}
+			if !done {
+				slow++
 			}
 		}
 	}

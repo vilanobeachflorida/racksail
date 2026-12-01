@@ -517,6 +517,78 @@ func TestMigrationFromUnraidOverSSH(t *testing.T) {
 	})
 }
 
+// Over SSH, a du that can't finish has its paths measured one by one, so
+// a share that takes too long to measure leaves only itself unsized, and
+// the plan names it alone; once two paths alone couldn't be measured
+// either, the scan waits on no more of them.
+func TestUnraidSharesMeasuredAlone(t *testing.T) {
+	storage := newUnraidStorage()
+	f := newFlowWith(t, "192.0.2.177", fixtures.Unraid(), nil, modulestest.StandIn("storage", capabilities.Storage.Provide(storage)))
+	f.TurnOn(t, "storage")
+	var slow []string
+	var measured [][]string
+	f.src.Sim.Exec = func(argv []string, _ []byte) (remote.SimOutput, bool) {
+		if path.Base(argv[0]) != "du" {
+			return remote.SimOutput{}, false
+		}
+		paths := slices.DeleteFunc(slices.Clone(argv[1:]), func(a string) bool { return strings.HasPrefix(a, "-") })
+		measured = append(measured, paths)
+		// As a share of millions of files, which du can't measure in the
+		// time a command has.
+		if slices.ContainsFunc(paths, func(p string) bool { return slices.Contains(slow, p) }) {
+			return remote.SimOutput{Code: 255, Stderr: []byte("Timeout, server not responding.\n")}, true
+		}
+		return remote.SimOutput{}, false
+	}
+	_, keys, err := remote.LookupHostKeys(context.Background(), f.Agent, f.src.Addr.String(), 0, nil)
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("host keys %+v: %v", keys, err)
+	}
+	id := createUnraidMigration(t, f, source.Settings{Reach: source.ReachSSH,
+		SSH: &source.SSHSettings{Host: f.src.Addr.String(), User: "root", HostKey: keys[0].Fingerprint}},
+		map[string]string{"settings.ssh.password": f.src.Info.Passwords["root"]})
+	unsized := func() string {
+		t.Helper()
+		f.act(t, id, ActionScan, nil)
+		inv := f.get(t, id).Status.Inventory
+		if inv == nil {
+			t.Fatal("the scan has no inventory")
+		}
+		for _, w := range inv.Warnings {
+			if strings.Contains(w.Message, "couldn't be measured on the old server, so the plan can't say") {
+				return w.Message
+			}
+		}
+		return ""
+	}
+
+	// The shares are measured in one batch, which fails for media; the
+	// others are measured alone, so the plan names media alone.
+	slow = []string{"/mnt/user/media"}
+	if msg := unsized(); !strings.Contains(msg, "The sizes of the share media couldn't be measured") {
+		t.Fatalf("the plan says %q of what wasn't measured", msg)
+	}
+	if !slices.ContainsFunc(measured, func(paths []string) bool { return len(paths) > 1 && slices.Contains(paths, "/mnt/user/media") }) {
+		t.Errorf("the shares weren't measured together first: %q", measured)
+	}
+
+	// With every share too slow, the scan gives up on them after two.
+	measured = nil
+	slow = []string{"/mnt/user/appdata", "/mnt/user/domains", "/mnt/user/media", "/mnt/user/system"}
+	if msg := unsized(); !strings.Contains(msg, "the share media") || !strings.Contains(msg, "the share system") {
+		t.Errorf("the plan says %q of what wasn't measured", msg)
+	}
+	alone := 0
+	for _, paths := range measured {
+		if len(paths) == 1 && slices.Contains(slow, paths[0]) {
+			alone++
+		}
+	}
+	if alone != 2 {
+		t.Errorf("%d slow shares were measured alone, want 2: %q", alone, measured)
+	}
+}
+
 // setDiskOwners gives the old disks' files, by their paths below where
 // they are mounted, numeric owners, as Unraid's are.
 func setDiskOwners(t *testing.T, f *flow, owners map[string][2]int) {
