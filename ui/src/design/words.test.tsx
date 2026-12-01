@@ -17,7 +17,7 @@ describe("what is known of something", () => {
   it("is in the words of the person's language", () => {
     const french = createIntl({
       locale: "fr",
-      messages: { "design.details": "{first}, {then}" },
+      messages: { "design.joinedDetails": "{first}, {then}" },
       onError: () => {},
     });
     expect(joinDetails(french, ["S3", "eu-west", "daily"])).toBe("S3, eu-west, daily");

@@ -137,5 +137,5 @@
   "design.form.badJSON": "This isn't valid JSON yet.",
   "design.form.hasProblems": "{count, plural, one {One field needs attention.} other {# fields need attention.}}",
   "design.form.advanced": "Advanced",
-  "design.details": "{first} · {then}"
+  "design.joinedDetails": "{first} · {then}"
 }

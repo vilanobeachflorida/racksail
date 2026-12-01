@@ -160,7 +160,7 @@ export const designWords = {
   formHasProblems: w("design.form.hasProblems"),
   formAdvanced: w("design.form.advanced"),
 
-  details: w("design.details"),
+  joinedDetails: w("design.joinedDetails"),
 };
 
 /** The design system's words: those the shell has and those of its parts that show only on screens. */
@@ -207,7 +207,8 @@ export function joinDetails(intl: IntlShape, parts: readonly ReactNode[]): React
   return known
     .slice(1)
     .reduce<ReactNode>(
-      (first, then) => design.formatMessage(designWords.details, { first, then }) as ReactNode,
+      (first, then) =>
+        design.formatMessage(designWords.joinedDetails, { first, then }) as ReactNode,
       known[0] ?? "",
     );
 }
