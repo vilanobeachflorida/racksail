@@ -388,9 +388,12 @@ func TestMediaPastTheCheckIsReadOnceLive(t *testing.T) {
 	if _, err := e.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000006.zip"}); err != nil {
 		t.Fatalf("the deploy with more media than the check reads in its time = %v", err)
 	}
-	second := e.siteObj(t, blog).Status.Release
-	if second == first || second == "" {
-		t.Fatalf("live %q after the deploy", second)
+	// The check once live may roll the release back before the deploy has
+	// settled, so the release that went live is the one it was started
+	// for rather than the one live now.
+	second := e.checkedRelease(t, first)
+	if second == "" {
+		t.Fatalf("no release went live after the deploy; %q is live", e.siteObj(t, blog).Status.Release)
 	}
 	e.awaitJob(t, jobRelease, "Check release "+second+" for web shells")
 	if check := e.releaseCheck(t, "Check release "+second+" for web shells"); check.Rollback == "" {
@@ -403,6 +406,26 @@ func TestMediaPastTheCheckIsReadOnceLive(t *testing.T) {
 	if len(found) != 1 || path.Base(found[0].Path) != "zz-shell.jpg" {
 		t.Fatalf("findings = %+v", found)
 	}
+}
+
+// checkedRelease is the release other than not that a check once live was
+// started for, which only a release going live starts.
+func (e *webEnv) checkedRelease(t *testing.T, not string) string {
+	t.Helper()
+	list, _, err := e.Queue.List(ctx, jobs.Filter{Type: jobRelease, Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, j := range list {
+		name, ok := strings.CutPrefix(j.Title, "Check release ")
+		if !ok {
+			continue
+		}
+		if r, ok := strings.CutSuffix(name, " for web shells"); ok && r != not {
+			return r
+		}
+	}
+	return ""
 }
 
 // zipInOrder is an archive of the files given, in the order given.
