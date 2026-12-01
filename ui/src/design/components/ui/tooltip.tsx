@@ -185,6 +185,9 @@ export function Tooltip({
   const trigger = useRef<HTMLElement>(null);
   const timer = useRef(0);
   const pressing = useRef(false);
+  // Whether the pointer has already opened this tooltip since it came over
+  // the control: once closed, it stays closed until the pointer leaves.
+  const pointed = useRef(false);
   const [state, setState] = useState<OpenState | null>(null);
   // This tooltip as the group knows it, the same object on every render.
   const self = useRef({ close: () => {} }).current;
@@ -245,9 +248,10 @@ export function Tooltip({
   );
 
   const onPointerMove = (event: PointerEvent) => {
-    if (event.pointerType === "touch" || state !== null || timer.current || pressing.current) {
+    if (event.pointerType === "touch" || pointed.current || state !== null || pressing.current) {
       return;
     }
+    pointed.current = true;
     if (group.shown || Date.now() < group.warmUntil) {
       open("instant-open");
       return;
@@ -273,7 +277,10 @@ export function Tooltip({
         ref={trigger}
         aria-describedby={shown ? id : undefined}
         onPointerMove={onPointerMove}
-        onPointerLeave={close}
+        onPointerLeave={() => {
+          pointed.current = false;
+          close();
+        }}
         onPointerDown={onPointerDown}
         onClick={close}
         onFocus={() => {

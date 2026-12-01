@@ -50,6 +50,26 @@ describe("tooltips", () => {
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
 
+  it("stay closed once closed until the pointer leaves", async () => {
+    renderWithProviders(
+      <Tooltip content="Search">
+        <Button aria-label="Search">S</Button>
+      </Tooltip>,
+    );
+    const button = screen.getByRole("button", { name: "Search" });
+    await userEvent.hover(button);
+    expect(await screen.findByRole("tooltip")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    await userEvent.pointer({ target: button, coords: { clientX: 4, clientY: 4 } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+
+    await userEvent.unhover(button);
+    await userEvent.hover(button);
+    expect(await screen.findByRole("tooltip")).toBeInTheDocument();
+  });
+
   it("close on Escape, and when their control is pressed without opening again", async () => {
     renderWithProviders(
       <Tooltip content="Help">
