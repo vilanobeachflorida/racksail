@@ -1142,6 +1142,18 @@ func TestCatchAllOfMailService(t *testing.T) {
 	if !lost(inv) || unread(inv) {
 		t.Errorf("warnings = %+v", inv.Warnings)
 	}
+	// A Plesk without the domains' table has its mail service's alone.
+	Queries["catchAll"] = "SELECT p.dom_id, p.param, p.val FROM dom_param_of_another_plesk p"
+	if inv, err = imp.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := catchAlls(inv), map[string]string{"example.com": "sales@example.com", "example.net": "office@example.net", "example.info": ""}; !maps.Equal(got, want) {
+		t.Errorf("the mail service's catch-alls alone = %v, want %v", got, want)
+	}
+	if !lost(inv) || unread(inv) {
+		t.Errorf("warnings = %+v", inv.Warnings)
+	}
+	Queries["catchAll"] = saved["catchAll"]
 	// A Plesk without those tables has its domains' own.
 	Queries["catchAllService"] = "SELECT s.dom_id, p.parameter, p.value FROM DomainServices_of_another_plesk s"
 	if inv, err = imp.Scan(ctx); err != nil {
