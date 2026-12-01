@@ -19,7 +19,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/danielgtaylor/huma/v2"
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
@@ -37,18 +36,18 @@ import (
 // everything registered in it at runtime: every operation and stage of
 // every kind, and every module, has its hook points; the operations it
 // serves are those of the API document, which the permission matrix
-// covers, each with a summary, a description and a description of every
-// field it takes and answers with; every capability a module's manifest
-// needs has a provider, and of the capabilities with a contract, a module
-// provides those its manifest lists; a kind whose module contributes the
-// data its resources hold, and that an account can own, has that data
-// exported with the account's archive unless it says why not, and no kind
-// that opts out of backups has its data contributed or exported; and every
-// kind has the words the screens show for it in catalogs those screens
-// load, so they can be translated: its names, description, groups and
-// actions, what its actions' forms ask and their results say and, for
-// every kind the generic screens show, the labels, help and values of its
-// spec's and status's fields.
+// covers and TestEveryOperationIsDescribed holds to a summary, a
+// description and a description of every field; every capability a
+// module's manifest needs has a provider, and of the capabilities with a
+// contract, a module provides those its manifest lists; a kind whose
+// module contributes the data its resources hold, and that an account can
+// own, has that data exported with the account's archive unless it says
+// why not, and no kind that opts out of backups has its data contributed
+// or exported; and every kind has the words the screens show for it in
+// catalogs those screens load, so they can be translated: its names,
+// description, groups and actions, what its actions' forms ask and their
+// results say and, for every kind the generic screens show, the labels,
+// help and values of its spec's and status's fields.
 func TestEverythingRegisteredIsCovered(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -130,21 +129,6 @@ func TestEverythingRegisteredIsCovered(t *testing.T) {
 		}
 		if problems := api.CheckMatrix(served, kinds); len(problems) > 0 {
 			t.Errorf("operations the permission matrix doesn't cover:\n%s", strings.Join(problems, "\n"))
-		}
-		// What the API reference, the command line's help and the
-		// assistant's tools say of an operation and of every field it takes
-		// and answers with.
-		fields := 0
-		for _, op := range served {
-			if strings.TrimSpace(op.Summary) == "" || strings.TrimSpace(op.Description) == "" {
-				t.Errorf("%s has no summary or no description", op.ID)
-			}
-			for _, field := range undescribedFields(srv.API().OpenAPI().Components, &fields, op.Request, op.Response, op.Output) {
-				t.Errorf("%s: %s has no description", op.ID, field)
-			}
-		}
-		if fields < 5000 {
-			t.Errorf("only %d fields of operations were checked", fields)
 		}
 	})
 
@@ -354,57 +338,6 @@ func TestEverythingRegisteredIsCovered(t *testing.T) {
 			}
 		}
 	})
-}
-
-// undescribedFields are the fields of the named schemas of an API
-// document's components without a description, following their references
-// once each, with checked counting every field looked at.
-func undescribedFields(components *huma.Components, checked *int, names ...string) []string {
-	schemas := components.Schemas.Map()
-	var missing []string
-	seen := map[string]bool{}
-	var schema func(s *huma.Schema, at string)
-	named := func(name string) {
-		if name == "" || seen[name] {
-			return
-		}
-		seen[name] = true
-		schema(schemas[name], name)
-	}
-	schema = func(s *huma.Schema, at string) {
-		if s == nil {
-			return
-		}
-		if s.Ref != "" {
-			named(strings.TrimPrefix(s.Ref, "#/components/schemas/"))
-			return
-		}
-		for _, key := range slices.Sorted(maps.Keys(s.Properties)) {
-			p := s.Properties[key]
-			if key == "$schema" {
-				continue
-			}
-			*checked++
-			// A reference is described where it points.
-			if p.Ref == "" && strings.TrimSpace(p.Description) == "" {
-				missing = append(missing, at+"."+key)
-			}
-			schema(p, at+"."+key)
-		}
-		schema(s.Items, at+"[]")
-		if more, ok := s.AdditionalProperties.(*huma.Schema); ok {
-			schema(more, at+"{}")
-		}
-		for _, alternatives := range [][]*huma.Schema{s.OneOf, s.AnyOf, s.AllOf} {
-			for _, alt := range alternatives {
-				schema(alt, at)
-			}
-		}
-	}
-	for _, name := range names {
-		named(name)
-	}
-	return missing
 }
 
 // commonStatus are the fields of every kind's status, which the screens
