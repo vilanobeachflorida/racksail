@@ -1025,6 +1025,24 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 				t.Errorf("uninstalling %s without its data kept the network %s", id, n.Spec.Name)
 			}
 		}
+		// What stays holds the names the recipe gives it, so the item can't
+		// be installed again until that is removed, as its notes say, and
+		// one uninstalled without its data can.
+		req, err = h.installRequest(t, id, homeMore[id], id == "plex")
+		if err == nil {
+			var cs *changeset.ChangeSet
+			if cs, err = h.Submit(t, req); err == nil && cs.State != changeset.StateApplied {
+				err = errors.New(cs.Error)
+			}
+		}
+		switch {
+		case keep && !containers.ErrNameClash.Is(err) && !containers.ErrNameTaken.Is(err):
+			t.Errorf("installing %s again while what it kept is there wasn't refused for its name: %v", id, err)
+		case !keep && err != nil:
+			t.Errorf("installing %s again after uninstalling it without its data: %s", id, homeError(err))
+		case !keep:
+			h.Settle(t)
+		}
 	}
 	for id, dir := range h.shares {
 		if _, err := h.Store.Get(ctx, id); err != nil {

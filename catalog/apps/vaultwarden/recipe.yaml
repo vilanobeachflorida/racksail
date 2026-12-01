@@ -91,8 +91,10 @@ upgrade:
 uninstall:
   keepData: true
   notes: >-
-    The vaults, attachments and the server's keys are kept unless you choose otherwise; without the keys the
-    clients have to sign in again.
+    Unless you choose to remove the data, the app itself is kept, still running and serving the vaults, with their
+    attachments and the server's keys. It stays on the Containers page, where you can stop it, or remove it, which
+    deletes its data after a snapshot; until then Vaultwarden can't be installed again. Once the keys are gone,
+    the clients have to sign in again.
 tests:
   inputs: {domain: vault.example.test, adminToken: correct-horse-battery-staple}
   timeoutSeconds: 600
