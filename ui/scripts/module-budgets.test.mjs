@@ -1,12 +1,16 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import { compressedSize } from "./bundle-budget.mjs";
-import { loads, moduleBudgets, moduleChunks, moduleSizes } from "./module-budgets.mjs";
+import { loads, moduleBudgets, moduleChunks, moduleSizes, screenLoads } from "./module-budgets.mjs";
+
+/**
+ * @typedef {import("./bundle-budget.mjs").Chunk & { dynamicImports?: string[] }} Chunk
+ */
 
 /**
  * @param {string} fileName
- * @param {Partial<import("./bundle-budget.mjs").Chunk>} [extra]
- * @returns {import("./bundle-budget.mjs").Chunk}
+ * @param {Partial<Chunk>} [extra]
+ * @returns {Chunk}
  */
 const chunk = (fileName, extra = {}) => ({
   type: "chunk",
@@ -47,8 +51,19 @@ const bundle = {
     imports: ["table.js", "commands.js", "shared.js"],
     viteMetadata: { importedCss: new Set(["sites.css"]) },
   }),
-  "site.js": lazy("site.js", "/ui/src/modules/web/screens/site.tsx", ["table.js"]),
+  "site.js": lazy("site.js", "/ui/src/modules/web/screens/site.tsx", ["table.js", "catalog.js"]),
   "table.js": chunk("table.js"),
+  // The screens' words, which load as a screen that asks for them renders.
+  "catalog.js": chunk("catalog.js", { dynamicImports: ["screens-en.js", "screens-de.js"] }),
+  "screens-en.js": chunk("screens-en.js", {
+    isDynamicEntry: true,
+    facadeModuleId: "/ui/src/modules/web/screens/messages/en.json",
+    code: JSON.stringify(
+      Object.fromEntries(
+        Array.from({ length: 200 }, (_, i) => [`web.${i}`, `Word ${(i * 7919) % 10007}`]),
+      ),
+    ),
+  }),
   "sites.css": { type: "asset", fileName: "sites.css", source: ".b{color:var(--rs-text)}" },
   "screens-de.js": lazy("screens-de.js", "/ui/src/modules/web/screens/messages/de.json"),
   "zones.js": lazy("zones.js", "C:\\ui\\src\\modules\\dns\\screens\\zones.tsx", ["missing.js"]),
@@ -79,11 +94,25 @@ describe("the module budgets", () => {
     ]);
   });
 
-  it("finds each module's rest and screens, leaving the shell's files and other languages out", () => {
+  it("finds each module's rest, words and screens, leaving the shell's files and other languages out", () => {
     expect(Object.fromEntries(moduleChunks(bundle))).toEqual({
-      web: { rest: ["rest.js", "rest-en.js"], screens: ["sites.js", "site.js"] },
-      dns: { rest: [], screens: ["zones.js"] },
+      web: {
+        rest: ["rest.js", "rest-en.js"],
+        words: ["screens-en.js"],
+        screens: ["sites.js", "site.js"],
+      },
+      dns: { rest: [], words: [], screens: ["zones.js"] },
     });
+  });
+
+  it("adds to a screen the module's words it loads lazily, and no other language's", () => {
+    expect([...screenLoads(bundle, "site.js", ["screens-en.js"])].sort()).toEqual([
+      "catalog.js",
+      "screens-en.js",
+      "site.js",
+      "table.js",
+    ]);
+    expect([...screenLoads(bundle, "sites.js", ["screens-en.js"])]).not.toContain("screens-en.js");
   });
 
   it("counts what the shell loaded once, and the rest before a module's screens", () => {
@@ -93,7 +122,7 @@ describe("the module budgets", () => {
         module: "web",
         rest: sizeOf(["rest.js", "commands.js", "rest-en.js"]),
         screens: [
-          { file: "site.js", size: sizeOf(["site.js", "table.js"]) },
+          { file: "site.js", size: sizeOf(["site.js", "table.js", "catalog.js", "screens-en.js"]) },
           { file: "sites.js", size: sizeOf(["sites.js", "table.js", "sites.css"]) },
         ],
       },
@@ -114,18 +143,20 @@ describe("the module budgets", () => {
         bundle,
       );
     const rest = sizeOf(["rest.js", "commands.js", "rest-en.js"]);
-    const sites = sizeOf(["sites.js", "table.js", "sites.css"]);
-    expect(() => run({ rest: rest - 1, screen: sites })).toThrow(
+    // The screen with its words is the largest.
+    const site = sizeOf(["site.js", "table.js", "catalog.js", "screens-en.js"]);
+    expect(site).toBeGreaterThan(sizeOf(["sites.js", "table.js", "sites.css"]));
+    expect(() => run({ rest: rest - 1, screen: site })).toThrow(
       /rest loads at most .* \(web\), of a .* budget.*over budget:\n +[\d.]+ KB {2}the web module's rest$/s,
     );
-    expect(() => run({ rest, screen: sites - 1 })).toThrow(
-      /screens at most .* \(web, sites\.js\).*over budget:\n +[\d.]+ KB {2}sites\.js, a screen of the web module$/s,
+    expect(() => run({ rest, screen: site - 1 })).toThrow(
+      /screens at most .* \(web, site\.js\).*over budget:\n +[\d.]+ KB {2}site\.js, a screen of the web module$/s,
     );
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    expect(() => run({ rest, screen: sites })).not.toThrow();
+    expect(() => run({ rest, screen: site })).not.toThrow();
     expect(log).toHaveBeenCalledWith(
       `a module's rest loads at most ${(rest / 1000).toFixed(1)} KB compressed (web), of a ${(rest / 1000).toFixed(1)} KB budget, ` +
-        `and one of its screens at most ${(sites / 1000).toFixed(1)} KB (web, sites.js), of ${(sites / 1000).toFixed(1)} KB.`,
+        `and one of its screens at most ${(site / 1000).toFixed(1)} KB (web, site.js), of ${(site / 1000).toFixed(1)} KB.`,
     );
   });
 });

@@ -77,7 +77,7 @@ On Linux, a sample is the process's working set: the harness clears its pages' r
 
 The report, in `build/budgets/`, gives each check's measurement against its budget, as `report.txt` and `report.json`, next to each scenario's panel log, `<scenario>.log`. A missed budget, or a run that stops before it has measured everything, fails `make budgets`. `BUDGETS_FLAGS` passes options on: `-scenarios core,web` runs only those, `-settle`, `-samples` and `-every` change the memory measurement, `-requests` how often each read is timed, and `-keep` keeps the data directories, whose paths it logs.
 
-The UI's budgets are held by `npm run build`, which `make check` runs: the first screen's 250 KB, and each module's, 20 KB compressed for its rest and 200 KB for each of its screens beyond the shell and the rest ([conventions.md](../docs/architecture/conventions.md)).
+The UI's budgets are held by `npm run build`, which `make check` runs: the first screen's 250 KB, and each module's, 20 KB compressed for its rest and 200 KB for each of its screens, with the words it may load, beyond the shell and the rest ([conventions.md](../docs/architecture/conventions.md)).
 
 ## Installing on a virtual machine
 

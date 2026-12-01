@@ -1,17 +1,18 @@
 // Holds each module to its budgets (docs/architecture/conventions.md), the
 // way bundle-budget.mjs holds the first screen to its own: what turning a
 // module on adds to every page, its rest with the English words that load
-// with it, and what each of its screens then adds as it opens, compressed.
-// What the shell loads before it renders, every module's entry file among
-// it, is the first screen's and doesn't count again; neither does a
-// module's rest for its screens, since it loads first.
+// with it, and what each of its screens then adds as it opens, with the
+// English words it may load as it renders, compressed. What the shell loads
+// before it renders, every module's entry file among it, is the first
+// screen's and doesn't count again; neither does a module's rest for its
+// screens, since it loads first.
 
 import { compressedSize, firstLoad } from "./bundle-budget.mjs";
 
 /**
  * @typedef {import("./bundle-budget.mjs").Bundle} Bundle
- * @typedef {import("./bundle-budget.mjs").Chunk} Chunk
- * @typedef {{ rest: string[], screens: string[] }} ModuleChunks
+ * @typedef {import("./bundle-budget.mjs").Chunk & { dynamicImports?: string[] }} Chunk
+ * @typedef {{ rest: string[], words: string[], screens: string[] }} ModuleChunks
  * @typedef {{ module: string, rest: number, screens: { file: string, size: number }[] }} ModuleSizes
  */
 
@@ -48,11 +49,15 @@ const notTheModules = /^(?:index\.tsx?|messages\/[^/]+\.json|messages\/errors\/.
 const restFiles = /^(?:rest\.tsx?|messages\/rest\/en\.json)$/;
 // Catalogs of other languages than English, wherever a module keeps them.
 const otherLanguage = /(?:^|\/)messages\/(?:.+\/)?(?!en\.json$)[^/]+\.json$/;
+// The English catalogs a module's screens load as they render, beside its
+// entry's and its rest's, such as its screens' words or a card's.
+const words = /(?:^|\/)messages\/(?:.+\/)?en\.json$/;
 
 /**
  * The lazily loaded chunks of each module, by its ID: its rest and the
- * English words that load with it, and everything else it loads when it's
- * needed, its screens, cards, tabs and settings pages.
+ * English words that load with it, the English words its screens load as
+ * they render, and everything else it loads when it's needed, its screens,
+ * cards, tabs and settings pages.
  * @param {Bundle} bundle
  * @returns {Map<string, ModuleChunks>}
  */
@@ -68,10 +73,12 @@ export function moduleChunks(bundle) {
       continue;
     }
     const [, id, path] = match;
-    const chunks = modules.get(id) ?? { rest: [], screens: [] };
+    const chunks = modules.get(id) ?? { rest: [], words: [], screens: [] };
     modules.set(id, chunks);
     if (restFiles.test(path)) {
       chunks.rest.push(item.fileName);
+    } else if (words.test(path)) {
+      chunks.words.push(item.fileName);
     } else if (!otherLanguage.test(path)) {
       chunks.screens.push(item.fileName);
     }
@@ -80,8 +87,37 @@ export function moduleChunks(bundle) {
 }
 
 /**
+ * The files a module's screen downloads as it opens and renders: what it
+ * loads, and the module's English catalogs that what it loads imports
+ * lazily. Which of them it asks for is only known as it runs, so each
+ * counts toward every screen that could load it.
+ * @param {Bundle} bundle
+ * @param {string} file
+ * @param {readonly string[]} catalogs the module's English catalogs beside its entry's and its rest's
+ * @returns {Set<string>}
+ */
+export function screenLoads(bundle, file, catalogs) {
+  const files = loads(bundle, file);
+  for (const loaded of [...files]) {
+    const item = bundle[loaded];
+    if (item?.type !== "chunk") {
+      continue;
+    }
+    /** @type {Chunk} */
+    const chunk = item;
+    for (const imported of chunk.dynamicImports ?? []) {
+      if (catalogs.includes(imported)) {
+        loads(bundle, imported, files);
+      }
+    }
+  }
+  return files;
+}
+
+/**
  * What each module adds, compressed: its rest beyond what the shell loads,
- * and each of its screens beyond the shell and the rest.
+ * and each of its screens, with the words it loads, beyond the shell and
+ * the rest.
  * @param {Bundle} bundle
  * @param {readonly RegExp[]} atStart the modules, by path, that the shell loads lazily before it renders
  * @returns {ModuleSizes[]}
@@ -113,7 +149,7 @@ export function moduleSizes(bundle, atStart) {
         rest: added(rest, shell),
         screens: chunks.screens
           .sort()
-          .map((file) => ({ file, size: added(loads(bundle, file), before) })),
+          .map((file) => ({ file, size: added(screenLoads(bundle, file, chunks.words), before) })),
       };
     });
 }
