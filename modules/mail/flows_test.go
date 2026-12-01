@@ -22,6 +22,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/modules/mail/mailauth"
 	"github.com/vilanobeachflorida/racksail/modules/mail/render"
+	"github.com/vilanobeachflorida/racksail/spec"
 )
 
 // mailEnv is a panel with mail on and the use of mailUse applied.
@@ -320,6 +321,7 @@ func TestMailFlows(t *testing.T) {
 		a := &archive{m: e.mod}
 		var items []capabilities.ArchiveItem
 		var secrets []capabilities.ArchiveSecret
+		var contents []capabilities.ArchiveContent
 		resources := map[store.ID]capabilities.ArchivedResource{}
 		for _, kind := range a.Kinds() {
 			page, err := e.Store.List(ctx, store.Query{Kind: kind, Limit: 100})
@@ -333,6 +335,7 @@ func TestMailFlows(t *testing.T) {
 				}
 				items = append(items, out.Items...)
 				secrets = append(secrets, out.Secrets...)
+				contents = append(contents, out.Contents...)
 				resources[r.ID] = capabilities.ArchivedResource{Kind: r.Kind, ID: r.ID, Spec: r.Spec}
 				if kind == kindMailbox && (len(out.Contents) != 1 || len(out.Steps) == 0) {
 					t.Errorf("the mailbox's mail isn't exported: %+v", out)
@@ -341,6 +344,34 @@ func TestMailFlows(t *testing.T) {
 		}
 		if len(items) != 4 || len(secrets) != 1 || !strings.HasPrefix(secrets[0].Value, "{ARGON2ID}$argon2id$") {
 			t.Fatalf("exported %+v with secrets %+v", items, secrets)
+		}
+		if len(contents) != 1 || contents[0].Path != "data/mail/example.com/jo.tar" {
+			t.Fatalf("the mail is packed as %+v", contents)
+		}
+
+		// What the export says makes a manifest the archive's schema takes.
+		manifest := capabilities.ArchiveManifest{
+			Format: capabilities.ArchiveFormat, CreatedAt: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC),
+			Source:  capabilities.ArchiveSource{Product: capabilities.ProductRacksail, Version: "1.0.0"},
+			Account: capabilities.ArchivedAccount{Slug: "acme", Name: "Acme"},
+			Items:   items,
+		}
+		for _, r := range resources {
+			manifest.Resources = append(manifest.Resources, r)
+		}
+		for _, c := range contents {
+			c.SHA256, c.Size = strings.Repeat("0", 64), 10240
+			manifest.Contents = append(manifest.Contents, c)
+		}
+		if err := manifest.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := spec.ValidateJSON(spec.Archive, raw); err != nil {
+			t.Fatal(err)
 		}
 		other := e.Account(t)
 		plan, err := a.Import(ctx, e.Store, capabilities.ArchiveImport{
@@ -451,4 +482,36 @@ func TestCyrusSendsSignedIn(t *testing.T) {
 		t.Error("Rspamd signs by its own rules")
 	}
 	e.RequireUnit(t, render.AuthSocketUnit(mailauth.SocketPostfixCyrusSASL), "active")
+}
+
+// Archives' paths can't have an @, so a mailbox's mail is under its domain,
+// and what else its local part has that they can't is written out in hex,
+// without two mailboxes ever sharing a file.
+func TestArchiveMailNames(t *testing.T) {
+	for address, want := range map[string]string{
+		"jo@example.com":            "example.com/jo",
+		"Jo.Smith@Example.COM":      "example.com/jo.smith",
+		"x-y.z@mail.example.org":    "mail.example.org/x-y.z",
+		"-x@example.com":            "example.com/_2dx",
+		"a_b@example.com":           "example.com/a_5fb",
+		"a+tag@example.com":         "example.com/a_2btag",
+		"o'neil@example.com":        "example.com/o_27neil",
+		"a_2b@example.com":          "example.com/a_5f2b",
+		"a+@example.com":            "example.com/a_2b",
+		"{}|~^=?!#$%&*@example.com": "example.com/_7b_7d_7c_7e_5e_3d_3f_21_23_24_25_26_2a",
+	} {
+		domain, local, err := archiveMailName(address)
+		if err != nil || domain+"/"+local != want {
+			t.Errorf("%s: %s/%s, %v", address, domain, local, err)
+			continue
+		}
+		if err := capabilities.CleanArchivePath("data/mail/" + domain + "/" + local + ".tar"); err != nil {
+			t.Errorf("%s: %v", address, err)
+		}
+	}
+	for _, bad := range []string{"", "jo", "jo@", "@example.com", "a/b@example.com"} {
+		if _, _, err := archiveMailName(bad); err == nil {
+			t.Errorf("%q has a name", bad)
+		}
+	}
 }
