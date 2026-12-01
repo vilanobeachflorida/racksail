@@ -689,7 +689,9 @@ var homeChecks = map[string]homeCheck{
 	"vaultwarden": func(t *testing.T, h *homeEnv, apps map[string]*homeApp) {
 		c, _ := h.container(t, apps["app"])
 		vars := homeVars(c)
-		if vars["DOMAIN"] != "https://vault.example.test" || vars["SIGNUPS_ALLOWED"] != "false" || vars["ADMIN_TOKEN"] != "correct-horse-battery-staple" {
+		// The admin token was given as an Argon2 PHC string, which reaches
+		// Vaultwarden as it is, so it never holds the token itself.
+		if vars["DOMAIN"] != "https://vault.example.test" || vars["SIGNUPS_ALLOWED"] != "false" || vars["ADMIN_TOKEN"] != homeAdminTokenHash {
 			t.Errorf("Vaultwarden's variables %v", vars)
 		}
 		// Sign-ins are told apart by the address the edge says they came
@@ -954,7 +956,13 @@ var homeMore = map[string]map[string]any{
 	// Two languages beyond the five Paperless comes with, one of them with
 	// a script.
 	"paperless-ngx": {"ocrLanguage": "deu+por+chi_sim"},
+	"vaultwarden":   {"adminToken": homeAdminTokenHash},
 }
+
+// homeAdminTokenHash is an Argon2 PHC string of an admin token, as
+// `vaultwarden hash` makes them, which Vaultwarden takes in place of the
+// token.
+const homeAdminTokenHash = "$argon2id$v=19$m=65540,t=3,p=4$bm90LWEtcmVhbC1zYWx0LWF0LWFsbA$Wq3HcdTjyM9L1dV8oQ5o2dAb8f0rCj1oZ2mR4tYx6uE"
 
 // host is where an app is served, as its install test and homeMore say.
 func (h *homeEnv) host(t *testing.T, id string) string {

@@ -31,7 +31,11 @@ inputs:
   - name: adminToken
     type: password
     label: Admin page token
-    description: What opens the admin page at /admin, where you invite people and change settings. Use at least 20 characters.
+    description: >-
+      What opens the admin page at /admin, where you invite people and change settings. Use at least 20
+      characters. Better still, give an Argon2 PHC string of it, starting with $argon2id$, as `vaultwarden hash`
+      or the argon2 command makes one: the container then holds only the hash, Vaultwarden stops warning about a
+      plain token each time it starts, and you sign in to /admin with the token itself.
     required: true
     pattern: ".{20,256}"
   - name: signups
