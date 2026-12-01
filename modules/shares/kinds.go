@@ -196,6 +196,7 @@ var User = store.Define[UserSpec, UserStatus](store.KindInfo{
 			"groups":   {Widget: "resource", Kind: "shares.group"},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validateUser)
 
 // Group is shares.group.
@@ -211,6 +212,7 @@ var Group = store.Define[GroupSpec, GroupStatus](store.KindInfo{
 		Columns: []store.Column{{Field: "spec.description"}, {Field: "status.members"}, {Field: "status.phase", Format: "status"}},
 		Fields:  map[string]store.FieldHint{"name": {Order: 0, CreateOnly: true}},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validateGroup)
 
 // defaultShare fills in what a new share leaves out: SMB, and guests kept

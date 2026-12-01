@@ -10304,9 +10304,18 @@
             "description": "Whether the address is in the range carriers use for their own NAT",
             "type": "boolean"
           },
-          "error": {
-            "description": "Why no address was found, such as a connection without IPv6",
+          "code": {
+            "description": "The error code that translates the error",
             "type": "string"
+          },
+          "error": {
+            "description": "Why no address was found, such as a connection without IPv6, in English",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
           },
           "source": {
             "description": "The service that answered",

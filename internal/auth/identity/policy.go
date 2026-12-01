@@ -53,7 +53,7 @@ var PolicyKind = store.Define[SignInPolicySpec, SignInPolicyStatus](store.KindIn
 			{Name: "Access", Fields: []string{"requireTwoFactor", "allowFrom", "signInAlerts", "tokenMaxDays"}},
 		},
 	},
-	Backup: store.Backup{},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validatePolicy)
 
 func init() {

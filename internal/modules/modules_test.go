@@ -3,12 +3,14 @@ package modules
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -221,11 +223,24 @@ func TestKindsBelongToTheirModule(t *testing.T) {
 	}
 }
 
+// Each problem has a code and the values its message names, which the
+// modules page says in the person's language, and the English beside them.
 func TestHardwareProblems(t *testing.T) {
 	man := &Manifest{Hardware: Hardware{Arch: []string{"amd64"}, MinMemoryMB: 2048, MinDiskGB: 100, Features: []string{"kvm", "iommu", "tpm", "uefi"}}}
 	problems := HardwareProblems(man, system.MachineFacts{Arch: "arm64", MemoryBytes: 1 << 30, Disks: []system.DiskFact{{SizeBytes: 20 << 30}}})
-	if len(problems) != 7 {
-		t.Errorf("problems = %v", problems)
+	var codes []i18n.Code
+	for _, p := range problems {
+		codes = append(codes, p.Code)
+	}
+	want := []i18n.Code{ErrNeedsArch.Code, ErrNeedsMemory.Code, ErrNeedsDisk.Code, ErrNeedsKVM.Code, ErrNeedsIOMMU.Code, ErrNeedsTPM.Code, ErrNeedsUEFI.Code}
+	if !slices.Equal(codes, want) {
+		t.Errorf("codes = %v, want %v", codes, want)
+	}
+	if p := problems[1]; p.Message != "it needs 2048 MB of memory, this machine has 1024 MB" || p.Params["needs"] != 2048 || p.Params["has"] != int64(1024) {
+		t.Errorf("memory: %+v", p)
+	}
+	if p := problems[0]; p.Params["needs"] != "amd64" || p.Params["arch"] != "arm64" {
+		t.Errorf("architecture: %+v", p)
 	}
 }
 

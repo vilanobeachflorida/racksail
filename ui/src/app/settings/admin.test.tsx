@@ -1,7 +1,10 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Blocks } from "lucide-react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { shellMessages } from "@/lib/i18n";
+import type { ModuleId } from "@/modules/registry";
+import type { ModuleEntry } from "@/modules/types";
 import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 
@@ -114,6 +117,62 @@ describe("the modules page", () => {
     await user.click(within(dialog).getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(calls).toEqual(["turn_on ?dryRun=true", "apply"]));
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it("names modules and profiles in the person's language", async () => {
+    const user = userEvent.setup();
+    const api = fakeApi({
+      ...shell,
+      "GET /api/v1/modules": () =>
+        json({
+          modules: [
+            {
+              manifest: manifest("notes"),
+              enabled: false,
+              state: "off",
+              usage: { resources: 0 },
+              resource: "mod_notes",
+              needs: ["net"],
+            },
+          ],
+        }),
+      "GET /api/v1/modules/profiles": () =>
+        json({
+          profiles: [
+            { id: "home-server", name: "home server", description: "At home.", modules: ["notes"] },
+          ],
+        }),
+    });
+    // The registry doesn't know the fictional module this file's panel has.
+    // It's off, so the page describes it by its rest's words without
+    // loading the rest.
+    const rest = vi.fn(async () => ({
+      default: { description: { id: "notes.description" }, icon: Blocks },
+    }));
+    const notes: ModuleEntry = { id: "notes" as ModuleId, name: { id: "notes.name" }, rest };
+    renderShell({
+      modules: [notes],
+      states: { ["notes" as ModuleId]: "off" },
+      messages: {
+        ...shellMessages,
+        "notes.name": "Notizen",
+        "notes.description": "Notizen für alle.",
+      },
+      api,
+      path: "/settings/modules",
+    });
+    const card = await screen.findByRole("group", { name: "Notizen" });
+    expect(within(card).getByText("Notizen für alle.")).toBeInTheDocument();
+    expect(rest).not.toHaveBeenCalled();
+    // A module the panel has no screens for keeps its id.
+    expect(within(card).getByText("Needs net, which turn on with it.")).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: "Profile" }));
+    await user.click(await screen.findByRole("option", { name: "Home server" }));
+    expect(
+      await screen.findByText(
+        "Storage, shares, apps and virtual machines for a home or small office.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("asks for the module's name, and offers its resources, before removing it", async () => {
@@ -715,6 +774,92 @@ describe("the notifications page", () => {
     expect(saved?.quietHours).toMatchObject({ start: "22:00", end: "07:00" });
     await user.click(within(dialog).getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(puts).toEqual(["preview", "apply"]));
+  });
+
+  it("names the channel types built in and their settings from the catalogs", async () => {
+    const user = userEvent.setup();
+    // The panel's English differs from the catalogs', which the screen shows
+    // for the types built into the panel, and only for those.
+    const api = fakeApi({
+      ...shell,
+      "GET /api/v1/notifications/preferences": () => json({ email: false }),
+      "GET /api/v1/core/notification-channels": () =>
+        json({
+          items: [
+            {
+              id: "nch_1",
+              kind: "core.notification_channel",
+              revision: 1,
+              generation: 1,
+              scope: { level: "server" },
+              createdAt: "2026-10-15T12:00:00Z",
+              updatedAt: "2026-10-15T12:00:00Z",
+              spec: { name: "Ops", type: "webhook", events: ["*.failed"] },
+            },
+          ],
+        }),
+      "GET /api/v1/core/mail-relays": () => json({ items: [] }),
+      "GET /api/v1/notifications": () => json({ notifications: [] }),
+      "GET /api/v1/notifications/types": () =>
+        json({
+          types: [
+            {
+              name: "webhook",
+              title: "The panel's webhook",
+              description: "The panel's description.",
+              secrets: ["secret"],
+              schema: {
+                type: "object",
+                required: ["url"],
+                properties: {
+                  url: {
+                    type: "string",
+                    description: "The panel's help",
+                    examples: ["https://panel.example"],
+                  },
+                  secret: { type: "string", description: "The panel's help for the secret" },
+                },
+              },
+            },
+            {
+              name: "gotify",
+              title: "Gotify",
+              description: "Pushes to a Gotify server.",
+              provider: "gotify-addon",
+              schema: {
+                type: "object",
+                properties: { token: { type: "string", description: "The application's token" } },
+              },
+            },
+          ],
+        }),
+    });
+    renderShell({ modules: [], messages: shellMessages, api, path: "/settings/notifications" });
+    const channels = await screen.findByRole("table", { name: "Channels" });
+    await waitFor(() =>
+      expect(within(channels).getByRole("cell", { name: "Webhook" })).toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Add a channel" }));
+    await user.click(screen.getByRole("combobox", { name: "Type" }));
+    expect(await screen.findByRole("option", { name: "Webhook" })).toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "Gotify" }));
+    // An add-on's type brings no catalogs, so it reads as the panel says.
+    expect(await screen.findByText("Pushes to a Gotify server.")).toBeInTheDocument();
+    expect(screen.getByText("The application's token")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("combobox", { name: "Type" }));
+    await user.click(await screen.findByRole("option", { name: "Webhook" }));
+    expect(
+      await screen.findByText(
+        "Posts each notification as JSON to a URL, signed the way Standard Webhooks describes.",
+      ),
+    ).toBeInTheDocument();
+    const url = screen.getByRole("textbox", { name: /^URL/ });
+    expect(url).toHaveAttribute("placeholder", "https://hooks.example.com/alerts");
+    expect(screen.getByText("Where each notification is posted.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Signing secret")).toHaveAttribute("type", "password");
+    expect(screen.queryByText(/The panel's/)).toBeNull();
   });
 
   it("says when personal notifications aren't available, and hides what you may not see", async () => {

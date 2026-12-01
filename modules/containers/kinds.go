@@ -556,6 +556,7 @@ var (
 			Columns: []store.Column{{Field: "spec.driver", Format: "badge"}, {Field: "spec.subnet"}, {Field: "status.phase", Format: "status"}},
 			Fields:  map[string]store.FieldHint{"name": {CreateOnly: true}, "driver": {CreateOnly: true}, "description": {Widget: "textarea"}},
 		},
+		Backup: store.Backup{SettingsOnly: true},
 	})
 
 	// EngineKind is containers.engine.
@@ -576,6 +577,8 @@ var (
 				"dataPath": {Advanced: true},
 			},
 		},
+		// Images are pulled again; apps keep their data in volumes of their own.
+		Backup: store.Backup{SettingsOnly: true},
 	})
 )
 

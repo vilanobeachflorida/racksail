@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { humanize } from "@/lib/forms/model";
+import { availableLocales } from "@/lib/i18n";
 import { connectionLimit, LiveClient } from "@/lib/live";
 import type { Messages } from "@/lib/messages";
 import { loadModules, type ModuleId } from "@/modules/registry";
@@ -165,6 +166,10 @@ const sizes = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte", "petabyte
   ),
 );
 
+// The languages' names for themselves, which a choice of language shows,
+// are the browser's Intl's words too.
+const languages = availableLocales().map((l) => l.name);
+
 /**
  * Links in the screen marked as the page you're on that lead elsewhere:
  * outside navigation, such as a link back to a list from one of its
@@ -276,7 +281,7 @@ export function itChecksEachScreen(
       await settled();
       expect(await axeViolations(document, { page: true }), "axe").toEqual([]);
       expect(
-        untranslatedText(document.body, [...sizes, ...fallbacks]),
+        untranslatedText(document.body, [...sizes, ...languages, ...fallbacks]),
         "text outside the catalogs",
       ).toEqual([]);
       expect(elsewhereMarkedCurrent(path), "links marked as the current page").toEqual([]);
@@ -321,7 +326,7 @@ export function itChecksEachScreen(
         ).toEqual([]);
       }
       expect(
-        untranslatedText(document.body, [...sizes, ...fallbacks]),
+        untranslatedText(document.body, [...sizes, ...languages, ...fallbacks]),
         "text outside the catalogs",
       ).toEqual([]);
       unmount();
@@ -376,7 +381,10 @@ export function itChecksHomeCards(ids: readonly ModuleId[]): void {
       }
       const unretried = errorsWithoutRetry();
       expect(unretried, `failures without Try again: ${unretried.join("; ")}`).toEqual([]);
-      expect(untranslatedText(document.body, sizes), "text outside the catalogs").toEqual([]);
+      expect(
+        untranslatedText(document.body, [...sizes, ...languages]),
+        "text outside the catalogs",
+      ).toEqual([]);
       unmount();
     });
   }

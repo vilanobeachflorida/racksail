@@ -29,6 +29,8 @@ import { problemMessage } from "@/lib/errors";
 import type { UIHints } from "@/lib/forms/model";
 import type { JSONSchema } from "@/lib/schema";
 import { usePermission } from "../../modules";
+import { ScreenMessages } from "../../screens/catalog";
+import { kindFormWords } from "../../screens/resources/words";
 import {
   createSigninPolicy,
   createSigninProvider,
@@ -317,6 +319,10 @@ interface ProviderForm {
   hints: UIHints;
 }
 
+// The kind's fields have their words in the screens' catalog, as every
+// kind of the core's does, which the editor loads when it opens.
+const providerKind = "core.signin_provider";
+
 function ProviderEditor({
   provider,
   form,
@@ -345,6 +351,7 @@ function ProviderEditor({
         hints={form.hints}
         mode={provider ? "update" : "create"}
         {...(provider ? { initialValue: provider.spec } : {})}
+        {...kindFormWords(intl, providerKind)}
         submitLabel={intl.formatMessage(t.previewButton)}
         onSubmit={setResult}
         onCancel={onClose}
@@ -395,8 +402,8 @@ function Providers() {
     queryFn: () => listSigninProviders(api),
   });
   const kind = useQuery({
-    queryKey: ["kinds", "core.signin_provider"],
-    queryFn: () => getKind(api, "core.signin_provider"),
+    queryKey: ["kinds", providerKind],
+    queryFn: () => getKind(api, providerKind),
     staleTime: 300_000,
   });
   const [editing, setEditing] = useState<SigninProvider | "new" | null>(null);
@@ -407,7 +414,7 @@ function Providers() {
     : null;
   const add =
     can("core.signin_provider.create") && form ? (
-      <Button variant="outline" onClick={() => setEditing("new")}>
+      <Button variant="outline" aria-haspopup="dialog" onClick={() => setEditing("new")}>
         <Plus aria-hidden="true" />
         {intl.formatMessage(t.providerAdd)}
       </Button>
@@ -457,12 +464,18 @@ function Providers() {
                 actions={
                   <>
                     {can("core.signin_provider.update") && form ? (
-                      <Button variant="ghost" size="sm" onClick={() => setEditing(p)}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-haspopup="dialog"
+                        onClick={() => setEditing(p)}
+                      >
                         {intl.formatMessage(t.edit)}
                       </Button>
                     ) : null}
                     {can("core.signin_provider.delete") ? (
                       <Button
+                        aria-haspopup="dialog"
                         variant="ghost"
                         size="icon-sm"
                         aria-label={intl.formatMessage(t.providerRemove, { name: p.spec.title })}
@@ -490,16 +503,18 @@ function Providers() {
             <DialogDescription>{intl.formatMessage(t.providersDescription)}</DialogDescription>
           </DialogHeader>
           {editing !== null && form ? (
-            <ProviderEditor
-              provider={editing === "new" ? null : editing}
-              form={form}
-              onDone={() => {
-                setEditing(null);
-                toast.success(intl.formatMessage(t.providerSaved));
-                void reload();
-              }}
-              onClose={() => setEditing(null)}
-            />
+            <ScreenMessages fallback={<ListSkeleton rows={3} />}>
+              <ProviderEditor
+                provider={editing === "new" ? null : editing}
+                form={form}
+                onDone={() => {
+                  setEditing(null);
+                  toast.success(intl.formatMessage(t.providerSaved));
+                  void reload();
+                }}
+                onClose={() => setEditing(null)}
+              />
+            </ScreenMessages>
           ) : null}
         </DialogContent>
       </Dialog>

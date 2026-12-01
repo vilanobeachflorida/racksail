@@ -131,7 +131,7 @@ function TimeZonePicker({
           }}
         >
           <CommandInput autoFocus placeholder={intl.formatMessage(m.timeZoneSearch)} />
-          <CommandList className="max-h-64">
+          <CommandList className="max-h-64" label={intl.formatMessage(m.timeZones)}>
             <CommandEmpty>{intl.formatMessage(m.timeZoneNone)}</CommandEmpty>
             <CommandItem value={`browser ${here}`} onSelect={() => choose("")}>
               <Check

@@ -20,7 +20,7 @@ type Candidate struct {
 	Name string   `json:"name" doc:"The server's name"`
 	// Panel is the panel's own server.
 	Panel                bool              `json:"panel,omitempty" doc:"Whether this is the server the panel runs on"`
-	Roles                []string          `json:"roles,omitempty" doc:"The server's roles"`
+	Roles                []string          `json:"roles,omitempty" enum:"web,database,dns,storage,vms" doc:"The server's roles"`
 	Labels               map[string]string `json:"labels,omitempty" doc:"The server's labels"`
 	Drain                bool              `json:"drain,omitempty" doc:"Whether the server is drained"`
 	Online               bool              `json:"online" doc:"Whether the server's agent answers"`
@@ -64,7 +64,7 @@ const (
 type Refusal struct {
 	Code string `json:"code" enum:"panel,drained,offline,skew,role,label,accounts,memory,disk" doc:"panel: the settings keep accounts off the panel's own server; drained; offline: its agent doesn't answer; skew: its release doesn't work with the panel's; role: it lacks the role; label: it lacks a label; accounts: it has as many accounts as it may; memory or disk: less than the reserve is free"`
 	// Role, Label, Count and Percent fill in the code's message.
-	Role    string `json:"role,omitempty" doc:"The role it lacks"`
+	Role    string `json:"role,omitempty" enum:"web,database,dns,storage,vms" doc:"The role it lacks"`
 	Label   string `json:"label,omitempty" doc:"The label it lacks, as name=value"`
 	Count   int    `json:"count,omitempty" doc:"How many accounts it has"`
 	Percent int    `json:"percent,omitempty" doc:"The share of memory or disk kept free, in percent"`

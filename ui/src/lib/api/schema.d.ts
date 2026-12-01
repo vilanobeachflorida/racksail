@@ -18601,6 +18601,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -18717,6 +18721,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -18832,6 +18840,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -19101,6 +19113,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -19305,6 +19321,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description Where the file is on the server */
             path?: string;
             /**
@@ -19513,6 +19533,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -20485,13 +20509,19 @@ export interface components {
         AutomationsRunSummary: {
             /** @description Whether it is a dry run */
             dryRun?: boolean;
-            /** @description When it ended */
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
             ended?: string;
             /** @description Why it failed, was rejected or skipped */
             error?: string;
             /** @description The run's ID */
             id: string;
-            /** @description When it was started */
+            /**
+             * Format: date-time
+             * @description When it was started
+             */
             queued: string;
             /** @description Who the workflow belongs to */
             scope: components["schemas"]["Scope"];
@@ -20804,6 +20834,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -20870,6 +20904,8 @@ export interface components {
             version: string;
         };
         BackupInfo: {
+            /** @description Why the portable account archive lists the kind's resources without their data, which backups and restores take */
+            archiveReason?: string;
             /** @description Whether backups, restores and the portable account archive cover the kind */
             covered: boolean;
             /** @description Why the kind isn't backed up */
@@ -21003,6 +21039,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -21280,6 +21320,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -21524,6 +21568,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description The destinations still opening with the key this one replaced */
             pending?: string[] | null;
             /**
@@ -21771,6 +21819,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -21978,6 +22030,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -22144,6 +22200,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -22459,6 +22519,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -22691,6 +22755,10 @@ export interface components {
             job?: string;
             /** @description Why it failed, in English */
             message?: string;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description Whether it builds again a bundle that is installed, as the rebuild action does */
             rebuild?: boolean;
             /** @description The Debian release of the build root it was compiled in */
@@ -22882,6 +22950,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -23141,6 +23213,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description Where the recipe's build is installed */
             path?: string;
             /**
@@ -23191,6 +23267,10 @@ export interface components {
             hash: string;
             /** @description What went wrong and where the switch ended, in English */
             message: string;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description Whether the build in use before is back; otherwise there was none, or going back to it failed too */
             switchedBack?: boolean;
             /**
@@ -23305,6 +23385,10 @@ export interface components {
             observedGeneration?: number;
             /** @description Whether the catalog is Racksail's own, signed by a key built into the panel */
             official?: boolean;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -23489,6 +23573,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -23839,6 +23927,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description The files and directories copied */
             paths?: string[] | null;
             /**
@@ -23975,6 +24067,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -24138,6 +24234,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -24210,7 +24310,7 @@ export interface components {
             /** @description Why the server can't take a new account, as a code with what fills it in */
             refusal?: components["schemas"]["ClusterRefusal"];
             /** @description The server's roles */
-            roles?: string[] | null;
+            roles?: ("web" | "database" | "dns" | "storage" | "vms")[] | null;
             /**
              * Format: double
              * @description How well the server fits, from 0 to 1; the highest takes the next account
@@ -24239,8 +24339,11 @@ export interface components {
              * @description The share of memory or disk kept free, in percent
              */
             percent?: number;
-            /** @description The role it lacks */
-            role?: string;
+            /**
+             * @description The role it lacks
+             * @enum {string}
+             */
+            role?: "web" | "database" | "dns" | "storage" | "vms";
         };
         /** @description Server: Another server of the cluster. Add it here, then run the join command the panel shows on it once: its agent trades the one-time token for a certificate, pins the panel's own authority, and from then on connects out to the panel over mutual TLS, so the server needs no open management port. Roles and labels decide what placement puts on it, and the panel keeps reading its health and capacity. */
         ClusterServer: {
@@ -24422,6 +24525,10 @@ export interface components {
             observedGeneration?: number;
             /** @description Whether the server's agent is connected to the panel */
             online: boolean;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description The addresses of the cluster's other servers, the panel's included, that the server's firewall lets in */
             peers?: string[] | null;
             /**
@@ -24599,6 +24706,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -24665,8 +24776,11 @@ export interface components {
         Column: {
             /** @description What the column shows: a path into the resource, such as spec.domains or status.phase */
             field: string;
-            /** @description How the value is shown: text, date, bytes, duration, status, badge or link */
-            format?: string;
+            /**
+             * @description How the value is shown: text, date, bytes, duration, status, badge or link
+             * @enum {string}
+             */
+            format?: "text" | "date" | "bytes" | "duration" | "status" | "badge" | "link";
         };
         Condition: {
             /** @description The error code that translates the message, when it has one */
@@ -24683,6 +24797,10 @@ export interface components {
              * @description The generation of the settings the condition was found for
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description Machine-readable reason in CamelCase */
             reason?: string;
             /**
@@ -25074,6 +25192,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -25433,6 +25555,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -25692,6 +25818,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description The interface it sits on */
             parent?: string;
             /**
@@ -25899,6 +26029,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -28172,6 +28306,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -28333,6 +28471,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -28726,6 +28868,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -28977,6 +29123,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description The password the server was last given, as a reference */
             passwordApplied?: string;
             /**
@@ -29258,6 +29408,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -29550,6 +29704,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -29749,6 +29907,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -29916,6 +30078,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -30074,6 +30240,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -30415,6 +30585,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -30731,6 +30905,10 @@ export interface components {
             code: string;
             /** @description What went wrong, in English */
             message: string;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
         };
         FieldDefault: {
             /** @description A CEL expression whose value the field gets */
@@ -31208,6 +31386,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -31451,6 +31633,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -31794,6 +31980,16 @@ export interface components {
             /** @description More about what it needs, in plain words */
             notes?: string;
         };
+        HardwareProblem: {
+            /** @description The error code that translates the message */
+            code: string;
+            /** @description What the machine lacks, in English */
+            message: string;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
+        };
         HealthCheck: {
             /** @description The expected status code, unit state, address or certificate name */
             expect?: string;
@@ -31925,6 +32121,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -32224,6 +32424,10 @@ export interface components {
              * @description How many devices were online when last checked
              */
             online?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -32361,6 +32565,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -32456,6 +32664,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -32618,8 +32830,14 @@ export interface components {
             address?: string;
             /** @description Whether the address is in the range carriers use for their own NAT */
             carrierNat?: boolean;
-            /** @description Why no address was found, such as a connection without IPv6 */
+            /** @description The error code that translates the error */
+            code?: string;
+            /** @description Why no address was found, such as a connection without IPv6, in English */
             error?: string;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description The service that answered */
             source?: string;
         };
@@ -32665,6 +32883,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -32817,6 +33039,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -33082,6 +33308,10 @@ export interface components {
              * @description The voltage going out, in volts
              */
             outputVoltage?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -33255,6 +33485,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -33347,6 +33581,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * Format: int64
              * @description How many peers it has
@@ -33643,6 +33881,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -33998,6 +34240,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * Format: int64
              * @description How many notices it couldn't be told yet, which are sent again with longer pauses in between, for up to a week
@@ -34184,6 +34430,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -34250,6 +34500,7 @@ export interface components {
         };
         HostingDayValue: {
             /**
+             * Format: date
              * @description The day, as YYYY-MM-DD in UTC
              * @example 2026-10-19
              */
@@ -34395,6 +34646,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -34567,6 +34822,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -34877,6 +35136,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -35141,6 +35404,10 @@ export interface components {
             observedGeneration?: number;
             /** @description Whether the panel is served under the reseller's host name */
             panel?: components["schemas"]["HostingPanelStatus"];
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -35679,6 +35946,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -36185,6 +36456,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -36315,6 +36590,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -36859,6 +37138,10 @@ export interface components {
             outbound?: string;
             /** @description Whether the address the domain's settings name carries another account's mail now, so the domain's mail leaves from another */
             outboundElsewhere?: boolean;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -37212,6 +37495,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -37528,6 +37815,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -37678,6 +37969,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -38011,6 +38306,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -38131,6 +38430,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -38316,6 +38619,8 @@ export interface components {
              * @description When they last ran
              */
             checkedAt?: string;
+            /** @description The error code that translates the message */
+            code?: string;
             /**
              * Format: date-time
              * @description When it was installed
@@ -38348,7 +38653,7 @@ export interface components {
             licenseClass: string;
             /** @description Whether its catalog still lists the item */
             listed: boolean;
-            /** @description Why it isn't ready, when it isn't */
+            /** @description Why it isn't ready, when it isn't, in English */
             message?: string;
             /** @description The module that ships its recipe, when it didn't come from a catalog */
             module?: string;
@@ -38358,6 +38663,10 @@ export interface components {
             notes?: string;
             /** @description Whether it came from Racksail's own catalog or a module */
             official: boolean;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description How it is: ready while its health checks pass */
             phase: string;
             /** @description The SHA-256 of the recipe installed */
@@ -39355,6 +39664,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description Imports previewed and not applied yet, which become imports once they are */
             pending?: components["schemas"]["MigrationImportRecord"][] | null;
             /**
@@ -39539,7 +39852,7 @@ export interface components {
             /** @description Whether the module has resources to export before it is removed with its data */
             exportable?: boolean;
             /** @description Why the module can't be turned on on this server */
-            hardwareProblems?: string[] | null;
+            hardwareProblems?: components["schemas"]["HardwareProblem"][] | null;
             /** @description The ids of the module's software found installed on the server */
             installed?: string[] | null;
             /** @description The module's manifest: what it is, needs, installs and costs */
@@ -39598,6 +39911,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -39959,6 +40276,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -40171,6 +40492,7 @@ export interface components {
         };
         MonitoringArchiveDay: {
             /**
+             * Format: date
              * @description The day, as YYYY-MM-DD in UTC
              * @example 2026-10-19
              */
@@ -40517,6 +40839,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -41192,6 +41518,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -41310,6 +41640,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -41740,6 +42074,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -41969,6 +42307,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -42148,6 +42490,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -42298,6 +42644,10 @@ export interface components {
             observedGeneration?: number;
             /** @description What is open, and why */
             open?: components["schemas"]["NetworkOpenPort"][] | null;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -42508,6 +42858,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -42761,6 +43115,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -42939,6 +43297,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -43125,6 +43487,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -43762,6 +44128,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -43926,6 +44296,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -44204,6 +44578,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -44555,6 +44933,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -44757,6 +45139,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -44889,6 +45275,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -45369,6 +45759,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -45541,6 +45935,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -45608,6 +46006,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -45701,6 +46103,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -46623,6 +47029,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -46967,6 +47377,10 @@ export interface components {
              * @description Findings of the scan nobody has dealt with yet
              */
             open: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -47117,6 +47531,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -47293,6 +47711,10 @@ export interface components {
             os?: components["schemas"]["OSStatus"];
             /** @description The last upgrade of the server's packages */
             packages?: components["schemas"]["PackagesStatus"];
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -47687,6 +48109,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -47920,6 +48346,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description Where the share's data is on the server */
             path?: string;
             /**
@@ -48140,6 +48570,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description The version of the password Samba and the WebDAV server have */
             passwordApplied?: string;
             /**
@@ -48289,6 +48723,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -48340,9 +48778,15 @@ export interface components {
             runtimeVersion?: string;
         };
         Skipped: {
+            /** @description The error code that translates the reason */
+            code: string;
             /** @description The module's id */
             module: string;
-            /** @description Why it isn't turned on, such as hardware the server lacks */
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
+            /** @description Why it isn't turned on, such as hardware the server lacks, in English */
             reason: string;
         };
         SkippedItem: {
@@ -48489,6 +48933,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -48696,6 +49144,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * Format: int64
              * @description Sectors waiting to be moved after they failed to read
@@ -49146,6 +49598,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description A parity pool's parity */
             parity?: components["schemas"]["ParityReport"];
             /** @description Whether a parity pool's parity was built in full at least once */
@@ -49379,6 +49835,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -49552,6 +50012,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description Where the volume is on the server */
             path?: string;
             /**
@@ -49745,6 +50209,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -50144,6 +50612,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description Whether the user has a password */
             passwordSet: boolean;
             /**
@@ -50564,6 +51036,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description Where the image is on the server */
             path?: string;
             /**
@@ -50888,6 +51364,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -51291,6 +51771,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -52159,6 +52643,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -52542,6 +53030,10 @@ export interface components {
             observedGeneration?: number;
             /** @description The Debian packages it is made of */
             packages?: string[] | null;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /** @description The patch release installed */
             patch?: string;
             /** @description Where it is installed */
@@ -52895,6 +53387,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -53155,6 +53651,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}

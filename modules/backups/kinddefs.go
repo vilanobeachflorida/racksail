@@ -64,6 +64,8 @@ var Destination = store.Define[DestinationSpec, DestinationStatus](store.KindInf
 			"provider.name":      {CreateOnly: true},
 		},
 	},
+	// The repository holds backups, which backups never take.
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // Policy is the backups.policy kind.
@@ -102,6 +104,7 @@ var Policy = store.Define[PolicySpec, PolicyStatus](store.KindInfo{
 			"target.exclude":   {Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // Schedule is the backups.schedule kind.
@@ -126,6 +129,8 @@ var Schedule = store.Define[ScheduleSpec, ScheduleStatus](store.KindInfo{
 			"target.exclude":   {Advanced: true},
 		},
 	},
+	// Snapshots are of data the kinds of what they target contribute.
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // Key is the backups.key kind.
@@ -140,6 +145,7 @@ var Key = store.Define[KeySpec, KeyStatus](store.KindInfo{
 		Icon: "key-round", TitleField: "fingerprint", Hidden: true,
 		Fields: map[string]store.FieldHint{"key": {Sensitive: true}, "previous": {Sensitive: true}},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // Restore is the backups.restore kind.
@@ -208,6 +214,8 @@ var Replication = store.Define[ReplicationSpec, ReplicationStatus](store.KindInf
 			"target.resources": {Widget: "resource"},
 		},
 	},
+	// The standby's copies are of data the kinds of what it targets contribute.
+	Backup: store.Backup{SettingsOnly: true},
 })
 
 // kinds lists the module's kinds.

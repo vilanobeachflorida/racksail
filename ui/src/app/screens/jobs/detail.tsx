@@ -9,6 +9,7 @@ import { Alert, Progress } from "@/design/components/ui/display";
 import { ErrorState } from "@/design/components/ui/states";
 import { words as designWords, useDesignIntl } from "@/design/words";
 import { jobDone } from "@/lib/changes";
+import { codedText } from "@/lib/coded";
 import { ScreenSkeleton } from "../catalog";
 import { jobMessages as m } from "../messages";
 import { useRecordRecent } from "../recent";
@@ -102,7 +103,7 @@ export default function JobScreen() {
       ) : null}
       {job.error ? (
         <Alert tone="danger" title={intl.formatMessage(m.why)}>
-          {job.error.message}
+          {codedText(intl, job.error)}
         </Alert>
       ) : null}
       <Card aria-labelledby="job-details">
@@ -168,7 +169,10 @@ export default function JobScreen() {
             <CardTitle id="job-result">{intl.formatMessage(m.result)}</CardTitle>
           </CardHeader>
           <CardContent>
-            <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded-md bg-surface-sunken p-3 font-mono text-xs">
+            <pre
+              className="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded-md bg-surface-sunken p-3 font-mono text-xs"
+              translate="no"
+            >
               {JSON.stringify(job.result, null, 2)}
             </pre>
           </CardContent>

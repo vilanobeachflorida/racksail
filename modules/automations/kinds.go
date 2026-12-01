@@ -327,6 +327,7 @@ var Workflow = store.Define[WorkflowSpec, WorkflowStatus](store.KindInfo{
 			"identity.owner": {Widget: "resource", Kind: "core.user"},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithDefaults(defaultWorkflow).WithValidator(func(ctx context.Context, obj, old *store.Object[WorkflowSpec, WorkflowStatus]) error {
 	return validateSpec(obj.Scope, obj.Spec)
 })

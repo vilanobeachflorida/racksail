@@ -819,6 +819,8 @@ var Volume = store.Define[VolumeSpec, VolumeStatus](store.KindInfo{
 		"snapshots, or a directory on a pool without them. A volume made for a resource belongs where that resource does.",
 	Indexes: []store.Index{{Name: "pool", Path: "pool"}, {Name: "purpose", Path: "purpose"}},
 	Risks:   store.Risks{Create: store.RiskLow, Update: store.RiskLow, Delete: store.RiskHigh},
+	Backup: store.Backup{ArchiveExclude: true, ArchiveReason: "The archive carries what a volume holds as the data of the share, app or virtual machine that keeps it there, " +
+		"which that module exports; a volume for backups holds backups, which an archive never takes."},
 	Actions: []store.Action{
 		{
 			Name: "snapshot", Title: "Take a snapshot", ChangeTitle: "Take a snapshot of a volume", Summary: "Take a snapshot of the volume",

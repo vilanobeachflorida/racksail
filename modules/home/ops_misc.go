@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/netip"
+	"strconv"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -169,8 +172,29 @@ type PublicAddress struct {
 	// CarrierNAT says the address is the carrier's own, shared with its
 	// other customers.
 	CarrierNAT bool   `json:"carrierNat,omitempty" doc:"Whether the address is in the range carriers use for their own NAT"`
-	Error      string `json:"error,omitempty" doc:"Why no address was found, such as a connection without IPv6"`
-	Source     string `json:"source,omitempty" doc:"The service that answered"`
+	Error      string `json:"error,omitempty" doc:"Why no address was found, such as a connection without IPv6, in English"`
+	// Code and Params let screens say Error in the person's language.
+	Code   i18n.Code      `json:"code,omitempty" doc:"The error code that translates the error"`
+	Params map[string]any `json:"params,omitempty" doc:"The values the code's message names"`
+	Source string         `json:"source,omitempty" doc:"The service that answered"`
+}
+
+// Problem is why no address was found, as an error a status can show.
+func (a PublicAddress) Problem() *i18n.Error {
+	if a.Code == "" {
+		return ErrAddressUnusable.New()
+	}
+	return &i18n.Error{Code: a.Code, Status: http.StatusBadGateway, Message: a.Error, Params: a.Params}
+}
+
+// lookupFailed is the answer when no service gave a usable address: what
+// the last one answered or, when it couldn't be reached, that none could.
+func lookupFailed(family int, last error) PublicAddress {
+	e := ErrAddressUnreached.Wrap(last, "family", strconv.Itoa(family))
+	if errors.As(last, new(*i18n.Error)) {
+		e = i18n.From(last)
+	}
+	return PublicAddress{Error: e.Message, Code: e.Code, Params: e.Params}
 }
 
 // LookupAddress asks an address echo service which address the internet
@@ -199,7 +223,7 @@ var LookupAddress = agent.Register(agent.Def[AddressInput, PublicAddress]{
 			}
 			return PublicAddress{Address: addr.String(), Source: url}, nil
 		}
-		return PublicAddress{Error: last.Error()}, nil
+		return lookupFailed(in.Family, last), nil
 	},
 })
 

@@ -118,7 +118,9 @@ function Keys({ resource }: ResourceContext) {
               const expired = key.expires ? new Date(key.expires).getTime() <= Date.now() : false;
               return (
                 <TableRow key={key.id}>
-                  <TableCell className="font-mono">{key.prefix}…</TableCell>
+                  <TableCell className="font-mono" translate="no">
+                    {key.prefix}…
+                  </TableCell>
                   <TableCell>
                     {intl.formatList(
                       [
@@ -141,7 +143,12 @@ function Keys({ resource }: ResourceContext) {
                   {manage ? (
                     <TableCell className="text-end">
                       {!expired ? (
-                        <Button variant="ghost" size="sm" onClick={() => setExpiring(key)}>
+                        <Button
+                          aria-haspopup="dialog"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setExpiring(key)}
+                        >
                           {intl.formatMessage(m("home.keys.expire"))}
                         </Button>
                       ) : null}

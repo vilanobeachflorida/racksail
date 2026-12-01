@@ -86,16 +86,19 @@ var (
 		Name: "core.policy", Prefix: "pol", Scope: store.ScopeServer, Title: "Rule", Plural: "policies",
 		Description: description + " Server rules apply to every change on the server.",
 		Risks:       risks, UI: uiHints(),
+		Backup: store.Backup{SettingsOnly: true},
 	}).WithValidator(validatePolicy[Status])
 	ResellerPolicy = store.Define[hooks.PolicySpec, Status](store.KindInfo{
 		Name: "core.reseller_policy", Prefix: "rpol", Scope: store.ScopeReseller, Title: "Reseller rule", Plural: "reseller-policies",
 		Description: description + " A reseller's rules apply to the reseller's own resources and its customers' accounts.",
 		Risks:       risks, UI: uiHints(),
+		Backup: store.Backup{SettingsOnly: true},
 	}).WithValidator(validatePolicy[Status])
 	AccountPolicy = store.Define[hooks.PolicySpec, Status](store.KindInfo{
 		Name: "core.account_policy", Prefix: "apol", Scope: store.ScopeAccount, Title: "Account rule", Plural: "account-policies",
 		Description: description + " An account's rules apply to changes in that account.",
 		Risks:       risks, UI: uiHints(),
+		Backup: store.Backup{SettingsOnly: true},
 	}).WithValidator(validatePolicy[Status])
 )
 
@@ -698,7 +701,7 @@ func (r ruleReconciler) Apply(ctx context.Context, obj *store.Object[hooks.Polic
 	switch {
 	case attachErr != nil:
 		e := i18n.From(attachErr)
-		st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
 	case len(problems) > 0:
 		st.Phase, st.Message = store.PhaseDegraded, "Some of what the rule names doesn't exist: "+strings.Join(problems, "; ")
 	case !obj.Spec.Enabled:

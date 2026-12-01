@@ -9,6 +9,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks/addons"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -50,7 +51,9 @@ type Installation struct {
 	RecipeSHA256 string                 `json:"recipeSha256" doc:"The SHA-256 of the recipe installed"`
 	IndexSHA256  string                 `json:"indexSha256,omitempty" doc:"The SHA-256 of the catalog index that listed it"`
 	Phase        store.Phase            `json:"phase" doc:"How it is: ready while its health checks pass"`
-	Message      string                 `json:"message,omitempty" doc:"Why it isn't ready, when it isn't"`
+	Message      string                 `json:"message,omitempty" doc:"Why it isn't ready, when it isn't, in English"`
+	Code         i18n.Code              `json:"code,omitempty" doc:"The error code that translates the message"`
+	Params       map[string]any         `json:"params,omitempty" doc:"The values the code's message names"`
 	Health       []recipes.HealthResult `json:"health,omitempty" doc:"How its health checks went the last time they ran"`
 	CheckedAt    *time.Time             `json:"checkedAt,omitempty" doc:"When they last ran"`
 	// Upgrade is the newer version its catalog offers, or the version
@@ -207,7 +210,7 @@ func (v *viewer) view(ctx context.Context, rd store.Reader, inst *store.Object[r
 		ID: inst.ID, Kind: inst.Kind, Scope: inst.Scope, Item: s.Item, ItemKind: s.ItemKind, Name: s.Name, Version: s.Version,
 		Catalog: s.Catalog, CatalogName: s.CatalogName, Module: s.Module, Official: s.Official, License: s.License,
 		RecipeSHA256: s.RecipeSHA256, IndexSHA256: s.IndexSHA256,
-		LicenseClass: s.LicenseClass, Phase: st.Phase, Message: st.Message, Health: st.Health, CheckedAt: st.CheckedAt,
+		LicenseClass: s.LicenseClass, Phase: st.Phase, Message: st.Message, Code: st.Code, Params: st.Params, Health: st.Health, CheckedAt: st.CheckedAt,
 		Upgrade: st.Upgrade, UpgradeRevision: st.UpgradeRevision, Inputs: s.Inputs, CreatedAt: inst.CreatedAt, UpdatedAt: inst.UpdatedAt, KeepData: true,
 	}
 	if out.Phase == "" {

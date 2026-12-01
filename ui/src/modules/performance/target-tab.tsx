@@ -299,6 +299,7 @@ function OneClick({ resource }: { resource: Resource }) {
           {!pageCache && allowed("web.site.update") ? (
             <CardContent>
               <Button
+                aria-haspopup="dialog"
                 size="sm"
                 variant="outline"
                 onClick={() =>
@@ -336,6 +337,7 @@ function OneClick({ resource }: { resource: Resource }) {
           {!cache && !caches.isPending && allowed("performance.object_cache.create") ? (
             <CardContent>
               <Button
+                aria-haspopup="dialog"
                 size="sm"
                 variant="outline"
                 onClick={() =>
@@ -374,6 +376,7 @@ function OneClick({ resource }: { resource: Resource }) {
           ) ? (
             <CardContent>
               <Button
+                aria-haspopup="dialog"
                 size="sm"
                 variant="outline"
                 onClick={() =>
@@ -466,6 +469,7 @@ function ProfileLink({ data, resource }: { data: TargetPerformance; resource: Re
         {intl.formatMessage(m("performance.target.profileHelp"))}
       </p>
       <Button
+        aria-haspopup="dialog"
         size="sm"
         variant="outline"
         onClick={() =>

@@ -233,6 +233,7 @@ function PairCard({ pair, servers }: { pair: Standby; servers: readonly Server[]
             ))}
           {kind && allowed("cluster.standby.delete") ? (
             <Button
+              aria-haspopup="dialog"
               variant="ghost"
               size="sm"
               onClick={() => changes.launch({ kind, resources: [asResource(pair)] })}
@@ -307,7 +308,10 @@ function PanelStandbyCard({ servers }: { servers: readonly Server[] }) {
             {standby.status?.error ? <Alert tone="danger">{standby.status.error}</Alert> : null}
             <div className="flex flex-col gap-2">
               <p>{t(m("cluster.panelStandby.promote"))}</p>
-              <pre className="overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs">
+              <pre
+                translate="no"
+                className="overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs"
+              >
                 {promoteCommand}
               </pre>
               <div className="flex flex-wrap gap-2">
@@ -324,6 +328,7 @@ function PanelStandbyCard({ servers }: { servers: readonly Server[] }) {
                 standby.status?.promotedServer !== standby.spec.server &&
                 allowed("cluster.panel_standby.ship") ? (
                   <Button
+                    aria-haspopup="dialog"
                     variant="outline"
                     size="sm"
                     onClick={() =>
@@ -335,6 +340,7 @@ function PanelStandbyCard({ servers }: { servers: readonly Server[] }) {
                 ) : null}
                 {kind && allowed("cluster.panel_standby.delete") ? (
                   <Button
+                    aria-haspopup="dialog"
                     variant="ghost"
                     size="sm"
                     onClick={() => changes.launch({ kind, resources: [asResource(standby)] })}
@@ -396,7 +402,7 @@ function StandbyView() {
           </p>
         </div>
         {!adding && allowed("cluster.standby.create") ? (
-          <Button onClick={() => setAdding(true)}>
+          <Button aria-expanded={false} onClick={() => setAdding(true)}>
             <Plus aria-hidden="true" />
             {t(m("cluster.standby.add"))}
           </Button>

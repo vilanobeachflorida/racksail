@@ -1,6 +1,6 @@
 import { type MessageFormatElement, parse, TYPE } from "@formatjs/icu-messageformat-parser";
 import type { IntlShape } from "react-intl";
-import { errorMessageId } from "@/lib/errors";
+import { codedText } from "@/lib/coded";
 import { eventText, messageArguments, type TimelineEvent } from "@/lib/events";
 import type { InboxItem, InboxProblem } from "./api";
 
@@ -118,20 +118,5 @@ export function inboxMessage(intl: IntlShape, item: InboxItem): string {
  * problem lacks a value it needs, and the panel's English otherwise.
  */
 export function inboxProblemText(intl: IntlShape, problem: InboxProblem): string {
-  const id = errorMessageId(problem.code);
-  const text = intl.messages[id];
-  if (typeof text !== "string") {
-    return problem.message;
-  }
-  const values: Record<string, string | number | boolean> = {};
-  for (const [key, value] of Object.entries(problem.params ?? {})) {
-    values[key] =
-      typeof value === "string" || typeof value === "number" || typeof value === "boolean"
-        ? value
-        : JSON.stringify(value);
-  }
-  if (!messageArguments(text).every((name) => name in values)) {
-    return problem.message;
-  }
-  return intl.formatMessage({ id }, values);
+  return codedText(intl, problem);
 }

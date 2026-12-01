@@ -254,7 +254,7 @@ export function FileBrowser({
             <li>
               <Button variant="ghost" size="sm" onClick={() => go({ path: "" })}>
                 <House aria-hidden="true" />
-                {account.slug}
+                <span translate="no">{account.slug}</span>
               </Button>
             </li>
             {crumbs.map((part, i) => {
@@ -268,7 +268,7 @@ export function FileBrowser({
                     aria-current={i === crumbs.length - 1 ? "page" : undefined}
                     onClick={() => go({ path: to })}
                   >
-                    {part}
+                    <span translate="no">{part}</span>
                   </Button>
                 </li>
               );
@@ -294,11 +294,19 @@ export function FileBrowser({
                   e.target.value = "";
                 }}
               />
-              <Button variant="outline" onClick={() => setAsking({ what: "folder" })}>
+              <Button
+                aria-haspopup="dialog"
+                variant="outline"
+                onClick={() => setAsking({ what: "folder" })}
+              >
                 <FolderPlus aria-hidden="true" />
                 {intl.formatMessage(m("files.browser.newFolder"))}
               </Button>
-              <Button variant="outline" onClick={() => setAsking({ what: "file" })}>
+              <Button
+                aria-haspopup="dialog"
+                variant="outline"
+                onClick={() => setAsking({ what: "file" })}
+              >
                 <FilePlus aria-hidden="true" />
                 {intl.formatMessage(m("files.browser.newFile"))}
               </Button>
@@ -411,6 +419,7 @@ export function FileBrowser({
             {intl.formatMessage(m("files.browser.selected"), { count: chosen.length })}
           </span>
           <Button
+            aria-haspopup="dialog"
             size="sm"
             variant="ghost"
             onClick={() => setAsking({ what: "move", entries: chosen })}
@@ -419,6 +428,7 @@ export function FileBrowser({
             {intl.formatMessage(m("files.action.move"))}
           </Button>
           <Button
+            aria-haspopup="dialog"
             size="sm"
             variant="ghost"
             onClick={() => setAsking({ what: "copy", entries: chosen })}
@@ -427,6 +437,7 @@ export function FileBrowser({
             {intl.formatMessage(m("files.action.copy"))}
           </Button>
           <Button
+            aria-haspopup="dialog"
             size="sm"
             variant="ghost"
             onClick={() => setAsking({ what: "compress", entries: chosen })}
@@ -435,6 +446,7 @@ export function FileBrowser({
             {intl.formatMessage(m("files.action.compress"))}
           </Button>
           <Button
+            aria-haspopup="dialog"
             size="sm"
             variant="ghost"
             onClick={() => setAsking({ what: "permissions", entries: chosen })}
@@ -443,6 +455,7 @@ export function FileBrowser({
             {intl.formatMessage(m("files.action.permissions"))}
           </Button>
           <Button
+            aria-haspopup="dialog"
             size="sm"
             variant="ghost"
             onClick={() => setAsking({ what: "delete", entries: chosen })}
@@ -553,7 +566,9 @@ export function FileBrowser({
                     disabled={entry.type === "other" || entry.type === "link"}
                   >
                     <EntryIcon entry={entry} />
-                    <span className="break-all">{entry.name}</span>
+                    <span className="break-all" translate="no">
+                      {entry.name}
+                    </span>
                   </button>
                   {entry.type === "link" ? (
                     <span className="ms-6 block text-muted-foreground text-xs">
@@ -570,7 +585,7 @@ export function FileBrowser({
                   </time>
                 </TableCell>
                 <TableCell>
-                  <span className="font-mono text-xs" title={octal(entry.mode)}>
+                  <span className="font-mono text-xs" title={octal(entry.mode)} translate="no">
                     {symbolic(entry.mode)}
                   </span>
                   {!entry.writable && entry.type !== "link" ? (
@@ -1214,7 +1229,13 @@ function Ask({
               ? { error: intl.formatMessage(m("files.ask.modeInvalid")) }
               : {})}
             {...(asking.what === "permissions" && modeValid
-              ? { description: symbolic(Number.parseInt(value, 8)) }
+              ? {
+                  description: (
+                    <span className="font-mono" translate="no">
+                      {symbolic(Number.parseInt(value, 8))}
+                    </span>
+                  ),
+                }
               : {})}
           >
             {(control) => (

@@ -563,6 +563,9 @@ type Use struct {
 	// an account and its user on the server, before the server's
 	// footprint is taken. It may be nil.
 	Setup func(t *testing.T, e *Env)
+	// On checks the module once it is on, before anything uses it, such
+	// as that what it needs from other modules is there. It may be nil.
+	On func(t *testing.T, e *Env)
 	// Changes create what uses the module, such as a site for the web
 	// module. They are applied as one change set once the module is on.
 	Changes func(e *Env) []changeset.Change
@@ -620,6 +623,9 @@ func LifecycleWith(t *testing.T, opts Options, mod modules.Module, use Use, deps
 	}
 	if left := Leftovers(before, e.Footprint(t, packages...)); len(left) > 0 {
 		t.Errorf("turning %s on changed the server: %v", id, left)
+	}
+	if use.On != nil {
+		use.On(t, e)
 	}
 
 	if use.Changes != nil {

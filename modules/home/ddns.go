@@ -3,9 +3,9 @@ package home
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"net/netip"
 	"slices"
+	"strconv"
 )
 
 // errCarrierNAT means the address the internet sees is in the shared range
@@ -49,29 +49,28 @@ func inAny(prefixes []netip.Prefix, a netip.Addr) bool {
 // and nothing else. want is 4 or 6, the family that was asked for. An
 // address the internet can't reach is refused, and one in carriers' own NAT
 // range comes back with errCarrierNAT. Documentation addresses pass only
-// with examples, as the simulated server answers with them.
+// with examples, as the simulated server answers with them. What it
+// refuses comes with a code, so screens say why in the person's language.
 func ParsePublicIP(body []byte, want int, examples bool) (netip.Addr, error) {
 	body = bytes.TrimSpace(body)
 	if len(body) == 0 || len(body) > 64 {
-		return netip.Addr{}, errors.New("the address service gave no usable answer")
+		return netip.Addr{}, ErrAddressUnusable.New()
 	}
 	addr, err := netip.ParseAddr(string(body))
 	if err != nil {
-		return netip.Addr{}, fmt.Errorf("the address service answered %q: %w", body, err)
+		// What the service answered, a busy page say, isn't for the screen.
+		return netip.Addr{}, ErrAddressUnusable.Wrap(err)
 	}
 	addr = addr.Unmap()
-	if addr.Zone() != "" {
-		return netip.Addr{}, fmt.Errorf("the address service answered a scoped address %s", addr)
-	}
 	switch {
 	case want == 4 && !addr.Is4(), want == 6 && !addr.Is6():
-		return netip.Addr{}, fmt.Errorf("asked for an IPv%d address, got %s", want, addr)
+		return netip.Addr{}, ErrAddressFamily.New("family", strconv.Itoa(want), "address", addr.String())
 	case carrierNAT.Contains(addr):
 		return addr, errCarrierNAT
-	case !addr.IsGlobalUnicast() || addr.IsPrivate() || inAny(unreachable, addr):
-		return netip.Addr{}, fmt.Errorf("%s is not an address the internet reaches", addr)
+	case addr.Zone() != "" || !addr.IsGlobalUnicast() || addr.IsPrivate() || inAny(unreachable, addr):
+		return netip.Addr{}, ErrAddressPrivate.New("address", addr.String())
 	case !examples && inAny(documentation, addr):
-		return netip.Addr{}, fmt.Errorf("%s is an address for examples, which the internet doesn't reach", addr)
+		return netip.Addr{}, ErrAddressExample.New("address", addr.String())
 	}
 	return addr, nil
 }

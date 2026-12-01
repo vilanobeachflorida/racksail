@@ -101,6 +101,7 @@ function ShellAccess({ kind, account, slug }: { kind: Kind; account: string; slu
       >
         {allowed("files.shell.create") ? (
           <Button
+            aria-haspopup="dialog"
             className="self-start"
             onClick={() =>
               change.start(
@@ -167,6 +168,7 @@ function ShellAccess({ kind, account, slug }: { kind: Kind; account: string; slu
         <>
           {allowed("files.shell.disconnect") && spec.ssh ? (
             <Button
+              aria-haspopup="dialog"
               variant="ghost"
               onClick={() =>
                 change.start(intl.formatMessage(m("files.keys.disconnect"), { slug }), undefined, {
@@ -181,6 +183,7 @@ function ShellAccess({ kind, account, slug }: { kind: Kind; account: string; slu
           ) : null}
           {allowed("files.shell.delete") ? (
             <Button
+              aria-haspopup="dialog"
               variant="ghost"
               onClick={() =>
                 change.start(

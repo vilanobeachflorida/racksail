@@ -1308,7 +1308,7 @@ func (e *Engine) markStored(ctx context.Context, id store.ID) error {
 			return err
 		}
 		raw, err := reconcile.WithCommonStatus(res.Status, func(st *store.Status) {
-			st.Phase, st.Message, st.Code, st.ObservedGeneration = store.PhaseReady, "", "", res.Generation
+			st.Phase, st.Message, st.Code, st.Params, st.ObservedGeneration = store.PhaseReady, "", "", nil, res.Generation
 			st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Stored", ObservedGeneration: res.Generation}, e.opts.Now())
 		})
 		if err != nil {

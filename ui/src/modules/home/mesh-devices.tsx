@@ -181,6 +181,7 @@ function Devices({ resource }: ResourceContext) {
                           </Button>
                         ) : null}
                         <Button
+                          aria-haspopup="dialog"
                           variant="ghost"
                           size="icon-sm"
                           aria-label={intl.formatMessage(m("home.mesh.remove"), {

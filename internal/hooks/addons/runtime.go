@@ -274,7 +274,7 @@ func (a addonReconciler) Apply(ctx context.Context, obj *store.Object[AddonSpec,
 	if err != nil {
 		st.State = StateFailed
 		e := i18n.From(err)
-		st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
 		return st, err
 	}
 	svc, err := r.serviceSpec(ctx, r.opts.Store, obj, inst, man, hosts)

@@ -495,7 +495,7 @@ function Catalogs() {
           </div>
         )}
         {allowed("core.catalog.create") && !adding ? (
-          <Button onClick={() => setAdding(true)}>
+          <Button aria-expanded={false} onClick={() => setAdding(true)}>
             <Plus aria-hidden="true" />
             {intl.formatMessage(m("marketplace.catalogs.add"))}
           </Button>

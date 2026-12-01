@@ -73,6 +73,7 @@ const riskVariants: Record<Risk, "neutral" | "info" | "warning" | "danger"> = {
   critical: "danger",
 };
 
+/** A field's value as the settings hold it, which isn't for translating. */
 function show(value: unknown): string {
   if (value === undefined) {
     return "";
@@ -123,12 +124,17 @@ export function DiffRow({ diff }: { diff: FieldDiff }) {
               <del
                 key="before"
                 className="whitespace-pre-wrap font-mono text-muted-foreground text-xs"
+                translate="no"
               >
                 {show(diff.before)}
               </del>
             ),
             after: (
-              <ins key="after" className="whitespace-pre-wrap font-mono text-xs no-underline">
+              <ins
+                key="after"
+                className="whitespace-pre-wrap font-mono text-xs no-underline"
+                translate="no"
+              >
                 {show(diff.after)}
               </ins>
             ),
@@ -140,7 +146,7 @@ export function DiffRow({ diff }: { diff: FieldDiff }) {
             ),
           })
         ) : (
-          <span className="whitespace-pre-wrap font-mono text-xs">
+          <span className="whitespace-pre-wrap font-mono text-xs" translate="no">
             {show(diff.op === "add" ? diff.after : diff.before)}
           </span>
         )}

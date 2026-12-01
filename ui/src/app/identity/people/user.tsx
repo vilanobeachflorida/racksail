@@ -208,7 +208,9 @@ function Roles({ user, editable }: { user: UserResource; editable: boolean }) {
       )}
       {editable && changed ? (
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => setPreviewing(true)}>{intl.formatMessage(t.previewButton)}</Button>
+          <Button aria-haspopup="dialog" onClick={() => setPreviewing(true)}>
+            {intl.formatMessage(t.previewButton)}
+          </Button>
           <Button variant="outline" onClick={() => setGrants(current)}>
             {intl.formatMessage(t.cancel)}
           </Button>
@@ -286,7 +288,12 @@ function Password({ user }: { user: UserView }) {
           </p>
         </div>
       </div>
-      <Button variant="outline" className="self-start" onClick={() => setOpen(true)}>
+      <Button
+        aria-haspopup="dialog"
+        variant="outline"
+        className="self-start"
+        onClick={() => setOpen(true)}
+      >
         {intl.formatMessage(t.userSetPassword)}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
@@ -510,7 +517,7 @@ function HelpBackIn({ user, onLink }: { user: UserView; onLink: (link: IssuedLin
   };
   return (
     <>
-      <Button variant="outline" onClick={() => setOpen(true)}>
+      <Button aria-haspopup="dialog" variant="outline" onClick={() => setOpen(true)}>
         <LifeBuoy aria-hidden="true" />
         {intl.formatMessage(t.resetButton)}
       </Button>
@@ -654,7 +661,7 @@ function User({ id }: { id: string }) {
               />
             ) : null}
             {can("core.user.delete") && !self ? (
-              <Button variant="outline" onClick={() => setRemoving(true)}>
+              <Button aria-haspopup="dialog" variant="outline" onClick={() => setRemoving(true)}>
                 <Trash2 aria-hidden="true" />
                 {intl.formatMessage(t.delete)}
               </Button>

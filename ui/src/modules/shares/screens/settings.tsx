@@ -5,6 +5,7 @@ import { usePermission } from "@/app/modules";
 import { updateResource } from "@/app/screens/resources/api";
 import { useKinds } from "@/app/screens/resources/kinds";
 import { useResource } from "@/app/screens/resources/queries";
+import { moduleSettingsWords } from "@/app/screens/resources/words";
 import { SchemaForm } from "@/design/components/schema-form";
 import { Card, CardContent } from "@/design/components/ui/card";
 import { Alert } from "@/design/components/ui/display";
@@ -15,18 +16,6 @@ import { useApi } from "@/lib/api/context";
 import { defaultValue } from "@/lib/forms/model";
 import type { JSONSchema } from "@/lib/schema";
 import { m, useChange, withScreenMessages } from "../parts";
-
-/** The settings' fields, in the person's language. */
-const labels: Record<string, Parameters<typeof m>[0]> = {
-  workgroup: "shares.settings.workgroup",
-  serverString: "shares.settings.serverString",
-  allowFrom: "shares.settings.allowFrom",
-  webdavHost: "shares.settings.webdavHost",
-  mdns: "shares.settings.mdns",
-  wsDiscovery: "shares.settings.wsDiscovery",
-  lockoutAttempts: "shares.settings.lockoutAttempts",
-  lockoutMinutes: "shares.settings.lockoutMinutes",
-};
 
 /**
  * The module's own settings: the workgroup and name computers see, whether
@@ -76,10 +65,7 @@ function Settings() {
           initialValue={{ ...defaults, ...spec.settings }}
           mode="update"
           submitLabel={intl.formatMessage(m("shares.settings.save"))}
-          label={(field) => {
-            const id = labels[field.path];
-            return id ? intl.formatMessage(m(id)) : undefined;
-          }}
+          {...moduleSettingsWords(intl, "shares")}
           onSubmit={(result) => {
             if (!allowed("core.module.update")) {
               return;

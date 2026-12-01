@@ -96,7 +96,7 @@ function Conversations() {
       description={intl.formatMessage(m("ai.overview.history.description"))}
       actions={
         rows.length > 0 ? (
-          <Button variant="outline" onClick={() => setConfirm(true)}>
+          <Button aria-haspopup="dialog" variant="outline" onClick={() => setConfirm(true)}>
             {intl.formatMessage(m("ai.history.deleteAll"))}
           </Button>
         ) : null
@@ -257,7 +257,10 @@ function Overview() {
                 <KeyRound className="size-4 text-muted-foreground" aria-hidden="true" />
                 {intl.formatMessage(m("ai.mcp.token"))}
               </span>
-              <code className="break-all rounded bg-muted px-2 py-1 font-mono text-xs">
+              <code
+                translate="no"
+                className="break-all rounded bg-muted px-2 py-1 font-mono text-xs"
+              >
                 {`${origin}/api/v1/ai/mcp`}
               </code>
             </div>

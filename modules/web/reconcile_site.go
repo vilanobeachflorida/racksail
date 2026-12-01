@@ -775,12 +775,12 @@ func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan 
 	case err != nil:
 	case waiting && st.Runtime != nil:
 		e := ErrBuildPending.New("runtime", st.Runtime.Title())
-		st.Phase, st.Message, st.Code = store.PhasePending, e.Message, e.Code
+		st.Phase, st.Message, st.Code, st.Params = store.PhasePending, e.Message, e.Code, e.Params
 	case down != nil:
 		e := ErrSiteDown.New("unit", down.Unit, "state", down.State)
-		st.Phase, st.Message, st.Code = store.PhaseDegraded, e.Message, e.Code
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseDegraded, e.Message, e.Code, e.Params
 	case st.Phase == store.PhaseReady && obj.Spec.Source.Type != SourceDirect && obj.Spec.Source.Type != "" && st.Release == "" && obj.Spec.Stack != StackIncus:
-		st.Phase, st.Message, st.Code = store.PhaseDegraded, "Nothing has been deployed yet. Deploy the site to put it online.", ErrNothingDeployed.Code
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseDegraded, "Nothing has been deployed yet. Deploy the site to put it online.", ErrNothingDeployed.Code, nil
 	}
 	if down != nil && !wasDown {
 		r.m.publish(ctx, eventUnreachable, events.Event{Subject: obj.ID, Kind: Site.Name(), Scope: obj.Scope,

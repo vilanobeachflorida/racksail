@@ -238,7 +238,7 @@ func (m *Manager) recover() error {
 		}
 		now := m.now().UTC()
 		f := ErrInterrupted.New()
-		job.State, job.FinishedAt, job.Error = StateFailed, &now, &Failure{Code: f.Code, Message: f.Message}
+		job.State, job.FinishedAt, job.Error = StateFailed, &now, &Failure{Code: f.Code, Message: f.Message, Params: f.Params}
 		m.end(job, StateRunning)
 	}
 	return nil
@@ -331,7 +331,7 @@ func (m *Manager) start(job *Job) {
 	if !ok {
 		now := m.now().UTC()
 		f := ErrUnknownType.New("type", job.Type)
-		job.State, job.FinishedAt, job.Error = StateFailed, &now, &Failure{Code: f.Code, Message: f.Message}
+		job.State, job.FinishedAt, job.Error = StateFailed, &now, &Failure{Code: f.Code, Message: f.Message, Params: f.Params}
 		m.end(job, StateQueued)
 		return
 	}
@@ -435,7 +435,7 @@ func (m *Manager) finish(job *Job, r *running, result any, err error) {
 	case canceled:
 		job.State = StateCanceled
 		f := i18n.ErrCanceled.New()
-		job.Error = &Failure{Code: f.Code, Message: f.Message}
+		job.Error = &Failure{Code: f.Code, Message: f.Message, Params: f.Params}
 	case err == nil:
 		job.State = StateSucceeded
 		if result != nil {
@@ -453,7 +453,7 @@ func (m *Manager) finish(job *Job, r *running, result any, err error) {
 			// Internal errors are logged in full; the job shows the summary.
 			m.log.Error("job failed", "job", job.ID, "type", job.Type, "error", err)
 		}
-		job.Error = &Failure{Code: f.Code, Message: f.Message}
+		job.Error = &Failure{Code: f.Code, Message: f.Message, Params: f.Params}
 		typ, ok := m.typeFor(job.Type)
 		retry = ok && job.Attempt <= typ.Retries && (typ.Retryable == nil || typ.Retryable(ctx, job.clone()) == nil)
 	}
@@ -668,7 +668,7 @@ func (m *Manager) Cancel(ctx context.Context, id store.ID) (bool, error) {
 func (m *Manager) cancelQueued(job *Job) bool {
 	now := m.now().UTC()
 	f := i18n.ErrCanceled.New()
-	job.State, job.FinishedAt, job.Error = StateCanceled, &now, &Failure{Code: f.Code, Message: f.Message}
+	job.State, job.FinishedAt, job.Error = StateCanceled, &now, &Failure{Code: f.Code, Message: f.Message, Params: f.Params}
 	return m.end(job, StateQueued)
 }
 

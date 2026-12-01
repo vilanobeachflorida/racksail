@@ -727,6 +727,15 @@ describe("SFTP users", () => {
     expect(screen.getByText("1 SFTP user")).toBeInTheDocument();
   });
 
+  it("say there's no account to have them yet, rather than wait for one", async () => {
+    const { sent } = show("/files/sftp-users", {
+      "GET /api/v1/core/accounts": () => json({ items: [] }),
+    });
+    expect(await screen.findByText("No accounts yet")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New SFTP user" })).not.toBeInTheDocument();
+    expect(sent.some((s) => s.path === "/api/v1/files/sftp-users")).toBe(false);
+  });
+
   it("are added through the change preview, with the password as a secret", async () => {
     const user = userEvent.setup();
     const { sent } = show("/files/sftp-users", {

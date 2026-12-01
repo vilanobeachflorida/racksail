@@ -172,7 +172,7 @@ export default function CommandBar() {
   ].filter((p) => p.show);
   const results = searching ? (found.data?.results ?? []) : [];
   const may = (operation: string) => (shown ? allowed(`${shown.kind.name}.${operation}`) : false);
-  const shownName = shown ? resourceTitle(shown.kind, shown.resource) : "";
+  const shownName = shown ? resourceTitle(shown.kind, shown.resource, intl) : "";
   const shownPath = shown ? resourcePath(shown.kind, shown.resource.id) : "";
   const last = tracker.last;
 

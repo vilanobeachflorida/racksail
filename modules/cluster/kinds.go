@@ -119,6 +119,7 @@ var Server = store.Define[ServerSpec, ServerStatus](store.KindInfo{
 			"joinToken": {Sensitive: true, Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validateServer)
 
 // UpgradeOutput is what upgrading a server did.
@@ -222,6 +223,7 @@ var Placement = store.Define[PlacementSpec, PlacementStatus](store.KindInfo{
 		Icon: "scale", TitleField: "strategy",
 		Fields: map[string]store.FieldHint{"strategy": {Widget: "select"}},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(func(ctx context.Context, obj, old *store.Object[PlacementSpec, PlacementStatus]) error {
 	var f fields
 	for _, k := range sortedKeys(obj.Spec.Labels) {

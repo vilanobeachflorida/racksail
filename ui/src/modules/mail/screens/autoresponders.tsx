@@ -150,7 +150,7 @@ function Autoresponders({ adding }: { adding?: boolean }) {
       align: "end",
       cell: (r) =>
         allowed(`${kinds.autoresponder}.update`) ? (
-          <Button size="sm" variant="outline" onClick={() => setEditing(r)}>
+          <Button aria-haspopup="dialog" size="sm" variant="outline" onClick={() => setEditing(r)}>
             {intl.formatMessage(t("mail.common.change"))}
           </Button>
         ) : null,
@@ -163,7 +163,7 @@ function Autoresponders({ adding }: { adding?: boolean }) {
       back={{ to: "/mail", label: intl.formatMessage(t("mail.common.backToMail")) }}
       actions={
         allowed(`${kinds.autoresponder}.create`) && boxes.length > 0 ? (
-          <Button onClick={() => setEditing("new")}>
+          <Button aria-haspopup="dialog" onClick={() => setEditing("new")}>
             <Plus aria-hidden="true" />
             {intl.formatMessage(t("mail.replies.add"))}
           </Button>

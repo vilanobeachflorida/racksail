@@ -43,6 +43,7 @@ import type { JSONSchema } from "@/lib/schema";
 import { SettingsSections } from "../contributions";
 import { messages } from "../messages";
 import { notifySettingsMessages as m } from "../screens/messages";
+import { channelTypeWord, channelTypeWords } from "../screens/resources/words";
 import { ChangeDialog, useChangeFlow } from "./change-flow";
 import { useRefreshAt, useResourceUpdates, useTimelineUpdates } from "./live";
 
@@ -84,6 +85,29 @@ const blankRelay = JSON.stringify({
   from: "",
   security: "starttls",
 } satisfies Schemas["RelaySpec"]);
+
+/** The channel types the panel offers, which the form and the list of channels name. */
+function useChannelTypes() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["notifications", "types"],
+    queryFn: () => unwrap(api.GET("/api/v1/notifications/types")),
+  });
+}
+
+/**
+ * A channel type's name in the person's language: the catalogs' for the
+ * types built into the panel, the panel's English for one an add-on adds,
+ * or the type as the channel names it while the types load.
+ */
+function useChannelTypeTitle(): (type: string) => string {
+  const intl = useIntl();
+  const types = useChannelTypes();
+  return (type) =>
+    channelTypeWord(intl, type, "title") ??
+    types.data?.types?.find((t) => t.name === type)?.title ??
+    type;
+}
 
 function SeveritySelect({
   id,
@@ -157,8 +181,10 @@ function QuietHoursFields({
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${id}-tz`}>{intl.formatMessage(m.notifyQuietZone)}</Label>
+            {/* A time zone's name, such as the browser's own, isn't for translating. */}
             <Input
               id={`${id}-tz`}
+              translate="no"
               placeholder={Intl.DateTimeFormat().resolvedOptions().timeZone}
               value={q.timeZone ?? ""}
               onChange={(e) => onChange({ ...q, timeZone: e.target.value || undefined })}
@@ -274,8 +300,8 @@ function MyPreferences() {
               <Label htmlFor={`${id}-events`}>{intl.formatMessage(m.notifyEvents)}</Label>
               <Input
                 id={`${id}-events`}
-                placeholder="*.failed, security.*"
                 translate="no"
+                placeholder="*.failed, security.*"
                 value={events}
                 onChange={(e) => setEvents(e.target.value)}
               />
@@ -329,10 +355,8 @@ export function AddChannel({ onDone }: { onDone: () => void }) {
   const api = useApi();
   const flow = useChangeFlow({ onApplied: onDone });
   const id = useId();
-  const types = useQuery({
-    queryKey: ["notifications", "types"],
-    queryFn: () => unwrap(api.GET("/api/v1/notifications/types")),
-  });
+  const types = useChannelTypes();
+  const typeTitle = useChannelTypeTitle();
   const [name, setName] = useState("");
   const [type, setType] = useState("");
   const [events, setEvents] = useState("*.failed, core.safe_mode.*, core.hook.disabled");
@@ -389,7 +413,7 @@ export function AddChannel({ onDone }: { onDone: () => void }) {
               <SelectContent>
                 {(types.data?.types ?? []).map((t) => (
                   <SelectItem key={t.name} value={t.name}>
-                    {t.title}
+                    {typeTitle(t.name)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -435,11 +459,14 @@ export function AddChannel({ onDone }: { onDone: () => void }) {
         <QuietHoursFields value={quiet} onChange={setQuiet} />
         {chosen ? (
           <>
-            <p className="text-muted-foreground text-sm">{chosen.description}</p>
+            <p className="text-muted-foreground text-sm">
+              {channelTypeWord(intl, chosen.name, "description") ?? chosen.description}
+            </p>
             <SchemaForm
               key={chosen.name}
               schema={(chosen.schema ?? { type: "object" }) as JSONSchema}
               hints={hints}
+              {...channelTypeWords(intl, chosen.name)}
               submitLabel={intl.formatMessage(m.notifyPreview)}
               busy={flow.busy}
               onSubmit={submit}
@@ -457,6 +484,7 @@ function Channels() {
   const api = useApi();
   const f = useFormat();
   const flow = useChangeFlow();
+  const typeTitle = useChannelTypeTitle();
   const [adding, setAdding] = useState(false);
   const channels = useQuery({
     queryKey: ["notifications", "channels"],
@@ -513,7 +541,7 @@ function Channels() {
             {intl.formatMessage(m.notifyChannelsHelp)}
           </p>
         </div>
-        <Button variant="outline" onClick={() => setAdding((v) => !v)}>
+        <Button variant="outline" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>
           {intl.formatMessage(adding ? m.notifyCancel : m.notifyAddChannel)}
         </Button>
       </div>
@@ -551,8 +579,8 @@ function Channels() {
                     <p className="text-danger text-xs">{c.status.lastError}</p>
                   ) : null}
                 </TableCell>
-                <TableCell>{c.spec.type}</TableCell>
-                <TableCell className="font-mono text-xs">
+                <TableCell>{typeTitle(c.spec.type)}</TableCell>
+                <TableCell className="font-mono text-xs" translate="no">
                   {(c.spec.events ?? []).join(", ")}
                 </TableCell>
                 <TableCell>
@@ -564,7 +592,12 @@ function Channels() {
                   <Button size="sm" variant="outline" onClick={() => test(c.id)}>
                     {intl.formatMessage(m.notifyTest)}
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => remove(c.id)}>
+                  <Button
+                    aria-haspopup="dialog"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => remove(c.id)}
+                  >
                     {intl.formatMessage(m.notifyDelete)}
                   </Button>
                 </TableCell>

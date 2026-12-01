@@ -33,7 +33,7 @@ It runs gofmt, go vet and staticcheck (for darwin and Linux), builds for darwin,
 Other useful targets:
 
 - `make test` runs the Go and UI tests; `make test-race` runs the Go tests with the race detector, which needs a C compiler.
-- `make gen` regenerates `spec/openapi.json`, `spec/agent-protocol.json`, `spec/addon-protocol.json`, the UI's API types and its theme CSS. Tests fail when these drift from the code, so run it after changing an API operation, an agent operation, the add-on protocol or the default theme.
+- `make gen` regenerates `spec/openapi.json`, `spec/agent-protocol.json`, `spec/addon-protocol.json`, `spec/kinds.json`, the UI's API types and its theme CSS. Tests fail when these drift from the code, so run it after changing an API operation, a kind, an agent operation, the add-on protocol or the default theme.
 - `make fmt` formats Go and UI code.
 - `make docs` builds the documentation site.
 

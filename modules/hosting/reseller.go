@@ -116,6 +116,7 @@ var Reseller = store.Define[ResellerSpec, ResellerStatus](store.KindInfo{
 		},
 		Fields: map[string]store.FieldHint{"name": {Order: 0}, "note": {Widget: "textarea", Advanced: true}},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validateReseller)
 
 var hostnamePattern = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)

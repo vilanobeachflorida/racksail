@@ -73,7 +73,7 @@ func (s *Service) route(obj *publication) (edge.Route, error) {
 func ready(st *store.Status, generation int64, now time.Time) {
 	st.ObservedGeneration = generation
 	st.Phase = store.PhaseReady
-	st.Message, st.Code = "", ""
+	st.Message, st.Code, st.Params = "", "", nil
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: generation}, now)
 }
 
@@ -82,8 +82,8 @@ func failed(st *store.Status, generation int64, err error, now time.Time) {
 	e := i18n.From(err)
 	st.ObservedGeneration = generation
 	st.Phase = store.PhaseFailed
-	st.Message, st.Code = e.Message, e.Code
-	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, now)
+	st.Message, st.Code, st.Params = e.Message, e.Code, e.Params
+	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: generation}, now)
 }
 
 // edgeError says what the edge answered, as an error with a code.

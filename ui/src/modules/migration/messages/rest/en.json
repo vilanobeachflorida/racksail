@@ -26,5 +26,16 @@
   "migration.kinds.migration.actions.finish.title": "Finish",
   "migration.kinds.migration.actions.finish.description": "Takes the previews down and deletes the copies; what was imported stays.",
   "migration.kinds.migration.actions.rollback.title": "Roll back",
-  "migration.kinds.migration.actions.rollback.description": "Removes what the migration imported and puts the old server's zones back."
+  "migration.kinds.migration.actions.rollback.description": "Removes what the migration imported and puts the old server's zones back.",
+  "migration.kinds.migration.actions.scan.output.job": "Job",
+  "migration.kinds.migration.actions.sync.output.job": "Job",
+  "migration.kinds.migration.actions.prepare_cutover.output.job": "Job",
+  "migration.kinds.migration.actions.cutover.fields.finalSync": "Copy everything once more first",
+  "migration.kinds.migration.actions.cutover.output.job": "Job",
+  "migration.kinds.migration.actions.catch_up.output.job": "Job",
+  "migration.kinds.migration.actions.finish.output.job": "Job",
+  "migration.kinds.migration.actions.rollback.output.job": "Job",
+  "migration.kinds.migration.actions.cutover.help.finalSync": "Whether everything is copied and put in place again first, so what changed on the old server since comes over",
+  "migration.kinds.migration.placeholders.name": "Old CWP server",
+  "migration.kinds.migration.placeholders.source": "cwp"
 }

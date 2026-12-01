@@ -359,7 +359,7 @@ func (r *capacityReconciler) ApplyAction(ctx context.Context, req reconcile.Acti
 		if len(o.Status.History) > maxHistory {
 			o.Status.History = o.Status.History[:maxHistory]
 		}
-		o.Status.Message, o.Status.Code = "", ""
+		o.Status.Message, o.Status.Code, o.Status.Params = "", "", nil
 		return encodeStatus(res, o.Status)
 	}); err != nil {
 		return nil, err
@@ -375,7 +375,7 @@ func (r *capacityReconciler) recordRunFailure(ctx context.Context, id store.ID, 
 		if err != nil {
 			return err
 		}
-		o.Status.Message, o.Status.Code = e.Message, e.Code
+		o.Status.Message, o.Status.Code, o.Status.Params = e.Message, e.Code, e.Params
 		return encodeStatus(res, o.Status)
 	}); err != nil {
 		r.m.log().Warn("recording a capacity test that failed", "test", id, "error", err)
@@ -402,7 +402,8 @@ func (r *objectCacheReconciler) Apply(ctx context.Context, obj *objectCacheObj, 
 	provider, err := capabilities.Databases.Get(svc.Capabilities)
 	if err != nil {
 		// The databases module is off: the cache's server waits for it.
-		st.Phase, st.Message, st.Code = store.PhaseDegraded, i18n.From(err).Message, i18n.From(err).Code
+		e := i18n.From(err)
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseDegraded, e.Message, e.Code, e.Params
 		return st, nil
 	}
 	conn, err := provider.Connection(ctx, svc.Store, obj.Spec.Server)
@@ -410,7 +411,7 @@ func (r *objectCacheReconciler) Apply(ctx context.Context, obj *objectCacheObj, 
 		// The site can't be told where a server it can't reach is; the
 		// next reconcile looks again.
 		e := i18n.From(err)
-		st.Phase, st.Message, st.Code, st.Socket = store.PhaseDegraded, e.Message, e.Code, ""
+		st.Phase, st.Message, st.Code, st.Params, st.Socket = store.PhaseDegraded, e.Message, e.Code, e.Params, ""
 		return st, nil
 	}
 	st.Socket = conn.Socket

@@ -232,7 +232,7 @@ function KeyScreen() {
                     {key.fingerprint}
                   </Fact>
                   <Fact label={intl.formatMessage(m("backups.key.confirmed"))}>
-                    {key.confirmed ? f.date(new Date(key.confirmed)) : "—"}
+                    {key.confirmed ? f.date(new Date(key.confirmed)) : f.none}
                   </Fact>
                   <Fact label={intl.formatMessage(m("backups.key.age"))}>
                     {intl.formatMessage(m("backups.key.days"), { days: key.ageDays ?? 0 })}

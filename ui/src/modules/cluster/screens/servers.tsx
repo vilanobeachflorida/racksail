@@ -108,6 +108,7 @@ function Servers() {
         <div className="flex flex-wrap gap-2">
           {kind && upgrade && outdated.length > 0 && allowed("cluster.server.upgrade") ? (
             <Button
+              aria-haspopup="dialog"
               variant="outline"
               onClick={() =>
                 changes.launch({ kind, resources: outdated.map(asResource), action: upgrade })
@@ -179,7 +180,10 @@ function Servers() {
                     </div>
                   </TableCell>
                   <TableCell className="text-xs">
-                    {(s.spec.roles ?? []).map((r) => t(m(`cluster.role.${r}`))).join(", ")}
+                    {intl.formatList(
+                      (s.spec.roles ?? []).map((r) => t(m(`cluster.role.${r}`))),
+                      { type: "unit" },
+                    )}
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-1">

@@ -81,6 +81,7 @@ function FirewallScreen() {
       {kind && fw && allowed("network.firewall.update") ? (
         <>
           <Button
+            aria-haspopup="dialog"
             variant="outline"
             onClick={() =>
               changes.start({ type: "action", kind, resource: fw, action: "refresh_countries" })
@@ -89,7 +90,10 @@ function FirewallScreen() {
             <RefreshCw aria-hidden="true" />
             {t("network.firewall.refresh_countries")}
           </Button>
-          <Button onClick={() => changes.start({ type: "edit", kind, resource: fw })}>
+          <Button
+            aria-haspopup="dialog"
+            onClick={() => changes.start({ type: "edit", kind, resource: fw })}
+          >
             <Pencil aria-hidden="true" />
             {t("network.firewall.edit")}
           </Button>

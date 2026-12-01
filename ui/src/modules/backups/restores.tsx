@@ -179,7 +179,7 @@ function Restores() {
                           count: r.status.files ?? 0,
                           size: f.bytes(r.status.bytes ?? 0),
                         })
-                      : "—"}
+                      : f.none}
                   </TableCell>
                   <TableCell>
                     <span className="flex flex-wrap justify-end gap-2">

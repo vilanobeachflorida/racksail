@@ -174,11 +174,11 @@ func outcome(status *store.Status, generation int64, err error, now time.Time) {
 	status.ObservedGeneration = generation
 	if err != nil {
 		e := i18n.From(err)
-		status.Phase, status.Message, status.Code = store.PhaseFailed, e.Message, e.Code
-		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, now)
+		status.Phase, status.Message, status.Code, status.Params = store.PhaseFailed, e.Message, e.Code, e.Params
+		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: generation}, now)
 		return
 	}
-	status.Phase, status.Message, status.Code = store.PhaseReady, "", ""
+	status.Phase, status.Message, status.Code, status.Params = store.PhaseReady, "", "", nil
 	status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: generation}, now)
 }
 

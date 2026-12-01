@@ -4,12 +4,14 @@ import type { ReactNode } from "react";
 import { useIntl } from "react-intl";
 import { Badge } from "@/design/components/ui/display";
 import { type Status, StatusDot } from "@/design/components/ui/states";
+import { type Coded, codedText } from "@/lib/coded";
 import { useFormat } from "@/lib/format";
 import type { FieldHint } from "@/lib/forms/model";
 import { humanize } from "@/lib/forms/model";
 import { type JSONSchema, resolveRef, schemaTypes } from "@/lib/schema";
 import { resourceMessages as m } from "../messages";
-import { fieldLabel, type Kind, kindOfId, type Phase, resourcePath, valueLabel } from "./kinds";
+import { type Kind, kindOfId, type Phase, resourcePath } from "./kinds";
+import { specWords, type ValueWords } from "./words";
 
 const phaseStatus: Record<Phase, Status> = {
   pending: "pending",
@@ -85,6 +87,12 @@ export function ColumnValue({
   if (value === undefined || value === null || value === "") {
     return <span className="text-muted-foreground">{intl.formatMessage(m.none)}</span>;
   }
+  // Yes or no, in whatever format the column has: a switch has no words of
+  // its own to show.
+  if (typeof value === "boolean") {
+    const word = intl.formatMessage(value ? m.yes : m.no);
+    return format === "badge" ? <Badge variant="neutral">{word}</Badge> : word;
+  }
   switch (format) {
     case "status":
       return typeof value === "string" ? <PhaseBadge phase={value as Phase} /> : String(value);
@@ -142,13 +150,34 @@ function PlainValue({ value }: { value: unknown }): ReactNode {
     return value;
   }
   if (Array.isArray(value)) {
-    return value.map((v) => (typeof v === "object" ? JSON.stringify(v) : String(v))).join(", ");
+    const items = value.map(itemName);
+    return items.every((item) => item !== undefined) ? (
+      items.join(", ")
+    ) : (
+      <code className="break-all font-mono text-xs" translate="no">
+        {value.map((v) => itemName(v) ?? JSON.stringify(v)).join(", ")}
+      </code>
+    );
   }
   return (
-    <code className="whitespace-pre-wrap break-all font-mono text-xs">
+    <code className="whitespace-pre-wrap break-all font-mono text-xs" translate="no">
       {JSON.stringify(value, null, 2)}
     </code>
   );
+}
+
+/**
+ * What an item of a list is called: itself, or an object's name, title or
+ * ID, as a name server's host is called by its name. Other objects have
+ * nothing to show but their JSON.
+ */
+function itemName(item: unknown): string | undefined {
+  if (item === null || typeof item !== "object") {
+    return String(item);
+  }
+  const fields = item as Record<string, unknown>;
+  const name = ["name", "title", "id"].map((key) => fields[key]).find((v) => typeof v === "string");
+  return typeof name === "string" && name !== "" ? name : undefined;
 }
 
 export interface ValueContext {
@@ -157,8 +186,8 @@ export interface ValueContext {
   /** The document $refs resolve against. */
   root: JSONSchema;
   hints: Record<string, FieldHint>;
-  /** Whose labels the fields take in the kind's catalog: the spec's, or the status's. */
-  labels?: "fields" | "status";
+  /** Whose words the fields take in the kind's catalog: the spec's unless said otherwise. */
+  words?: ValueWords;
 }
 
 /**
@@ -169,17 +198,28 @@ export interface ValueContext {
 export function SchemaValue({
   value,
   schema,
-  path,
+  path: at,
   context,
+  refs = {},
 }: {
   value: unknown;
   schema: JSONSchema | undefined;
   path: string;
   context: ValueContext;
+  /** Where each $ref this value is inside starts. */
+  refs?: Readonly<Record<string, string>>;
 }): ReactNode {
   const intl = useIntl();
   const f = useFormat();
+  // A schema inside itself, such as a message's digest of messages, takes
+  // the words and hints of where it starts.
+  const ref = schema?.$ref;
+  const start = ref === undefined ? undefined : refs[ref];
+  const path = start ?? at;
+  const within = ref === undefined || start !== undefined ? refs : { ...refs, [ref]: path };
   const hint = context.hints[path] ?? {};
+  const choice = (v: string) =>
+    (context.words ?? specWords(intl, context.kind.name)).choice(path, v);
   if (hint.sensitive) {
     return (
       <span className="text-muted-foreground italic">
@@ -222,13 +262,9 @@ export function SchemaValue({
         </pre>
       );
     }
-    const choice =
-      s?.enum && context.labels !== "status"
-        ? valueLabel(intl, context.kind.name, path, value)
-        : undefined;
     // One of a field's choices without words of its own shows as its
     // value, the panel's English for it.
-    return <span className="break-words">{choice ?? value}</span>;
+    return <span className="break-words">{(s?.enum && choice(value)) || value}</span>;
   }
   if (typeof value === "number") {
     if (hint.widget === "size") {
@@ -245,17 +281,30 @@ export function SchemaValue({
   if (Array.isArray(value)) {
     const item = s?.items;
     if (value.every((v) => typeof v !== "object")) {
+      let choices = false;
+      try {
+        choices = item ? Boolean(resolveRef(item, context.root).enum) : false;
+      } catch {
+        choices = false;
+      }
       return (
         <ul className="flex flex-wrap gap-1">
-          {value.map((v, i) => (
-            // Values can repeat, so their place keeps them apart.
-            // biome-ignore lint/suspicious/noArrayIndexKey: items have no identity of their own
-            <li key={i}>
-              <Badge variant="neutral" className="font-mono">
-                {String(v)}
-              </Badge>
-            </li>
-          ))}
+          {value.map((v, i) => {
+            const named = choices ? choice(String(v)) : undefined;
+            return (
+              // Values can repeat, so their place keeps them apart.
+              // biome-ignore lint/suspicious/noArrayIndexKey: items have no identity of their own
+              <li key={i}>
+                {named ? (
+                  <Badge variant="neutral">{named}</Badge>
+                ) : (
+                  <Badge variant="neutral" className="font-mono" translate="no">
+                    {String(v)}
+                  </Badge>
+                )}
+              </li>
+            );
+          })}
         </ul>
       );
     }
@@ -264,14 +313,20 @@ export function SchemaValue({
         {value.map((v, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: items have no identity of their own
           <li key={i} className="rounded-md border border-border p-2">
-            <SchemaValue value={v} schema={item} path={`${path}[]`} context={context} />
+            <SchemaValue
+              value={v}
+              schema={item}
+              path={`${path}[]`}
+              context={context}
+              refs={within}
+            />
           </li>
         ))}
       </ol>
     );
   }
   if (typeof value === "object") {
-    return <SchemaFields value={value} schema={s} base={path} context={context} />;
+    return <SchemaFields value={value} schema={s} base={path} context={context} refs={within} />;
   }
   return <PlainValue value={value} />;
 }
@@ -283,6 +338,7 @@ export function SchemaFields({
   base,
   context,
   only,
+  refs,
 }: {
   value: unknown;
   schema: JSONSchema | undefined;
@@ -290,39 +346,70 @@ export function SchemaFields({
   context: ValueContext;
   /** Shows just these properties, in this order. */
   only?: readonly string[];
+  /** Where each $ref the fields are inside starts. */
+  refs?: Readonly<Record<string, string>>;
 }) {
   const intl = useIntl();
   const record =
     value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
   const properties = schema?.properties ?? {};
-  const keys = only ?? [
-    ...Object.keys(properties).sort(
-      (a, b) =>
-        (context.hints[join(base, a)]?.order ?? 0) - (context.hints[join(base, b)]?.order ?? 0),
-    ),
-    // Fields the schema doesn't know show too, as the server sent them.
-    ...Object.keys(record).filter((k) => !(k in properties)),
-  ];
+  // A message with its error code, such as why a build failed, is said in
+  // the person's language, with the values it names in it.
+  const coded = "message" in properties && "code" in properties;
+  const keys = (
+    only ?? [
+      ...Object.keys(properties).sort(
+        (a, b) =>
+          (context.hints[join(base, a)]?.order ?? 0) - (context.hints[join(base, b)]?.order ?? 0),
+      ),
+      // Fields the schema doesn't know show too, as the server sent them.
+      ...Object.keys(record).filter((k) => !(k in properties)),
+    ]
+  ).filter((k) => !(coded && k === "params"));
   return (
     <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-[minmax(10rem,auto)_1fr]">
       {keys.map((key) => {
         const path = join(base, key);
         const child = properties[key];
         const label =
-          fieldLabel(intl, context.kind.name, path, context.labels) ??
+          (context.words ?? specWords(intl, context.kind.name)).label(path) ??
           (child && !schemaTypes(child).includes("object") ? child.title : undefined) ??
           humanize(key);
         return (
           <div key={path} className="contents">
             <dt className="font-medium text-muted-foreground text-sm">{label}</dt>
             <dd className="min-w-0 text-sm">
-              <SchemaValue value={record[key]} schema={child} path={path} context={context} />
+              {coded &&
+              key === "message" &&
+              typeof record.message === "string" &&
+              record.message ? (
+                <span className="break-words">{codedText(intl, codedOf(record))}</span>
+              ) : (
+                <SchemaValue
+                  value={record[key]}
+                  schema={child}
+                  path={path}
+                  context={context}
+                  {...(refs ? { refs } : {})}
+                />
+              )}
             </dd>
           </div>
         );
       })}
     </dl>
   );
+}
+
+/** The message, code and values of an object that says a coded message. */
+function codedOf(record: Record<string, unknown>): Coded {
+  const { code, message, params } = record;
+  return {
+    code: typeof code === "string" ? code : null,
+    message: typeof message === "string" ? message : null,
+    params:
+      params !== null && typeof params === "object" ? (params as Record<string, unknown>) : null,
+  };
 }
 
 function join(base: string, key: string): string {

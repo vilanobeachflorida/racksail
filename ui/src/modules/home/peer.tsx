@@ -115,6 +115,7 @@ function PeerConfiguration({ resource }: ResourceContext) {
           <CardContent className="flex flex-col gap-3">
             <p className="text-sm">{intl.formatMessage(m("home.peer.rekeyHelp"))}</p>
             <Button
+              aria-haspopup="dialog"
               variant="outline"
               className="self-start"
               onClick={() =>

@@ -27,14 +27,14 @@ func published(st *DynamicDNSStatus, generation int64, err error, now time.Time)
 	if err == nil {
 		st.SetCondition(store.Condition{Type: conditionPublished, Status: store.ConditionTrue, Reason: "Current", ObservedGeneration: generation}, now)
 		if st.Phase == store.PhaseDegraded {
-			st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
+			st.Phase, st.Message, st.Code, st.Params = store.PhaseReady, "", "", nil
 		}
 		return
 	}
 	e := i18n.From(err)
-	st.SetCondition(store.Condition{Type: conditionPublished, Status: store.ConditionFalse, Reason: "NotPublished", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, now)
+	st.SetCondition(store.Condition{Type: conditionPublished, Status: store.ConditionFalse, Reason: "NotPublished", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: generation}, now)
 	if st.Phase == store.PhaseReady || st.Phase == store.PhaseDegraded {
-		st.Phase, st.Message, st.Code = store.PhaseDegraded, e.Message, e.Code
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseDegraded, e.Message, e.Code, e.Params
 	}
 }
 
@@ -248,7 +248,7 @@ func (m *Module) checkName(ctx context.Context, id store.ID) (CheckOutput, error
 			// An IPv6 address is missing on many connections; only a
 			// family the name keeps alone fails the check.
 			if obj.Spec.Addresses != "both" || family == 4 {
-				lookErr = ErrNoPublicAddress.New("reason", addr.Error)
+				lookErr = addr.Problem()
 			}
 		case family == 4:
 			out.IPv4 = addr.Address

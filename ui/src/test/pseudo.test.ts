@@ -42,4 +42,35 @@ describe("the untranslated text sweep", () => {
       `aria-label="[Ĵóóbš]: [2 ŕúúññíñĝ]" on <button>`,
     ]);
   });
+
+  it("passes what the browser formats, all of the text or of a stretch between messages", () => {
+    document.body.innerHTML =
+      "<p>1 byte</p><p>Άλφα[, ]1 byte[, ]</p><p>[Šíżé]: 1 byte</p><p>1 byte free</p>";
+    expect(untranslatedText(document.body, ["1 byte"])).toEqual([
+      'text ": 1 byte" in <p>',
+      'text "1 byte free" in <p>',
+    ]);
+  });
+
+  it("passes values marked as not to translate, and only those", () => {
+    document.body.innerHTML =
+      "<p>[Ţýþéš] <span translate='no'>AAAA</span></p>" +
+      "<input translate='no' placeholder='example.com'>" +
+      "<p translate='yes'>MX</p><select><option>TXT</option></select>";
+    expect(untranslatedText()).toEqual(['text "MX" in <p>', 'text "TXT" in <option>']);
+  });
+
+  it("checks the options of a select hidden for autofill but for the values they show", () => {
+    document.body.innerHTML =
+      "<button role='combobox'><span translate='no'>RSASHA256</span></button>" +
+      "<select aria-hidden='true'>" +
+      "<option value='default'>[Ďéƒåûļţ]</option>" +
+      "<option value='rsasha256'>RSASHA256</option>" +
+      "<option value='ed25519'>ED25519</option>" +
+      "<option value='bdi'>Ed25519 keys</option>" +
+      "<option value='afterwards'>Later</option>" +
+      "</select>" +
+      "<div role='option'><span translate='no'>Ed25519 keys</span></div>";
+    expect(untranslatedText()).toEqual(['text "Later" in <option>']);
+  });
 });

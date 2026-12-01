@@ -15,13 +15,14 @@ import (
 )
 
 func newOpenAPICommand() *cobra.Command {
-	var agentProtocol, addonProtocol bool
+	var agentProtocol, addonProtocol, kinds bool
 	cmd := &cobra.Command{
 		Use:   "openapi",
 		Short: "Print the OpenAPI document of the API",
 		Long: "Prints the OpenAPI 3.1 document of the panel API, generated from the code, as committed in " +
-			"spec/openapi.json. With --agent it prints the agent protocol instead (spec/agent-protocol.json), and " +
-			"with --addon the add-on protocol (spec/addon-protocol.json).",
+			"spec/openapi.json. With --agent it prints the agent protocol instead (spec/agent-protocol.json), " +
+			"with --addon the add-on protocol (spec/addon-protocol.json), and with --kinds every kind as the " +
+			"API describes it, with its schemas (spec/kinds.json).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := checkRegistries(); err != nil {
@@ -29,17 +30,33 @@ func newOpenAPICommand() *cobra.Command {
 			}
 			var doc []byte
 			var err error
+			chosen := 0
+			for _, flag := range []bool{agentProtocol, addonProtocol, kinds} {
+				if flag {
+					chosen++
+				}
+			}
+			// Modules must not use their services while registering
+			// operations, so empty services are enough here.
+			panel := func() *api.Server {
+				return api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}})
+			}
 			switch {
-			case agentProtocol && addonProtocol:
-				return errors.New("--agent and --addon print different documents; choose one")
+			case chosen > 1:
+				return errors.New("--agent, --addon and --kinds print different documents; choose one")
 			case agentProtocol:
 				doc, err = agent.NewServer(nil, updates.Build().Version, nil).OpenAPI()
 			case addonProtocol:
 				doc, err = hooks.ProtocolDocument()
+			case kinds:
+				var described []api.KindDescription
+				if described, err = panel().DescribeKinds(); err == nil {
+					doc, err = json.MarshalIndent(struct {
+						Kinds []api.KindDescription `json:"kinds"`
+					}{described}, "", "  ")
+				}
 			default:
-				// Modules must not use their services while registering
-				// operations, so empty services are enough here.
-				doc, err = api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}}).OpenAPI()
+				doc, err = panel().OpenAPI()
 			}
 			if err != nil {
 				return err
@@ -50,6 +67,7 @@ func newOpenAPICommand() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&agentProtocol, "agent", false, "print the agent protocol")
 	cmd.Flags().BoolVar(&addonProtocol, "addon", false, "print the add-on protocol")
+	cmd.Flags().BoolVar(&kinds, "kinds", false, "print every kind as the API describes it")
 	return cmd
 }
 

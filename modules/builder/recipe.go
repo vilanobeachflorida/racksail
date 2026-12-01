@@ -74,16 +74,17 @@ type BuildRun struct {
 	Job  store.ID `json:"job,omitempty" doc:"The job that builds it, whose log is the build's log; a recipe whose hash another recipe's job builds names that job"`
 	// Waiting is a build that waits for a build slot: builds compile one
 	// at a time, or as many as the build cache's settings allow.
-	State      string    `json:"state" enum:"queued,waiting,running,succeeded,failed" doc:"Where the build is: queued to start, waiting for the builds ahead of it to finish, running, or ended"`
-	Source     string    `json:"source,omitempty" enum:"prebuilt,local,cache" doc:"Whether it was downloaded or compiled here"`
-	Root       string    `json:"root,omitempty" doc:"The Debian release of the build root it was compiled in"`
-	Generation int64     `json:"generation,omitempty" doc:"The generation of the recipe's settings it was built for"`
-	Rebuild    bool      `json:"rebuild,omitempty" doc:"Whether it builds again a bundle that is installed, as the rebuild action does"`
-	Asked      time.Time `json:"asked,omitzero" doc:"When it was asked for"`
-	Started    time.Time `json:"started,omitzero" doc:"When the build started"`
-	Finished   time.Time `json:"finished,omitzero" doc:"When it ended"`
-	Message    string    `json:"message,omitempty" doc:"Why it failed, in English"`
-	Code       i18n.Code `json:"code,omitempty" doc:"The error code that translates the message"`
+	State      string         `json:"state" enum:"queued,waiting,running,succeeded,failed" doc:"Where the build is: queued to start, waiting for the builds ahead of it to finish, running, or ended"`
+	Source     string         `json:"source,omitempty" enum:"prebuilt,local,cache" doc:"Whether it was downloaded or compiled here"`
+	Root       string         `json:"root,omitempty" doc:"The Debian release of the build root it was compiled in"`
+	Generation int64          `json:"generation,omitempty" doc:"The generation of the recipe's settings it was built for"`
+	Rebuild    bool           `json:"rebuild,omitempty" doc:"Whether it builds again a bundle that is installed, as the rebuild action does"`
+	Asked      time.Time      `json:"asked,omitzero" doc:"When it was asked for"`
+	Started    time.Time      `json:"started,omitzero" doc:"When the build started"`
+	Finished   time.Time      `json:"finished,omitzero" doc:"When it ended"`
+	Message    string         `json:"message,omitempty" doc:"Why it failed, in English"`
+	Code       i18n.Code      `json:"code,omitempty" doc:"The error code that translates the message"`
+	Params     map[string]any `json:"params,omitempty" doc:"The values the code's message names"`
 }
 
 // pending reports whether the build is still to happen or happening.
@@ -95,10 +96,11 @@ func (b *BuildRun) pending() bool {
 // service didn't start on it or one of its checks failed, which isn't
 // tried again for the same settings.
 type SwitchFailure struct {
-	Hash       string    `json:"hash" doc:"The build that didn't work"`
-	Generation int64     `json:"generation" doc:"The generation of the settings it was tried for"`
-	Message    string    `json:"message" doc:"What went wrong and where the switch ended, in English"`
-	Code       i18n.Code `json:"code,omitempty" doc:"The error code that translates the message"`
+	Hash       string         `json:"hash" doc:"The build that didn't work"`
+	Generation int64          `json:"generation" doc:"The generation of the settings it was tried for"`
+	Message    string         `json:"message" doc:"What went wrong and where the switch ended, in English"`
+	Code       i18n.Code      `json:"code,omitempty" doc:"The error code that translates the message"`
+	Params     map[string]any `json:"params,omitempty" doc:"The values the code's message names"`
 	// SwitchedBack says the build in use before is back; otherwise there
 	// was none, or going back failed too.
 	SwitchedBack bool      `json:"switchedBack,omitempty" doc:"Whether the build in use before is back; otherwise there was none, or going back to it failed too"`
@@ -165,7 +167,7 @@ var Recipe = store.Define[RecipeSpec, RecipeStatus](store.KindInfo{
 	// Recipes are settings people write, which sites name the builds of,
 	// so backups, restores and account archives carry them; their builds
 	// are made again from them.
-	Backup: store.Backup{},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithDefaults(defaultRecipe).WithValidator(validateRecipe)
 
 // Errors of recipes. What can't be built for a version has the code of

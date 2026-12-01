@@ -309,5 +309,22 @@
   "automations.card.failedRuns": "{count, plural, one {A run failed in the last day} other {# runs failed in the last day}}",
   "automations.card.quiet": "Nothing waits for you. {name} last ran {when}.",
   "automations.card.none": "No automation has run yet.",
-  "automations.card.open": "Open automations"
+  "automations.card.open": "Open automations",
+  "automations.settings.loadFailed": "The settings couldn't load",
+  "automations.settings.save": "Preview the change",
+  "automations.settings.change": "Change the automations settings",
+  "automations.settings.fields.maxRunning": "Runs at once, across every workflow",
+  "automations.settings.fields.keepDays": "Keep the history of runs for, in days",
+  "automations.settings.fields.keepRuns": "Runs kept for each workflow, at most",
+  "automations.settings.fields.eventsPerMinute": "Runs events may start in a minute, for each workflow",
+  "automations.settings.fields.webhooksPerMinute": "Webhook deliveries in a minute, for each workflow",
+  "automations.settings.fields.webhookKB": "Largest webhook body, in KB",
+  "automations.settings.fields.queueLimit": "Runs that may wait, for each workflow",
+  "automations.settings.help.maxRunning": "How many runs may go on at once across every workflow, waiting ones included; more wait for their turn.",
+  "automations.settings.help.keepDays": "How long the history of runs that ended is kept, in days.",
+  "automations.settings.help.keepRuns": "How many runs that ended are kept for each workflow at most; older ones go first, however few days old.",
+  "automations.settings.help.eventsPerMinute": "How many runs events may start for one workflow in a minute, so bursts and workflows that set each other off stay bounded.",
+  "automations.settings.help.webhooksPerMinute": "How many deliveries one workflow's webhooks take in a minute; more are answered with 429 Too Many Requests.",
+  "automations.settings.help.webhookKB": "The largest body a webhook takes, in KB.",
+  "automations.settings.help.queueLimit": "How many runs of one workflow may wait in the queue; past it, new runs are refused until the queue drains."
 }

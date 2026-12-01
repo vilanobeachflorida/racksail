@@ -146,7 +146,7 @@ function Policies() {
                     <OutcomeDot outcome={p.status?.last?.outcome} />
                   </TableCell>
                   <TableCell className="tabular-nums">
-                    {p.status?.lastSuccess ? f.relative(new Date(p.status.lastSuccess)) : "—"}
+                    {p.status?.lastSuccess ? f.relative(new Date(p.status.lastSuccess)) : f.none}
                   </TableCell>
                 </TableRow>
               ))}

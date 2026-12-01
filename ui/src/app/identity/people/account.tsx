@@ -9,6 +9,8 @@ import { Input, Textarea } from "@/design/components/ui/input";
 import { ErrorState } from "@/design/components/ui/states";
 import { toast } from "@/design/components/ui/toaster";
 import { useApi } from "@/lib/api/context";
+import { codedText } from "@/lib/coded";
+import { useFormat } from "@/lib/format";
 import { usePermission } from "../../modules";
 import { type Account, deleteAccount, getAccount, updateAccount } from "../api";
 import { Item, ItemList, ListSkeleton, PageHeader, Section, TimeText } from "../components";
@@ -25,11 +27,21 @@ interface AccountStatus {
   user?: string;
   home?: string;
   slice?: string;
-  conditions?: { type: string; status: string; reason?: string; message?: string }[] | null;
+  conditions?:
+    | {
+        type: string;
+        status: string;
+        reason?: string;
+        message?: string;
+        code?: string;
+        params?: Record<string, unknown>;
+      }[]
+    | null;
 }
 
 function Server({ account }: { account: Account }) {
   const intl = useIntl();
+  const f = useFormat();
   const status = (account.status ?? {}) as AccountStatus;
   const failing = (status.conditions ?? []).filter((c) => c.status !== "true" && c.message);
   return (
@@ -43,11 +55,13 @@ function Server({ account }: { account: Account }) {
           <AccountPhase account={account} />
         </dd>
         <dt className="text-muted-foreground">{intl.formatMessage(t.accountLinuxUser)}</dt>
-        <dd className="font-mono">{status.user ? `${status.user} (${status.uid ?? "?"})` : "—"}</dd>
+        <dd className="font-mono">
+          {status.user ? `${status.user} (${status.uid ?? "?"})` : f.none}
+        </dd>
         <dt className="text-muted-foreground">{intl.formatMessage(t.accountHome)}</dt>
-        <dd className="break-all font-mono">{status.home ?? "—"}</dd>
+        <dd className="break-all font-mono">{status.home ?? f.none}</dd>
         <dt className="text-muted-foreground">{intl.formatMessage(t.accountSlice)}</dt>
-        <dd className="break-all font-mono">{status.slice ?? "—"}</dd>
+        <dd className="break-all font-mono">{status.slice ?? f.none}</dd>
         <dt className="text-muted-foreground">{intl.formatMessage(t.created)}</dt>
         <dd>
           <TimeText value={account.createdAt} />
@@ -55,7 +69,7 @@ function Server({ account }: { account: Account }) {
       </dl>
       {failing.map((c) => (
         <p key={c.type} className="text-danger text-sm">
-          {c.message}
+          {codedText(intl, c)}
         </p>
       ))}
     </Section>
@@ -227,7 +241,7 @@ function AccountView({ id }: { id: string }) {
         description={<span className="font-mono">{a.spec.slug}</span>}
         actions={
           can("core.account.delete") ? (
-            <Button variant="outline" onClick={() => setDeleting(true)}>
+            <Button aria-haspopup="dialog" variant="outline" onClick={() => setDeleting(true)}>
               <Trash2 aria-hidden="true" />
               {intl.formatMessage(t.accountDelete)}
             </Button>

@@ -92,7 +92,11 @@ function join(base: string, key: string): string {
   return base === "" ? key : `${base}.${key}`;
 }
 
-/** Builds the field tree of a schema, following $refs, ordered by the hints then the schema. */
+/**
+ * Builds the field tree of a schema, following $refs, ordered by the hints
+ * then the schema. refs are the $refs it is inside: a schema inside itself,
+ * such as a message's digest of messages, is edited as JSON.
+ */
 export function buildField(
   schema: JSONSchema,
   root: JSONSchema,
@@ -101,9 +105,13 @@ export function buildField(
   key: string,
   required: boolean,
   depth = 0,
+  refs: readonly string[] = [],
 ): FieldNode {
+  const ref = schema.$ref;
+  const inside = ref !== undefined && refs.includes(ref);
+  const within = ref === undefined ? refs : [...refs, ref];
   const s = resolveRef(schema, root);
-  const kind = depth > 8 ? "json" : kindOf(s);
+  const kind = depth > 8 || inside ? "json" : kindOf(s);
   const node: FieldNode = {
     path,
     key,
@@ -116,13 +124,13 @@ export function buildField(
     const requiredKeys = new Set(s.required ?? []);
     node.children = Object.entries(s.properties)
       .map(([k, child]) =>
-        buildField(child, root, hints, join(path, k), k, requiredKeys.has(k), depth + 1),
+        buildField(child, root, hints, join(path, k), k, requiredKeys.has(k), depth + 1, within),
       )
       .filter((f) => !f.schema.readOnly)
       .sort((a, b) => (a.hint.order ?? 0) - (b.hint.order ?? 0));
   }
   if (kind === "array" && s.items) {
-    node.item = buildField(s.items, root, hints, `${path}[]`, key, false, depth + 1);
+    node.item = buildField(s.items, root, hints, `${path}[]`, key, false, depth + 1, within);
   }
   return node;
 }

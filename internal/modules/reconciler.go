@@ -122,7 +122,7 @@ func (r moduleReconciler) planHere(ctx context.Context, obj *store.Object[Module
 	}
 	if obj.Spec.Enabled {
 		if problems := HardwareProblems(man, req.Facts); len(problems) > 0 {
-			return reconcile.Plan{}, ErrHardware.New("module", man.Name, "reason", problems[0])
+			return reconcile.Plan{}, ErrHardware.New("module", man.Name, "reason", problems[0].Message)
 		}
 		for _, dep := range man.Dependencies.Requires {
 			on, err := m.plannedOn(ctx, req.Read, dep)
@@ -603,7 +603,7 @@ func (r moduleReconciler) Apply(ctx context.Context, obj *store.Object[ModuleSpe
 	mod, ok := m.reg.Get(id)
 	if !ok {
 		err := ErrUnknownModule.New("module", id)
-		st.Phase, st.Message, st.Code = store.PhaseFailed, err.Message, err.Code
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, err.Message, err.Code, err.Params
 		return st, err
 	}
 	man := mod.Manifest()
@@ -616,7 +616,7 @@ func (r moduleReconciler) Apply(ctx context.Context, obj *store.Object[ModuleSpe
 	elsewhere, err := m.elsewhere(ctx, mod, obj, m.opts.Services.Store)
 	if err != nil {
 		e := i18n.From(err)
-		st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
 		return st, err
 	}
 	// The way to the new state is shown while it takes time.
@@ -653,8 +653,8 @@ func (r moduleReconciler) Apply(ctx context.Context, obj *store.Object[ModuleSpe
 	if obj.Spec.Enabled {
 		if err := m.start(ctx, id); err != nil {
 			e := i18n.From(err)
-			st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
-			st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "StartFailed", Message: e.Message, Code: e.Code, ObservedGeneration: obj.Generation}, now)
+			st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
+			st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "StartFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: obj.Generation}, now)
 			st.State, st.Started = StateOff, false
 			m.recordStatus(obj, st)
 			return st, err
@@ -665,14 +665,14 @@ func (r moduleReconciler) Apply(ctx context.Context, obj *store.Object[ModuleSpe
 		}
 	} else if err := m.stop(ctx, id); err != nil {
 		e := i18n.From(err)
-		st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
 		m.recordStatus(obj, st)
 		return st, err
 	}
 	st.Started = m.Started(id)
 	if m.opts.Facts != nil {
 		if facts, err := m.opts.Facts(ctx); err == nil {
-			st.HardwareProblems = HardwareProblems(man, facts)
+			st.HardwareProblems = hardwareMessages(HardwareProblems(man, facts))
 		}
 	}
 	if installed, err := m.installed(ctx, ex, man); err == nil {

@@ -7,6 +7,15 @@ import { paths } from "./paths";
 export default defineRest({
   description: m("automations.description"),
   icon: Workflow,
+  settings: [
+    {
+      id: "general",
+      title: m("automations.settings.title"),
+      description: m("automations.settings.description"),
+      page: () => import("./screens/settings"),
+      permission: "core.module.read",
+    },
+  ],
   commands: [
     {
       id: "new-automation",

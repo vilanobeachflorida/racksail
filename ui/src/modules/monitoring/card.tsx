@@ -71,7 +71,7 @@ function Summary() {
               {intl.formatMessage(m("monitoring.overview.cpu"))}
             </dt>
             <dd className="font-medium text-lg tabular-nums">
-              {o.system.cpu === undefined ? "—" : f.percent(o.system.cpu / 100)}
+              {o.system.cpu === undefined ? f.none : f.percent(o.system.cpu / 100)}
             </dd>
           </div>
           <div className="flex flex-col gap-0.5">
@@ -79,7 +79,9 @@ function Summary() {
               {intl.formatMessage(m("monitoring.overview.memory"))}
             </dt>
             <dd className="font-medium text-lg tabular-nums">
-              {o.system.memoryPercent === undefined ? "—" : f.percent(o.system.memoryPercent / 100)}
+              {o.system.memoryPercent === undefined
+                ? f.none
+                : f.percent(o.system.memoryPercent / 100)}
             </dd>
           </div>
         </dl>

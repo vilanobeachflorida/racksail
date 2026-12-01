@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/design/components/ui/table";
+import { joinDetails } from "@/design/words";
 import { useFormat } from "@/lib/format";
 import { base, type Destination, useDestinations } from "./api";
 import { m } from "./ids";
@@ -104,11 +105,12 @@ function Destinations() {
                         {d.spec.name}
                       </Link>
                       <span className="text-muted-foreground text-xs">
-                        {intl.formatMessage(typeMessages[d.spec.type])}
-                        {d.status?.location ? " · " : ""}
-                        {d.status?.location ? (
-                          <PathText path={d.status.location} className="text-xs" />
-                        ) : null}
+                        {joinDetails(intl, [
+                          intl.formatMessage(typeMessages[d.spec.type]),
+                          d.status?.location ? (
+                            <PathText key="location" path={d.status.location} className="text-xs" />
+                          ) : null,
+                        ])}
                       </span>
                     </span>
                   </TableCell>
@@ -116,10 +118,10 @@ function Destinations() {
                     <DestinationState destination={d} />
                   </TableCell>
                   <TableCell className="tabular-nums">
-                    {d.status?.sizeBytes ? f.bytes(d.status.sizeBytes) : "—"}
+                    {d.status?.sizeBytes ? f.bytes(d.status.sizeBytes) : f.none}
                   </TableCell>
                   <TableCell className="tabular-nums">
-                    {d.status?.lastBackup ? f.relative(new Date(d.status.lastBackup)) : "—"}
+                    {d.status?.lastBackup ? f.relative(new Date(d.status.lastBackup)) : f.none}
                   </TableCell>
                   <TableCell>
                     <TestDot test={d.status?.check} />

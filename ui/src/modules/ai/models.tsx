@@ -26,6 +26,7 @@ import { StatusDot } from "@/design/components/ui/states";
 import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
+import { codedText } from "@/lib/coded";
 import { useLiveQuery } from "@/lib/live";
 import {
   kindNames,
@@ -177,7 +178,7 @@ function ModelRow({
         </div>
       ) : null}
       {model.status?.message && !verified ? (
-        <p className="text-muted-foreground text-xs">{model.status.message}</p>
+        <p className="text-muted-foreground text-xs">{codedText(intl, model.status)}</p>
       ) : null}
       <div className="flex flex-wrap gap-2">
         {!inUse && verified && allowed("ai.local.update") ? (
@@ -462,7 +463,11 @@ function Models() {
         />
         <Section
           title={intl.formatMessage(m("ai.local.title"))}
-          description={local?.status?.message ?? intl.formatMessage(m("ai.local.none"))}
+          description={
+            local?.status?.message
+              ? codedText(intl, local.status)
+              : intl.formatMessage(m("ai.local.none"))
+          }
           actions={
             local && allowed("ai.local.delete") && locals.kind ? (
               <Button

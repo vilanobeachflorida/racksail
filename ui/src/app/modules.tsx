@@ -128,8 +128,8 @@ export function ModulesProvider({
   );
 }
 
-/** Puts the words of the rests that have loaded beside the shell's. */
-function RestWords({ words, children }: { words: Messages; children: ReactNode }) {
+/** Puts the words of the rests that have loaded, or of others given, beside the shell's. */
+export function RestWords({ words, children }: { words: Messages; children: ReactNode }) {
   const intl = useIntl();
   const messages = useMemo(
     () => ({ ...(intl.messages as Record<string, string>), ...words }),

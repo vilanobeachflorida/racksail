@@ -56,8 +56,9 @@ type Progress struct {
 
 // Failure describes why a job failed.
 type Failure struct {
-	Code    i18n.Code `json:"code" doc:"The error's code, for the panel to translate"`
-	Message string    `json:"message" doc:"What went wrong, in English"`
+	Code    i18n.Code      `json:"code" doc:"The error's code, for the panel to translate"`
+	Message string         `json:"message" doc:"What went wrong, in English"`
+	Params  map[string]any `json:"params,omitempty" doc:"The values the code's message names"`
 }
 
 // Job is one run of background work.

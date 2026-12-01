@@ -676,6 +676,9 @@ type IndexInfo struct {
 type BackupInfo struct {
 	Covered bool   `json:"covered" doc:"Whether backups, restores and the portable account archive cover the kind"`
 	Reason  string `json:"reason,omitempty" doc:"Why the kind isn't backed up"`
+	// ArchiveReason is set for a kind backups take whose data the account
+	// archive leaves out.
+	ArchiveReason string `json:"archiveReason,omitempty" doc:"Why the portable account archive lists the kind's resources without their data, which backups and restores take"`
 }
 
 // pathOf is where a kind's operations are: those generated for it, or for
@@ -693,7 +696,7 @@ func describeKind(k store.Kind) KindDescription {
 		Name: info.Name, Module: info.Module(), Title: info.Title, Plural: info.Plural, Description: info.Description,
 		Prefix: info.Prefix, Scope: info.Scope, Levels: info.Levels, Path: pathOf(k), Singleton: info.Singleton, Confirm: info.Confirm, UI: info.UI,
 		Risks:   KindRisks{Create: info.Risks.Create, Update: info.Risks.Update, Delete: info.Risks.Delete},
-		Backup:  BackupInfo{Covered: !info.Backup.Exclude, Reason: info.Backup.Reason},
+		Backup:  BackupInfo{Covered: !info.Backup.Exclude, Reason: info.Backup.Reason, ArchiveReason: info.Backup.ArchiveReason},
 		Actions: []ActionInfo{}, Indexes: []IndexInfo{}, Events: []string{},
 	}
 	for _, a := range info.Actions {
@@ -758,44 +761,69 @@ func (s *Server) registerKindDocs() {
 		if !ok {
 			return nil, i18n.ErrNotFound.New("what", "The kind "+in.Name)
 		}
-		d := describeKind(k)
-		if sk, ok := k.(store.SchemaKind); ok {
-			// Its schemas are documents of their own already.
-			d.Spec, d.Status = sk.SpecSchema(), sk.StatusSchema()
-			for _, a := range k.Info().Actions {
-				if in := sk.InputSchema(a.Name); in != nil {
-					if d.Inputs == nil {
-						d.Inputs = map[string]json.RawMessage{}
-					}
-					d.Inputs[a.Name] = in
-				}
-			}
-			return &kindOutput{Body: d}, nil
-		}
-		docs := s.docs[k.Info().Name]
-		var err error
-		if d.Spec, err = s.standalone(docs.spec); err != nil {
+		d, err := s.describeFully(k)
+		if err != nil {
 			return nil, err
-		}
-		if d.Status, err = s.standalone(docs.status); err != nil {
-			return nil, err
-		}
-		for name, sch := range docs.inputs {
-			if d.Inputs == nil {
-				d.Inputs = map[string]json.RawMessage{}
-			}
-			if d.Inputs[name], err = s.standalone(sch); err != nil {
-				return nil, err
-			}
-		}
-		for name, sch := range docs.outputs {
-			if d.Outputs == nil {
-				d.Outputs = map[string]json.RawMessage{}
-			}
-			if d.Outputs[name], err = s.standalone(sch); err != nil {
-				return nil, err
-			}
 		}
 		return &kindOutput{Body: d}, nil
 	})
+}
+
+// DescribeKinds describes every kind as getKind does, with the JSON Schemas
+// of its settings, its status and its actions' inputs and outputs, sorted
+// by name: spec/kinds.json, which the UI's tests build their panel from.
+func (s *Server) DescribeKinds() ([]KindDescription, error) {
+	out := []KindDescription{}
+	for _, k := range s.kinds.All() {
+		d, err := s.describeFully(k)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", k.Info().Name, err)
+		}
+		out = append(out, d)
+	}
+	slices.SortFunc(out, func(a, b KindDescription) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
+}
+
+// describeFully is a kind's description with its schemas.
+func (s *Server) describeFully(k store.Kind) (KindDescription, error) {
+	d := describeKind(k)
+	if sk, ok := k.(store.SchemaKind); ok {
+		// Its schemas are documents of their own already.
+		d.Spec, d.Status = sk.SpecSchema(), sk.StatusSchema()
+		for _, a := range k.Info().Actions {
+			if in := sk.InputSchema(a.Name); in != nil {
+				if d.Inputs == nil {
+					d.Inputs = map[string]json.RawMessage{}
+				}
+				d.Inputs[a.Name] = in
+			}
+		}
+		return d, nil
+	}
+	docs := s.docs[k.Info().Name]
+	var err error
+	if d.Spec, err = s.standalone(docs.spec); err != nil {
+		return d, err
+	}
+	if d.Status, err = s.standalone(docs.status); err != nil {
+		return d, err
+	}
+	for name, sch := range docs.inputs {
+		if d.Inputs == nil {
+			d.Inputs = map[string]json.RawMessage{}
+		}
+		if d.Inputs[name], err = s.standalone(sch); err != nil {
+			return d, err
+		}
+	}
+	for name, sch := range docs.outputs {
+		if d.Outputs == nil {
+			d.Outputs = map[string]json.RawMessage{}
+		}
+		if d.Outputs[name], err = s.standalone(sch); err != nil {
+			return d, err
+		}
+	}
+	return d, nil
 }

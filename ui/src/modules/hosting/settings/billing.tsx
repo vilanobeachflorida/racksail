@@ -109,7 +109,7 @@ export default function BillingSettings() {
                     })}
                   </TableCell>
                   <TableCell>
-                    {b.status?.lastSent ? f.dateTime(new Date(b.status.lastSent)) : "—"}
+                    {b.status?.lastSent ? f.dateTime(new Date(b.status.lastSent)) : f.none}
                   </TableCell>
                 </TableRow>
               ))}
@@ -126,13 +126,15 @@ export default function BillingSettings() {
         <dl className="flex flex-col gap-2 text-sm">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <dt>
-              <code className="font-mono text-xs">POST /api/v1/hosting/provisioning/accounts</code>
+              <code translate="no" className="font-mono text-xs">
+                POST /api/v1/hosting/provisioning/accounts
+              </code>
             </dt>
             <dd className="text-muted-foreground">{t(m("hosting.billing.apiOpen"))}</dd>
           </div>
           <div className="flex flex-wrap items-baseline gap-x-2">
             <dt>
-              <code className="font-mono text-xs">
+              <code translate="no" className="font-mono text-xs">
                 GET /api/v1/hosting/provisioning/accounts/{"{ref}"}
               </code>
             </dt>
@@ -140,7 +142,7 @@ export default function BillingSettings() {
           </div>
           <div className="flex flex-wrap items-baseline gap-x-2">
             <dt>
-              <code className="font-mono text-xs">
+              <code translate="no" className="font-mono text-xs">
                 POST /api/v1/hosting/provisioning/accounts/{"{ref}"}
               </code>
             </dt>

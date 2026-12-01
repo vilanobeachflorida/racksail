@@ -130,8 +130,7 @@ function NewDestinationScreen() {
                 value={name}
                 required
                 pattern="[a-z][a-z0-9\-]{0,39}"
-                placeholder="offsite"
-                translate="no"
+                placeholder={intl.formatMessage(m("backups.dest.namePlaceholder"))}
                 onChange={(e) => setName(e.target.value.toLowerCase())}
               />
             </Field>

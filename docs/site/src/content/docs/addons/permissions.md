@@ -74,7 +74,7 @@ Every add-on runs as its own systemd service, `racksail-addon@<id>.service`, sta
 - without the panel's state, the agent's and the edge's sockets, or `/etc/racksail`, which aren't there at all;
 - with system calls limited to those services need, and none that are privileged, mount, load modules, change the clock or reboot;
 - with its memory capped and no swap, its CPU time capped, and at most 64 tasks;
-- with a directory of its own to keep things in, `/var/lib/racksail-addon/<id>`.
+- with a directory of its own to keep things in, `/var/lib/racksail-addon/<id>`, which stays on its server: backups keep the add-on's settings and the resources of its kinds, not this directory, so what must outlast a restore belongs in the panel.
 
 **Network.** Without `network`, the add-on has no network at all, only Unix sockets. With it, it may connect to the declared hosts only: names are looked up each time the add-on is reconciled, and their addresses are the only ones its service may reach, through a hosts file of its own that knows those names and nothing else. When an address changes, the service starts again with the new one.
 

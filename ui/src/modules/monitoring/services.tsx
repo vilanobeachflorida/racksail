@@ -178,10 +178,10 @@ function ServiceTable({ services, all }: { services: Service[]; all: Service[] }
               <Checks service={s} />
             </TableCell>
             <TableCell className="text-end tabular-nums">
-              {s.cpu === undefined ? "—" : f.percent(s.cpu / 100)}
+              {s.cpu === undefined ? f.none : f.percent(s.cpu / 100)}
             </TableCell>
             <TableCell className="text-end tabular-nums">
-              {s.memory === undefined ? "—" : f.bytes(s.memory, { binary: true })}
+              {s.memory === undefined ? f.none : f.bytes(s.memory, { binary: true })}
             </TableCell>
           </TableRow>
         ))}
@@ -311,11 +311,14 @@ function CheckList() {
                   )}
                 </TableCell>
                 <TableCell className="text-end tabular-nums">
-                  {c.status?.uptime?.day === undefined ? "—" : f.percent(c.status.uptime.day / 100)}
+                  {c.status?.uptime?.day === undefined
+                    ? f.none
+                    : f.percent(c.status.uptime.day / 100)}
                 </TableCell>
                 <TableCell className="text-end">
                   {kind && run && allowed("monitoring.check.run") ? (
                     <Button
+                      aria-haspopup="dialog"
                       size="sm"
                       variant="outline"
                       onClick={() => changes.launch({ kind, resources: [c.resource], action: run })}

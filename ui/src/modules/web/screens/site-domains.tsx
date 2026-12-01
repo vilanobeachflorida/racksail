@@ -82,6 +82,7 @@ export function Domains({ site, kind }: { site: Site; kind: Kind }) {
         actions={
           allowed(`${kind.name}.verify_domains`) && domains.length > 0 ? (
             <Button
+              aria-haspopup="dialog"
               variant="outline"
               busy={flow.busy}
               onClick={() =>
@@ -126,8 +127,8 @@ export function Domains({ site, kind }: { site: Site; kind: Kind }) {
               <Input
                 value={adding}
                 onChange={(e) => setAdding(e.target.value)}
-                placeholder="example.com"
                 translate="no"
+                placeholder="example.com"
                 aria-label={intl.formatMessage(m("web.domains.add"))}
                 aria-invalid={invalid}
               />
@@ -165,7 +166,7 @@ export function Domains({ site, kind }: { site: Site; kind: Kind }) {
         description={intl.formatMessage(m("web.domains.recordsHelp"))}
         actions={
           checkRecords ? null : (
-            <Button variant="outline" onClick={() => setCheckRecords(true)}>
+            <Button aria-expanded={false} variant="outline" onClick={() => setCheckRecords(true)}>
               {intl.formatMessage(m("web.domains.lookUp"))}
             </Button>
           )

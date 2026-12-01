@@ -237,7 +237,9 @@ function Editor({
         <ul className="flex flex-wrap gap-1.5">
           {emailVariables[editing.template].map((v) => (
             <li key={v}>
-              <Badge variant="outline" className="font-mono">{`{${v}}`}</Badge>
+              <Badge variant="outline" className="font-mono" translate="no">
+                {`{${v}}`}
+              </Badge>
             </li>
           ))}
         </ul>
@@ -362,6 +364,7 @@ export default function EmailSettings() {
                 </div>
                 {mayCreate ? (
                   <Button
+                    aria-haspopup="dialog"
                     size="sm"
                     variant="outline"
                     onClick={() => setEditing({ template: name })}
@@ -393,6 +396,7 @@ export default function EmailSettings() {
                       <div className="flex gap-1">
                         {mayUpdate ? (
                           <Button
+                            aria-haspopup="dialog"
                             size="sm"
                             variant="ghost"
                             onClick={() => setEditing({ template: name, existing: tpl })}
@@ -402,7 +406,12 @@ export default function EmailSettings() {
                           </Button>
                         ) : null}
                         {mayDelete ? (
-                          <Button size="sm" variant="ghost" onClick={() => setRestoring(tpl)}>
+                          <Button
+                            aria-haspopup="dialog"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setRestoring(tpl)}
+                          >
                             <RotateCcw aria-hidden="true" />
                             {t(m("hosting.emails.useOurs"))}
                           </Button>

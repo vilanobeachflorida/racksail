@@ -21,6 +21,7 @@ import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState, StatusDot } from "@/design/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
 import { useApi } from "@/lib/api/context";
+import { codedText } from "@/lib/coded";
 import { useFormat } from "@/lib/format";
 import type { ResourceView } from "@/modules/types";
 import {
@@ -132,6 +133,7 @@ function Detail({ recipe: r, title }: { recipe: Recipe; title: string }) {
           ) : null}
           {allowed("builder.recipe.rebuild") ? (
             <Button
+              aria-haspopup="dialog"
               variant="outline"
               busy={change.busy}
               onClick={() => void change.preview(rebuildRecipe(api, r.id))}
@@ -167,7 +169,7 @@ function Detail({ recipe: r, title }: { recipe: Recipe; title: string }) {
           tone={st.phase === "failed" ? "danger" : st.phase === "degraded" ? "warning" : "info"}
           title={phase(st.phase)}
         >
-          {st.message}
+          {codedText(intl, st)}
         </Alert>
       ) : null}
       {st?.endOfLife ? (
@@ -203,6 +205,7 @@ function Detail({ recipe: r, title }: { recipe: Recipe; title: string }) {
               action={
                 st?.previous && allowed("builder.recipe.rollback") ? (
                   <Button
+                    aria-haspopup="dialog"
                     variant="outline"
                     size="sm"
                     busy={change.busy}
@@ -226,7 +229,7 @@ function Detail({ recipe: r, title }: { recipe: Recipe; title: string }) {
                 ),
               )}
             >
-              {st.switchFailed.message}
+              {codedText(intl, st.switchFailed)}
             </Alert>
           ) : null}
           <LatestBuild recipe={r} />
@@ -346,7 +349,7 @@ function LatestBuild({ recipe }: { recipe: Recipe }) {
       <CardContent className="flex flex-col gap-3">
         {b.state === "failed" && b.message ? (
           <Alert tone="danger" title={intl.formatMessage(m("builder.recipe.buildFailed"))}>
-            {b.message}
+            {codedText(intl, b)}
           </Alert>
         ) : null}
         {b.job ? (

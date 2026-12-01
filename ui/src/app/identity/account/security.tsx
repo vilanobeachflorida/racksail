@@ -29,6 +29,8 @@ import { ApiError } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { setAt, type UIHints } from "@/lib/forms/model";
 import type { JSONSchema } from "@/lib/schema";
+import { ScreenMessages } from "../../screens/catalog";
+import { channelTypeWord, channelTypeWords } from "../../screens/resources/words";
 import {
   disableMfa,
   forgetMyDevice,
@@ -179,7 +181,9 @@ function Authenticator({ me, viewing }: SectionProps & { me: Me }) {
               }}
             />
           ) : (
-            <Button onClick={() => setSetting(true)}>{intl.formatMessage(t.totpSetUp)}</Button>
+            <Button aria-haspopup="dialog" onClick={() => setSetting(true)}>
+              {intl.formatMessage(t.totpSetUp)}
+            </Button>
           )
         }
       />
@@ -275,7 +279,7 @@ function Passkeys({ viewing }: SectionProps) {
       description={intl.formatMessage(t.passkeysDescription)}
       actions={
         viewing ? null : (
-          <Button variant="outline" onClick={() => setAdding(true)}>
+          <Button variant="outline" aria-haspopup="dialog" onClick={() => setAdding(true)}>
             {intl.formatMessage(t.passkeyAdd)}
           </Button>
         )
@@ -317,6 +321,7 @@ function Passkeys({ viewing }: SectionProps) {
                 viewing ? null : (
                   <>
                     <Button
+                      aria-haspopup="dialog"
                       variant="ghost"
                       size="icon-sm"
                       aria-label={intl.formatMessage(t.passkeyRename, { name: p.name })}
@@ -463,7 +468,7 @@ function Addons({ viewing }: SectionProps) {
                   }}
                 />
               ) : (
-                <Button size="sm" onClick={() => setSetting(o)}>
+                <Button aria-haspopup="dialog" size="sm" onClick={() => setSetting(o)}>
                   {intl.formatMessage(t.turnOn)}
                 </Button>
               )
@@ -890,7 +895,7 @@ function Alerts({ viewing }: SectionProps) {
                 <SelectItem value={off}>{intl.formatMessage(t.alertsOff)}</SelectItem>
                 {alerts.data.types.map((ty) => (
                   <SelectItem key={ty.id} value={ty.id}>
-                    {ty.title}
+                    {channelTypeWord(intl, ty.id, "title") ?? ty.title}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -902,7 +907,12 @@ function Alerts({ viewing }: SectionProps) {
                 {intl.formatMessage(t.alertsSettingsHidden)}
               </p>
               {type?.settings && !viewing ? (
-                <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+                <Button
+                  aria-expanded={false}
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setEditing(true)}
+                >
                   {intl.formatMessage(t.alertsChangeSettings)}
                 </Button>
               ) : null}
@@ -910,8 +920,10 @@ function Alerts({ viewing }: SectionProps) {
           ) : null}
           {type?.settings && (selected !== current || editing) ? (
             <SchemaForm
+              key={type.id}
               schema={type.settings as JSONSchema}
               hints={secretHints(type.secrets)}
+              {...channelTypeWords(intl, type.id)}
               submitLabel={intl.formatMessage(t.save)}
               onSubmit={submit}
               onCancel={() => {
@@ -968,7 +980,10 @@ function Security() {
           <Addons viewing={viewing} />
           <Links viewing={viewing} />
           <Devices viewing={viewing} />
-          <Alerts viewing={viewing} />
+          {/* The channel types' words are the notification settings', in the screens' catalog. */}
+          <ScreenMessages fallback={<ListSkeleton rows={2} />}>
+            <Alerts viewing={viewing} />
+          </ScreenMessages>
         </>
       ) : null}
     </div>

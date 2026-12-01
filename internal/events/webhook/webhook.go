@@ -116,6 +116,7 @@ var Kind = store.Define[WebhookSpec, WebhookStatus](store.KindInfo{
 			"description": {Order: 5}, "disabled": {Order: 6}, "owner": {Order: 7, Advanced: true},
 		},
 	},
+	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validate)
 
 func init() {
