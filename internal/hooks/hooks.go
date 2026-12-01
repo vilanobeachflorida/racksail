@@ -730,7 +730,8 @@ type HookDisabledData struct {
 }
 
 // settle records a hook's outcome. It returns an error only for a failure
-// (not a denial) of a hook that blocks when it fails.
+// (not a denial or refusal) of a hook that blocks when it fails. Denials and
+// refusals are the hook working, so they don't count toward the breaker.
 func (r *Runner) settle(ctx context.Context, reg Registration, err error, denial bool) error {
 	var failure error
 	if err != nil && !denial {
@@ -747,6 +748,17 @@ func (r *Runner) settle(ctx context.Context, reg Registration, err error, denial
 		return ErrHookFailed.Wrap(err, "hook", reg.Name())
 	}
 	return nil
+}
+
+// refusal reports whether a modify hook's error is the hook refusing the
+// change, such as one that can't be planned the way it asks, rather than
+// failing: an error with a code and a 4xx status, returned in time.
+func refusal(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || i18n.CodeOf(err) == "" {
+		return false
+	}
+	status := i18n.From(err).Status
+	return status >= 400 && status < 500
 }
 
 // switchedOff tells admins that the circuit breaker switched a hook off:
@@ -835,9 +847,11 @@ func (r *Runner) validate(ctx context.Context, point Point, newContext func() *C
 // change set and may change the specs of the changes its point is about, add
 // changes and add effects. A hook that changed anything else has failed, as
 // if it had returned an error: its work is thrown away and its failure mode
-// decides whether the change goes ahead. What a hook did is labelled with
-// its source, and two hooks changing the same field of the same resource are
-// recorded as a conflict.
+// decides whether the change goes ahead. A hook refuses a change by
+// returning an error with a code and a 4xx status: one that blocks stops it
+// with that error, one that lets changes through is left out of the plan.
+// What a hook did is labelled with its source, and two hooks changing the
+// same field of the same resource are recorded as a conflict.
 func (r *Runner) Modify(ctx context.Context, point string, cs *changeset.ChangeSet, changes []int) error {
 	touched := map[string][]changeset.Source{}
 	for _, reg := range r.Registry.For(Point(point), Modify) {
@@ -851,11 +865,19 @@ func (r *Runner) Modify(ctx context.Context, point string, cs *changeset.ChangeS
 		}
 		hc := &Context{Point: Point(point), ChangeSet: work, Changes: slices.Clone(changes), Actor: cs.Actor.Clone()}
 		err = call(ctx, reg.Deadline, func(ctx context.Context) error { return reg.OnModify(ctx, hc) })
+		refused := refusal(ctx, err)
 		if err == nil {
 			err = overstep(orig, work, changes)
 		}
-		if err := r.settle(ctx, reg, err, false); err != nil {
+		if err := r.settle(ctx, reg, err, refused); err != nil {
 			return err
+		}
+		if refused {
+			if reg.Failure == Block {
+				return err
+			}
+			r.log().Info("hook refused a change it lets through", "owner", reg.Owner, "point", reg.Point, "error", err)
+			continue
 		}
 		if err != nil {
 			continue

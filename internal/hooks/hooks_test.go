@@ -459,6 +459,98 @@ func TestCircuitBreaker(t *testing.T) {
 	}
 }
 
+// A modify hook that refuses a change, as one that finds it can't be
+// planned, answers with its own error. Refusing isn't failing, so no number
+// of refusals, as from dry runs anyone can send, switches the hook off.
+func TestModifyHooksRefuse(t *testing.T) {
+	ctx := context.Background()
+	taken := i18n.Define("hookstest.taken", http.StatusConflict, "{name} is taken.")
+	for _, mode := range []FailureMode{Allow, Block} {
+		r := newRegistry()
+		bus := events.NewMemory(10)
+		sub := bus.Subscribe(events.Filter{Types: []string{"core.hook.disabled"}}, 1)
+		if err := r.Register(Registration{Point: "web.site.create.plan", Kind: Modify, Owner: "module:web", Failure: mode,
+			OnModify: func(ctx context.Context, c *Context) error {
+				c.ChangeSet.Changes[0].After = json.RawMessage(`{"domains":["a.test"],"cdn":"on"}`)
+				return fmt.Errorf("planning the site: %w", taken.New("name", "a.test"))
+			}}); err != nil {
+			t.Fatal(err)
+		}
+		runner := &Runner{Registry: r, Events: bus}
+		for range BreakerThreshold * 2 {
+			cs := testChangeSet()
+			err := runner.Modify(ctx, "web.site.create.plan", cs, []int{0})
+			if mode == Block {
+				if e := i18n.From(err); !errors.Is(err, taken) || errors.Is(err, ErrHookFailed) || e.Code != taken.Code || e.Status != http.StatusConflict {
+					t.Fatalf("a blocking hook's refusal answers with its own error: %v", err)
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatalf("a refusal from a hook that lets changes through: %v", err)
+			}
+			if strings.Contains(string(cs.Changes[0].After), "cdn") || len(cs.Contributions) != 0 {
+				t.Fatalf("the refusing hook's work was kept: %s", cs.Changes[0].After)
+			}
+		}
+		if len(r.For("web.site.create.plan", Modify)) != 1 || len(r.Disabled()) != 0 {
+			t.Errorf("%s: refusals switched the hook off", mode)
+		}
+		select {
+		case e := <-sub.C:
+			t.Errorf("%s: %+v", mode, e)
+		default:
+		}
+		sub.Close()
+	}
+}
+
+// Errors with a code still fail a hook when they say something is down, and
+// a timeout does whatever the hook returns; a refusal ends a run of
+// failures, as a hook that works does.
+func TestModifyHookFailuresWithCodes(t *testing.T) {
+	ctx := context.Background()
+	refuse := i18n.Define("hookstest.refuse", http.StatusUnprocessableEntity, "No.")
+	down := i18n.Define("hookstest.down", http.StatusBadGateway, "The provider is down.")
+	var answer func(ctx context.Context) error
+	r := newRegistry()
+	if err := r.Register(Registration{Point: "web.site.create.plan", Kind: Modify, Owner: "module:web", Failure: Block, Deadline: 20 * time.Millisecond,
+		OnModify: func(ctx context.Context, c *Context) error { return answer(ctx) }}); err != nil {
+		t.Fatal(err)
+	}
+	runner := &Runner{Registry: r}
+	run := func(fn func(ctx context.Context) error) error {
+		answer = fn
+		return runner.Modify(ctx, "web.site.create.plan", testChangeSet(), []int{0})
+	}
+	slow := func(ctx context.Context) error {
+		<-ctx.Done()
+		return refuse.Wrap(ctx.Err())
+	}
+	for range BreakerThreshold - 1 {
+		if err := run(func(context.Context) error { return down.New() }); !errors.Is(err, ErrHookFailed) || !errors.Is(err, down) {
+			t.Fatalf("a provider that's down: %v", err)
+		}
+	}
+	if err := run(func(context.Context) error { return refuse.New() }); !errors.Is(err, refuse) || errors.Is(err, ErrHookFailed) {
+		t.Fatalf("a refusal: %v", err)
+	}
+	for range BreakerThreshold - 1 {
+		if err := run(slow); !errors.Is(err, ErrHookFailed) {
+			t.Fatalf("a hook that runs out of time: %v", err)
+		}
+	}
+	if len(r.For("web.site.create.plan", Modify)) != 1 {
+		t.Fatal("the refusal ended the run of failures")
+	}
+	if err := run(slow); !errors.Is(err, ErrHookFailed) {
+		t.Fatal(err)
+	}
+	if len(r.For("web.site.create.plan", Modify)) != 0 {
+		t.Error("failures with codes count toward the breaker")
+	}
+}
+
 func TestAppliedAndConfigPatches(t *testing.T) {
 	ctx := context.Background()
 	r := newRegistry()

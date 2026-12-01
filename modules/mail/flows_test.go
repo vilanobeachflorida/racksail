@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +15,8 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -294,6 +297,22 @@ func TestMailFlows(t *testing.T) {
 		targets, err := (&monitoring{m: e.mod}).Targets(ctx, e.Store)
 		if err != nil || len(targets) < 5 {
 			t.Errorf("monitoring targets %+v, %v", targets, err)
+		}
+	})
+
+	t.Run("one server", func(t *testing.T) {
+		srv := e.server(t)
+		second := changeset.Change{Op: changeset.OpCreate, Kind: kindServer, Scope: store.ServerScope(), Spec: modulestest.JSON(t, srv.Spec)}
+		// However often it's tried, as dry runs anyone may send, it's one
+		// server too many, and no hook is switched off for it.
+		for i := range hooks.BreakerThreshold + 1 {
+			_, err := e.Submit(t, changeset.Request{Title: "Another mail server", DryRun: i > 0, Changes: []changeset.Change{second}})
+			if got := i18n.From(err); !store.ErrExists.Is(err) || got.Status != http.StatusConflict {
+				t.Fatalf("a second mail server: %v", err)
+			}
+		}
+		if off := e.Hooks.Registry.Disabled(); len(off) != 0 {
+			t.Errorf("hooks switched off: %+v", off)
 		}
 	})
 

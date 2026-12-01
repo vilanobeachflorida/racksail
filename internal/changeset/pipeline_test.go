@@ -84,6 +84,13 @@ var labelKind = store.Define[labelSpec, store.Status](store.KindInfo{
 	Description: "A label, for kinds without a reconciler.",
 })
 
+// An account has one notebook at most, as kinds of settings have one per
+// scope.
+var notebookKind = store.Define[labelSpec, store.Status](store.KindInfo{
+	Name: "test.notebook", Prefix: "nbk", Scope: store.ScopeAccount, Singleton: true, Title: "Notebook", Plural: "notebooks",
+	Description: "An account's notebook, for the checks of kinds with one resource per scope.",
+})
+
 // Resellers belong to themselves, as accounts do, the way a module that
 // keeps resellers defines them; offers are a reseller's.
 var (
@@ -907,5 +914,57 @@ func TestResourceScopesMigration(t *testing.T) {
 	list, _, err := s.List(ctx, ListQuery{Visible: &Visibility{Scopes: []store.Scope{acct}}})
 	if err != nil || len(list) != 1 || list[0].ID != cs.ID {
 		t.Errorf("found by its resource's owner = %v, %v", list, err)
+	}
+}
+
+// A second resource of a kind with one per scope is refused when it's
+// planned, with the error the store gives when it's written, so a preview
+// says what applying would and no hook plans for it.
+func TestSingletonsArePlannedOnce(t *testing.T) {
+	ctx := context.Background()
+	for name, e := range map[string]*env{"memory": newEnv(t, Retention{}, nil), "sqlite": buildEnv(t, envConfig{db: openDB(t)})} {
+		t.Run(name, func(t *testing.T) {
+			notebook := func(title string) Change { return e.create(notebookKind.Name(), labelSpec{Name: title}) }
+			exists := func(err error) bool {
+				return errors.Is(err, store.ErrExists) && i18n.From(err).Status == 409 && strings.Contains(i18n.From(err).Message, "Notebook")
+			}
+			if _, err := e.engine.Submit(ctx, Request{Actor: e.owner, DryRun: true, Changes: []Change{notebook("one"), notebook("two")}}); !exists(err) {
+				t.Errorf("two in one change set: %v", err)
+			}
+			first := e.submit(t, false, notebook("first"))
+
+			point := HookPoint(notebookKind.Name(), "create", StagePlan)
+			e.hooks.mu.Lock()
+			e.hooks.modify = nil
+			e.hooks.mu.Unlock()
+			if _, err := e.engine.Submit(ctx, Request{Actor: e.owner, DryRun: true, Changes: []Change{notebook("second")}}); !exists(err) {
+				t.Errorf("a second one: %v", err)
+			}
+			if _, err := e.engine.Submit(ctx, Request{Actor: e.owner, Changes: []Change{notebook("second")}}); !exists(err) {
+				t.Errorf("applying a second one: %v", err)
+			}
+			e.hooks.mu.Lock()
+			_, planned := e.hooks.modify[point]
+			e.hooks.mu.Unlock()
+			if planned {
+				t.Error("hooks planned the second one")
+			}
+
+			// Hooks can't add one either.
+			e.hooks.rewrite = func(cs *ChangeSet, _ []int) {
+				cs.Changes = append(cs.Changes, ResourceChange{Op: OpCreate, Kind: notebookKind.Name(), Scope: store.AccountScope(e.acct), After: json.RawMessage(`{"name":"extra"}`),
+					Source: Source{Type: "addon", Name: "notes"}})
+			}
+			if _, err := e.engine.Submit(ctx, Request{Actor: e.owner, DryRun: true, Changes: []Change{e.create("test.label", labelSpec{Name: "x"})}}); !exists(err) {
+				t.Errorf("a hook's second one: %v", err)
+			}
+			e.hooks.rewrite = nil
+
+			// One that replaces the first in the same change set is fine.
+			replace := []Change{{Op: OpDelete, Kind: notebookKind.Name(), ID: first.Changes[0].ID}, notebook("new")}
+			if _, err := e.engine.Submit(ctx, Request{Actor: e.owner, DryRun: true, Changes: replace}); err != nil {
+				t.Errorf("replacing it: %v", err)
+			}
+		})
 	}
 }

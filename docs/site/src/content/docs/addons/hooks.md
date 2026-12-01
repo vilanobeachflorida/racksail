@@ -54,7 +54,7 @@ What a modify hook adds is labelled with where it came from in the preview, and 
 
 ### The circuit breaker
 
-A hook that fails five times in a row is switched off. The panel publishes `core.hook.disabled`, which reaches admins through their notifications, and records it in the audit log. It stays off across restarts until an admin switches it back on, from **Settings → Rules** or with `POST /api/v1/hooks/enable`.
+A hook that fails five times in a row is switched off. Refusals don't count: a validate hook that denies a change, or a module's modify hook that finds it can't be planned, is doing its job. The panel publishes `core.hook.disabled`, which reaches admins through their notifications, and records it in the audit log. It stays off across restarts until an admin switches it back on, from **Settings → Rules** or with `POST /api/v1/hooks/enable`.
 
 ## Configuration patches and invariants
 

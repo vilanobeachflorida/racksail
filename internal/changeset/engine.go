@@ -441,6 +441,11 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 		if err := e.checkOwner(ctx, p.view, next); err != nil {
 			return err
 		}
+		if info.Singleton {
+			if err := checkSingleton(ctx, p.view, info, next); err != nil {
+				return err
+			}
+		}
 	}
 
 	change := ResourceChange{
@@ -633,6 +638,22 @@ func (e *Engine) checkOwner(ctx context.Context, view store.Reader, r *store.Res
 	}
 	what := strings.ToUpper(string(level[:1])) + string(level[1:]) + " " + string(r.Scope.ID)
 	return i18n.Invalid(i18n.Field("scope.id", i18n.ErrNotFound, "what", what))
+}
+
+// checkSingleton refuses a second resource of a kind that has one per scope
+// when it's planned, as the store would when it's written, so no hook plans
+// for it and dry runs answer as applying would.
+func checkSingleton(ctx context.Context, view store.Reader, info *store.KindInfo, r *store.Resource) error {
+	page, err := view.List(ctx, store.Query{Kind: info.Name, Scope: &r.Scope})
+	if err != nil {
+		return err
+	}
+	for _, other := range page.Items {
+		if other.ID != r.ID && !other.Deleted() {
+			return store.ErrExists.New("what", info.Title)
+		}
+	}
+	return nil
 }
 
 // validate runs a kind's validation and checks its secret fields.
