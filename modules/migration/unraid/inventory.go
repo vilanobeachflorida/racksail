@@ -1540,7 +1540,7 @@ func (b *builder) notes() {
 		b.warn("", "The old disks become this server's pools read-only, and stay so until you make each writable on its page in Storage once the migration finishes, which builds the new parity. Until then the shares taken in place are read-only, and the apps whose data stays on them come over stopped: start them once their pool is writable, and turn off read-only on each share people write to.")
 	}
 	if !b.opts.Network && len(b.c.Domains) == 0 && b.c.VMs {
-		b.warn("", "The old server's VMs come over only from their definitions copied to racksail/qemu on the flash drive, as it keeps them in its libvirt image: copy /etc/libvirt/qemu there while it runs to bring them.")
+		b.warn("", "The old server's VMs come over only from their definitions copied to racksail/qemu on the flash drive, as it keeps them in its libvirt image: copy /etc/libvirt/qemu there while it runs to bring them. A server that no longer starts can't give them, so make its VMs again in Virtual machines, from their XML if you kept a copy.")
 	}
 	if b.opts.Network && len(b.c.Domains) == 0 && b.c.VMs {
 		b.warn("", "No VM definitions were found in /etc/libvirt/qemu on the old server: start its VM service to bring its VMs.")

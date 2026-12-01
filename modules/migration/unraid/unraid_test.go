@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/docs/site"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -492,6 +493,25 @@ func TestTransfersOverNetwork(t *testing.T) {
 	secrets, err := im.Secrets(context.Background(), inv.Items)
 	if err != nil || slices.ContainsFunc(secrets, func(s capabilities.ArchiveSecret) bool { return s.Name == "key" }) {
 		t.Errorf("secrets %+v: %v", secrets, err)
+	}
+}
+
+// Read from the flash drive, VMs come over only from their definitions
+// copied there while the server ran, and the plan says what to do for a
+// server that no longer starts, which the guide says too.
+func TestVMsWithoutDefinitions(t *testing.T) {
+	f := fixtureFiles(t)
+	f.Domains = nil
+	p := planOf(t, f, Options{})
+	if !hasWarning(p, "copy /etc/libvirt/qemu there while it runs", "no longer starts", "make its VMs again in Virtual machines") {
+		t.Errorf("warnings %+v", p.inv.Warnings)
+	}
+	if slices.ContainsFunc(p.inv.Items, func(it capabilities.ArchiveItem) bool { return it.Type == capabilities.ItemVM }) {
+		t.Error("a VM came over without its definition")
+	}
+	guide, err := fs.ReadFile(site.Pages, path.Join("src/content/docs/migration", "unraid.md"))
+	if err != nil || !strings.Contains(string(guide), "make its VMs again here") {
+		t.Errorf("the guide doesn't say what to do for such a server's VMs: %v", err)
 	}
 }
 
