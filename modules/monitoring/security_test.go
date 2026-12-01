@@ -12,8 +12,10 @@ import (
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -208,6 +210,84 @@ func TestVulnerabilitiesInRuntimes(t *testing.T) {
 	}
 	if vulns, _ := listVulnerabilities(ctx, ds.db); len(vulns) != 1 {
 		t.Errorf("after a failed check = %+v", vulns)
+	}
+}
+
+// running marks the module's background work as running without starting
+// it, so what needs it can be called while the tests drive the work.
+func (e *testEnv) running(t *testing.T) {
+	t.Helper()
+	done := make(chan struct{})
+	close(done)
+	e.m.mu.Lock()
+	e.m.stop, e.m.done = func() {}, done
+	e.m.mu.Unlock()
+}
+
+// Checking now keeps to the settings' security switches, as the schedule
+// does: osv.dev isn't asked when the settings say not to ask it.
+func TestCheckNowKeepsToTheSecuritySwitches(t *testing.T) {
+	e := newTestEnvWith(t, testRuntimeKind)
+	ctx := context.Background()
+	osv := &fakeOSV{}
+	srv := httptest.NewServer(osv)
+	defer srv.Close()
+	e.m.osvURL, e.m.client = srv.URL, srv.Client()
+	e.runtime(t, testRuntimeSpec{Name: "php", Version: "8.4", Ref: "php/8.4"}, testRuntimeStatus{Patch: "8.4.13", Installed: true})
+	e.Machine.OfferSecurityUpgrade("sudo", "1.9.16p2-3+deb13u1")
+	e.running(t)
+
+	cs := e.MustApply(t, changeset.Request{Title: "Ask nobody about security", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Settings.Name(), Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, SettingsSpec{Security: SecuritySettings{NoUpdates: true, NoVulnerabilities: true}}),
+	}}})
+	id := cs.Changes[0].ID
+
+	resp := e.api(t, e.Admin).Post("/api/v1/monitoring/security/check")
+	got := decode[SecurityCheck](t, resp.Body.Bytes())
+	if resp.Code != http.StatusAccepted || !got.UpdatesOff || !got.VulnerabilitiesOff || got.Updates != 0 || got.Vulnerabilities != 0 {
+		t.Fatalf("checking with both checks off = %d %s", resp.Code, resp.Body)
+	}
+	osv.mu.Lock()
+	asked := len(osv.queries)
+	osv.mu.Unlock()
+	if asked != 0 {
+		t.Errorf("osv.dev was asked %d times although the settings say not to", asked)
+	}
+	ds, _ := e.m.store(ctx)
+	if _, ok := cursorTime(ctx, ds.db, "security.updates"); ok {
+		t.Error("updates were listed although the settings say not to")
+	}
+	report := decode[SecurityReport](t, e.api(t, e.Admin).Get("/api/v1/monitoring/security").Body.Bytes())
+	if !report.UpdatesOff || !report.VulnerabilitiesOff {
+		t.Errorf("the report doesn't say the checks are off: %+v", report)
+	}
+
+	// With osv.dev off only, the updates are looked for.
+	e.MustApply(t, changeset.Request{Title: "Look for updates", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Settings.Name(), ID: id,
+		Spec: modulestest.JSON(t, SettingsSpec{Security: SecuritySettings{NoVulnerabilities: true}}),
+	}}})
+	resp = e.api(t, e.Admin).Post("/api/v1/monitoring/security/check")
+	got = decode[SecurityCheck](t, resp.Body.Bytes())
+	if resp.Code != http.StatusAccepted || got.UpdatesOff || !got.VulnerabilitiesOff || got.SecurityUpdates != 1 {
+		t.Fatalf("checking with osv.dev off = %d %s", resp.Code, resp.Body)
+	}
+	osv.mu.Lock()
+	asked = len(osv.queries)
+	osv.mu.Unlock()
+	if asked != 0 {
+		t.Errorf("osv.dev was asked %d times although the settings say not to", asked)
+	}
+
+	// With both on, osv.dev is asked too.
+	e.MustApply(t, changeset.Request{Title: "Ask osv.dev", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Settings.Name(), ID: id, Spec: modulestest.JSON(t, SettingsSpec{}),
+	}}})
+	resp = e.api(t, e.Admin).Post("/api/v1/monitoring/security/check")
+	got = decode[SecurityCheck](t, resp.Body.Bytes())
+	if resp.Code != http.StatusAccepted || got.UpdatesOff || got.VulnerabilitiesOff || got.Vulnerabilities != 1 {
+		t.Fatalf("checking with both checks on = %d %s", resp.Code, resp.Body)
 	}
 }
 

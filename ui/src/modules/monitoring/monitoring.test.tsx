@@ -505,6 +505,56 @@ describe("the monitoring screens", () => {
     ).toBeInTheDocument();
     expect(checked).toBe(true);
   });
+
+  it("say which checks the settings turn off, and offer none when both are", async () => {
+    const user = userEvent.setup();
+    const report = {
+      events: [],
+      updates: [],
+      updatesChecked: "2026-10-26T06:00:00Z",
+      vulnerabilities: [],
+      vulnerabilitiesError: "osv.dev answered 503",
+      runtimes: [],
+      vulnerabilitiesOff: true,
+    };
+    const view = renderShell({
+      modules: [monitoring],
+      messages,
+      path: "/monitoring/security",
+      api: api({
+        "GET /api/v1/monitoring/security": () => json(report),
+        "POST /api/v1/monitoring/security/check": () =>
+          json(
+            { updates: 2, securityUpdates: 0, vulnerabilities: 0, vulnerabilitiesOff: true },
+            202,
+          ),
+      }),
+    });
+    expect(
+      await screen.findByText("osv.dev isn't asked: the monitoring settings turn this check off."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("osv.dev couldn't be asked last time")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Check now" }));
+    expect(
+      await screen.findByText(
+        "2 updates are waiting, none for security. osv.dev wasn't asked: the monitoring settings turn that check off.",
+      ),
+    ).toBeInTheDocument();
+    view.unmount();
+
+    renderShell({
+      modules: [monitoring],
+      messages,
+      path: "/monitoring/security",
+      api: api({
+        "GET /api/v1/monitoring/security": () => json({ ...report, updatesOff: true }),
+      }),
+    });
+    expect(
+      await screen.findByText("Not looked for: the monitoring settings turn this check off."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Check now" })).not.toBeInTheDocument();
+  });
 });
 
 describe("the settings", () => {

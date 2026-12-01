@@ -370,6 +370,10 @@ type SecurityReport struct {
 	VulnsChecked    *time.Time      `json:"vulnerabilitiesChecked,omitempty" doc:"When osv.dev was last asked"`
 	VulnsError      string          `json:"vulnerabilitiesError,omitempty" doc:"Why osv.dev couldn't be asked last time"`
 	Runtimes        []RuntimeInfo   `json:"runtimes" doc:"The runtimes osv.dev is asked about, and those it can't be"`
+	// UpdatesOff and VulnerabilitiesOff say which checks the settings turn
+	// off, so a screen doesn't offer to run them.
+	UpdatesOff         bool `json:"updatesOff,omitempty" doc:"Whether the monitoring settings turn off looking for updates"`
+	VulnerabilitiesOff bool `json:"vulnerabilitiesOff,omitempty" doc:"Whether the monitoring settings turn off asking osv.dev about vulnerabilities"`
 }
 
 // securityTypes are the event types the security view shows.
