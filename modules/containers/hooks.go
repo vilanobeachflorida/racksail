@@ -33,8 +33,9 @@ func jsonRaw(v any) (json.RawMessage, error) { return json.Marshal(v) }
 // other modules goes into the same change set as they do, through the
 // capabilities that provide it; the engines' settings files are declared
 // for system hooks to patch; networks and the app data location that are
-// in use can't be taken away; and an account runs containers only on a
-// hosting plan that includes them.
+// in use can't be taken away; an account runs containers only on a
+// hosting plan that includes them; and what apps and stacks mount of the
+// server as it is has to be there.
 func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	m.setServices(svc)
 	if svc != nil && svc.Hooks != nil && svc.Hooks.Registry != nil {
@@ -89,6 +90,12 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		validate(stack, "create", m.checkPlan),
 		validate(stack, "update", m.checkPlan),
 		validate(stack, "start", m.checkPlan),
+		validate(app, "create", m.checkHostPaths),
+		validate(app, "update", m.checkHostPaths),
+		validate(app, "start", m.checkHostPaths),
+		validate(stack, "create", m.checkHostPaths),
+		validate(stack, "update", m.checkHostPaths),
+		validate(stack, "start", m.checkHostPaths),
 	}
 }
 
