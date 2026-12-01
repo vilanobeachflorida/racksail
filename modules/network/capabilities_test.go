@@ -7,9 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -456,10 +454,7 @@ func TestBridgesForVMsDontWaitForAnyone(t *testing.T) {
 		t.Fatalf("pending = %+v, want the first change still", p)
 	}
 
-	if _, err := agent.RollBackNetworkConfig.Call(ctx, e.Agent, agent.RollBackNetworkInput{Token: first.Token}, agent.CallOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	m.recordOutcome(ctx, changeEnded{How: endTimedOut, Fingerprint: first.Fingerprint, At: time.Now()})
+	goBack(t, e, m, first, endTimedOut)
 	e.Settle(t)
 	if !has(plan.Bridge.Name) {
 		t.Error("the bridge went back with the change")

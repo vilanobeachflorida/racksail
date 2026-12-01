@@ -43,6 +43,39 @@ func keep(t *testing.T, e *modulestest.Env, m *Module) {
 	e.Settle(t)
 }
 
+// goBack has the change waiting go back, as the agent does once nobody
+// keeps it in time or someone undoes it, and records how it ended, as the
+// panel does when the agent reports it. By then the reconciles that
+// applied the change have long finished: one still running as it goes
+// back would apply it again, on a countdown of its own, before the panel
+// hears that it went back.
+func goBack(t *testing.T, e *modulestest.Env, m *Module, p *agent.NetworkChange, how changeEnd) {
+	t.Helper()
+	quiet(t, e)
+	ctx := context.Background()
+	if _, err := agent.RollBackNetworkConfig.Call(ctx, e.Agent, agent.RollBackNetworkInput{Token: p.Token}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	m.recordOutcome(ctx, changeEnded{How: how, Fingerprint: p.Fingerprint, At: time.Now()})
+}
+
+// quiet waits until the reconcile queue has had nothing to do for a
+// moment. A reconcile the queue has taken may still wait for its turn
+// while none runs, so a single look could miss it.
+func quiet(t *testing.T, e *modulestest.Env) {
+	t.Helper()
+	e.Settle(t)
+	ran, since := int64(-1), time.Now()
+	waitFor(t, "the reconciles to finish", func() bool {
+		st := e.Runner.Stats()
+		if st.Queued > 0 || st.Running > 0 || st.Reconciles != ran {
+			ran, since = st.Reconciles, time.Now()
+			return false
+		}
+		return time.Since(since) >= 200*time.Millisecond
+	})
+}
+
 func addressOf(t *testing.T, e *modulestest.Env, ip string) *store.Object[AddressSpec, AddressStatus] {
 	t.Helper()
 	list, err := listAll(context.Background(), e.Store, Address)
@@ -219,10 +252,7 @@ func TestAChangeMadeWhileAnotherWaitsGetsACountdownOfItsOwn(t *testing.T) {
 
 	// Nobody keeps it, so it goes back, taking the route with it, and the
 	// first change stays. Nothing applies it again on its own.
-	if _, err := agent.RollBackNetworkConfig.Call(ctx, e.Agent, agent.RollBackNetworkInput{Token: second.Token}, agent.CallOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	m.recordOutcome(ctx, changeEnded{How: endTimedOut, Fingerprint: second.Fingerprint, At: time.Now()})
+	goBack(t, e, m, second, endTimedOut)
 	e.Settle(t)
 	if routed() || pending(t, e) != nil {
 		t.Fatalf("after the rollback: routed %v, pending %+v", routed(), pending(t, e))
@@ -301,10 +331,7 @@ func TestARolledBackChangeIsntTriedAgainUntilAskedFor(t *testing.T) {
 		t.Fatal("nothing waits")
 	}
 	// Someone undoes it from the countdown.
-	if _, err := agent.RollBackNetworkConfig.Call(ctx, e.Agent, agent.RollBackNetworkInput{Token: p.Token}, agent.CallOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	m.recordOutcome(ctx, changeEnded{How: endUndone, Fingerprint: p.Fingerprint, At: time.Now()})
+	goBack(t, e, m, p, endUndone)
 	e.Settle(t)
 	if cfg, _ := e.Machine.Backend().Network.Config(ctx); len(cfg) != 0 {
 		t.Fatalf("the files are still there: %v", cfg)
@@ -358,10 +385,7 @@ func TestARolledBackChangeIsntTriedAgainUntilAskedFor(t *testing.T) {
 	if p == nil {
 		t.Fatal("nothing waits")
 	}
-	if _, err := agent.RollBackNetworkConfig.Call(ctx, e.Agent, agent.RollBackNetworkInput{Token: p.Token}, agent.CallOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	m.recordOutcome(ctx, changeEnded{How: endTimedOut, Fingerprint: p.Fingerprint, At: time.Now()})
+	goBack(t, e, m, p, endTimedOut)
 	e.Settle(t)
 	waitFor(t, "the address to say it was rolled back", func() bool {
 		a := addressOf(t, e, "203.0.113.20")
