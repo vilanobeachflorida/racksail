@@ -2,8 +2,10 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { shellMessages } from "@/lib/i18n";
-import { fakeApi, json, renderApp, renderShell } from "@/test/render";
+import { fakeApi, json, renderApp, renderShell, renderWithProviders } from "@/test/render";
 import { type StepId, splitName, stepIds, suggestModel } from "./api";
+import { Outcome } from "./checks";
+import onboardingEnglish from "./messages/en.json";
 
 function wizard(states: Partial<Record<StepId, string>> = {}, finished = false) {
   return {
@@ -415,5 +417,19 @@ describe("the wizard's helpers", () => {
     expect(suggestModel(models, 1.5 * 2 ** 30)?.id).toBe("tiny");
     expect(suggestModel(models, 512 * 2 ** 20)).toBeUndefined();
     expect(suggestModel(models, undefined)).toBeUndefined();
+  });
+
+  it("show a placeholder where a check's outcome will be while it runs, not a spinner", () => {
+    renderWithProviders(
+      <ul>
+        <Outcome tone="checking" title="Checking…" />
+      </ul>,
+      { messages: { ...shellMessages, ...onboardingEnglish } },
+    );
+    const row = screen.getByRole("listitem");
+    expect(row).toHaveAttribute("data-tone", "checking");
+    expect(row.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+    expect(row.querySelector("svg")).toBeNull();
+    expect(row).toHaveTextContent("Checking:");
   });
 });
