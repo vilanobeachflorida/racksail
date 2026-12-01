@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/docs/site"
@@ -219,6 +220,53 @@ func TestDuBatches(t *testing.T) {
 	slices.Sort(all)
 	if want := []string{"/mnt/cache/appdata/pihole/etc", "/mnt/user/appdata", "/mnt/user/appdata/plex", "/mnt/user/appdata/plex/db", "/mnt/user/media", "/mnt/user/media2"}; !slices.Equal(all, want) {
 		t.Errorf("measured %q, want %q", all, want)
+	}
+}
+
+// A share du can't finish in the time a command has, as one of millions
+// of files, leaves only itself unsized: the others of its batch are
+// measured each on its own, while the scan has the time, so the copies can
+// still check the room they need. Without that time, the batch stays
+// unsized rather than the scan running out of it.
+func TestMeasureLeavesUnsizedOnlyWhatDuCantFinish(t *testing.T) {
+	var paths []string
+	for i := range 2*duBatch + 3 {
+		paths = append(paths, fmt.Sprintf("/mnt/user/share%02d", i))
+	}
+	slow := map[string]bool{"/mnt/user/share03": true, "/mnt/user/share07": true, "/mnt/user/share41": true}
+	var calls [][]string
+	du := func(_ context.Context, batch []string) (map[string]int64, error) {
+		calls = append(calls, batch)
+		out := map[string]int64{}
+		for _, p := range batch {
+			if slow[p] {
+				return nil, context.DeadlineExceeded
+			}
+			out[p] = int64(len(p))
+		}
+		return out, nil
+	}
+	sizes, err := measurePaths(context.Background(), paths, du)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range paths {
+		if _, ok := sizes[p]; ok == slow[p] {
+			t.Errorf("%s sized %v", p, ok)
+		}
+	}
+	if len(calls) != 3+duBatch+3 {
+		t.Errorf("du ran %d times", len(calls))
+	}
+
+	calls = nil
+	ctx, cancel := context.WithTimeout(context.Background(), duRetryRoom-time.Minute)
+	defer cancel()
+	if sizes, err = measurePaths(ctx, paths, du); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 3 || len(sizes) != duBatch {
+		t.Errorf("short of time, du ran %d times and sized %d", len(calls), len(sizes))
 	}
 }
 

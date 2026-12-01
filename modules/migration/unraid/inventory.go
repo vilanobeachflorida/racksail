@@ -1580,7 +1580,7 @@ func (b *builder) notes() {
 			}
 		}
 		if len(unsized) > 0 {
-			b.warn("", "The sizes of %s couldn't be measured on the old server, so the copies don't check that this server has room for them: start its array if it is stopped, then scan again.", joinWords(unsized))
+			b.warn("", "The sizes of %s couldn't be measured on the old server, so the copies can't check before they start that this server has room for them, though each stops before it would fill the disk: start its array if it is stopped, then scan again.", joinWords(unsized))
 		}
 	}
 }

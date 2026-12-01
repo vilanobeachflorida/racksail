@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -599,31 +600,73 @@ func parseTop(out []byte) (folders, loose map[string][]string) {
 	return map[string][]string{userPlace: dirs}, map[string][]string{userPlace: other}
 }
 
-// duBatch is how many paths one du measures, so a batch that takes too
-// long leaves few of them unmeasured.
+// duBatch is how many paths one du measures, which saves a call to the
+// server for each.
 const duBatch = 20
 
-// measure sizes paths of the server with du. A batch du can't finish, as
-// one of a share of millions of files that takes longer than a command
-// may, leaves its paths unsized for the plan to say, rather than failing
-// the scan.
+// duRetryRoom is how much of the scan's time must be left for the paths of
+// a batch du couldn't finish to be measured each on its own: each that du
+// can't finish alone either takes as long as a command may again, and a
+// scan out of time fails.
+const duRetryRoom = 30 * time.Minute
+
+// measure sizes paths of the server with du.
 func (r sshFiles) measure(ctx context.Context, paths []string) (map[string]int64, error) {
+	return measurePaths(ctx, paths, r.du)
+}
+
+// du sizes paths with one du on the server. A path du can't read, as while
+// the array is stopped, has no size; a du that can't finish, as one of a
+// share of millions of files that takes longer than a command may, fails.
+func (r sshFiles) du(ctx context.Context, paths []string) (map[string]int64, error) {
+	res, err := r.s.Run(ctx, append([]string{duBin, "-sb", "--"}, paths...)...)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]int64{}
+	for p, n := range source.ParseDu(res.Stdout) {
+		if slices.Contains(paths, p) {
+			out[p] = n
+		}
+	}
+	return out, nil
+}
+
+// measurePaths sizes paths in batches with du. The paths of a batch du
+// can't finish are measured each on its own while the scan has time, so
+// only what du can't finish alone is left unsized, for the plan to say,
+// rather than every path of its batch or the scan failing.
+func measurePaths(ctx context.Context, paths []string, du func(context.Context, []string) (map[string]int64, error)) (map[string]int64, error) {
 	out := map[string]int64{}
 	for _, batch := range duBatches(paths, duBatch) {
-		res, err := r.s.Run(ctx, append([]string{duBin, "-sb", "--"}, batch...)...)
+		sizes, err := du(ctx, batch)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if err != nil {
+		if err == nil {
+			maps.Copy(out, sizes)
 			continue
 		}
-		for p, n := range source.ParseDu(res.Stdout) {
-			if slices.Contains(batch, p) {
-				out[p] = n
+		for _, p := range batch {
+			if len(batch) == 1 || !timeLeft(ctx, duRetryRoom) {
+				break
+			}
+			one, err := du(ctx, []string{p})
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if err == nil {
+				maps.Copy(out, one)
 			}
 		}
 	}
 	return out, nil
+}
+
+// timeLeft reports whether ctx has at least d left before its deadline.
+func timeLeft(ctx context.Context, d time.Duration) bool {
+	deadline, ok := ctx.Deadline()
+	return !ok || time.Until(deadline) >= d
 }
 
 // duBatches splits paths into batches of up to n, none of which holds a
