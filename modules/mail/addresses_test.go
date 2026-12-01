@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"slices"
 	"strings"
@@ -74,6 +75,24 @@ func eventually(t *testing.T, what string, cond func() bool) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// quiet waits until the reconcile queue has gone through every resource
+// once and has nothing queued or running, which Settle, waiting for change
+// sets' jobs, doesn't.
+func (e *followingEnv) quiet(t *testing.T) {
+	t.Helper()
+	idle := func() bool {
+		st := e.Runner.Stats()
+		return st.Resyncs > 0 && st.Queued == 0 && st.Running == 0
+	}
+	eventually(t, "the reconcile queue to go quiet", func() bool {
+		if !idle() {
+			return false
+		}
+		time.Sleep(50 * time.Millisecond)
+		return idle()
+	})
 }
 
 // spf is the SPF record a domain keeps in the zones this server serves.
@@ -174,7 +193,9 @@ func TestMailFollowsItsAddresses(t *testing.T) {
 	if got := e.transport(t, "example.org"); got != "" {
 		t.Errorf("the other account's mail leaves by %q", got)
 	}
-	e.Settle(t)
+	// The transport is written while the domain's reconcile runs, and its
+	// status once that reconcile is done.
+	e.quiet(t)
 	d, err := Domain.Get(ctx, e.Store, acmeDomain)
 	if err != nil {
 		t.Fatal(err)
@@ -352,6 +373,41 @@ func TestAnAddressThatChangesHands(t *testing.T) {
 	}
 	if got := e.transport(t, "example.org"); got != "" {
 		t.Errorf("after the change, the domain's mail leaves by %q", got)
+	}
+}
+
+// Mail leaves from the address an account is given even when the records
+// that follow it can't be moved, as while the zones refuse changes:
+// Postfix's transports come from the assignments, not from the records.
+func TestMailFollowsItsAddressesWhenItsRecordsCantMove(t *testing.T) {
+	ctx := context.Background()
+	own := netip.MustParseAddr("203.0.113.30")
+	e := newFollowingEnv(t,
+		capabilities.NetworkAddress{ID: store.NewID("addr"), IP: netip.MustParseAddr("203.0.113.10"), Prefix: 24, Interface: "eth0", Role: capabilities.AddressShared},
+		capabilities.NetworkAddress{ID: store.NewID("addr"), IP: own, Prefix: 24, Interface: "eth0", Role: capabilities.AddressDedicated},
+	)
+	acme := e.Account(t)
+	domain := store.NewID(Domain.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "A domain", Changes: []changeset.Change{
+		{Op: changeset.OpCreate, Kind: kindDomain, ID: domain, Scope: acme, Spec: modulestest.JSON(t, DomainSpec{Name: "example.com"})},
+	}})
+	e.quiet(t)
+	if got := e.transport(t, "example.com"); got != "" {
+		t.Fatalf("before the address, the domain's mail leaves by %q", got)
+	}
+	before := e.spf(domain)
+
+	// Set while nothing runs, and read by what the assignment sets off.
+	e.dns.Err = errors.New("the zones refuse changes")
+	if _, err := e.addrs.Assign(ctx, e.Store, capabilities.AddressRequest{
+		Owner: capabilities.Owner{ID: acme.ID, Kind: "core.account", Scope: acme}, Role: capabilities.AddressMail, Address: own,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.assigned(t, capabilities.AddressAssignment{Address: own.String(), Role: string(capabilities.AddressMail), Owner: acme.ID})
+	eventually(t, "acme's mail to leave from its address", func() bool { return e.transport(t, "example.com") == "smtp-203-0-113-30:" })
+	if got := e.spf(domain); got != before {
+		t.Errorf("the SPF record moved although the zones refused it: %q", got)
 	}
 }
 
