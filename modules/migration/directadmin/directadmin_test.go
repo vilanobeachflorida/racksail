@@ -393,6 +393,16 @@ func TestTransfersAndSecrets(t *testing.T) {
 	if tr := byItem["mailbox:acme@example.com mail "]; tr.Archive != homeArchive {
 		t.Errorf("the account's own mailbox is taken out of %q", tr.Archive)
 	}
+	// The copy's room counts the archive of the home, which is kept while
+	// the mailbox is taken out of it, at the size the listing gives.
+	entries, _, err := s.archive.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(entries, func(e remote.ArchiveEntry) bool { return e.Name == "backup/home.tar.zst" })
+	if i < 0 || entries[i].Size == 0 || byItem["  home"].SizeBytes != entries[i].Size {
+		t.Errorf("the archive of the home needs %d bytes, of %+v", byItem["  home"].SizeBytes, entries)
+	}
 	if tr := byItem["site:example.com files "]; !slices.Equal(tr.Exclude, []string{"/logs/", "/stats/", "/public_ftp/", "/private_html", "/public_html/blog/", "/public_html/shop/"}) {
 		t.Errorf("example.com leaves out %v", tr.Exclude)
 	}
