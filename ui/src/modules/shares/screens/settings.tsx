@@ -1,14 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
 import { updateResource } from "@/app/screens/resources/api";
 import { useKinds } from "@/app/screens/resources/kinds";
 import { useResource } from "@/app/screens/resources/queries";
 import { moduleSettingsWords } from "@/app/screens/resources/words";
+import { SettingsContent } from "@/app/settings/read-only";
 import { SchemaForm } from "@/design/components/schema-form";
-import { Card, CardContent } from "@/design/components/ui/card";
-import { Alert } from "@/design/components/ui/display";
+import { Card } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
 import { unwrap } from "@/lib/api/client";
@@ -59,7 +58,10 @@ function Settings() {
   const defaults = (defaultValue(schema, schema) ?? {}) as Record<string, unknown>;
   return (
     <Card>
-      <Content readOnly={!allowed("core.module.update")}>
+      <SettingsContent
+        readOnly={!allowed("core.module.update")}
+        note={intl.formatMessage(m("shares.settings.readOnly"))}
+      >
         <SchemaForm
           schema={schema}
           initialValue={{ ...defaults, ...spec.settings }}
@@ -84,26 +86,8 @@ function Settings() {
           }}
         />
         {change.dialog}
-      </Content>
+      </SettingsContent>
     </Card>
-  );
-}
-
-/**
- * The settings' card, which shows someone who may see the settings but
- * not change them every field and the button turned off, and says why.
- */
-function Content({ readOnly, children }: { readOnly: boolean; children: ReactNode }) {
-  const intl = useIntl();
-  return (
-    <CardContent className="flex flex-col gap-4">
-      {readOnly ? (
-        <Alert tone="info">{intl.formatMessage(m("shares.settings.readOnly"))}</Alert>
-      ) : null}
-      <fieldset disabled={readOnly} className="contents">
-        {children}
-      </fieldset>
-    </CardContent>
   );
 }
 
