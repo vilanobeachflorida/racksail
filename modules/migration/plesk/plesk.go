@@ -190,6 +190,9 @@ type Importer struct {
 	// logger is where copying says what it couldn't bring beyond what the
 	// plan says: slog's default when nil.
 	logger *slog.Logger
+	// scanned is what the last scan read, which the transfers it asks for
+	// next take rather than reading the server again (transfersRead).
+	scanned *server
 }
 
 var (
@@ -999,8 +1002,19 @@ func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 		return nil, err
 	}
 	inv, reports := srv.inventory()
-	im.htaccess = reports
+	im.htaccess, im.scanned = reports, srv
 	return inv, nil
+}
+
+// transfersRead is what Transfers works from: what the scan just read,
+// once, as a scan asks for the transfers of what it found to say what
+// can't be copied, and the server as it is now otherwise.
+func (im *Importer) transfersRead(ctx context.Context) (*server, error) {
+	if srv := im.scanned; srv != nil {
+		im.scanned = nil
+		return srv, nil
+	}
+	return im.read(ctx, false)
 }
 
 // planKey is the key of a service plan's plan.
@@ -1712,7 +1726,7 @@ func (srv *server) sftpItems(sub subscription, items *[]capabilities.ArchiveItem
 // that along. Certificates have nothing to copy: Plesk keeps each one in a
 // file with its key, which only the secrets carry.
 func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveItem) ([]hooks.ImportTransfer, error) {
-	srv, err := im.read(ctx, false)
+	srv, err := im.transfersRead(ctx)
 	if err != nil {
 		return nil, err
 	}

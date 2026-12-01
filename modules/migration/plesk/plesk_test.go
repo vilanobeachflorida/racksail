@@ -345,6 +345,54 @@ func TestScan(t *testing.T) {
 	}
 }
 
+// A scan reads the server once: the transfers it asks for, to say what
+// can't be copied, take what it read. Those a copy asks for later, and
+// the secrets, read the server as it is then.
+func TestScanReadsOnce(t *testing.T) {
+	imp, src := open(t, "192.0.2.46")
+	ctx := context.Background()
+	reads := func() int {
+		n := 0
+		for _, argv := range src.Sim.Ran() {
+			if slices.Equal(argv, []string{pleskBin, "version"}) {
+				n++
+			}
+		}
+		return n
+	}
+	inv, err := imp.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var items []capabilities.ArchiveItem
+	for _, a := range inv.Accounts {
+		items = append(items, a.Items...)
+	}
+	scanned, err := imp.Transfers(ctx, items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := reads(); n != 1 {
+		t.Fatalf("a scan and its transfers read the server %d times", n)
+	}
+	again, err := imp.Transfers(ctx, items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := reads(); n != 2 {
+		t.Errorf("transfers asked for after the scan's read the server %d times in all", n)
+	}
+	if len(scanned) == 0 || !reflect.DeepEqual(scanned, again) {
+		t.Errorf("the transfers differ:\n%+v from the scan's read\n%+v from the server", scanned, again)
+	}
+	if _, err := imp.Secrets(ctx, items); err != nil {
+		t.Fatal(err)
+	}
+	if n := reads(); n != 3 {
+		t.Errorf("the secrets didn't read the server as it is now: %d reads in all", n)
+	}
+}
+
 func TestTransfersAndSecrets(t *testing.T) {
 	imp, src := open(t, "192.0.2.31")
 	ctx := context.Background()
