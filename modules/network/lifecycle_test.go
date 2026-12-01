@@ -12,6 +12,24 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
+// The module stops cleanly however soon after it started, even before its
+// background work has begun, as the panel stopping at once does.
+func TestStopRightAfterStart(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	ctx := context.Background()
+	if err := m.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range 300 {
+		if err := m.Start(ctx, e.Services); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Stop(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // The network module is required, so it is never turned off or removed:
 // its lifecycle is being on from the start, being used, and every
 // resource that used it going again with nothing left behind but the
