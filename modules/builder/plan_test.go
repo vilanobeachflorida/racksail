@@ -1,35 +1,50 @@
 package builder
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
 
+// renderedBuild is a build whose script is kept as a golden file.
+type renderedBuild struct {
+	file   string
+	recipe RecipeSpec
+	arch   string
+}
+
+// plan plans the build from a copy of its recipe, normalized as the
+// builder's check leaves it.
+func (r renderedBuild) plan(t *testing.T) BuildPlan {
+	t.Helper()
+	s := r.recipe
+	s.Extensions, s.Flags = slices.Clone(s.Extensions), slices.Clone(s.Flags)
+	normalizeRecipe(&s)
+	p, err := planBuild(s.Content(), r.arch)
+	if err != nil {
+		t.Fatalf("%s: %v", r.file, err)
+	}
+	return p
+}
+
+var renderedBuilds = []renderedBuild{
+	{"php-8.4.sh", RecipeSpec{Runtime: PHP, Version: "8.4.26", Extensions: []RecipeExtension{
+		{Name: "intl"}, {Name: "gd"}, {Name: "opcache"}, {Name: "redis"}, {Name: "xdebug"}, {Name: "pdo_mysql"},
+	}, Flags: []string{"argon2"}, Ini: map[string]string{"memory_limit": "256M", "upload_max_filesize": "64M"}}, AMD64},
+	{"php-5.4.sh", RecipeSpec{Runtime: PHP, Version: "5.4.45", Extensions: []RecipeExtension{
+		{Name: "mysql"}, {Name: "opcache"}, {Name: "gmp"}, {Name: "mcrypt"}, {Name: "sodium"},
+	}}, AMD64},
+	{"php-8.5.sh", RecipeSpec{Runtime: PHP, Version: "8.5.11", Extensions: []RecipeExtension{{Name: "opcache"}, {Name: "xhprof"}}, Flags: []string{"zts"}}, ARM64},
+	{"node-24.sh", RecipeSpec{Runtime: Node, Version: "24.22.0"}, ARM64},
+	{"python-3.13.sh", RecipeSpec{Runtime: Python, Version: "3.13.16", Flags: []string{"lto", "optimizations"}}, AMD64},
+	{"ruby-3.4.sh", RecipeSpec{Runtime: Ruby, Version: "3.4.11", Flags: []string{"yjit"}}, AMD64},
+}
+
 // The scripts, the build's unit and mmdebstrap's arguments are rendered
 // without asking the machine, so they are kept as golden files.
 func TestRenderedBuilds(t *testing.T) {
-	cases := []struct {
-		file   string
-		recipe RecipeSpec
-		arch   string
-	}{
-		{"php-8.4.sh", RecipeSpec{Runtime: PHP, Version: "8.4.26", Extensions: []RecipeExtension{
-			{Name: "intl"}, {Name: "gd"}, {Name: "opcache"}, {Name: "redis"}, {Name: "xdebug"}, {Name: "pdo_mysql"},
-		}, Flags: []string{"argon2"}, Ini: map[string]string{"memory_limit": "256M", "upload_max_filesize": "64M"}}, AMD64},
-		{"php-5.4.sh", RecipeSpec{Runtime: PHP, Version: "5.4.45", Extensions: []RecipeExtension{
-			{Name: "mysql"}, {Name: "opcache"}, {Name: "gmp"}, {Name: "mcrypt"}, {Name: "sodium"},
-		}}, AMD64},
-		{"php-8.5.sh", RecipeSpec{Runtime: PHP, Version: "8.5.11", Extensions: []RecipeExtension{{Name: "opcache"}, {Name: "xhprof"}}, Flags: []string{"zts"}}, ARM64},
-		{"node-24.sh", RecipeSpec{Runtime: Node, Version: "24.22.0"}, ARM64},
-		{"python-3.13.sh", RecipeSpec{Runtime: Python, Version: "3.13.16", Flags: []string{"lto", "optimizations"}}, AMD64},
-		{"ruby-3.4.sh", RecipeSpec{Runtime: Ruby, Version: "3.4.11", Flags: []string{"yjit"}}, AMD64},
-	}
-	for _, c := range cases {
-		normalizeRecipe(&c.recipe)
-		p, err := planBuild(c.recipe.Content(), c.arch)
-		if err != nil {
-			t.Fatalf("%s: %v", c.file, err)
-		}
+	for _, c := range renderedBuilds {
+		p := c.plan(t)
 		golden(t, c.file, []byte(RenderScript(p)))
 		if c.file == "php-8.4.sh" {
 			cmd := BuildCommand(p, 4, 2048, 240)
@@ -141,7 +156,7 @@ func TestScriptsLoadAndCheckWhatTheyBuild(t *testing.T) {
 				t.Errorf("%s isn't %s before the check", c.Title(), strings.ToLower(step[:1])+step[1:])
 			}
 		}
-		if !strings.Contains(script, `EXTDIR='${RACKSAIL_PHP_ROOT}'`) {
+		if !strings.Contains(script, `EXTDIR="\${RACKSAIL_PHP_ROOT}/`) {
 			t.Errorf("%s doesn't find its extensions through the bundle's directory", c.Title())
 		}
 		for _, e := range p.Extensions {
