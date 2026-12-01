@@ -166,18 +166,16 @@ func coverageCheck(l LatencyResult) Check {
 // faults are the jobs the data starts that fail through a fault of the
 // product's own that isn't fixed yet, by type, with the fault. The run
 // reports them without failing on them; any other job that fails fails it,
-// since the data is then short of what the report says it holds.
-var faults = map[string]string{
-	"backups.archive": "the mail module names each mailbox's data in an account's archive by the mailbox's address, " +
-		"and the archive schema's paths can't have an @, so archiving an account with mailboxes fails",
-}
+// since the data is then short of what the report says it holds. None is
+// known today.
+var faults = map[string]string{}
 
 // jobsCheck holds the data to every job it started succeeding, but those
-// that failed through one of the faults.
-func jobsCheck(failed []failedJob) Check {
+// that failed through one of the faults named, by type as in faults.
+func jobsCheck(failed []failedJob, named map[string]string) Check {
 	var unknown, known []string
 	for _, j := range failed {
-		if why := faults[j.Type]; why != "" {
+		if why := named[j.Type]; why != "" {
 			known = append(known, j.String()+", through a known fault: "+why)
 		} else {
 			unknown = append(unknown, j.String())

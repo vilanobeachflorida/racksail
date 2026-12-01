@@ -76,7 +76,7 @@ func sampleReport() *Report {
 			Name: "core", Title: "every module off", Data: "3 admins and 25 accounts",
 			Checks: []Check{
 				startCheck("start-up, fresh", 900*time.Millisecond, []string{"network.firewall"}),
-				jobsCheck([]failedJob{{ID: "job_1", Type: "backups.archive", Title: "Make an archive of the account", Error: "Something went wrong on the server."}}),
+				jobsCheck([]failedJob{{ID: "job_1", Type: "backups.archive", Title: "Make an archive of the account", Error: "Something went wrong on the server."}}, sampleFaults),
 				startCheck("start-up, with its data", 6*time.Second, nil),
 				latencyCheck(latency),
 				coverageCheck(latency),

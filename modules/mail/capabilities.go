@@ -297,6 +297,10 @@ func (a *archive) Export(ctx context.Context, rd store.Reader, r *store.Resource
 		if err != nil {
 			return out, err
 		}
+		name, err := archiveMailName(mb.Spec.Address)
+		if err != nil {
+			return out, err
+		}
 		key := "mailbox:" + mb.Spec.Address
 		item := capabilities.ArchiveItem{
 			Type: capabilities.ItemMailbox, Key: key, Title: mb.Spec.Address, Resource: r.ID,
@@ -304,13 +308,13 @@ func (a *archive) Export(ctx context.Context, rd store.Reader, r *store.Resource
 			Data:    []capabilities.ItemData{{Name: "mail", Type: capabilities.ContentMailbox, Format: capabilities.FormatMaildir, SizeBytes: mb.Status.UsedBytes}},
 		}
 		out.Items = append(out.Items, item)
-		file := "data/mail/" + mb.Spec.Address + ".tar"
+		file := "data/mail/" + name + ".tar"
 		out.Contents = append(out.Contents, capabilities.ArchiveContent{
 			Type: capabilities.ContentMailbox, Resource: r.ID, Item: key, Name: "mail", Path: file, Format: capabilities.FormatMaildir,
 		})
-		work := ".mail-export/" + mb.Spec.Address
+		work := ".mail-export/" + name
 		out.Steps = append(out.Steps,
-			agent.EnsureDir.Titled("Make room for the mail in the archive", agent.EnsureDirInput{Path: dir + "/data/mail", Mode: 0o750, Parents: true}),
+			agent.EnsureDir.Titled("Make room for the mail in the archive", agent.EnsureDirInput{Path: dir + "/" + path.Dir(file), Mode: 0o750, Parents: true}),
 			ExportMaildir.Titled("Export "+mb.Spec.Address+"'s mail", ExportMaildirInput{Address: mb.Spec.Address, Dir: dir + "/" + work}),
 			agent.CreateArchive.Titled("Pack "+mb.Spec.Address+"'s mail", agent.CreateArchiveInput{Root: dir, Source: work, Dest: file, Format: system.FormatTar, Mode: 0o640}),
 			agent.RemovePath.Titled("Clean up after the export", agent.RemovePathInput{Path: dir + "/.mail-export", Recursive: true}),
@@ -346,6 +350,30 @@ func (a *archive) Export(ctx context.Context, rd store.Reader, r *store.Resource
 		return out, fmt.Errorf("the mail module doesn't export %s", r.Kind)
 	}
 	return out, nil
+}
+
+// archiveMailName is the name a mailbox's mail goes by in an account's
+// archive, as <domain>/<local part>: an archive's paths are made of
+// letters, digits, dots, dashes and underscores, so the local part's other
+// characters are written as _ and their code in hex, and _ itself as __,
+// which keeps every address's name its own.
+func archiveMailName(address string) (string, error) {
+	local, domain, ok := mailauth.SplitAddress(address)
+	if !ok {
+		return "", fmt.Errorf("%q isn't an address mail can be kept for", address)
+	}
+	var b strings.Builder
+	for i := range len(local) {
+		switch c := local[i]; {
+		case c == '_':
+			b.WriteString("__")
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '.', c == '-' && i > 0:
+			b.WriteByte(c)
+		default:
+			fmt.Fprintf(&b, "_%02X", c)
+		}
+	}
+	return domain + "/" + b.String(), nil
 }
 
 // renamed renames an address's domain as the import asks.

@@ -604,20 +604,29 @@ func TestFailedJobsListsEveryPage(t *testing.T) {
 	}
 }
 
+// sampleFaults stand for faults of the product's that the harness names
+// until they're fixed.
+var sampleFaults = map[string]string{"backups.archive": "the archive schema refuses the paths the export writes"}
+
 // A job that fails fails the run, but those of a known fault of the
 // product's, which the report names with the fault.
 func TestJobsCheckFailsOnJobsThatFailedThroughNoKnownFault(t *testing.T) {
-	if c := jobsCheck(nil); !c.Passed || c.Missed() || c.Detail != "" || c.Measured != "0 failed" {
+	if c := jobsCheck(nil, sampleFaults); !c.Passed || c.Missed() || c.Detail != "" || c.Measured != "0 failed" {
 		t.Errorf("no failed jobs: %+v", c)
 	}
 	archive := failedJob{ID: "job_1", Type: "backups.archive", Title: "Make an archive of the account", Error: "Something went wrong."}
-	c := jobsCheck([]failedJob{archive})
+	c := jobsCheck([]failedJob{archive}, sampleFaults)
 	if !c.Passed || !strings.Contains(c.Detail, "known fault") || !strings.Contains(c.Detail, "archive schema") || c.Measured != "0 failed, 1 through known faults" {
 		t.Errorf("a job of a known fault: %+v", c)
 	}
 	site := failedJob{ID: "job_2", Type: "web.deploy", Title: "Deploy shop", Error: "The disk is full."}
-	c = jobsCheck([]failedJob{archive, site})
+	c = jobsCheck([]failedJob{archive, site}, sampleFaults)
 	if c.Passed || !c.Missed() || !strings.Contains(c.Detail, "failed: Deploy shop (web.deploy, job_2): The disk is full.") {
 		t.Errorf("a job that failed otherwise: %+v", c)
+	}
+	// Archiving an account with mailboxes works now, so an archive that
+	// fails fails the run.
+	if c := jobsCheck([]failedJob{archive}, faults); c.Passed || !c.Missed() {
+		t.Errorf("an archive that failed, with the faults known today: %+v", c)
 	}
 }

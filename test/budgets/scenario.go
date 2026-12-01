@@ -51,7 +51,7 @@ func runScenario(ctx context.Context, cfg Config, binary string, s Scenario) (Sc
 		return result, err
 	}
 	result.Data = prepared.description
-	jobs := jobsCheck(prepared.failed)
+	jobs := jobsCheck(prepared.failed, faults)
 	if jobs.Detail != "" {
 		log.Printf("  %s", jobs.Detail)
 	}
