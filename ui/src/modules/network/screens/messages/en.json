@@ -195,6 +195,7 @@
   "network.bans.ipv6_value": "Counted and banned with the /{bits} they are in, since one customer picks addresses from a whole network",
   "network.bans.ignore": "Never banned",
   "network.settings.title": "Name and checks",
+  "network.settings.missing": "The network settings aren't there yet",
   "network.settings.description": "The host name and domain, the DNS blocklists the server's addresses are checked against, and the mail server that tells whether port 25 is open.",
   "network.settings.blocklists": "Blocklists",
   "network.settings.mail_probe": "Port 25 check",

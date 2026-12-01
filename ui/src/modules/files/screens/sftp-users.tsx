@@ -324,7 +324,7 @@ function SFTPUsers() {
         </>
       }
     >
-      {choice.isPending || users.isPending ? (
+      {choice.isPending || (account !== "" && users.isPending) ? (
         <ListSkeleton />
       ) : choice.isError || users.isError ? (
         <ErrorState

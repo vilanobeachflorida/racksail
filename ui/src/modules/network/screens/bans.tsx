@@ -183,8 +183,10 @@ function BansScreen() {
       >
         {firewall.error ? (
           <LoadFailed error={firewall.error} onRetry={() => void firewall.refetch()} />
-        ) : !fw ? (
+        ) : !firewall.items ? (
           <Skeleton className="h-32 w-full" />
+        ) : !fw ? (
+          <EmptyState title={intl.formatMessage(m("network.firewall.missing"))} />
         ) : (
           <div className="flex flex-col gap-4">
             <Table aria-labelledby="network-jails">
