@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
@@ -30,11 +32,13 @@ func onNetwork(t *testing.T, machines map[string]*sim.Machine) {
 }
 
 // replicasOnDB1 is a panel at 10.0.0.10 in a cluster with db1 at
-// 10.0.0.13, on a network between them, with the module's replicas.
+// 10.0.0.13, on a network between them, with a standby pair of the
+// panel's own server whose standby is db1, and the module's replicas.
 func replicasOnDB1(t *testing.T) (*testEnv, store.ID, *sim.Machine, capabilities.DatabaseReplicas) {
 	t.Helper()
 	te, db1, machine := onDB1(t)
 	onNetwork(t, map[string]*sim.Machine{"10.0.0.10": te.Machine, "10.0.0.13": machine})
+	te.cluster.Pair("", db1)
 	provider, err := capabilities.Databases.Get(te.Capabilities)
 	if err != nil {
 		t.Fatal(err)
@@ -544,20 +548,25 @@ func TestReplicaChanges(t *testing.T) {
 }
 
 // Where a server keeps its replica is its standby pair's to say: a change
-// from outside the panel's own code, as people, API tokens and add-ons
-// send, can't place a server's replica or move it, since the server would
-// listen on the network and let another server in for nothing, while one
-// that leaves the replica out or sends it back as it is keeps the pair's.
+// from outside the panel's own code, as people, API tokens, add-ons and
+// workflows send, can't place a server's replica or move it, even where a
+// pair would, since the server would listen on the network and let another
+// server in for nothing, while one that leaves the replica out or sends it
+// back as it is keeps the pair's. What the panel's own code builds, such
+// as from a recipe, places a replica only where a standby pair joins the
+// server it runs on with the one it names.
 func TestReplicaIsThePairsToPlace(t *testing.T) {
 	ctx := context.Background()
 	te, db1, _, reps := replicasOnDB1(t)
+	db2 := store.NewID("srv")
+	te.cluster.Join(capabilities.ClusterServer{ID: db2, Name: "db2", Address: netip.MustParseAddr("10.0.0.14"), Online: true}, nil)
 	scope, slug := te.account(t)
 	srv := store.NewID(Server.Info().Prefix)
 	te.apply(t, "An account's server", create(t, Server.Name(), srv, scope, ServerSpec{Name: slug + "-db", Engine: engineMariaDB, Port: 23307}, nil))
 
-	outside := func(change changeset.Change) (*changeset.ChangeSet, error) {
+	submit := func(ctx context.Context, change changeset.Change) (*changeset.ChangeSet, error) {
 		t.Helper()
-		cs, err := te.Pipeline.Submit(store.WithOutsideChanges(ctx), changeset.Request{Actor: te.Admin, Title: "From outside", Changes: []changeset.Change{change}})
+		cs, err := te.Pipeline.Submit(ctx, changeset.Request{Actor: te.Admin, Title: "A change", Changes: []changeset.Change{change}})
 		if err != nil {
 			return nil, err
 		}
@@ -567,23 +576,36 @@ func TestReplicaIsThePairsToPlace(t *testing.T) {
 		te.Settle(t)
 		return te.Pipeline.Get(ctx, cs.ID)
 	}
+	outside := func(change changeset.Change) (*changeset.ChangeSet, error) {
+		t.Helper()
+		return submit(store.WithOutsideChanges(ctx), change)
+	}
 	update := func(spec ServerSpec) changeset.Change {
 		return changeset.Change{Op: changeset.OpUpdate, Kind: Server.Name(), ID: srv, Spec: modulestest.JSON(t, spec)}
 	}
-	refused := func(what string, change changeset.Change) {
+	refused := func(what string, cs *changeset.ChangeSet, err error) {
 		t.Helper()
-		if cs, err := outside(change); !ErrReplicaManaged.Is(err) {
+		if !ErrReplicaManaged.Is(err) {
 			t.Errorf("%s: %+v, %v", what, cs, err)
 		}
 	}
 
 	spec := te.serverObj(t, srv).Spec
 	spec.Replica = &ReplicaPlace{On: db1}
-	refused("placing a server's replica by hand", update(spec))
+	cs, err := outside(update(spec))
+	refused("placing a server's replica by hand where its pair would", cs, err)
 	spec.Replica = &ReplicaPlace{}
-	refused("placing it on the panel's own server", update(spec))
-	refused("placing a new server's replica", create(t, Server.Name(), store.NewID(Server.Info().Prefix), scope,
+	cs, err = outside(update(spec))
+	refused("placing it on the panel's own server", cs, err)
+	cs, err = outside(create(t, Server.Name(), store.NewID(Server.Info().Prefix), scope,
 		ServerSpec{Name: slug + "-two", Engine: enginePostgreSQL, Port: 25434, Replica: &ReplicaPlace{On: db1}}, nil))
+	refused("placing a new server's replica", cs, err)
+	spec.Replica = &ReplicaPlace{On: db2}
+	cs, err = submit(ctx, update(spec))
+	refused("the panel's own code placing it where no pair joins the servers", cs, err)
+	cs, err = submit(ctx, create(t, Server.Name(), store.NewID(Server.Info().Prefix), scope,
+		ServerSpec{Name: slug + "-three", Engine: engineMariaDB, Port: 23308, Replica: &ReplicaPlace{On: db2}}, nil))
+	refused("the panel's own code making a server whose replica no pair places", cs, err)
 	if r := te.serverObj(t, srv).Spec.Replica; r != nil {
 		t.Fatalf("the server keeps its replica on %+v", r)
 	}
@@ -591,7 +613,11 @@ func TestReplicaIsThePairsToPlace(t *testing.T) {
 	keepReplica(t, te, reps, db1, srv)
 	spec = te.serverObj(t, srv).Spec
 	spec.Replica = &ReplicaPlace{On: store.NewID("srv")}
-	refused("moving the replica", update(spec))
+	cs, err = outside(update(spec))
+	refused("moving the replica", cs, err)
+	spec.Replica = &ReplicaPlace{On: db2}
+	cs, err = submit(ctx, update(spec))
+	refused("the panel's own code moving it off its pair", cs, err)
 
 	spec.Replica, spec.MaxConnections = nil, 50
 	if cs, err := outside(update(spec)); err != nil || cs.State != changeset.StateApplied {
@@ -609,6 +635,7 @@ func TestReplicaIsThePairsToPlace(t *testing.T) {
 		t.Errorf("sending the replica back, the server is %+v", got)
 	}
 
+	te.cluster.Unpair("", db1)
 	changes, err := reps.NoReplicaChanges(ctx, te.Store, db1)
 	if err != nil {
 		t.Fatal(err)
@@ -616,5 +643,92 @@ func TestReplicaIsThePairsToPlace(t *testing.T) {
 	te.apply(t, "Keep no replica", changes...)
 	if r := te.serverObj(t, srv).Spec.Replica; r != nil {
 		t.Errorf("once the pair goes, the server keeps its replica on %+v", r)
+	}
+	changes, _, err = reps.ReplicaChanges(ctx, te.Store, []store.ID{srv}, db1)
+	if err != nil || len(changes) != 1 {
+		t.Fatalf("placing the replica again takes %d changes, %v", len(changes), err)
+	}
+	cs, err = submit(ctx, changes[0])
+	refused("placing the replica once its pair went", cs, err)
+}
+
+// Undoing a change puts back what it changed but leaves where the server
+// keeps its replica as its standby pair has it now: a replica a pair placed
+// while the change was made doesn't come back once the pair went, nor does
+// one the pair placed since go, and a server an undo brings back keeps
+// none until a pair places one again.
+func TestUndoLeavesReplicasToThePairs(t *testing.T) {
+	ctx := context.Background()
+	te, db1, _, reps := replicasOnDB1(t)
+	scope, slug := te.account(t)
+	owner := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "owner", Source: auth.SourceUI,
+		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: scope}}}
+	srv := store.NewID(Server.Info().Prefix)
+	te.apply(t, "An account's server", create(t, Server.Name(), srv, scope, ServerSpec{Name: slug + "-db", Engine: engineMariaDB, Port: 23307}, nil))
+	wait := func(cs *changeset.ChangeSet, err error) *changeset.ChangeSet {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := te.Queue.Wait(ctx, cs.Job); err != nil {
+			t.Fatal(err)
+		}
+		te.Settle(t)
+		got, err := te.Pipeline.Get(ctx, cs.ID)
+		if err != nil || got.State != changeset.StateApplied {
+			t.Fatalf("%s: %+v, %v", cs.Title, got, err)
+		}
+		return got
+	}
+	change := func(title string, connections int) *changeset.ChangeSet {
+		t.Helper()
+		spec := te.serverObj(t, srv).Spec
+		spec.Replica, spec.MaxConnections = nil, connections
+		return wait(te.Pipeline.Submit(store.WithOutsideChanges(ctx), changeset.Request{Actor: owner, Title: title, Changes: []changeset.Change{{
+			Op: changeset.OpUpdate, Kind: Server.Name(), ID: srv, Spec: modulestest.JSON(t, spec),
+		}}}))
+	}
+	undo := func(cs *changeset.ChangeSet) {
+		t.Helper()
+		wait(te.Pipeline.Undo(ctx, changeset.UndoRequest{Actor: owner, ChangeSet: cs.ID}))
+	}
+	noPair := func() {
+		t.Helper()
+		te.cluster.Unpair("", db1)
+		changes, err := reps.NoReplicaChanges(ctx, te.Store, db1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(changes) > 0 {
+			te.apply(t, "The pair goes", changes...)
+		}
+	}
+
+	keepReplica(t, te, reps, db1, srv)
+	carried := change("More connections", 50)
+	if got := te.serverObj(t, srv).Spec; got.Replica == nil || got.MaxConnections != 50 {
+		t.Fatalf("the account's change left the server %+v", got)
+	}
+	noPair()
+	undo(carried)
+	if got := te.serverObj(t, srv).Spec; got.Replica != nil || got.MaxConnections != 0 {
+		t.Errorf("undoing the account's change once the pair went left the server %+v", got)
+	}
+
+	before := change("Fewer connections", 20)
+	te.cluster.Pair("", db1)
+	keepReplica(t, te, reps, db1, srv)
+	undo(before)
+	if got := te.serverObj(t, srv).Spec; got.Replica == nil || got.Replica.On != db1 || got.MaxConnections != 0 {
+		t.Errorf("undoing a change made before the pair placed the replica left the server %+v", got)
+	}
+
+	deleted := wait(te.Pipeline.Submit(store.WithOutsideChanges(ctx), changeset.Request{Actor: owner, Title: "Delete the server", Changes: []changeset.Change{{
+		Op: changeset.OpDelete, Kind: Server.Name(), ID: srv,
+	}}}))
+	noPair()
+	undo(deleted)
+	if got := te.serverObj(t, srv); got.Deleted() || got.Spec.Replica != nil {
+		t.Errorf("the server an undo brought back is %+v, keeping its replica on %+v", got.Meta, got.Spec.Replica)
 	}
 }

@@ -150,7 +150,10 @@ type DatabaseReplicas interface {
 	// keep one, or runs there itself, keeps none. Any other database server
 	// that keeps its replica there keeps none any more, as one moved off
 	// the server whose servers keep theirs there. A server's own reconcile
-	// removes a replica it doesn't keep any more from where it ran.
+	// removes a replica it doesn't keep any more from where it ran. Only
+	// standby pairs place replicas, so the change pipeline refuses the
+	// changes unless a pair joins each server's server and on
+	// (ClusterStandby), and the panel's own code submits them as they are.
 	ReplicaChanges(ctx context.Context, rd store.Reader, servers []store.ID, on store.ID) ([]changeset.Change, []store.ID, error)
 	// NoReplicaChanges returns the changes that have every database server
 	// that keeps its replica on the cluster server on keep none.

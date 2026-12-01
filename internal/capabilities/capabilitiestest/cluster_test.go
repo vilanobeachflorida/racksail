@@ -39,4 +39,34 @@ func TestCluster(t *testing.T) {
 	if err := c.Moved(ctx, vm, store.NewID("srv")); err == nil {
 		t.Error("a move to a server that didn't join was recorded")
 	}
+
+	reg := capabilities.NewRegistry(capabilities.Options{})
+	if err := reg.Add("cluster", capabilities.Servers.Provide(c)); err != nil {
+		t.Fatal(err)
+	}
+	paired := func(a, b store.ID) bool {
+		t.Helper()
+		ok, err := capabilities.StandbyPaired(ctx, reg, nil, a, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if paired("", two) {
+		t.Error("servers no pair joins are paired")
+	}
+	c.Pair("", two)
+	if !paired("", two) || !paired(two, "") {
+		t.Error("a standby pair doesn't join its primary and its standby both ways")
+	}
+	if paired(two, two) || paired("", store.NewID("srv")) {
+		t.Error("a pair joins servers it doesn't name")
+	}
+	c.Unpair("", two)
+	if paired("", two) {
+		t.Error("a removed pair still joins its servers")
+	}
+	if ok, err := capabilities.StandbyPaired(ctx, capabilities.NewRegistry(capabilities.Options{}), nil, "", two); ok || err != nil {
+		t.Errorf("without a cluster, servers are paired: %v, %v", ok, err)
+	}
 }

@@ -104,6 +104,33 @@ type ClusterEdges interface {
 	Edge(ctx context.Context, server store.ID) (edge.Router, error)
 }
 
+// ClusterStandby is what cluster.servers also does when the cluster module
+// provides it: say which servers of the cluster its standby pairs join,
+// the only servers database servers keep replicas between.
+type ClusterStandby interface {
+	// Paired reports whether a standby pair joins two servers of the
+	// cluster, the panel's own for an empty ID, either one being its
+	// primary: the primary's database servers keep their replicas on the
+	// standby, and while the pair fails back, those that failed over keep
+	// theirs on the primary.
+	Paired(ctx context.Context, rd store.Reader, a, b store.ID) (bool, error)
+}
+
+// StandbyPaired reports whether a standby pair joins two servers of the
+// cluster (ClusterStandby), as rd has the pairs. No pair joins any while no
+// module that keeps a cluster provides cluster.servers.
+func StandbyPaired(ctx context.Context, reg *Registry, rd store.Reader, a, b store.ID) (bool, error) {
+	servers, err := Servers.Get(reg)
+	if err != nil {
+		return false, nil
+	}
+	s, ok := servers.(ClusterStandby)
+	if !ok {
+		return false, nil
+	}
+	return s.Paired(ctx, rd, a, b)
+}
+
 // ClusterPorts is what a capability's provider also does when what its
 // module runs on one server of a cluster takes connections from others:
 // databases.provisioning does, for the database servers that sites and
