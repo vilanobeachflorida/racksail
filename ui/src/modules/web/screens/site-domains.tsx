@@ -129,7 +129,6 @@ export function Domains({ site, kind }: { site: Site; kind: Kind }) {
                 onChange={(e) => setAdding(e.target.value)}
                 translate="no"
                 placeholder="example.com"
-                translate="no"
                 aria-label={intl.formatMessage(m("web.domains.add"))}
                 aria-invalid={invalid}
               />

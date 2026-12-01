@@ -474,7 +474,6 @@ function Tester({ owner }: { owner: Owner }) {
                 id={`${id}-kinds`}
                 translate="no"
                 placeholder="web.site"
-                translate="no"
                 value={rule.kinds}
                 onChange={(e) => setRule({ ...rule, kinds: e.target.value })}
               />
@@ -546,7 +545,6 @@ function Tester({ owner }: { owner: Owner }) {
                 required
                 translate="no"
                 placeholder="web.site"
-                translate="no"
                 value={change.kind}
                 onChange={(e) => setChange({ ...change, kind: e.target.value })}
               />
@@ -772,7 +770,6 @@ function Points() {
             className="font-mono"
             translate="no"
             placeholder="web.site."
-            translate="no"
             value={prefix}
             onChange={(e) => setPrefix(e.target.value.trim())}
           />

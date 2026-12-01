@@ -161,7 +161,7 @@ describe("the modules page", () => {
       api,
       path: "/settings/modules",
     });
-    const card = await screen.findByRole("region", { name: "Notizen" });
+    const card = await screen.findByRole("group", { name: "Notizen" });
     expect(within(card).getByText("Notizen für alle.")).toBeInTheDocument();
     expect(rest).not.toHaveBeenCalled();
     // A module the panel has no screens for keeps its id.

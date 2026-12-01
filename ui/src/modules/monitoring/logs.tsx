@@ -202,7 +202,6 @@ function Journal() {
             onChange={(e) => setUnits(e.target.value)}
             translate="no"
             placeholder="ssh.service"
-            translate="no"
           />
         </Field>
         <Field label={intl.formatMessage(m("monitoring.logs.levelLabel"))}>

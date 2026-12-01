@@ -302,7 +302,6 @@ function MyPreferences() {
                 id={`${id}-events`}
                 translate="no"
                 placeholder="*.failed, security.*"
-                translate="no"
                 value={events}
                 onChange={(e) => setEvents(e.target.value)}
               />
