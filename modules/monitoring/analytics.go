@@ -96,7 +96,7 @@ func (m *Module) siteAnalytics(ctx context.Context, ds *dataStore, id store.ID, 
 		return out, err
 	}
 	defer rows.Close()
-	hist := make([]int64, len(durationBuckets)+1)
+	hist := make([]float64, len(durationBuckets)+1)
 	var durSum float64
 	points := map[int64]*AnalyticsPoint{}
 	durs := map[int64]float64{}
@@ -122,10 +122,8 @@ func (m *Module) siteAnalytics(ctx context.Context, ds *dataStore, id store.ID, 
 		durSum += ds
 		var hh []int64
 		_ = json.Unmarshal([]byte(h), &hh)
-		for i := range hist {
-			if i < len(hh) {
-				hist[i] += hh[i]
-			}
+		for i, n := range durationCounts(hh) {
+			hist[i] += n
 		}
 		key := hour / step * step
 		p, ok := points[key]
@@ -202,30 +200,27 @@ func breakdown(ctx context.Context, ds *dataStore, id store.ID, dim, fromDay, to
 }
 
 // percentile estimates a percentile of response times from their
-// histogram, spreading each bucket's answers evenly over it.
-func percentile(hist []int64, q float64) float64 {
-	var total int64
+// histogram in today's buckets, spreading each bucket's answers evenly
+// over it, to a tenth of a millisecond.
+func percentile(hist []float64, q float64) float64 {
+	var total float64
 	for _, n := range hist {
 		total += n
 	}
-	if total == 0 {
+	if total <= 0 {
 		return 0
 	}
-	want := q * float64(total)
+	want := q * total
 	var seen float64
 	for i, n := range hist {
-		if seen+float64(n) >= want && n > 0 {
-			lower := 0.0
-			if i > 0 {
-				lower = durationBuckets[i-1]
+		if n > 0 && seen+n >= want {
+			lower, upper := bucketRange(durationBuckets, i)
+			if math.IsInf(upper, 1) {
+				upper = lower * 2
 			}
-			upper := lower * 2
-			if i < len(durationBuckets) {
-				upper = durationBuckets[i]
-			}
-			return math.Round(lower + (upper-lower)*(want-seen)/float64(n))
+			return math.Round((lower+(upper-lower)*(want-seen)/n)*10) / 10
 		}
-		seen += float64(n)
+		seen += n
 	}
 	return durationBuckets[len(durationBuckets)-1]
 }

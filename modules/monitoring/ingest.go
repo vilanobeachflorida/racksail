@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"maps"
+	"math"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -45,9 +46,17 @@ const (
 
 // durationBuckets are the upper bounds of the response time histogram,
 // in milliseconds; the last bucket is everything slower. Answers from the
-// page cache and static files take a few milliseconds, so the first
-// buckets are narrow.
-var durationBuckets = []float64{5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000}
+// page cache and static files take from a fraction of a millisecond to a
+// few, so the first buckets are narrow: the percentiles spread a bucket's
+// answers over it, which in a wide first bucket reads far above them.
+var durationBuckets = []float64{0.1, 0.25, 0.5, 1, 2.5, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000}
+
+// legacyDurationBuckets are the bounds of the histograms recorded before
+// the narrow first buckets, which earlier hours and older backups hold. A
+// stored histogram with no more counts than they have is in them. Each is
+// one of durationBuckets, so such an hour reads in today's buckets, its
+// first bucket's answers spread over the narrower ones it covers.
+var legacyDurationBuckets = []float64{5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000}
 
 func durationBucket(ms float64) int {
 	for i, b := range durationBuckets {
@@ -56,6 +65,99 @@ func durationBucket(ms float64) int {
 		}
 	}
 	return len(durationBuckets)
+}
+
+// legacyHist reports whether a stored histogram is in the legacy buckets.
+func legacyHist(hist []int64) bool { return len(hist) <= len(legacyDurationBuckets)+1 }
+
+// bucketRange is the range of bucket i of bounds, in milliseconds; the last
+// one has no upper bound.
+func bucketRange(bounds []float64, i int) (lower, upper float64) {
+	if i > 0 {
+		lower = bounds[i-1]
+	}
+	if i < len(bounds) {
+		return lower, bounds[i]
+	}
+	return lower, math.Inf(1)
+}
+
+// legacyShares says, for each legacy bucket, which of today's buckets it
+// covers and what share of its width each is.
+var legacyShares = func() [][]bucketShare {
+	out := make([][]bucketShare, len(legacyDurationBuckets)+1)
+	for i := range out {
+		lower, upper := bucketRange(legacyDurationBuckets, i)
+		for j := range len(durationBuckets) + 1 {
+			lo, hi := bucketRange(durationBuckets, j)
+			if lo < lower || hi > upper {
+				continue
+			}
+			share := 1.0
+			if !math.IsInf(upper, 1) {
+				share = (hi - lo) / (upper - lower)
+			}
+			out[i] = append(out[i], bucketShare{bucket: j, share: share})
+		}
+	}
+	return out
+}()
+
+type bucketShare struct {
+	bucket int
+	share  float64
+}
+
+// durationCounts reads a stored histogram in today's buckets, spreading a
+// legacy bucket's answers over the buckets it covers by their widths.
+func durationCounts(hist []int64) []float64 {
+	out := make([]float64, len(durationBuckets)+1)
+	if !legacyHist(hist) {
+		for i := range min(len(hist), len(out)) {
+			out[i] = float64(hist[i])
+		}
+		return out
+	}
+	for i, n := range hist {
+		for _, s := range legacyShares[i] {
+			out[s.bucket] += float64(n) * s.share
+		}
+	}
+	return out
+}
+
+// currentHist puts a stored histogram in today's buckets as whole counts,
+// for an hour still being counted: a legacy bucket's answers are spread as
+// durationCounts spreads them, rounded so none is lost or made up.
+func currentHist(hist []int64) []int64 {
+	out := make([]int64, len(durationBuckets)+1)
+	if !legacyHist(hist) {
+		copy(out, hist)
+		return out
+	}
+	for i, n := range hist {
+		shares := legacyShares[i]
+		left := n
+		rest := make([]float64, len(shares))
+		for k, s := range shares {
+			exact := float64(n) * s.share
+			whole := int64(math.Floor(exact))
+			out[s.bucket] += whole
+			left -= whole
+			rest[k] = exact - float64(whole)
+		}
+		for ; left > 0; left-- {
+			k := 0
+			for j := range rest {
+				if rest[j] > rest[k] {
+					k = j
+				}
+			}
+			out[shares[k].bucket]++
+			rest[k] = -1
+		}
+	}
+	return out
 }
 
 // site is a website as the module reads it from the web module's
@@ -667,10 +769,9 @@ func (in *ingester) analyze(ctx context.Context, tx *sql.Tx, s settingsOf, st si
 		}
 		var prev []int64
 		_ = json.Unmarshal([]byte(histRaw), &prev)
-		for i := range h.Hist {
-			if i < len(prev) {
-				h.Hist[i] += prev[i]
-			}
+		// An hour counted before the narrow buckets carries on in them.
+		for i, n := range currentHist(prev) {
+			h.Hist[i] += n
 		}
 		hist, _ := json.Marshal(h.Hist)
 		if _, err := tx.ExecContext(ctx, `INSERT INTO monitoring_site_hours (site, hour, requests, pageviews, visitors, bytes, s2xx, s3xx, s4xx, s5xx, dur_sum, dur_hist, bots, bot_bytes)

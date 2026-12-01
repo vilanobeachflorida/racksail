@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"maps"
 	"strconv"
 	"strings"
@@ -132,6 +133,15 @@ func TestReadFiguresRefusesWhatIsntADump(t *testing.T) {
 	if hours, days, err := readFigures([][]byte{gzipped(t, header, hour, day)}); err != nil || len(hours) != 1 || len(days) != 1 {
 		t.Fatalf("a dump = %+v, %+v, %v", hours, days, err)
 	}
+	// Response times in the legacy buckets, as older dumps hold them, and
+	// in today's.
+	for _, n := range []int{len(legacyDurationBuckets) + 1, len(durationBuckets) + 1} {
+		hist, _ := json.Marshal(make([]int64, n))
+		if _, _, err := readFigures([][]byte{gzipped(t, header, `{"h":{"hour":1792400400,"durHist":`+string(hist)+`}}`)}); err != nil {
+			t.Errorf("a dump with %d buckets of response times: %v", n, err)
+		}
+	}
+	tooMany, _ := json.Marshal(make([]int64, len(durationBuckets)+2))
 	cases := map[string][]byte{
 		"not compressed":       []byte(header + "\n" + hour + "\n"),
 		"empty":                gzipped(t),
@@ -143,6 +153,7 @@ func TestReadFiguresRefusesWhatIsntADump(t *testing.T) {
 		"not an hour":          gzipped(t, header, `{"h":{"hour":1792400401}}`),
 		"a count below zero":   gzipped(t, header, `{"h":{"hour":1792400400,"requests":-1}}`),
 		"too many durations":   gzipped(t, header, `{"h":{"hour":1792400400,"durHist":[1,1,1,1,1,1,1,1,1,1,1,1]}}`),
+		"more than today's":    gzipped(t, header, `{"h":{"hour":1792400400,"durHist":`+string(tooMany)+`}}`),
 		"not a day":            gzipped(t, header, `{"d":{"day":"2026-02-30","dim":"page","key":"/"}}`),
 		"another dimension":    gzipped(t, header, `{"d":{"day":"2026-10-19","dim":"cookies","key":"x"}}`),
 		"a key with a nul":     gzipped(t, header, `{"d":{"day":"2026-10-19","dim":"page","key":"/\u0000"}}`),

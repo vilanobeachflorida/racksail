@@ -675,8 +675,24 @@ describe("the tabs on sites", () => {
     await user.click(await screen.findByRole("tab", { name: "Analytics" }));
     expect(await screen.findByText("Visitors aren't counted for this site")).toBeInTheDocument();
     expect(screen.getByText("1,200")).toBeInTheDocument();
+    expect(screen.getByText("95 in 100 within 310 ms")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Turn on visitor analytics" }));
     await waitFor(() => expect(body).toEqual({ spec: { site: "site_1" }, scope: acct }));
+  });
+
+  it("show how long fast answers take to a tenth of a millisecond", async () => {
+    const user = userEvent.setup();
+    renderShell({
+      modules: [monitoring],
+      messages,
+      path: "/web/sites/site_1",
+      api: api({
+        "GET /api/v1/monitoring/sites/site_1/analytics": () =>
+          json({ ...report, totals: { ...report.totals, avgMs: 0.2, p50Ms: 0.2, p95Ms: 0.4 } }),
+      }),
+    });
+    await user.click(await screen.findByRole("tab", { name: "Analytics" }));
+    expect(await screen.findByText("95 in 100 within 0.4 ms")).toBeInTheDocument();
   });
 
   it("change what the edge does with AI crawlers through a preview", async () => {

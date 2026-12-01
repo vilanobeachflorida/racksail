@@ -94,8 +94,9 @@ func (h hourFigures) check() error {
 	case h.Requests < 0 || h.Pageviews < 0 || h.Visitors < 0 || h.Bytes < 0 || h.S2 < 0 || h.S3 < 0 || h.S4 < 0 || h.S5 < 0 ||
 		h.Bots < 0 || h.BotBytes < 0 || !(h.DurSum >= 0):
 		return fmt.Errorf("the hour %d has a count below zero", h.Hour)
-	case len(h.DurHist) > len(durationBuckets)+1:
-		return fmt.Errorf("the hour %d has more durations than there are buckets", h.Hour)
+	// The legacy buckets, which older dumps hold, or today's.
+	case !legacyHist(h.DurHist) && len(h.DurHist) != len(durationBuckets)+1:
+		return fmt.Errorf("the hour %d has durations in buckets the module doesn't have", h.Hour)
 	}
 	for _, n := range h.DurHist {
 		if n < 0 {

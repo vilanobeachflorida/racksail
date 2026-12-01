@@ -9,9 +9,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -932,7 +934,7 @@ func TestRestartLoops(t *testing.T) {
 // Response times are kept as a histogram, from which half and 95 in 100
 // answers are estimated within their bucket.
 func TestResponseTimePercentiles(t *testing.T) {
-	hist := make([]int64, len(durationBuckets)+1)
+	hist := make([]float64, len(durationBuckets)+1)
 	for _, ms := range []float64{0.4, 0.8, 1.2, 3, 4, 7, 9, 30, 80, 600} {
 		hist[durationBucket(ms)]++
 	}
@@ -942,13 +944,132 @@ func TestResponseTimePercentiles(t *testing.T) {
 	if p95 := percentile(hist, 0.95); p95 < 500 || p95 > 1000 {
 		t.Errorf("p95 = %v, want within the bucket of 600 ms", p95)
 	}
-	slow := make([]int64, len(durationBuckets)+1)
+	slow := make([]float64, len(durationBuckets)+1)
 	slow[len(slow)-1] = 3
 	if p := percentile(slow, 0.5); p <= 5000 {
 		t.Errorf("answers slower than the last bucket = %v", p)
 	}
-	if p := percentile(make([]int64, len(durationBuckets)+1), 0.5); p != 0 {
+	if p := percentile(make([]float64, len(durationBuckets)+1), 0.5); p != 0 {
 		t.Errorf("no answers = %v", p)
+	}
+
+	// Answers far under a millisecond read as such, to a tenth of one,
+	// rather than spread over the first few milliseconds.
+	fast := make([]float64, len(durationBuckets)+1)
+	for range 100 {
+		fast[durationBucket(0.2)]++
+	}
+	fast[durationBucket(0.8)] += 4
+	if p50 := percentile(fast, 0.5); p50 < 0.1 || p50 > 0.25 {
+		t.Errorf("p50 of answers of 0.2 ms = %v", p50)
+	}
+	if p95 := percentile(fast, 0.95); p95 > 0.3 {
+		t.Errorf("p95 of answers of 0.2 ms = %v", p95)
+	}
+}
+
+// A site's fast answers read as fast in its analytics, and an hour an
+// earlier version counted in the legacy buckets carries on in today's.
+func TestFastAnswersInAnalytics(t *testing.T) {
+	e := newTestEnv(t)
+	ctx := context.Background()
+	shop := e.site(t, "shop", "shop.example.com")
+	ds, err := e.m.store(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := func(hour int64, answers int64) {
+		hist, _ := json.Marshal([]int64{answers, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
+		if err := ds.db.Write(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `INSERT INTO monitoring_site_hours (site, hour, requests, pageviews, visitors, bytes, s2xx, s3xx, s4xx, s5xx, dur_sum, dur_hist, bots, bot_bytes)
+				VALUES (?, ?, ?, 0, 0, 0, ?, 0, 0, 0, ?, ?, 0, 0)`, string(shop.ID), hour, answers, answers, float64(answers)*2, string(hist))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	legacy(start.Add(-time.Hour).Unix(), 10)
+	legacy(start.Unix(), 2)
+	at := e.clock().Add(10 * time.Second)
+	for i := range 20 {
+		en := edge.AccessEntry{Time: at.Add(time.Duration(i) * time.Second), Route: "site", Host: "shop.example.com", Method: http.MethodGet,
+			Path: "/", Status: 200, DurationMS: 0.2, IP: "203.0.113.5"}
+		e.edge.served(shop.ID, en)
+	}
+	e.minutes(t, 1)
+
+	var raw string
+	if err := ds.db.Reader().QueryRowContext(ctx, `SELECT dur_hist FROM monitoring_site_hours WHERE site = ? AND hour = ?`, string(shop.ID), start.Unix()).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var hist []int64
+	if err := json.Unmarshal([]byte(raw), &hist); err != nil {
+		t.Fatal(err)
+	}
+	var total int64
+	for _, n := range hist {
+		total += n
+	}
+	if len(hist) != len(durationBuckets)+1 || total != 22 || hist[durationBucket(0.2)] < 20 {
+		t.Errorf("the hour carried on = %v", hist)
+	}
+
+	owner := e.api(t, e.owner())
+	for _, from := range []time.Time{start, start.Add(-time.Hour)} {
+		resp := owner.Get("/api/v1/monitoring/sites/" + string(shop.ID) + "/analytics?from=" + url.QueryEscape(from.Format(time.RFC3339)))
+		a := decode[AnalyticsReport](t, resp.Body.Bytes())
+		if resp.Code != http.StatusOK || a.Totals.P50MS < 0.1 || a.Totals.P50MS > 0.25 {
+			t.Errorf("from %s: p50 = %v, want about 0.2 ms: %s", from, a.Totals.P50MS, resp.Body)
+		}
+	}
+}
+
+// Hours counted in the legacy buckets, by an earlier version or in an
+// older backup, read in today's buckets with nothing lost or made up.
+func TestLegacyResponseTimes(t *testing.T) {
+	legacy := []int64{50, 4, 3, 0, 0, 0, 0, 0, 0, 0, 2}
+	got := durationCounts(legacy)
+	var total float64
+	for _, n := range got {
+		total += n
+	}
+	if total != 59 {
+		t.Errorf("the legacy hour reads %v answers, want 59", total)
+	}
+	// The first legacy bucket, up to 5 ms, is spread over today's buckets
+	// up to 5 ms by their widths; the others are today's buckets.
+	if first := got[durationBucket(0.05)]; math.Abs(first-1) > 1e-9 {
+		t.Errorf("answers up to 0.1 ms = %v, want 1 of the 50 up to 5 ms", first)
+	}
+	if got[durationBucket(7)] != 4 || got[durationBucket(20)] != 3 || got[len(got)-1] != 2 {
+		t.Errorf("the legacy hour in today's buckets = %v", got)
+	}
+	if p := percentile(got, 0.5); p > 5 {
+		t.Errorf("p50 of a legacy hour = %v, want within its first bucket", p)
+	}
+	// Today's histograms read as they are.
+	today := make([]int64, len(durationBuckets)+1)
+	today[1] = 7
+	if got := durationCounts(today); got[1] != 7 {
+		t.Errorf("today's hour = %v", got)
+	}
+
+	// An hour still being counted carries on in today's buckets, whole.
+	whole := currentHist(legacy)
+	if len(whole) != len(durationBuckets)+1 {
+		t.Fatalf("the hour carried on = %v", whole)
+	}
+	var n int64
+	for _, c := range whole {
+		n += c
+	}
+	if n != 59 || whole[durationBucket(7)] != 4 || whole[len(whole)-1] != 2 {
+		t.Errorf("the hour carried on = %v", whole)
+	}
+	for i, c := range whole[:durationBucket(5)+1] {
+		if exact := durationCounts(legacy)[i]; math.Abs(float64(c)-exact) >= 1 {
+			t.Errorf("bucket %d carries %d answers, want about %v", i, c, exact)
+		}
 	}
 }
 
