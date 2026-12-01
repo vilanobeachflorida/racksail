@@ -194,7 +194,7 @@ func installed(cmd *cobra.Command, out io.Writer, s *installer.Session, a *insta
 		return nil
 	case simulated:
 		return nil
-	case !a.Reboot && !waitForEnter(cmd, out, "Press Enter to restart the server."):
+	case !a.Reboot && !waitForEnter(cmd, out, installer.RestartPrompt):
 		return nil
 	}
 	return s.Power(cmd.Context(), "reboot")
@@ -260,7 +260,7 @@ func imageInstall(cmd *cobra.Command, b *system.Backend, a *installer.Answers, s
 		if dev, exportErr := s.ExportLog(ctx); exportErr == nil {
 			fmt.Fprintf(out, "The log is on %s as %s.\n", dev, installer.LogFile)
 		}
-		if !waitForEnter(cmd, out, "Press Enter to try again.") {
+		if !waitForEnter(cmd, out, installer.RetryPrompt) {
 			return err
 		}
 	}
@@ -376,8 +376,11 @@ func (e *consoleEnv) Power(ctx context.Context, action string) error {
 }
 
 // terminalInstall runs the terminal installer on the image's console, or on
-// the simulated image with --sim.
+// the simulated image with --sim, when the image found no answers. It says
+// so first, on a line of its own: the log of a serial console holds it as it
+// is, where what the installer draws after it is hard to read.
 func terminalInstall(cmd *cobra.Command, b *system.Backend, source string, simulated bool) error {
+	fmt.Fprintln(cmd.OutOrStdout(), installer.NoAnswersNotice)
 	s, err := newSession(cmd, b, source, simulated)
 	if err != nil {
 		return err

@@ -17,10 +17,12 @@ import (
 )
 
 // installStopped are what the installer image says on its consoles when an
-// unattended install can't go on without someone there: the answers didn't
-// pass its checks, or a step failed and the install's log went to the USB
-// stick. Every console shows it, whichever one installs.
-var installStopped = []string{"Press Enter to try again.", "press Enter to look for them again."}
+// unattended install can't go on without someone there: it found no answers
+// and asks its questions instead, the answers didn't pass its checks, a step
+// failed and the install's log went to the USB stick, or the answers leave
+// the restart to someone. Every console that runs the install shows it, the
+// serial console the harness reads included.
+var installStopped = installer.ConsoleWaits
 
 // watchSerial reports the first line of a console's log that holds one of
 // markers, looking every interval until ctx ends.
