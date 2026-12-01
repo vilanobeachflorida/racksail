@@ -93,9 +93,8 @@ func demoCWP() remote.MemFS {
 			Hosts: []string{"demo.example.com", "www.demo.example.com"},
 		}},
 	}, map[string]string{
-		"etc/hostname":   "panel.example.net\n",
-		"etc/os-release": "NAME=\"AlmaLinux\"\nVERSION_ID=\"8.9\"\nID=\"almalinux\"\nPRETTY_NAME=\"AlmaLinux 8.9 (Midnight Oncilla)\"\n",
-		"etc/passwd":     "root:x:0:0:root:/root:/bin/bash\ndemo:x:1001:1001::/home/demo:/bin/bash\n",
+		"etc/hostname": "panel.example.net\n",
+		"etc/passwd":   "root:x:0:0:root:/root:/bin/bash\ndemo:x:1001:1001::/home/demo:/bin/bash\n",
 		"usr/local/cwpsrv/htdocs/resources/admin/include/version.php": "<?php\n$version = \"0.9.8.1188\";\n",
 		"usr/local/apache/conf.d/vhosts/demo.example.com.conf": "<VirtualHost " + ip + ":80>\n" +
 			"    ServerName demo.example.com\n    ServerAlias www.demo.example.com\n    DocumentRoot /home/demo/public_html\n" +
@@ -153,8 +152,7 @@ func demoSSH() remote.MemFS {
 		Mail:        map[string]remote.SimMailbox{"sam@example.org": {Password: "demo-mail-password", Maildir: "/var/mail/imap/sam"}},
 		TLSNames:    []string{"mail.example.org", DemoSSH.String()},
 	}, map[string]string{
-		"etc/hostname":   "web.example.org\n",
-		"etc/os-release": "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"12\"\nID=debian\n",
+		"etc/hostname": "web.example.org\n",
 		"var/www/app.example.org/public/index.php": "<?php\necho 'The demo app, moved over SSH.';\n",
 		"var/www/app.example.org/public/.htaccess": "<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteCond %{REQUEST_FILENAME} !-f\n" +
 			"RewriteRule ^ index.php [L]\n</IfModule>\n",
@@ -204,7 +202,6 @@ func demoPlesk() remote.MemFS {
 		Modes:       map[string]string{home: "710", home + "/httpdocs": "750", "/var/qmail/mailnames": "750", "/etc/psa/private/secret_key": "600"},
 	}, map[string]string{
 		"etc/hostname":               "obsidian.example.net\n",
-		"etc/os-release":             "PRETTY_NAME=\"Ubuntu 22.04.4 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"22.04\"\nID=ubuntu\n",
 		"etc/psa/private/secret_key": string(key),
 		"etc/shadow":                 "root:!:19700:0:99999:7:::\nstudio:" + sftpHash + ":19700:0:99999:7:::\ndesigner:" + sftpHash + ":19700:0:99999:7:::\n",
 		"var/www/vhosts/studio.example.com/httpdocs/index.php": "<?php\ndefine('WP_USE_THEMES', true);\necho 'The demo studio, moved from Plesk.';\n",
