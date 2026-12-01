@@ -355,12 +355,24 @@ var (
 	ErrImportDefinition = i18n.Define("vms.import_definition", http.StatusUnprocessableEntity, "The definition can't be read: {reason}.")
 	ErrConsole          = i18n.Define("vms.console", http.StatusConflict, "{machine} has no {console} console now: {reason}.")
 	ErrPortTaken        = i18n.Define("vms.port_taken", http.StatusConflict, "Port {port} of the server can't be forwarded to {machine}: {reason}.")
-	ErrAddressTaken     = i18n.Define("vms.address_taken", http.StatusConflict, "{address} can't be the address of the card {card}: {reason}.")
+	ErrAddressTaken     = i18n.Define("vms.address_taken", http.StatusConflict, addressTakenMessage)
 	ErrAccountLimit     = i18n.Define("vms.account_limit", http.StatusConflict, "The account's machines would have {total} of {what}, and its limit is {limit}.")
 	ErrNetworkFull      = i18n.Define("vms.network_full", http.StatusConflict, "The network {network} has no free address left for the card {card}.")
 	ErrNoSpace          = i18n.Define("vms.no_space", http.StatusInsufficientStorage, "{what} need {need}, and the server has only {room} to spare beyond what it keeps free for itself.")
 	ErrTooMany          = i18n.Define("vms.too_many", http.StatusConflict, "The account has {count} {what} under way already. Wait until one is done, or give one up.")
 )
+
+// addressTakenMessage says why an address can't be a card's: why picks the
+// words, which a translation has for each reason (refusal), and the
+// addresses and names fill them.
+const addressTakenMessage = "{address} can't be the address of the card {card}: {why, select, " +
+	"network {it's the address of the {network} network itself} " +
+	"gateway {it's the gateway of {network}} " +
+	"broadcast {it's the broadcast address of {network}} " +
+	"taken {another machine's card has it} " +
+	"outside {the {mode, select, nat {nat} isolated {isolated} other {{mode}}} network it is on is {network}} " +
+	"leased {the DHCP server of {bridge} hands out {first} to {last} to machines without a fixed address} " +
+	"other {it's taken}}."
 
 var (
 	namePattern     = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
