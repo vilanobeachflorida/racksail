@@ -72,6 +72,12 @@
       "groupName": "Immich in the catalog"
     },
     {
+      "description": "The Symfony recipe deploys the skeleton of the 7.4 long-term support release, whose tags go on to 8 and later.",
+      "matchFileNames": ["catalog/apps/symfony/recipe.yaml"],
+      "matchDepNames": ["symfony/skeleton"],
+      "allowedVersions": "<8"
+    },
+    {
       "description": "Magento's security releases add -p1, -p2 and so on to the version they patch, which are newer releases rather than previews of it.",
       "matchFileNames": ["catalog/**"],
       "matchDepNames": ["magento/magento2"],
