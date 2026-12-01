@@ -136,6 +136,9 @@ export function useTargets(id: string, enabled: boolean) {
   });
 }
 
+/** The permission a machine's console takes. */
+export const consolePermission = "vms.machine.console";
+
 /** Where a machine's console answers, as a WebSocket. */
 export function consolePath(id: string, kind: "serial" | "vga"): string {
   return `/api/v1/vms/machines/${encodeURIComponent(id)}/console?kind=${kind}`;

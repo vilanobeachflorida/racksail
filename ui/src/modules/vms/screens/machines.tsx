@@ -31,8 +31,7 @@ import {
 } from "@/design/components/ui/overlay";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
 import { type Formatters, useFormat } from "@/lib/format";
-import { asMachine, type Machine, machinePath } from "../api";
-import { consolePermission } from "../console/console";
+import { asMachine, consolePermission, type Machine, machinePath } from "../api";
 import { m } from "../m";
 import {
   MachineState,
