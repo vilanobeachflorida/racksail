@@ -254,7 +254,7 @@ export function FileBrowser({
             <li>
               <Button variant="ghost" size="sm" onClick={() => go({ path: "" })}>
                 <House aria-hidden="true" />
-                {account.slug}
+                <span translate="no">{account.slug}</span>
               </Button>
             </li>
             {crumbs.map((part, i) => {
@@ -268,7 +268,7 @@ export function FileBrowser({
                     aria-current={i === crumbs.length - 1 ? "page" : undefined}
                     onClick={() => go({ path: to })}
                   >
-                    {part}
+                    <span translate="no">{part}</span>
                   </Button>
                 </li>
               );
@@ -553,7 +553,9 @@ export function FileBrowser({
                     disabled={entry.type === "other" || entry.type === "link"}
                   >
                     <EntryIcon entry={entry} />
-                    <span className="break-all">{entry.name}</span>
+                    <span className="break-all" translate="no">
+                      {entry.name}
+                    </span>
                   </button>
                   {entry.type === "link" ? (
                     <span className="ms-6 block text-muted-foreground text-xs">
@@ -570,7 +572,7 @@ export function FileBrowser({
                   </time>
                 </TableCell>
                 <TableCell>
-                  <span className="font-mono text-xs" title={octal(entry.mode)}>
+                  <span className="font-mono text-xs" title={octal(entry.mode)} translate="no">
                     {symbolic(entry.mode)}
                   </span>
                   {!entry.writable && entry.type !== "link" ? (
@@ -1214,7 +1216,13 @@ function Ask({
               ? { error: intl.formatMessage(m("files.ask.modeInvalid")) }
               : {})}
             {...(asking.what === "permissions" && modeValid
-              ? { description: symbolic(Number.parseInt(value, 8)) }
+              ? {
+                  description: (
+                    <span className="font-mono" translate="no">
+                      {symbolic(Number.parseInt(value, 8))}
+                    </span>
+                  ),
+                }
               : {})}
           >
             {(control) => (

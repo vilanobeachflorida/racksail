@@ -373,8 +373,13 @@ function ModuleCard({
           <Collapsible open={showSoftware} onOpenChange={setShowSoftware}>
             <CollapsibleTrigger>
               {intl.formatMessage(m.modulesSoftware, {
+                // Software is called by its own name in every language.
                 names: intl.formatList(
-                  installs.map((u) => u.name),
+                  installs.map((u) => (
+                    <span key={u.id} translate="no">
+                      {u.name}
+                    </span>
+                  )),
                   { type: "conjunction" },
                 ),
               })}

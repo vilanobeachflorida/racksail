@@ -63,13 +63,13 @@ function Address({ resource }: ResourceContext) {
           />
           <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-[max-content_1fr]">
             <dt className="text-muted-foreground">{intl.formatMessage(m("home.address.ipv4"))}</dt>
-            <dd className="font-mono">{status.ipv4 || "–"}</dd>
+            <dd className="font-mono">{status.ipv4 || format.none}</dd>
             {spec.addresses !== "ipv4" ? (
               <>
                 <dt className="text-muted-foreground">
                   {intl.formatMessage(m("home.address.ipv6"))}
                 </dt>
-                <dd className="font-mono">{status.ipv6 || "–"}</dd>
+                <dd className="font-mono">{status.ipv6 || format.none}</dd>
               </>
             ) : null}
             {status.checkedAt ? (
@@ -111,11 +111,13 @@ function Address({ resource }: ResourceContext) {
               <TableBody>
                 {manual.map((r) => (
                   <TableRow key={`${r.type}/${r.value}`}>
-                    <TableCell className="font-mono">{r.name}</TableCell>
-                    <TableCell>{r.type}</TableCell>
+                    <TableCell className="font-mono" translate="no">
+                      {r.name}
+                    </TableCell>
+                    <TableCell translate="no">{r.type}</TableCell>
                     <TableCell className="font-mono">
                       <span className="inline-flex items-center gap-1">
-                        {r.value}
+                        <span translate="no">{r.value}</span>
                         <CopyButton
                           text={r.value}
                           label={intl.formatMessage(m("home.once.copy"))}
@@ -141,20 +143,17 @@ function Address({ resource }: ResourceContext) {
                   const a = now.data[family];
                   return (
                     <p key={family}>
-                      {intl.formatMessage(
-                        m(family === "ipv4" ? "home.address.ipv4" : "home.address.ipv6"),
-                      )}
-                      :{" "}
-                      {a.address ? (
-                        <span className="font-mono">{a.address}</span>
-                      ) : (
-                        <span className="text-muted-foreground">
-                          {a.error ?? intl.formatMessage(m("home.address.none"))}
-                        </span>
-                      )}
-                      {a.carrierNat
-                        ? ` (${intl.formatMessage(m("home.address.cgnatShort"))})`
-                        : null}
+                      {intl.formatMessage(m("home.address.seen"), {
+                        family,
+                        nat: String(Boolean(a.carrierNat)),
+                        address: a.address ? (
+                          <span className="font-mono">{a.address}</span>
+                        ) : (
+                          <span className="text-muted-foreground">
+                            {a.error ?? intl.formatMessage(m("home.address.none"))}
+                          </span>
+                        ),
+                      })}
                     </p>
                   );
                 })

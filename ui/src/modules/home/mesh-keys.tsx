@@ -118,7 +118,9 @@ function Keys({ resource }: ResourceContext) {
               const expired = key.expires ? new Date(key.expires).getTime() <= Date.now() : false;
               return (
                 <TableRow key={key.id}>
-                  <TableCell className="font-mono">{key.prefix}…</TableCell>
+                  <TableCell className="font-mono" translate="no">
+                    {key.prefix}…
+                  </TableCell>
                   <TableCell>
                     {intl.formatList(
                       [
