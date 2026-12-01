@@ -21,7 +21,8 @@ const atStart = [moduleEntries, moduleMessages, /\/src\/design\/theme\/(?:css|la
 // The modules whose manifests say they're required, which are on in every
 // panel: the home screen shows their cards, which wait for their rests and
 // the rests' words, and the shell then shows the overlays the rests add.
-const required = ["network"];
+// A test holds this to the manifests.
+export const requiredModules = ["network"];
 
 export default defineConfig({
   plugins: [
@@ -42,7 +43,7 @@ export default defineConfig({
         /\/src\/app\/screens\/resources\/(?:kinds|quick)\.tsx?$/,
         /\/src\/app\/onboarding\/(?:card\.tsx|messages\/en\.json)$/,
         new RegExp(
-          `/src/modules/(?:${required.join("|")})/(?:rest\\.ts|card\\.tsx|overlay\\.tsx|messages/rest/en\\.json)$`,
+          `/src/modules/(?:${requiredModules.join("|")})/(?:rest\\.ts|card\\.tsx|overlay\\.tsx|messages/rest/en\\.json)$`,
         ),
       ],
     }),
