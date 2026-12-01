@@ -44,6 +44,16 @@ What a server's settings choose:
 
 A server's **Connect** tab says where it listens, its socket and its port, and how its clients sign in. **Restart** stops and starts a server. Deleting a server deletes its databases and users with it, as its preview lists; undoing the delete brings them all back.
 
+### Servers from the catalog
+
+With the marketplace module on, its **Services** have an item for every engine version in the table above, such as **MariaDB 11.8**, **PostgreSQL 17** or **Valkey 8.1**. Installing one makes a shared server of that engine and version, as **New server** would, and installs the version's software first when no server runs it yet. The item asks for the server's name, its memory, whether new databases of its family that name no server go to it, and for Valkey what it keeps on disk; everything else is set on the server afterwards, as on any other. Installing an item needs this module on, and a version its vendor builds for amd64 alone, such as Percona Server's, installs on amd64 servers only.
+
+- An item stays on its version. When the catalog changes an item without changing its version, such as its description, it offers a new revision of the item, which the marketplace lists as an upgrade. Upgrading brings that revision of its recipe and leaves the server's version and what it holds as they are, so it takes no snapshot; the databases are kept by their own dumps, in [backups](#backups).
+- Uninstalling the item keeps the server, with what it holds, until you delete the server itself. A Memcached server keeps everything in memory, so it goes with its item.
+- To move databases to a newer version, install that version's item, or make a server of it, and copy them there from their **Connect** tab; a PostgreSQL server can instead [switch to a newer version](#switching-engines) itself.
+
+Each item names the day its version's end of life comes, as MariaDB, MySQL, PostgreSQL and Valkey publish them: Percona Server's versions end with the MySQL versions they build on, Valkey's day is the last of its security fixes, and the versions that are Debian 13's packages, MariaDB 11.8 and Valkey 8.1, follow their upstream's fixes. Once the day has passed, the item's summary says so too, and the item stays in the catalog for the databases, or the sites, that can't leave the version yet. Memcached publishes no end of life for its versions, so its item names none.
+
 ### Caches and who reaches them
 
 A cache dedicated to an account listens on its socket alone, which only the account's own processes can open, so it needs no password. Anything else every process on the machine could reach, so:
