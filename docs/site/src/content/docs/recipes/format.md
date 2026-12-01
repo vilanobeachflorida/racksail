@@ -86,7 +86,7 @@ Inputs are what installing asks for:
 
 Each resource has a `name` the recipe refers to it by, a `kind`, a `spec` and optionally `labels` and `dependsOn`. Resources are created in one change set, after what they depend on, so a site can name the database created for it.
 
-Strings in a spec may use `${inputs.<name>}` and `${resources.<name>.id}`. A string that is exactly one input reference takes the input's value with its type, so `port: "${inputs.port}"` gives a number. Health check targets may use input references too.
+Strings in a spec may use `${inputs.<name>}` and `${resources.<name>.id}`. A string that is exactly one input reference takes the input's value with its type, so `port: "${inputs.port}"` gives a number. In a field that only takes text, such as a name or an environment variable's value, the value is written as text instead, so `env: {SSH_PORT: "${inputs.sshPort}"}` gives `"2222"`. Health check targets may use input references too.
 
 ## Downloads
 
