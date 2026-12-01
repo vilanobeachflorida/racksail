@@ -577,8 +577,10 @@ func (e *Edge) Run(ctx context.Context, admin net.Listener) error {
 }
 
 // resolveAddr turns a port of 0 into a free port, since Caddy's config
-// must name the ports it serves on.
-func resolveAddr(addr string) (string, error) {
+// must name the ports it serves on. With udp the port is free over UDP
+// too, as HTTP/3 serves on the HTTPS port over UDP, whose ports are
+// handed out apart from TCP's.
+func resolveAddr(addr string, udp bool) (string, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return "", err
@@ -586,13 +588,46 @@ func resolveAddr(addr string) (string, error) {
 	if port != "0" {
 		return addr, nil
 	}
-	ln, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
-	if err != nil {
-		return "", err
+	var taken error
+	for range 20 {
+		ln, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
+		if err != nil {
+			return "", err
+		}
+		_, port, _ = net.SplitHostPort(ln.Addr().String())
+		free := net.JoinHostPort(host, port)
+		if udp {
+			pc, err := net.ListenPacket("udp", free)
+			if err != nil {
+				ln.Close()
+				taken = err
+				continue
+			}
+			pc.Close()
+		}
+		ln.Close()
+		return free, nil
 	}
-	defer ln.Close()
-	_, port, _ = net.SplitHostPort(ln.Addr().String())
-	return net.JoinHostPort(host, port), nil
+	return "", taken
+}
+
+// resolveAddrs picks the ports the options leave to the edge, unless it
+// has them already.
+func (e *Edge) resolveAddrs() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.httpAddr != "" {
+		return nil
+	}
+	// The HTTPS port is free over UDP too, for HTTP/3 whenever it is on.
+	var err error
+	if e.httpAddr, err = resolveAddr(e.opts.HTTP, false); err == nil {
+		e.httpsAddr, err = resolveAddr(e.opts.HTTPS, true)
+	}
+	if err != nil {
+		e.httpAddr, e.httpsAddr = "", ""
+	}
+	return err
 }
 
 func portOf(addr string) int {
@@ -601,27 +636,38 @@ func portOf(addr string) int {
 	return n
 }
 
+// pickTries is how many times the edge picks free ports before it gives
+// up on a start, should someone take them before Caddy binds them.
+const pickTries = 3
+
 func (e *Edge) startCaddy() error {
 	caddyOwner.Lock()
 	defer caddyOwner.Unlock()
 	if caddyOwner.id != "" && caddyOwner.id != e.id {
 		return errors.New("another edge runs in this process")
 	}
-	e.mu.Lock()
-	var err error
-	if e.httpAddr == "" {
-		if e.httpAddr, err = resolveAddr(e.opts.HTTP); err == nil {
-			e.httpsAddr, err = resolveAddr(e.opts.HTTPS)
-		}
-		if err != nil {
-			e.httpAddr, e.httpsAddr = "", ""
-			e.mu.Unlock()
+	// Ports the edge picks are free when picked, but anyone can take one
+	// before Caddy binds it, so a start that fails picks others; ports
+	// set in the options stay as they are.
+	picked := slices.ContainsFunc([]string{e.opts.HTTP, e.opts.HTTPS}, func(addr string) bool {
+		_, port, err := net.SplitHostPort(addr)
+		return err == nil && port == "0"
+	})
+	for try := 1; ; try++ {
+		if err := e.resolveAddrs(); err != nil {
 			return err
 		}
-	}
-	e.mu.Unlock()
-	if err := e.loadCaddy(); err != nil {
-		return err
+		err := e.loadCaddy()
+		if err == nil {
+			break
+		}
+		if !picked || try == pickTries {
+			return err
+		}
+		e.log.Warn("starting the edge on other ports", "error", err)
+		e.mu.Lock()
+		e.httpAddr, e.httpsAddr = "", ""
+		e.mu.Unlock()
 	}
 	caddyOwner.id = e.id
 	e.mu.Lock()
