@@ -251,6 +251,9 @@ func newRepo(t *testing.T) repo {
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	// The tests run as they would outside CI, wherever they run, unless
+	// they say otherwise.
+	t.Setenv("GITHUB_ACTIONS", "")
 	r := repo{t: t, dir: t.TempDir()}
 	r.git("init", "--quiet", "--initial-branch", "main")
 	return r
@@ -356,5 +359,42 @@ func TestWriterCountsRevisionsFromTheNewestMain(t *testing.T) {
 	w.Update = false
 	if rec := record(t, w, []Item{item("8.4", "PHP 8.4, for new sites.")}); len(rec.errs) != 0 || rec.stopped != "" {
 		t.Errorf("the item as written doesn't check: %q %s", rec.errs, rec.stopped)
+	}
+}
+
+// In GitHub Actions, a checkout without main stops the writer rather than
+// count from HEAD, as a shallow one would: new content written on a branch
+// at a revision main already published would pass, and panels that
+// installed that revision would never be offered it.
+func TestWriterCountsRevisionsFromMainInCI(t *testing.T) {
+	r := newRepo(t)
+	t.Setenv("GITHUB_ACTIONS", "true")
+	dir := filepath.Join(r.dir, "catalog", "runtimes")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w := Writer{Dir: dir, Header: header, Command: "go test -update", Update: true}
+	w.Sync(t, []Item{item("8.4", "PHP 8.4.")})
+	r.commit("Add PHP 8.4")
+	r.git("switch", "--quiet", "--create", "words")
+	w.Sync(t, []Item{item("8.4", "PHP 8.4, the default.")})
+	r.commit("Say which line sites get")
+	if got := revisionOf(t, dir, "php-8-4"); got != 1 {
+		t.Errorf("with main there, the item is revision %d, not 1", got)
+	}
+
+	r.git("branch", "--move", "main", "trunk")
+	stopped := record(t, w, []Item{item("8.4", "PHP 8.4, the line new sites get.")}).stopped
+	if !strings.Contains(stopped, "none of main, origin/main and upstream/main") || !strings.Contains(stopped, "fetch-depth: 0") {
+		t.Errorf("without main, the writer stops with %q", stopped)
+	}
+	if got := revisionOf(t, dir, "php-8-4"); got != 1 {
+		t.Errorf("stopped, the writer still wrote revision %d", got)
+	}
+
+	r.git("update-ref", "refs/remotes/origin/main", "trunk")
+	w.Sync(t, []Item{item("8.4", "PHP 8.4, the line new sites get.")})
+	if got := revisionOf(t, dir, "php-8-4"); got != 1 {
+		t.Errorf("with origin/main there, the item is revision %d, not 1", got)
 	}
 }
