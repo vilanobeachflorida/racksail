@@ -659,6 +659,7 @@ var homeChecks = map[string]homeCheck{
 		if m, ok := homeMount(c, "/data"); !ok || m.ReadOnly || m.Source != h.shares["share_02szac8ffs7a5dwdz0t7bmjvfr"] {
 			t.Errorf("Immich keeps its library at %+v", m)
 		}
+		homeImmichBackups(t, h, c)
 		if !server.Spec.GPU || dbc.ShmSizeBytes != 128<<20 {
 			t.Errorf("Immich's server GPU %v, its database's /dev/shm %d", server.Spec.GPU, dbc.ShmSizeBytes)
 		}
@@ -1759,6 +1760,29 @@ func TestContainerAppImagesArePinned(t *testing.T) {
 	for _, id := range homeAppIDs {
 		if !slices.Contains(checked, id) {
 			t.Errorf("the catalog has no container app %s", id)
+		}
+	}
+}
+
+// homeImmichBackups checks what Immich says of its nightly database dumps.
+// They go to the backups folder of its library, on the share, where every
+// user of the share can read them, so the recipe says what they hold where
+// it's described and where the share is chosen.
+func homeImmichBackups(t *testing.T, h *homeEnv, c system.ContainerSpec) {
+	t.Helper()
+	if _, ok := homeMount(c, "/data/backups"); ok {
+		t.Errorf("Immich's database backups go to a volume of its own rather than the share: %+v", c.Mounts)
+	}
+	r := h.recipe(t, "immich")
+	i := slices.IndexFunc(r.Inputs, func(in recipes.Input) bool { return in.Name == "library" })
+	if i < 0 {
+		t.Fatal("Immich has no photo share input")
+	}
+	for where, text := range map[string]string{"description": r.Description, "photo share's input": r.Inputs[i].Description} {
+		for _, held := range []string{"database backups", "password hash", "session", "API key"} {
+			if !strings.Contains(text, held) {
+				t.Errorf("Immich's %s doesn't say what its database backups on the share hold (%s): %q", where, held, text)
+			}
 		}
 	}
 }
