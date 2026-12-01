@@ -361,9 +361,11 @@ func TestMigrationFromUnraidCopy(t *testing.T) {
 	if got, err := f.Machine.Backend().Files.ReadFile(ctx, serverStagedPath(t, mig, "share:isos", "files")+"/debian.iso", 1<<20); err != nil || string(got) != "an installer" {
 		t.Errorf("the copy of isos = %q %v", got, err)
 	}
-	// The copies keep the owners the disks' files have, but the one this
-	// server keeps for itself, which stays the migration user's; copied
-	// again by the agent as root, they keep them still.
+	// The copies of the apps' data keep the owners the disks' files have,
+	// but the one this server keeps for itself, which stays the migration
+	// user's; copied again by the agent as root, they keep them still. A
+	// share's copy is left the migration user's, since the Shares module
+	// gives every file it takes to root and the shares' group.
 	migUser, err := f.Machine.Backend().Users.LookupUser(ctx, remote.User)
 	if err != nil {
 		t.Fatal(err)
@@ -372,13 +374,13 @@ func TestMigrationFromUnraidCopy(t *testing.T) {
 		config := serverStagedPath(t, mig, "app:plex-media-server", "config")
 		checkOwners(t, f, map[string][2]int{
 			config: {99, 100}, config + "/Preferences.xml": {99, 100}, config + "/plex.pid": {migUser.UID, migUser.GID},
-			serverStagedPath(t, mig, "share:isos", "files") + "/debian.iso": {99, 100},
+			serverStagedPath(t, mig, "share:isos", "files") + "/debian.iso": {migUser.UID, migUser.GID},
 		})
 		owner := fmt.Sprintf("%d:%d", racksail.UID, racksail.GID)
 		if plex := transferOf(mig, "app:plex-media-server"); plex.OwnersKept != 2 || plex.OwnersRefused != 1 || !slices.Equal(plex.RefusedOwners, []string{owner}) {
 			t.Errorf("Plex's data kept the owners %+v", plex)
 		}
-		if isos := transferOf(mig, "share:isos"); isos.OwnersKept != 2 || isos.OwnersRefused != 0 {
+		if isos := transferOf(mig, "share:isos"); isos.Error != "" || isos.OwnersKept != 0 || isos.OwnersRefused != 0 || len(isos.RefusedOwners) != 0 {
 			t.Errorf("the isos share kept the owners %+v", isos)
 		}
 		f.act(t, id, ActionSync, nil)
@@ -492,16 +494,26 @@ func TestMigrationFromUnraidOverSSH(t *testing.T) {
 			t.Errorf("the copy at %s is %q: %v", p, got, err)
 		}
 	}
-	// The copies of the apps' data and the shares keep the owners their
-	// files have on the server, root's included; a VM's disk doesn't.
+	// The copy of the apps' data keeps the owners its files have on the
+	// server; the shares' copies, whose files the Shares module gives to
+	// root and the shares' group, and a VM's disk don't, and stay the
+	// migration user's.
+	migUser, err := files.Stat(ctx, serverStagedPath(t, mig, "vm:Windows-11", "disk0"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	config := serverStagedPath(t, mig, "app:plex-media-server", "config")
 	media := serverStagedPath(t, mig, "share:media", "files")
 	checkOwners(t, f, map[string][2]int{
-		config: {1000, 1000}, config + "/Preferences.xml": {1000, 1000}, media + "/Movies/film.mkv": {1000, 1000},
-		serverStagedPath(t, mig, "share:downloads", "files") + "/linux.iso": {0, 0},
+		config: {1000, 1000}, config + "/Preferences.xml": {1000, 1000}, media + "/Movies/film.mkv": {migUser.UID, migUser.GID},
+		serverStagedPath(t, mig, "share:downloads", "files") + "/linux.iso": {migUser.UID, migUser.GID},
 	})
-	if plex, vm := transferOf(mig, "app:plex-media-server"), transferOf(mig, "vm:Windows-11"); plex.OwnersKept != 2 || vm.OwnersKept != 0 {
-		t.Errorf("the owners kept: Plex's data %+v, the VM's disk %+v", plex, vm)
+	plex, vm, shares := transferOf(mig, "app:plex-media-server"), transferOf(mig, "vm:Windows-11"), transferOf(mig, "share:media")
+	if plex.OwnersKept != 2 || vm.OwnersKept != 0 || shares.OwnersKept != 0 || shares.OwnersRefused != 0 {
+		t.Errorf("the owners kept: Plex's data %+v, the VM's disk %+v, the media share %+v", plex, vm, shares)
+	}
+	if u, err := f.Machine.Backend().Users.LookupUser(ctx, remote.User); err != nil || u.UID != migUser.UID || migUser.UID == 0 || migUser.UID == 1000 {
+		t.Errorf("the VM's disk is %d's, and the migration user is %+v: %v", migUser.UID, u, err)
 	}
 	// Plex wrote its database on the server: copied again, as the
 	// migration's user, the copy is given back to that user first, then
