@@ -719,17 +719,3 @@ func (s *panelResetScreen) view(m *Model) string {
 	}
 	return out
 }
-
-// humanDuration says how long a wait is in words, such as "a minute" or
-// "90 seconds".
-func humanDuration(d time.Duration) string {
-	switch {
-	case d == time.Minute:
-		return "a minute"
-	case d >= 2*time.Minute && d%time.Minute == 0:
-		return fmt.Sprintf("%d minutes", int(d/time.Minute))
-	case d == time.Second:
-		return "a second"
-	}
-	return fmt.Sprintf("%d seconds", int(d.Round(time.Second)/time.Second))
-}

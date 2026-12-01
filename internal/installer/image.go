@@ -6,12 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
+	"os"
 	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -30,8 +33,11 @@ const (
 	AnswersParam = "racksail.answers"
 )
 
-// answersMount is where the answers volume is mounted while it is read.
-const answersMount = "/run/racksail/answers"
+// answersMount is where the answers volume is mounted while it is read: a
+// directory of this installer's own. The image runs one on every console,
+// they look for the answers at the same moment, and the kernel refuses to
+// mount a volume where it is already mounted.
+var answersMount = path.Join("/run/racksail/answers", strconv.Itoa(os.Getpid()))
 
 // maxAnswersBytes bounds an answers file; real ones are a few hundred bytes.
 const maxAnswersBytes = 1 << 20
@@ -133,16 +139,19 @@ type BootWait struct {
 	// Network is how long it keeps trying the answers' URL, such as
 	// AnswersNetworkWait.
 	Network time.Duration
-	// Retrying, when set, is told why the URL didn't answer the first time
-	// it doesn't.
-	Retrying func(error)
+	// Retrying, when set, is told why the URL didn't answer, and how much
+	// longer it is tried: the first time it doesn't, and again whenever the
+	// reason turns from a network that isn't up to a server that answered,
+	// or back.
+	Retrying func(err error, left time.Duration)
 }
 
 // FindAnswersAtBoot is FindAnswers for the installer image. The answers' URL
 // is tried until it answers or w.Network has passed. Without a URL, while
 // the machine has been up for less than AnswersSettle and no volume holds
-// answers yet, it looks again every w.Every; later starts, and systems that
-// don't say how long they've been up, look once.
+// answers yet, it looks again every w.Every, a volume it couldn't read
+// included, and then returns what kept it from the answers; later starts,
+// and systems that don't say how long they've been up, look once.
 func FindAnswersAtBoot(ctx context.Context, b *system.Backend, cmdline string, w BootWait) (data []byte, source string, err error) {
 	u, err := AnswersURL(cmdline)
 	if err != nil {
@@ -150,6 +159,7 @@ func FindAnswersAtBoot(ctx context.Context, b *system.Backend, cmdline string, w
 	}
 	if u != "" {
 		deadline := time.Now().Add(w.Network)
+		told, down := false, false
 		for {
 			data, source, err := FindAnswers(ctx, b, cmdline)
 			if err == nil {
@@ -159,9 +169,9 @@ func FindAnswersAtBoot(ctx context.Context, b *system.Backend, cmdline string, w
 			if left <= 0 {
 				return nil, source, err
 			}
-			if w.Retrying != nil {
-				w.Retrying(err)
-				w.Retrying = nil
+			if w.Retrying != nil && (!told || NetworkDown(err) != down) {
+				told, down = true, NetworkDown(err)
+				w.Retrying(err, left)
 			}
 			select {
 			case <-ctx.Done():
@@ -171,23 +181,24 @@ func FindAnswersAtBoot(ctx context.Context, b *system.Backend, cmdline string, w
 		}
 	}
 	// The uptime is read once; the wait is then measured on this process's
-	// own clock.
+	// own clock. A volume that can't be read yet, as one another console's
+	// installer has mounted that moment, may be readable next time.
 	var deadline time.Time
 	for {
 		data, source, err := FindAnswers(ctx, b, cmdline)
-		if err != nil || data != nil {
+		if data != nil {
 			return data, source, err
 		}
 		if deadline.IsZero() {
 			up, ok := Uptime(ctx, b.Files)
 			if !ok || up >= AnswersSettle {
-				return nil, "", nil
+				return nil, source, err
 			}
 			deadline = time.Now().Add(AnswersSettle - up)
 		}
 		left := time.Until(deadline)
 		if left <= 0 {
-			return nil, "", nil
+			return nil, source, err
 		}
 		select {
 		case <-ctx.Done():
@@ -195,6 +206,52 @@ func FindAnswersAtBoot(ctx context.Context, b *system.Backend, cmdline string, w
 		case <-time.After(min(w.Every, left)):
 		}
 	}
+}
+
+// NetworkDown reports whether fetching failed before a server answered: no
+// address or route yet, no name server, or nothing in time, which the
+// network coming up mends. A server that answered, with an error, a refusal
+// or a certificate the installer doesn't accept, means the network is up.
+func NetworkDown(err error) bool {
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		// A name server that says the name doesn't exist answered.
+		return !dns.IsNotFound
+	}
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return true
+	}
+	for _, errno := range []syscall.Errno{syscall.ENETUNREACH, syscall.ENETDOWN, syscall.EHOSTUNREACH, syscall.EHOSTDOWN, syscall.EADDRNOTAVAIL, syscall.ETIMEDOUT} {
+		if errors.Is(err, errno) {
+			return true
+		}
+	}
+	return false
+}
+
+// RetryingAnswers says why the installer tries the answers' URL again after
+// err, and for how much longer: left.
+func RetryingAnswers(err error, left time.Duration) string {
+	wait := HumanDuration(left.Round(time.Second))
+	if NetworkDown(err) {
+		return fmt.Sprintf("%v. The network may still be coming up, so the installer tries again for %s.", err, wait)
+	}
+	return fmt.Sprintf("%v. The server answered, so the network is up; the installer tries again for %s in case that changes.", err, wait)
+}
+
+// HumanDuration says how long a wait is in words, such as "a minute" or
+// "90 seconds".
+func HumanDuration(d time.Duration) string {
+	switch {
+	case d == time.Minute:
+		return "a minute"
+	case d >= 2*time.Minute && d%time.Minute == 0:
+		return fmt.Sprintf("%d minutes", int(d/time.Minute))
+	case d == time.Second:
+		return "a second"
+	}
+	return fmt.Sprintf("%d seconds", int(d.Round(time.Second)/time.Second))
 }
 
 // Uptime reads how long the machine has been running from /proc/uptime.
@@ -243,6 +300,9 @@ func readAnswersVolume(ctx context.Context, b *system.Backend, dev, fstype strin
 	if err := mkdirAll(ctx, b.Files, answersMount); err != nil {
 		return nil, err
 	}
+	// Each installer has a mount point of its own, so it doesn't leave one
+	// behind each time the image starts it; one still mounted stays.
+	defer func() { _ = b.Files.Remove(ctx, answersMount) }()
 	if err := b.Mounts.Mount(ctx, system.Mount{Source: dev, Target: answersMount, FSType: fstype, Options: []string{"ro", "nosuid", "nodev", "noexec"}}); err != nil {
 		return nil, err
 	}
