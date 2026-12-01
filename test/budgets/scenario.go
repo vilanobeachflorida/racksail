@@ -42,20 +42,21 @@ func runScenario(ctx context.Context, cfg Config, binary string, s Scenario) (Sc
 	if err != nil {
 		return result, err
 	}
-	result.Checks = append(result.Checks, startCheck("start-up, fresh", took))
+	result.Checks = append(result.Checks, startCheck("start-up, fresh", took, p.failing))
 	log.Printf("  answered %s after starting on a fresh data directory", seconds(took))
-	err = prepare(ctx, p, s)
+	description, err := prepare(ctx, p, s)
 	p.stop()
 	if err != nil {
 		return result, err
 	}
+	result.Data = description
 
 	p, took, err = startPanel(ctx, binary, dataDir, logPath, false)
 	if err != nil {
 		return result, err
 	}
 	defer p.stop()
-	result.Checks = append(result.Checks, startCheck("start-up, with its data", took))
+	result.Checks = append(result.Checks, startCheck("start-up, with its data", took, p.failing))
 	log.Printf("  answered %s after starting again with its data", seconds(took))
 	if err := p.waitIdle(ctx, workTimeout); err != nil {
 		return result, err
@@ -66,7 +67,7 @@ func runScenario(ctx context.Context, cfg Config, binary string, s Scenario) (Sc
 		return result, err
 	}
 	result.Latency = &latency
-	result.Checks = append(result.Checks, latencyCheck(latency))
+	result.Checks = append(result.Checks, latencyCheck(latency), coverageCheck(latency))
 
 	memory, err := measureMemory(ctx, p.pid(), cfg.Settle, cfg.Samples, cfg.Every)
 	if err != nil {
@@ -77,18 +78,20 @@ func runScenario(ctx context.Context, cfg Config, binary string, s Scenario) (Sc
 	return result, nil
 }
 
-// prepare turns the scenario's modules on and puts its data in.
-func prepare(ctx context.Context, p *panel, s Scenario) error {
+// prepare turns the scenario's modules on and puts its data in, and says
+// what went in.
+func prepare(ctx context.Context, p *panel, s Scenario) (string, error) {
 	started := time.Now()
 	if err := p.waitIdle(ctx, workTimeout); err != nil {
-		return err
+		return "", err
 	}
 	if err := turnOn(ctx, p, s.Modules, s.All); err != nil {
-		return err
+		return "", err
 	}
-	if err := seed(ctx, p, s.Data); err != nil {
-		return err
+	description, err := seed(ctx, p, s.Data)
+	if err != nil {
+		return "", err
 	}
 	log.Printf("  ready to measure after %s", seconds(time.Since(started)))
-	return nil
+	return description, nil
 }

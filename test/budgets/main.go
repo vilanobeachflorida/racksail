@@ -4,13 +4,16 @@
 // core, a fresh install with every module off but the network, which is
 // always on; web hosting, with the web module on and the others off; and
 // everything, with every module on. Each scenario is filled with realistic
-// data, accounts with their owners and, where the web module is on, their
-// sites, and the harness measures
+// data through change sets (seed.go): admins, each module's server-wide
+// resources, and accounts with their owners and what they have in each
+// module that is on. The harness measures
 //
 //   - how long the panel takes to answer, started on a fresh data directory
 //     and started again with the scenario's data,
 //   - how long every list and get operation takes to answer with that data,
-//     at the 95th percentile,
+//     at the 95th percentile, with the values of their parameters from the
+//     panel's own lists, and whether every one the data gives something to
+//     read was timed (latency.go),
 //   - how much memory the panel holds once it has settled, the median of
 //     five samples.
 //

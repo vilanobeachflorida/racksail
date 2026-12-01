@@ -91,7 +91,7 @@ test/                    end-to-end harness and fixtures
 - Go: table-driven tests, golden files for renderers, the race detector in CI, simulated end-to-end flows through the `sim` backend.
 - UI: Vitest and Testing Library for components; Playwright against `racksail dev` for flows.
 - End to end on Linux: the QEMU harness boots the ISO, installs unattended, reboots and runs the API and UI suites.
-- Budgets: `make budgets` runs `racksail dev` with realistic data with every module off, with web hosting on, and with everything on, and fails when its idle memory misses decision R5's targets, a list or get operation takes 100 ms or more at the 95th percentile, or the panel takes 5 seconds or more to answer once started. CI runs it on Linux.
+- Budgets: `make budgets` runs `racksail dev` with realistic data with every module off, with web hosting on, and with everything on, and fails when its idle memory misses decision R5's targets, a list or get operation takes 100 ms or more at the 95th percentile or can't be timed though the data gives it something to read, or the panel takes 5 seconds or more to answer once started. CI runs it on Linux.
 - Fuzz every parser that reads outside input: zone files, .htaccess, backup archives, recipes, manifests, themes, uploads.
 
 ## Comments and docs

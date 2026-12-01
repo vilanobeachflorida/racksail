@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -15,8 +16,9 @@ const (
 	startBudget   = 5 * time.Second
 )
 
-// Data is what a scenario is filled with before it is measured: admins at
-// the server's level, and accounts, each with its owner and its sites.
+// Data is how much a scenario is filled with before it is measured: admins
+// at the server's level, and accounts, each with its owner, its sites and
+// what it has in the other modules that are on (seed.go).
 type Data struct {
 	Admins          int
 	Accounts        int
@@ -99,11 +101,17 @@ type Check struct {
 // Missed says whether the check fails the run.
 func (c Check) Missed() bool { return c.Enforced && !c.Passed }
 
-func startCheck(what string, took time.Duration) Check {
-	return Check{
+// startCheck holds a start to its budget, and says which health checks
+// failed when the panel first answered, which don't fail the budget.
+func startCheck(what string, took time.Duration, failing []string) Check {
+	c := Check{
 		What: what, Measured: seconds(took), Budget: seconds(startBudget),
 		Passed: took < startBudget, Enforced: true,
 	}
+	if len(failing) > 0 {
+		c.Detail = "it answered that these health checks failed: " + strings.Join(failing, ", ")
+	}
+	return c
 }
 
 func memoryCheck(m MemoryResult, budget int64) Check {
@@ -128,6 +136,27 @@ func latencyCheck(l LatencyResult) Check {
 	if l.Slowest.ID == "" {
 		c.Detail = "no operations were measured"
 		c.Passed = false
+	}
+	return c
+}
+
+// coverageCheck holds the latency round to every list and get with
+// something to read: a kind's get or history that couldn't be timed though
+// its module is on, unless the data leaves the kind empty on purpose, and
+// a read that answered with an error, fail the run.
+func coverageCheck(l LatencyResult) Check {
+	missed := l.Missed()
+	c := Check{
+		What: "list and get, coverage", Measured: fmt.Sprintf("%d missed", len(missed)), Budget: "0 missed",
+		Passed: len(missed) == 0, Enforced: true,
+		Detail: fmt.Sprintf("timed %d of the %d lists and gets in the catalog", len(l.Operations), len(l.Operations)+len(l.Untimed)),
+	}
+	if len(missed) > 0 {
+		names := make([]string, len(missed))
+		for i, u := range missed {
+			names[i] = u.ID + " (" + u.Detail + ")"
+		}
+		c.Detail += "; missed " + strings.Join(names, ", ")
 	}
 	return c
 }

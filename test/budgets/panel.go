@@ -25,6 +25,9 @@ type panel struct {
 	exited chan struct{}
 	err    error
 	log    *os.File
+	// failing are the health checks that failed when the panel first
+	// answered.
+	failing []string
 }
 
 // How long the panel may take to answer at all, and to stop.
@@ -35,7 +38,9 @@ const (
 
 // startPanel starts racksail dev on dataDir, a fresh simulated server when
 // fresh is set, appending its output to logPath, and returns once the panel
-// answers its health check, with how long that took.
+// answers its health check, with how long that took. An answer that a
+// check failed counts, since the panel is serving; the panel keeps which
+// checks did.
 func startPanel(ctx context.Context, binary, dataDir, logPath string, fresh bool) (*panel, time.Duration, error) {
 	addr, err := freeAddress()
 	if err != nil {
@@ -101,8 +106,9 @@ func freeAddress() (string, error) {
 
 func (p *panel) pid() int { return p.cmd.Process.Pid }
 
-// waitHealthy polls the health check until it answers 200, the panel
-// exits, or timeout passes.
+// waitHealthy waits for the panel's health check to answer with its
+// report, whether every check passed or one failed, and keeps the names of
+// those that failed.
 func (p *panel) waitHealthy(ctx context.Context, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -112,9 +118,10 @@ func (p *panel) waitHealthy(ctx context.Context, timeout time.Duration) error {
 			return err
 		}
 		if resp, err := p.client.Do(req); err == nil {
-			io.Copy(io.Discard, resp.Body)
+			body, err := io.ReadAll(resp.Body)
 			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
+			if failing, ok := healthReport(resp.StatusCode, body); ok && err == nil {
+				p.failing = failing
 				return nil
 			}
 		}
@@ -126,6 +133,28 @@ func (p *panel) waitHealthy(ctx context.Context, timeout time.Duration) error {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
+}
+
+// healthReport reads the health check's answer: 200 when every check
+// passed, 503 with the checks that failed. Anything else isn't the panel's
+// report.
+func healthReport(status int, body []byte) (failing []string, ok bool) {
+	var report struct {
+		Status string `json:"status"`
+		Checks []struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+		} `json:"checks"`
+	}
+	if status != http.StatusOK && status != http.StatusServiceUnavailable || json.Unmarshal(body, &report) != nil || report.Status == "" {
+		return nil, false
+	}
+	for _, c := range report.Checks {
+		if c.Status != "ok" {
+			failing = append(failing, c.Name)
+		}
+	}
+	return failing, true
 }
 
 // stop asks the panel to shut down, and kills it when it doesn't in time.

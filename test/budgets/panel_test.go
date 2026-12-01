@@ -108,6 +108,32 @@ func TestStartPanelReportsAPanelThatExits(t *testing.T) {
 	}
 }
 
+// A panel that answers its health check has started, whether every check
+// passed or one failed, as a check of something the sim can't give may.
+func TestHealthReportTellsWhichChecksFailed(t *testing.T) {
+	failing, ok := healthReport(http.StatusOK, []byte(`{"status":"ok","checks":[{"name":"store","status":"ok"}]}`))
+	if !ok || len(failing) != 0 {
+		t.Errorf("a healthy panel: %v, %v", failing, ok)
+	}
+	failing, ok = healthReport(http.StatusServiceUnavailable, []byte(`{"status":"degraded","checks":[
+		{"name":"store","status":"ok"},{"name":"backups.restic","status":"failing","message":"restic is missing"},{"name":"network.firewall","status":"failing"}]}`))
+	if !ok || !slices.Equal(failing, []string{"backups.restic", "network.firewall"}) {
+		t.Errorf("a degraded panel: %v, %v", failing, ok)
+	}
+	for _, answer := range []struct {
+		status int
+		body   string
+	}{
+		{http.StatusServiceUnavailable, "starting"},
+		{http.StatusBadGateway, `{"status":"ok"}`},
+		{http.StatusOK, `{"checks":[]}`},
+	} {
+		if _, ok := healthReport(answer.status, []byte(answer.body)); ok {
+			t.Errorf("%d %s was taken for the panel's report", answer.status, answer.body)
+		}
+	}
+}
+
 func TestPanelEnvLeavesOutRuntimeSettings(t *testing.T) {
 	got := panelEnv([]string{"PATH=/bin", "GOGC=50", "GOMEMLIMIT=1GiB", "GODEBUG=madvdontneed=0", "GOMAXPROCS=4", "HOME=/home/dev"})
 	if want := []string{"PATH=/bin", "GOMAXPROCS=4", "HOME=/home/dev"}; !slices.Equal(got, want) {

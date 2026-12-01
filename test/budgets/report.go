@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -70,12 +71,7 @@ func (r *Report) Text() string {
 			for _, t := range s.Latency.Over(latencyBudget) {
 				fmt.Fprintf(&b, "  over budget: %s (%s), %s at the 95th percentile, %s at most\n", t.ID, t.Path, millis(t.P95), millis(t.Max))
 			}
-			if len(s.Latency.Skipped) > 0 {
-				fmt.Fprintf(&b, "  not timed, they need parameters: %s\n", strings.Join(s.Latency.Skipped, ", "))
-			}
-			if len(s.Latency.Empty) > 0 {
-				fmt.Fprintf(&b, "  gets not timed, their kinds had nothing to get: %d\n", len(s.Latency.Empty))
-			}
+			writeUntimed(&b, *s.Latency)
 		}
 	}
 	missed := r.Missed()
@@ -88,6 +84,42 @@ func (r *Report) Text() string {
 		b.WriteString("\nEvery budget held.\n")
 	}
 	return b.String()
+}
+
+// writeUntimed tells which reads the latency round didn't time, and why:
+// those it should have first, then each reason the data allows.
+func writeUntimed(b *strings.Builder, l LatencyResult) {
+	list := func(us []Untimed, kinds bool) string {
+		names := make([]string, len(us))
+		for i, u := range us {
+			names[i] = u.ID + " (" + u.Detail + ")"
+			if kinds {
+				names[i] = u.ID + " (" + u.Kind + ": " + u.Detail + ")"
+			}
+		}
+		return strings.Join(names, ", ")
+	}
+	for _, u := range l.Missed() {
+		fmt.Fprintf(b, "  MISSED: %s, of %s: %s\n", u.ID, cmp.Or(u.Kind, "no kind"), u.Detail)
+	}
+	if far := l.untimed(whyBeyond); len(far) > 0 {
+		fmt.Fprintf(b, "  not timed, they ask beyond the server: %s\n", list(far, false))
+	}
+	if off := l.untimed(whyOff); len(off) > 0 {
+		fmt.Fprintf(b, "  not timed, their modules are off: %d reads\n", len(off))
+	}
+	if excused := l.untimed(whyExcused); len(excused) > 0 {
+		fmt.Fprintf(b, "  not timed, the data leaves their kinds empty: %s\n", list(excused, true))
+	}
+	if empty := l.untimed(whyEmpty); len(empty) > 0 {
+		fmt.Fprintf(b, "  not timed, nothing to read: %s\n", list(empty, false))
+	}
+	if unresolved := l.untimed(whyUnresolved); len(unresolved) > 0 {
+		fmt.Fprintf(b, "  not timed, they need parameters the data doesn't give: %s\n", list(unresolved, false))
+	}
+	if len(l.Outside) > 0 {
+		fmt.Fprintf(b, "  not lists or gets, so not held to the budget: %d reads, %s\n", len(l.Outside), strings.Join(l.Outside, ", "))
+	}
 }
 
 // Write saves the report to dir as report.txt and report.json.

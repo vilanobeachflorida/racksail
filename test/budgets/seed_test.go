@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -15,44 +16,221 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
-func TestChangeSetsPutEachAccountInWithItsOwnerAndSites(t *testing.T) {
-	sets := changeSets(Data{Admins: 2, Accounts: 3, SitesPerAccount: 2})
-	if len(sets) != 1+3 {
-		t.Fatalf("%d change sets, want one for the admins and one per account", len(sets))
+// everyModule is every module the data has something of.
+var everyModule = []string{
+	"ai", "automations", "backups", "builder", "cluster", "containers", "databases", "dns", "files", "home",
+	"hosting", "mail", "monitoring", "network", "performance", "security", "shares", "storage", "vms", "web",
+}
+
+// testSeeding is the seeding newSeeding would read from a panel with the
+// given modules on, with a prefix for each kind the data gives IDs ahead.
+func testSeeding(d Data, on ...string) *seeding {
+	s := &seeding{data: d, on: map[string]bool{}, prefixes: map[string]string{}, developer: string(store.NewID("user")), disks: []string{"D1", "D2", "D3"}}
+	for _, module := range on {
+		s.on[module] = true
 	}
-	admins := sets[0].Changes
-	if len(admins) != 2 || admins[0].Kind != "core.user" || admins[0].Scope.Level != "server" || admins[1].Spec["username"] != "admin2" {
-		t.Errorf("admins = %+v", admins)
+	for _, kind := range []string{
+		"backups.destination", "core.account", "databases.database", "databases.server", "dns.zone", "home.vpn",
+		"hosting.plan", "hosting.reseller", "mail.mailbox", "shares.group", "storage.pool", "web.site",
+	} {
+		s.prefixes[kind] = strings.NewReplacer(".", "", "_", "").Replace(kind)
 	}
-	ids := map[string]bool{}
-	for i, set := range sets[1:] {
-		if len(set.Changes) != 2+2 {
-			t.Fatalf("%s: %d changes, want the account, its owner and 2 sites", set.Title, len(set.Changes))
-		}
-		account := set.Changes[0]
-		if account.Kind != "core.account" || account.Spec["slug"] != fmt.Sprintf("cust%03d", i+1) {
-			t.Errorf("account = %+v", account)
-		}
-		if _, err := store.ParseID(account.ID); err != nil || !strings.HasPrefix(account.ID, "acct_") || ids[account.ID] {
-			t.Errorf("account ID %q: %v", account.ID, err)
-		}
-		ids[account.ID] = true
-		for _, c := range set.Changes {
-			if c.Scope == nil || c.Scope.Level != "account" || c.Scope.ID != account.ID {
-				t.Errorf("%s %v isn't the account's: %+v", c.Kind, c.Spec, c.Scope)
+	return s
+}
+
+// ids walks a spec for the IDs it refers to: strings with a prefix the
+// data gives IDs with.
+func ids(v any, prefixes map[string]string, found func(string)) {
+	switch v := v.(type) {
+	case string:
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(v, prefix+"_") && store.ID(v).Valid() {
+				found(v)
 			}
 		}
-		if owner := set.Changes[1]; owner.Kind != "core.user" || owner.Spec["username"] != fmt.Sprintf("cust%03d-owner", i+1) {
-			t.Errorf("owner = %+v", owner)
+	case map[string]any:
+		for _, inner := range v {
+			ids(inner, prefixes, found)
 		}
-		site := set.Changes[3]
-		domains, _ := site.Spec["domains"].([]map[string]any)
-		if site.Kind != "web.site" || site.Spec["name"] != "site2" || len(domains) != 1 || domains[0]["name"] != fmt.Sprintf("site2.cust%03d.example.com", i+1) {
-			t.Errorf("site = %+v", site)
+	case []map[string]any:
+		for _, inner := range v {
+			ids(inner, prefixes, found)
+		}
+	case []string:
+		for _, inner := range v {
+			ids(inner, prefixes, found)
+		}
+	case []any:
+		for _, inner := range v {
+			ids(inner, prefixes, found)
 		}
 	}
-	if sets := changeSets(Data{Accounts: 1}); len(sets) != 1 || len(sets[0].Changes) != 2 {
-		t.Errorf("without admins or sites: %+v", sets)
+}
+
+// Every change refers only to what a stage before it made, or a change
+// before it in its own set, so the panel has it by then.
+func TestEveryChangeRefersToWhatIsMadeBeforeIt(t *testing.T) {
+	s := testSeeding(Data{Admins: 3, Accounts: 4, SitesPerAccount: 3}, everyModule...)
+	made := map[string]bool{}
+	for i, stage := range s.stages() {
+		var madeInStage []string
+		for _, set := range stage {
+			inSet := map[string]bool{}
+			for _, c := range set.Changes {
+				refer := func(id string) {
+					if !made[id] && !inSet[id] && id != c.ID {
+						t.Errorf("stage %d, %s: %s refers to %s, which nothing made before it", i, set.Title, c.Kind, id)
+					}
+				}
+				ids(c.Spec, s.prefixes, refer)
+				if c.Scope != nil && c.Scope.ID != "" {
+					refer(c.Scope.ID)
+				}
+				if c.ID == "" {
+					continue
+				}
+				if prefix := s.prefixes[c.Kind]; !strings.HasPrefix(c.ID, prefix+"_") {
+					t.Errorf("%s: the ID %s doesn't start with its kind's prefix %s", c.Kind, c.ID, prefix)
+				}
+				if made[c.ID] || inSet[c.ID] {
+					t.Errorf("%s: the ID %s is given twice", c.Kind, c.ID)
+				}
+				inSet[c.ID] = true
+				madeInStage = append(madeInStage, c.ID)
+			}
+		}
+		for _, id := range madeInStage {
+			made[id] = true
+		}
+	}
+	if len(made) == 0 {
+		t.Fatal("the data gave no IDs ahead")
+	}
+}
+
+func titles(sets []changeSet) []string {
+	out := make([]string, len(sets))
+	for i, set := range sets {
+		out[i] = set.Title
+	}
+	return out
+}
+
+func kindsOf(stages [][]changeSet) map[string]int {
+	kinds := map[string]int{}
+	for _, stage := range stages {
+		for _, set := range stage {
+			for _, c := range set.Changes {
+				kinds[c.Kind]++
+			}
+		}
+	}
+	return kinds
+}
+
+// The first account goes in alone, as it sets up what the others share,
+// then the others together, then what only it has.
+func TestStagesPutTheFirstAccountInAlone(t *testing.T) {
+	stages := testSeeding(Data{Admins: 3, Accounts: 4, SitesPerAccount: 3}, everyModule...).stages()
+	if len(stages) != 5 {
+		t.Fatalf("%d stages, want 5", len(stages))
+	}
+	if got := titles(stages[0]); got[0] != "Add the admins" || got[1] != "Set up the panel" || !slices.Contains(got, "Set up backups") {
+		t.Errorf("the first stage = %v", got)
+	}
+	if got := titles(stages[2]); !slices.Equal(got, []string{"Add cust001"}) {
+		t.Errorf("the third stage = %v, want the first account alone", got)
+	}
+	if got := titles(stages[3]); !slices.Equal(got, []string{"Add cust002", "Add cust003", "Add cust004"}) {
+		t.Errorf("the fourth stage = %v, want the other accounts", got)
+	}
+	if got := titles(stages[4]); !slices.Equal(got, []string{"Tune cust001's sites", "Archive cust001"}) {
+		t.Errorf("the last stage = %v, want the first account's extras", got)
+	}
+	for _, c := range stages[0][0].Changes {
+		if c.Kind != "core.user" || c.Scope.Level != "server" {
+			t.Errorf("an admin is %+v", c)
+		}
+	}
+	kinds := kindsOf(stages)
+	for kind, n := range map[string]int{"core.account": 4, "core.user": 3 + 4, "web.site": 4*3 + 1, "mail.mailbox": 4 * 5, "dns.record": 4 * 8, "hosting.customer": 4} {
+		if kinds[kind] != n {
+			t.Errorf("%d of %s, want %d", kinds[kind], kind, n)
+		}
+	}
+}
+
+// With modules off, the data has nothing of theirs: the core scenario has
+// the core's kinds and the network's, which is always on.
+func TestOnlyModulesThatAreOnGetData(t *testing.T) {
+	stages := testSeeding(Data{Admins: 3, Accounts: 4}, "network").stages()
+	if len(stages) != 4 {
+		t.Errorf("%d stages, want the server's, the route, the first account and the others", len(stages))
+	}
+	for kind := range kindsOf(stages) {
+		if module, _, _ := strings.Cut(kind, "."); module != "core" && module != "network" {
+			t.Errorf("the core scenario has %s", kind)
+		}
+	}
+
+	s := testSeeding(Data{Admins: 3, Accounts: 4, SitesPerAccount: 3}, "network", "web")
+	stages = s.stages()
+	kinds := kindsOf(stages)
+	if kinds["web.runtime"] != 0 || kinds["hosting.customer"] != 0 || kinds["dns.zone"] != 0 {
+		t.Errorf("web hosting alone has %v", kinds)
+	}
+	// The first account's shop runs on PHP, which installs the runtime
+	// the web module keeps only while a site needs it.
+	first := stages[2][0]
+	var stacks []string
+	for _, c := range first.Changes {
+		if c.Kind == "web.site" {
+			stacks = append(stacks, c.Spec["stack"].(string))
+		}
+	}
+	if !slices.Equal(stacks, []string{"static", "static", "static", "php"}) || s.first.shop == "" {
+		t.Errorf("the first account's sites run on %v", stacks)
+	}
+}
+
+func TestDescribeSaysWhatEachAccountHas(t *testing.T) {
+	s := testSeeding(Data{Admins: 3, Accounts: 100, SitesPerAccount: 3}, "network", "web")
+	s.stages()
+	if got, want := s.describe(s.account(2)), "3 admins and 100 accounts, each with an owner and 3 sites, the first with a PHP shop besides, "+
+		"and the server-wide resources of the modules that are on"; got != want {
+		t.Errorf("web hosting is described as %q, want %q", got, want)
+	}
+	s = testSeeding(Data{Admins: 3, Accounts: 25}, "network")
+	s.stages()
+	if got, want := s.describe(s.account(2)), "3 admins and 25 accounts, each with an owner, and the server-wide resources of the modules that are on"; got != want {
+		t.Errorf("the core is described as %q, want %q", got, want)
+	}
+	// Every kind of an account has words of its own.
+	s = testSeeding(Data{Admins: 3, Accounts: 100, SitesPerAccount: 3}, everyModule...)
+	s.stages()
+	if got := s.describe(s.account(2)); strings.Contains(got, ".") || !strings.HasPrefix(got, "3 admins and 100 accounts, each with an owner, a hosting plan, 3 sites, a DNS zone, 8 DNS records") {
+		t.Errorf("everything is described as %q", got)
+	}
+}
+
+// The kinds the data leaves empty are never made, and those that need
+// other modules name every module they need.
+func TestUnfilledKindsAreNeverMade(t *testing.T) {
+	kinds := kindsOf(testSeeding(Data{Admins: 3, Accounts: 4, SitesPerAccount: 3}, everyModule...).stages())
+	for kind := range unfilled {
+		if kinds[kind] > 0 {
+			t.Errorf("the data makes %s, which it says it leaves empty", kind)
+		}
+	}
+	for kind, need := range needsModules {
+		if _, ok := unfilled[kind]; ok {
+			t.Errorf("%s is both unfilled and in need of modules", kind)
+		}
+		for _, module := range need.modules {
+			if !strings.Contains(need.why, module) {
+				t.Errorf("%s: why it needs modules doesn't name %s: %s", kind, module, need.why)
+			}
+		}
 	}
 }
 
@@ -62,6 +240,160 @@ func TestDataSaysWhatGoesIn(t *testing.T) {
 	}
 	if got := (Data{Admins: 3, Accounts: 25}).String(); strings.Contains(got, "sites") {
 		t.Errorf("String = %q mentions sites", got)
+	}
+}
+
+// seedingPanel answers what newSeeding reads, and the backup key's
+// ceremony, which it confirms only with the key it gave.
+type seedingPanel struct {
+	mu        sync.Mutex
+	confirmed bool
+}
+
+func (f *seedingPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch r.Method + " " + r.URL.Path {
+	case "GET /api/v1/kinds":
+		w.Write([]byte(`{"kinds":[{"name":"core.account","prefix":"acct"},{"name":"web.site","prefix":"site"}]}`))
+	case "GET /api/v1/modules":
+		w.Write([]byte(`{"modules":[{"manifest":{"id":"storage"},"state":"on"},{"manifest":{"id":"backups"},"state":"active"},{"manifest":{"id":"web"},"state":"off"}]}`))
+	case "GET /api/v1/session":
+		w.Write([]byte(`{"user":{"id":"user_dev"}}`))
+	case "GET /api/v1/storage/inventory":
+		w.Write([]byte(`{"disks":[{"serial":"SYS","system":true,"available":false},{"serial":"USED","available":false},
+			{"serial":"A","available":true},{"serial":"","available":true},{"serial":"B","available":true}]}`))
+	case "POST /api/v1/backups/key/ceremony":
+		w.WriteHeader(http.StatusCreated)
+		w.Write([]byte(`{"ceremony":"cer_1","key":"correct horse battery"}`))
+	case "POST /api/v1/backups/key/ceremony/cer_1/confirm":
+		var body struct {
+			Key string `json:"key"`
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Key != "correct horse battery" {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			return
+		}
+		f.confirmed = true
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func TestNewSeedingReadsWhatTheChangeSetsNeed(t *testing.T) {
+	f := &seedingPanel{}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	s, err := newSeeding(context.Background(), &panel{base: srv.URL, client: srv.Client()}, Data{Accounts: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.prefixes["core.account"] != "acct" || s.prefixes["web.site"] != "site" {
+		t.Errorf("prefixes = %v", s.prefixes)
+	}
+	if !s.has("storage") || !s.has("backups") || s.has("web") || !s.has("") {
+		t.Errorf("on = %v", s.on)
+	}
+	if s.developer != "user_dev" {
+		t.Errorf("developer = %q", s.developer)
+	}
+	// Only disks nothing uses, with a serial to name them by.
+	if !slices.Equal(s.disks, []string{"A", "B"}) {
+		t.Errorf("disks = %v, want A and B", s.disks)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.confirmed {
+		t.Error("the backup key wasn't confirmed")
+	}
+}
+
+// changeSetsPanel takes change sets, says how each went, and is idle.
+type changeSetsPanel struct {
+	mu     sync.Mutex
+	titles []string
+	// failing are the titles of the change sets that fail, with why.
+	failing map[string]string
+}
+
+func (f *changeSetsPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case r.URL.Path == "/api/v1/metrics":
+		fmt.Fprintf(w, metrics, 0, 0)
+	case r.URL.Path == "/api/v1/kinds":
+		w.Write([]byte(`{"kinds":[{"name":"core.account","prefix":"acct"}]}`))
+	case r.URL.Path == "/api/v1/modules":
+		w.Write([]byte(`{"modules":[]}`))
+	case r.URL.Path == "/api/v1/session":
+		w.Write([]byte(`{"user":{"id":"user_dev"}}`))
+	case r.Method == http.MethodPost && r.URL.Path == "/api/v1/changesets":
+		var set changeSet
+		body, _ := io.ReadAll(r.Body)
+		if json.Unmarshal(body, &set) != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		f.titles = append(f.titles, set.Title)
+		w.WriteHeader(http.StatusAccepted)
+		fmt.Fprintf(w, `{"id":"chg_%d","state":"applying"}`, len(f.titles))
+	case strings.HasPrefix(r.URL.Path, "/api/v1/changesets/chg_"):
+		var n int
+		fmt.Sscanf(strings.TrimPrefix(r.URL.Path, "/api/v1/changesets/chg_"), "%d", &n)
+		if n < 1 || n > len(f.titles) {
+			http.NotFound(w, r)
+			return
+		}
+		if why, ok := f.failing[f.titles[n-1]]; ok {
+			json.NewEncoder(w).Encode(map[string]string{"state": "failed", "error": why})
+			return
+		}
+		w.Write([]byte(`{"state":"applied"}`))
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func TestCarriedOutNamesTheChangeSetsThatFailed(t *testing.T) {
+	f := &changeSetsPanel{titles: []string{"Add cust001", "Add cust002", "Add cust003"}, failing: map[string]string{"Add cust002": "The disk is full."}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	p := &panel{base: srv.URL, client: srv.Client()}
+	ctx := context.Background()
+	if err := carriedOut(ctx, p, []takenSet{{"chg_1", "Add cust001"}, {"chg_3", "Add cust003"}}); err != nil {
+		t.Errorf("change sets that were carried out: %v", err)
+	}
+	err := carriedOut(ctx, p, []takenSet{{"chg_1", "Add cust001"}, {"chg_2", "Add cust002"}})
+	if err == nil || !strings.Contains(err.Error(), "didn't carry out 1 of the data's change sets: Add cust002, failed: The disk is full.") {
+		t.Errorf("a change set that failed: %v", err)
+	}
+	if err := carriedOut(ctx, p, []takenSet{{"chg_9", "Add cust009"}}); err == nil {
+		t.Error("a change set the panel doesn't know passed")
+	}
+}
+
+// A stage the panel didn't carry out stops the data there: the stages
+// after it refer to what it was to make.
+func TestSeedStopsAtAStageThePanelDidntCarryOut(t *testing.T) {
+	if testing.Short() {
+		t.Skip("waits for the panel to be idle")
+	}
+	f := &changeSetsPanel{failing: map[string]string{"Set up the panel": "The theme is invalid."}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	p := &panel{base: srv.URL, client: srv.Client()}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	_, err := seed(ctx, p, Data{Admins: 1, Accounts: 2})
+	if err == nil || !strings.Contains(err.Error(), "Set up the panel, failed: The theme is invalid.") {
+		t.Errorf("err = %v", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !slices.Equal(f.titles, []string{"Add the admins", "Set up the panel"}) {
+		t.Errorf("the panel was sent %v, want the first stage alone", f.titles)
 	}
 }
 
@@ -79,6 +411,9 @@ func TestOffListsModulesThatArentOn(t *testing.T) {
 	}
 	if got := off(modules, []string{"web", "dns"}); !slices.Equal(got, []string{"dns"}) {
 		t.Errorf("off of web and dns = %v, want dns", got)
+	}
+	if on := onSet(modules); len(on) != 2 || !on["web"] || !on["network"] {
+		t.Errorf("on = %v, want web and network", on)
 	}
 }
 
