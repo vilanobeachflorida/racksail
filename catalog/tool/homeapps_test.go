@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -12,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -789,6 +791,30 @@ var homeChecks = map[string]homeCheck{
 		if m, ok := homeMount(c, "/music"); !ok || !m.ReadOnly {
 			t.Errorf("Navidrome reads the music share as %+v", m)
 		}
+		// It trusts the engine's gateway, which the edge reaches it from,
+		// for the client's address, read from the routes as it starts
+		// rather than set beforehand, and doesn't start without it.
+		vars := homeVars(c)
+		if v, set := vars["ND_EXTAUTH_TRUSTEDSOURCES"]; set || !slices.Equal(c.Command, []string{"/app/navidrome"}) {
+			t.Errorf("Navidrome is given the trusted sources %q, started by %q", v, c.Command)
+		}
+		link := "172.18.0.0/16 dev eth0 scope link  src 172.18.0.5\n"
+		for routes, want := range map[string]string{"default via 172.18.0.1 dev eth0 \n" + link: "172.18.0.1/32", link: ""} {
+			ip := "[ \"$*\" = route ] || exit 1\nprintf '%s' '" + routes + "'\n"
+			env, ok, err := homeRun(t, c, map[string]string{"ip": ip}, []string{"awk"})
+			if !ok {
+				break
+			}
+			switch {
+			case want == "" && err == nil:
+				t.Errorf("Navidrome starts without a gateway, trusting %q", env["ND_EXTAUTH_TRUSTEDSOURCES"])
+			case want != "" && (err != nil || env["ND_EXTAUTH_TRUSTEDSOURCES"] != want):
+				t.Errorf("with the routes %q Navidrome trusts %q, not %s: %v", routes, env["ND_EXTAUTH_TRUSTEDSOURCES"], want, err)
+			}
+		}
+		// What a trusted source says in the header Navidrome takes users
+		// from signs them in, so it is one no request can carry.
+		homeNoRequestCarries(t, vars["ND_EXTAUTH_USERHEADER"])
 	},
 	"plex": func(t *testing.T, h *homeEnv, apps map[string]*homeApp) {
 		app := apps["app"]
@@ -824,31 +850,47 @@ func homeSharePath(t *testing.T, app *homeApp) string {
 }
 
 // homeStart runs the shell an app's container starts with on this
-// machine, as the container does, with env in place of what the shell
-// ends by running and a stat that gives the shares' group of the share
-// mounted at share alone, and returns the environment env ran with; ok is
-// false on a machine without the shell.
+// machine, as homeRun does, with a stat that gives the shares' group of
+// the share mounted at share alone.
 func homeStart(t *testing.T, c system.ContainerSpec, share string, vars ...string) (env map[string]string, ok bool, err error) {
+	t.Helper()
+	return homeRun(t, c, map[string]string{"stat": homeStat(map[string]string{"-c %g " + share: homeShareGID})}, []string{"tr"}, vars...)
+}
+
+// homeRun runs the shell an app's container starts with on this machine,
+// as the container does, with env in place of what the shell ends by
+// running, and returns the environment env ran with. The shell finds the
+// stand-ins given and the programs named in real, besides env, and
+// nothing else, as homeBin has them; ok is false on a machine without
+// them.
+func homeRun(t *testing.T, c system.ContainerSpec, fakes map[string]string, real []string, vars ...string) (env map[string]string, ok bool, err error) {
 	t.Helper()
 	if len(c.Entrypoint) != 4 || c.Entrypoint[0] != "/bin/sh" || c.Entrypoint[1] != "-c" {
 		t.Fatalf("%s starts with %q", c.Name, c.Entrypoint)
 	}
-	if _, err := exec.LookPath(c.Entrypoint[0]); err != nil {
-		t.Logf("how %s starts isn't checked without %s", c.Name, c.Entrypoint[0])
+	bin, ok := homeBin(t, fakes, append([]string{"env"}, real...)...)
+	if !ok {
 		return nil, false, nil
 	}
-	bin := t.TempDir()
-	stat := fmt.Sprintf("#!/bin/sh\n[ \"$*\" = \"-c %%g %s\" ] || exit 1\necho %s\n", share, homeShareGID)
-	if err := os.WriteFile(filepath.Join(bin, "stat"), []byte(stat), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	cmd := exec.Command(c.Entrypoint[0], append(slices.Clone(c.Entrypoint[1:]), "env")...)
-	cmd.Env = append([]string{"PATH=" + bin + ":/usr/bin:/bin"}, vars...)
+	cmd.Env = append([]string{"PATH=" + bin}, vars...)
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, true, err
 	}
 	return homeVarsOf(string(out)), true, nil
+}
+
+// homeStat is a stand-in for stat that answers each of the argument lists
+// given, such as "-c %g /data", with its answer, and fails for any other.
+func homeStat(answers map[string]string) string {
+	var b strings.Builder
+	b.WriteString("case \"$*\" in\n")
+	for _, args := range slices.Sorted(maps.Keys(answers)) {
+		fmt.Fprintf(&b, "%q) echo %s ;;\n", args, answers[args])
+	}
+	b.WriteString("*) exit 1 ;;\nesac\n")
+	return b.String()
 }
 
 // homeGroup checks that an app's container gives its image the variable
@@ -939,6 +981,36 @@ func homeValkey(t *testing.T, h *homeEnv, app *homeApp, client string) {
 		}
 		if passed != answer.healthy {
 			t.Errorf("%s's health check passes: %v, when %s does: %s", app.Spec.Name, passed, client, answer.script)
+		}
+	}
+}
+
+// homeNoRequestCarries checks that no request can carry a header of the
+// name given: an HTTP server, such as Go's that Navidrome and the edge
+// are built on, refuses a request with it, while it takes one with a
+// header of an ordinary name.
+func homeNoRequestCarries(t *testing.T, name string) {
+	t.Helper()
+	if name == "" {
+		t.Error("no header is named")
+		return
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	for header, want := range map[string]int{name: http.StatusBadRequest, "Remote-User": http.StatusOK} {
+		conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(conn, "GET / HTTP/1.1\r\nHost: app.test\r\n%s: admin\r\nConnection: close\r\n\r\n", header)
+		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		conn.Close()
+		if resp.StatusCode != want {
+			t.Errorf("a request with the header %q was answered %d, not %d", header, resp.StatusCode, want)
 		}
 	}
 }
