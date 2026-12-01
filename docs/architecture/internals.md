@@ -1129,6 +1129,7 @@ The command bar adds to the shell's navigation and module commands: resources fo
 | `spec/openapi.json` | `racksail openapi` | `TestOpenAPIMatchesTheCommittedDocuments` |
 | `spec/agent-protocol.json` | `racksail openapi --agent` | the same test |
 | `spec/addon-protocol.json` | `racksail openapi --addon` | the same test |
+| `spec/kinds.json`, every kind as `GET /api/v1/kinds/{name}` describes it, which the UI's tests build their panel from | `racksail openapi --kinds` | the same test |
 | `ui/src/design/theme.css` | `racksail theme css` | `TestThemeCSSMatchesTheUI` |
 | `ui/src/design/themes.json` | `racksail theme spec` | `TestUISpecMatchesTheUI` |
 | `catalog/themes/<id>/theme.yaml` | `racksail theme export <id>` for each built-in theme | `TestCatalogThemesMatchTheBuiltins` |
