@@ -95,9 +95,9 @@ func TestEveryModulePassesTheLifecycle(t *testing.T) {
 				return
 			}
 			var others []modules.Module
-			for id, make := range fresh {
+			for id, build := range fresh {
 				if id != man.ID {
-					others = append(others, make())
+					others = append(others, build())
 				}
 			}
 			opts := modulestest.Options{Capabilities: map[string][]capabilities.Provision{
