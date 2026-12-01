@@ -1,4 +1,4 @@
-package marketplace_test
+package all
 
 import (
 	"context"
