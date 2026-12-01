@@ -218,6 +218,36 @@ func TestMalwareScanInstallsClamAV(t *testing.T) {
 // The agent moves a file into quarantine only while it holds what it was
 // found with, puts it back owned by the account's user without replacing
 // a file that is there now, and deletes it for good.
+// Without ClamAV installed there's no scanner to stop: the idle check
+// takes it as stopped rather than trying again, and warning, every minute.
+// Any other failure to stop it is tried again.
+func TestIdleCheckWithoutClamAV(t *testing.T) {
+	m := New()
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(capabilitiestest.NewFiles()), m)...)
+	e.TurnOn(t, "files")
+	e.TurnOn(t, "security")
+	idleSince := func() time.Time {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.lastScan
+	}
+	long := time.Now().Add(-2 * clamIdle)
+	m.mu.Lock()
+	m.lastScan = long
+	m.mu.Unlock()
+
+	stopped, stop := context.WithCancel(ctx)
+	stop()
+	m.stopIdleClam(stopped, time.Now())
+	if !idleSince().Equal(long) {
+		t.Fatal("a scanner that couldn't be stopped counts as stopped")
+	}
+	m.stopIdleClam(ctx, time.Now())
+	if last := idleSince(); !last.IsZero() {
+		t.Errorf("the scanner ClamAV doesn't have is still waited on, since %s", last)
+	}
+}
+
 func TestQuarantineReleaseAndPurge(t *testing.T) {
 	m := New()
 	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(capabilitiestest.NewFiles()), m)...)
