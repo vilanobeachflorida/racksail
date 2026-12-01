@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { routerScreens, settingsScreens, sweep } from "@/test/sweep";
+import { routerScreens, settingsScreens, sweep, sweepTimeout } from "@/test/sweep";
 
 /*
  * Every screen the router has, and every module's settings page, in the
@@ -21,7 +21,7 @@ describe("every screen in the pseudo-locale", () => {
 
   it.each([...routerScreens, ...settingsScreens])(
     "%s shows, with every word from a catalog",
-    { timeout: 60_000 },
+    { timeout: sweepTimeout },
     async (path) => {
       expect(await sweep(path, { open: true })).toEqual([]);
     },

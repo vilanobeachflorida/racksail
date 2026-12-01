@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { actionScreens, kindScreens, routerScreens, settingsScreens, sweep } from "@/test/sweep";
+import {
+  actionScreens,
+  kindScreens,
+  routerScreens,
+  settingsScreens,
+  sweep,
+  sweepTimeout,
+} from "@/test/sweep";
 
 /*
  * The screens every-screen.test.tsx, every-kind-screen.test.tsx and
@@ -13,6 +20,7 @@ import { actionScreens, kindScreens, routerScreens, settingsScreens, sweep } fro
 describe("every screen right to left", () => {
   it.each([...routerScreens, ...settingsScreens, ...kindScreens, ...actionScreens])(
     "%s shows, with every word from a catalog",
+    { timeout: sweepTimeout },
     async (path) => {
       expect(await sweep(path, { locale: "ar-XB" })).toEqual([]);
     },

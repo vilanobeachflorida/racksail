@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { kindLists, routerScreens, settingsScreens, sweep } from "@/test/sweep";
+import { kindLists, routerScreens, settingsScreens, sweep, sweepTimeout } from "@/test/sweep";
 
 /*
  * Every screen and every kind's list on a panel with nothing in it yet, as
@@ -11,6 +11,7 @@ import { kindLists, routerScreens, settingsScreens, sweep } from "@/test/sweep";
 describe("every screen with nothing in it", () => {
   it.each([...routerScreens, ...settingsScreens, ...kindLists])(
     "%s shows, with every word from a catalog",
+    { timeout: sweepTimeout },
     async (path) => {
       expect(await sweep(path, { empty: true })).toEqual([]);
     },

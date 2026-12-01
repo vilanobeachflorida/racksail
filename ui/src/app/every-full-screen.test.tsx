@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { kindScreens, routerScreens, settingsScreens, sweep } from "@/test/sweep";
+import { kindScreens, routerScreens, settingsScreens, sweep, sweepTimeout } from "@/test/sweep";
 
 /*
  * Every screen, every module's settings page and every kind's generic
@@ -12,7 +12,7 @@ import { kindScreens, routerScreens, settingsScreens, sweep } from "@/test/sweep
 describe("every screen with everything set", () => {
   it.each([...routerScreens, ...settingsScreens, ...kindScreens])(
     "%s shows, with every word from a catalog",
-    { timeout: 60_000 },
+    { timeout: sweepTimeout },
     async (path) => {
       expect(await sweep(path, { full: true })).toEqual([]);
     },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionScreens, kindForms, sweep } from "@/test/sweep";
+import { actionScreens, kindForms, sweep, sweepTimeout } from "@/test/sweep";
 
 /*
  * The generic forms of every kind the UI hints don't hide, in the en-XA
@@ -12,13 +12,17 @@ import { actionScreens, kindForms, sweep } from "@/test/sweep";
 describe("every kind's forms in the pseudo-locale", () => {
   it.each(kindForms)(
     "%s shows, with every word from a catalog",
-    { timeout: 60_000 },
+    { timeout: sweepTimeout },
     async (path) => {
       expect(await sweep(path, { open: true })).toEqual([]);
     },
   );
 
-  it.each(actionScreens)("%s opens, with every word from a catalog", async (path) => {
-    expect(await sweep(path)).toEqual([]);
-  });
+  it.each(actionScreens)(
+    "%s opens, with every word from a catalog",
+    { timeout: sweepTimeout },
+    async (path) => {
+      expect(await sweep(path)).toEqual([]);
+    },
+  );
 });

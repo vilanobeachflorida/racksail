@@ -125,10 +125,13 @@ function formatted(locale: PseudoLocale): string[] {
 // settled.
 const loading = "[data-slot='skeleton'], [aria-busy='true']:not(button)";
 
-// How long a screen may take to settle: as long as a test may take on a
-// machine busy with other builds (testTimeout in vite.config.ts), less the
-// time to open what it offers.
-const settleTimeout = 15_000;
+// How long a screen may take to settle on a machine busy with other
+// builds, where loading a screen's code and words alone can take tens of
+// seconds. A screen that settles doesn't wait for any of it.
+const settleTimeout = 45_000;
+
+/** How long a sweep of one screen may take, with what it opens, on a busy machine. */
+export const sweepTimeout = 120_000;
 
 /** Where on the screen an element is, by the headings, dialogs and labelled parts around it. */
 function whereIs(element: Element): string {

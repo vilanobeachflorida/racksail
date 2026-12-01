@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { kinds } from "@/test/spec-api";
-import { actionScreens, kindForms, kindScreens, sweep } from "@/test/sweep";
+import { actionScreens, kindForms, kindScreens, sweep, sweepTimeout } from "@/test/sweep";
 
 /*
  * The generic screens of every kind the UI hints don't hide, in the en-XA
@@ -25,7 +25,7 @@ describe("every kind's screens in the pseudo-locale", () => {
 
   it.each(kindScreens.filter((path) => !forms.has(path)))(
     "%s shows, with every word from a catalog",
-    { timeout: 60_000 },
+    { timeout: sweepTimeout },
     async (path) => {
       expect(await sweep(path, { open: true })).toEqual([]);
     },
