@@ -164,14 +164,12 @@ func newHomeEnv(t *testing.T) *homeEnv {
 		}
 		return data.Backup(kind)
 	}
-	// The simulated engine calls an app with a start period healthy only
-	// once the whole period is over, so the server's clock runs an hour for
-	// each second, and installs get past the long start periods of the apps
-	// that take a while to start while they wait for them.
-	start := time.Now()
-	clock := func() time.Time { return start.Add(time.Since(start) * 3600) }
+	// The server's clock runs as the test does: an app with a long start
+	// period, as Paperless-ngx and Immich's server have, is ready at its
+	// first passing check, as with Docker, rather than once the period is
+	// over.
 	h.Env = modulestest.New(t, modulestest.Options{
-		Machine:      sim.New(sim.Options{Clock: clock}),
+		Machine:      sim.New(sim.Options{}),
 		Kinds:        []store.Kind{recipes.CatalogKind, recipes.InstallationKind, recipes.ServerInstallationKind},
 		Capabilities: map[string][]capabilities.Provision{"core": {capabilities.Edge.Provide(h.edge)}},
 		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
