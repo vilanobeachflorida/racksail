@@ -137,21 +137,36 @@ export function kindWordFallbacks(module: string): string[] {
   return [...out];
 }
 
+// How long a screen may take to show its title, and then to finish
+// loading, on a machine busy with other builds, where loading a screen's
+// code and words alone can take tens of seconds, as the sweeps allow. A
+// screen that settles doesn't wait for any of it.
+const settleTimeout = 45_000;
+
+/** How long a check of one screen may take on a busy machine: settling, then axe and the rest. */
+const screenTimeout = 2 * settleTimeout + axeTimeout(1);
+
 /**
  * Waits until the screen at the address shows its title, behind the dialog
  * it opens with if it's a form such as a new zone's, and has nothing left
  * loading.
  */
 async function settled(): Promise<void> {
-  await waitFor(() => {
-    expect(
-      screen.queryAllByRole("heading", { level: 1, hidden: true }),
-      "the screen's title",
-    ).not.toHaveLength(0);
-  });
-  await waitFor(() => {
-    expect(document.querySelector("[data-slot=skeleton]"), "a skeleton still loading").toBeNull();
-  });
+  await waitFor(
+    () => {
+      expect(
+        screen.queryAllByRole("heading", { level: 1, hidden: true }),
+        "the screen's title",
+      ).not.toHaveLength(0);
+    },
+    { timeout: settleTimeout },
+  );
+  await waitFor(
+    () => {
+      expect(document.querySelector("[data-slot=skeleton]"), "a skeleton still loading").toBeNull();
+    },
+    { timeout: settleTimeout },
+  );
 }
 
 // Sizes in decimal units are the browser's Intl's words, as the panel's
@@ -272,7 +287,7 @@ export function itChecksEachScreen(
 ): void {
   for (const path of paths) {
     it(`${path} shows what it holds accessibly and in the person's words`, {
-      timeout: axeTimeout(1),
+      timeout: screenTimeout,
     }, async () => {
       const { unmount } = renderApp(emptyPanel(answers), path, {
         locale: "en-XA",
@@ -292,7 +307,9 @@ export function itChecksEachScreen(
       unmount();
     });
 
-    it(`${path} says what failed when the panel can't answer`, async () => {
+    it(`${path} says what failed when the panel can't answer`, {
+      timeout: screenTimeout,
+    }, async () => {
       const failed = new Set<string>();
       const { unmount } = renderApp(
         emptyPanel(answers, (request, at) => {
@@ -351,7 +368,9 @@ export async function modulesWithHomeCards(ids: readonly ModuleId[]): Promise<Mo
  */
 export function itChecksHomeCards(ids: readonly ModuleId[]): void {
   for (const id of ids) {
-    it(`/ says what failed when the ${id} module can't answer`, async () => {
+    it(`/ says what failed when the ${id} module can't answer`, {
+      timeout: screenTimeout,
+    }, async () => {
       const own = new RegExp(`^/api/v1/${id}/`);
       const failed = new Set<string>();
       const { unmount } = renderApp(
@@ -397,7 +416,7 @@ export function itChecksHomeCards(ids: readonly ModuleId[]): void {
  * and follows notices of resources and the timeline over one each.
  */
 export function itLeavesTheHomeScreenConnections(): void {
-  it("/ leaves the browser connections for its requests", async () => {
+  it("/ leaves the browser connections for its requests", { timeout: screenTimeout }, async () => {
     const sources: FakeEventSource[] = [];
     let most = 0;
     const live = new LiveClient({
