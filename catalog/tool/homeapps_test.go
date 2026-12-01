@@ -1343,3 +1343,48 @@ func TestContainerAppImagesArePinned(t *testing.T) {
 		}
 	}
 }
+
+// homeFirstVisits are the apps whose first visitor takes them over: who
+// first opens Jellyfin, Immich, Home Assistant, Navidrome or
+// Audiobookshelf creates its administrator, and who first opens Plex's
+// domain while it isn't claimed claims the server.
+var homeFirstVisits = []string{"jellyfin", "immich", "home-assistant", "navidrome", "audiobookshelf", "plex"}
+
+// Each app whose first visitor takes it over says so in its description
+// and where who can open it is chosen, with what to do: open it yourself
+// right after installing.
+func TestHomeAppsWarnAboutTheirFirstVisit(t *testing.T) {
+	cat, err := Load("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const advice = "right after installing"
+	for _, id := range homeFirstVisits {
+		it, ok := cat.Item(id)
+		if !ok {
+			t.Errorf("the catalog has no %s", id)
+			continue
+		}
+		r := it.Recipe
+		if !strings.Contains(r.Description, advice) {
+			t.Errorf("%s's description doesn't say to open it %s: %q", id, advice, r.Description)
+		}
+		i := slices.IndexFunc(r.Inputs, func(in recipes.Input) bool { return in.Name == "access" })
+		if i < 0 || !strings.Contains(r.Inputs[i].Description, advice) {
+			t.Errorf("%s doesn't warn where who can open it is chosen", id)
+		}
+	}
+	// Plex sees visits to port 32400 as from outside its own network, the
+	// engine's, so it can't be claimed there without a token.
+	if plex, ok := cat.Item("plex"); ok {
+		texts := []string{plex.Recipe.Description}
+		for _, in := range plex.Recipe.Inputs {
+			texts = append(texts, in.Description)
+		}
+		for _, text := range texts {
+			if strings.Contains(text, ":32400/web") {
+				t.Errorf("Plex is said to be claimed at its port: %q", text)
+			}
+		}
+	}
+}

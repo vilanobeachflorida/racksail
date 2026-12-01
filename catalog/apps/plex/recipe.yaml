@@ -11,9 +11,11 @@ description: >-
   service and needs a Plex account; hardware transcoding and some other features need a Plex Pass. Racksail
   never installs it on its own and asks you to accept its license first; Jellyfin is an open-source
   alternative. It reads the media share you choose, at /data, without writing to it, and keeps its library
-  and metadata in its own data, with transcoding scratch space out of backups. To claim the server, give a
-  claim token from https://plex.tv/claim, which lasts four minutes, or open its web app on port 32400 from
-  your own network, http://<address>:32400/web, while signed in to Plex.
+  and metadata in its own data, with transcoding scratch space out of backups. Give a claim token from
+  https://plex.tv/claim when you install it, and the server is yours from its first start. Without one it
+  can only be claimed through its domain, since Plex counts visits there as from its own network and those to
+  port 32400 as from elsewhere: whoever first opens the domain while signed in to Plex claims the server, and
+  its media with it, so open it yourself right after installing.
 license: LicenseRef-Plex-Terms-of-Service
 licenseClass: proprietary
 homepage: https://www.plex.tv/
@@ -32,7 +34,10 @@ inputs:
   - name: claimToken
     type: secret
     label: Claim token
-    description: A token from https://plex.tv/claim that links the server to your Plex account on its first start. It lasts four minutes; leave it empty to claim the server from your own network instead.
+    description: >-
+      A token from https://plex.tv/claim that links the server to your Plex account on its first start, before
+      anyone else can claim it. It lasts four minutes, so get it just before you install. Without one, or if it
+      runs out first, open the domain yourself right after installing and claim the server there.
     default: ""
   - name: advertise
     type: string
@@ -49,9 +54,11 @@ inputs:
     type: select
     label: Who can open the web app at the domain
     description: >-
-      The Plex apps sign in through Plex's own account system and can't get past the panel's sign-in. The
-      panel's sign-in only guards the domain: Plex's own port, 32400, stays open to everyone for the apps, so
-      its web app can still be reached there, through Plex's own sign-in, whichever you choose.
+      Until the server is claimed, anyone who reaches the domain can claim it for their own Plex account, so
+      give a claim token or open the domain yourself right after installing. The Plex apps sign in through
+      Plex's own account system and can't get past the panel's sign-in. The panel's sign-in only guards the
+      domain: Plex's own port, 32400, stays open to everyone for the apps, so its web app can still be reached
+      there, through Plex's own sign-in, whichever you choose.
     default: public
     options:
       - {value: public, label: "Everyone, through Plex's own sign-in"}
