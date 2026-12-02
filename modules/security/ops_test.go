@@ -3,9 +3,11 @@ package security
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -117,7 +119,7 @@ func TestWriteClamConfigRestartsWhatReadsIt(t *testing.T) {
 	write := func(s settings, scanner, check bool) agent.Result {
 		t.Helper()
 		machine.ResetCalls()
-		res, err := WriteClamConfig.Call(ctx, client, ClamConfigInput{Clamd: renderClamd(s), Freshclam: renderFreshclam(s), RestartScanner: scanner}, agent.CallOptions{Check: check})
+		res, err := WriteClamConfig.Call(ctx, client, clamConfig(s, scanner), agent.CallOptions{Check: check})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,7 +140,69 @@ func TestWriteClamConfigRestartsWhatReadsIt(t *testing.T) {
 	if res := write(s, true, false); !res.Changed || restarts()[clamdUnit] != 1 || restarts()[freshclamUnit] != 0 {
 		t.Fatalf("a new largest file = %+v, restarts %v", res, restarts())
 	}
-	if err := (ClamConfigInput{Clamd: []byte("x")}).Validate(); err == nil {
-		t.Error("a configuration without freshclam.conf was accepted")
+	for _, in := range []ClamConfigInput{
+		{MaxFileMB: 0, SignatureChecks: 12},
+		{MaxFileMB: 2049, SignatureChecks: 12},
+		{MaxFileMB: 100, SignatureChecks: 0},
+		{MaxFileMB: 100, SignatureChecks: 51},
+	} {
+		if err := in.Validate(); err == nil {
+			t.Errorf("%+v was accepted", in)
+		}
+	}
+}
+
+// ClamAV's files are the agent's to render: the panel can neither send
+// their text nor reach /etc/clamav with the generic file operations, and
+// what the agent writes holds the module's lines alone.
+func TestClamAVFilesAreRenderedByTheAgent(t *testing.T) {
+	if err := agent.Err(); err != nil {
+		t.Fatal(err)
+	}
+	machine := sim.New(sim.Options{Hostname: "web"})
+	client := agent.NewLocal(machine.Backend(), nil)
+	pkgs := []system.PackageRequest{{Name: "clamav"}, {Name: "clamav-daemon"}, {Name: "clamav-freshclam"}}
+	if _, err := agent.InstallPackages.Call(ctx, client, agent.InstallPackagesInput{Packages: pkgs}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	evil := []byte("User root\nVirusEvent /bin/sh -c 'id > /tmp/owned'\n")
+	if _, err := agent.WriteFile.Call(ctx, client, agent.WriteFileInput{Path: clamdConf, Content: evil, Mode: 0o644}, agent.CallOptions{}); err == nil {
+		t.Error("WriteFile wrote clamd.conf")
+	}
+	if _, err := agent.EnsureDir.Call(ctx, client, agent.EnsureDirInput{Path: clamavConfDir + "/conf.d", Mode: 0o755}, agent.CallOptions{}); err == nil {
+		t.Error("EnsureDir made a folder in /etc/clamav")
+	}
+	if _, err := agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: freshclamConf}, agent.CallOptions{}); err == nil {
+		t.Error("RemovePath reached /etc/clamav")
+	}
+	raw, err := json.Marshal(map[string]any{"clamd": evil, "freshclam": evil})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Call(ctx, WriteClamConfig.Name(), raw, agent.CallOptions{}); err == nil {
+		t.Error("WriteClamConfig took the files' text")
+	}
+	in := ClamConfigInput{MaxFileMB: 250, SignatureChecks: 6}
+	if _, err := WriteClamConfig.Call(ctx, client, in, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range in.files() {
+		got, err := machine.Backend().Files.ReadFile(ctx, f.path, 0)
+		if err != nil || !bytes.Equal(got, f.content) {
+			t.Errorf("%s = %q, %v", f.path, got, err)
+		}
+		info, err := machine.Backend().Files.Stat(ctx, f.path)
+		if err != nil || info.Perm() != 0o644 || info.Owner != "root" || info.Group != "root" {
+			t.Errorf("%s = %+v, %v", f.path, info, err)
+		}
+	}
+	for _, line := range strings.Split(string(renderClamd(in)), "\n") {
+		key, _, _ := strings.Cut(line, " ")
+		if key == "VirusEvent" || key == "OnAccessIncludePath" || (key == "User" && line != "User clamav") {
+			t.Errorf("clamd.conf has %q", line)
+		}
+	}
+	if !bytes.Contains(renderClamd(in), []byte("\nMaxFileSize 250M\n")) || !bytes.Contains(renderFreshclam(in), []byte("\nChecks 6\n")) {
+		t.Errorf("the files don't follow the settings:\n%s\n%s", renderClamd(in), renderFreshclam(in))
 	}
 }
