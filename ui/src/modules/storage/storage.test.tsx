@@ -518,6 +518,7 @@ describe("the storage screens", () => {
           ],
         },
         scope: { level: "server" },
+        confirm: "vault",
       }),
     );
     await user.click(

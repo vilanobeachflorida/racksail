@@ -40,6 +40,12 @@ func apiDocument() ([]byte, error) {
 	return docRaw, docErr
 }
 
+// binaryDocument is the API document of the binary, modules' operations
+// included, as spec/openapi.json has it.
+func binaryDocument() ([]byte, error) {
+	return os.ReadFile(filepath.Join("..", "..", "spec", "openapi.json"))
+}
+
 func kindInfo(name string) (*store.KindInfo, bool) {
 	k, ok := store.Kinds().Get(name)
 	if !ok {
@@ -63,9 +69,15 @@ func isolate(t *testing.T) string {
 // run runs the command line and returns what it wrote.
 func run(t *testing.T, stdin string, args ...string) (string, error) {
 	t.Helper()
+	return runWith(t, apiDocument, stdin, args...)
+}
+
+// runWith runs the command line with the commands a document makes.
+func runWith(t *testing.T, document func() ([]byte, error), stdin string, args ...string) (string, error) {
+	t.Helper()
 	root := &cobra.Command{Use: "racksail", SilenceErrors: true, SilenceUsage: true}
 	root.AddGroup(&cobra.Group{ID: "client", Title: "Manage a server:"})
-	if err := AddCommands(root, Config{Document: apiDocument, Kind: kindInfo, Options: &Options{}, Group: "client"}); err != nil {
+	if err := AddCommands(root, Config{Document: document, Kind: kindInfo, Options: &Options{}, Group: "client"}); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
@@ -700,6 +712,76 @@ func TestConfirmingWhatRemovesData(t *testing.T) {
 	help, _ := run(t, "", "user", "delete", "--help")
 	if !strings.Contains(help, "--yes") || !strings.Contains(help, "type what it's about") {
 		t.Errorf("help doesn't say it asks:\n%s", help)
+	}
+}
+
+// Making a pool formats its disks, so the panel takes the pool's name again
+// in confirm: scripts give it in --confirm beside --yes, and when the panel
+// refuses for want of it, the command says where it goes.
+func TestConfirmingAPoolsName(t *testing.T) {
+	isolate(t)
+	p := newPanel(t)
+	p.json("POST /api/v1/storage/pools", http.StatusAccepted, fmt.Sprintf(changeSetJSON, "applying", false, "job_1"))
+	pool := []string{"storage", "pool", "create", "--server", p.URL, "--name", "tank", "--type", "btrfs", "--disks", `[{"serial":"H0001"},{"serial":"H0002"}]`, "--detach"}
+	_, err := runWith(t, binaryDocument, "", pool...)
+	if err == nil || !strings.Contains(err.Error(), "--yes --confirm tank") || !strings.Contains(err.Error(), "--dry-run --confirm tank") {
+		t.Errorf("without --yes = %v", err)
+	}
+	if p.last("POST", "/api/v1/storage/pools") != nil {
+		t.Fatal("the pool was made without confirming")
+	}
+	if out, err := runWith(t, binaryDocument, "", append(pool, "--yes", "--confirm", "tank")...); err != nil {
+		t.Fatal(err, out)
+	}
+	if r := p.last("POST", "/api/v1/storage/pools"); r == nil || r.Body["confirm"] != "tank" {
+		t.Errorf("with --confirm = %+v", r)
+	}
+	p.on("POST /api/v1/storage/pools", func(w http.ResponseWriter, _ *sent) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		io.WriteString(w, `{"status":422,"code":"changeset.confirm_create","detail":"Creating the pool tank removes data that is there now. Type tank to confirm it."}`)
+	})
+	_, err = runWith(t, binaryDocument, "", append(pool, "--dry-run")...)
+	if err == nil || !strings.Contains(err.Error(), "Type tank") || !strings.Contains(err.Error(), "Type it in --confirm") {
+		t.Errorf("a preview without the name = %v", err)
+	}
+	help, _ := runWith(t, binaryDocument, "", "storage", "pool", "create", "--help")
+	if !strings.Contains(help, "type what --name says again") || !strings.Contains(help, "give --confirm themselves") {
+		t.Errorf("help doesn't say it asks for the name:\n%s", help)
+	}
+}
+
+// On a terminal the command asks for the pool's name and sends what was
+// typed in confirm; anything else changes nothing. What an operation that
+// names nothing in its body is about is still its argument.
+func TestTypingAPoolsName(t *testing.T) {
+	raw, err := binaryDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := &opCommand{doc: doc, op: doc.At(http.MethodPost, "/api/v1/storage/pools"), opts: &Options{}}
+	tank := func() *Request { return &Request{Body: map[string]any{"spec": map[string]any{"name": "tank"}}} }
+	var out bytes.Buffer
+	req := tank()
+	if err := create.ask(strings.NewReader("pool_1\n"), &out, nil, req); err == nil || req.Body.(map[string]any)["confirm"] != nil {
+		t.Errorf("typing something else = %v, %+v", err, req.Body)
+	}
+	if !strings.Contains(out.String(), "removes data. Type tank to go ahead") {
+		t.Errorf("asked %q", out.String())
+	}
+	req = tank()
+	if err := create.ask(strings.NewReader("tank\n"), &out, nil, req); err != nil || req.Body.(map[string]any)["confirm"] != "tank" {
+		t.Errorf("typing tank = %v, %+v", err, req.Body)
+	}
+	remove := &opCommand{doc: doc, op: doc.At(http.MethodDelete, "/api/v1/core/users/{id}"), opts: &Options{}}
+	out.Reset()
+	req = &Request{}
+	if err := remove.ask(strings.NewReader("user_1\n"), &out, []string{"user_1"}, req); err != nil || req.Body != nil || !strings.Contains(out.String(), "Type user_1") {
+		t.Errorf("removing a user = %v, %+v, asked %q", err, req.Body, out.String())
 	}
 }
 

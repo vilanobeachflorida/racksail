@@ -103,7 +103,7 @@ Without `--dry-run` the command shows the same change set, then follows the job 
 
 Operations that aren't changes to resources, such as setting a user's password, show the request they would send under `--dry-run`, with secrets and passwords hidden, and send nothing.
 
-Commands that remove data, such as `racksail user delete` or `racksail account delete`, and critical ones ask you to type what they're about before they go ahead, such as the ID of what they delete. Without a terminal to ask on, as in scripts, they need `--yes`; `--dry-run` never asks, since it changes nothing.
+Commands that remove data, such as `racksail user delete` or `racksail account delete`, and critical ones ask you to type what they're about before they go ahead, such as the ID of what they delete. Without a terminal to ask on, as in scripts, they need `--yes`; `--dry-run` never asks, since it changes nothing. `racksail storage pool create` formats the pool's disks, so it asks you to type the pool's name and sends it in `confirm`, which the panel asks for too, previews included; scripts pass it themselves, as `--yes --confirm tank` or `--dry-run --confirm tank`.
 
 ```sh
 racksail user create --scope account:acct_01j9… --username ana --grants owner@acct_01j9…

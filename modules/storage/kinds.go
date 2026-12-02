@@ -385,6 +385,9 @@ var Pool = store.Define[PoolSpec, PoolStatus](store.KindInfo{
 		"Creating a pool formats its disks; taking existing disks in mounts them read-only until you make the pool writable.",
 	Indexes: []store.Index{{Name: "name", Path: "name", Unique: true}, {Name: "type", Path: "type"}, {Name: "disk", Path: "disks.serial", Unique: true}},
 	Risks:   store.Risks{Create: store.RiskHigh, Update: store.RiskMedium, Delete: store.RiskHigh},
+	// Making a pool formats its disks, so its name is typed again; taking
+	// disks in formats nothing and needs no such thing.
+	ConfirmCreate: "name",
 	Actions: []store.Action{
 		{
 			Name: "scrub", Title: "Scrub now", ChangeTitle: "Scrub a pool", Summary: "Check the pool's data now",

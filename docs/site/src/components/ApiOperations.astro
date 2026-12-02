@@ -96,6 +96,7 @@ const traits = (op: Operation) => {
   if (op["x-racksail-dry-run"]) out.push("previews with dryRun");
   if (op["x-racksail-long"]) out.push("runs as a job");
   if (op["x-racksail-destructive"]) out.push("destructive");
+  if (op["x-racksail-confirm"]) out.push(`takes ${op["x-racksail-confirm"]} again in confirm`);
   if (op["x-racksail-reversible"]) out.push("can be undone");
   if (op["x-racksail-stream"]) out.push("Server-Sent Events");
   if (op["x-racksail-step-up"]) out.push("asks the person to confirm it's them");

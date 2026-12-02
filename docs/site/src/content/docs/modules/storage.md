@@ -27,7 +27,7 @@ Disks that fail early usually fail in their first hours. **Start burn-in** on a 
 
 ## Pools
 
-A pool joins disks into one place, mounted at `/mnt/racksail/<name>`. **Storage → Pools → New pool** asks what kind of pool, which disks, the layout and a name, shows how much it holds and how many disks it can lose, and previews creating it. Only disks nothing uses are offered.
+A pool joins disks into one place, mounted at `/mnt/racksail/<name>`. **Storage → Pools → New pool** asks what kind of pool, which disks, the layout and a name, shows how much it holds and how many disks it can lose, and previews creating it. Only disks nothing uses are offered. Creating a pool formats its disks, so it applies only once you type the pool's name. The API asks for the name again too: a request that creates a pool on disks it formats, its preview included, carries the name in `confirm`, and `racksail storage pool create` asks you to type it, or takes it in `--confirm` alongside `--yes` in scripts. Taking disks in formats nothing and needs no name.
 
 | Type | Layouts | Good for |
 |---|---|---|

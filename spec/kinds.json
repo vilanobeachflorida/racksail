@@ -45374,6 +45374,7 @@
         "covered": false,
         "reason": "A pool is hardware in this server; the data on it is backed up through the volumes and resources that keep it."
       },
+      "confirmCreate": "name",
       "spec": {
         "$defs": {
           "Schedule": {

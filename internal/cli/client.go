@@ -367,6 +367,8 @@ func (p *Problem) Error() string {
 		b.WriteString("\nSign in with racksail login, or set " + TokenEnv + " to an API token.")
 	case p.Code == "auth.step_up_required":
 		b.WriteString("\nConfirm it's you in the panel, then try again.")
+	case p.Code == "changeset.confirm_create":
+		fmt.Fprintf(&b, "\nType it in %s, or leave out --yes and --dry-run to be asked for it.", p.where("body.confirm"))
 	}
 	return b.String()
 }

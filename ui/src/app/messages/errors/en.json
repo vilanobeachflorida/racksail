@@ -97,6 +97,7 @@
   "error.changeset.action_not_repeated": "{title} stopped while running {action}, which a retry doesn't run a second time. Run {action} again instead.",
   "error.changeset.applying": "{title} is already being applied.",
   "error.changeset.bad_contribution": "{source} added a change hooks can't add: {reason}.",
+  "error.changeset.confirm_create": "Creating the {kind} {expected} removes data that is there now. Type {expected} to confirm it.",
   "error.changeset.conflicts": "The change has {count} conflicting contributions from hooks. Resolve them before applying it.",
   "error.changeset.contribution_denied": "{source} added a change you aren't allowed to make: {reason}",
   "error.changeset.duplicate_request": "A request with the same Idempotency-Key is still being processed. Try again in a moment.",

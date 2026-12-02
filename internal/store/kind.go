@@ -235,6 +235,12 @@ type KindInfo struct {
 	// change resources of the kind, whatever the change's risk, as for
 	// users and how everyone signs in.
 	Confirm bool
+	// ConfirmCreate names a string field of the spec, such as name, whose
+	// value whoever creates a resource of the kind types again when
+	// creating it removes data, as making a pool formats its disks. The
+	// change pipeline refuses such a create without it, from the panel's
+	// pages, the API and the racksail command alike.
+	ConfirmCreate string
 }
 
 // OwnedAt reports whether resources of the kind may be owned at level.
@@ -694,6 +700,9 @@ func checkKind(info *KindInfo, spec, status reflect.Type) error {
 			bad("unknown risk %q", r)
 		}
 	}
+	if info.ConfirmCreate != "" && !stringField(spec, info.ConfirmCreate) {
+		bad("ConfirmCreate %q must name a string field of the spec", info.ConfirmCreate)
+	}
 	seen := map[string]bool{}
 	emitted := map[string]string{}
 	for _, a := range info.Actions {
@@ -774,6 +783,21 @@ func checkKind(info *KindInfo, spec, status reflect.Type) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// stringField reports whether t is a struct with a string field JSON names
+// name.
+func stringField(t reflect.Type, name string) bool {
+	if t.Kind() != reflect.Struct {
+		return false
+	}
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if tag, _, _ := strings.Cut(f.Tag.Get("json"), ","); tag == name {
+			return f.Type.Kind() == reflect.String
+		}
+	}
+	return false
 }
 
 func embedsStatus(t reflect.Type) bool {

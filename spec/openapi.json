@@ -10210,6 +10210,10 @@
             "description": "The action to run, for action changes",
             "type": "string"
           },
+          "confirm": {
+            "description": "For a create that removes data, as making a pool formats its disks: the value of the field its kind asks to be typed, such as the pool's name",
+            "type": "string"
+          },
           "id": {
             "description": "The resource; on create, an ID chosen up front so later changes can refer to it",
             "type": "string"
@@ -36742,6 +36746,10 @@
             "description": "Whether changing one asks people in the panel to confirm it's them",
             "type": "boolean"
           },
+          "confirmCreate": {
+            "description": "The field of the settings, such as name, whose value creating one that removes data, as a pool that formats its disks, takes again in confirm",
+            "type": "string"
+          },
           "description": {
             "description": "What the kind is, in English",
             "type": "string"
@@ -52972,6 +52980,10 @@
       "Operation": {
         "additionalProperties": false,
         "properties": {
+          "confirm": {
+            "description": "Where the value it asks to be typed again is in its body, such as spec.name, which the body's confirm carries",
+            "type": "string"
+          },
           "description": {
             "description": "What it does, in full",
             "type": "string"
@@ -65089,6 +65101,10 @@
         "additionalProperties": false,
         "description": "A new pool.",
         "properties": {
+          "confirm": {
+            "description": "The new pool's name again, typed to confirm creating it when that removes data that is there now; a create that doesn't needs none",
+            "type": "string"
+          },
           "id": {
             "description": "An ID chosen up front, starting with pool_; one is made when left out",
             "type": "string"
@@ -166737,7 +166753,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "Disks that keep data together, mounted at /mnt/racksail/\u003cname\u003e: a Btrfs filesystem, an mdadm array, a ZFS pool, or a parity pool of disks that each keep their own filesystem, joined with mergerfs and protected by SnapRAID parity, with a cache in front when one is set. Creating a pool formats its disks; taking existing disks in mounts them read-only until you make the pool writable. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "Disks that keep data together, mounted at /mnt/racksail/\u003cname\u003e: a Btrfs filesystem, an mdadm array, a ZFS pool, or a parity pool of disks that each keep their own filesystem, joined with mergerfs and protected by SnapRAID parity, with a cache in front when one is set. Creating a pool formats its disks; taking existing disks in mounts them read-only until you make the pool writable. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest. Creating one can remove data that is there now, so a create that does, its preview included, takes the new pool's name again in confirm, typed by whoever asks for it, and is refused with changeset.confirm_create otherwise.",
         "operationId": "createStoragePool",
         "parameters": [
           {
@@ -166812,11 +166828,12 @@
         "tags": [
           "Storage"
         ],
+        "x-racksail-confirm": "spec.name",
+        "x-racksail-destructive": true,
         "x-racksail-dry-run": true,
         "x-racksail-kind": "storage.pool",
         "x-racksail-operation": "create",
         "x-racksail-permission": "storage.pool.create",
-        "x-racksail-reversible": true,
         "x-racksail-risk": "high"
       }
     },

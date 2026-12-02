@@ -28,8 +28,9 @@ func newEnv(t *testing.T, opts modulestest.Options) *modulestest.Env {
 
 func jsonOf(t testing.TB, v any) json.RawMessage { return modulestest.JSON(t, v) }
 
+// createPool creates a pool as someone who typed its name to confirm it.
 func createPool(t testing.TB, spec PoolSpec) changeset.Change {
-	return changeset.Change{Op: changeset.OpCreate, Kind: Pool.Name(), ID: store.NewID("pool"), Scope: store.ServerScope(), Spec: jsonOf(t, spec)}
+	return changeset.Change{Op: changeset.OpCreate, Kind: Pool.Name(), ID: store.NewID("pool"), Scope: store.ServerScope(), Spec: jsonOf(t, spec), Confirm: spec.Name}
 }
 
 func createDisk(t testing.TB, spec DiskSpec) changeset.Change {

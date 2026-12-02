@@ -42,6 +42,7 @@ var (
 	ErrApplying          = i18n.Define("changeset.applying", http.StatusConflict, "{title} is already being applied.")
 	ErrNotRetryable      = i18n.Define("changeset.not_retryable", http.StatusConflict, "Only a change that failed can be carried out again, and {title} is {state}.")
 	ErrActionNotRepeated = i18n.Define("changeset.action_not_repeated", http.StatusConflict, "{title} stopped while running {action}, which a retry doesn't run a second time. Run {action} again instead.")
+	ErrConfirmCreate     = i18n.Define("changeset.confirm_create", http.StatusUnprocessableEntity, "Creating the {kind} {expected} removes data that is there now. Type {expected} to confirm it.")
 )
 
 // ApplyJob is the job type that carries out applied change sets.
@@ -505,6 +506,9 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 			return err
 		}
 	}
+	if err := confirmCreate(info, ch, next, pc.plan); err != nil {
+		return err
+	}
 	pc.action = onServer(pc.action, next.Server)
 	pc.actions = onServer(e.stepEffects(ctx, change.Steps, next.ID, next.Server), next.Server)
 	pc.state = next.Clone()
@@ -512,6 +516,25 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 	cs.Effects = append(cs.Effects, pc.effects()...)
 	cs.Risk = store.MaxRisk(cs.Risk, risk)
 	p.titles = append(p.titles, title)
+	return nil
+}
+
+// confirmCreate refuses a create that removes data, as making a pool
+// formats its disks, unless whoever asked for it typed the value of the
+// field its kind names again, as the change's Confirm. Previews are held
+// to it too, so applying one never asks for what it didn't carry.
+func confirmCreate(info *store.KindInfo, ch Change, r *store.Resource, plan []system.Effect) error {
+	if ch.Op != OpCreate || info.ConfirmCreate == "" || !slices.ContainsFunc(plan, func(e system.Effect) bool { return e.Destructive }) {
+		return nil
+	}
+	var fields map[string]json.RawMessage
+	var want string
+	if json.Unmarshal(r.Spec, &fields) == nil {
+		json.Unmarshal(fields[info.ConfirmCreate], &want)
+	}
+	if ch.Confirm != want || want == "" {
+		return ErrConfirmCreate.New("kind", strings.ToLower(info.Title), "expected", want)
+	}
 	return nil
 }
 

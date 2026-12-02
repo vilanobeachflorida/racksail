@@ -108,6 +108,10 @@ func (s *Server) kindSchemas(k store.Kind) kindDoc {
 		"spec":    described(d.spec, "The new "+title+"'s settings"),
 		"secrets": secrets,
 	}
+	if info.ConfirmCreate != "" {
+		createProps["confirm"] = &huma.Schema{Type: huma.TypeString, Description: "The new " + title + "'s " + info.ConfirmCreate +
+			" again, typed to confirm creating it when that removes data that is there now; a create that doesn't needs none"}
+	}
 	required := []string{"spec"}
 	switch {
 	case len(info.Levels) > 0:

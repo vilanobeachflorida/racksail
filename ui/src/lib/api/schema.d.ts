@@ -16615,7 +16615,7 @@ export interface paths {
         put?: never;
         /**
          * Create a pool
-         * @description Disks that keep data together, mounted at /mnt/racksail/<name>: a Btrfs filesystem, an mdadm array, a ZFS pool, or a parity pool of disks that each keep their own filesystem, joined with mergerfs and protected by SnapRAID parity, with a cache in front when one is set. Creating a pool formats its disks; taking existing disks in mounts them read-only until you make the pool writable. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description Disks that keep data together, mounted at /mnt/racksail/<name>: a Btrfs filesystem, an mdadm array, a ZFS pool, or a parity pool of disks that each keep their own filesystem, joined with mergerfs and protected by SnapRAID parity, with a cache in front when one is set. Creating a pool formats its disks; taking existing disks in mounts them read-only until you make the pool writable. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest. Creating one can remove data that is there now, so a create that does, its preview included, takes the new pool's name again in confirm, typed by whoever asks for it, and is refused with changeset.confirm_create otherwise.
          */
         post: operations["createStoragePool"];
         delete?: never;
@@ -23418,6 +23418,8 @@ export interface components {
         Change: {
             /** @description The action to run, for action changes */
             action?: string;
+            /** @description For a create that removes data, as making a pool formats its disks: the value of the field its kind asks to be typed, such as the pool's name */
+            confirm?: string;
             /** @description The resource; on create, an ID chosen up front so later changes can refer to it */
             id?: string;
             /** @description The action's input */
@@ -36157,6 +36159,8 @@ export interface components {
             backup: components["schemas"]["BackupInfo"];
             /** @description Whether changing one asks people in the panel to confirm it's them */
             confirm?: boolean;
+            /** @description The field of the settings, such as name, whose value creating one that removes data, as a pool that formats its disks, takes again in confirm */
+            confirmCreate?: string;
             /** @description What the kind is, in English */
             description: string;
             /** @description The event types the kind emits */
@@ -43700,6 +43704,8 @@ export interface components {
             owner?: components["schemas"]["UserView"];
         };
         Operation: {
+            /** @description Where the value it asks to be typed again is in its body, such as spec.name, which the body's confirm carries */
+            confirm?: string;
             /** @description What it does, in full */
             description?: string;
             /** @description Whether it removes data, and so needs a typed confirmation */
@@ -49403,6 +49409,8 @@ export interface components {
         };
         /** @description A new pool. */
         StoragePoolCreateRequest: {
+            /** @description The new pool's name again, typed to confirm creating it when that removes data that is there now; a create that doesn't needs none */
+            confirm?: string;
             /** @description An ID chosen up front, starting with pool_; one is made when left out */
             id?: string;
             /** @description Labels for grouping and filtering */

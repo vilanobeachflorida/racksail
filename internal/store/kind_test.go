@@ -124,6 +124,8 @@ func TestDefineRejectsBadDefinitions(t *testing.T) {
 		{"unknown level", func(i *KindInfo) { i.Levels = []ScopeLevel{"galaxy"} }, "scope level"},
 		{"level twice", func(i *KindInfo) { i.Levels = []ScopeLevel{ScopeAccount, ScopeAccount} }, "twice"},
 		{"level of the scope", func(i *KindInfo) { i.Levels = []ScopeLevel{ScopeServer} }, "twice"},
+		{"confirm create naming no field", func(i *KindInfo) { i.ConfirmCreate = "name" }, "ConfirmCreate"},
+		{"confirm create naming a list", func(i *KindInfo) { i.ConfirmCreate = "domains" }, "string field"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -137,6 +139,11 @@ func TestDefineRejectsBadDefinitions(t *testing.T) {
 	}
 	if err := Define[testSiteSpec, Status](good).Err(); err != nil {
 		t.Errorf("plain Status should be accepted: %v", err)
+	}
+	typed := good
+	typed.ConfirmCreate = "runtime"
+	if err := Define[testSiteSpec, Status](typed).Err(); err != nil {
+		t.Errorf("ConfirmCreate naming a string field: %v", err)
 	}
 	archived := good
 	archived.Levels = []ScopeLevel{ScopeAccount}
