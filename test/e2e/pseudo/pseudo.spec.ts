@@ -97,7 +97,10 @@ test("every screen reads and fits in the pseudo-locale", async ({ page }, testIn
   const locale = testInfo.project.use.locale ?? "";
   const rightToLeft = locale.startsWith("ar");
   const data = recordData(page);
-  for (const { path, name } of await screens(page)) {
+  const all = await screens(page);
+  // Each screen loads, is photographed and read in turn, on a phone as on a desktop.
+  test.setTimeout(30_000 + all.length * 5_000);
+  for (const { path, name } of all) {
     await test.step(name, async () => {
       await waitForQuota(page.request);
       await show(page, path);

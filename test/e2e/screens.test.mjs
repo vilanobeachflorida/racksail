@@ -48,3 +48,10 @@ test("every screen is checked once, under a baseline of its own", () => {
   assert.equal(screenshotName({ path: "/", name: "/" }), "home.png");
   assert.equal(screenshotName({ path: "/core/webhooks/new", name: "/core/webhooks/new" }), "core-webhooks-new.png");
 });
+
+test("links that weren't read from the navigation stop the suites rather than leave screens out", () => {
+  // A phone's navigation is in a sheet; read without opening it, only the
+  // home screen's link is found.
+  assert.throws(() => screenList(["/"], "user_01m52fx5ynftkvem36pntmqk6h"), /navigation wasn't read/);
+  assert.throws(() => screenList([]), /without \/settings/);
+});
