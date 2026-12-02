@@ -82,7 +82,7 @@ upstream:
       verification: Debian's archive signatures, checked by apt.
     install: "When webmail is set up; it runs on Debian's own PHP behind the edge, with single sign-on from the panel."
 capabilities:
-  provides: [mail.domains, mail.mailboxes, mail.sending, monitoring.targets, hosting.usage, accounts.archive]
+  provides: [mail.domains, mail.mailboxes, mail.sending, monitoring.targets, hosting.usage, accounts.archive, dns.names]
   needs: [network.firewall]
 hooks:
   - point: system.postfix.main

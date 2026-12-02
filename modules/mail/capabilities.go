@@ -39,6 +39,33 @@ func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 		capabilities.Monitoring.Provide(&monitoring{m: m}),
 		capabilities.Usage.Provide(&usage{m: m}),
 		capabilities.Archive.Provide(&archive{m: m}),
+		capabilities.DNSNames.Provide(dnsNames{}),
+	}
+}
+
+// dnsNames is dns.names: the domains mail is received for.
+type dnsNames struct{}
+
+// NamesUnder implements capabilities.DNSNameUsers.
+func (dnsNames) NamesUnder(ctx context.Context, rd store.Reader, domain string) ([]capabilities.DNSNameUse, error) {
+	var out []capabilities.DNSNameUse
+	q := store.Query{Kind: kindDomain, Limit: store.MaxLimit}
+	for {
+		page, err := rd.List(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range page.Items {
+			var spec DomainSpec
+			if r.Deleted() || json.Unmarshal(r.Spec, &spec) != nil || !capabilities.NameUnder(spec.Name, domain) {
+				continue
+			}
+			out = append(out, capabilities.DNSNameUse{Name: spec.Name, Resource: r.ID, Kind: r.Kind, Scope: r.Scope})
+		}
+		if page.Next == "" {
+			return out, nil
+		}
+		q.Cursor = page.Next
 	}
 }
 

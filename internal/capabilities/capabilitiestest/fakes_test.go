@@ -26,7 +26,8 @@ func owner(kind string) capabilities.Owner {
 func TestFakesProvide(t *testing.T) {
 	r := capabilities.NewRegistry(capabilities.Options{})
 	err := r.Add("fakes",
-		capabilities.DNS.Provide(NewDNS()), capabilities.Databases.Provide(NewDatabases()), capabilities.Storage.Provide(NewStorage()),
+		capabilities.DNS.Provide(NewDNS()), capabilities.DNSNames.Provide(NewDNSNames()),
+		capabilities.Databases.Provide(NewDatabases()), capabilities.Storage.Provide(NewStorage()),
 		capabilities.Addresses.Provide(NewAddresses()), capabilities.Bridges.Provide(NewBridges()), capabilities.Firewall.Provide(NewFirewall()),
 		capabilities.Edge.Provide(NewEdge()), capabilities.Certificates.Provide(NewCertificates()), capabilities.Mail.Provide(NewMail("127.0.0.1", 25)),
 		capabilities.Data.Provide(NewData()), capabilities.Monitoring.Provide(NewMonitoring()), capabilities.Usage.Provide(NewUsage()),

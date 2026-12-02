@@ -41,3 +41,26 @@ func TestDomainsStayOutOfOtherAccountsZones(t *testing.T) {
 	e.MustApply(t, changeset.Request{Title: "Alice adds her domain", Actor: owner(alice), Changes: []changeset.Change{domainChange(t, alice, "alice2.example")}})
 	e.MustApply(t, changeset.Request{Title: "Bob adds a name of the server's zone", Actor: owner(bob), Changes: []changeset.Change{domainChange(t, bob, "bob.example.com")}})
 }
+
+// Mail domains say which names they receive mail for, so the DNS module
+// keeps other accounts' zones off them.
+func TestDomainsSayWhichNamesTheyUse(t *testing.T) {
+	dns := capabilitiestest.NewDNS("example.com")
+	e := modulestest.New(t, modulestest.Options{}, append(standIns(dns), New())...)
+	e.TurnOn(t, "dns")
+	e.TurnOn(t, "mail")
+	alice := e.Account(t)
+	cs := e.MustApply(t, changeset.Request{Title: "Alice adds her domain", Actor: owner(alice), Changes: []changeset.Change{domainChange(t, alice, "lists.alice.example")}})
+	for domain, want := range map[string]int{"alice.example": 1, "lists.alice.example": 1, "news.alice.example": 0, "example": 1} {
+		uses, err := dnsNames{}.NamesUnder(t.Context(), e.Store, domain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(uses) != want {
+			t.Fatalf("under %s mail uses %+v", domain, uses)
+		}
+		if want == 1 && (uses[0].Name != "lists.alice.example" || uses[0].Scope != alice || uses[0].Resource != cs.Changes[0].ID) {
+			t.Errorf("under %s mail uses %+v", domain, uses[0])
+		}
+	}
+}

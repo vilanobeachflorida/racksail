@@ -166,7 +166,7 @@ upstream:
       packages: [podman, uidmap, passt, catatonit]
     install: When the first site runs a container image.
 capabilities:
-  provides: [monitoring.targets, hosting.usage, accounts.archive]
+  provides: [monitoring.targets, hosting.usage, accounts.archive, dns.names]
   needs: [network.firewall]
 hooks:
   - point: system.caddy.config

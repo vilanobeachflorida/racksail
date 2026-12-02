@@ -283,3 +283,33 @@ func TestStagingCopiesTheDatabase(t *testing.T) {
 		t.Fatalf("staging holds %v after the refresh", got)
 	}
 }
+
+// Sites say which names they serve, so the DNS module keeps other
+// accounts' zones off them.
+func TestSitesSayWhichNamesTheyServe(t *testing.T) {
+	e := newTestEnv(t)
+	shop := e.create(t, SiteSpec{Name: "shop", Domains: []SiteDomain{{Name: "shop.example"}, {Name: "*.apps.shop.example"}}, Stack: StackStatic}, nil)
+	e.create(t, SiteSpec{Name: "blog", Domains: []SiteDomain{{Name: "blog.example.net"}}, Stack: StackStatic}, nil)
+	for domain, want := range map[string][]string{
+		"shop.example":      {"*.apps.shop.example", "shop.example", "www.shop.example"},
+		"www.shop.example":  {"www.shop.example"},
+		"apps.shop.example": {"*.apps.shop.example"},
+		"example.org":       nil,
+	} {
+		uses, err := dnsNames{}.NamesUnder(context.Background(), e.Store, domain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, u := range uses {
+			if u.Resource != shop.ID || u.Scope != e.scope || u.Kind != Site.Name() {
+				t.Errorf("%s is used by %s %s of %v", u.Name, u.Kind, u.Resource, u.Scope)
+			}
+			got = append(got, u.Name)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("under %s sites serve %v, want %v", domain, got, want)
+		}
+	}
+}

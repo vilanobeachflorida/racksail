@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -60,6 +61,11 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 			Failure: hooks.Block, Deadline: 2 * time.Second,
 			OnValidate: m.connectionInUse,
 		},
+		{
+			Point: hooks.KindPoint(Zone.Name(), "create", changeset.StageValidate), Kind: hooks.Validate, Owner: owner,
+			Security: true, Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Names in use",
+			OnValidate: m.namesInUse,
+		},
 	}
 	for _, p := range importPoints() {
 		regs = append(regs, hooks.Registration{Point: p, Kind: hooks.Observe, Owner: owner, Label: "Imports", OnObserve: m.announceImport})
@@ -69,6 +75,37 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		reg = svc.Hooks.Registry
 	}
 	return append(regs, m.observeNameservers(reg, owner)...)
+}
+
+// namesInUse keeps a new zone off the names someone else's sites and mail
+// domains use here, as checkPlacement keeps it off their zones: the zone
+// would decide where those names point, take their visitors and mail, and
+// keep their owners from changing their own sites. Only who may make zones
+// for both owners may make it, as when the domain changes hands. Modules
+// that are off keep their names, which come back with them.
+func (m *Module) namesInUse(ctx context.Context, c *hooks.Context) error {
+	reg := m.capabilities()
+	rd, ok := store.ReaderFrom(ctx)
+	if c.Change == nil || c.Change.Kind != Zone.Name() || reg == nil || !ok {
+		return nil
+	}
+	var spec ZoneSpec
+	if err := json.Unmarshal(c.Change.After, &spec); err != nil {
+		return err
+	}
+	create := auth.KindPermission(Zone.Name(), "create")
+	for _, p := range capabilities.DNSNames.Every(reg) {
+		uses, err := p.Impl.NamesUnder(ctx, rd, spec.Name)
+		if err != nil {
+			return err
+		}
+		for _, u := range uses {
+			if u.Scope != c.Change.Scope && !actorMay(ctx, create, u.Scope) {
+				return i18n.Invalid(i18n.Field("spec.name", ErrNameInUse, "zone", spec.Name, "name", u.Name))
+			}
+		}
+	}
+	return nil
 }
 
 // createsRecords reports whether a change set creates records in a zone.
