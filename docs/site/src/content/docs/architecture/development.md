@@ -8,7 +8,7 @@ Racksail builds and runs on macOS and Linux without root and without a Debian se
 ## What you need
 
 - Go 1.27
-- Node.js 22.22.2 or later with npm (24.15 or later on Node.js 24)
+- Node.js 22.23.4 or later with npm (24.15 or later on Node.js 24)
 - git and make
 - Python 3.11 or later, for the Python add-on SDK's tests. macOS's own `python3` is 3.9, which is too old; `make check` uses the newest `python3.x` on your `PATH` that is new enough, or else one that uv or pyenv installed, or the one `PYTHON` names
 - PHP 8.1 or later, for the tests of the FOSSBilling server manager in `integrations/fossbilling`; `make check` uses the `php` on your `PATH`, or the one `PHP` names

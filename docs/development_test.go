@@ -1,8 +1,13 @@
 package docs
 
 import (
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -17,6 +22,16 @@ var (
 	makeCommand = regexp.MustCompile(`(?:^|run:|&&|;|\$\()\s*make((?:\s+[^\s|&;)#]+)*)`)
 	// madeTargets matches the targets of make where a page shows it run.
 	madeTargets = regexp.MustCompile(`\bmake((?: [a-z][a-z0-9-]*)+)`)
+	// npmProject matches the file npm writes when the Makefile has it
+	// install a project's packages, naming the project's directory.
+	npmProject = regexp.MustCompile(`(?m)^[A-Z_]+_DEPS\s*:=\s*(\S+)/node_modules/\.package-lock\.json\s*$`)
+	// nodeNeeded matches where a guide says which Node.js its tools need:
+	// a release and, when a later line needs more than its first release,
+	// the release that line needs.
+	nodeNeeded = regexp.MustCompile(`Node\.js (\d+(?:\.\d+){0,2}) or later with npm(?: \((\d+(?:\.\d+){0,2}) or later on Node\.js (\d+)\))?`)
+	// nodeRange matches one of the ranges of releases that a project's
+	// engines field joins with ||.
+	nodeRange = regexp.MustCompile(`^(\^|>=) *(\d+(?:\.\d+){0,2})$`)
 )
 
 // makeTargets reads the Makefile's targets, each with what it needs from
@@ -170,6 +185,179 @@ func TestDevelopmentPageNamesWhatCIRuns(t *testing.T) {
 	for target := range ran {
 		if !named[target] {
 			t.Errorf("CI runs make %s on every pull request, and the development page doesn't say what it checks", target)
+		}
+	}
+}
+
+// nodeRelease is a release of Node.js: its major, minor and patch numbers.
+type nodeRelease [3]int
+
+func parseNodeRelease(t *testing.T, s string) nodeRelease {
+	t.Helper()
+	var r nodeRelease
+	for i, part := range strings.Split(s, ".") {
+		n, err := strconv.Atoi(part)
+		if err != nil || i >= len(r) {
+			t.Fatalf("%q isn't a release of Node.js", s)
+		}
+		r[i] = n
+	}
+	return r
+}
+
+func (r nodeRelease) String() string {
+	return fmt.Sprintf("%d.%d.%d", r[0], r[1], r[2])
+}
+
+// firstOn returns the first release of the Node.js line major that an
+// engines field accepts, and false when it accepts none. It reads the two
+// kinds of range the projects use, ^ and >=: once either accepts a release
+// of a line it accepts every later one, so the first release that several
+// projects all accept is the latest of their first ones.
+func firstOn(t *testing.T, engines string, major int) (nodeRelease, bool) {
+	t.Helper()
+	var first nodeRelease
+	found := false
+	for _, alternative := range strings.Split(engines, "||") {
+		m := nodeRange.FindStringSubmatch(strings.TrimSpace(alternative))
+		if m == nil {
+			t.Fatalf("can't read the Node.js range %q: this test reads only ^ and >=", engines)
+		}
+		r := parseNodeRelease(t, m[2])
+		switch {
+		case r[0] == major:
+		case m[1] == ">=" && r[0] < major:
+			r = nodeRelease{major}
+		default:
+			continue
+		}
+		if !found || slices.Compare(r[:], first[:]) < 0 {
+			first, found = r, true
+		}
+	}
+	return first, found
+}
+
+// TestGuidesSayWhichNodeJSIsNeeded holds what the guides say of Node.js to
+// the npm projects the Makefile installs: on each long-term line, from the
+// first one the projects' engines name to the one after the last, the
+// first release a guide says is enough is the first that every project
+// runs on. Long-term lines have even numbers; the projects leave out the
+// odd ones, which last six months. It also holds each project's
+// package-lock.json to its package.json, from which npm copies the
+// project's name, license, engines and dependencies into the lockfile.
+func TestGuidesSayWhichNodeJSIsNeeded(t *testing.T) {
+	type project struct{ dir, engines string }
+	var projects []project
+	lowest, highest := 0, 0
+	for _, m := range npmProject.FindAllStringSubmatch(read(t, "../Makefile"), -1) {
+		dir := m[1]
+		var pkg map[string]any
+		if err := json.Unmarshal([]byte(read(t, "../"+dir+"/package.json")), &pkg); err != nil {
+			t.Fatalf("%s/package.json: %v", dir, err)
+		}
+		var lock struct {
+			Packages map[string]map[string]any `json:"packages"`
+		}
+		if err := json.Unmarshal([]byte(read(t, "../"+dir+"/package-lock.json")), &lock); err != nil {
+			t.Fatalf("%s/package-lock.json: %v", dir, err)
+		}
+		for _, field := range []string{"name", "version", "license", "engines", "dependencies", "devDependencies", "optionalDependencies", "peerDependencies"} {
+			if root := lock.Packages[""][field]; !reflect.DeepEqual(root, pkg[field]) {
+				t.Errorf("%s/package-lock.json records the project's %s as %v, but its package.json says %v", dir, field, root, pkg[field])
+			}
+		}
+		engines, _ := pkg["engines"].(map[string]any)
+		node, _ := engines["node"].(string)
+		if node == "" {
+			t.Errorf("%s/package.json doesn't say which Node.js it needs", dir)
+			continue
+		}
+		projects = append(projects, project{dir, node})
+		for _, alternative := range strings.Split(node, "||") {
+			if m := nodeRange.FindStringSubmatch(strings.TrimSpace(alternative)); m != nil {
+				major := parseNodeRelease(t, m[2])[0]
+				if lowest == 0 || major < lowest {
+					lowest = major
+				}
+				highest = max(highest, major)
+			}
+		}
+	}
+	if len(projects) == 0 {
+		t.Fatal("found no npm project in the Makefile")
+	}
+
+	// The first release of each line that every project runs on, with the
+	// project that needs it, or the project that doesn't run on the line.
+	type need struct {
+		release nodeRelease
+		runs    bool
+		by      project
+	}
+	needs := map[int]need{}
+	var lines []int
+	for line := lowest + lowest%2; line <= highest-highest%2+2; line += 2 {
+		lines = append(lines, line)
+		n := need{runs: true}
+		for _, p := range projects {
+			first, ok := firstOn(t, p.engines, line)
+			if !ok {
+				n = need{by: p}
+				break
+			}
+			if slices.Compare(first[:], n.release[:]) > 0 {
+				n = need{release: first, runs: true, by: p}
+			}
+		}
+		needs[line] = n
+	}
+
+	documents := []string{"../README.md", "../CONTRIBUTING.md", "README.md"}
+	architecture, err := filepath.Glob("architecture/*.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	documents = append(documents, architecture...)
+	for _, p := range pages(t) {
+		documents = append(documents, p.file)
+	}
+	guides := []string{"../README.md", "../CONTRIBUTING.md", page("architecture/development"), page("getting-started/try-without-a-server")}
+	for _, doc := range documents {
+		said := nodeNeeded.FindAllStringSubmatch(read(t, doc), -1)
+		if len(said) == 0 && slices.Contains(guides, doc) {
+			t.Errorf("%s no longer says which Node.js its tools need", doc)
+		}
+		for _, m := range said {
+			// The first release of each line that the guide says is enough:
+			// none before the release it names, then each line's first.
+			first := parseNodeRelease(t, m[1])
+			says := map[int]nodeRelease{}
+			for _, line := range lines {
+				if line == first[0] {
+					says[line] = first
+				} else if line > first[0] {
+					says[line] = nodeRelease{line}
+				}
+			}
+			if m[2] != "" {
+				line, _ := strconv.Atoi(m[3])
+				says[line] = parseNodeRelease(t, m[2])
+				if says[line][0] != line {
+					t.Errorf("%s says %q, but %s isn't a release of Node.js %d", doc, m[0], m[2], line)
+				}
+			}
+			for _, line := range lines {
+				enough, saysSome := says[line]
+				switch n := needs[line]; {
+				case saysSome && !n.runs:
+					t.Errorf("%s says %q, but %s doesn't run on Node.js %d: its engines are %q", doc, m[0], n.by.dir, line, n.by.engines)
+				case !saysSome && n.runs:
+					t.Errorf("%s says %q, but every project also runs on Node.js %d, from %s", doc, m[0], line, n.release)
+				case n.runs && enough != n.release:
+					t.Errorf("%s says %q, but the first release of Node.js %d that every project runs on is %s, which %s needs: its engines are %q", doc, m[0], line, n.release, n.by.dir, n.by.engines)
+				}
+			}
 		}
 	}
 }

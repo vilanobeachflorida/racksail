@@ -60,7 +60,7 @@ The documentation is at [vilanobeachflorida.github.io/racksail](https://vilanobe
 
 ## Development
 
-You need Go 1.27, Node.js 22.22.2 or later with npm (24.15 or later on Node.js 24), git and make, on macOS or Linux. `make check` also needs Python 3.11 or later for the Python add-on SDK's tests and PHP 8.1 or later for the FOSSBilling server manager's. No root and no Debian server are needed: `racksail dev` simulates one.
+You need Go 1.27, Node.js 22.23.4 or later with npm (24.15 or later on Node.js 24), git and make, on macOS or Linux. `make check` also needs Python 3.11 or later for the Python add-on SDK's tests and PHP 8.1 or later for the FOSSBilling server manager's. No root and no Debian server are needed: `racksail dev` simulates one.
 
 ```sh
 git clone https://github.com/vilanobeachflorida/racksail.git
