@@ -129,7 +129,7 @@ Saving a workflow refuses a recipient it may not tell, with why. People's access
 
 ## Import and export
 
-**Export as YAML** on a workflow's page downloads it as a file. **Automations → Import** takes such a file back, from this panel or another, and shows the change before anything is saved; a workflow of the same name where it goes is updated rather than added twice, and keeps its webhooks' addresses. Webhook addresses aren't exported, so a workflow imported anew has none until you make them on its page. Nor is the person responsible for its runs: an import that updates a workflow keeps the person it names, and a workflow imported anew names whoever imports it.
+**Export as YAML** on a workflow's page downloads it as a file. **Automations → Import** takes such a file back, from this panel or another, and shows the change before anything is saved; a workflow of the same name where it goes is updated rather than added twice, and keeps its webhooks' addresses. Webhook addresses aren't exported, so a workflow imported anew has none until you make them on its page. Nor is the person responsible for its runs: an import that updates a workflow keeps the person it names, and a workflow imported anew names whoever imports it. From a terminal, `racksail automations workflow export ID > workflow.yaml` saves the file, and `racksail automations workflow import --scope server --set-file yaml=workflow.yaml` brings it back.
 
 ```yaml
 # A Racksail workflow.

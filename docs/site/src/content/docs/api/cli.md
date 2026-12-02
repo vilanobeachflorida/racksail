@@ -70,13 +70,21 @@ What an operation is about comes first, as arguments: `racksail user get user_01
 - **Sizes** take bytes or units, counting in 1024s as systemd does: `512M`, `2G`.
 - **Owners** take `server`, `account:ID`, `reseller:ID` or an account's ID on its own.
 - **Roles** take `ROLE` or `ROLE@OWNER`: `--grants admin`, `--grants owner@acct_01j9…`.
-- **Secrets**, such as a webhook's signing secret, go apart from the settings, as in the panel. Read them from a file with `@file`, or from standard input with `-`, so they stay out of your history: `--secret @secret.txt`.
-- **Passwords**, such as the one `racksail user password` sets, take `-` to type them without showing them, or to read them from standard input in scripts, and `@file` to read them from a file. A password written on the command line is refused, since shells keep it in their history and other people on the machine can see it in the process list.
+- **Secrets**, such as a webhook's signing secret or an assistant provider's API key, go apart from the settings, as in the panel. Read them from a file with `@file`, or from standard input with `-`, so they stay out of your history: `--secret @secret.txt`. A secret written on the command line is refused; an empty one, `--secret ''`, clears it.
+- **Passwords**, such as the one `racksail user password` sets, and the fields the panel's forms take as passwords, such as a mailbox's password or a webhook's signing secret, take `-` to type them without showing them, or to read them from standard input in scripts, and `@file` to read them from a file. A password written on the command line is refused, since shells keep it in their history and other people on the machine can see it in the process list.
 
-For anything the flags don't reach, give the whole request as JSON or YAML with `--file` (`-` reads standard input), and change single fields with `--set path=value`, where values that read as JSON are JSON:
+For anything the flags don't reach, give the whole request as JSON or YAML with `--file` (`-` reads standard input), and change single fields with `--set path=value`, where values that read as JSON are JSON. `--set-file path=file` sets a field to what a file holds, as it is, such as a workflow's YAML, and `path=-` reads standard input:
 
 ```sh
 racksail webhook create --file hook.yaml --set spec.disabled=true
+racksail automations workflow import --scope server --set-file yaml=deploy.yaml
+```
+
+An operation whose body is a file, such as uploading a site's files or a panel theme, sends the file `--file` names as it is, or standard input with `--file -`:
+
+```sh
+racksail web site upload site_01j9… --file site.zip
+zip -r - public | racksail web site upload site_01j9… --file -
 ```
 
 An **update** starts from what the panel has now, with its revision, so flags only change what they name, and someone else's change in between makes it fail instead of being lost. `--replace` sends only what you give.
@@ -91,6 +99,13 @@ racksail account list -o json | jq -r '.items[].spec.slug'
 
 Lists come a page at a time; the table says how to get the next one with `--cursor`, and `--all` reads every page. `racksail audit export` writes CSV or JSON lines, as `--format` says, to standard output.
 
+An answer that is a file, such as an exported workflow or a VPN peer's configuration, prints as the file itself, so `>` saves it, and it goes back in as it came out:
+
+```sh
+racksail automations workflow export wf_01j9… > deploy.yaml
+racksail automations workflow import --scope account:acct_01j9… --set-file yaml=deploy.yaml
+```
+
 ## Changes
 
 Every change goes through the change pipeline. `--dry-run` shows the preview without changing anything: each change with the fields it sets, what happens on the server, what hooks and add-ons added, and what it costs.
@@ -99,11 +114,16 @@ Every change goes through the change pipeline. `--dry-run` shows the preview wit
 racksail account open --slug acme --name "Acme Inc." --limits-memory-max 2G --dry-run
 ```
 
-Without `--dry-run` the command shows the same change set, then follows the job that carries it out, with its log as it comes and a progress line, until it's done. A job that fails makes the command fail with its reason. Ctrl-C stops following, not the job; `racksail job watch` follows it again. `--detach` returns as soon as the change is accepted, and with `-o json` the command prints the change set and waits quietly, so its exit status says how the job went.
+Without `--dry-run` the command shows the same change set, then follows the job that carries it out, with its log as it comes and a progress line, until it's done. When the connection drops, as when the panel restarts, it picks the job up again where it left off, however long the job runs, and only gives up after several tries in a row fail. A job that fails makes the command fail with its reason. Ctrl-C stops following, not the job; `racksail job watch` follows it again. `--detach` returns as soon as the change is accepted, and with `-o json` the command prints the change set and waits quietly, so its exit status says how the job went.
 
-Operations that aren't changes to resources, such as setting a user's password, show the request they would send under `--dry-run`, with secrets and passwords hidden, and send nothing.
+Operations that aren't changes to resources, such as setting a user's password, show the request they would send under `--dry-run`, with secrets and passwords hidden, and send nothing. Those the panel can check without carrying them out take `--check`, which has the panel check the request, whether you may make it included, and answer as it would, without doing anything:
 
-Commands that remove data, such as `racksail user delete` or `racksail account delete`, and critical ones ask you to type what they're about before they go ahead, such as the ID of what they delete. Without a terminal to ask on, as in scripts, they need `--yes`; `--dry-run` never asks, since it changes nothing.
+```sh
+racksail job cancel job_01j9… --check
+racksail web site upload site_01j9… --file site.zip --check
+```
+
+Commands that remove data, such as `racksail user delete` or `racksail account delete`, and critical ones ask you to type what they're about before they go ahead, such as the ID of what they delete. Without a terminal to ask on, as in scripts, they need `--yes`; `--dry-run` and `--check` never ask, since they change nothing.
 
 ```sh
 racksail user create --scope account:acct_01j9… --username ana --grants owner@acct_01j9…
