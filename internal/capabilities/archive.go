@@ -52,6 +52,33 @@ type AccountArchive interface {
 	Import(ctx context.Context, rd store.Reader, req ArchiveImport) (ArchivePlan, error)
 }
 
+// ArchiveRestorer is the part of a module's archive that puts the settings
+// of a resource still there back as an archive has them, such as a zone's
+// records, which restoring its data from a backup leaves as they are now.
+// Modules whose resources keep settings worth putting back implement it
+// beside AccountArchive.
+type ArchiveRestorer interface {
+	// Restore returns the changes that put the settings of the resource an
+	// item was exported from back as the item has them: what was deleted
+	// since comes back and, with Replace, what changed is set back and what
+	// was added since goes.
+	Restore(ctx context.Context, rd store.Reader, req ArchiveRestore) ([]changeset.Change, error)
+}
+
+// ArchiveRestore is what ArchiveRestorer.Restore puts back.
+type ArchiveRestore struct {
+	// Resource is the resource as it is now.
+	Resource *store.Resource
+	// Item is what the archive has of it.
+	Item ArchiveItem
+	// Resources are the archive's resources by ID, the item's own and
+	// those of what it holds, such as a zone's records.
+	Resources map[store.ID]ArchivedResource
+	// Replace sets back what changed and takes away what was added since;
+	// otherwise only what is missing comes back.
+	Replace bool
+}
+
 // ArchiveFormat is the version of the archive's layout this binary writes
 // and reads, manifest.json's format.
 const ArchiveFormat = 1

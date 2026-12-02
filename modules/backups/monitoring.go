@@ -200,7 +200,7 @@ func (m *Module) Hints() []modules.Hint {
 			"for quick restores from the time browser.",
 			Examples: []string{"Snapshot every account's files every hour and keep a day of them"}},
 		{Kind: Restore.Name(), Description: "Puts data back from a restore point, as listBackupsPoints names them: files and folders by their paths, " +
-			"or resources' data, in their place or another. What is there is snapshotted first so the restore can be put back.",
+			"or resources' data, in their place or another; a DNS zone restored into itself gets its records back too. What is there is snapshotted first so the restore can be put back.",
 			Examples: []string{"Restore wp-config.php of example.com from yesterday's backup", "Restore the shop database from last night into a new database"}},
 		{Kind: Archive.Name(), Description: "A portable archive of an account, to download or to move it to another server, with its secrets " +
 			"encrypted to the backup key or to an age or SSH key given.",

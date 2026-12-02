@@ -81,14 +81,14 @@ Racksail also snapshots on its own before risky work: before a change that delet
 
 **Backups → Restore** is the time browser. Choose a moment on the left, newest first, or **Go back to** a date to see older ones; narrow the list to backups, snapshots or what was taken before changes and updates. A moment shows what it holds:
 
-- **Sites, databases and more**: tick one to put its data back. A database is loaded from its dump. **Back into itself** can instead be another resource of the same kind, such as a new database for a copy you want to look at.
+- **Sites, databases and more**: tick one to put its data back. A database is loaded from its dump, and a DNS zone gets its records back as the backup has them, in changes the restore's preview lists. **Back into itself** can instead be another resource of the same kind, such as a new database for a copy you want to look at.
 - **Files and folders**: open folders as you would in a file manager, and tick what to bring back.
 
 By default only what is missing comes back and everything else stays as it is; **Replace what is there** puts it all back as it was. **Restore to another folder** brings files back below another folder, keeping the paths they had, so you can compare before replacing anything.
 
 Where the data is on Btrfs, every restore first snapshots what it replaces, so it can be put back too: **Backups → Restores** lists every restore with how far it is, and **Put back** on a finished one brings back what it replaced. A restore runs as a job you can follow, above the backups' priority, since someone waits for it, and it never waits for a backup to finish first.
 
-A backup of an account also offers **Restore the whole account**: everything of the account comes back as the backup has it, what was deleted since is made again from the settings the backup kept, and every resource's data is put back, in one change you preview first.
+A backup of an account also offers **Restore the whole account**: everything of the account comes back as the backup has it, what was deleted since is made again from the settings the backup kept, what is still there gets the settings back that its module puts back, such as a zone's records, and every resource's data is put back, in one change you preview first.
 
 Every site, database, mailbox, app and VM has a **Backups** tab listing the moments it can be restored from, and the command bar offers **Restore … from a backup** on its page.
 

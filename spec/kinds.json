@@ -4057,7 +4057,7 @@
       "module": "backups",
       "title": "Restore",
       "plural": "restores",
-      "description": "Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points.",
+      "description": "Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. An account's people restore from their own account's restore points.",
       "prefix": "bkrst",
       "scope": "account",
       "levels": [

@@ -7459,7 +7459,7 @@
       },
       "BackupsRestore": {
         "additionalProperties": false,
-        "description": "Restore: Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points.",
+        "description": "Restore: Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. An account's people restore from their own account's restore points.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -80939,7 +80939,7 @@
     },
     "/api/v1/backups/accounts/{account}/restore": {
       "post": {
-        "description": "Restores an account as one of its backups has it, in one change: the resources deleted since are made again from the settings the backup kept, by the modules that keep them, and every resource's data is put back. What is there now is snapshotted first, so the restore can be put back too.",
+        "description": "Restores an account as one of its backups has it, in one change: the resources deleted since are made again from the settings the backup kept, by the modules that keep them, those still there get back the settings their modules put back, such as a zone's records, and every resource's data is put back. What is there now is snapshotted first, so the restore can be put back too.",
         "operationId": "restoreBackupsAccount",
         "parameters": [
           {
@@ -84928,7 +84928,7 @@
     },
     "/api/v1/backups/restores": {
       "get": {
-        "description": "Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points. Lists the restores you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. An account's people restore from their own account's restore points. Lists the restores you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listBackupsRestores",
         "parameters": [
           {
@@ -85062,7 +85062,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. An account's people restore from their own account's restore points. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createBackupsRestore",
         "parameters": [
           {
@@ -85238,7 +85238,7 @@
         "x-racksail-risk": "low"
       },
       "get": {
-        "description": "Returns one restore: its settings (spec), and what Racksail last saw of it (status). Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points.",
+        "description": "Returns one restore: its settings (spec), and what Racksail last saw of it (status). Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. An account's people restore from their own account's restore points.",
         "operationId": "getBackupsRestore",
         "parameters": [
           {

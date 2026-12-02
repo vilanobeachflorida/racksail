@@ -154,6 +154,7 @@ var Restore = store.Define[RestoreSpec, RestoreStatus](store.KindInfo{
 	Title: "Restore", Plural: "restores",
 	Description: "Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, " +
 		"in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. " +
+		"A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. " +
 		"An account's people restore from their own account's restore points.",
 	Risks:  store.Risks{Create: store.RiskHigh, Update: store.RiskLow, Delete: store.RiskLow},
 	Backup: store.Backup{Exclude: true, Reason: "A restore records what was put back; what it restored is backed up with the resources that hold it."},

@@ -1335,7 +1335,7 @@ export interface paths {
         put?: never;
         /**
          * Restore a whole account from a backup
-         * @description Restores an account as one of its backups has it, in one change: the resources deleted since are made again from the settings the backup kept, by the modules that keep them, and every resource's data is put back. What is there now is snapshotted first, so the restore can be put back too.
+         * @description Restores an account as one of its backups has it, in one change: the resources deleted since are made again from the settings the backup kept, by the modules that keep them, those still there get back the settings their modules put back, such as a zone's records, and every resource's data is put back. What is there now is snapshotted first, so the restore can be put back too.
          */
         post: operations["restoreBackupsAccount"];
         delete?: never;
@@ -2033,13 +2033,13 @@ export interface paths {
         };
         /**
          * List restores
-         * @description Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points. Lists the restores you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. An account's people restore from their own account's restore points. Lists the restores you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listBackupsRestores"];
         put?: never;
         /**
          * Create a restore
-         * @description Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. An account's people restore from their own account's restore points. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createBackupsRestore"];
         delete?: never;
@@ -2057,7 +2057,7 @@ export interface paths {
         };
         /**
          * Get a restore
-         * @description Returns one restore: its settings (spec), and what Racksail last saw of it (status). Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points.
+         * @description Returns one restore: its settings (spec), and what Racksail last saw of it (status). Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. An account's people restore from their own account's restore points.
          */
         get: operations["getBackupsRestore"];
         /**
@@ -22065,7 +22065,7 @@ export interface components {
             /** @description The replication's new settings, which replace the old ones whole */
             spec: components["schemas"]["BackupsReplicationSpec"];
         };
-        /** @description Restore: Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points. */
+        /** @description Restore: Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. An account's people restore from their own account's restore points. */
         BackupsRestore: {
             /**
              * Format: date-time

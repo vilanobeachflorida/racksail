@@ -33,6 +33,8 @@ var ctx = context.Background()
 // account's that holds its files.
 type siteSpec struct {
 	Name string `json:"name" doc:"The site's name"`
+	// Note is a setting that isn't data, which restores put back.
+	Note string `json:"note,omitempty" doc:"A note about the site"`
 }
 
 type siteStatus struct {
@@ -160,6 +162,26 @@ func (a siteArchive) Import(ctx context.Context, rd store.Reader, req capabiliti
 		}
 	}
 	return plan, nil
+}
+
+// Restore puts a site's settings back as the backup has them, where
+// they changed and the restore replaces what is there.
+func (a siteArchive) Restore(ctx context.Context, rd store.Reader, req capabilities.ArchiveRestore) ([]changeset.Change, error) {
+	held, ok := req.Resources[req.Resource.ID]
+	if !ok || !req.Replace {
+		return nil, nil
+	}
+	var was, is siteSpec
+	if err := json.Unmarshal(held.Spec, &was); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(req.Resource.Spec, &is); err != nil {
+		return nil, err
+	}
+	if was == is {
+		return nil, nil
+	}
+	return []changeset.Change{{Op: changeset.OpUpdate, Kind: siteKind.Name(), ID: req.Resource.ID, Scope: req.Resource.Scope, Spec: mustJSON(was)}}, nil
 }
 
 // fakeDatabases keeps databases, which are dumped to a file and loaded

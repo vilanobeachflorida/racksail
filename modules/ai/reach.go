@@ -145,6 +145,9 @@ var reachRules = []reachRule{
 	// copied, none of which the call's arguments show: they could bring
 	// back a forwarding, a relay or an address someone removed.
 	{on: "restoreBackupsAccount", reach: reachAsks},
+	// A restore of resources puts their settings back with their data,
+	// such as a zone's records, in changes the backups module's hook adds.
+	{on: "backups.restore", fields: []string{"resources"}, reach: reachAsks},
 	{on: "importMigrationAccounts", reach: reachAsks},
 	{on: "rollbackBuilderRecipe", reach: reachAsks},
 	{on: "rollbackCoreUpdateSettings", reach: reachAsks},

@@ -456,6 +456,7 @@ func TestChangesThatReachAddressesAsk(t *testing.T) {
 		"updateMonitoringCheck": "body.spec.target", "createVmsIso": "body.spec.source.url", "openCoreAccount": "body.owner",
 		"createWebSite": "body.spec.source.git.url", "updateMonitoringSettings": "body.spec.export", "createContainersApp": "body.spec.image",
 		"createMigrationMigration": "body.spec.settings", "createAutomationsWorkflow": "body.spec.steps", "updateAutomationsWorkflow": "body.spec.onFailure",
+		"createBackupsRestore": "body.spec.resources",
 	} {
 		tool := get(name)
 		if tool.Approval || !slices.Contains(tool.AsksFor, field) {
