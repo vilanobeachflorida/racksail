@@ -72,7 +72,7 @@ func TestRequestsReachThePanelAndComeBack(t *testing.T) {
 	cancel()
 	quick, stop := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer stop()
-	if _, err := reqs.Ask(quick, ConsoleRequest{Action: RequestAudit, By: "sam"}); err == nil || !strings.Contains(err.Error(), "didn't answer") {
+	if _, err := reqs.Ask(quick, ConsoleRequest{Action: RequestAudit, By: "sam"}); !errors.Is(err, ErrPanelSilent) || !strings.Contains(err.Error(), "didn't answer") {
 		t.Errorf("no panel = %v", err)
 	}
 }
@@ -126,7 +126,8 @@ func TestConsoleMenuOpensToAdminsWithTheirPassword(t *testing.T) {
 			t.Errorf("a wrong password: %v", err)
 		}
 	}
-	if err := c.SignIn(ctx, "sam", "correct horse battery staple"); err == nil || !strings.Contains(err.Error(), "try again in 15s") {
+	var locked *LockedOutError
+	if err := c.SignIn(ctx, "sam", "correct horse battery staple"); !errors.As(err, &locked) || locked.Wait != 15*time.Second || !strings.Contains(err.Error(), "try again in 15s") {
 		t.Errorf("right after too many wrong passwords: %v", err)
 	}
 	*now = now.Add(time.Minute)
@@ -207,8 +208,8 @@ func TestConsoleNetworkChangeCanBePutBack(t *testing.T) {
 	if st, err := c.PendingUplink(ctx); err != nil || st.Pending != nil || st.Last == nil || st.Last.Outcome != "confirmed" {
 		t.Errorf("kept = %+v, %v", st, err)
 	}
-	if _, err := c.ApplyUplink(ctx, "sam", Network{Mode: "static", Address: "203.0.113.10/24", Gateway: "203.0.113.1"}, time.Minute); err == nil {
-		t.Error("applying what the uplink has already worked")
+	if _, err := c.ApplyUplink(ctx, "sam", Network{Mode: "static", Address: "203.0.113.10/24", Gateway: "203.0.113.1"}, time.Minute); !errors.Is(err, ErrUplinkUnchanged) {
+		t.Errorf("applying what the uplink has already = %v", err)
 	}
 }
 

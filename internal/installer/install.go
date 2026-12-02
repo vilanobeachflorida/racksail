@@ -323,6 +323,9 @@ func InstallSteps(a *Answers, inv []system.Disk, opts Options) ([]Step, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The steps are titled in the installed system's language, which the
+	// installer's screens speak too.
+	w := WordsFor(a.Locale)
 	var steps []Step
 	if !layout.KeepData {
 		var ops []agent.Step
@@ -341,7 +344,7 @@ func InstallSteps(a *Answers, inv []system.Disk, opts Options) ([]Step, error) {
 				agent.WipeDevice.Titled("Erase "+d.Device, agent.DeviceInput{Device: "/dev/" + d.Name}),
 				agent.PartitionDisk.Titled("Partition "+d.Device, agent.PartitionInput{Disk: d.Name, Partitions: d.Partitions}))
 		}
-		steps = append(steps, Step{Title: "Partition the disks", Ops: ops})
+		steps = append(steps, Step{Title: w.T("installer.step.partition"), Ops: ops})
 	}
 	var formats []agent.Step
 	for _, esp := range layout.ESPs() {
@@ -350,12 +353,12 @@ func InstallSteps(a *Answers, inv []system.Disk, opts Options) ([]Step, error) {
 	if !layout.KeepData {
 		formats = append(formats, agent.FormatDevice.Titled("Create the system's Btrfs filesystem", agent.FormatInput{Spec: layout.Root}))
 	}
-	steps = append(steps, Step{Title: "Create the filesystems", Ops: formats})
+	steps = append(steps, Step{Title: w.T("installer.step.filesystems"), Ops: formats})
 	esp := ""
 	if esps := layout.ESPs(); len(esps) > 0 {
 		esp = esps[0]
 	}
-	steps = append(steps, Step{Title: "Lay out the system's subvolumes", Ops: []agent.Step{
+	steps = append(steps, Step{Title: w.T("installer.step.subvolumes"), Ops: []agent.Step{
 		agent.PrepareInstallTarget.Step(agent.InstallTargetInput{Devices: layout.Root.Devices, ESP: esp, Subvolumes: layout.Subvolumes, KeepData: layout.KeepData}),
 	}})
 	bootstrap := agent.BootstrapInput{Suite: Suite, Arch: opts.Arch, Mirrors: mirrors(a), SecurityMirror: SecurityMirror, Packages: packages(opts.Arch)}
@@ -363,7 +366,7 @@ func InstallSteps(a *Answers, inv []system.Disk, opts Options) ([]Step, error) {
 		bootstrap.Components = []string{"non-free-firmware"}
 		bootstrap.Packages = append(bootstrap.Packages, opts.Firmware...)
 	}
-	steps = append(steps, Step{Title: "Install Debian 13", Ops: []agent.Step{agent.BootstrapDebian.Step(bootstrap)}})
+	steps = append(steps, Step{Title: w.T("installer.step.debian"), Ops: []agent.Step{agent.BootstrapDebian.Step(bootstrap)}})
 	files, err := systemFiles(a)
 	if err != nil {
 		return nil, err
@@ -371,7 +374,7 @@ func InstallSteps(a *Answers, inv []system.Disk, opts Options) ([]Step, error) {
 	if len(opts.Consoles) > 0 {
 		files = append(files, agent.TargetFile{Path: grubConsolesPath, Content: grubConsoles(opts.Consoles), Mode: 0o644})
 	}
-	steps = append(steps, Step{Title: "Configure the system", Ops: []agent.Step{
+	steps = append(steps, Step{Title: w.T("installer.step.configure"), Ops: []agent.Step{
 		agent.WriteTargetFstab.Step(agent.TargetFstabInput{Device: layout.Root.Devices[0], ESP: esp, Subvolumes: layout.Subvolumes}),
 		agent.WriteTargetFiles.Step(agent.TargetFilesInput{Files: files}),
 	}})
@@ -387,11 +390,11 @@ func InstallSteps(a *Answers, inv []system.Disk, opts Options) ([]Step, error) {
 	if a.Mode == ModeRestore {
 		setup.Handovers = append(setup.Handovers, restorePath)
 	}
-	steps = append(steps, Step{Title: "Set up Racksail and the admin's account", Ops: []agent.Step{agent.SetUpInstalledSystem.Step(setup)}})
-	steps = append(steps, Step{Title: "Install the bootloader", Ops: []agent.Step{
+	steps = append(steps, Step{Title: w.T("installer.step.racksail"), Ops: []agent.Step{agent.SetUpInstalledSystem.Step(setup)}})
+	steps = append(steps, Step{Title: w.T("installer.step.bootloader"), Ops: []agent.Step{
 		agent.InstallBootloader.Step(agent.BootloaderInput{Arch: opts.Arch, ESPs: layout.ESPs(), BIOSDisks: layout.BIOSDisks(), UEFI: opts.UEFI}),
 	}})
-	steps = append(steps, Step{Title: "Unmount the new system", Ops: []agent.Step{agent.ReleaseInstallTarget.Step(agent.Empty{})}})
+	steps = append(steps, Step{Title: w.T("installer.step.unmount"), Ops: []agent.Step{agent.ReleaseInstallTarget.Step(agent.Empty{})}})
 	return steps, nil
 }
 
@@ -511,24 +514,23 @@ func (e *StepError) Unwrap() error { return e.Err }
 
 // Explain says what a failed install means for the person installing and
 // what to try, in plain words.
-func Explain(err error) string {
-	var se *StepError
-	title := "The install"
-	if errors.As(err, &se) {
-		title = se.Title
-	}
+func Explain(w Words, err error) string {
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "none of the Debian mirrors answered"):
-		return "Debian's mirrors couldn't be reached. Check that the network has a route to the internet and names resolve, or give a mirror you can reach, then try again."
+		return w.T("installer.explain.mirrors")
 	case strings.Contains(msg, "holds the running system"), strings.Contains(msg, "is mounted"), strings.Contains(msg, "in use by"):
-		return "A chosen disk is in use, perhaps by the installer's own USB stick. Choose other disks, then try again."
+		return w.T("installer.explain.disk_in_use")
 	case strings.Contains(msg, "doesn't fit"):
-		return "The partitions don't fit on a chosen disk. Choose a larger disk."
+		return w.T("installer.explain.too_small")
 	case strings.Contains(msg, "grub-install"), strings.Contains(msg, "update-grub"):
-		return "The bootloader couldn't be installed. Check the firmware's settings, such as the boot mode, then try again; the log has GRUB's own words."
+		return w.T("installer.explain.bootloader")
 	}
-	return title + " didn't work. Try again; if it fails the same way, export the log to a USB stick and look at the last lines."
+	var se *StepError
+	if errors.As(err, &se) {
+		return w.T("installer.explain.step", "step", se.Title)
+	}
+	return w.T("installer.explain.install")
 }
 
 // PinUplink settles which port a static address or a VLAN goes on when the

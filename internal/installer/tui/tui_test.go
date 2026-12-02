@@ -380,16 +380,16 @@ func TestScreensFitTheConsole(t *testing.T) {
 	m.machine = machine
 	m.width, m.height = 80, 25
 	m.answers.Disks = installer.Disks{Layout: "single", Devices: []string{"/dev/vda"}}
-	for _, s := range []screen{newWelcome(m), newKeyboardScreen(m), newNetworkScreen(m, false), newDisksScreen(m), newAccountScreen(m), newReviewScreen(m), newRestoreScreen(m), &doneScreen{}} {
+	for _, s := range []screen{newWelcome(m), newLanguageScreen(m), newKeyboardScreen(m), newNetworkScreen(m, false), newDisksScreen(m), newAccountScreen(m), newReviewScreen(m), newRestoreScreen(m), &doneScreen{}} {
 		m.cur = s
 		view := m.View()
 		lines := strings.Split(view, "\n")
 		if len(lines) > 25 {
-			t.Errorf("%s has %d lines:\n%s", s.title(), len(lines), view)
+			t.Errorf("%s has %d lines:\n%s", s.title(m), len(lines), view)
 		}
 		for _, l := range lines {
 			if w := visibleWidth(l); w > 80 {
-				t.Errorf("%s has a line %d wide: %q", s.title(), w, l)
+				t.Errorf("%s has a line %d wide: %q", s.title(m), w, l)
 			}
 		}
 	}

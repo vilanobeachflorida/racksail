@@ -38,6 +38,8 @@ func statusBackend(cmd *cobra.Command, simulated bool) (*system.Backend, error) 
 type consoleStatus struct {
 	installer.ConsoleStatus
 	SetupCode string
+	// Words are in the installed system's language.
+	Words installer.Words
 }
 
 // gatherStatus reads the status through b. The console keeps one backend
@@ -49,7 +51,10 @@ func gatherStatus(cmd *cobra.Command, b *system.Backend, configPath string) (con
 	if err != nil {
 		return consoleStatus{}, err
 	}
-	s := consoleStatus{ConsoleStatus: installer.GatherStatus(cmd.Context(), b, updates.Build().Version, cfg.Panel.Listen)}
+	s := consoleStatus{
+		ConsoleStatus: installer.GatherStatus(cmd.Context(), b, updates.Build().Version, cfg.Panel.Listen),
+		Words:         installer.WordsFor(installer.SystemLocale(cmd.Context(), b)),
+	}
 	if code, err := b.Files.ReadFile(cmd.Context(), filepath.Join(cfg.Paths.State, setupCodeFile), 256); err == nil {
 		s.SetupCode = strings.TrimSpace(string(code))
 	}
@@ -61,20 +66,21 @@ func gatherStatus(cmd *cobra.Command, b *system.Backend, configPath string) (con
 // nothing else, so it stays large enough to scan, then the status as the
 // login message shows it.
 func consoleScreen(s consoleStatus) string {
+	w := s.Words
 	var b strings.Builder
-	b.WriteString("Racksail\n\n")
+	b.WriteString(w.T("installer.header.console") + "\n\n")
 	if len(s.PanelURLs) > 0 {
-		fmt.Fprintf(&b, "Open %s in a browser to manage this server, or scan the code with your phone.\n\n", s.PanelURLs[0])
+		b.WriteString(w.T("installer.console.open_url", "url", s.PanelURLs[0]) + "\n\n")
 		if code, err := installer.QRCode(s.PanelURLs[0]); err == nil {
 			b.WriteString(code)
 			b.WriteString("\n")
 		}
 	}
 	if s.SetupCode != "" {
-		fmt.Fprintf(&b, "The panel has no admin yet. Create the first one there with this one-time setup code:\n\n    %s\n\n", s.SetupCode)
+		b.WriteString(w.T("installer.console.setup_code_there") + "\n\n    " + s.SetupCode + "\n\n")
 	}
-	b.WriteString(s.Render())
-	b.WriteString("\nThis screen updates on its own. Press Alt+F2 for a login prompt.\n")
+	b.WriteString(s.Render(w))
+	b.WriteString("\n" + w.T("installer.console.updates_itself") + "\n")
 	return b.String()
 }
 
@@ -126,7 +132,10 @@ func newConsoleCommand() *cobra.Command {
 				if err := con.Start(cmd.Context()); err != nil {
 					fmt.Fprintf(cmd.ErrOrStderr(), "racksail console: %v\n", err)
 				}
-				opts := tui.ConsoleOptions{Version: updates.Build().Version, Palette: theme.Default().Console, Depth: theme.DetectColorDepth(os.Getenv), Every: every}
+				opts := tui.ConsoleOptions{
+					Version: updates.Build().Version, Palette: theme.Default().Console, Depth: theme.DetectColorDepth(os.Getenv), Every: every,
+					Locale: installer.SystemLocale(cmd.Context(), b),
+				}
 				return tui.RunConsole(cmd.Context(), con, opts, tea.WithInput(cmd.InOrStdin()), tea.WithOutput(out))
 			}
 			for {
@@ -175,7 +184,7 @@ func newMotdCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			_, err = io.WriteString(cmd.OutOrStdout(), "\n"+s.Render()+"\n")
+			_, err = io.WriteString(cmd.OutOrStdout(), "\n"+s.Render(s.Words)+"\n")
 			return err
 		},
 	}

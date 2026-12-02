@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
@@ -35,13 +36,10 @@ func (s styles) sgr(on, off, text string) string {
 func (s styles) bold(text string) string { return s.sgr("1", "22", text) }
 func (s styles) dim(text string) string  { return s.sgr("2", "22", text) }
 
-// header is the line at the top of every screen of the installer, and of
-// the server's console with console set.
-func (s styles) header(title, version string, width int, console bool) string {
-	left := "Racksail installer"
-	if console {
-		left = "Racksail"
-	}
+// header is the line at the top of every screen of the installer and of
+// the server's console, which name is.
+func (s styles) header(name, title, version string, width int) string {
+	left := name
 	if version != "" {
 		left += " " + version
 	}
@@ -52,18 +50,19 @@ func (s styles) header(title, version string, width int, console bool) string {
 	return s.accent(s.bold(left)) + strings.Repeat(" ", gap) + s.bold(title)
 }
 
-// meter draws a password's strength out of three.
-func (s styles) meter(score int, problem string) string {
+// meter draws a password's strength out of three, with what is wrong with
+// one the panel would refuse.
+func (s styles) meter(w installer.Words, score int, problem string) string {
 	bar := strings.Repeat("■", score) + strings.Repeat("□", 3-score)
 	switch score {
 	case 0:
-		return s.danger(bar + " too weak: " + problem)
+		return s.danger(bar + " " + w.T("installer.meter.weak", "problem", problem))
 	case 1:
-		return s.warning(bar + " fair")
+		return s.warning(bar + " " + w.T("installer.meter.fair"))
 	case 2:
-		return s.success(bar + " good")
+		return s.success(bar + " " + w.T("installer.meter.good"))
 	}
-	return s.success(bar + " strong")
+	return s.success(bar + " " + w.T("installer.meter.strong"))
 }
 
 // bar draws how far the install has got.

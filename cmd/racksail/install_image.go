@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -184,17 +183,18 @@ func newSession(cmd *cobra.Command, b *system.Backend, source string, simulated 
 // installed says the install is done and restarts the machine, at once when
 // the answers say to, or when the person at the console presses Enter.
 func installed(cmd *cobra.Command, out io.Writer, s *installer.Session, a *installer.Answers, simulated bool) error {
-	fmt.Fprintln(out, "Racksail is installed. Remove the installer's USB stick or disc; after the reboot, the server's screen shows the panel's address.")
+	w := installer.WordsFor(a.Locale)
+	fmt.Fprintln(out, w.T("installer.unattended.installed"))
 	if a.Mode == installer.ModeRestore {
-		fmt.Fprintln(out, "Once the panel starts and its Backups module is on, it restores the old server from its backup; the setup wizard shows how far it got.")
+		fmt.Fprintln(out, w.T("installer.progress.restore_next"))
 	}
 	switch {
 	case simulated && a.Reboot:
-		fmt.Fprintln(out, "The server would reboot now.")
+		fmt.Fprintln(out, w.T("installer.unattended.would_reboot"))
 		return nil
 	case simulated:
 		return nil
-	case !a.Reboot && !waitForEnter(cmd, out, "Press Enter to restart the server."):
+	case !a.Reboot && !waitForEnter(cmd, out, w.T("installer.unattended.press_enter_restart")):
 		return nil
 	}
 	return s.Power(cmd.Context(), "reboot")
@@ -240,27 +240,30 @@ func imageInstall(cmd *cobra.Command, b *system.Backend, a *installer.Answers, s
 	if name == "" {
 		name = "racksail"
 	}
-	verb := "Installing Racksail on"
+	// What an unattended install writes is in the language its answers
+	// give the installed system.
+	w := installer.WordsFor(a.Locale)
+	key := "installer.unattended.installing"
 	if a.Disks.KeepData {
-		verb = "Reinstalling Racksail, keeping its data, on"
+		key = "installer.unattended.reinstalling"
 	}
-	fmt.Fprintf(out, "%s %s as %s.\n", verb, strings.Join(a.Disks.Devices, " and "), name)
-	for _, e := range machine.Erases(a) {
-		fmt.Fprintf(out, "This erases %s.\n", e)
+	fmt.Fprintln(out, w.T(key, "disks", w.List(a.Disks.Devices), "name", name))
+	for _, e := range machine.Erases(w, a) {
+		fmt.Fprintln(out, w.T("installer.unattended.erases", "what", e))
 	}
 	for {
 		err := s.Install(ctx, a, func(i, total int, title string) {
-			fmt.Fprintf(out, "[%d/%d] %s\n", i+1, total, title)
+			fmt.Fprintln(out, w.T("installer.unattended.step", "step", i+1, "total", total, "title", title))
 		})
 		if err == nil {
 			break
 		}
-		fmt.Fprintln(out, installer.Explain(err))
-		fmt.Fprintf(out, "What failed: %v\n", err)
+		fmt.Fprintln(out, installer.Explain(w, err))
+		fmt.Fprintln(out, w.T("installer.unattended.what_failed", "error", err.Error()))
 		if dev, exportErr := s.ExportLog(ctx); exportErr == nil {
-			fmt.Fprintf(out, "The log is on %s as %s.\n", dev, installer.LogFile)
+			fmt.Fprintln(out, w.T("installer.progress.exported", "device", dev, "file", installer.LogFile))
 		}
-		if !waitForEnter(cmd, out, "Press Enter to try again.") {
+		if !waitForEnter(cmd, out, w.T("installer.unattended.press_enter")) {
 			return err
 		}
 	}
@@ -290,10 +293,11 @@ func showInstallPlan(cmd *cobra.Command, s *installer.Session, a *installer.Answ
 	if err != nil {
 		return err
 	}
-	for _, e := range machine.Erases(a) {
-		fmt.Fprintf(out, "Installing would erase %s.\n", e)
+	w := installer.WordsFor(a.Locale)
+	for _, e := range machine.Erases(w, a) {
+		fmt.Fprintln(out, w.T("installer.unattended.would_erase", "what", e))
 	}
-	fmt.Fprintln(out, "Installing would:")
+	fmt.Fprintln(out, w.T("installer.unattended.would"))
 	for i, st := range steps {
 		fmt.Fprintf(out, "%d. %s\n", i+1, st.Title)
 		effects, err := agent.PlannedEffects(st.Ops)
@@ -407,12 +411,12 @@ func terminalInstall(cmd *cobra.Command, b *system.Backend, source string, simul
 // installer: on port 443 of every address on the image, and on a free port
 // of the loopback address on the simulated image.
 func browserMode(env *consoleEnv, simulated bool) tui.Browser {
-	return func(ctx context.Context) (tui.BrowserMode, error) {
+	return func(ctx context.Context, locale string) (tui.BrowserMode, error) {
 		listen := ":443"
 		if simulated {
 			listen = "127.0.0.1:0"
 		}
-		srv, urls, err := browser.Launch(ctx, env, updates.Build().Version, listen)
+		srv, urls, err := browser.Launch(ctx, env, updates.Build().Version, listen, locale)
 		if err != nil {
 			return tui.BrowserMode{}, err
 		}

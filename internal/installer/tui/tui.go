@@ -35,8 +35,10 @@ type Env interface {
 }
 
 // Browser starts the browser mode and says how to reach it, or is nil
-// where the installer doesn't offer it.
-type Browser func(ctx context.Context) (BrowserMode, error)
+// where the installer doesn't offer it. locale is the installer's
+// language, which what the console says of the browser speaks, and which
+// the page offers the installed system first.
+type Browser func(ctx context.Context, locale string) (BrowserMode, error)
 
 // BrowserMode is a running browser mode as the console shows it.
 type BrowserMode struct {
@@ -77,11 +79,11 @@ const (
 
 // screen is one of the installer's screens.
 type screen interface {
-	title() string
+	title(m *Model) string
 	update(m *Model, msg tea.Msg) (screen, tea.Cmd)
 	view(m *Model) string
 	// help is the keys line at the foot of the screen.
-	help() string
+	help(m *Model) string
 }
 
 // Model is the installer's state.
@@ -114,6 +116,19 @@ func New(ctx context.Context, env Env, opts Options) *Model {
 	m.cur = &surveyScreen{}
 	return m
 }
+
+// words are the screens' words: in the language the answers give the
+// installed system, which the language screen chooses, or on the server's
+// console in the installed system's.
+func (m *Model) words() installer.Words {
+	if m.con != nil {
+		return installer.WordsFor(m.con.opts.Locale)
+	}
+	return installer.WordsFor(m.answers.Locale)
+}
+
+// t is a message of the installer's catalog in the screens' language.
+func (m *Model) t(key string, pairs ...any) string { return m.words().T(key, pairs...) }
 
 // Outcome is how the installer ended.
 func (m *Model) Outcome() Outcome { return m.outcome }
@@ -230,13 +245,13 @@ func (m *Model) View() string {
 	}
 	var b strings.Builder
 	if m.con != nil {
-		title := m.cur.title()
+		title := m.cur.title(m)
 		if title == "" {
 			title = m.con.status.Hostname
 		}
-		b.WriteString(m.st.header(title, m.opts.Version, width, true))
+		b.WriteString(m.st.header(m.t("installer.header.console"), title, m.opts.Version, width))
 	} else {
-		b.WriteString(m.st.header(m.cur.title(), m.opts.Version, width, false))
+		b.WriteString(m.st.header(m.t("installer.header.installer"), m.cur.title(m), m.opts.Version, width))
 	}
 	b.WriteString("\n\n")
 	body := m.cur.view(m)
@@ -251,20 +266,20 @@ func (m *Model) View() string {
 			b.WriteString("\n")
 		}
 	}
-	b.WriteString(m.st.dim(m.cur.help()))
+	b.WriteString(m.st.dim(m.cur.help(m)))
 	return b.String()
 }
 
 // surveyScreen waits for the survey of the machine.
 type surveyScreen struct{}
 
-func (*surveyScreen) title() string                            { return "Starting" }
+func (*surveyScreen) title(m *Model) string                    { return m.t("installer.survey.title") }
 func (*surveyScreen) update(*Model, tea.Msg) (screen, tea.Cmd) { return nil, nil }
-func (*surveyScreen) view(*Model) string {
-	return "Looking at this machine's disks and network ports…"
+func (*surveyScreen) view(m *Model) string {
+	return m.t("installer.survey.looking")
 }
-func (*surveyScreen) help() string          { return "" }
-func (s *failedSurveyScreen) title() string { return "Something is wrong" }
+func (*surveyScreen) help(*Model) string            { return "" }
+func (s *failedSurveyScreen) title(m *Model) string { return m.t("installer.survey.failed_title") }
 func (s *failedSurveyScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	if k, ok := msg.(tea.KeyMsg); ok {
 		switch k.String() {
@@ -279,8 +294,8 @@ func (s *failedSurveyScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 }
 
 func (s *failedSurveyScreen) view(m *Model) string {
-	return m.st.danger("The installer couldn't look at this machine:") + "\n\n" + wrap(s.err.Error(), 76) + "\n"
+	return m.st.danger(m.t("installer.survey.failed")) + "\n\n" + wrap(s.err.Error(), 76) + "\n"
 }
-func (s *failedSurveyScreen) help() string { return "Enter try again · q leave the installer" }
+func (s *failedSurveyScreen) help(m *Model) string { return m.t("installer.survey.failed_help") }
 
 type failedSurveyScreen struct{ err error }

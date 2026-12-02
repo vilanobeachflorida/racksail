@@ -28,6 +28,9 @@ import (
 // leaves its requests.
 const RequestsDir = "console-requests"
 
+// ErrPanelSilent is a request the panel didn't answer in time.
+var ErrPanelSilent = errors.New("the panel didn't answer; check that it runs on the status screen")
+
 // Console request actions.
 const (
 	// RequestReset asks for a sign-in link that lets a panel user choose
@@ -176,7 +179,7 @@ func (r Requests) Ask(ctx context.Context, req ConsoleRequest) (ConsoleResponse,
 		select {
 		case <-ctx.Done():
 			_ = os.Remove(reqPath)
-			return ConsoleResponse{}, errors.New("the panel didn't answer; check that it runs on the status screen")
+			return ConsoleResponse{}, ErrPanelSilent
 		case _, ok := <-changes:
 			if !ok {
 				changes, tick = nil, time.Tick(r.poll())

@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -27,36 +26,36 @@ type networkScreen struct {
 
 func newNetworkScreen(m *Model, repair bool) *networkScreen {
 	s := &networkScreen{repair: repair}
-	labels, values := []string{"The first with a link"}, []string{""}
+	labels, values := []string{m.t("installer.network.first_port")}, []string{""}
 	for _, p := range m.machine.Ports() {
-		state := "no link"
+		state := m.t("installer.network.no_link", "port", p.Name)
 		if p.Carrier {
-			state = "link"
+			state = m.t("installer.network.link", "port", p.Name)
 			if p.SpeedMbps > 0 {
-				state += fmt.Sprintf(", %d Mb/s", p.SpeedMbps)
+				state = m.t("installer.network.link_speed", "port", p.Name, "speed", p.SpeedMbps)
 			}
 		}
-		labels = append(labels, p.Name+" ("+state+")")
+		labels = append(labels, state)
 		id := p.Name
 		if p.MAC != "" {
 			id = strings.ToLower(p.MAC)
 		}
 		values = append(values, id)
 	}
-	port := choice("port", "Port", labels, values)
-	v4 := choice("ipv4", "IPv4", []string{"DHCP", "Static address"}, []string{"dhcp", "static"})
+	port := choice("port", m.t("installer.network.port"), labels, values)
+	v4 := choice("ipv4", m.t("installer.network.ipv4"), []string{m.t("installer.network.dhcp"), m.t("installer.network.static")}, []string{"dhcp", "static"})
 	static := func() bool { return v4.value() == "static" }
-	addr := text("address", "Address", "203.0.113.10/24", 43)
+	addr := text("address", m.t("installer.network.address"), "203.0.113.10/24", 43)
 	addr.shown = static
-	gw := text("gateway", "Gateway", "203.0.113.1", 39)
+	gw := text("gateway", m.t("installer.network.gateway"), "203.0.113.1", 39)
 	gw.shown = static
-	dns := text("dns", "DNS servers", "from DHCP", 200)
-	vlan := text("vlan", "VLAN", "none", 4)
-	v6 := choice("ipv6", "IPv6", []string{"Automatic", "Static address", "Off"}, []string{"auto", "static", "off"})
+	dns := text("dns", m.t("installer.network.dns"), m.t("installer.network.dns_placeholder"), 200)
+	vlan := text("vlan", m.t("installer.network.vlan"), m.t("installer.network.vlan_placeholder"), 4)
+	v6 := choice("ipv6", m.t("installer.network.ipv6"), []string{m.t("installer.network.automatic"), m.t("installer.network.static"), m.t("installer.network.off")}, []string{"auto", "static", "off"})
 	v6static := func() bool { return v6.value() == "static" }
-	addr6 := text("address6", "IPv6 address", "2001:db8::10/64", 64)
+	addr6 := text("address6", m.t("installer.network.address6"), "2001:db8::10/64", 64)
 	addr6.shown = v6static
-	gw6 := text("gateway6", "IPv6 gateway", "optional", 64)
+	gw6 := text("gateway6", m.t("installer.network.gateway6"), m.t("installer.network.optional"), 64)
 	gw6.shown = v6static
 	s.form.fields = []*field{port, v4, addr, gw, dns, vlan, v6, addr6, gw6}
 	n := m.answers.Network
@@ -79,11 +78,11 @@ func newNetworkScreen(m *Model, repair bool) *networkScreen {
 	return s
 }
 
-func (s *networkScreen) title() string {
+func (s *networkScreen) title(m *Model) string {
 	if s.repair {
-		return "Repair the network"
+		return m.t("installer.network.repair_title")
 	}
-	return "Network"
+	return m.t("installer.network.title")
 }
 
 type appliedMsg struct {
@@ -91,14 +90,14 @@ type appliedMsg struct {
 	err    error
 }
 
-func (*networkScreen) help() string {
-	return "↑↓ move · ←→ change · Enter next · Esc back"
+func (*networkScreen) help(m *Model) string {
+	return m.t("installer.help.change")
 }
 
 func (s *networkScreen) focus() tea.Cmd { return s.form.focusField() }
 
 // read turns the form into the network answer, marking what is wrong.
-func (s *networkScreen) read() (installer.Network, tea.Cmd) {
+func (s *networkScreen) read(m *Model) (installer.Network, tea.Cmd) {
 	f := &s.form
 	f.clearErrors()
 	n := installer.Network{Mode: f.value("ipv4"), Interface: f.value("port")}
@@ -106,26 +105,26 @@ func (s *networkScreen) read() (installer.Network, tea.Cmd) {
 		n.Address, n.Gateway = f.value("address"), f.value("gateway")
 		p, err := netip.ParsePrefix(n.Address)
 		if err != nil || !p.Addr().Is4() {
-			return n, f.fail("address", "Give the IPv4 address with its prefix length, such as 203.0.113.10/24.")
+			return n, f.fail("address", m.t("installer.network.address_invalid"))
 		}
 		gw, err := netip.ParseAddr(n.Gateway)
 		if err != nil || !gw.Is4() {
-			return n, f.fail("gateway", "Give the gateway's IPv4 address, such as 203.0.113.1.")
+			return n, f.fail("gateway", m.t("installer.network.gateway_invalid"))
 		}
 		if !p.Masked().Contains(gw) {
-			return n, f.fail("gateway", fmt.Sprintf("The gateway isn't on the network %s.", p.Masked()))
+			return n, f.fail("gateway", m.t("installer.network.gateway_off_network", "network", p.Masked().String()))
 		}
 	}
 	for _, d := range strings.FieldsFunc(f.value("dns"), func(r rune) bool { return r == ' ' || r == ',' }) {
 		if _, err := netip.ParseAddr(d); err != nil {
-			return n, f.fail("dns", fmt.Sprintf("%q isn't an address. Separate the servers with spaces.", d))
+			return n, f.fail("dns", m.t("installer.network.dns_invalid", "value", strconv.Quote(d)))
 		}
 		n.DNS = append(n.DNS, d)
 	}
 	if v := f.value("vlan"); v != "" {
 		id, err := strconv.Atoi(v)
 		if err != nil || id < 1 || id > 4094 {
-			return n, f.fail("vlan", "A VLAN is a number from 1 to 4094; leave it empty for none.")
+			return n, f.fail("vlan", m.t("installer.network.vlan_invalid"))
 		}
 		n.VLAN = id
 	}
@@ -134,11 +133,11 @@ func (s *networkScreen) read() (installer.Network, tea.Cmd) {
 	case "static":
 		n.IPv6 = &installer.IPv6{Mode: mode, Address: f.value("address6"), Gateway: f.value("gateway6")}
 		if p, err := netip.ParsePrefix(n.IPv6.Address); err != nil || !p.Addr().Is6() {
-			return n, f.fail("address6", "Give the IPv6 address with its prefix length, such as 2001:db8::10/64.")
+			return n, f.fail("address6", m.t("installer.network.address6_invalid"))
 		}
 		if n.IPv6.Gateway != "" {
 			if a, err := netip.ParseAddr(n.IPv6.Gateway); err != nil || !a.Is6() {
-				return n, f.fail("gateway6", "Give the IPv6 gateway's address, or leave it empty.")
+				return n, f.fail("gateway6", m.t("installer.network.gateway6_invalid"))
 			}
 		}
 	default:
@@ -154,7 +153,7 @@ func (s *networkScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	case appliedMsg:
 		s.busy = false
 		if msg.err != nil {
-			s.status = m.st.danger(wrap("The network wasn't changed: "+msg.err.Error(), 76))
+			s.status = m.st.danger(wrap(m.t("installer.network.change_failed", "error", consoleError(m, msg.err)), 76))
 			return nil, nil
 		}
 		m.con.uplink = &msg.change
@@ -163,12 +162,12 @@ func (s *networkScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	case repairedMsg:
 		s.busy = false
 		if msg.err != nil {
-			s.status = m.st.danger(wrap("The network wasn't repaired: "+msg.err.Error(), 76))
+			s.status = m.st.danger(wrap(m.t("installer.network.repair_failed", "error", msg.err.Error()), 76))
 			return nil, nil
 		}
 		cmd := m.goBack()
 		if r, ok := m.cur.(*rescueMenuScreen); ok {
-			r.status = m.st.success("The installed server's network is repaired. It takes effect when the server next starts.")
+			r.status = m.st.success(m.t("installer.network.repaired"))
 		}
 		return nil, cmd
 	case tea.KeyMsg:
@@ -183,18 +182,18 @@ func (s *networkScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	if !submit {
 		return nil, cmd
 	}
-	n, cmd := s.read()
+	n, cmd := s.read(m)
 	if cmd != nil {
 		return nil, cmd
 	}
 	if s.repair {
 		s.busy = true
-		s.status = "Repairing…"
+		s.status = m.t("installer.network.repairing")
 		return nil, func() tea.Msg { return repairedMsg{m.env.RepairNetwork(m.ctx, n)} }
 	}
 	if s.console {
 		s.busy = true
-		s.status = "Changing the network…"
+		s.status = m.t("installer.network.changing")
 		by, confirm := m.con.by, m.con.opts.Confirm
 		return nil, func() tea.Msg {
 			change, err := m.con.env.ApplyUplink(m.ctx, by, n, confirm)
@@ -209,16 +208,16 @@ func (s *networkScreen) view(m *Model) string {
 	var b strings.Builder
 	switch {
 	case s.repair:
-		b.WriteString(wrap("The installed server's uplink gets this configuration in place of the installer's. The network module's own settings, if it has any, still win for the ports they configure.", 76))
+		b.WriteString(wrap(m.t("installer.network.repair_intro"), 76))
 	case s.console:
-		b.WriteString(wrap(fmt.Sprintf("The server's uplink gets this configuration. If it cuts the server off, the old one comes back on its own unless you keep the new one within %s. The network module's settings still win for the ports they configure.", humanDuration(m.con.opts.Confirm)), 76))
+		b.WriteString(wrap(m.t("installer.network.console_intro", "wait", humanDuration(m.words(), m.con.opts.Confirm)), 76))
 	default:
-		b.WriteString(wrap("How this server reaches the network. DHCP suits most networks; a server with a fixed public address takes a static one.", 76))
+		b.WriteString(wrap(m.t("installer.network.intro"), 76))
 	}
 	b.WriteString("\n\n")
 	b.WriteString(s.form.view(m.st))
 	if addrs := liveAddresses(m.machine.Interfaces); addrs != "" && !s.repair {
-		b.WriteString("\n" + m.st.dim(wrap("Now: "+addrs, 76)) + "\n")
+		b.WriteString("\n" + m.st.dim(wrap(m.t("installer.network.now", "addresses", addrs), 76)) + "\n")
 	}
 	if s.status != "" {
 		b.WriteString("\n" + s.status + "\n")

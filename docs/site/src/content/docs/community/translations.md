@@ -7,7 +7,7 @@ Every word the panel shows comes from a message catalog, so translating it means
 
 ## Where the words live
 
-The catalogs are JSON files, one per part of the panel, each in a directory called `messages` beside the code that uses it. Those of the screens are in [ui/](https://github.com/vilanobeachflorida/racksail/tree/main/ui), each loaded with the screens that need it. Those of what the server writes itself, notifications, customer emails and the pages its sign-in shows in front of web interfaces, are built into the panel:
+The catalogs are JSON files, one per part of the panel, each in a directory called `messages` beside the code that uses it. Those of the screens are in [ui/](https://github.com/vilanobeachflorida/racksail/tree/main/ui), each loaded with the screens that need it. Those of what the server writes and shows itself, notifications, customer emails, the pages its sign-in shows in front of web interfaces, the installer and the server's own screen, are built into the panel:
 
 | Catalog | Holds |
 |---|---|
@@ -28,6 +28,7 @@ The catalogs are JSON files, one per part of the panel, each in a directory call
 | `ui/src/modules/containers/messages/card/en.json` | The words of the containers module's card on the home screen, which load with it, beside the module's catalogs that load with the shell |
 | `internal/notify/messages/en.json` | What emails and channel messages add to what they tell: how urgent it is, when it happened and what it's about, the link back to the panel and the footer |
 | `internal/edge/publishing/messages/en.json` | The pages people see while the panel signs them in to an app's or a VM's web interface, such as a refusal or a sign-in that expired |
+| `internal/installer/messages/en.json` | The installer's screens, the page of its browser mode and what an unattended install writes, and the server's own screen: its status, the menu for its admins, and the status SSH logins show |
 | `modules/hosting/messages/en.json` | What the hosting business module sends customers: its emails and the pages of suspended sites |
 
 Messages are written in the ICU message format that react-intl reads. A message names its placeholders, and says how a sentence changes with a number or a choice. A plural chooses among the forms your language has, as the Unicode CLDR's plural rules name them: `zero`, `one`, `two`, `few`, `many` and `other`, with `=0` and the like for exact numbers. Polish, for instance, writes `{count, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}`. The screens and the notifications choose the same form for the same number:
@@ -60,6 +61,8 @@ The sign-in pages of web interfaces use their translation, `internal/edge/publis
 
 Customer emails and suspension pages use `modules/hosting/messages/<tag>.json` in the language of each customer's emails.
 
+The installer uses its translation, `internal/installer/messages/<tag>.json`, in the language chosen on its **Welcome** screen, or given as `locale` in an [answers file](../../install/unattended/), and the installed server keeps that language: its own screen and the status SSH logins show speak the language `LANG` names in `/etc/default/locale`. The **Welcome** screen offers languages written in the Latin, Greek and Cyrillic scripts, the ones the Linux console has letters for. The page of the installer's [browser mode](../../install/browser/) follows the browser's languages, as the sign-in pages of web interfaces do, and what the server's screen says of it is in the screen's language.
+
 Notifications use their translation, `internal/notify/messages/<tag>.json`, for whoever reads them: the language a channel is set to, under **Settings → Notifications**, and for a person's own emails the language they chose in their profile. Their dates and numbers follow the conventions of English, German, French, Spanish, Italian and Portuguese; in other languages, dates are written as ISO 8601, such as 2026-03-02, which reads the same everywhere.
 
 Write the way the panel writes: plain words, sentence case and whole sentences in one message, so they can be reordered. [Voice](../../brand/voice/) has the guidelines.
@@ -75,7 +78,7 @@ In development they can be chosen like any language. `make e2e-pseudo` opens eve
 
 ## What stays in English
 
-The racksail command, the installer and the console speak English, and so does what an event says happened, which notifications pass on in the words of the language they're in. The API's error messages are English too, but people never need to read them in the panel, which has its own words for every code.
+The racksail command speaks English, and so do the installer's log and what it finds wrong with an answers file, and what an event says happened, which notifications pass on in the words of the language they're in. The API's error messages are English too, but people never need to read them in the panel, which has its own words for every code.
 
 ## Translate in Weblate
 

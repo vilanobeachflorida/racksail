@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -79,11 +80,13 @@ func newServer(t *testing.T, e Env) *Server {
 	return s
 }
 
-// client talks to the browser mode's handler as one browser would.
+// client talks to the browser mode's handler as one browser would, in the
+// languages lang names as an Accept-Language header does.
 type client struct {
 	t      *testing.T
 	h      http.Handler
 	addr   string
+	lang   string
 	cookie *http.Cookie
 }
 
@@ -94,6 +97,9 @@ func (c *client) do(method, path, contentType, body string) *httptest.ResponseRe
 	r.Header.Set("Origin", "https://192.0.2.10")
 	if contentType != "" {
 		r.Header.Set("Content-Type", contentType)
+	}
+	if c.lang != "" {
+		r.Header.Set("Accept-Language", c.lang)
 	}
 	if c.cookie != nil {
 		r.AddCookie(c.cookie)
@@ -132,7 +138,8 @@ func TestTheCodeSignsInOneBrowserOnce(t *testing.T) {
 	s := newServer(t, newEnv(t))
 	h := s.Handler()
 	alice := &client{t: t, h: h, addr: "192.0.2.50"}
-	if w := alice.do("GET", "/", "", ""); !strings.Contains(w.Body.String(), "Type the code the server's console shows") {
+	// The page's words are escaped as HTML, as the browser reads them.
+	if w := alice.do("GET", "/", "", ""); !strings.Contains(html.UnescapeString(w.Body.String()), "Type the code the server's console shows") {
 		t.Fatalf("page = %s", w.Body)
 	}
 	if code := alice.json("GET", "/api/machine", nil, nil); code != http.StatusUnauthorized {
@@ -290,7 +297,7 @@ func TestLaunchServesTLSWithTheShownFingerprint(t *testing.T) {
 	e := newEnv(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	s, urls, err := Launch(ctx, e, "1.2.3", "127.0.0.1:0")
+	s, urls, err := Launch(ctx, e, "1.2.3", "127.0.0.1:0", "en-US")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,5 +333,5 @@ func TestLaunchServesTLSWithTheShownFingerprint(t *testing.T) {
 	}
 	// An install the browser started outlives the mode; what it says then
 	// goes nowhere.
-	s.say("Racksail is installed.")
+	s.say("installer.browser.installed")
 }

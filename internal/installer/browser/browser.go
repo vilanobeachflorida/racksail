@@ -35,6 +35,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
@@ -66,7 +67,11 @@ type Server struct {
 	// Fingerprint is the SHA-256 fingerprint of the server's certificate,
 	// as browsers show it.
 	Fingerprint string
-	page        *template.Template
+	// Locale is the console's language, which what the console is told
+	// of the browser speaks, and which the page offers the installed
+	// system first; the page itself speaks the browser's.
+	Locale string
+	page   *template.Template
 
 	// updates carries what the browser does to the console. sayMu guards
 	// it with closed, so a line said after the mode stopped, as by an
@@ -101,6 +106,9 @@ type installRun struct {
 	Explain  string   `json:"explain,omitempty"`
 	Exported string   `json:"exported,omitempty"`
 	exported bool
+	// err is why the install failed, which each status explains in the
+	// language of the browser that asks.
+	err error
 }
 
 //go:embed page.html
@@ -243,10 +251,11 @@ func (s *Server) Stop() {
 	}
 }
 
-// say tells the console what the browser did, dropping the line when the
-// console is behind rather than holding up the browser.
-func (s *Server) say(format string, args ...any) {
-	line := fmt.Sprintf(format, args...)
+// say tells the console what the browser did, in the console's language,
+// dropping the line when the console is behind rather than holding up the
+// browser.
+func (s *Server) say(key string, pairs ...any) {
+	line := installer.WordsFor(s.Locale).T(key, pairs...)
 	s.sayMu.Lock()
 	defer s.sayMu.Unlock()
 	if s.closed {
@@ -317,14 +326,23 @@ func sameOrigin(r *http.Request) bool {
 	return strings.TrimPrefix(strings.TrimPrefix(origin, "https://"), "http://") == r.Host
 }
 
+// words are the page's words: in the browser's language, of those the
+// installer has a translation for.
+func (s *Server) words(r *http.Request) installer.Words {
+	return installer.WordsFor(string(i18n.Negotiate(r.Header.Get("Accept-Language"), installer.Messages().Locales())))
+}
+
+// keyboard is a layout the page offers, with its name.
+type keyboard struct{ Layout, Name string }
+
 func (s *Server) authed(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.signedIn(r) {
-			writeError(w, http.StatusUnauthorized, "Sign in with the code the server's console shows.")
+			writeError(w, http.StatusUnauthorized, s.words(r).T("installer.page.sign_in_first"))
 			return
 		}
 		if r.Method != http.MethodGet && (!sameOrigin(r) || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json")) {
-			writeError(w, http.StatusForbidden, "That request didn't come from the installer's page.")
+			writeError(w, http.StatusForbidden, s.words(r).T("installer.page.foreign_request"))
 			return
 		}
 		h(w, r)
@@ -353,9 +371,20 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request) {
 	locked := s.wrongAll >= maxWrongInAll
 	taken := s.session != ""
 	s.mu.Unlock()
+	words := s.words(r)
+	var keyboards []keyboard
+	for _, k := range installer.Keyboards {
+		keyboards = append(keyboards, keyboard{k, words.KeyboardName(k)})
+	}
+	locale := s.Locale
+	if installer.LanguageName(locale) == locale {
+		locale = installer.Languages[0].Tag
+	}
 	_ = s.page.Execute(w, map[string]any{
 		"SignedIn": s.signedIn(r), "Locked": locked, "Taken": taken, "Version": s.version,
 		"Error": r.URL.Query().Get("wrong") != "", "CSS": template.CSS(themeCSS()),
+		"W": words, "Lang": words.Tag(), "Dir": words.Direction(), "Words": installer.MessagesIn(words, "installer.page."),
+		"Languages": installer.Languages, "Locale": locale, "Keyboards": keyboards,
 	})
 }
 
@@ -366,34 +395,34 @@ func themeCSS() string {
 
 func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	if !sameOrigin(r) {
-		http.Error(w, "That request didn't come from the installer's page.", http.StatusForbidden)
+		http.Error(w, s.words(r).T("installer.page.foreign_request"), http.StatusForbidden)
 		return
 	}
 	addr := clientAddress(r)
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "The form couldn't be read.", http.StatusBadRequest)
+		http.Error(w, s.words(r).T("installer.page.bad_form"), http.StatusBadRequest)
 		return
 	}
 	s.mu.Lock()
 	switch {
 	case s.wrongAll >= maxWrongInAll:
 		s.mu.Unlock()
-		http.Error(w, "Too many wrong codes were tried. Start the browser mode again from the server's console for a new code.", http.StatusTooManyRequests)
+		http.Error(w, s.words(r).T("installer.page.locked"), http.StatusTooManyRequests)
 		return
 	case s.wrong[addr] >= maxWrongPerAddress:
 		s.mu.Unlock()
-		http.Error(w, "Too many wrong codes came from this address. Use the server's console instead, or start the browser mode again there.", http.StatusTooManyRequests)
+		http.Error(w, s.words(r).T("installer.page.address_locked"), http.StatusTooManyRequests)
 		return
 	case s.session != "":
 		s.mu.Unlock()
-		http.Error(w, "Another browser signed in with the code. The code works once; start the browser mode again from the console for a new one.", http.StatusConflict)
+		http.Error(w, s.words(r).T("installer.page.code_used"), http.StatusConflict)
 		return
 	}
 	if subtle.ConstantTimeCompare([]byte(normalizeCode(r.PostFormValue("code"))), []byte(s.code)) != 1 {
 		s.wrong[addr]++
 		s.wrongAll++
 		s.mu.Unlock()
-		s.say("A wrong code was tried from %s.", addr)
+		s.say("installer.browser.wrong_code", "address", addr)
 		http.Redirect(w, r, "/?wrong=1", http.StatusSeeOther)
 		return
 	}
@@ -408,7 +437,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	session := s.session
 	s.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: session, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLifetime.Seconds())})
-	s.say("A browser at %s signed in.", addr)
+	s.say("installer.browser.signed_in", "address", addr)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -448,7 +477,7 @@ func (s *Server) machine(w http.ResponseWriter, r *http.Request) {
 		for _, f := range m.Found {
 			for _, fd := range f.Disks {
 				if fd == d.Path {
-					dv.Holds = append(dv.Holds, f.Describe())
+					dv.Holds = append(dv.Holds, f.Describe(s.words(r)))
 					dv.Racksail = dv.Racksail || f.Racksail
 				}
 			}
@@ -477,7 +506,7 @@ func (s *Server) strength(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	score, problem := installer.Strength(in.Password, in.Username)
+	score, problem := installer.Strength(s.words(r), in.Password, in.Username)
 	writeJSON(w, http.StatusOK, map[string]any{"score": score, "problem": problem})
 }
 
@@ -485,6 +514,7 @@ func (s *Server) strength(w http.ResponseWriter, r *http.Request) {
 // password in place of its hash, which the server makes.
 type request struct {
 	Hostname string             `json:"hostname"`
+	Locale   string             `json:"locale"`
 	Keyboard string             `json:"keyboard"`
 	Network  installer.Network  `json:"network"`
 	Disks    installer.Disks    `json:"disks"`
@@ -501,9 +531,18 @@ type account struct {
 
 // answers turns the request into answers, checked as strictly as an
 // answers file.
-func (s *Server) answersFor(req request) (*installer.Answers, error) {
+func (s *Server) answersFor(words installer.Words, req request) (*installer.Answers, error) {
+	// The installed system gets a language the installer offers: the
+	// page's choice, else the console's.
+	locale := req.Locale
+	if installer.LanguageName(locale) == locale {
+		locale = s.Locale
+	}
+	if installer.LanguageName(locale) == locale {
+		locale = installer.Languages[0].Tag
+	}
 	a := &installer.Answers{
-		Format: 1, Mode: installer.ModeInstall, Locale: "en-US", Keyboard: req.Keyboard, Hostname: strings.ToLower(strings.TrimSpace(req.Hostname)),
+		Format: 1, Mode: installer.ModeInstall, Locale: locale, Keyboard: req.Keyboard, Hostname: strings.ToLower(strings.TrimSpace(req.Hostname)),
 		Network: req.Network, Disks: req.Disks, Restore: req.Restore,
 		Account: installer.Account{Username: req.Account.Username, GitHubKeys: req.Account.GitHubKeys},
 	}
@@ -516,14 +555,14 @@ func (s *Server) answersFor(req request) (*installer.Answers, error) {
 	for _, k := range req.Account.SSHKeys {
 		if k = strings.TrimSpace(k); k != "" {
 			if _, err := installer.ParseAuthorizedKeys([]byte(k), ""); err != nil {
-				return nil, fmt.Errorf("the SSH key %.20s… isn't a public key", k)
+				return nil, errors.New(words.T("installer.page.bad_ssh_key", "key", fmt.Sprintf("%.20s", k)))
 			}
 			a.Account.SSHKeys = append(a.Account.SSHKeys, strings.Join(strings.Fields(k), " "))
 		}
 	}
 	if req.Account.Password != "" {
-		if score, problem := installer.Strength(req.Account.Password, req.Account.Username); score == 0 {
-			return nil, errors.New("choose a stronger password: " + problem)
+		if score, problem := installer.Strength(words, req.Account.Password, req.Account.Username); score == 0 {
+			return nil, errors.New(words.T("installer.account.weak", "problem", problem))
 		}
 		hash, err := installer.HashPassword(req.Account.Password)
 		if err != nil {
@@ -544,7 +583,7 @@ func (s *Server) review(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	a, err := s.answersFor(req)
+	a, err := s.answersFor(s.words(r), req)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
@@ -558,7 +597,7 @@ func (s *Server) review(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"erases": nonNil(m.Erases(a))})
+	writeJSON(w, http.StatusOK, map[string]any{"erases": nonNil(m.Erases(s.words(r), a))})
 }
 
 func nonNil(v []string) []string {
@@ -574,7 +613,7 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	a, err := s.answersFor(req)
+	a, err := s.answersFor(s.words(r), req)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
@@ -582,7 +621,7 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	if s.run != nil && (s.run.State == "running" || s.run.State == "installed") {
 		s.mu.Unlock()
-		writeError(w, http.StatusConflict, "The install has already started.")
+		writeError(w, http.StatusConflict, s.words(r).T("installer.page.already_started"))
 		return
 	}
 	s.answers = a
@@ -600,7 +639,7 @@ func (s *Server) startInstall() {
 	s.run = run
 	a := *s.answers
 	s.mu.Unlock()
-	s.say("The browser started the install.")
+	s.say("installer.browser.started")
 	go func() {
 		err := s.env.Install(context.WithoutCancel(s.context()), &a, func(i, total int, title string) {
 			s.mu.Lock()
@@ -609,20 +648,20 @@ func (s *Server) startInstall() {
 			}
 			run.Step, run.Total, run.Title = i, total, title
 			s.mu.Unlock()
-			s.say("[%d/%d] %s", i+1, total, title)
+			s.say("installer.browser.step", "step", i+1, "total", total, "title", title)
 		})
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if err != nil {
-			run.State, run.Error, run.Explain = "failed", err.Error(), installer.Explain(err)
-			s.say("The install failed: %s", installer.Explain(err))
+			run.State, run.Error, run.err = "failed", err.Error(), err
+			s.say("installer.browser.install_failed", "explain", installer.Explain(installer.WordsFor(s.Locale), err))
 			return
 		}
 		if run.Title != "" {
 			run.Done = append(run.Done, run.Title)
 		}
 		run.State, run.Step = "installed", run.Total
-		s.say("Racksail is installed. The browser can restart the server.")
+		s.say("installer.browser.installed")
 	}()
 }
 
@@ -644,6 +683,9 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	run := *s.run
 	run.Done = append([]string{}, s.run.Done...)
+	if run.err != nil {
+		run.Explain = installer.Explain(s.words(r), run.err)
+	}
 	writeJSON(w, http.StatusOK, run)
 }
 
@@ -651,7 +693,7 @@ func (s *Server) retry(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	if s.run == nil || s.run.State != "failed" || s.answers == nil {
 		s.mu.Unlock()
-		writeError(w, http.StatusConflict, "There is no failed install to try again.")
+		writeError(w, http.StatusConflict, s.words(r).T("installer.page.nothing_to_retry"))
 		return
 	}
 	s.mu.Unlock()
@@ -664,7 +706,7 @@ func (s *Server) exportLog(w http.ResponseWriter, r *http.Request) {
 	run := s.run
 	if run == nil || run.State != "failed" {
 		s.mu.Unlock()
-		writeError(w, http.StatusConflict, "The log is exported when an install fails.")
+		writeError(w, http.StatusConflict, s.words(r).T("installer.page.export_when_failed"))
 		return
 	}
 	if run.exported {
@@ -676,9 +718,9 @@ func (s *Server) exportLog(w http.ResponseWriter, r *http.Request) {
 	run.exported = true
 	s.mu.Unlock()
 	dev, err := s.env.ExportLog(r.Context())
-	msg := "The log is on " + dev + " as " + installer.LogFile + "."
+	msg := s.words(r).T("installer.progress.exported", "device", dev, "file", installer.LogFile)
 	if err != nil {
-		msg = "The log couldn't be exported: " + err.Error()
+		msg = s.words(r).T("installer.progress.export_failed", "error", err.Error())
 	}
 	s.mu.Lock()
 	run.Exported = msg
@@ -691,17 +733,21 @@ func (s *Server) power(w http.ResponseWriter, r *http.Request) {
 		Action string `json:"action"`
 	}
 	if err := readJSON(r, &in); err != nil || (in.Action != "reboot" && in.Action != "poweroff") {
-		writeError(w, http.StatusBadRequest, "The action is reboot or poweroff.")
+		writeError(w, http.StatusBadRequest, s.words(r).T("installer.page.bad_action"))
 		return
 	}
 	s.mu.Lock()
 	running := s.run != nil && s.run.State == "running"
 	s.mu.Unlock()
 	if running {
-		writeError(w, http.StatusConflict, "The install is still running.")
+		writeError(w, http.StatusConflict, s.words(r).T("installer.page.still_running"))
 		return
 	}
-	s.say("The browser asked to %s the server.", map[string]string{"reboot": "restart", "poweroff": "shut down"}[in.Action])
+	if in.Action == "reboot" {
+		s.say("installer.browser.restart")
+	} else {
+		s.say("installer.browser.shutdown")
+	}
 	if err := s.env.Power(context.WithoutCancel(r.Context()), in.Action); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -712,8 +758,8 @@ func (s *Server) power(w http.ResponseWriter, r *http.Request) {
 // Launch starts a browser mode on listen, such as :443, for the machine env
 // surveys, and returns it with the addresses to open: one for each global
 // address of the machine's ports, or the listening address itself when it
-// names one.
-func Launch(ctx context.Context, env Env, version, listen string) (*Server, []string, error) {
+// names one. locale is the console's language.
+func Launch(ctx context.Context, env Env, version, listen, locale string) (*Server, []string, error) {
 	m, err := env.Survey(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -737,6 +783,7 @@ func Launch(ctx context.Context, env Env, version, listen string) (*Server, []st
 	if err != nil {
 		return nil, nil, err
 	}
+	srv.Locale = locale
 	if err := srv.Start(ctx, listen); err != nil {
 		return nil, nil, err
 	}

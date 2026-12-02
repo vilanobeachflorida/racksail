@@ -232,22 +232,28 @@ type Found struct {
 	Disks   []string `json:"disks"`
 }
 
-// Describe says what was found in a sentence.
-func (f Found) Describe() string {
-	what := map[string]string{
-		"linux_raid_member": "a software RAID member", "LVM2_member": "an LVM volume", "crypto_LUKS": "an encrypted volume",
-		"zfs_member": "a ZFS pool", "ntfs": "a Windows (NTFS) filesystem", "vfat": "a FAT filesystem",
-	}[f.FSType]
-	if what == "" {
-		what = "a " + f.FSType + " filesystem"
+// foundWords are the catalog's words for the filesystems found on disks.
+var foundWords = map[string]string{
+	"linux_raid_member": "installer.found.raid", "LVM2_member": "installer.found.lvm", "crypto_LUKS": "installer.found.luks",
+	"zfs_member": "installer.found.zfs", "ntfs": "installer.found.ntfs", "vfat": "installer.found.vfat",
+}
+
+// Describe says what was found in a phrase in the words' language.
+func (f Found) Describe(w Words) string {
+	var what string
+	switch key, ok := foundWords[f.FSType]; {
+	case f.Racksail:
+		what = w.T("installer.found.racksail")
+	case ok:
+		what = w.T(key)
+	default:
+		what = w.T("installer.found.filesystem", "type", f.FSType)
 	}
-	if f.Racksail {
-		what = "a Racksail system"
-	}
+	devices := strings.Join(f.Devices, ", ")
 	if f.Label != "" && !f.Racksail {
-		what += " labelled " + f.Label
+		return w.T("installer.found.labelled_on", "what", what, "label", f.Label, "devices", devices)
 	}
-	return what + " on " + strings.Join(f.Devices, ", ")
+	return w.T("installer.found.on", "what", what, "devices", devices)
 }
 
 // Existing lists the data on the machine's disks other than the running

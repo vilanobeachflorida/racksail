@@ -10,8 +10,8 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
-// welcomeScreen is the first screen: the mark, the keyboard layout and
-// what to do.
+// welcomeScreen is the first screen: the mark, the language and keyboard
+// layout, and what to do.
 type welcomeScreen struct {
 	menu menu
 }
@@ -19,27 +19,26 @@ type welcomeScreen struct {
 func newWelcome(m *Model) *welcomeScreen {
 	w := &welcomeScreen{}
 	w.menu.items = append(w.menu.items,
-		menuItem{key: "install", label: "Install Racksail", note: "erases the disks you choose"},
-		menuItem{key: "restore", label: "Restore a server from its backup", note: "installs, then brings a server back"},
+		menuItem{key: "install", label: m.t("installer.welcome.install"), note: m.t("installer.welcome.install_note")},
+		menuItem{key: "restore", label: m.t("installer.welcome.restore"), note: m.t("installer.welcome.restore_note")},
 	)
 	if len(m.machine.Rescuable()) > 0 {
-		w.menu.items = append(w.menu.items, menuItem{key: "rescue", label: "Rescue an installed server", note: "shell, password, network"})
+		w.menu.items = append(w.menu.items, menuItem{key: "rescue", label: m.t("installer.welcome.rescue"), note: m.t("installer.welcome.rescue_note")})
 	}
 	if m.opts.Browser != nil {
-		w.menu.items = append(w.menu.items, menuItem{key: "browser", label: "Install from a browser", note: "on another computer"})
+		w.menu.items = append(w.menu.items, menuItem{key: "browser", label: m.t("installer.welcome.browser"), note: m.t("installer.welcome.browser_note")})
 	}
 	w.menu.items = append(w.menu.items,
-		menuItem{key: "keyboard", label: "Keyboard layout", note: m.answers.Keyboard},
-		menuItem{key: "reboot", label: "Restart"},
-		menuItem{key: "poweroff", label: "Shut down"},
+		menuItem{key: "language", label: m.t("installer.welcome.language"), note: installer.LanguageName(m.answers.Locale)},
+		menuItem{key: "keyboard", label: m.t("installer.welcome.keyboard"), note: m.words().KeyboardName(m.answers.Keyboard)},
+		menuItem{key: "reboot", label: m.t("installer.welcome.restart")},
+		menuItem{key: "poweroff", label: m.t("installer.welcome.shutdown")},
 	)
 	return w
 }
 
-func (*welcomeScreen) title() string { return "Welcome" }
-func (*welcomeScreen) help() string {
-	return "↑↓ choose · Enter go on · Ctrl+C leave the installer"
-}
+func (*welcomeScreen) title(m *Model) string { return m.t("installer.welcome.title") }
+func (*welcomeScreen) help(m *Model) string  { return m.t("installer.welcome.help") }
 
 func (w *welcomeScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -65,6 +64,8 @@ func (w *welcomeScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	case "browser":
 		m.status = ""
 		return nil, m.go2(newBrowserScreen(m))
+	case "language":
+		return nil, m.go2(newLanguageScreen(m))
 	case "keyboard":
 		return nil, m.go2(newKeyboardScreen(m))
 	case "reboot", "poweroff":
@@ -78,14 +79,7 @@ func (w *welcomeScreen) view(m *Model) string {
 	var b strings.Builder
 	mark := m.opts.Palette.Mark(theme.MarkSmall, m.st.depth)
 	lines := strings.Split(strings.TrimRight(mark, "\n"), "\n")
-	intro := []string{
-		"",
-		m.st.bold("Welcome to Racksail."),
-		"",
-		"This installs Debian 13 and Racksail on this",
-		"machine's disks, and gives you the panel's",
-		"address to open in a browser once it restarts.",
-	}
+	intro := append([]string{"", m.st.bold(m.t("installer.welcome.heading")), ""}, strings.Split(wrap(m.t("installer.welcome.intro"), 46), "\n")...)
 	for i := 0; i < len(lines) || i < len(intro); i++ {
 		left := strings.Repeat(" ", 16)
 		if i < len(lines) {
@@ -114,14 +108,51 @@ func power(m *Model, action string) tea.Cmd {
 	}
 }
 
-// keyboards are the layouts the keyboard screen offers, as console-setup
-// names them, with the languages they are for.
-var keyboards = [][2]string{
-	{"us", "English (US)"}, {"gb", "English (UK)"}, {"de", "German"}, {"fr", "French"}, {"es", "Spanish"},
-	{"it", "Italian"}, {"pt", "Portuguese"}, {"br", "Portuguese (Brazil)"},
-	{"nl", "Dutch"}, {"be", "Belgian"}, {"ch", "Swiss"}, {"at", "Austrian"}, {"se", "Swedish"}, {"no", "Norwegian"},
-	{"dk", "Danish"}, {"fi", "Finnish"}, {"pl", "Polish"}, {"cz", "Czech"}, {"hu", "Hungarian"}, {"ru", "Russian"},
-	{"ua", "Ukrainian"}, {"tr", "Turkish"}, {"jp", "Japanese"}, {"kr", "Korean"},
+// scrolled draws a long menu around its cursor, so the list stays within a
+// console's 25 lines.
+func scrolled(mn menu, rows int, st styles) string {
+	start := 0
+	if mn.cursor >= rows {
+		start = mn.cursor - rows + 1
+	}
+	window := menu{items: mn.items[start:min(start+rows, len(mn.items))], cursor: mn.cursor - start}
+	return window.view(st)
+}
+
+// languageScreen picks the language of the installer's screens, which the
+// installed system takes too. The languages are named in their own words,
+// so anyone finds theirs whatever the screen is in.
+type languageScreen struct {
+	menu menu
+}
+
+func newLanguageScreen(m *Model) *languageScreen {
+	l := &languageScreen{}
+	for i, lang := range installer.Languages {
+		l.menu.items = append(l.menu.items, menuItem{key: lang.Tag, label: lang.Name, note: lang.Tag})
+		if strings.EqualFold(lang.Tag, m.answers.Locale) {
+			l.menu.cursor = i
+		}
+	}
+	return l
+}
+
+func (*languageScreen) title(m *Model) string { return m.t("installer.language.title") }
+func (*languageScreen) help(m *Model) string  { return m.t("installer.language.help") }
+
+func (l *languageScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
+	if k, ok := msg.(tea.KeyMsg); ok && k.String() == "esc" {
+		return nil, m.goBack()
+	}
+	if tag := l.menu.update(msg); tag != "" {
+		m.answers.Locale = tag
+		m.home()
+	}
+	return nil, nil
+}
+
+func (l *languageScreen) view(m *Model) string {
+	return wrap(m.t("installer.language.intro"), 76) + "\n\n" + scrolled(l.menu, 16, m.st)
 }
 
 // keyboardScreen picks the keyboard layout, for this console and the
@@ -132,17 +163,18 @@ type keyboardScreen struct {
 
 func newKeyboardScreen(m *Model) *keyboardScreen {
 	k := &keyboardScreen{}
-	for i, kb := range keyboards {
-		k.menu.items = append(k.menu.items, menuItem{key: kb[0], label: kb[1], note: kb[0]})
-		if kb[0] == m.answers.Keyboard {
+	w := m.words()
+	for i, layout := range installer.Keyboards {
+		k.menu.items = append(k.menu.items, menuItem{key: layout, label: w.KeyboardName(layout), note: layout})
+		if layout == m.answers.Keyboard {
 			k.menu.cursor = i
 		}
 	}
 	return k
 }
 
-func (*keyboardScreen) title() string { return "Keyboard" }
-func (*keyboardScreen) help() string  { return "↑↓ choose · Enter use it · Esc back" }
+func (*keyboardScreen) title(m *Model) string { return m.t("installer.keyboard.title") }
+func (*keyboardScreen) help(m *Model) string  { return m.t("installer.keyboard.help") }
 
 type keyboardSetMsg struct {
 	layout string
@@ -155,7 +187,7 @@ func (k *keyboardScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 		m.answers.Keyboard = msg.layout
 		m.home()
 		if msg.err != nil {
-			m.status = "This console kept its layout (" + msg.err.Error() + "); the installed server still gets " + msg.layout + "."
+			m.status = m.t("installer.keyboard.kept", "error", msg.err.Error(), "layout", m.words().KeyboardName(msg.layout))
 		}
 		return nil, nil
 	case tea.KeyMsg:
@@ -170,13 +202,5 @@ func (k *keyboardScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 }
 
 func (k *keyboardScreen) view(m *Model) string {
-	// The list scrolls so the chosen layout stays within a console's 25
-	// lines.
-	const rows = 16
-	start := 0
-	if k.menu.cursor >= rows {
-		start = k.menu.cursor - rows + 1
-	}
-	window := menu{items: k.menu.items[start:min(start+rows, len(k.menu.items))], cursor: k.menu.cursor - start}
-	return "Choose the keyboard you type on. The installed server uses it too.\n\n" + window.view(m.st)
+	return m.t("installer.keyboard.intro") + "\n\n" + scrolled(k.menu, 16, m.st)
 }
