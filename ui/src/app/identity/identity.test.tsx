@@ -285,8 +285,9 @@ describe("confirming it's you", () => {
     expect(password).toBe("my password");
   });
 
-  it("asks before a new email address and saves it once confirmed", async () => {
+  it("previews a new email address, and asks before saving it", async () => {
     let confirmed = false;
+    const previewed: unknown[] = [];
     const saved: unknown[] = [];
     const me = {
       id: "user_1",
@@ -316,13 +317,42 @@ describe("confirming it's you", () => {
       "GET /api/v1/session": () => json(ada),
       "GET /api/v1/me": () => json(me),
       "PUT /api/v1/me": async (r) => {
-        if (!confirmed) {
+        const dryRun = new URL(r.url).searchParams.get("dryRun") === "true";
+        // A preview never asks to confirm it's you; applying a new address does.
+        if (!dryRun && !confirmed) {
           return problem(403, "auth.step_up_required");
         }
-        saved.push(await r.json());
+        (dryRun ? previewed : saved).push(await r.json());
         return json(
-          { id: "chg_1", title: "Change your profile", state: "applying", changes: [] },
-          202,
+          {
+            id: dryRun ? "chg_preview" : "chg_1",
+            title: "Change your profile",
+            state: dryRun ? "planned" : "applying",
+            dryRun,
+            risk: "low",
+            createdAt: "2026-10-15T10:00:00Z",
+            estimate: { downloadBytes: 0, diskBytes: 0, memoryBytes: 0 },
+            changes: [
+              {
+                op: "action",
+                kind: "core.user",
+                id: "user_1",
+                action: "update_profile",
+                scope: { level: "server" },
+                diff: [
+                  {
+                    path: "email",
+                    op: "replace",
+                    before: "ada@example.com",
+                    after: "ada@example.org",
+                  },
+                ],
+                source: { type: "request" },
+              },
+            ],
+            effects: [],
+          },
+          dryRun ? 200 : 202,
         );
       },
       "POST /api/v1/session/step-up": () => {
@@ -334,16 +364,23 @@ describe("confirming it's you", () => {
     const address = await screen.findByLabelText("Email address");
     await userEvent.clear(address);
     await userEvent.type(address, "ada@example.org");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
+    // The preview is the change set of a dry run; nothing is saved yet.
+    const preview = await screen.findByRole("dialog", { name: "Change your details" });
+    expect(await within(preview).findByText("ada@example.org")).toBeInTheDocument();
+    const profile = { name: "Ada Lovelace", email: "ada@example.org", locale: "" };
+    expect(previewed).toEqual([profile]);
+    expect(saved).toEqual([]);
+    await userEvent.click(within(preview).getByRole("button", { name: "Apply" }));
     const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
     await userEvent.type(
       within(dialog).getByLabelText("Password", { selector: "input" }),
       "my password",
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
-    await waitFor(() =>
-      expect(saved).toEqual([{ name: "Ada Lovelace", email: "ada@example.org", locale: "" }]),
-    );
+    await waitFor(() => expect(saved).toEqual([profile]));
+    expect(await screen.findByText("Your details are saved.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Change your details" })).not.toBeInTheDocument();
   });
 
   it("gives up when the person doesn't confirm", async () => {

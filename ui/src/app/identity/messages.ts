@@ -314,6 +314,7 @@ export const t = {
   profileFailed: m("identity.profileFailed"),
   profileHome: m("identity.profileHome"),
   profileRoles: m("identity.profileRoles"),
+  profilePreview: m("identity.profilePreview"),
   profileSaved: m("identity.profileSaved"),
   profileTitle: m("identity.profileTitle"),
   profileUsernameHelp: m("identity.profileUsernameHelp"),
