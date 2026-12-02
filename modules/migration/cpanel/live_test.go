@@ -690,6 +690,76 @@ func TestLiveHomeReadCutShort(t *testing.T) {
 	}
 }
 
+// What find and du can't read of a live home the plan says, a warning for
+// each read, but not what isn't there, as bravo's .autorespond/ isn't, and
+// the rest of the home is read all the same.
+func TestLiveHomeUnreadable(t *testing.T) {
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	l := newLiveServer(t, nil)
+	l.sim.AddAccount("bravo", "bravo.example")
+	l.src.Sim.Failing = []string{"/home/acme/public_html/shop"}
+	inv, err := l.open(t, 1<<30).Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{
+		"acme's home couldn't all be listed, so the plan may be missing some of its mailboxes, their settings or what its .htaccess files say: " +
+			"find: '/home/acme/public_html/shop': Input/output error (and 1 more)",
+		"acme's sites and mail couldn't all be sized, so the plan may give them less room than they take: " +
+			"du: cannot read directory '/home/acme/public_html/shop': Input/output error (and 1 more)",
+	} {
+		if !warned(inv, w) {
+			t.Errorf("no warning of %q among %+v", w, inv.Warnings)
+		}
+	}
+	for _, w := range inv.Warnings {
+		if strings.Contains(w.Message, "couldn't all be") && !strings.HasPrefix(w.Message, "acme's ") {
+			t.Errorf("a warning of what isn't there: %s", w.Message)
+		}
+	}
+	var acme, bravo []capabilities.ArchiveItem
+	for _, acct := range inv.Accounts {
+		switch acct.Account.Slug {
+		case "acme":
+			acme = acct.Items
+		case "bravo":
+			bravo = acct.Items
+		}
+	}
+	for _, key := range []string{"mailbox:jo@example.com", "autoresponder:sales@example.com"} {
+		if find(acme, key) == nil {
+			t.Errorf("no %s", key)
+		}
+	}
+	if site := find(acme, "site:example.com"); site == nil || site.Data[0].SizeBytes == 0 {
+		t.Errorf("example.com's files: %+v", site)
+	}
+	if find(bravo, "mailbox:info@bravo.example") == nil {
+		t.Errorf("bravo's items: %+v", bravo)
+	}
+}
+
+func TestUnread(t *testing.T) {
+	for _, c := range []struct {
+		res  remote.RunOutput
+		want []string
+	}{
+		{remote.RunOutput{}, nil},
+		{remote.RunOutput{Stderr: "find: '/home/acme/.autorespond': No such file or directory", ExitCode: 1}, nil},
+		{remote.RunOutput{Stderr: "find: '/home/acme/.autorespond': No such file or directory\nfind: '/home/acme/mail/example.com': Permission denied", ExitCode: 1},
+			[]string{"find: '/home/acme/mail/example.com': Permission denied"}},
+		// Run keeps the start of what is printed as errors, which may cut
+		// the last line.
+		{remote.RunOutput{Stderr: strings.Repeat("du: cannot access '/home/acme/mail/gone': No such file or directory\n", 70)[:remote.MaxStderr], ExitCode: 1}, nil},
+		{remote.RunOutput{ExitCode: 137}, []string{"it exited with 137"}},
+	} {
+		if got := unread(c.res); !slices.Equal(got, c.want) {
+			t.Errorf("unread(%+v) = %q, want %q", c.res, got, c.want)
+		}
+	}
+}
+
 // MariaDB before 10.4 and MySQL before 5.7 keep a database user's hash in
 // Password rather than authentication_string, so on such a server that is
 // where the scan and the secrets read it.
