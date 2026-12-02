@@ -50,7 +50,7 @@ function MailCardBody() {
         })}
       </p>
       {count === 0 && allowed(`${kinds.domain}.create`) ? (
-        <Button asChild size="sm" className="self-start">
+        <Button asChild size="sm" variant="outline" className="self-start">
           <Link to="/mail/domains/new">
             <Plus aria-hidden="true" />
             {intl.formatMessage(t("mail.domains.add"))}

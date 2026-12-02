@@ -36,7 +36,7 @@ export default function BusinessCard() {
           <>
             <p className="text-sm">{t(m("hosting.cards.accounts"), { count: 0, active: 0 })}</p>
             {can("core.account.create") ? (
-              <Button asChild size="sm" className="self-start">
+              <Button asChild size="sm" variant="outline" className="self-start">
                 <Link to="/hosting/open">
                   <Plus aria-hidden="true" />
                   {t(m("hosting.open.title"))}
