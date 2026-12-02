@@ -184,12 +184,21 @@ func stopped(ctx context.Context) error {
 // Reconcile brings one resource in line with its desired state and verifies
 // the result with the plan's health checks.
 func (r *Runner) Reconcile(ctx context.Context, id store.ID, progress Progress) error {
-	return r.reconcile(ctx, id, progress, false)
+	return r.reconcile(ctx, id, progress, false, false)
+}
+
+// Resync reconciles one resource as the periodic resync does: what its
+// plan changes on a resource that was ready had drifted, so the resource
+// is marked and <kind>.drifted is published.
+func (r *Runner) Resync(ctx context.Context, id store.ID) error {
+	return r.reconcile(ctx, id, nil, false, true)
 }
 
 // reconcile does the work of Reconcile. background says the queue started
-// it, rather than a change set's apply job, which reports failures itself.
-func (r *Runner) reconcile(ctx context.Context, id store.ID, progress Progress, background bool) error {
+// it, rather than a change set's apply job, which reports failures itself;
+// findDrift says it was queued only to put back what drifted, so what it
+// changes on a resource that was ready is reported as drift.
+func (r *Runner) reconcile(ctx context.Context, id store.ID, progress Progress, background, findDrift bool) error {
 	unlock, err := r.locks.lock(ctx, id)
 	if err != nil {
 		// Its context ended while another reconcile of the resource ran;
@@ -220,7 +229,7 @@ func (r *Runner) reconcile(ctx context.Context, id store.ID, progress Progress, 
 		return err
 	}
 	r.stats.running.Add(1)
-	err = r.reconcileResource(ctx, res, rec, progress)
+	err = r.reconcileResource(ctx, res, rec, progress, findDrift)
 	r.stats.running.Add(-1)
 	r.stats.reconciles.Add(1)
 	if err != nil {
@@ -230,14 +239,16 @@ func (r *Runner) reconcile(ctx context.Context, id store.ID, progress Progress, 
 	return err
 }
 
-func (r *Runner) reconcileResource(ctx context.Context, res *store.Resource, rec Reconciler, progress Progress) error {
+func (r *Runner) reconcileResource(ctx context.Context, res *store.Resource, rec Reconciler, progress Progress, findDrift bool) error {
 	st, err := res.CommonStatus()
 	if err != nil {
 		st = store.Status{}
 	}
 	pending := res.Deleted() || st.ObservedGeneration < res.Generation
 	// A resource whose generation was applied before and is still ready
-	// should need nothing; whatever its plan changes now had drifted.
+	// should need nothing when the resync or a drift report asks; whatever
+	// its plan changes then had drifted. What something it depends on
+	// asked for, or a change set's job carries out, is no drift.
 	inSync := !pending && st.Phase == store.PhaseReady
 	wasDrifted := st.IsTrue(ConditionDrifted)
 	// What a reconcile found is recorded even when its context ends, as
@@ -262,7 +273,7 @@ func (r *Runner) reconcileResource(ctx context.Context, res *store.Resource, rec
 	}
 	ex := &executor{client: client, owner: res.ID, progress: progress, agents: r.AgentFor}
 	status, applyErr := rec.Apply(ctx, req, plan, ex)
-	drifted := inSync && applyErr == nil && len(ex.changed) > 0
+	drifted := findDrift && inSync && applyErr == nil && len(ex.changed) > 0
 	if status != nil {
 		raw, err := json.Marshal(status)
 		if err != nil {
@@ -296,7 +307,7 @@ func (r *Runner) reconcileResource(ctx context.Context, res *store.Resource, rec
 		r.publish(ctx, res, events.Event{
 			Type: res.Kind + ".drifted", Severity: events.SeverityWarning,
 			Message: "The server no longer matched these settings; Racksail put them back.",
-		}, events.Drift{Source: "resync", Corrected: true, Changes: ex.changed})
+		}, events.Drift{Source: reasonResync, Corrected: true, Changes: ex.changed})
 	}
 	if res.Deleted() {
 		return r.purge(ctx, res.ID)
