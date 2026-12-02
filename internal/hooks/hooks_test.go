@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -512,15 +513,17 @@ func TestModifyHookFailuresWithCodes(t *testing.T) {
 	ctx := context.Background()
 	refuse := i18n.Define("hookstest.refuse", http.StatusUnprocessableEntity, "No.")
 	down := i18n.Define("hookstest.down", http.StatusBadGateway, "The provider is down.")
-	var answer func(ctx context.Context) error
+	// A hook that ran out of time may still be reading the answer when
+	// the next run sets its own.
+	var answer atomic.Pointer[func(ctx context.Context) error]
 	r := newRegistry()
 	if err := r.Register(Registration{Point: "web.site.create.plan", Kind: Modify, Owner: "module:web", Failure: Block, Deadline: 20 * time.Millisecond,
-		OnModify: func(ctx context.Context, c *Context) error { return answer(ctx) }}); err != nil {
+		OnModify: func(ctx context.Context, c *Context) error { return (*answer.Load())(ctx) }}); err != nil {
 		t.Fatal(err)
 	}
 	runner := &Runner{Registry: r}
 	run := func(fn func(ctx context.Context) error) error {
-		answer = fn
+		answer.Store(&fn)
 		return runner.Modify(ctx, "web.site.create.plan", testChangeSet(), []int{0})
 	}
 	slow := func(ctx context.Context) error {
