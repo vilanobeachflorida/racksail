@@ -153,6 +153,44 @@ func TestEdgeRules(t *testing.T) {
 	}
 }
 
+// Bots a site counts in a class besides those Racksail knows reach the
+// edge, which tells clients apart by them, and those counted as AI
+// crawlers are asked to stay out by robots.txt's block-ai mode, once each.
+func TestEdgeRulesAddedBots(t *testing.T) {
+	rules := SiteRules{
+		Bots:   &BotRules{UserAgents: BotUserAgents{AI: []string{"Helper-User", "gptbot"}, Other: []string{"Fetcher/2"}}},
+		Robots: &RobotsRule{Mode: "block-ai"},
+	}
+	r, err := edgeRules(rules, ruleContext{SiteName: "Shop", Now: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Validate(); err != nil {
+		t.Fatalf("the edge refuses the rules: %v", err)
+	}
+	if r.Bots == nil || !slices.Equal(r.Bots.UserAgents.AI, []string{"Helper-User", "gptbot"}) || !slices.Equal(r.Bots.UserAgents.Other, []string{"Fetcher/2"}) {
+		t.Fatalf("the edge's bot policy = %+v", r.Bots)
+	}
+	if got := r.Bots.UserAgents.Classify("Helper-User/1.0; +helper-user@example.com"); got != edge.BotAI {
+		t.Errorf("the added crawler is %s at the edge", got)
+	}
+	var robots string
+	for _, a := range r.Answers {
+		if a.Path == "/robots.txt" {
+			robots = a.Body
+		}
+	}
+	if !strings.Contains(robots, "User-agent: Helper-User\n") || strings.Count(strings.ToLower(robots), "user-agent: gptbot\n") != 1 || strings.Contains(robots, "Fetcher/2") {
+		t.Errorf("robots.txt keeping AI crawlers out:\n%s", robots)
+	}
+	if !strings.HasSuffix(robots, "Disallow: /\n\nUser-agent: *\nAllow: /\n") {
+		t.Errorf("robots.txt lets everyone else in:\n%s", robots)
+	}
+	if got := robotsTxt(&RobotsRule{Mode: "block-all"}, []string{"Helper-User"}); got != "User-agent: *\nDisallow: /\n" {
+		t.Errorf("robots.txt keeping every crawler out = %q", got)
+	}
+}
+
 // Specs that can't work are refused before anything is planned.
 func TestValidateSite(t *testing.T) {
 	ok := SiteSpec{Name: "shop", Domains: []SiteDomain{{Name: "shop.example.com"}}, Stack: StackNode, Port: 30000,
@@ -177,6 +215,9 @@ func TestValidateSite(t *testing.T) {
 		"a bad schedule":    func(s *SiteSpec) { s.Schedules = []Schedule{{Name: "x", When: "every day", Command: "node x.js"}} },
 		"an unknown line":   func(s *SiteSpec) { s.Runtime.Version = "7" },
 		"a bad repository":  func(s *SiteSpec) { s.Source = SiteSource{Type: SourceGit, Git: GitSource{URL: "file:///etc"}} },
+		"a bot's bad name": func(s *SiteSpec) {
+			s.Rules.Bots = &BotRules{UserAgents: BotUserAgents{AI: []string{"Helper\nDisallow: /"}}}
+		},
 	} {
 		if err := check(change); err == nil {
 			t.Errorf("%s was accepted", name)

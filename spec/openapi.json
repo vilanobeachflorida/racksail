@@ -46411,7 +46411,7 @@
         "additionalProperties": false,
         "properties": {
           "ai": {
-            "description": "AI crawlers, which collect pages for training and answering questions: allow, limit or block; allowed when left out",
+            "description": "AI crawlers, which collect pages for training and answering questions: allow, limit or block; allowed when left out. Racksail knows many by their user agents but not every one; the site's rules can add others",
             "enum": [
               "",
               "allow",
@@ -70723,7 +70723,7 @@
         "additionalProperties": false,
         "properties": {
           "ai": {
-            "description": "AI crawlers, which collect pages for training and answering questions",
+            "description": "AI crawlers, which collect pages for training and answering questions. Racksail knows many by their user agents but not every one: add others to userAgents.ai",
             "enum": [
               "allow",
               "limit",
@@ -70755,6 +70755,49 @@
               "block"
             ],
             "type": "string"
+          },
+          "userAgents": {
+            "$ref": "#/components/schemas/WebBotUserAgents",
+            "description": "Bots counted in a class besides those Racksail knows, by a name their user agents hold"
+          }
+        },
+        "type": "object"
+      },
+      "WebBotUserAgents": {
+        "additionalProperties": false,
+        "properties": {
+          "ai": {
+            "description": "Names counted as AI crawlers, matching a user agent that contains them, whatever the case; robots.txt's block-ai mode asks them to stay out too",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "other": {
+            "description": "Names counted as other bots, matching a user agent that contains them, whatever the case",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "search": {
+            "description": "Names counted as search engines, matching a user agent that contains them, whatever the case",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "type": "object"

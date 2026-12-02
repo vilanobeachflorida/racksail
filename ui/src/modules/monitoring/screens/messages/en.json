@@ -359,7 +359,7 @@
   "monitoring.bots.class.ai": "AI crawlers",
   "monitoring.bots.class.other": "Other bots",
   "monitoring.bots.class.search.help": "Google, Bing and other search engines.",
-  "monitoring.bots.class.ai.help": "Crawlers that collect pages for training and answering questions.",
+  "monitoring.bots.class.ai.help": "Crawlers that collect pages for training and answering questions. The edge knows many by their user agents but not every one; add others in the site's rules, under its bots.",
   "monitoring.bots.class.other.help": "Scrapers, scripts and other automated clients.",
   "monitoring.bots.action.allow": "Let them in",
   "monitoring.bots.action.limit": "Limit how often they ask",

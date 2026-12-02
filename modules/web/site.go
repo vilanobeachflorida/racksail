@@ -352,10 +352,22 @@ type MaintenanceRule struct {
 // BotRules say what happens to each class of bot.
 type BotRules struct {
 	Search string `json:"search,omitempty" enum:"allow,limit,block" doc:"Search engines such as Google and Bing"`
-	AI     string `json:"ai,omitempty" enum:"allow,limit,block" doc:"AI crawlers, which collect pages for training and answering questions"`
+	AI     string `json:"ai,omitempty" enum:"allow,limit,block" doc:"AI crawlers, which collect pages for training and answering questions. Racksail knows many by their user agents but not every one: add others to userAgents.ai"`
 	Other  string `json:"other,omitempty" enum:"allow,limit,block" doc:"Other automated clients, such as scrapers and scripts"`
 	// PerMinute is what a limited class may ask of the site.
 	PerMinute int `json:"perMinute,omitempty" minimum:"0" maximum:"100000" doc:"How many requests a minute one address of a limited class may make; 60 when left out"`
+	// UserAgents are bots Racksail's lists miss, which the site counts in
+	// a class all the same.
+	UserAgents BotUserAgents `json:"userAgents,omitzero" doc:"Bots counted in a class besides those Racksail knows, by a name their user agents hold"`
+}
+
+// BotUserAgents name bots by what their user agents hold: a name counts a
+// client whose user agent contains it, whatever the case, in its class,
+// before Racksail's own lists.
+type BotUserAgents struct {
+	Search []string `json:"search,omitempty" maxItems:"50" doc:"Names counted as search engines, matching a user agent that contains them, whatever the case"`
+	AI     []string `json:"ai,omitempty" maxItems:"50" doc:"Names counted as AI crawlers, matching a user agent that contains them, whatever the case; robots.txt's block-ai mode asks them to stay out too"`
+	Other  []string `json:"other,omitempty" maxItems:"50" doc:"Names counted as other bots, matching a user agent that contains them, whatever the case"`
 }
 
 // RobotsRule says what the site's robots.txt is.

@@ -93,15 +93,22 @@ func routeHeaders(r SiteRules) []edge.Header {
 }
 
 // robotsTxt is what robots.txt says in a mode, or "" when the site serves
-// its own.
-func robotsTxt(r *RobotsRule) string {
+// its own. Keeping AI crawlers out names the site's own besides those
+// Racksail knows.
+func robotsTxt(r *RobotsRule, ai []string) string {
 	if r == nil {
 		return ""
 	}
 	switch r.Mode {
 	case "block-ai":
 		var b strings.Builder
-		for _, name := range aiCrawlerTokens {
+		names := slices.Clone(aiCrawlerTokens)
+		for _, name := range ai {
+			if !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, name) }) {
+				names = append(names, name)
+			}
+		}
+		for _, name := range names {
 			b.WriteString("User-agent: " + name + "\n")
 		}
 		b.WriteString("Disallow: /\n\nUser-agent: *\nAllow: /\n")
@@ -174,7 +181,10 @@ func edgeRules(r SiteRules, c ruleContext) (*edge.Rules, error) {
 		return out, nil
 	}
 	if b := r.Bots; b != nil {
-		out.Bots = &edge.BotPolicy{Search: edge.BotAction(b.Search), AI: edge.BotAction(b.AI), Other: edge.BotAction(b.Other), Limit: b.PerMinute}
+		out.Bots = &edge.BotPolicy{
+			Search: edge.BotAction(b.Search), AI: edge.BotAction(b.AI), Other: edge.BotAction(b.Other), Limit: b.PerMinute,
+			UserAgents: edge.BotUserAgents{Search: b.UserAgents.Search, AI: b.UserAgents.AI, Other: b.UserAgents.Other},
+		}
 	}
 	for _, a := range r.Access {
 		out.Access = append(out.Access, edge.AccessRule{Path: a.Path, Allow: a.Allow, Deny: a.Deny})
@@ -210,7 +220,11 @@ func edgeRules(r SiteRules, c ruleContext) (*edge.Rules, error) {
 			Body: renderPage(c, theme.TemplateMaintenance, "Back soon", msg, until), AllowFrom: m.AllowFrom, RetryAfter: min(retry, 7*24*3600),
 		}
 	}
-	if robots := robotsTxt(r.Robots); robots != "" {
+	var ai []string
+	if r.Bots != nil {
+		ai = r.Bots.UserAgents.AI
+	}
+	if robots := robotsTxt(r.Robots, ai); robots != "" {
 		out.Answers = append(out.Answers, edge.FixedAnswer{Path: "/robots.txt", Body: robots})
 	}
 	for _, token := range c.Tokens {

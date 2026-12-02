@@ -63,7 +63,7 @@ The complete feature list for Racksail 1.0. Everything here ships in 1.0; there 
 - HTTP/1.1, 2 and 3; zstd and gzip compression; static files; FastCGI; reverse proxy to sockets and ports; load balancing and health checks
 - Wake-on-request for sleeping sites
 - Per-site rules: redirects, rewrites, headers with security presets, password-protected paths, IP allow and deny, CORS, hotlink protection, custom error pages, maintenance mode, canonical www and HTTPS redirects, HSTS
-- Bot classification (humans, search engines, AI crawlers, other bots), per-class allow/rate-limit/block, robots.txt management
+- Bot classification (humans, search engines, AI crawlers, other bots), with user agents a site adds to a class for bots the built-in lists miss, per-class allow/rate-limit/block, robots.txt management
 - Web application firewall (Coraza with OWASP CRS) per site, detect or block mode
 - Page cache with purge API
 - Structured access logs feeding analytics and bandwidth accounting

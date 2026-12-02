@@ -144,7 +144,7 @@ A site's rules run on the edge before the site answers:
 - CORS for pages of other origins, and hotlink protection,
 - error pages and a maintenance page, which addresses you name still get past,
 - the web application firewall, Coraza with the OWASP Core Rule Set, detecting or blocking,
-- what happens to search engines, AI crawlers and other bots, with robots.txt,
+- what happens to search engines, AI crawlers and other bots, with robots.txt, and bots the edge doesn't know by name that the site counts in a class all the same,
 - the page cache, which answers anonymous visitors without asking the site and leaves alone visitors with the framework's sign-in cookies.
 
 ## Tools

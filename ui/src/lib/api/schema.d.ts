@@ -40532,7 +40532,7 @@ export interface components {
         };
         MonitoringBotRules: {
             /**
-             * @description AI crawlers, which collect pages for training and answering questions: allow, limit or block; allowed when left out
+             * @description AI crawlers, which collect pages for training and answering questions: allow, limit or block; allowed when left out. Racksail knows many by their user agents but not every one; the site's rules can add others
              * @enum {string}
              */
             ai?: "" | "allow" | "limit" | "block";
@@ -52018,7 +52018,7 @@ export interface components {
         };
         WebBotRules: {
             /**
-             * @description AI crawlers, which collect pages for training and answering questions
+             * @description AI crawlers, which collect pages for training and answering questions. Racksail knows many by their user agents but not every one: add others to userAgents.ai
              * @enum {string}
              */
             ai?: "allow" | "limit" | "block";
@@ -52037,6 +52037,16 @@ export interface components {
              * @enum {string}
              */
             search?: "allow" | "limit" | "block";
+            /** @description Bots counted in a class besides those Racksail knows, by a name their user agents hold */
+            userAgents?: components["schemas"]["WebBotUserAgents"];
+        };
+        WebBotUserAgents: {
+            /** @description Names counted as AI crawlers, matching a user agent that contains them, whatever the case; robots.txt's block-ai mode asks them to stay out too */
+            ai?: string[] | null;
+            /** @description Names counted as other bots, matching a user agent that contains them, whatever the case */
+            other?: string[] | null;
+            /** @description Names counted as search engines, matching a user agent that contains them, whatever the case */
+            search?: string[] | null;
         };
         WebBuildSettings: {
             /**

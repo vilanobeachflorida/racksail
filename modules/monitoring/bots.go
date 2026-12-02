@@ -30,7 +30,7 @@ const (
 // BotRules are a site's rules for bots, as web.site keeps them.
 type BotRules struct {
 	Search    string `json:"search,omitempty" enum:",allow,limit,block" doc:"Search engines such as Google and Bing: allow, limit or block; allowed when left out"`
-	AI        string `json:"ai,omitempty" enum:",allow,limit,block" doc:"AI crawlers, which collect pages for training and answering questions: allow, limit or block; allowed when left out"`
+	AI        string `json:"ai,omitempty" enum:",allow,limit,block" doc:"AI crawlers, which collect pages for training and answering questions: allow, limit or block; allowed when left out. Racksail knows many by their user agents but not every one; the site's rules can add others"`
 	Other     string `json:"other,omitempty" enum:",allow,limit,block" doc:"Other automated clients, such as scrapers and scripts: allow, limit or block; allowed when left out"`
 	PerMinute int    `json:"perMinute,omitempty" minimum:"0" maximum:"100000" doc:"How many requests a minute one address of a limited class may make; 60 when left out"`
 }
@@ -215,6 +215,10 @@ func botsChangeRequest(r *store.Resource, in BotsChange) (changeset.Request, err
 	}
 	if in.Rules.PerMinute > 0 && len(bots) > 0 {
 		bots["perMinute"] = in.Rules.PerMinute
+	}
+	// The bots the site's rules add to the classes stay counted in them.
+	if old, _ := rules["bots"].(map[string]any); old["userAgents"] != nil {
+		bots["userAgents"] = old["userAgents"]
 	}
 	if len(bots) == 0 {
 		delete(rules, "bots")
