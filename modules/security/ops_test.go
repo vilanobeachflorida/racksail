@@ -117,7 +117,7 @@ func TestWriteClamConfigRestartsWhatReadsIt(t *testing.T) {
 	write := func(s settings, scanner, check bool) agent.Result {
 		t.Helper()
 		machine.ResetCalls()
-		res, err := WriteClamConfig.Call(ctx, client, ClamConfigInput{Clamd: renderClamd(s), Freshclam: renderFreshclam(s), RestartScanner: scanner}, agent.CallOptions{Check: check})
+		res, err := WriteClamConfig.Call(ctx, client, clamConfig(s, scanner), agent.CallOptions{Check: check})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,7 +138,13 @@ func TestWriteClamConfigRestartsWhatReadsIt(t *testing.T) {
 	if res := write(s, true, false); !res.Changed || restarts()[clamdUnit] != 1 || restarts()[freshclamUnit] != 0 {
 		t.Fatalf("a new largest file = %+v, restarts %v", res, restarts())
 	}
-	if err := (ClamConfigInput{Clamd: []byte("x")}).Validate(); err == nil {
-		t.Error("a configuration without freshclam.conf was accepted")
+	for _, in := range []ClamConfigInput{{MaxFileMB: 0, SignatureChecks: 12}, {MaxFileMB: 100, SignatureChecks: 51}, {MaxFileMB: 4096, SignatureChecks: 1}} {
+		if err := in.Validate(); err == nil {
+			t.Errorf("%+v was accepted", in)
+		}
 	}
+}
+
+func clamConfig(s settings, restartScanner bool) ClamConfigInput {
+	return ClamConfigInput{MaxFileMB: s.MaxFileMB, SignatureChecks: s.SignatureChecks, RestartScanner: restartScanner}
 }

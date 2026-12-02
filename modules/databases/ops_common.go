@@ -15,13 +15,23 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 func init() {
 	// PostgreSQL's packages read whether to make a cluster of their own
-	// from here; servers keep everything else under Racksail's own roots.
-	agent.AllowWrite("/etc/postgresql-common/createcluster.d")
+	// from here, as root; servers keep everything else under Racksail's
+	// own roots. Only InstallPostgres writes it.
+	agent.AllowWrite(path.Dir(clusterConfigPath))
+	agent.Guard(path.Dir(clusterConfigPath))
+	// The vendor keys releases are checked with, and the releases
+	// themselves, whose clients root runs: only the module's own
+	// operations put anything there.
+	agent.Guard(keyDir)
+	for _, r := range releases {
+		agent.Guard(modules.RuntimeDir(r.Upstream, ""))
+	}
 	// The packages start servers of their own when they're installed,
 	// which Racksail stops: every server is one of its units.
 	agent.AllowUnit("mariadb.service")

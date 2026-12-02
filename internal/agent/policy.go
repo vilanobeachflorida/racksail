@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -32,6 +33,12 @@ var policy = struct {
 	signingKeys map[string][]byte
 	// rendered are units modules' operations render themselves.
 	rendered []string
+	// guarded are directories only their modules' own operations change
+	// (Guard).
+	guarded []string
+	// pinned are the archives InstallArchive may unpack into a guarded
+	// directory (PinArchive), by pinKey.
+	pinned map[string]bool
 }{
 	writeRoots: []string{
 		system.ConfigDir, system.StateDir, "/var/lib/racksail-db", "/srv/racksail", "/opt/racksail",
@@ -40,6 +47,7 @@ var policy = struct {
 	units:       []string{"racksail*", "systemd-networkd.service", "systemd-timesyncd.service", "nftables.service"},
 	aptSources:  map[string]system.AptSource{},
 	signingKeys: map[string][]byte{},
+	pinned:      map[string]bool{},
 }
 
 // agentOnly are the agent's own: its state, its audit trail and the
@@ -70,6 +78,65 @@ func AllowUnit(pattern string) { allow(&policy.units, pattern) }
 // it nor adjust it with drop-ins or resource limits. Call it from an init
 // function.
 func RenderUnit(name string) { allow(&policy.rendered, name) }
+
+// Guard keeps a directory below the write roots from the generic file
+// operations: the configuration of a daemon that runs as root, such as
+// /etc/postfix, or software root runs, such as
+// /opt/racksail/runtimes/restic. Only the module's own operations, which
+// check what they write, put anything in it, with WriteGuarded or from an
+// archive pinned with PinArchive; the generic operations may only read
+// what is there, remove it, link a release to a sibling and make
+// directories root's. The directories that hold it can't be removed,
+// replaced or handed to anyone but root either. Call it from an init
+// function.
+func Guard(dir string) {
+	if err := cleanAbs(dir); err != nil || dir == "/" {
+		registry.Lock()
+		registry.errs = append(registry.errs, fmt.Errorf("agent: guarded directory %q must be absolute, clean and not /", dir))
+		registry.Unlock()
+		return
+	}
+	allow(&policy.guarded, dir)
+}
+
+// PinArchive lets InstallArchive unpack an archive into a guarded
+// directory: exactly this download, checked the same way and unpacked into
+// the same place, so the panel can name a release root runs but never
+// supply one. Call it from an init function.
+func PinArchive(a system.Archive) {
+	err := a.Validate()
+	if err == nil && guardOf(a.Dest) == unguarded {
+		err = fmt.Errorf("%s isn't a guarded directory", a.Dest)
+	}
+	if err != nil {
+		registry.Lock()
+		registry.errs = append(registry.errs, fmt.Errorf("agent: pinned archive %s: %w", a.URL, err))
+		registry.Unlock()
+		return
+	}
+	policy.Lock()
+	defer policy.Unlock()
+	policy.pinned[pinKey(a)] = true
+}
+
+// pinKey is an archive as the panel would name it, without the key the
+// agent resolves.
+func pinKey(a system.Archive) string {
+	if a.Signature != nil {
+		s := *a.Signature
+		s.PublicKey = nil
+		a.Signature = &s
+	}
+	b, _ := json.Marshal(a)
+	return string(b)
+}
+
+// pinnedArchive reports whether an archive is one PinArchive allowed.
+func pinnedArchive(a system.Archive) bool {
+	policy.RLock()
+	defer policy.RUnlock()
+	return policy.pinned[pinKey(a)]
+}
 
 // RegisterAptSource adds a vendor repository the agent may enable. The
 // panel can only refer to registered sources by name, so it can never add a
@@ -153,8 +220,55 @@ func reserved(p string) bool {
 	return false
 }
 
-// checkWrite validates a path an operation will change.
-func checkWrite(p string) error {
+// guardRelation is how a path stands to the guarded directories.
+type guardRelation int
+
+const (
+	unguarded guardRelation = iota
+	// holdsGuarded is a directory a guarded one is in.
+	holdsGuarded
+	// atGuarded is a guarded directory itself.
+	atGuarded
+	// inGuarded is inside a guarded directory.
+	inGuarded
+)
+
+// guardOf returns how p stands to the guarded directories, the closest
+// relation winning.
+func guardOf(p string) guardRelation {
+	policy.RLock()
+	defer policy.RUnlock()
+	rel := unguarded
+	for _, g := range policy.guarded {
+		switch {
+		case strings.HasPrefix(p, g+"/"):
+			return inGuarded
+		case p == g:
+			rel = atGuarded
+		case rel == unguarded && (p == "/" || strings.HasPrefix(g, p+"/")):
+			rel = holdsGuarded
+		}
+	}
+	return rel
+}
+
+// IsGuarded reports whether p is, is inside or holds a directory Guard
+// keeps from the generic file operations.
+func IsGuarded(p string) bool { return guardOf(p) != unguarded }
+
+func errGuarded(p string) error {
+	return fmt.Errorf("%s is guarded: root runs or reads what is there, so only its module's own operations change it", p)
+}
+
+// rootsOnly reports whether a file or directory with this owner and mode
+// is one only root can change, as everything in a guarded directory is.
+func rootsOnly(mode Mode, owner system.Owner) bool {
+	return (owner.User == "" || owner.User == "root") && mode&0o022 == 0
+}
+
+// checkManaged validates a path below the write roots that isn't the
+// agent's own.
+func checkManaged(p string) error {
 	if err := cleanAbs(p); err != nil {
 		return err
 	}
@@ -165,6 +279,18 @@ func checkWrite(p string) error {
 	defer policy.RUnlock()
 	if !under(p, policy.writeRoots) {
 		return fmt.Errorf("%s is outside the locations Racksail manages", p)
+	}
+	return nil
+}
+
+// checkWrite validates a path an operation will change: one it manages,
+// away from the guarded directories.
+func checkWrite(p string) error {
+	if err := checkManaged(p); err != nil {
+		return err
+	}
+	if guardOf(p) != unguarded {
+		return errGuarded(p)
 	}
 	return nil
 }
@@ -248,8 +374,13 @@ func beneathRoot(files system.Files, p string, read bool) (system.Files, error) 
 	return files.Beneath(root), nil
 }
 
-// beneath is beneathRoot for an operation's environment.
+// beneath is beneathRoot for an operation's environment. Nothing is
+// written through it at, inside or above a guarded directory: the
+// operations allowed there say so themselves.
 func beneath(env *Env, p string, read bool) (system.Files, error) {
+	if !read && guardOf(p) != unguarded {
+		return nil, fmt.Errorf("%w: %w", errGuarded(p), system.ErrInvalid)
+	}
 	return beneathRoot(env.System.Files, p, read)
 }
 

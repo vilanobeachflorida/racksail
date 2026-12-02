@@ -215,6 +215,7 @@ func CheckMain(doc Patched) error {
 		if err := CheckLine(k, scalar(doc[k])); err != nil {
 			errs = append(errs, err)
 		}
+		errs = append(errs, checkSetting("main.cf", k, scalar(doc[k])))
 	}
 	return errors.Join(errs...)
 }
@@ -425,12 +426,16 @@ func CheckMaster(doc Patched) error {
 				errs = append(errs, err)
 			}
 		}
+		if command := strings.Fields(scalar(s["command"])); len(command) > 0 {
+			errs = append(errs, checkService(name, command[0], command[1:]))
+		}
 		if opts, ok := s["options"].(map[string]any); ok {
 			for _, k := range sortedKeys(opts) {
 				v := scalar(opts[k])
 				if !optionPattern.MatchString(k) || strings.ContainsAny(v, " \t\r\n") {
 					errs = append(errs, fmt.Errorf("service %s: option %s=%q", name, k, v))
 				}
+				errs = append(errs, checkSetting("service "+name, k, v))
 			}
 		}
 	}

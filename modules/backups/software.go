@@ -23,6 +23,14 @@ const resticSigningKey = "restic"
 
 func init() {
 	agent.RegisterSigningKey(resticSigningKey, resticKey)
+	// Root runs restic for every backup, so nothing but the release pinned
+	// here is unpacked where it runs from.
+	agent.Guard(modules.RuntimeDir("restic", ""))
+	for arch := range resticBuilds {
+		a, _ := resticArchive(arch)
+		a.Dest = resticDir()
+		agent.PinArchive(*a)
+	}
 }
 
 // ResticVersion is the release of restic the module installs.

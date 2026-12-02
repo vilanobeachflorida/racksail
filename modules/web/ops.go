@@ -1535,7 +1535,7 @@ var pythonLinePattern = regexp.MustCompile(`^3\.[0-9]{1,2}$`)
 
 // Validate checks the input.
 func (in InstallPythonInput) Validate() error {
-	if !strings.HasPrefix(in.UV, runtimeDir(RuntimeUV, "")) || path.Base(in.UV) != "uv" || path.Clean(in.UV) != in.UV {
+	if !strings.HasPrefix(in.UV, runtimeDir(RuntimeUV, "")+"/") || path.Base(in.UV) != "uv" || path.Clean(in.UV) != in.UV {
 		return fmt.Errorf("uv %q isn't Racksail's", in.UV)
 	}
 	if !pythonLinePattern.MatchString(in.Line) {
@@ -1905,4 +1905,15 @@ var PruneEmpty = agent.Register(agent.Def[EmptyDirsInput, agent.Result]{
 func init() {
 	agent.AllowUnit("racksail-site-*")
 	agent.AllowUnit("racksail-apache-*")
+	// InstallPython runs uv as root, which writes Python's directory, so
+	// only the releases of uv pinned here are unpacked where it runs from
+	// and only uv writes Python's.
+	agent.Guard(runtimeDir(RuntimeUV, ""))
+	agent.Guard(runtimeDir(RuntimePython, ""))
+	for patch, arches := range pinnedArchives[RuntimeUV] {
+		for arch := range arches {
+			a, _ := archiveFor(RuntimeUV, patch, arch)
+			agent.PinArchive(a)
+		}
+	}
 }

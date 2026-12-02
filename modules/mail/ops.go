@@ -32,6 +32,10 @@ func init() {
 	} {
 		agent.AllowWrite(root)
 	}
+	// Postfix's master and the postfix command run as root what main.cf
+	// and master.cf say, so only WriteConfig, which checks them, writes
+	// there.
+	agent.Guard(render.PostfixDir)
 	agent.AllowRead(path.Dir(render.RoundcubeSQL))
 	for _, unit := range []string{"postfix.service", "postfix@-.service", "cyrus-imapd.service", "rspamd.service", "valkey-server.service"} {
 		agent.AllowUnit(unit)
@@ -91,7 +95,7 @@ func (in WriteConfigInput) Validate() error {
 		return errors.New("give between 1 and 100 files")
 	}
 	for _, f := range in.Files {
-		if err := (agent.WriteFileInput{Path: f.Path, Content: f.Content, Mode: f.Mode, Owner: f.Owner}).Validate(); err != nil {
+		if err := f.validate(); err != nil {
 			return err
 		}
 	}
@@ -101,6 +105,37 @@ func (in WriteConfigInput) Validate() error {
 		}
 	}
 	return nil
+}
+
+// postfixFile returns a file's name inside Postfix's directory, which
+// root's Postfix reads.
+func (f ConfigFile) postfixFile() (string, bool) {
+	return strings.CutPrefix(f.Path, render.PostfixDir+"/")
+}
+
+func (f ConfigFile) input() agent.WriteFileInput {
+	return agent.WriteFileInput{Path: f.Path, Content: f.Content, Mode: f.Mode, Owner: f.Owner}
+}
+
+// validate checks a file: Postfix's only once nothing in it decides what
+// Postfix runs or writes as root, and root's alone.
+func (f ConfigFile) validate() error {
+	name, ok := f.postfixFile()
+	if !ok {
+		return f.input().Validate()
+	}
+	if err := agent.CheckGuardedFile(f.input()); err != nil {
+		return err
+	}
+	return render.CheckPostfixFile(name, f.Content)
+}
+
+// write writes a file the way its directory asks.
+func (f ConfigFile) write(ctx context.Context, env *agent.Env) (agent.Result, error) {
+	if _, ok := f.postfixFile(); ok {
+		return agent.WriteGuarded(ctx, env, f.input())
+	}
+	return invoke[agent.Result](ctx, env, agent.WriteFile, f.input())
 }
 
 // WriteConfig writes files and reloads or restarts the units that read
@@ -120,7 +155,7 @@ var WriteConfig = agent.Register(agent.Def[WriteConfigInput, agent.Result]{
 	Run: func(ctx context.Context, env *agent.Env, in WriteConfigInput) (agent.Result, error) {
 		var res agent.Result
 		for _, f := range in.Files {
-			r, err := invoke[agent.Result](ctx, env, agent.WriteFile, agent.WriteFileInput{Path: f.Path, Content: f.Content, Mode: f.Mode, Owner: f.Owner})
+			r, err := f.write(ctx, env)
 			if err != nil {
 				return res, err
 			}

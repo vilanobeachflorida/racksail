@@ -351,6 +351,11 @@ func (in InstallArchiveInput) Validate() error {
 			return fmt.Errorf("signing key %s isn't one Racksail knows", s.Key)
 		}
 	}
+	// What root runs is unpacked only from the archives the binary pins
+	// for it, however its checksum or signature checks out.
+	if guardOf(in.Archive.Dest) != unguarded && !pinnedArchive(in.Archive) {
+		return fmt.Errorf("%s is guarded, so only an archive Racksail pins for it is unpacked there", in.Archive.Dest)
+	}
 	return nil
 }
 
@@ -366,7 +371,7 @@ var InstallArchive = Register(Def[InstallArchiveInput, Result]{
 		return archiveEffects(in.Archive)
 	},
 	Run: func(ctx context.Context, env *Env, in InstallArchiveInput) (Result, error) {
-		files, err := beneath(env, in.Archive.Dest, false)
+		files, err := beneathRoot(env.System.Files, in.Archive.Dest, false)
 		if err != nil {
 			return Result{}, err
 		}
