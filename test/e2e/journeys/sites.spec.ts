@@ -25,7 +25,7 @@ async function deploy(page: Page, ref?: string): Promise<void> {
   await page.getByRole("button", { name: "Deploy", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Deploy" });
   if (ref) {
-    await dialog.getByRole("textbox", { name: "Ref" }).fill(ref);
+    await dialog.getByRole("textbox", { name: "Branch, tag or commit" }).fill(ref);
   }
   await dialog.getByRole("button", { name: "Preview the change" }).click();
   await applyPreview(page);

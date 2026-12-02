@@ -32,7 +32,7 @@ test("creates a database server, a database and its user, and opens the database
     await page.goto("/databases/databases/new");
     await choose(page, field(page, "combobox", "Account"), "Acme");
     await field(page, "textbox", "Name").fill("acme_shop");
-    await choose(page, field(page, "combobox", "Server"), "main");
+    await choose(page, field(page, "combobox", "Database server"), "main");
     await page.getByRole("button", { name: "Preview the change" }).click();
     await applyPreview(page);
     await expect(page.getByRole("heading", { level: 1, name: "acme_shop" })).toBeVisible({ timeout: 60_000 });
