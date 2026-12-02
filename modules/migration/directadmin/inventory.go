@@ -763,31 +763,79 @@ func (b *backup) zoneItems(items *[]capabilities.ArchiveItem, keep keeper) {
 }
 
 // cronItems adds the account's cron jobs, each with the site, of those
-// that came over, whose files its command names.
+// that came over, that it runs (jobSite). A job comes over with its site,
+// so the plan says of one with none that it doesn't come over.
 func (b *backup) cronItems(sites []site, kept map[string]bool, items *[]capabilities.ArchiveItem, keep keeper) {
 	user := b.username()
 	jobs, warnings := source.ParseCrontab(Crontab(b.files[crontabConf]))
 	for _, w := range warnings {
 		b.warn("", "%s's crontab: %s", user, w)
 	}
-	home := "/home/" + user + "/"
+	home := "/home/" + user
 	places := b.sitePlaces(sites, kept)
 	for i, j := range jobs {
 		key := source.Key(capabilities.ItemCronJob, user+"-"+strconv.Itoa(i+1))
+		site, inHome := jobSite(j.Command, home, places, sites, kept)
 		it := capabilities.ArchiveItem{Type: capabilities.ItemCronJob, Key: key, Title: j.Schedule + " " + oneLine(j.Command, 80),
-			CronJob: &capabilities.CronJobItem{Schedule: j.Schedule, Command: j.Command}}
-		// The site whose files it names, the deepest first, as a
-		// subdomain's are within its domain's.
-		longest := 0
-		for _, p := range places {
-			if len(p.dir) > longest && namesPath(j.Command, home+p.dir) {
-				it.CronJob.Site, longest = p.key, len(p.dir)
-			}
-		}
-		if keep(items, it) && strings.Contains(j.Command, home) {
-			b.warn(key, "The job at %s names paths under %s, which are laid out differently here; check its command once it is imported", j.Schedule, home)
+			CronJob: &capabilities.CronJobItem{Schedule: j.Schedule, Command: j.Command, Site: site}}
+		switch {
+		case !keep(items, it):
+		case site == "":
+			b.warn(key, "The job at %s names neither the files nor an address of a site that comes over, so it doesn't come over: "+
+				"a scheduled job comes over with the site it runs. Set it up again by hand", j.Schedule)
+		case inHome:
+			b.warn(key, "The job at %s names paths under %s/, which are laid out differently here; check its command once it is imported", j.Schedule, home)
 		}
 	}
+}
+
+// jobSite is the key of the site of places whose files a command names,
+// the deepest when one's are within another's, as a subdomain's are
+// within its domain's: by their path from the root, from the home as ~ or
+// $HOME has it, or from the home itself, where cron runs a job. A command
+// that names none may fetch a page of its site, as one that runs
+// WordPress's cron over HTTP does, by an address of a site of sites that
+// came over. inHome says the command names the home or what is in it,
+// which is laid out differently here.
+func jobSite(cmd, home string, places []sitePlace, sites []site, kept map[string]bool) (key string, inHome bool) {
+	inHome = slices.ContainsFunc([]string{home, "~", "$HOME", "${HOME}"}, func(h string) bool { return namesPath(cmd, h) })
+	longest := 0
+	for _, p := range places {
+		for _, from := range []string{home + "/", "~/", "$HOME/", "${HOME}/", ""} {
+			if len(p.dir) > longest && namesPath(cmd, from+p.dir) {
+				key, longest, inHome = p.key, len(p.dir), true
+			}
+		}
+	}
+	if key != "" {
+		return key, inHome
+	}
+	lower := strings.ToLower(cmd)
+	for _, s := range sites {
+		if kept[s.key] && slices.ContainsFunc(append([]string{s.domain}, s.aliases...), func(n string) bool { return fetches(lower, strings.ToLower(n)) }) {
+			return s.key, inHome
+		}
+	}
+	return "", inHome
+}
+
+// fetches reports whether a command, in lower case, names a page of a
+// domain over HTTP: its address followed by its end, a port, a path, a
+// query or what ends a word in a command.
+func fetches(cmd, domain string) bool {
+	for _, scheme := range []string{"http://", "https://"} {
+		for rest := cmd; ; {
+			i := strings.Index(rest, scheme+domain)
+			if i < 0 {
+				break
+			}
+			rest = rest[i+len(scheme)+len(domain):]
+			if rest == "" || strings.IndexByte("/:?#'\" \t;&|)", rest[0]) >= 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // sitePlace is a directory of the home that holds a site's files.

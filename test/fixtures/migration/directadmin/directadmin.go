@@ -106,7 +106,11 @@ func userBackup(zst, ownMail bool, subdomains, pointers int) []byte {
 			"2=30 2 * * * /usr/local/bin/php /home/acme/domains/example.com/public_html/shop/cron.php\n" +
 			"3=0 4 * * 0 /home/acme/bin/cleanup.sh\n" +
 			"4=* * * * * cd /home/acme/domains/example.com && /usr/local/bin/php artisan schedule:run\n" +
-			"5=0 * * * * /usr/local/bin/php /home/acme/public_html/blog/feed.php\n"},
+			"5=0 * * * * /usr/local/bin/php /home/acme/public_html/blog/feed.php\n" +
+			"6=*/5 * * * * wget -q -O /dev/null 'https://Shop.example.com/index.php?route=cron'\n" +
+			"7=0 1 * * * cd ~/domains/example.com/public_html/blog && /usr/local/bin/php feed.php\n" +
+			"8=30 1 * * * /usr/local/bin/php $HOME/domains/example.com/public_html/wp-cron.php\n" +
+			"9=45 1 * * * curl -s https://www.example.net/wp-cron.php >/dev/null 2>&1\n"},
 		{name: "backup/home.tar" + ext, body: string(compress(home, zst))},
 
 		{name: "backup/example.com/domain.conf", body: "UseCanonicalName=OFF\nactive=yes\nbandwidth=unlimited\ncgi=ON\ndefaultdomain=yes\n" +
