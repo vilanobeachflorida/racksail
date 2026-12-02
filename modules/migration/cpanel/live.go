@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -344,12 +345,14 @@ func (l *live) accounts(ctx context.Context) ([]string, error) {
 // server has. Each account is packed, copied and read in one go, a few at
 // a time, so the accounts done by the time the scan has to end are done
 // whole, and those it isn't done with then are left out and named in the
-// plan rather than failing the scan. pkgacct is given settingsFor to pack
-// an account's settings, which takes seconds, so one stuck on a hung
-// mount or on MySQL doesn't keep its turn for long, and the scan ends
-// scanReserve before its job's time runs out, or a quarter of what is
-// left when that is less, for the plan to be worked out from what it
-// read. Tests shorten them.
+// plan rather than failing the scan. The accounts are taken in turn,
+// those read longest ago first (scanOrder), so on a server too large for
+// one scan the next one starts with those this one left out. pkgacct is
+// given settingsFor to pack an account's settings, which takes seconds,
+// so one stuck on a hung mount or on MySQL doesn't keep its turn for
+// long, and the scan ends scanReserve before its job's time runs out, or
+// a quarter of what is left when that is less, for the plan to be worked
+// out from what it read. Tests shorten them.
 var (
 	settingsFor = 15 * time.Minute
 	scanReserve = 10 * time.Minute
@@ -371,40 +374,51 @@ func scanEnd(ctx context.Context) (time.Time, bool) {
 // settingsPath is where a scan keeps an account's settings.
 func (im *Importer) settingsPath(user string) string { return im.scratch() + "/" + user + ".tar.gz" }
 
+// scanned is how a scan went for an account: its settings and the account
+// read, or why it can't be, whether its settings were copied, and whether
+// the scan's time ran out before it was done with it.
+type scanned struct {
+	p            *pack
+	a            *account
+	err          error
+	copied, late bool
+}
+
 // scanLive has pkgacct pack each account's settings, copies them and reads
 // the account on the server, scanParallel accounts at a time, each in one
-// go, until the scan has to end (scanEnd). It keeps the accounts read, and
-// those whose settings can't be read with why, and notes why each other
-// account doesn't come over.
+// go and in the order scanOrder gives, until the scan has to end
+// (scanEnd). It keeps the accounts read, in WHM's order, and those whose
+// settings can't be read with why, and notes why each other account
+// doesn't come over. Settings copied of an account that isn't read, as
+// one the scan's time ran out on while it was read, aren't kept, so the
+// next scan takes the account as one no scan read rather than as one
+// read just now.
 func (im *Importer) scanLive(ctx context.Context, users []string) error {
-	end, timed := scanEnd(ctx)
-	type scanned struct {
-		p    *pack
-		a    *account
-		err  error
-		late bool
+	sctx := ctx
+	if end, ok := scanEnd(ctx); ok {
+		var cancel context.CancelFunc
+		sctx, cancel = context.WithDeadlineCause(ctx, end, errScanTime)
+		defer cancel()
 	}
-	res := make([]scanned, len(users))
-	var wg sync.WaitGroup
+	order := im.scanOrder(sctx, users)
+	res := make(map[string]*scanned, len(order))
+	for _, user := range order {
+		res[user] = &scanned{}
+	}
 	// Each pkgacct session mostly waits on the next time it is asked
-	// after, and each read on the server.
-	slots := make(chan struct{}, scanParallel)
-	for i, user := range users {
+	// after, and each read on the server, so a few accounts are scanned at
+	// once, each taking the next in the order.
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range min(scanParallel, len(order)) {
 		wg.Go(func() {
-			actx, cancel := context.WithCancel(ctx)
-			if timed {
-				actx, cancel = context.WithDeadlineCause(ctx, end, errScanTime)
+			for i := next.Add(1) - 1; i < int64(len(order)); i = next.Add(1) - 1 {
+				r := res[order[i]]
+				if r.err = context.Cause(sctx); r.err == nil {
+					im.scanAccount(sctx, order[i], r)
+				}
+				r.late = r.err != nil && errors.Is(context.Cause(sctx), errScanTime)
 			}
-			defer cancel()
-			r := &res[i]
-			select {
-			case slots <- struct{}{}:
-				r.p, r.a, r.err = im.scanAccount(actx, user)
-				<-slots
-			case <-actx.Done():
-				r.err = context.Cause(actx)
-			}
-			r.late = r.err != nil && errors.Is(context.Cause(actx), errScanTime)
 		})
 	}
 	wg.Wait()
@@ -412,8 +426,14 @@ func (im *Importer) scanLive(ctx context.Context, users []string) error {
 		return err
 	}
 	var late []string
-	for i, user := range users {
-		switch r := res[i]; {
+	for _, user := range users {
+		r := res[user]
+		if r.copied && (r.late || r.p == nil) {
+			if err := im.live.session.Unstage(ctx, im.settingsPath(user)); err != nil {
+				im.notes.add("", "the next scan may not start with %s, as the settings this one copied of it can't be removed: %v", user, err)
+			}
+		}
+		switch {
 		case r.late:
 			late = append(late, user)
 		case r.p == nil:
@@ -432,27 +452,49 @@ func (im *Importer) scanLive(ctx context.Context, users []string) error {
 		if len(late) > 50 {
 			names += fmt.Sprintf(" and %d more", len(late)-50)
 		}
-		im.notes.add("", "%d of the %d accounts don't come over, as the scan's time ran out before it was done with them: %s", len(late), len(users), names)
+		im.notes.add("", "%d of the %d accounts don't come over, as the scan's time ran out before it was done with them: %s; scan again for them, as the next scan starts with them",
+			len(late), len(users), names)
 	}
 	return nil
 }
 
-// scanAccount has pkgacct pack an account's settings, copies them and
-// reads the account on the server: the settings, and the account read or
-// why it can't be.
-func (im *Importer) scanAccount(ctx context.Context, user string) (*pack, *account, error) {
-	if err := im.copySettings(ctx, user, im.settingsPath(user)); err != nil {
-		return nil, nil, err
-	}
-	p, err := im.settingsOf(ctx, user)
-	if err != nil {
-		return nil, nil, err
-	}
-	a, err := im.readPack(ctx, p, true)
+// scanOrder is the order a scan takes the accounts in: those whose
+// settings it has kept longest first, and before them those it keeps
+// none of, which no scan has read or whose settings couldn't be had. The
+// accounts a scan's time ran out before keep the settings of an earlier
+// scan, if any, or none when it had copied theirs anew (scanLive), so the
+// next scan starts with them, and a server with more accounts than one
+// scan reads has them all read in turn. Accounts read at the same time,
+// and all of them when the settings can't be listed, keep WHM's order.
+func (im *Importer) scanOrder(ctx context.Context, users []string) []string {
+	kept := map[string]time.Time{}
+	files, err := im.live.session.Staged(ctx, im.scratch())
 	if err == nil {
-		err = a.scan(ctx)
+		for _, f := range files {
+			if user, ok := strings.CutSuffix(path.Base(f.Path), ".tar.gz"); ok && f.Mode.IsRegular() {
+				kept[user] = f.ModTime
+			}
+		}
 	}
-	return p, a, err
+	out := slices.Clone(users)
+	slices.SortStableFunc(out, func(a, b string) int { return kept[a].Compare(kept[b]) })
+	return out
+}
+
+// scanAccount has pkgacct pack an account's settings, copies them and
+// reads the account on the server, into r: whether the settings were
+// copied, the settings, and the account read or why it can't be.
+func (im *Importer) scanAccount(ctx context.Context, user string, r *scanned) {
+	if r.err = im.copySettings(ctx, user, im.settingsPath(user)); r.err != nil {
+		return
+	}
+	r.copied = true
+	if r.p, r.err = im.settingsOf(ctx, user); r.err != nil {
+		return
+	}
+	if r.a, r.err = im.readPack(ctx, r.p, true); r.err == nil {
+		r.err = r.a.scan(ctx)
+	}
 }
 
 // copySettings has pkgacct pack an account's settings alone and copies

@@ -409,8 +409,109 @@ func TestLiveScanKeepsToItsTime(t *testing.T) {
 	if !slices.Equal(slugs, []string{"acme", "delta", "echo"}) {
 		t.Errorf("accounts: %v", slugs)
 	}
-	if !warned(inv, "2 of the 6 accounts don't come over, as the scan's time ran out before it was done with them: bravo, charlie") {
+	if !warned(inv, "2 of the 6 accounts don't come over, as the scan's time ran out before it was done with them: bravo, charlie; scan again for them") {
 		t.Errorf("no warning of bravo and charlie among %+v", inv.Warnings)
+	}
+}
+
+// On a server with more accounts than one scan reads in its time, each
+// scan starts with the accounts read longest ago, before them those no
+// scan has read, as those the last scan's time ran out before, so they
+// come over in turn rather than being left out every time.
+func TestLiveScanTakesTurns(t *testing.T) {
+	defer func(every, reserve time.Duration) { pollEvery, scanReserve = every, reserve }(pollEvery, scanReserve)
+	pollEvery, scanReserve = time.Millisecond, time.Second
+	ctx := context.Background()
+	l := newLiveServer(t, nil)
+	for _, user := range []string{"bravo", "charlie", "delta", "echo"} {
+		l.sim.AddAccount(user, user+".example")
+	}
+	// delta and echo, the last in WHM's order, are left out of the first
+	// scan, which has had no scan before it to go by.
+	l.sim.Hangs = []string{"delta", "echo"}
+	scan := func(d time.Duration) (*hooks.ImportInventory, error) {
+		ctx, cancel := context.WithTimeout(ctx, d)
+		defer cancel()
+		return l.open(t, 1<<30).Scan(ctx)
+	}
+	inv, err := scan(4 * time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !warned(inv, "2 of the 6 accounts don't come over, as the scan's time ran out before it was done with them: delta, echo; scan again for them, as the next scan starts with them") {
+		t.Fatalf("no warning of delta and echo among %+v", inv.Warnings)
+	}
+	imp := l.open(t, 1<<30)
+	imp.live = newLive(imp.env)
+	users := []string{"acme", "bravo", "broken", "charlie", "delta", "echo"}
+	order := imp.scanOrder(ctx, users)
+	if !slices.Equal(order[:3], []string{"broken", "delta", "echo"}) || !slices.Equal(slices.Sorted(slices.Values(order[3:])), []string{"acme", "bravo", "charlie"}) {
+		t.Fatalf("the next scan's order: %v", order)
+	}
+	// The settings kept longest go first among those the first scan read.
+	files := l.env.Machine.Backend().Files
+	newest, at := "", time.Time{}
+	for _, user := range order[3:] {
+		info, err := files.Stat(ctx, imp.settingsPath(user))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.ModTime.Before(at) {
+			t.Errorf("%s, whose settings are older than those before it, comes after them: %v", user, order)
+		}
+		newest, at = user, info.ModTime
+	}
+
+	// A second scan, through which every pkgacct but broken's hangs,
+	// starts with broken, delta and echo, and when broken's fails, the
+	// account read longest ago; the account read last is the one it never
+	// gets to.
+	l.sim.Hang("acme", "bravo", "charlie", "delta", "echo")
+	before := len(l.sim.Started())
+	if _, err := scan(2 * time.Second); err == nil {
+		t.Fatal("a scan that read no account didn't fail")
+	}
+	var started []string
+	for _, q := range l.sim.Started()[before:] {
+		started = append(started, q.Get("user"))
+	}
+	slices.Sort(started)
+	want := slices.DeleteFunc(slices.Clone(users), func(u string) bool { return u == newest })
+	if !slices.Equal(started, want) {
+		t.Errorf("the second scan had pkgacct pack %v, not all but %s", started, newest)
+	}
+}
+
+// An account the scan's time runs out on while it is read, its settings
+// copied, keeps no settings, as one no scan read, so the next scan starts
+// with it rather than taking it as read just now.
+func TestLiveScanCutWhileReading(t *testing.T) {
+	defer func(every, reserve time.Duration) { pollEvery, scanReserve = every, reserve }(pollEvery, scanReserve)
+	pollEvery, scanReserve = time.Millisecond, time.Second
+	ctx := context.Background()
+	l := newLiveServer(t, nil)
+	l.sim.AddAccount("bravo", "bravo.example")
+	l.sim.Stall("list_mysql_databases_and_users", "bravo")
+	sctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	inv, err := l.open(t, 1<<30).Scan(sctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !warned(inv, "1 of the 3 accounts don't come over, as the scan's time ran out before it was done with them: bravo; scan again for them") {
+		t.Fatalf("no warning of bravo among %+v", inv.Warnings)
+	}
+	imp := l.open(t, 1<<30)
+	files := l.env.Machine.Backend().Files
+	if _, err := files.Stat(ctx, imp.settingsPath("bravo")); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("bravo's settings, copied before the scan's time ran out on it, are kept: %v", err)
+	}
+	if _, err := files.Stat(ctx, imp.settingsPath("acme")); err != nil {
+		t.Errorf("acme's settings, which the scan read: %v", err)
+	}
+	imp.live = newLive(imp.env)
+	if order := imp.scanOrder(ctx, []string{"acme", "bravo", "broken"}); !slices.Equal(order, []string{"bravo", "broken", "acme"}) {
+		t.Errorf("the next scan's order: %v", order)
 	}
 }
 
