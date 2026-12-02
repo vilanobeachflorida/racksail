@@ -32,7 +32,15 @@ var (
 	ErrUserMissing     = i18n.Define("web.user_missing", http.StatusNotFound, "{path} has no user called {user}.")
 	ErrNotGit          = i18n.Define("web.not_git", http.StatusConflict, "{site} doesn't deploy from Git.")
 	ErrPreviewsOff     = i18n.Define("web.previews_off", http.StatusConflict, "{site} doesn't deploy previews of branches.")
+	// ErrDatabaseElsewhere and ErrStagingElsewhere refuse what reaches
+	// another account: a database's password, or a site's files and data.
+	ErrDatabaseElsewhere = i18n.Define("web.database_elsewhere", http.StatusForbidden, "The database {database} belongs to another account, so a site of this one can't use it.")
+	ErrStagingElsewhere  = i18n.Define("web.staging_elsewhere", http.StatusForbidden, "The site {site} belongs to another account, so a site of this one can't be its staging copy.")
 )
+
+// databaseKind is the databases module's kind of database, which a site
+// names by ID.
+const databaseKind = "databases.database"
 
 // Permissions of the module's own operations, beyond the generated ones.
 const (

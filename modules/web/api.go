@@ -950,10 +950,12 @@ func (m *Module) stagingRequest(ctx context.Context, svc *modules.Services, in *
 	if prod.Spec.Staging != nil {
 		return changeset.Request{}, fmt.Errorf("%s is itself a staging site", prod.Spec.Name)
 	}
-	existing, _, err := Site.List(ctx, svc.Store, store.Query{Kind: Site.Name(), Index: map[string]string{"stagingOf": string(prod.ID)}, Limit: 1})
+	existing, _, err := Site.List(ctx, svc.Store, store.Query{Kind: Site.Name(), Scope: &prod.Scope, Index: map[string]string{"stagingOf": string(prod.ID)}, Limit: 1})
 	if err != nil {
 		return changeset.Request{}, err
 	}
+	// Only a copy in production's own account is its staging copy; what
+	// another account's site claims says nothing about it.
 	for _, s := range existing {
 		if !s.Deleted() {
 			return changeset.Request{}, ErrStagingExists.New("site", prod.Spec.Name, "staging", s.Spec.Name)

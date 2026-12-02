@@ -403,7 +403,7 @@ func (r *siteReconciler) planTransfer(ctx context.Context, obj *store.Object[Sit
 	if obj.Spec.Staging == nil {
 		return reconcile.ActionPlan{}, ErrNotStaging.New("site", obj.Spec.Name)
 	}
-	prod, err := Site.Get(ctx, req.Read, obj.Spec.Staging.Of)
+	prod, err := productionOf(ctx, req.Read, obj)
 	if err != nil {
 		return reconcile.ActionPlan{}, err
 	}
@@ -471,48 +471,43 @@ func (r *siteReconciler) copyFiles(from, to *siteConfig, toObj *store.Object[Sit
 	return steps
 }
 
-// transferDir is where database dumps wait between two sites.
-func transferDir(id store.ID) string {
-	return path.Join(system.StateDir, "web", "transfers", string(id))
+// productionOf is the production site of a staging copy, which has to be
+// of the copy's own account: its files and data are copied both ways.
+func productionOf(ctx context.Context, rd store.Reader, obj *store.Object[SiteSpec, SiteStatus]) (*store.Object[SiteSpec, SiteStatus], error) {
+	prod, err := Site.Get(ctx, rd, obj.Spec.Staging.Of)
+	if err != nil {
+		return nil, err
+	}
+	if prod.Scope != obj.Scope {
+		return nil, ErrStagingElsewhere.New("site", string(prod.ID))
+	}
+	return prod, nil
 }
 
-// copyDatabase dumps one site's database and loads it into the other's,
-// then rewrites the address WordPress keeps in it.
+// copyDatabase has the databases module copy one site's database into the
+// other's, then rewrites the address WordPress keeps in it. Both databases
+// are their sites' account's.
 func (r *siteReconciler) copyDatabase(ctx context.Context, req reconcile.Request, fromObj, toObj *store.Object[SiteSpec, SiteStatus], from, to *siteConfig, push bool) ([]agent.Step, error) {
 	if fromObj.Spec.Database == "" || toObj.Spec.Database == "" {
 		return nil, ErrNoDatabase.New("site", fromObj.Spec.Name)
 	}
-	data, err := capabilities.Data.Get(r.m.caps())
+	for _, s := range []*store.Object[SiteSpec, SiteStatus]{fromObj, toObj} {
+		if err := ownDatabase(ctx, req.Read, s, s.Spec.Database); err != nil {
+			return nil, err
+		}
+	}
+	provider, err := capabilities.Databases.Get(r.m.caps())
 	if err != nil {
 		return nil, err
 	}
-	src, err := req.Read.Get(ctx, fromObj.Spec.Database)
+	copies, ok := provider.(capabilities.DatabaseCopies)
+	if !ok {
+		return nil, fmt.Errorf("the databases module can't copy a database into another")
+	}
+	steps, err := copies.CopySteps(ctx, req.Read, fromObj.Spec.Database, toObj.Spec.Database)
 	if err != nil {
 		return nil, err
 	}
-	dst, err := req.Read.Get(ctx, toObj.Spec.Database)
-	if err != nil {
-		return nil, err
-	}
-	b, ok := data.Backup(src.Kind)
-	if !ok || b.Dump == nil {
-		return nil, fmt.Errorf("%s holds no data that can be copied", src.Kind)
-	}
-	dir := transferDir(fromObj.ID)
-	steps := []agent.Step{
-		agent.RemovePath.Step(agent.RemovePathInput{Path: dir, Recursive: true}),
-		agent.EnsureDir.Step(agent.EnsureDirInput{Path: dir, Mode: 0o700, Parents: true}),
-	}
-	dump, err := b.Dump(ctx, src, dir)
-	if err != nil {
-		return nil, err
-	}
-	load, err := b.Restore(ctx, dst, dir)
-	if err != nil {
-		return nil, err
-	}
-	steps = append(append(steps, dump...), load...)
-	steps = append(steps, agent.RemovePath.Step(agent.RemovePathInput{Path: dir, Recursive: true}))
 	if to.Framework == "wordpress" && from.Primary != to.Primary {
 		run := sandboxRun(to, toObj.Spec)
 		programs := programsOf(to)
@@ -528,7 +523,7 @@ func (r *siteReconciler) copyDatabase(ctx context.Context, req reconcile.Request
 
 // planClone fills a new staging site from its production site.
 func (r *siteReconciler) planClone(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], req reconcile.Request, c *siteConfig, _ bool) ([]agent.Step, error) {
-	prod, err := Site.Get(ctx, req.Read, obj.Spec.Staging.Of)
+	prod, err := productionOf(ctx, req.Read, obj)
 	if err != nil {
 		return nil, err
 	}
