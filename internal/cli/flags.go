@@ -96,6 +96,11 @@ func (v *flagValue) IsBoolFlag() bool { return v.typ == "bool" }
 // fields of requests can't.
 var globalFlags = []string{"profile", "server", "ca-file", "output", "dry-run", "detach", "all", "file", "set", "replace", "yes", "help"}
 
+// checkFlag asks the panel to check a request without doing it, for the
+// operations whose dryRun does that rather than answer with a preview:
+// --dry-run says what such a command would send, without sending it.
+const checkFlag = "check"
+
 // renamed are flags for fields whose own names other flags take: the
 // cluster server a resource goes on can't be --server, the panel's address.
 var renamed = map[string]string{"server": "on-server", "q": "search"}
@@ -128,16 +133,21 @@ func (fs *flagSet) claim(candidates ...string) (string, bool) {
 	return "", false
 }
 
-// addParams adds a flag for every query and header parameter but dryRun,
-// which --dry-run sets.
+// addParams adds a flag for every query and header parameter. dryRun is
+// --dry-run's where it answers with a preview, and --check elsewhere.
 func (fs *flagSet) addParams(op *Operation) {
 	for _, p := range op.Params {
-		if (p.In != "query" && p.In != "header") || (p.In == "query" && p.Name == "dryRun") {
+		if p.In != "query" && p.In != "header" {
 			continue
 		}
 		name := kebab(p.Name)
-		if p.In == "header" {
+		switch {
+		case p.In == "header":
 			name = strings.ToLower(p.Name)
+		case p.Name == "dryRun" && op.DryRun:
+			continue
+		case p.Name == "dryRun":
+			name = checkFlag
 		}
 		if r, ok := renamed[name]; ok {
 			name = r

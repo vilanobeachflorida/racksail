@@ -48,6 +48,10 @@ func TestEveryOperationHasACommand(t *testing.T) {
 			t.Errorf("%s has no command: racksail %s", op.ID, strings.Join(words, " "))
 		case !op.Session && op.Mutating() && !op.Stream && cmd.Flags().Lookup("dry-run") == nil:
 			t.Errorf("racksail %s changes something but has no --dry-run", strings.Join(words, " "))
+		case !op.Session && op.FileType != "" && cmd.Flags().Lookup("file") == nil:
+			t.Errorf("racksail %s sends a file, as %s, but has no --file", strings.Join(words, " "), op.FileType)
+		case !op.Session && !op.DryRun && op.Param("query", "dryRun") != nil && cmd.Flags().Lookup("check") == nil:
+			t.Errorf("the panel can check what racksail %s asks without doing it, but it has no --check", strings.Join(words, " "))
 		}
 	}
 }

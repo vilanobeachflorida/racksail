@@ -49,17 +49,55 @@ func (oc *opCommand) request(ctx context.Context, c *Client, cmd *cobra.Command,
 			}
 		}
 	}
-	if op.Body != nil {
+	switch {
+	case op.Body != nil:
 		body, err := oc.body(ctx, c, cmd, &req)
 		if err != nil {
 			return req, err
 		}
 		req.Body = body
+	case op.FileType != "":
+		if err := oc.file(cmd, &req); err != nil {
+			return req, err
+		}
 	}
 	if _, media := op.Success(); media != "" && media != "application/json" {
 		req.Accept = media
 	}
 	return req, nil
+}
+
+// file makes a body that is a file: the one --file names, or standard
+// input for -, sent as it is.
+func (oc *opCommand) file(cmd *cobra.Command, req *Request) error {
+	name := oc.in.file.String()
+	switch name {
+	case "":
+		return fmt.Errorf("racksail %s sends a file, as %s: name it with --file, or read it from standard input with --file -",
+			strings.Join(CommandPath(oc.op), " "), oc.op.FileType)
+	case "-":
+		req.File, req.fileName = cmd.InOrStdin(), "standard input"
+	default:
+		f, err := os.Open(name)
+		if err != nil {
+			return err
+		}
+		oc.opened = f
+		info, err := f.Stat()
+		if err != nil {
+			return err
+		}
+		switch {
+		case info.IsDir():
+			return fmt.Errorf("--file %s is a folder, not a file", name)
+		case info.Mode().IsRegular():
+			req.FileSize = info.Size()
+		}
+		// A pipe, such as <(zip -r - site), goes with no length up front.
+		req.File, req.fileName = f, name
+	}
+	req.FileType = oc.op.FileType
+	return nil
 }
 
 // body makes the request body: what --file holds, or for a change to
@@ -291,6 +329,14 @@ func describeRequest(w io.Writer, c *Client, req Request) error {
 		u += "?" + req.Query.Encode()
 	}
 	fmt.Fprintf(w, "This would send %s %s", req.Method, u)
+	if req.Body == nil && req.File != nil {
+		what := req.FileType
+		if req.FileSize > 0 {
+			what += ", " + humanBytes(req.FileSize)
+		}
+		fmt.Fprintf(w, " with %s as its body (%s), and nothing was sent.\n", req.fileName, what)
+		return nil
+	}
 	if req.Body == nil {
 		fmt.Fprintln(w, ", and nothing was sent.")
 		return nil

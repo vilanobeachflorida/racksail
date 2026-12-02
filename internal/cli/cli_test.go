@@ -92,19 +92,26 @@ type sent struct {
 	Path   string
 	Query  url.Values
 	Header http.Header
+	// Body is a JSON body; Raw is the body as it came, of the length the
+	// request said.
 	Body   map[string]any
+	Raw    []byte
+	Length int64
 	ctx    context.Context
 }
 
 func newPanel(t *testing.T) *panel {
 	p := &panel{routes: map[string]func(http.ResponseWriter, *sent){}}
 	p.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s := &sent{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(), Header: r.Header.Clone(), ctx: r.Context()}
+		s := &sent{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(), Header: r.Header.Clone(), Length: r.ContentLength, ctx: r.Context()}
 		if raw, _ := io.ReadAll(r.Body); len(raw) > 0 {
-			dec := json.NewDecoder(bytes.NewReader(raw))
-			dec.UseNumber()
-			if err := dec.Decode(&s.Body); err != nil {
-				t.Errorf("%s %s sent %s: %v", r.Method, r.URL.Path, raw, err)
+			s.Raw = raw
+			if r.Header.Get("Content-Type") == "application/json" {
+				dec := json.NewDecoder(bytes.NewReader(raw))
+				dec.UseNumber()
+				if err := dec.Decode(&s.Body); err != nil {
+					t.Errorf("%s %s sent %s: %v", r.Method, r.URL.Path, raw, err)
+				}
 			}
 		}
 		p.mu.Lock()
@@ -463,6 +470,108 @@ func TestFollowingALongJob(t *testing.T) {
 	_, err = run(t, "", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*")
 	if err == nil || !strings.Contains(err.Error(), "lost track of job job_1") || streams <= reconnects {
 		t.Errorf("a panel out of reach = %v after %d tries", err, streams)
+	}
+}
+
+// A body that is a file, such as a theme's package, is sent as it is, from
+// the file --file names or from standard input; --check has the panel
+// check it without keeping it, and --dry-run says what would be sent.
+func TestBodiesThatAreFiles(t *testing.T) {
+	isolate(t)
+	p := newPanel(t)
+	p.json("POST /api/v1/themes/packages", http.StatusOK, `{"theme":{"name":"Acme"},"files":{"logo.svg":"sha256:ab"}}`)
+	archive := filepath.Join(t.TempDir(), "acme.zip")
+	content := "PK\x03\x04\x00\xffnot text"
+	os.WriteFile(archive, []byte(content), 0o600)
+	if out, err := run(t, "", "panel-theme", "upload", "--server", p.URL, "--file", archive); err != nil {
+		t.Fatal(err, out)
+	}
+	r := p.last("POST", "/api/v1/themes/packages")
+	if string(r.Raw) != content || r.Header.Get("Content-Type") != "application/zip" || r.Length != int64(len(content)) || r.Query.Has("dryRun") {
+		t.Errorf("sent %q as %s, %d bytes, query %v", r.Raw, r.Header.Get("Content-Type"), r.Length, r.Query)
+	}
+	if out, err := run(t, "from standard input", "panel-theme", "upload", "--server", p.URL, "-f", "-", "--check"); err != nil {
+		t.Fatal(err, out)
+	}
+	if r := p.last("POST", "/api/v1/themes/packages"); string(r.Raw) != "from standard input" || r.Query.Get("dryRun") != "true" {
+		t.Errorf("checked %q with query %v", r.Raw, r.Query)
+	}
+
+	before := len(p.requests)
+	if _, err := run(t, "", "panel-theme", "upload", "--server", p.URL); err == nil || !strings.Contains(err.Error(), "--file") {
+		t.Errorf("without a file = %v", err)
+	}
+	if _, err := run(t, "", "panel-theme", "upload", "--server", p.URL, "--file", t.TempDir()); err == nil || !strings.Contains(err.Error(), "is a folder") {
+		t.Errorf("a folder = %v", err)
+	}
+	out, err := run(t, "", "panel-theme", "upload", "--server", p.URL, "--file", archive, "--dry-run")
+	if err != nil || !strings.Contains(out, "This would send POST "+p.URL+"/api/v1/themes/packages with "+archive+" as its body (application/zip, 14 B), and nothing was sent.") {
+		t.Errorf("dry run = %s, %v", out, err)
+	}
+	if len(p.requests) != before {
+		t.Errorf("sent %d requests without a file or with --dry-run", len(p.requests)-before)
+	}
+	help, _ := run(t, "", "panel-theme", "upload", "--help")
+	for _, s := range []string{"--file", "application/zip", "--check", "--file - reads standard input"} {
+		if !strings.Contains(help, s) {
+			t.Errorf("help lacks %q:\n%s", s, help)
+		}
+	}
+}
+
+// A request keeps the type and sender its own header flags name, which
+// the command's own only stand in for.
+func TestRequestsSayWhatSentThem(t *testing.T) {
+	var got http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{}`)
+	}))
+	defer srv.Close()
+	c := &Client{Server: srv.URL, http: srv.Client()}
+	for _, tc := range []struct {
+		header             http.Header
+		wantType, wantFrom string
+	}{
+		{nil, "application/octet-stream", UserAgent},
+		{http.Header{"Content-Type": {"application/json"}, "User-Agent": {"GitHub-Hookshot/1"}}, "application/json", "GitHub-Hookshot/1"},
+	} {
+		resp, err := c.Do(context.Background(), Request{Method: http.MethodPost, Path: "/x", Header: tc.header, File: strings.NewReader(`{"ref":"main"}`), FileType: "application/octet-stream"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got.Get("Content-Type") != tc.wantType || got.Get("User-Agent") != tc.wantFrom {
+			t.Errorf("with %v: sent as %s from %s", tc.header, got.Get("Content-Type"), got.Get("User-Agent"))
+		}
+	}
+}
+
+// --check asks the panel about a request without doing it, so there is
+// nothing to follow, even when the answer is a job that's running.
+func TestCheckingARequest(t *testing.T) {
+	isolate(t)
+	p := newPanel(t)
+	p.json("POST /api/v1/jobs/job_1/cancel", http.StatusOK, `{"id":"job_1","type":"backup","title":"Back up acme","state":"running"}`)
+	out, err := run(t, "", "job", "cancel", "job_1", "--server", p.URL, "--check")
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	if r := p.last("POST", "/api/v1/jobs/job_1/cancel"); r == nil || r.Query.Get("dryRun") != "true" {
+		t.Errorf("check = %+v", r)
+	}
+	if p.last("GET", "/api/v1/jobs/job_1/stream") != nil {
+		t.Error("the command followed the job it only checked")
+	}
+	// Commands that answer dryRun with a preview take --dry-run for it.
+	if help, _ := run(t, "", "webhook", "create", "--help"); strings.Contains(help, "--check") || !strings.Contains(help, "show the change set without applying it") {
+		t.Errorf("webhook create's help:\n%s", help)
+	}
+	// Elsewhere --dry-run only says what would be sent, and its help
+	// promises no change set.
+	if help, _ := run(t, "", "job", "cancel", "--help"); !strings.Contains(help, "show the request it would send, without sending it") || strings.Contains(help, "change set without") {
+		t.Errorf("job cancel's help:\n%s", help)
 	}
 }
 

@@ -233,6 +233,13 @@ type Request struct {
 	Header http.Header
 	// Body is sent as JSON when it isn't nil.
 	Body any
+	// File is sent as it is when Body is nil, such as a zip archive: of
+	// the media type FileType, FileSize bytes long when that is known.
+	// fileName says where it comes from, for describing the request.
+	File     io.Reader
+	FileType string
+	FileSize int64
+	fileName string
 	// Accept is the media type asked for; JSON when empty.
 	Accept string
 	// Answers are statuses of 400 and up whose answer the caller reads as
@@ -250,16 +257,25 @@ func (c *Client) Do(ctx context.Context, r Request) (*http.Response, error) {
 		u += "?" + r.Query.Encode()
 	}
 	var body io.Reader
-	if r.Body != nil {
+	media := ""
+	switch {
+	case r.Body != nil:
 		raw, err := json.Marshal(r.Body)
 		if err != nil {
 			return nil, err
 		}
-		body = bytes.NewReader(raw)
+		body, media = bytes.NewReader(raw), "application/json"
+	case r.File != nil:
+		body, media = r.File, r.FileType
 	}
 	req, err := http.NewRequestWithContext(ctx, r.Method, u, body)
 	if err != nil {
 		return nil, err
+	}
+	if r.Body == nil && r.File != nil && r.FileSize > 0 {
+		// A file's length is known up front, which is sent rather than
+		// the body in chunks.
+		req.ContentLength = r.FileSize
 	}
 	for k, vs := range r.Header {
 		for _, v := range vs {
@@ -271,9 +287,13 @@ func (c *Client) Do(ctx context.Context, r Request) (*http.Response, error) {
 		accept = "application/json"
 	}
 	req.Header.Set("Accept", accept+", application/problem+json")
-	req.Header.Set("User-Agent", UserAgent)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	// A request that says what sent it or what its body is, as a webhook
+	// delivery passed on to a workflow does, keeps that.
+	if req.Header.Get("User-Agent") == "" {
+		req.Header.Set("User-Agent", UserAgent)
+	}
+	if media != "" && req.Header.Get("Content-Type") == "" {
+		req.Header.Set("Content-Type", media)
 	}
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)

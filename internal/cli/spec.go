@@ -30,6 +30,9 @@ type Operation struct {
 	Params      []*Param
 	// Body is the schema of the JSON request body; nil when it takes none.
 	Body *Schema
+	// FileType is the media type of a body that isn't JSON, such as
+	// application/zip: a file, sent as it is.
+	FileType string
 	// Responses are the documented answers by status code, such as "200".
 	Responses map[string]*Response
 
@@ -343,6 +346,8 @@ func parseOperation(method, path string, raw json.RawMessage) (*Operation, error
 			if op.Body == nil {
 				op.Body = &Schema{}
 			}
+		} else if types := sortedKeys(r.RequestBody.Content); len(types) > 0 {
+			op.FileType = types[0]
 		}
 	}
 	for code, resp := range r.Responses {
