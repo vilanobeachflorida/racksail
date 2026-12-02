@@ -153,7 +153,7 @@ SQLite in WAL mode with migrations embedded per module. With the cluster module,
 - The ISO boots Debian's signed bootloader and kernel, so Secure Boot works.
 - A terminal installer asks five questions (welcome, network, disks, account, review) and can be driven from a browser with a one-time code, or run unattended from an answers file.
 - After install, the console shows a status screen with the panel address, a QR code, service status and a recovery menu.
-- The first visit to the panel runs the setup wizard: profile (which modules to turn on), hostname and nameservers with live checks, backups and the recovery key, notifications, the assistant, then "create your first site" or "start a migration".
+- The first visit to the panel runs the setup wizard: profile (which modules to turn on), names (the server's hostname and its nameservers, with live checks), network (the public address, NAT, outgoing mail on port 25 and reverse DNS), the assistant, backups (the backup key, then where backups go), notifications, then get started: create a site, install an app or start a migration.
 - The same install engine converts an existing Debian 13 server and prepares cloud images.
 
 ## Assistant
