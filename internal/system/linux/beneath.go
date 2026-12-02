@@ -621,6 +621,11 @@ func (b *beneath) Remove(ctx context.Context, p string) error {
 
 func (b *beneath) RemoveAll(ctx context.Context, p string) error {
 	dir, name, err := b.at(p)
+	if errors.Is(err, system.ErrNotFound) {
+		// A directory above it is missing too, so there is nothing to
+		// remove, as for os.RemoveAll.
+		return nil
+	}
 	if err != nil {
 		return err
 	}
