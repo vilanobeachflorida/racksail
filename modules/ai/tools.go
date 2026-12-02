@@ -63,8 +63,15 @@ const (
 // Tools left out of what the assistant may call, each with why: whatever
 // sends email or requests to addresses of someone's choosing, or runs
 // commands of their choosing. The assistant has no free-form command, HTTP
-// or email tool.
+// or email tool. Reads count too, though they change nothing and never
+// wait for approval: looking up a name the call made up, or connecting to
+// a host it names, reaches servers a prompt injection chose, and the name
+// itself can carry what the model read to them.
 var deniedTools = map[string]string{
+	"scanBackupsHostKey":          "it connects to a host and port the call names to read their SSH host keys, which people compare with what the server's owner says in the panel",
+	"lookUpMigrationHostKeys":     "it connects to a host the call names to read its SSH host keys, which people compare with what the server's owner says in the panel",
+	"previewDnsImport":            "its zone transfers and scans query a server and names the call gives",
+	"checkSetup":                  "it looks up the names the call gives",
 	"sendHostingNotice":           "it emails a notice to the customers it is for",
 	"notifyHostingCustomer":       "it emails a customer",
 	"sendTestMailServer":          "it sends a message to an address the call names",

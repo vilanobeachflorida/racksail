@@ -175,8 +175,8 @@ func (m *Module) Hints() []modules.Hint {
 			Examples: []string{"Keep example.com's records at my DNS provider"}},
 		// The module's own operations, by the operation names they are
 		// described with.
-		{Kind: Zone.Name(), Action: "import", Description: "Creates a zone with the records a preview of an import read from a zone file, a zone transfer from the current host, a scan of the public records or an outside DNS service. Preview first, then import the records chosen.",
-			Examples: []string{"Move example.com's DNS here from my old host", "Import this zone file for example.com"}},
+		{Kind: Zone.Name(), Action: "import", Description: "Creates a zone with the records given, such as those of a zone file the person pastes, written as the records the import takes. Reading a zone by a transfer from its current host, a scan of its public records or an outside DNS service queries other servers, so the person does that on the panel's import screen.",
+			Examples: []string{"Import this zone file for example.com", "Move example.com's DNS here from my old host"}},
 		{Kind: Zone.Name(), Action: "propagation", Description: "Asks the zone's name servers and public resolvers what they answer for a name and type, to see whether a change reached them. It sends queries to outside servers, so use it when the person asks.",
 			Examples: []string{"Has the new MX record of example.com propagated yet?"}},
 		{Kind: Zone.Name(), Action: "delegation", Description: "Asks the parent zone which name servers, host records and DS records it has for the zone, and compares them with the zone's. It sends queries to outside servers, so use it when the person asks.",
