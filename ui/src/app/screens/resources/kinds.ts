@@ -3,7 +3,6 @@ import type { IntlShape, MessageDescriptor } from "react-intl";
 import { type ApiClient, ApiError, type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import type { FieldHint, UIHints } from "@/lib/forms/model";
-import type { JSONSchema } from "@/lib/schema";
 import type { ShellModule } from "@/modules/types";
 
 /** A kind of resource, as the panel describes it for screens built from it. */
@@ -194,13 +193,6 @@ export function formHints(kind: Kind): UIHints {
       Object.entries(kind.ui.fields ?? {}).map(([path, hint]) => [path, hint as FieldHint]),
     ),
   };
-}
-
-/** A kind's spec schema, as the form generator reads it. */
-export function specSchema(kind: Kind): JSONSchema | undefined {
-  return kind.spec !== null && typeof kind.spec === "object"
-    ? (kind.spec as JSONSchema)
-    : undefined;
 }
 
 /** The fields whose values are secrets, which forms send apart from the spec. */

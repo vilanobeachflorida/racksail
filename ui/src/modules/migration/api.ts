@@ -141,12 +141,6 @@ export function isMapped(m: Migration, sources: readonly SourceInfo[] | null | u
   return sources?.find((s) => s.name === m.spec.source)?.mapping === true;
 }
 
-/** Whether every chosen piece of data was copied and nothing failed. */
-export function allCopied(st: MigrationStatus | null | undefined): boolean {
-  const transfers = list(st?.transfers);
-  return transfers.length > 0 && transfers.every((t) => !t.error);
-}
-
 /**
  * Whether accounts, or the source's own items such as a home server's
  * shares and virtual machines, are waiting to be imported.

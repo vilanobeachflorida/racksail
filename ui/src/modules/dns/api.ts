@@ -15,7 +15,6 @@ export type RecordType = RecordSpec["type"];
 export type Finding = Schemas["DnsFinding"];
 export type LintRecord = Schemas["DnsLintRecordInput"];
 export type ImportPreview = Schemas["DnsImportPreview"];
-export type ImportedRecord = Schemas["DnsImportedRecord"];
 export type ImportSource = Schemas["PreviewInputBody"]["source"];
 export type PreviewBody = Schemas["PreviewInputBody"];
 export type DelegationReport = Schemas["DnsDelegationReport"];

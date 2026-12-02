@@ -3,7 +3,6 @@ import type { ChangeRequest } from "@/app/screens/changes/api";
 import type {
   DnsRecord,
   Finding,
-  ImportedRecord,
   LintRecord,
   RecordType,
   Scope,
@@ -52,9 +51,6 @@ export const valueExamples: Readonly<Record<RecordType, string>> = {
   SVCB: '1 svc.example.com alpn="h2"',
   DS: "12345 13 2 2a3f4c…",
 };
-
-/** The TTLs the editor offers, in seconds; any other can be typed. */
-export const ttlChoices: readonly number[] = [60, 300, 900, 1800, 3600, 14400, 43200, 86400];
 
 /** The zone's own name, as records name it. */
 export const apex = "@";
@@ -344,16 +340,6 @@ export function hasRecord(rows: readonly DraftRecord[], r: PlannedRecord): boole
       row.type === r.type &&
       row.value.trim().toLowerCase() === value,
   );
-}
-
-/** The records an import read, as the editor would show them. */
-export function importedRows(records: readonly ImportedRecord[]): PlannedRecord[] {
-  return records.map((r) => ({
-    name: r.name,
-    type: r.type,
-    value: r.value,
-    ...(r.ttl ? { ttl: r.ttl } : {}),
-  }));
 }
 
 /** An input of a catalog recipe, as the templates dialog asks for it. */

@@ -12,7 +12,6 @@
   "network.edit_named": "Change {name}",
   "network.delete_named": "Delete {name}",
   "network.value.none": "None",
-  "network.value.yes_no": "{value, select, yes {Yes} other {No}}",
   "network.role": "{role, select, shared {Shared} dedicated {Dedicated} nameserver {Name server} mail {Mail} reserved {Reserved} other {{role}}}",
   "network.link_type": "{type, select, ether {Ethernet} bond {Bond} vlan {VLAN} bridge {Bridge} wireguard {WireGuard} loopback {Loopback} other {Other}}",
   "network.interface_type": "{type, select, ethernet {Network card} bond {Bond} vlan {VLAN} other {{type}}}",

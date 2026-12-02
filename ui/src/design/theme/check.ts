@@ -3,8 +3,10 @@ import { defaultTheme, themeSpec } from "./spec";
 import type { Pair, Palette, ProblemPlace, Theme, ThemeProblem } from "./types";
 import { consoleKeys, paletteKeys } from "./types";
 
-/** Contrast minimums from WCAG 2.2 AA. */
-export const textContrast = 4.5;
+/**
+ * The contrast minimum of what isn't text, such as chart series, from
+ * WCAG 2.2 AA; text pairs carry theirs in the theme spec.
+ */
 export const nonTextContrast = 3;
 
 /**
