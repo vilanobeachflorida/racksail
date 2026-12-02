@@ -711,7 +711,7 @@ func ParseCertificates(data []byte) []Certificate {
 	if len(rest) > maxParsed {
 		rest = rest[:maxParsed]
 	}
-	for len(blocks) < 20 {
+	for len(blocks) < maxChain {
 		var b *pem.Block
 		b, rest = pem.Decode(rest)
 		if b == nil {
@@ -743,6 +743,45 @@ func ParseCertificates(data []byte) []Certificate {
 		c.Hosts = []string{strings.ToLower(leaf.Subject.CommonName)}
 	}
 	return []Certificate{c}
+}
+
+// maxChain is the most certificates a chain keeps.
+const maxChain = 20
+
+// WithBundle is a certificate's chain with the certificates of a CA
+// bundle after it, such as the sslcerts/<name>.cabundle cPanel keeps
+// beside sslcerts/<name>.crt: those the chain doesn't have already, up to
+// maxChain in all.
+func WithBundle(chain, bundle []byte) []byte {
+	if len(bundle) > maxParsed {
+		bundle = bundle[:maxParsed]
+	}
+	have := map[string]bool{}
+	n := 0
+	for rest := chain; ; n++ {
+		var b *pem.Block
+		if b, rest = pem.Decode(rest); b == nil {
+			break
+		}
+		have[string(b.Bytes)] = true
+	}
+	out := slices.Clone(chain)
+	for rest := bundle; n < maxChain; {
+		var b *pem.Block
+		if b, rest = pem.Decode(rest); b == nil {
+			break
+		}
+		if b.Type != "CERTIFICATE" || have[string(b.Bytes)] {
+			continue
+		}
+		if _, err := x509.ParseCertificate(b.Bytes); err != nil {
+			continue
+		}
+		have[string(b.Bytes)] = true
+		out = append(out, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: b.Bytes})...)
+		n++
+	}
+	return out
 }
 
 // ParseKey reads a private key in PEM, such as sslkeys/<name>.key, and

@@ -1,6 +1,9 @@
 package cpanel
 
 import (
+	"crypto/x509"
+	"encoding/pem"
+	"fmt"
 	"maps"
 	"os"
 	"path"
@@ -231,13 +234,50 @@ func TestParseCertificatesAndKeys(t *testing.T) {
 	}
 }
 
+// A CA bundle's certificates follow the chain's, those it has already
+// and whatever isn't a certificate left out, up to 20 in all.
+func TestWithBundle(t *testing.T) {
+	cert, key := certificateFixture(t, "example.com")
+	ca := []byte(fixtures.CPanelAuthority("Example Intermediate CA", 3))
+	root := []byte(fixtures.CPanelAuthority("Example Root CA", 4))
+	chain := ParseCertificates(cert)[0].Chain
+	names := func(data []byte) []string {
+		var out []string
+		for rest := data; ; {
+			var b *pem.Block
+			if b, rest = pem.Decode(rest); b == nil {
+				return out
+			}
+			c, err := x509.ParseCertificate(b.Bytes)
+			if b.Type != "CERTIFICATE" || err != nil {
+				t.Fatalf("a chain holds a %s", b.Type)
+			}
+			out = append(out, c.Subject.CommonName)
+		}
+	}
+	bundle := slices.Concat(ca, key, cert, []byte("junk\n"), ca, root)
+	if got := names(WithBundle(chain, bundle)); !slices.Equal(got, []string{"example.com", "Example Intermediate CA", "Example Root CA"}) {
+		t.Errorf("the chain with its bundle: %v", got)
+	}
+	if got := WithBundle(chain, nil); string(got) != string(chain) {
+		t.Errorf("the chain without a bundle: %q", got)
+	}
+	var many []byte
+	for i := range 30 {
+		many = append(many, fixtures.CPanelAuthority(fmt.Sprintf("Authority %d", i), byte(10+i))...)
+	}
+	if got := names(WithBundle(chain, many)); len(got) != maxChain || got[0] != "example.com" {
+		t.Errorf("a chain with a bundle of 30: %d certificates", len(got))
+	}
+}
+
 // certificateFixture is the certificate and key for name that the
 // synthetic archive holds.
 func certificateFixture(t testing.TB, name string) (cert, key []byte) {
 	t.Helper()
 	files := readTarGz(t, fixtures.CPanelBackup("cpmove-acme", true))
 	for n, body := range files {
-		if strings.HasPrefix(n, "cpmove-acme/sslcerts/"+strings.ReplaceAll(name, ".", "_")) {
+		if strings.HasPrefix(n, "cpmove-acme/sslcerts/"+strings.ReplaceAll(name, ".", "_")) && strings.HasSuffix(n, ".crt") {
 			cert = body
 		}
 		if strings.HasPrefix(n, "cpmove-acme/sslkeys/") {
@@ -417,6 +457,9 @@ func FuzzParseCertificates(f *testing.F) {
 		for _, c := range ParseCertificates(data) {
 			if strings.Contains(string(c.Chain), "PRIVATE") {
 				t.Fatal("a chain holds a key")
+			}
+			if chain := WithBundle(c.Chain, data); strings.Contains(string(chain), "PRIVATE") || strings.Count(string(chain), "BEGIN CERTIFICATE") > maxChain {
+				t.Fatal("a chain with its bundle holds a key or too many certificates")
 			}
 		}
 		_, _, _ = ParseKey(data)

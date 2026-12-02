@@ -13,6 +13,7 @@ package cpanel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -783,20 +784,32 @@ func (o owners) holds(accounts []*account, it capabilities.ArchiveItem) bool {
 	})
 }
 
-// Copies implements source.Copier: live, the importer has each account's
-// archive made and copies it itself.
+// Copies implements source.Copier: the importer writes each
+// certificate's chain itself, which it joins from the certificate and the
+// CA bundle cPanel keeps beside it, and, live, has each account's archive
+// made and copies it.
 func (im *Importer) Copies(t hooks.ImportTransfer) bool {
-	return im.env.Reach == source.ReachAPI && t.Method == hooks.TransferArchive && t.KeepsArchive() && strings.HasPrefix(t.ID, liveID(""))
+	return chainOf(t) || im.env.Reach == source.ReachAPI && t.Method == hooks.TransferArchive && t.KeepsArchive() && strings.HasPrefix(t.ID, liveID(""))
 }
 
-// Copy implements source.Copier: it has pkgacct make the account's
-// archive anew through the WHM API, with the home and the databases only
-// when what the transfers take of the account needs them, and copies it
-// over SSH into the staging directory, so each copy, the last before the
-// switch among them, brings what the account has then. The data comes
-// out of it where pkgacct puts it, which the scan's transfers name, and
-// the secrets are read on the server, so the archive isn't read here.
+// chainOf reports whether a transfer is a certificate's chain.
+func chainOf(t hooks.ImportTransfer) bool {
+	return t.Method == hooks.TransferArchive && !t.KeepsArchive() && t.Data == "pem" && strings.HasPrefix(t.Item, string(capabilities.ItemCertificate)+":")
+}
+
+// Copy implements source.Copier. A certificate's chain is written as the
+// account's settings have it, its certificate with the CA bundle of its
+// name after it (copyChain). An account's archive is made anew by pkgacct
+// through the WHM API, with the home and the databases only when what the
+// transfers take of the account needs them, and copied over SSH into the
+// staging directory, so each copy, the last before the switch among them,
+// brings what the account has then. The data comes out of it where
+// pkgacct puts it, which the scan's transfers name, and the secrets are
+// read on the server, so the archive isn't read here.
 func (im *Importer) Copy(ctx context.Context, t hooks.ImportTransfer, to source.CopyTarget) (source.CopyStats, error) {
+	if chainOf(t) {
+		return im.copyChain(ctx, t, to)
+	}
 	user := strings.TrimPrefix(t.ID, liveID(""))
 	if !validUser(user) {
 		return source.CopyStats{}, fmt.Errorf("%s isn't an account's archive", t.ID)
@@ -821,6 +834,42 @@ func (im *Importer) Copy(ctx context.Context, t hooks.ImportTransfer, to source.
 		return source.CopyStats{}, err
 	}
 	return source.CopyStats{Files: 1, Bytes: stats.Bytes}, nil
+}
+
+// copyChain writes the chain of the certificate a transfer takes, as the
+// settings of its account read it: the certificate, then those of the CA
+// bundle of its name it doesn't have, in PEM, whatever else the file of
+// either holds left out.
+func (im *Importer) copyChain(ctx context.Context, t hooks.ImportTransfer, to source.CopyTarget) (source.CopyStats, error) {
+	if err := im.load(ctx, false); err != nil {
+		return source.CopyStats{}, err
+	}
+	for _, p := range im.packs {
+		if p.from != t.Archive || !strings.HasPrefix(t.Path, p.member("sslcerts/")) {
+			continue
+		}
+		a, err := im.account(ctx, p)
+		if err != nil {
+			return source.CopyStats{}, fmt.Errorf("%s's archive can't be read: %w", p.user, err)
+		}
+		i := slices.IndexFunc(a.certs, func(c namedCert) bool { return p.member("sslcerts/"+c.file) == t.Path })
+		if i < 0 {
+			continue
+		}
+		chain := a.certs[i].Chain
+		switch {
+		case to.Write == nil:
+			return source.CopyStats{}, errors.New("the migration gives no way to write a certificate's chain")
+		case to.MaxBytes > 0 && int64(len(chain)) > to.MaxBytes:
+			return source.CopyStats{}, fmt.Errorf("%s's chain takes %s, and the staging directory's disk has room for %s; free some space and copy again",
+				a.certs[i].Hosts[0], sizeText(int64(len(chain))), sizeText(to.MaxBytes))
+		}
+		if err := to.Write(ctx, chain); err != nil {
+			return source.CopyStats{}, err
+		}
+		return source.CopyStats{Files: 1, Bytes: int64(len(chain))}, nil
+	}
+	return source.CopyStats{}, fmt.Errorf("no account's settings have the certificate %s", t.Path)
 }
 
 // liveID names the archive transfer of an account's archive made live.

@@ -145,4 +145,49 @@ func TestStagingDirectoriesFollowNoLink(t *testing.T) {
 	if out, err := remote.CheckUpload.Call(ctx, env.Agent, check, opts); err == nil {
 		t.Errorf("checking an upload followed the link: %+v", out)
 	}
+	if err := remote.WriteFile(ctx, env.Agent, migID, remote.StagingDir(migID)+"/acme/chain.pem", []byte("chain")); err == nil {
+		t.Error("writing a file followed the link")
+	}
+	if _, err := files.Stat(ctx, elsewhere+"/acme"); err == nil {
+		t.Error("writing a file wrote through the link")
+	}
+}
+
+// A file a source worked out is written whole into the staging directory
+// as the migration's user, with the directories above it, replacing what
+// was there; a file elsewhere, or larger than such a file is, isn't.
+func TestWriteStaged(t *testing.T) {
+	ctx := context.Background()
+	env := remotetest.New(t)
+	files := env.Machine.Backend().Files
+	for _, dir := range parents(remote.StagingRoot) {
+		if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) && !errors.Is(err, fs.ErrExist) {
+			t.Fatal(err)
+		}
+	}
+	dest := remote.StagingDir(migID) + "/acme/certificate/example.com.pem"
+	for _, data := range []string{"first", "second"} {
+		if err := remote.WriteFile(ctx, env.Agent, migID, dest, []byte(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := files.ReadFile(ctx, dest, 1<<20)
+	if err != nil || string(got) != "second" {
+		t.Fatalf("the file written: %q %v", got, err)
+	}
+	for _, p := range []string{dest, path.Dir(dest), remote.StagingDir(migID)} {
+		info, err := files.Stat(ctx, p)
+		if err != nil || info.Owner != remote.User || info.Mode.Perm()&0o077 != 0 {
+			t.Errorf("%s: %+v %v", p, info, err)
+		}
+	}
+	for name, in := range map[string]remote.WriteStagedInput{
+		"outside the staging directory":   {Dest: "/etc/racksail.pem", Data: []byte("x")},
+		"in place of a staging directory": {Dest: remote.StagingDir(migID), Data: []byte("x")},
+		"larger than a written file is":   {Dest: dest, Data: make([]byte, remote.MaxWriteBytes+1)},
+	} {
+		if _, err := remote.WriteStaged.Call(ctx, env.Agent, in, agent.CallOptions{Owner: migID}); err == nil {
+			t.Errorf("a file %s was written", name)
+		}
+	}
 }

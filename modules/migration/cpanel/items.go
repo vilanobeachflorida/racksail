@@ -232,7 +232,10 @@ func (a *account) certificateItems(items *[]capabilities.ArchiveItem, keep keepe
 			}
 		}
 	}
-	if a.unmatchedCerts > 0 {
+	switch {
+	case a.unmatchedCerts == 1:
+		w.add("", "%s has a certificate in sslcerts/ without its key in sslkeys/, which doesn't come over; the edge obtains a new one", a.user)
+	case a.unmatchedCerts > 1:
 		w.add("", "%s has %d certificates in sslcerts/ without their keys in sslkeys/, which don't come over; the edge obtains new ones", a.user, a.unmatchedCerts)
 	}
 	return out

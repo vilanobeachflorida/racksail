@@ -781,3 +781,33 @@ func TestLiveScanAccounts(t *testing.T) {
 		}
 	}
 }
+
+// Live, a certificate's chain is written from the settings the scan
+// copied, with the CA bundle beside it, as it is from an archive.
+func TestLiveCertificateChain(t *testing.T) {
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	defer func(old func() time.Time) { now = old }(now)
+	now = func() time.Time { return time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC) }
+	ctx := context.Background()
+	l := newLiveServer(t, nil)
+	inv, err := l.open(t, 1<<30).Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := find(inv.Accounts[0].Items, "certificate:example.com")
+	if cert == nil {
+		t.Fatal("no certificate:example.com")
+	}
+	imp := l.open(t, 1<<30)
+	tr := transfersOf(t, imp, []capabilities.ArchiveItem{*cert})["certificate:example.com pem"]
+	dest := remote.StagingDir(l.id) + "/acme/certificate/example.com.pem"
+	write := func(ctx context.Context, data []byte) error { return remote.WriteFile(ctx, l.env.Agent, l.id, dest, data) }
+	if _, err := imp.Copy(ctx, tr, source.CopyTarget{Dest: dest, MaxBytes: 1 << 30, Write: write}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := l.env.Machine.Backend().Files.ReadFile(ctx, dest, 1<<20)
+	if err != nil || strings.Count(string(got), "-----BEGIN CERTIFICATE-----") != 2 || strings.Contains(string(got), "PRIVATE") {
+		t.Errorf("example.com's chain: %q %v", got, err)
+	}
+}

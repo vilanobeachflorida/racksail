@@ -14654,6 +14654,25 @@
         ],
         "type": "object"
       },
+      "MigrationWriteStagedInput": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "contentEncoding": "base64",
+            "description": "What it holds, up to 1 MiB",
+            "type": "string"
+          },
+          "dest": {
+            "description": "The file to write, in a migration's staging directory",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dest",
+          "data"
+        ],
+        "type": "object"
+      },
       "MonitoringConfigureJournalsInput": {
         "additionalProperties": false,
         "properties": {
@@ -65836,6 +65855,119 @@
           }
         },
         "summary": "Show an upload to a migration",
+        "tags": [
+          "migration"
+        ]
+      }
+    },
+    "/v1/ops/migration.WriteStaged": {
+      "post": {
+        "description": "Writes a small file a source works out rather than copies, such as a certificate's chain joined from the files a panel keeps it in, into a migration's staging directory as the migration's own user, making the directories above it, through a view that follows no link, and replacing what was there.",
+        "operationId": "migration.WriteStaged",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MigrationWriteStagedInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Write a file a source worked out into a migration's staging directory",
         "tags": [
           "migration"
         ]

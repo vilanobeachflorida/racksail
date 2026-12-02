@@ -90,7 +90,7 @@ Everything comes from the account's archive. Live, the scan reads the home's mai
 
 - Site files and mail from the account's home directory, which `pkgacct` packs in `homedir.tar` within the archive and cPanel's own backups keep under `homedir/`. Mail is in `mail/<domain>/<mailbox>`, as Maildir, and the mailboxes' passwords, quotas and filters in `etc/<domain>/`.
 - Databases from the dumps in `mysql/`, and their users and grants from `mysql.sql`.
-- Zones from `dnszones/`, forwarders from `va/`, certificates and keys from `sslcerts/` and `sslkeys/`, cron jobs from `cron/` and FTP accounts from `proftpdpasswd`. Domain forwarders in `vad/` and domain filters in `vf/` are read for the plan to list.
+- Zones from `dnszones/`, forwarders from `va/`, certificates and keys from `sslcerts/` and `sslkeys/`, each certificate with the CA bundle cPanel keeps beside it, `<name>.cabundle`, as the rest of its chain, cron jobs from `cron/` and FTP accounts from `proftpdpasswd`. Domain forwarders in `vad/` and domain filters in `vf/` are read for the plan to list.
 - Each site's `.htaccess` files, within four directories of its document root and up to 256 KiB each, and the password files their lines name within the account's home, such as those Directory Privacy keeps in `/home/<account>/.htpasswds`. Each password file is checked to be one, lines of `user:hash`, `user:realm:hash` for digest authentication or `group: members` for a group file, before it goes in the account's `.htpasswds` directory here. The plan lists the others for you to copy and set by hand: files outside the home, files named by a path only the old server's Apache resolves, and those beyond a site's first 20.
 
 ## Switching

@@ -21,8 +21,9 @@ var cpanelTree embed.FS
 
 // CPanelBackup is the archive a cPanel server makes of its account acme,
 // laid out as the tree under cpanel/cpmove-acme, with a certificate for
-// example.com and its key under sslcerts/ and sslkeys/, and an expired
-// certificate for old.example.org whose key isn't there. The archive's
+// example.com, the CA bundle beside it and its key under sslcerts/ and
+// sslkeys/, and an expired certificate for old.example.org whose key
+// isn't there. The archive's
 // files are under top: cpmove-acme as pkgacct names it, or a name such as
 // backup-11.17.2026_01-00-00_acme as the backups an account makes from
 // cPanel are named. With homeTar, the account's home directory is in
@@ -64,6 +65,7 @@ func cpanelAccount(changes map[string]string) map[string]string {
 	}
 	cert, key := CPanelCertificate("example.com", []string{"example.com", "www.example.com"}, time.Date(2036, 1, 1, 0, 0, 0, 0, time.UTC), 1)
 	tree["sslcerts/example_com_a1b2c_d3e4f_1798761599_0123456789abcdef.crt"] = cert
+	tree["sslcerts/example_com_a1b2c_d3e4f_1798761599_0123456789abcdef.cabundle"] = CPanelAuthority("Example Intermediate CA", 3)
 	tree["sslkeys/a1b2c_d3e4f_0123456789abcdef.key"] = key
 	expired, _ := CPanelCertificate("old.example.org", []string{"old.example.org"}, time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), 2)
 	tree["sslcerts/old_example_org_f00ba_r1234_1577836800_fedcba9876543210.crt"] = expired
@@ -71,6 +73,27 @@ func cpanelAccount(changes map[string]string) map[string]string {
 		tree[rel] = body
 	}
 	return tree
+}
+
+// CPanelAuthority is a certificate authority named name, in PEM, as the
+// CA bundle cPanel keeps beside a certificate in sslcerts/ holds those
+// that signed it.
+func CPanelAuthority(name string, seed byte) string {
+	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{seed}, ed25519.SeedSize))
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(int64(seed)),
+		Subject:               pkix.Name{CommonName: name},
+		NotBefore:             time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
+		NotAfter:              time.Date(2036, 1, 1, 0, 0, 0, 0, time.UTC),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, priv.Public(), priv)
+	if err != nil {
+		panic(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 }
 
 // cpanelArchive packs an account's tree into its archive, below top.
