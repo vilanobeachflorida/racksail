@@ -55,7 +55,7 @@ Every profile includes the network module, which is always on.
 | DNS server | DNS, backups, monitoring |
 | Minimal | The network module only |
 
-The assistant, migration, the cluster, the builder and security scanning are in no profile: turn them on when you need them.
+The assistant, migration, multi-server, the builder and security scanning are in no profile: turn them on when you need them.
 
 ## From the API
 

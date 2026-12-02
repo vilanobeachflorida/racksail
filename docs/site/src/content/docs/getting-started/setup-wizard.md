@@ -23,7 +23,7 @@ Choose what the server is for. A profile is a set of modules to turn on; you can
 | DNS server | Network, DNS, backups, monitoring |
 | Minimal | Network |
 
-The assistant, migration, multi-server, builder, security scanning and home extras are offered on their own. Turning a module on installs nothing yet: software comes the first time something needs it.
+The assistant, migration, multi-server, builder and security scanning are in no profile. The assistant has a step of its own below, the builder turns itself on when a catalog item needs a custom build, and you turn the others on in **Settings → Modules** when you need them, as you can any module. Home extras come only with the Home server profile. Turning a module on installs nothing yet: software comes the first time something needs it.
 
 ## Names
 

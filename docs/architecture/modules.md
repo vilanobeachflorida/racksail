@@ -87,7 +87,7 @@ Profiles are bundles of modules turned on by the setup wizard. They can be chang
 | DNS server | network, dns, backups, monitoring |
 | Minimal | network |
 
-The assistant, migration, cluster, builder, security and home extras are offered separately in the wizard or turned on later. Builder turns itself on when a recipe needs a custom build; migration turns itself on for an import.
+The modules in no profile are `ai`, `migration`, `cluster`, `builder` and `security`. The wizard offers the assistant in a step of its own, and the others are turned on in **Settings → Modules** when they're wanted, as any module can be; `home` is only in the Home server profile. The builder turns itself on when a catalog item needs a custom build, while web hosting is on. No other module does: an import needs migration turned on first.
 
 ## Registration
 
