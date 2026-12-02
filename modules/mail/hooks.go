@@ -48,6 +48,10 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		}
 	}
 	return []hooks.Registration{
+		{
+			Point: hooks.KindPoint(kindDomain, "create", changeset.StageValidate), Kind: hooks.Validate, Owner: owner,
+			Security: true, Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Mail", OnValidate: m.checkZone,
+		},
 		validate(kindDomain, "create"),
 		validate(kindDomain, "update"),
 		validate(kindMailbox, "create"),
@@ -235,6 +239,43 @@ func (m *Module) reserved(ctx context.Context, c *hooks.Context) error {
 		if slices.Contains(panelAddresses(spec, hostname), addr) {
 			return invalid([]i18n.FieldError{field("spec.address", "the panel sends and receives its own mail at this address")})
 		}
+	}
+	return nil
+}
+
+// checkZone refuses a domain in a DNS zone another account has here, as
+// sites' domains are refused: that account's DNS decides where the
+// domain's mail goes, and its mailboxes would take that account's mail, its
+// sites' and the panel's too, which go to this server's mailboxes whatever
+// the MX says. A domain's name can't change, so only a new one is checked.
+func (m *Module) checkZone(ctx context.Context, c *hooks.Context) error {
+	if c.Change == nil || c.Change.Kind != kindDomain {
+		return nil
+	}
+	svc := m.services()
+	if svc == nil {
+		return nil
+	}
+	dns, err := capabilities.DNS.Get(svc.Capabilities)
+	if err != nil {
+		return nil
+	}
+	rd := m.reader(ctx)
+	if rd == nil {
+		return nil
+	}
+	var doc struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(c.Change.After, &doc); err != nil || doc.Name == "" {
+		return nil
+	}
+	zone, found, err := dns.Zone(ctx, rd, strings.ToLower(doc.Name))
+	if err != nil {
+		return err
+	}
+	if found && zone.Scope != c.Change.Scope && zone.Scope.Level == store.ScopeAccount {
+		return i18n.Invalid(i18n.Field("spec.name", ErrZoneElsewhere, "domain", doc.Name))
 	}
 	return nil
 }
