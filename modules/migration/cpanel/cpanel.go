@@ -203,7 +203,8 @@ func (im *Importer) load(ctx context.Context, scan bool) error {
 	return nil
 }
 
-// account is what an archive holds, read once (readPack).
+// account is what an archive holds, read once (readPack), for a scan when
+// the archives were found for one.
 func (im *Importer) account(ctx context.Context, p *pack) (*account, error) {
 	if a, ok := im.accounts[p]; ok {
 		return a, nil
@@ -211,7 +212,7 @@ func (im *Importer) account(ctx context.Context, p *pack) (*account, error) {
 	if err, ok := im.unread[p]; ok {
 		return nil, err
 	}
-	a, err := im.readPack(ctx, p)
+	a, err := im.readPack(ctx, p, im.scanned)
 	if err != nil {
 		return nil, err
 	}
@@ -220,14 +221,14 @@ func (im *Importer) account(ctx context.Context, p *pack) (*account, error) {
 }
 
 // readPack reads what an archive holds, with a live account's databases
-// as the server has them.
-func (im *Importer) readPack(ctx context.Context, p *pack) (*account, error) {
+// as the server has them, for a scan or for a copy (liveDatabases).
+func (im *Importer) readPack(ctx context.Context, p *pack, scan bool) (*account, error) {
 	a, err := readAccount(ctx, p)
 	if err != nil {
 		return nil, err
 	}
 	if p.session != nil {
-		if err := im.liveDatabases(ctx, a); err != nil {
+		if err := im.liveDatabases(ctx, a, scan); err != nil {
 			return nil, err
 		}
 	}

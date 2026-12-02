@@ -448,7 +448,7 @@ func (im *Importer) scanAccount(ctx context.Context, user string) (*pack, *accou
 	if err != nil {
 		return nil, nil, err
 	}
-	a, err := im.readPack(ctx, p)
+	a, err := im.readPack(ctx, p, true)
 	if err == nil {
 		err = a.scan(ctx)
 	}

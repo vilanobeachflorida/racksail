@@ -414,6 +414,44 @@ func TestLiveScanKeepsToItsTime(t *testing.T) {
 	}
 }
 
+// A WHM that won't list an account's databases, as one whose token lacks
+// the ACL for it, has the scan bring the account over without them and say
+// so, while a copy, which can't tell which of the databases chosen are the
+// account's, stops.
+func TestLiveDatabasesNotListed(t *testing.T) {
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	ctx := context.Background()
+	l := newLiveServer(t, nil)
+	l.sim.Refuse("list_mysql_databases_and_users")
+	inv, err := l.open(t, 1<<30).Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := inv.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.Accounts) != 1 || inv.Accounts[0].Account.Slug != "acme" {
+		t.Fatalf("accounts: %+v", inv.Accounts)
+	}
+	if !warned(inv, "acme's databases don't come over, as WHM doesn't list them: WHM refused list_mysql_databases_and_users: Access denied") {
+		t.Errorf("no warning of acme's databases among %+v", inv.Warnings)
+	}
+	items := inv.Accounts[0].Items
+	for _, it := range items {
+		if it.Type == capabilities.ItemDatabase || it.Type == capabilities.ItemDatabaseUser {
+			t.Errorf("%s came over", it.Key)
+		}
+	}
+	site := find(items, "site:example.com")
+	if site == nil || find(items, "mailbox:jo@example.com") == nil {
+		t.Fatalf("acme's items: %+v", items)
+	}
+	if _, err := l.open(t, 1<<30).Transfers(ctx, []capabilities.ArchiveItem{*site}); err == nil || !strings.Contains(err.Error(), "WHM doesn't list acme's databases") {
+		t.Errorf("a copy of an account whose databases WHM doesn't list: %v", err)
+	}
+}
+
 // listaccts is asked for the accounts' names alone, which keeps its
 // answer small on a server of many accounts, and the answer of a WHM that
 // lists every field of every account all the same is read whole.

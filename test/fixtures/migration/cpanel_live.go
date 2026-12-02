@@ -54,6 +54,7 @@ type CPanelServer struct {
 	polls   map[string]int
 	started []url.Values
 	auth    []string
+	refused []string
 }
 
 // CPanelRootPassword is root's SSH password on the CPanelServer.
@@ -166,6 +167,14 @@ func (s *CPanelServer) Answer(query, rows string) {
 	s.files["mysql/"+query+".tsv"] = &fstest.MapFile{Data: []byte(rows)}
 }
 
+// Refuse has WHM refuse the functions named from then on, as it refuses
+// those a token's ACLs don't allow.
+func (s *CPanelServer) Refuse(fns ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refused = append(s.refused, fns...)
+}
+
 // Open implements fs.FS, with the archives pkgacct wrote so far.
 func (s *CPanelServer) Open(name string) (fs.File, error) {
 	s.mu.Lock()
@@ -276,6 +285,10 @@ func (s *CPanelServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if q.Get("api.version") != "1" || path.Dir(r.URL.Path) != "/json-api" {
 		http.NotFound(w, r)
+		return
+	}
+	if slices.Contains(s.refused, path.Base(r.URL.Path)) {
+		refuse("Access denied")
 		return
 	}
 	id := q.Get("session_id")
