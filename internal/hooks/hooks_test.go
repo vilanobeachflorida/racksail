@@ -646,6 +646,64 @@ func TestCheckAndNotify(t *testing.T) {
 	}
 }
 
+// An observe hook learns what happened one call at a time, in the order
+// it happened, and a hook that hangs holds up no other.
+func TestObserversInTurn(t *testing.T) {
+	ctx := context.Background()
+	r := newRegistry()
+	const calls = 50
+	var (
+		mu      sync.Mutex
+		got     []int
+		busy    bool
+		overlap bool
+	)
+	done := make(chan struct{})
+	if err := r.Register(Registration{Point: CoreBoot, Kind: Observe, Owner: "module:ledger",
+		OnObserve: func(ctx context.Context, c *Context) {
+			mu.Lock()
+			overlap = overlap || busy
+			busy = true
+			mu.Unlock()
+			// Long enough for a later call to overtake this one, if it could.
+			time.Sleep(time.Millisecond)
+			mu.Lock()
+			defer mu.Unlock()
+			busy = false
+			got = append(got, c.Data.(int))
+			if len(got) == calls {
+				close(done)
+			}
+		}}); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	defer close(release)
+	if err := r.Register(Registration{Point: CoreBoot, Kind: Observe, Owner: "module:stuck", Deadline: MaxDeadline,
+		OnObserve: func(ctx context.Context, c *Context) { <-release }}); err != nil {
+		t.Fatal(err)
+	}
+	runner := &Runner{Registry: r}
+	for i := range calls {
+		runner.Notify(ctx, CoreBoot, nil, i)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a hook that hangs held up another")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if overlap {
+		t.Error("a hook got its next call before it was done with the one before")
+	}
+	for i, n := range got {
+		if n != i {
+			t.Fatalf("calls arrived as %v", got)
+		}
+	}
+}
+
 type greeter interface{ Greet() string }
 
 type english struct{ name string }

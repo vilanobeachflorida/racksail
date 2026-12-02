@@ -43,7 +43,7 @@ Hooks attach to points named after the kind, the operation and the stage: `web.s
 |---|---|---|
 | `validate` | Validate | Allow or refuse a change |
 | `plan` | Modify | Adjust settings and add changes and effects, labelled as their own |
-| `applied` | Observe | React afterwards, in the background |
+| `applied` | Observe | React afterwards, in the background, to change sets in the order they were applied |
 
 Hooks run in a fixed order and each gets a deadline. A hook that fails or runs out of time lets the change through, unless it's set to block, as security hooks are. A hook that fails five times in a row is switched off, and `core.hook.disabled` says so. Refusing isn't failing: when a module's hook finds that a change can't be planned, such as a host another site already has, the change stops with the hook's own reason, and no number of refusals switches the hook off. The [add-on guide](../../addons/hooks/) shows how to write one.
 

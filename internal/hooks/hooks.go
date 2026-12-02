@@ -689,6 +689,11 @@ type Runner struct {
 	mu sync.Mutex
 	// overrides are the loosenings with core.override already recorded.
 	overrides map[string]bool
+
+	observeMu sync.Mutex
+	// observing holds the calls waiting for each observe hook that has any,
+	// in the order they were made.
+	observing map[string][]func()
 }
 
 var _ changeset.Hooks = (*Runner)(nil)
@@ -974,8 +979,9 @@ func overstep(orig, work *changeset.ChangeSet, mine []int) error {
 	return nil
 }
 
-// Applied implements changeset.Hooks. Observe hooks run in the background
-// and can't affect the change. It also records in the audit log what hooks
+// Applied implements changeset.Hooks. Observe hooks run in the background,
+// each getting change sets in the order they were applied, and can't affect
+// the change. It also records in the audit log what hooks
 // contributed to the changes the point is about, attributed to them.
 func (r *Runner) Applied(ctx context.Context, point string, cs *changeset.ChangeSet, changes []int) {
 	r.attribute(ctx, Point(point), cs, changes)
@@ -994,7 +1000,7 @@ func (r *Runner) observe(ctx context.Context, hc *Context) {
 		// Observers run side by side, so each gets its own copy.
 		c := *hc
 		c.ChangeSet, c.Changes, c.Actor = hc.ChangeSet.Clone(), slices.Clone(hc.Changes), hc.Actor.Clone()
-		go func(reg Registration) {
+		r.inTurn(reg.Owner+" "+string(reg.Point), func() {
 			err := call(ctx, reg.Deadline, func(ctx context.Context) error {
 				reg.OnObserve(ctx, &c)
 				return nil
@@ -1002,8 +1008,43 @@ func (r *Runner) observe(ctx context.Context, hc *Context) {
 			if err := r.settle(ctx, reg, err, false); err != nil {
 				r.log().Warn("observe hook failed", "owner", reg.Owner, "error", err)
 			}
-		}(reg)
+		})
 	}
+}
+
+// inTurn runs fn in the background once the calls made to the same hook
+// before it are done, so a hook learns what happened in the order it
+// happened: that an account was created before that it was suspended.
+// Different hooks don't wait for each other, and a call that overruns its
+// deadline lets the next one start, so a hook that hangs holds up only
+// itself, and only for its deadline.
+func (r *Runner) inTurn(hook string, fn func()) {
+	r.observeMu.Lock()
+	defer r.observeMu.Unlock()
+	waiting, running := r.observing[hook]
+	if r.observing == nil {
+		r.observing = map[string][]func(){}
+	}
+	r.observing[hook] = append(waiting, fn)
+	if running {
+		return
+	}
+	go func() {
+		for {
+			r.observeMu.Lock()
+			waiting := r.observing[hook]
+			if len(waiting) == 0 {
+				delete(r.observing, hook)
+				r.observeMu.Unlock()
+				return
+			}
+			next := waiting[0]
+			waiting[0] = nil
+			r.observing[hook] = waiting[1:]
+			r.observeMu.Unlock()
+			next()
+		}
+	}()
 }
 
 // clone copies a change set for a modify hook, through JSON, so that nothing

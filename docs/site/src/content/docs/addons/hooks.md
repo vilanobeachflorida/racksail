@@ -47,6 +47,7 @@ What a modify hook adds is labelled with where it came from in the preview, and 
 ## Order, deadlines and failures
 
 - Hooks run in a fixed order: by priority, then by owner, so the order never depends on what was installed first.
+- The panel calls each observe hook with what happened in the order it happened, one call at a time, so a hook hears that an account was created before it hears that the account was suspended. Different hooks don't wait for each other, and a call that runs out of time lets the next one go ahead. An add-on answers each call at once and does the work in the background, so the work of two calls can overlap.
 - Two hooks setting the same field to different values is a conflict. The preview shows it, and the change can't be applied until it's resolved.
 - Every in-line hook has a deadline: two seconds unless it asks for more, ten at most.
 - A hook that errs or runs out of time follows its failure mode: `allow` lets the change through, and is the default; `block` stops it, and is the default for validate hooks marked as security policies.
