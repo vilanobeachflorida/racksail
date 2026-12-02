@@ -27,7 +27,7 @@ const webhookSpec = {
   properties: {
     description: { description: "What the webhook is for", maxLength: 200, type: "string" },
     disabled: {
-      description: "Stops sending events until the webhook is enabled again",
+      description: "Stops sending events until the webhook is resumed",
       type: "boolean",
     },
     events: {

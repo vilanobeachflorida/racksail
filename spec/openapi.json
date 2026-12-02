@@ -3256,7 +3256,7 @@
           },
           "site": {
             "$ref": "#/components/schemas/SiteItem",
-            "description": "A website"
+            "description": "A site"
           },
           "siteAnalytics": {
             "$ref": "#/components/schemas/SiteAnalyticsItem",
@@ -10474,7 +10474,7 @@
         "description": "The settings: what should exist, which Racksail puts in place",
         "properties": {
           "disabled": {
-            "description": "Stops sending until the channel is enabled again",
+            "description": "Stops sending until the channel is resumed",
             "type": "boolean"
           },
           "events": {
@@ -10959,7 +10959,7 @@
             "type": "integer"
           },
           "automatic": {
-            "description": "Fail over on its own once the primary hasn't answered for afterMinutes, unless the standby still reaches its websites",
+            "description": "Fail over on its own once the primary hasn't answered for afterMinutes, unless the standby still reaches its sites",
             "type": "boolean"
           },
           "method": {
@@ -11085,7 +11085,7 @@
       },
       "ClusterMove": {
         "additionalProperties": false,
-        "description": "Account move: Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request.",
+        "description": "Account move: Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its sites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -12808,7 +12808,7 @@
             "type": "string"
           },
           "reached": {
-            "description": "Since when the standby reaches the websites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own",
+            "description": "Since when the standby reaches the sites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own",
             "format": "date-time",
             "type": "string"
           },
@@ -12853,7 +12853,7 @@
             ]
           },
           "unchecked": {
-            "description": "Why the standby couldn't tell whether the websites of the primary, which doesn't answer the panel, still answer, so the pair doesn't fail over on its own",
+            "description": "Why the standby couldn't tell whether the sites of the primary, which doesn't answer the panel, still answer, so the pair doesn't fail over on its own",
             "type": "string"
           },
           "unfrozen": {
@@ -18176,7 +18176,7 @@
       },
       "CoreServiceCertificate": {
         "additionalProperties": false,
-        "description": "Service certificate: A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.",
+        "description": "Service certificate: A certificate the edge obtains and renews for a service that isn't a site, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -32592,7 +32592,7 @@
         "description": "The settings: what should exist, which Racksail puts in place",
         "properties": {
           "disabled": {
-            "description": "Stops telling the billing system anything until it is enabled again",
+            "description": "Stops telling the billing system anything until it is resumed",
             "type": "boolean"
           },
           "events": {
@@ -73096,7 +73096,7 @@
       },
       "WebSite": {
         "additionalProperties": false,
-        "description": "Site: A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address.",
+        "description": "Site: A site or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -74223,7 +74223,7 @@
             "type": "string"
           },
           "disabled": {
-            "description": "Stops sending events until the webhook is enabled again",
+            "description": "Stops sending events until the webhook is resumed",
             "type": "boolean"
           },
           "events": {
@@ -88951,7 +88951,7 @@
     },
     "/api/v1/cluster/moves": {
       "get": {
-        "description": "Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. Lists the moves you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its sites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. Lists the moves you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listClusterMoves",
         "parameters": [
           {
@@ -89085,7 +89085,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its sites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createClusterMove",
         "parameters": [
           {
@@ -89261,7 +89261,7 @@
         "x-racksail-risk": "medium"
       },
       "get": {
-        "description": "Returns one account move: its settings (spec), and what Racksail last saw of it (status). Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request.",
+        "description": "Returns one account move: its settings (spec), and what Racksail last saw of it (status). Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its sites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request.",
         "operationId": "getClusterMove",
         "parameters": [
           {
@@ -105029,7 +105029,7 @@
     },
     "/api/v1/core/service-certificates": {
       "get": {
-        "description": "A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Lists the service certificates you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "A certificate the edge obtains and renews for a service that isn't a site, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Lists the service certificates you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listCoreServiceCertificates",
         "parameters": [
           {
@@ -105187,7 +105187,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "A certificate the edge obtains and renews for a service that isn't a site, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createCoreServiceCertificate",
         "parameters": [
           {
@@ -105363,7 +105363,7 @@
         "x-racksail-risk": "low"
       },
       "get": {
-        "description": "Returns one service certificate: its settings (spec), and what Racksail last saw of it (status). A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.",
+        "description": "Returns one service certificate: its settings (spec), and what Racksail last saw of it (status). A certificate the edge obtains and renews for a service that isn't a site, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.",
         "operationId": "getCoreServiceCertificate",
         "parameters": [
           {
@@ -173845,7 +173845,7 @@
     },
     "/api/v1/web/sites": {
       "get": {
-        "description": "A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. Lists the sites you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "A site or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. Lists the sites you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listWebSites",
         "parameters": [
           {
@@ -174027,7 +174027,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "A site or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createWebSite",
         "parameters": [
           {
@@ -174203,7 +174203,7 @@
         "x-racksail-risk": "high"
       },
       "get": {
-        "description": "Returns one site: its settings (spec), and what Racksail last saw of it (status). A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address.",
+        "description": "Returns one site: its settings (spec), and what Racksail last saw of it (status). A site or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address.",
         "operationId": "getWebSite",
         "parameters": [
           {

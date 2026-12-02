@@ -5,7 +5,7 @@ import "net/http"
 // Core error codes. Modules declare their own codes next to the code that
 // returns them.
 var (
-	ErrInternal         = Define("core.internal", http.StatusInternalServerError, "Something went wrong on the server. The details are in the server log.")
+	ErrInternal         = Define("core.internal", http.StatusInternalServerError, "The server ran into an unexpected error. The details are in the server log.")
 	ErrBadRequest       = Define("core.bad_request", http.StatusBadRequest, "The request couldn't be read: {reason}.")
 	ErrInvalid          = Define("core.invalid", http.StatusUnprocessableEntity, "Some values aren't valid. Fix the highlighted fields and try again.")
 	ErrNotFound         = Define("core.not_found", http.StatusNotFound, "{what} doesn't exist or was deleted.")

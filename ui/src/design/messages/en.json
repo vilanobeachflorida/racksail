@@ -71,7 +71,7 @@
   "design.preview.download": "Downloads {size}",
   "design.preview.disk": "Uses {size} of disk",
   "design.preview.memory": "Uses {size} of memory",
-  "design.preview.effect": "{action, select, install {Install} remove {Remove} upgrade {Upgrade} open {Open} close {Close} start {Start} stop {Stop} restart {Restart} reload {Reload} enable {Enable} disable {Disable} write {Write} delete {Delete} create {Create} download {Download} mount {Mount} unmount {Unmount} snapshot {Snapshot} verify {Check} download_on_first_use {Download on first use} install_on_first_use {Install on first use} start_when_used {Start while in use} open_when_used {Open while in use} run_when_used {Run while in use} keep {Keep} other {{action}}}",
+  "design.preview.effect": "{action, select, install {Install} remove {Remove} upgrade {Upgrade} open {Open} close {Close} start {Start} stop {Stop} restart {Restart} reload {Reload} enable {Turn on} disable {Turn off} write {Write} delete {Delete} create {Create} download {Download} mount {Mount} unmount {Unmount} snapshot {Snapshot} verify {Check} download_on_first_use {Download on first use} install_on_first_use {Install on first use} start_when_used {Start while in use} open_when_used {Open while in use} run_when_used {Run while in use} keep {Keep} other {{action}}}",
   "design.preview.effectLine": "{action} {target}{hasDetail, select, yes { · {detail}} other {}}",
   "design.preview.from": "From {source}",
   "design.preview.destructive": "Removes data",

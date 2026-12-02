@@ -2785,13 +2785,13 @@ export interface paths {
         };
         /**
          * List moves
-         * @description Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. Lists the moves you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its sites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. Lists the moves you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listClusterMoves"];
         put?: never;
         /**
          * Create an account move
-         * @description Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its sites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createClusterMove"];
         delete?: never;
@@ -2809,7 +2809,7 @@ export interface paths {
         };
         /**
          * Get an account move
-         * @description Returns one account move: its settings (spec), and what Racksail last saw of it (status). Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request.
+         * @description Returns one account move: its settings (spec), and what Racksail last saw of it (status). Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its sites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request.
          */
         get: operations["getClusterMove"];
         /**
@@ -5421,13 +5421,13 @@ export interface paths {
         };
         /**
          * List service certificates
-         * @description A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Lists the service certificates you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description A certificate the edge obtains and renews for a service that isn't a site, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Lists the service certificates you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listCoreServiceCertificates"];
         put?: never;
         /**
          * Create a service certificate
-         * @description A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description A certificate the edge obtains and renews for a service that isn't a site, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createCoreServiceCertificate"];
         delete?: never;
@@ -5445,7 +5445,7 @@ export interface paths {
         };
         /**
          * Get a service certificate
-         * @description Returns one service certificate: its settings (spec), and what Racksail last saw of it (status). A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.
+         * @description Returns one service certificate: its settings (spec), and what Racksail last saw of it (status). A certificate the edge obtains and renews for a service that isn't a site, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.
          */
         get: operations["getCoreServiceCertificate"];
         /**
@@ -17909,13 +17909,13 @@ export interface paths {
         };
         /**
          * List sites
-         * @description A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. Lists the sites you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description A site or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. Lists the sites you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listWebSites"];
         put?: never;
         /**
          * Create a site
-         * @description A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description A site or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createWebSite"];
         delete?: never;
@@ -17933,7 +17933,7 @@ export interface paths {
         };
         /**
          * Get a site
-         * @description Returns one site: its settings (spec), and what Racksail last saw of it (status). A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address.
+         * @description Returns one site: its settings (spec), and what Racksail last saw of it (status). A site or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address.
          */
         get: operations["getWebSite"];
         /**
@@ -20053,7 +20053,7 @@ export interface components {
             shareGroup?: components["schemas"]["ShareGroupItem"];
             /** @description A user of file shares */
             shareUser?: components["schemas"]["ShareUserItem"];
-            /** @description A website */
+            /** @description A site */
             site?: components["schemas"]["SiteItem"];
             /** @description A site's visitor analytics */
             siteAnalytics?: components["schemas"]["SiteAnalyticsItem"];
@@ -23517,7 +23517,7 @@ export interface components {
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         ChannelSpec: {
-            /** @description Stops sending until the channel is enabled again */
+            /** @description Stops sending until the channel is resumed */
             disabled?: boolean;
             /**
              * @description Event types to send, as patterns such as *.failed or backups.*; * sends every event
@@ -23751,7 +23751,7 @@ export interface components {
              * @description How long the primary may not answer before an automatic failover, in minutes; 5 when left out
              */
             afterMinutes?: number;
-            /** @description Fail over on its own once the primary hasn't answered for afterMinutes, unless the standby still reaches its websites */
+            /** @description Fail over on its own once the primary hasn't answered for afterMinutes, unless the standby still reaches its sites */
             automatic?: boolean;
             /**
              * @description dns points the accounts' DNS records at the standby, and keeps their TTLs at 300 seconds at most while the pair stands, so resolvers soon follow; floating-ip moves a failover address to it through its provider. dns when left out
@@ -23806,7 +23806,7 @@ export interface components {
             /** @description The one-time join token, which isn't kept anywhere and isn't shown again; empty for a dry run */
             token?: string;
         };
-        /** @description Account move: Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. */
+        /** @description Account move: Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its sites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. */
         ClusterMove: {
             /**
              * Format: date-time
@@ -24721,7 +24721,7 @@ export interface components {
             provider?: string;
             /**
              * Format: date-time
-             * @description Since when the standby reaches the websites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own
+             * @description Since when the standby reaches the sites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own
              */
             reached?: string;
             /** @description How the replicas the primary's database servers keep on the standby stand, as the last copy left them and as read every minute since; while the pair fails back, those kept on the primary */
@@ -24735,7 +24735,7 @@ export interface components {
             state?: "standing-by" | "failing-over" | "failed-over" | "failing-back";
             /** @description The subvolumes copied, with the last copy of each */
             subvolumes?: components["schemas"]["ClusterCopiedSubvolume"][] | null;
-            /** @description Why the standby couldn't tell whether the websites of the primary, which doesn't answer the panel, still answer, so the pair doesn't fail over on its own */
+            /** @description Why the standby couldn't tell whether the sites of the primary, which doesn't answer the panel, still answer, so the pair doesn't fail over on its own */
             unchecked?: string;
             /** @description Why freezing what the primary still runs for the accounts the standby serves failed, while the primary answers */
             unfrozen?: string;
@@ -27325,7 +27325,7 @@ export interface components {
             /** @description The installed item's new settings, which replace the old ones whole */
             spec: components["schemas"]["InstallationSpec"];
         };
-        /** @description Service certificate: A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. */
+        /** @description Service certificate: A certificate the edge obtains and renews for a service that isn't a site, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. */
         CoreServiceCertificate: {
             /**
              * Format: date-time
@@ -34194,7 +34194,7 @@ export interface components {
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         HostingBillingSpec: {
-            /** @description Stops telling the billing system anything until it is enabled again */
+            /** @description Stops telling the billing system anything until it is resumed */
             disabled?: boolean;
             /**
              * @description Which of the hosting module's events it is told about, as patterns such as hosting.customer.*; every one when left out
@@ -53077,7 +53077,7 @@ export interface components {
              */
             when: string;
         };
-        /** @description Site: A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. */
+        /** @description Site: A site or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. */
         WebSite: {
             /**
              * Format: date-time
@@ -53589,7 +53589,7 @@ export interface components {
         WebhookSpec: {
             /** @description What the webhook is for */
             description?: string;
-            /** @description Stops sending events until the webhook is enabled again */
+            /** @description Stops sending events until the webhook is resumed */
             disabled?: boolean;
             /**
              * @description Event types to send, as patterns such as web.site.* or *.failed; * sends every event

@@ -1288,7 +1288,7 @@ function Ask({
             {intl.formatMessage(m("files.ask.cancel"))}
           </Button>
           <Button type="submit" form={formId} disabled={!valid || busy}>
-            {intl.formatMessage(m("files.ask.confirm"))}
+            {intl.formatMessage(m("files.ask.confirm"), { what: asking.what })}
           </Button>
         </DialogFooter>
       </DialogContent>

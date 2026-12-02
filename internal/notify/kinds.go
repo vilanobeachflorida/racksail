@@ -149,7 +149,7 @@ type ChannelSpec struct {
 	Owner      *store.Scope `json:"owner,omitempty" doc:"Only send events about the resources of this reseller or account"`
 	QuietHours *QuietHours  `json:"quietHours,omitempty" doc:"Hold back what can wait, and send it as one summary when quiet hours end"`
 	// Disabled stops notifications without forgetting the channel.
-	Disabled bool `json:"disabled,omitempty" doc:"Stops sending until the channel is enabled again"`
+	Disabled bool `json:"disabled,omitempty" doc:"Stops sending until the channel is resumed"`
 	// Locale is the language of the words the panel adds to messages.
 	Locale string `json:"locale,omitempty" maxLength:"35" pattern:"^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$" doc:"The language of the panel's own words in the channel's messages, such as de or pt-BR; English when empty"`
 }

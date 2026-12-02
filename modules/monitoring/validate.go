@@ -322,7 +322,7 @@ func analyticsSite(ctx context.Context, id store.ID, scope store.Scope) string {
 	case err != nil || r.Deleted():
 		return "there is no such site"
 	case r.Kind != webSiteKind:
-		return "only websites have visitor analytics"
+		return "only sites have visitor analytics"
 	case r.Scope != scope:
 		return "it belongs to someone else"
 	}

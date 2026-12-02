@@ -40,7 +40,7 @@ async function confirmIfAsked(page: Page) {
     .catch(() => false);
   if (asked) {
     await dialog.getByRole("textbox", { name: "Password" }).fill(admin.password);
-    await dialog.getByRole("button", { name: "Confirm" }).click();
+    await dialog.getByRole("button", { name: "Check and continue" }).click();
     await expect(dialog).toBeHidden();
   }
 }

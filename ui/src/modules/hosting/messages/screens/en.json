@@ -124,7 +124,7 @@
   "hosting.meters.web.disk.title": "Site files",
   "hosting.meters.web.previews.description": "Previews of branches of sites deployed from Git",
   "hosting.meters.web.previews.title": "Preview deployments",
-  "hosting.meters.web.sites.description": "Websites and web applications, staging sites included",
+  "hosting.meters.web.sites.description": "Sites and web applications, staging sites included",
   "hosting.meters.web.sites.title": "Sites",
   "hosting.open.choosePlan": "Choose a plan",
   "hosting.open.description": "Adds the account, its hosting on the plan and its owner together, as one change.",

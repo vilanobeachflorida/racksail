@@ -140,7 +140,7 @@ type VerifyOutput struct {
 var Site = store.Define[SiteSpec, SiteStatus](store.KindInfo{
 	Name: "web.site", Prefix: "site", Scope: store.ScopeAccount,
 	Title: "Site", Plural: "sites",
-	Description: "A website or web application: its domains, the stack and runtime that serve it, where its files come from, " +
+	Description: "A site or web application: its domains, the stack and runtime that serve it, where its files come from, " +
 		"its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed " +
 		"systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address.",
 	Indexes: []store.Index{

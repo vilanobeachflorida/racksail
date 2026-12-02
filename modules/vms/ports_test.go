@@ -32,7 +32,7 @@ func TestServerPortsHoldTheClustersOwn(t *testing.T) {
 func TestServerPortsFollowTheConfiguration(t *testing.T) {
 	cfg := config.Config{Panel: config.Panel{Listen: "[::]:9443"}, Edge: config.Edge{HTTP: "0.0.0.0:8080", HTTPS: "[::]:8843"}}
 	ports := serverPorts(cfg)
-	for key, want := range map[string]string{"tcp/9443": "the panel", "tcp/8080": "websites", "tcp/8843": "websites", "udp/8843": "websites"} {
+	for key, want := range map[string]string{"tcp/9443": "the panel", "tcp/8080": "sites", "tcp/8843": "sites", "udp/8843": "sites"} {
 		if ports[key] != want {
 			t.Errorf("%s is held for %q, not %s", key, ports[key], want)
 		}

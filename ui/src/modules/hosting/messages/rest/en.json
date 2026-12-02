@@ -350,7 +350,7 @@
   "hosting.kinds.reseller.statusValues.usage[].unit.bytes": "Bytes",
   "hosting.kinds.reseller.statusValues.usage[].unit.bytes-per-month": "Bytes a month",
   "hosting.kinds.reseller.statusValues.usage[].unit.per-hour": "An hour",
-  "hosting.kinds.billing.help.disabled": "Stops telling the billing system anything until it is enabled again",
+  "hosting.kinds.billing.help.disabled": "Stops telling the billing system anything until it is resumed",
   "hosting.kinds.billing.help.events": "Which of the hosting module's events it is told about, as patterns such as hosting.customer.*; every one when left out",
   "hosting.kinds.billing.help.provider": "The billing system, as the billing add-on that connects it calls it",
   "hosting.kinds.billing.help.secret": "A secret the billing system needs, such as an API key. Send its value in the change's secrets, as secret",

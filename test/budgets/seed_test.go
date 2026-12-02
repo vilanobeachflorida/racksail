@@ -576,7 +576,7 @@ func (f *jobsPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var jobs []map[string]any
 	for _, id := range f.pages[n] {
 		jobs = append(jobs, map[string]any{"id": id, "type": "backups.archive", "title": "Make an archive of the account", "resource": "bkarch_1",
-			"error": map[string]string{"code": "core.internal", "message": "Something went wrong on the server."}})
+			"error": map[string]string{"code": "core.internal", "message": "The server ran into an unexpected error."}})
 	}
 	next := ""
 	if n+1 < len(f.pages) {
@@ -599,7 +599,7 @@ func TestFailedJobsListsEveryPage(t *testing.T) {
 	if !slices.Equal(ids, []string{"job_1", "job_2", "job_3"}) {
 		t.Errorf("failed jobs = %v", ids)
 	}
-	if want := "Make an archive of the account (backups.archive of bkarch_1, job_1): Something went wrong on the server."; got[0].String() != want {
+	if want := "Make an archive of the account (backups.archive of bkarch_1, job_1): The server ran into an unexpected error."; got[0].String() != want {
 		t.Errorf("a failed job reads %q, want %q", got[0], want)
 	}
 }
@@ -610,7 +610,7 @@ func TestJobsCheckFailsOnJobsThatFailedThroughNoKnownFault(t *testing.T) {
 	if c := jobsCheck(nil); !c.Passed || c.Missed() || c.Detail != "" || c.Measured != "0 failed" {
 		t.Errorf("no failed jobs: %+v", c)
 	}
-	archive := failedJob{ID: "job_1", Type: "backups.archive", Title: "Make an archive of the account", Error: "Something went wrong."}
+	archive := failedJob{ID: "job_1", Type: "backups.archive", Title: "Make an archive of the account", Error: "The server ran into an unexpected error."}
 	c := jobsCheck([]failedJob{archive})
 	if !c.Passed || !strings.Contains(c.Detail, "known fault") || !strings.Contains(c.Detail, "archive schema") || c.Measured != "0 failed, 1 through known faults" {
 		t.Errorf("a job of a known fault: %+v", c)

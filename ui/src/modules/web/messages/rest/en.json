@@ -45,7 +45,7 @@
   "web.kinds.site.plural": "Sites",
   "web.kinds.site.noun": "site",
   "web.kinds.site.nouns": "sites",
-  "web.kinds.site.description": "A website or web application: its domains, what serves it, where its files come from, its processes, scheduled jobs and the edge's rules for it.",
+  "web.kinds.site.description": "A site or web application: its domains, what serves it, where its files come from, its processes, scheduled jobs and the edge's rules for it.",
   "web.kinds.site.actions.deploy.title": "Deploy",
   "web.kinds.site.actions.deploy.description": "Fetches the site's files, builds them in a capped sandbox, runs the hooks and switches to the new release without dropping requests.",
   "web.kinds.site.actions.rollback.title": "Roll back",

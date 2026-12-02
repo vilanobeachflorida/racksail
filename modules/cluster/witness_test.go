@@ -48,7 +48,7 @@ func TestAutomaticFailoverAsksTheStandby(t *testing.T) {
 	e.Settle(t)
 	p := pair()
 	if p.Status.State != StateStandingBy || p.Status.Reached == nil || p.Status.Phase != store.PhaseDegraded ||
-		!strings.Contains(p.Status.Message, "the standby reaches its websites") {
+		!strings.Contains(p.Status.Message, "the standby reaches its sites") {
 		t.Fatalf("a pair whose standby reaches the primary's websites shows %+v", p.Status)
 	}
 	reached := *p.Status.Reached
@@ -95,10 +95,10 @@ func TestAutomaticFailoverHoldsWhenTheStandbyCantTell(t *testing.T) {
 		t.Fatal(err)
 	}
 	if p.Status.State != StateStandingBy || p.Status.Unchecked == "" || p.Status.Phase != store.PhaseDegraded ||
-		!strings.Contains(p.Status.Message, "couldn't tell whether its websites answer") {
+		!strings.Contains(p.Status.Message, "couldn't tell whether its sites answer") {
 		t.Fatalf("a pair whose standby can't tell shows %+v, want it held and saying why", p.Status)
 	}
-	if err := m.standbysBehind(ctx, m.services()); err == nil || !strings.Contains(err.Error(), "couldn't tell whether its websites still answer") {
+	if err := m.standbysBehind(ctx, m.services()); err == nil || !strings.Contains(err.Error(), "couldn't tell whether its sites still answer") {
 		t.Error("the health report doesn't say the pair holds its failover because the standby couldn't tell")
 	}
 }

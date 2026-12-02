@@ -429,7 +429,7 @@ describe("the file manager", () => {
     await user.click(await screen.findByRole("button", { name: "New folder" }));
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "uploads");
-    await user.click(within(dialog).getByRole("button", { name: "Done" }));
+    await user.click(within(dialog).getByRole("button", { name: "Create the folder" }));
     await waitFor(() => expect(sent.some((s) => s.path === `${base}/folders`)).toBe(true));
     const made = sent.find((s) => s.path === `${base}/folders`) as Sent;
     expect(made.body).toEqual({ path: "sites/uploads" });

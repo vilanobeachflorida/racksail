@@ -5909,7 +5909,7 @@
       "module": "cluster",
       "title": "Account move",
       "plural": "moves",
-      "description": "Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request.",
+      "description": "Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its sites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request.",
       "prefix": "move",
       "scope": "server",
       "path": "/api/v1/cluster/moves",
@@ -7173,7 +7173,7 @@
                 "type": "integer"
               },
               "automatic": {
-                "description": "Fail over on its own once the primary hasn't answered for afterMinutes, unless the standby still reaches its websites",
+                "description": "Fail over on its own once the primary hasn't answered for afterMinutes, unless the standby still reaches its sites",
                 "type": "boolean"
               },
               "method": {
@@ -7469,7 +7469,7 @@
             "type": "string"
           },
           "reached": {
-            "description": "Since when the standby reaches the websites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own",
+            "description": "Since when the standby reaches the sites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own",
             "format": "date-time",
             "type": "string"
           },
@@ -7514,7 +7514,7 @@
             ]
           },
           "unchecked": {
-            "description": "Why the standby couldn't tell whether the websites of the primary, which doesn't answer the panel, still answer, so the pair doesn't fail over on its own",
+            "description": "Why the standby couldn't tell whether the sites of the primary, which doesn't answer the panel, still answer, so the pair doesn't fail over on its own",
             "type": "string"
           },
           "unfrozen": {
@@ -13273,7 +13273,7 @@
         "description": "The settings: what should exist, which Racksail puts in place",
         "properties": {
           "disabled": {
-            "description": "Stops sending until the channel is enabled again",
+            "description": "Stops sending until the channel is resumed",
             "type": "boolean"
           },
           "events": {
@@ -15409,7 +15409,7 @@
       "module": "core",
       "title": "Service certificate",
       "plural": "service-certificates",
-      "description": "A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.",
+      "description": "A certificate the edge obtains and renews for a service that isn't a site, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.",
       "prefix": "svccert",
       "scope": "account",
       "levels": [
@@ -18146,7 +18146,7 @@
             "type": "string"
           },
           "disabled": {
-            "description": "Stops sending events until the webhook is enabled again",
+            "description": "Stops sending events until the webhook is resumed",
             "type": "boolean"
           },
           "events": {
@@ -26074,7 +26074,7 @@
         "description": "The settings: what should exist, which Racksail puts in place",
         "properties": {
           "disabled": {
-            "description": "Stops telling the billing system anything until it is enabled again",
+            "description": "Stops telling the billing system anything until it is resumed",
             "type": "boolean"
           },
           "events": {
@@ -33121,7 +33121,7 @@
               },
               "site": {
                 "$ref": "#/$defs/SiteItem",
-                "description": "A website"
+                "description": "A site"
               },
               "siteAnalytics": {
                 "$ref": "#/$defs/SiteAnalyticsItem",
@@ -49523,7 +49523,7 @@
       "module": "web",
       "title": "Site",
       "plural": "sites",
-      "description": "A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address.",
+      "description": "A site or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address.",
       "prefix": "site",
       "scope": "account",
       "path": "/api/v1/web/sites",

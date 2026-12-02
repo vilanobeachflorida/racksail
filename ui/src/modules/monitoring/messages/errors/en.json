@@ -4,7 +4,7 @@
   "error.monitoring.bots_unchanged": "The site's bot rules are already set that way.",
   "error.monitoring.no_channels": "The rule names no notification channel to send a test to; people get its alerts by their own notification settings.",
   "error.monitoring.no_logs": "{what} has no logs on this server.",
-  "error.monitoring.not_a_site": "{id} isn't a website, so it has no visitor analytics or bots.",
+  "error.monitoring.not_a_site": "{id} isn't a site, so it has no visitor analytics or bots.",
   "error.monitoring.notify_unavailable": "Notifications can't be sent from here.",
   "error.monitoring.off": "The monitoring module is off, so it doesn't check anything. Turn it on first.",
   "error.monitoring.unknown_metric": "{metric} isn't a metric Racksail records."

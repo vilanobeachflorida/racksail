@@ -429,7 +429,7 @@
   "identity.stateOff": "Off",
   "identity.stateOn": "On",
   "identity.stepUpCode": "Authenticator code",
-  "identity.stepUpConfirm": "Confirm",
+  "identity.stepUpConfirm": "Check and continue",
   "identity.stepUpDescription": "This is a sensitive change, so the panel checks it's really you. It won't ask again for a few minutes.",
   "identity.stepUpHow": "How to confirm",
   "identity.stepUpImpersonating": "While you view the panel as someone else, confirm it's you with your own sign-in.",

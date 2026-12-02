@@ -1,6 +1,6 @@
 ---
 title: "Automations"
-description: "Workflows that run on a schedule, on events, from a signed webhook or by hand, with approvals, dry runs and a full history."
+description: "Workflows that run on a schedule, on events, from a signed webhook or by hand, with approvals, previews and a full history."
 ---
 
 The automations module runs workflows for you. A workflow has triggers, which start a run, and steps, which the run takes one after another: actions on the panel's resources, reads, conditions, waits, approvals, notifications and recipe runs. Every change a step makes goes through the change pipeline like a change made on a screen, so it's previewed, recorded and can be undone, and every run is in the audit log.
@@ -22,7 +22,7 @@ Workflows are resources like any other, so the API, the command line and the ass
 
 ### Describing it in plain words
 
-With the assistant module on, the automations screen has a box to describe what should happen and when, such as *every night at 2, optimise the shop's database, and email me if it fails*. The assistant drafts the workflow with the panel's own actions as its steps and only the permissions they need, previews it as a dry run and shows it to you, and saves it only once you agree. Nothing is saved without that preview.
+With the assistant module on, the automations screen has a box to describe what should happen and when, such as *every night at 2, optimise the shop's database, and email me if it fails*. The assistant drafts the workflow with the panel's own actions as its steps and only the permissions they need, previews it and shows it to you, and saves it only once you agree. Nothing is saved without that preview.
 
 ### Templates
 
@@ -99,7 +99,7 @@ Steps can't approve, reject or cancel runs, and no run decides an approval, not 
 
 ## Running it
 
-**Run now** asks for the run's inputs, with a list of the resources of its kind for a resource input, those of the account for an account's workflow, and whether it's a **dry run**. Once the run has started, **Open the run** goes to its page. A dry run previews every change and sends no notification: each action step's preview shows what it would do, and nothing changes. Try a new workflow as a dry run first.
+**Run now** asks for the run's inputs, with a list of the resources of its kind for a resource input, those of the account for an account's workflow, and whether to only preview it, with **Preview only**. Once the run has started, **Open the run** goes to its page. A preview goes through every step and sends no notification: each action step's preview shows what it would do, and nothing changes. Try a new workflow with a preview first.
 
 **Runs at once** limits how many runs of the workflow go on at the same time, waiting ones included; a run past the limit waits for its turn, or is skipped, as you choose. The module's settings limit how many runs go on across every workflow. **Time limit for a run** bounds a whole run, waits and approvals included, a day unless set otherwise.
 
@@ -115,7 +115,7 @@ The module's settings say for how many days the history of runs that ended is ke
 
 ### Failure alerts
 
-**When a run fails, tell** names who hears about failed runs: people, email addresses or notification channels. The message says why it failed and links to the run. Failed dry runs tell nobody. Failures are also on the event timeline as `automations.run.failed`, which notification rules and other workflows can follow.
+**When a run fails, tell** names who hears about failed runs: people, email addresses or notification channels. The message says why it failed and links to the run. Failed previews tell nobody. Failures are also on the event timeline as `automations.run.failed`, which notification rules and other workflows can follow.
 
 ### Who a workflow tells
 

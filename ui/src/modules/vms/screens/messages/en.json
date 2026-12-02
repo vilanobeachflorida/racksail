@@ -88,7 +88,7 @@
   "vms.overview.waiting": "The bridge of one of its network cards isn't there yet. It starts once the network module has made it.",
   "vms.overview.applying": "Its latest settings are being applied.",
   "vms.overview.problemTitle": "Incus couldn't be asked about it",
-  "vms.overview.failedTitle": "Something went wrong",
+  "vms.overview.failedTitle": "{phase, select, degraded {The machine isn't running as it should} other {Its settings couldn't be applied}}",
   "vms.overview.cpuTime": "CPU time",
   "vms.overview.memoryUsed": "Memory in use",
   "vms.overview.diskUsed": "Root disk",

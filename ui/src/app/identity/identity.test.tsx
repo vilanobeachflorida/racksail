@@ -280,7 +280,7 @@ describe("confirming it's you", () => {
       within(dialog).getByLabelText("Password", { selector: "input" }),
       "my password",
     );
-    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Check and continue" }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("made"));
     expect(password).toBe("my password");
   });
@@ -340,7 +340,7 @@ describe("confirming it's you", () => {
       within(dialog).getByLabelText("Password", { selector: "input" }),
       "my password",
     );
-    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Check and continue" }));
     await waitFor(() =>
       expect(saved).toEqual([{ name: "Ada Lovelace", email: "ada@example.org", locale: "" }]),
     );

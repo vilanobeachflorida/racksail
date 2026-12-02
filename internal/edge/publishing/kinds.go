@@ -85,7 +85,7 @@ var (
 	CertificateKind = store.Define[ServiceCertificateSpec, ServiceCertificateStatus](store.KindInfo{
 		Name: "core.service_certificate", Prefix: "svccert", Scope: store.ScopeAccount, Levels: []store.ScopeLevel{store.ScopeReseller, store.ScopeServer},
 		Title: "Service certificate", Plural: "service-certificates",
-		Description: "A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, " +
+		Description: "A certificate the edge obtains and renews for a service that isn't a site, such as mail's IMAP and SMTP, " +
 			"installed where the service reads it. The resource it belongs to keeps it.",
 		Indexes: []store.Index{{Name: "certificate", Path: "name", Unique: true}, {Name: "host", Path: "hosts", Fold: true}, {Name: "owner", Path: "owner"}},
 		// It comes and goes with the service it is for, whose own change

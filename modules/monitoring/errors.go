@@ -9,7 +9,7 @@ import (
 // Errors the module's operations answer with.
 var (
 	// ErrNotSite refuses analytics of a resource that isn't a website.
-	ErrNotSite = i18n.Define("monitoring.not_a_site", http.StatusUnprocessableEntity, "{id} isn't a website, so it has no visitor analytics or bots.")
+	ErrNotSite = i18n.Define("monitoring.not_a_site", http.StatusUnprocessableEntity, "{id} isn't a site, so it has no visitor analytics or bots.")
 	// ErrAnalyticsTaken refuses turning analytics on for a site that has
 	// them already.
 	ErrAnalyticsTaken = i18n.Define("monitoring.analytics_taken", http.StatusConflict, "Visitor analytics are already on for that site.")
