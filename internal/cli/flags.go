@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 // shape is how what a flag is given becomes part of a request.
@@ -282,14 +284,19 @@ func newFlagValue(doc *Document, f *field) *flagValue {
 	return v
 }
 
-// markSecrets marks the flags of a kind's secret spec fields, whose values
-// go in the request's secrets.
-func (fs *flagSet) markSecrets(paths []string) {
+// markKind marks the flags of a kind's secret spec fields, whose values go
+// in the request's secrets, and of those its forms take as passwords, such
+// as a mailbox's password or a webhook's signing secret, which are read as
+// passwords are.
+func (fs *flagSet) markKind(kind *store.KindInfo) {
+	secrets := store.SensitiveFields(kind)
 	for _, f := range fs.fields {
-		if f.in == "body" && len(f.path) > 1 && f.path[0] == "spec" && f.shape == shapeScalar &&
-			slices.Contains(paths, strings.Join(f.path[1:], ".")) {
-			f.secret = true
+		if f.in != "body" || len(f.path) < 2 || f.path[0] != "spec" || f.shape != shapeScalar {
+			continue
 		}
+		path := strings.Join(f.path[1:], ".")
+		f.secret = f.secret || slices.Contains(secrets, path)
+		f.password = f.password || kind.UI.Fields[path].Widget == "password"
 	}
 }
 
@@ -328,11 +335,11 @@ func (fs *flagSet) usage(f *field) string {
 		if f.value.typ == "size" {
 			notes = append(notes, "bytes, or a size such as 512M or 2G")
 		}
-		if f.secret {
-			notes = append(notes, "kept as a secret; @file reads it from a file and - from standard input")
-		}
-		if f.password {
+		switch {
+		case f.password:
 			notes = append(notes, "- asks for it, or reads it from standard input, and @file reads it from a file")
+		case f.secret:
+			notes = append(notes, "kept as a secret; @file reads it from a file and - from standard input")
 		}
 	}
 	if f.required {
@@ -475,6 +482,9 @@ func (f *field) json(doc *Document, stdin io.Reader) (any, error) {
 				return nil, fmt.Errorf("--%s takes key=value, not %q", f.flag, v)
 			}
 			if f.path[len(f.path)-1] == "secrets" {
+				if writtenOut(text) {
+					return nil, fmt.Errorf("--%s %s takes %s=@file to read it from a file, or %s=- to read it from standard input, so it stays out of the shell's history", f.flag, key, key, key)
+				}
 				var err error
 				if text, err = readSecret(text, stdin); err != nil {
 					return nil, fmt.Errorf("--%s %s: %w", f.flag, key, err)
@@ -590,6 +600,14 @@ func parseSize(text string) (int64, error) {
 		return 0, fmt.Errorf("%q is too large", text)
 	}
 	return int64(n), nil
+}
+
+// writtenOut reports whether a secret is written on the command line
+// itself, where shells keep it in their history and the process list shows
+// it, rather than read with @file or -. Empty, which clears a secret,
+// reveals nothing.
+func writtenOut(text string) bool {
+	return text != "" && text != "-" && !strings.HasPrefix(text, "@")
 }
 
 // readSecret reads a secret's value from a file for @path, or from

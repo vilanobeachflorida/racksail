@@ -260,7 +260,7 @@ func (b *builder) command(op *Operation, name string) *cobra.Command {
 	if op.Body != nil {
 		oc.flags.addBody(op.Body)
 		if oc.kind != nil {
-			oc.flags.markSecrets(store.SensitiveFields(oc.kind))
+			oc.flags.markKind(oc.kind)
 		}
 		f := cmd.Flags()
 		f.VarP(&oc.in.file, "file", "f", "read the request body from a JSON or YAML file, or - for standard input; flags change it further")
@@ -434,6 +434,10 @@ func placeholder(p *Param) string {
 
 func exampleValue(doc *Document, f *field) string {
 	s := f.schema
+	if f.password {
+		// Typed when asked, never on the command line.
+		return "-"
+	}
 	if f.shape == shapeList {
 		if item := doc.Resolve(s.Items); item != nil && len(item.Examples) > 0 {
 			return quoteArg(fmt.Sprint(item.Examples[0]))

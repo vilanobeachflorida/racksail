@@ -133,19 +133,24 @@ func (oc *opCommand) body(ctx context.Context, c *Client, cmd *cobra.Command, re
 		if err != nil {
 			return nil, err
 		}
-		if f.password {
+		switch text := fmt.Sprint(v); {
+		case f.secret && text == "":
+			// Clearing a secret writes nothing secret.
+		case f.password:
 			if v, err = readPassword(cmd, f); err != nil {
 				return nil, err
+			}
+		case f.secret && writtenOut(text):
+			return nil, fmt.Errorf("--%s takes @file to read it from a file, or - to read it from standard input, so it stays out of the shell's history", f.flag)
+		case f.secret:
+			if v, err = readSecret(text, cmd.InOrStdin()); err != nil {
+				return nil, fmt.Errorf("--%s: %w", f.flag, err)
 			}
 		}
 		where := f.path
 		if f.secret {
 			// Secret fields' values go apart from the settings.
-			text, err := readSecret(fmt.Sprint(v), cmd.InOrStdin())
-			if err != nil {
-				return nil, fmt.Errorf("--%s: %w", f.flag, err)
-			}
-			where, v = []string{"secrets", strings.Join(f.path[1:], ".")}, text
+			where = []string{"secrets", strings.Join(f.path[1:], ".")}
 		}
 		set := make([]step, len(where))
 		for i, p := range where {

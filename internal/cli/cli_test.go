@@ -171,10 +171,12 @@ func TestCreateFromFlags(t *testing.T) {
 	isolate(t)
 	p := newPanel(t)
 	p.json("POST /api/v1/core/webhooks", http.StatusOK, fmt.Sprintf(changeSetJSON, "planned", true, ""))
+	secret := filepath.Join(t.TempDir(), "secret")
+	os.WriteFile(secret, []byte("s3cr3t\n"), 0o600)
 	out, err := run(t, "", "webhook", "create", "--server", p.URL,
 		"--url", "https://hooks.example.com/x", "--events", "web.site.*,*.failed", "--events", "core.*",
 		"--min-severity", "warning", "--owner", "acct_123", "--labels", "team=ops", "--labels", "env=prod",
-		"--secret", "s3cr3t", "--on-server", "srv_1", "--set", "spec.description=from --set", "--dry-run")
+		"--secret", "@"+secret, "--on-server", "srv_1", "--set", "spec.description=from --set", "--dry-run")
 	if err != nil {
 		t.Fatal(err, out)
 	}
@@ -920,6 +922,44 @@ func TestPasswordsStayOffTheCommandLine(t *testing.T) {
 	}
 	if got := p.last("PUT", "/api/v1/core/users/user_1/password").Body["password"]; got != "from standard input" {
 		t.Errorf("from standard input = %q", got)
+	}
+
+	// The fields a kind's forms take as passwords, such as a webhook's
+	// signing secret, are read the same way, and go in the secrets as they
+	// are, whatever they start with.
+	p.json("POST /api/v1/core/webhooks", http.StatusOK, fmt.Sprintf(changeSetJSON, "planned", true, ""))
+	before := len(p.requests)
+	_, err = run(t, "", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*", "--secret", "s3cr3t", "--dry-run")
+	if err == nil || !strings.Contains(err.Error(), "--secret takes -") || len(p.requests) != before {
+		t.Errorf("a signing secret on the command line = %v", err)
+	}
+	if out, err := run(t, "@not-a-file\n", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*", "--secret", "-", "--dry-run"); err != nil {
+		t.Fatal(err, out)
+	}
+	if got := jsonOf(p.last("POST", "/api/v1/core/webhooks").Body["secrets"]); got != `{"secret":"@not-a-file"}` {
+		t.Errorf("secrets = %s", got)
+	}
+	if help, _ := run(t, "", "webhook", "create", "--help"); !strings.Contains(help, "- asks for it, or reads it from standard input, and @file reads it from a file") {
+		t.Errorf("help doesn't say how --secret is read:\n%s", help)
+	}
+	// Nor does a value for the secrets by their paths, though an empty
+	// one, which clears a secret, reveals nothing.
+	before = len(p.requests)
+	_, err = run(t, "", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*", "--secrets", "secret=s3cr3t", "--dry-run")
+	if err == nil || !strings.Contains(err.Error(), "--secrets secret takes secret=@file") || len(p.requests) != before {
+		t.Errorf("a secret on the command line = %v", err)
+	}
+	if out, err := run(t, "", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*", "--secrets", "secret=@"+file, "--dry-run"); err != nil {
+		t.Fatal(err, out)
+	}
+	if got := jsonOf(p.last("POST", "/api/v1/core/webhooks").Body["secrets"]); got != `{"secret":"from a file"}` {
+		t.Errorf("secrets from a file = %s", got)
+	}
+	if out, err := run(t, "", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*", "--secret", "", "--dry-run"); err != nil {
+		t.Fatal(err, out)
+	}
+	if got := jsonOf(p.last("POST", "/api/v1/core/webhooks").Body["secrets"]); got != `{"secret":""}` {
+		t.Errorf("a cleared secret = %s", got)
 	}
 }
 
