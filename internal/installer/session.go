@@ -84,6 +84,7 @@ func NewSession(ctx context.Context, b *system.Backend, source string) (*Session
 	if cmdline, err := b.Files.ReadFile(ctx, "/proc/cmdline", 64<<10); err == nil {
 		s.Options.Consoles = KernelConsoles(string(cmdline))
 		s.Options.BasicGraphics = KernelBasicGraphics(string(cmdline))
+		s.Options.AbsentPorts = AbsentSerialPorts(ctx, b.Files, s.Options.Consoles)
 	}
 	if ImageVariant(ctx, b.Files) == "firmware" {
 		facts, err := b.Facts.Facts(ctx)

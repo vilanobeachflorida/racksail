@@ -56,6 +56,10 @@ type Options struct {
 	// which the new system keeps: a screen that stays black without it
 	// for the installer does for the new system too.
 	BasicGraphics bool
+	// AbsentPorts are the serial ports among Consoles the machine has no
+	// UART at, from AbsentSerialPorts, which the new system's GRUB isn't
+	// set up on (grubSerial).
+	AbsentPorts []string
 }
 
 // kernelConsole is a console= value the new system may keep: a screen,
@@ -84,6 +88,26 @@ func KernelConsoles(cmdline string) []string {
 // firmware set it up.
 func KernelBasicGraphics(cmdline string) bool {
 	return slices.Contains(strings.Fields(cmdline), "nomodeset")
+}
+
+// AbsentSerialPorts returns the serial ports among consoles, such as the
+// ttyS0 every entry of the installer image's boot menu names, that the
+// machine has no UART at: the kernel has no such port, or says in its
+// type that it found nothing there (0, its PORT_UNKNOWN). A port whose
+// type can't be read otherwise isn't taken to be absent.
+func AbsentSerialPorts(ctx context.Context, files system.Files, consoles []string) []string {
+	var out []string
+	for _, c := range consoles {
+		port, _, _ := strings.Cut(c, ",")
+		if !strings.HasPrefix(port, "ttyS") || slices.Contains(out, port) {
+			continue
+		}
+		typ, err := files.ReadFile(ctx, "/sys/class/tty/"+port+"/type", 64)
+		if errors.Is(err, system.ErrNotFound) || err == nil && strings.TrimSpace(string(typ)) == "0" {
+			out = append(out, port)
+		}
+	}
+	return out
 }
 
 // grubConsolesPath is where the new system's GRUB finds what to start the
@@ -116,17 +140,19 @@ func grubConsoles(opts Options) []byte {
 }
 
 // grubSerial renders the script that has GRUB's menu on the first serial
-// port among the consoles too, as the installer image's own menu is, once
-// GRUB finds the port: grub-mkconfig's own serial settings set the port up
-// whether or not the machine has it, and one without it would show GRUB's
-// errors on every boot. Arm servers show the firmware's console on their
-// serial port, which GRUB's console already reaches. nil when no console
-// is a serial port GRUB drives.
-func grubSerial(consoles []string) []byte {
-	for _, c := range consoles {
+// port among the consoles too, as the installer image's own menu is, of
+// those the machine has: grub-mkconfig's own serial settings set the port
+// up whether or not the machine has it, and GRUB shows the error of a
+// serial command that fails on every boot, even one whose failure the
+// script guards against, as it does in case the port goes. Arm servers
+// show the firmware's console on their serial port, which GRUB's console
+// already reaches. nil when no console is a serial port GRUB drives that
+// the machine has.
+func grubSerial(opts Options) []byte {
+	for _, c := range opts.Consoles {
 		port, settings, _ := strings.Cut(c, ",")
 		unit, ok := strings.CutPrefix(port, "ttyS")
-		if !ok {
+		if !ok || slices.Contains(opts.AbsentPorts, port) {
 			continue
 		}
 		speed := settings
@@ -410,7 +436,7 @@ func InstallSteps(a *Answers, inv []system.Disk, opts Options) ([]Step, error) {
 	if consoles := grubConsoles(opts); consoles != nil {
 		files = append(files, agent.TargetFile{Path: grubConsolesPath, Content: consoles, Mode: 0o644})
 	}
-	if serial := grubSerial(opts.Consoles); serial != nil {
+	if serial := grubSerial(opts); serial != nil {
 		files = append(files, agent.TargetFile{Path: grubSerialPath, Content: serial, Mode: 0o755})
 	}
 	steps = append(steps, Step{Title: "Configure the system", Ops: []agent.Step{

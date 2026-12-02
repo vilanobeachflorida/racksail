@@ -221,8 +221,18 @@ func TestInstallKeepsTheConsoles(t *testing.T) {
 	if _, ok := got[grubSerialPath]; ok || !strings.Contains(string(got[grubConsolesPath].Content), "console=tty0 console=ttyAMA0,115200n8\"") {
 		t.Errorf("on arm64 GRUB keeps the firmware's console:\n%s", got[grubConsolesPath].Content)
 	}
-	if got := string(grubSerial([]string{"tty0", "ttyS1,9600e7"})); !strings.Contains(got, "if serial --unit=1 --speed=9600; then\n") {
+	if got := string(grubSerial(Options{Consoles: []string{"tty0", "ttyS1,9600e7"}})); !strings.Contains(got, "if serial --unit=1 --speed=9600; then\n") {
 		t.Errorf("a second serial port at 9600:\n%s", got)
+	}
+	// GRUB shows the error of a serial command that fails on every boot,
+	// guarded or not, so a port the machine lacks gets no GRUB menu, while
+	// the kernel keeps the console.
+	got = written(Options{Arch: "amd64", Source: ImageSource, Consoles: []string{"ttyS0,115200n8", "tty0"}, AbsentPorts: []string{"ttyS0"}})
+	if _, ok := got[grubSerialPath]; ok || !strings.Contains(string(got[grubConsolesPath].Content), "console=ttyS0,115200n8 console=tty0\"") {
+		t.Errorf("a machine without ttyS0: %v\n%s", slices.Collect(maps.Keys(got)), got[grubConsolesPath].Content)
+	}
+	if got := string(grubSerial(Options{Consoles: []string{"ttyS0,115200n8", "ttyS1,9600"}, AbsentPorts: []string{"ttyS0"}})); !strings.Contains(got, "if serial --unit=1 --speed=9600; then\n") {
+		t.Errorf("the port the machine has after one it lacks:\n%s", got)
 	}
 	got = written(Options{Arch: "amd64", Source: ImageSource, Consoles: []string{"ttyS0,115200n8", "tty0"}, BasicGraphics: true})
 	if want := `console=ttyS0,115200n8 console=tty0 nomodeset"`; !strings.Contains(string(got[grubConsolesPath].Content), want) {
@@ -231,6 +241,22 @@ func TestInstallKeepsTheConsoles(t *testing.T) {
 	got = written(Options{Arch: "amd64", Source: ImageSource, BasicGraphics: true})
 	if _, ok := got[grubSerialPath]; ok || !strings.Contains(string(got[grubConsolesPath].Content), `GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX nomodeset"`) {
 		t.Errorf("basic graphics without consoles: %v", got)
+	}
+}
+
+// A serial port is absent when the kernel has no such port or found no
+// UART at it, and only then.
+func TestAbsentSerialPorts(t *testing.T) {
+	ctx := context.Background()
+	b := installerMachine(t).Backend()
+	for port, typ := range map[string]string{"ttyS0": "4\n", "ttyS1": "0\n"} {
+		if err := simWrite(ctx, b.Files, "/sys/class/tty/"+port+"/type", []byte(typ), 0o444); err != nil {
+			t.Fatal(err)
+		}
+	}
+	consoles := []string{"tty0", "ttyS0,115200n8", "ttyS1,9600", "ttyS2", "ttyS1", "ttyAMA0,115200n8", "hvc0"}
+	if got := AbsentSerialPorts(ctx, b.Files, consoles); !slices.Equal(got, []string{"ttyS1", "ttyS2"}) {
+		t.Errorf("AbsentSerialPorts(%q) = %q", consoles, got)
 	}
 }
 
