@@ -193,7 +193,116 @@ var (
 	settingPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,99}$`)
 	servicePattern = regexp.MustCompile(`^[A-Za-z0-9_.:\[\]-]{1,100}/(inet|unix|unix-dgram|fifo|pass)$`)
 	optionPattern  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,99}$`)
+	flagPattern    = regexp.MustCompile(`^[yn-]$`)
+	wakeupPattern  = regexp.MustCompile(`^(-|[0-9]{1,6}\??)$`)
+	maxprocPattern = regexp.MustCompile(`^(-|[0-9]{1,6})$`)
+	saslName       = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 )
+
+// Settings that decide what runs as root, or as whom. Postfix's master
+// runs as root and starts the daemons master.cf names from
+// daemon_directory, postfix(1) runs postfix-script from there as root, and
+// the settings below name the directories, programs, environment and users
+// root's processes go by, or what local(8) and virtual(8), which start as
+// root, write mail to and as whom. None of them is the mail module's or a
+// hook's to change, in main.cf or as a service's option: they keep
+// Postfix's defaults, or the values the module itself gives them.
+var (
+	rootSettings = []string{
+		"mail_owner", "setgid_group", "default_privs", "debugger_command", "home_mailbox", "mailbox_command",
+		"mailbox_command_maps", "allow_mail_to_commands", "allow_mail_to_files", "local_command_shell",
+		"command_expansion_filter", "strict_mailbox_ownership",
+		"virtual_mailbox_base", "virtual_uid_maps", "virtual_gid_maps", "virtual_minimum_uid",
+		"tls_config_file", "tls_config_name",
+	}
+	// Every directory and program's path, and the environment.
+	rootSuffixes = []string{"_directory", "_directories", "_path", "_environment"}
+	rootPrefixes = []string{"multi_instance_", "maillog_file"}
+	// The values the module gives some of them: no documentation, the
+	// aliases Debian keeps, Cyrus SASL's settings where it writes them.
+	rootValues = map[string]string{
+		"readme_directory": "no", "html_directory": "no", "manpage_directory": "no", "sample_directory": "no",
+		"alias_maps": "hash:/etc/aliases", "alias_database": "hash:/etc/aliases",
+		"cyrus_sasl_config_path": SASLDir,
+	}
+	// The SASL settings a service reads, which name an application whose
+	// settings are in cyrus_sasl_config_path.
+	saslPaths = []string{"smtpd_sasl_path", "smtp_sasl_path", "lmtp_sasl_path"}
+)
+
+// postfixDaemons are the programs master.cf may start, which Postfix ships
+// in its daemon_directory: never pipe or spawn, which run any command, and
+// nothing by path.
+var postfixDaemons = []string{
+	"anvil", "bounce", "cleanup", "discard", "dnsblog", "error", "flush", "lmtp", "local", "oqmgr", "pickup", "postlogd",
+	"postscreen", "proxymap", "qmgr", "qmqpd", "scache", "showq", "smtp", "smtpd", "tlsmgr", "tlsproxy", "trivial-rewrite",
+	"verify", "virtual",
+}
+
+// rootDaemons are those that keep root's privileges, unpriv n, as in
+// Postfix's own master.cf, to deliver as the mailbox's owner: master
+// starts every service as root, and the others drop it.
+var rootDaemons = []string{"local", "virtual"}
+
+// checkRootSetting refuses a setting that decides what runs as root or as
+// whom, unless it has the value the module gives it.
+func checkRootSetting(name, value string) error {
+	if want, ok := rootValues[name]; ok {
+		if value == want {
+			return nil
+		}
+		return fmt.Errorf("%s decides what runs as root, so it stays %q", name, want)
+	}
+	if slices.Contains(saslPaths, name) {
+		if saslName.MatchString(value) {
+			return nil
+		}
+		return fmt.Errorf("%s names a SASL application, such as smtpd, not %q", name, value)
+	}
+	refused := slices.Contains(rootSettings, name) ||
+		slices.ContainsFunc(rootSuffixes, func(s string) bool { return strings.HasSuffix(name, s) }) ||
+		slices.ContainsFunc(rootPrefixes, func(p string) bool { return strings.HasPrefix(name, p) })
+	if refused {
+		return fmt.Errorf("%s decides what runs as root or as whom, so it keeps Postfix's default", name)
+	}
+	return nil
+}
+
+// checkService refuses a service that would start anything but one of
+// Postfix's own daemons, with flags that make it do more than log more,
+// or keep root's privileges where Postfix's own master.cf has it drop
+// them.
+func checkService(name string, s map[string]any) error {
+	var errs []error
+	for _, f := range []string{"private", "unpriv", "chroot"} {
+		if !flagPattern.MatchString(scalar(s[f])) {
+			errs = append(errs, fmt.Errorf("service %s: %s is y, n or -", name, f))
+		}
+	}
+	if !wakeupPattern.MatchString(scalar(s["wakeup"])) {
+		errs = append(errs, fmt.Errorf("service %s: wakeup is a number of seconds or -", name))
+	}
+	if !maxprocPattern.MatchString(scalar(s["maxproc"])) {
+		errs = append(errs, fmt.Errorf("service %s: maxproc is a number or -", name))
+	}
+	args := strings.Fields(scalar(s["command"]))
+	switch {
+	case len(args) == 0 || !slices.Contains(postfixDaemons, args[0]):
+		errs = append(errs, fmt.Errorf("service %s: %q isn't one of Postfix's daemons", name, scalar(s["command"])))
+	case slices.ContainsFunc(args[1:], func(a string) bool { return a != "-v" }):
+		errs = append(errs, fmt.Errorf("service %s: %s takes no arguments but -v; settings go in its options", name, args[0]))
+	case scalar(s["unpriv"]) == "n" && !slices.Contains(rootDaemons, args[0]):
+		errs = append(errs, fmt.Errorf("service %s: only local and virtual keep root's privileges", name))
+	}
+	if opts, ok := s["options"].(map[string]any); ok {
+		for _, k := range sortedKeys(opts) {
+			if err := checkRootSetting(k, scalar(opts[k])); err != nil {
+				errs = append(errs, fmt.Errorf("service %s: %w", name, err))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
 
 // CheckLine refuses a value that would break out of its line.
 func CheckLine(what, v string) error {
@@ -203,8 +312,9 @@ func CheckLine(what, v string) error {
 	return nil
 }
 
-// CheckMain checks main.cf as a hook left it: setting names Postfix could
-// have, and values on one line.
+// CheckMain checks main.cf as a hook left it, and as the agent takes it:
+// setting names Postfix could have, values on one line, and none of the
+// settings that decide what runs as root or as whom.
 func CheckMain(doc Patched) error {
 	var errs []error
 	for _, k := range sortedKeys(doc) {
@@ -215,8 +325,30 @@ func CheckMain(doc Patched) error {
 		if err := CheckLine(k, scalar(doc[k])); err != nil {
 			errs = append(errs, err)
 		}
+		if err := checkRootSetting(k, scalar(doc[k])); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	return errors.Join(errs...)
+}
+
+// MainSettings is main.cf's document as its settings' values, as WriteMain
+// writes them.
+func MainSettings(doc Patched) map[string]string {
+	out := make(map[string]string, len(doc))
+	for k, v := range doc {
+		out[k] = scalar(v)
+	}
+	return out
+}
+
+// MainOf is the document of main.cf's settings.
+func MainOf(settings map[string]string) Patched {
+	doc := make(Patched, len(settings))
+	for k, v := range settings {
+		doc[k] = v
+	}
+	return doc
 }
 
 // WriteMain writes main.cf, its settings sorted by name.
@@ -387,7 +519,41 @@ var guarded = map[string][]string{
 	LocalCleanup + "/unix": {"header_checks"},
 }
 
-// CheckMaster checks master.cf as a hook left it.
+// MasterServices is master.cf's document as its services, their fields
+// and options as WriteMaster writes them.
+func MasterServices(doc Patched) map[string]MasterService {
+	services, _ := doc["services"].(map[string]any)
+	out := make(map[string]MasterService, len(services))
+	for name, v := range services {
+		s, _ := v.(map[string]any)
+		svc := MasterService{
+			Private: scalar(s["private"]), Unpriv: scalar(s["unpriv"]), Chroot: scalar(s["chroot"]),
+			Wakeup: scalar(s["wakeup"]), MaxProc: scalar(s["maxproc"]), Command: oneLine(scalar(s["command"])),
+		}
+		if opts, ok := s["options"].(map[string]any); ok && len(opts) > 0 {
+			svc.Options = make(map[string]string, len(opts))
+			for k, o := range opts {
+				svc.Options[k] = scalar(o)
+			}
+		}
+		out[name] = svc
+	}
+	return out
+}
+
+// MasterOf is the document of master.cf's services.
+func MasterOf(services map[string]MasterService) Patched {
+	doc := make(Patched, len(services))
+	for name, s := range services {
+		doc[name] = s.doc()
+	}
+	return Patched{"services": doc}
+}
+
+// CheckMaster checks master.cf as a hook left it, and as the agent takes
+// it: services Postfix could have, none of which starts anything but
+// Postfix's own daemons or keeps root's privileges where they don't, and
+// options as main.cf's settings are checked.
 func CheckMaster(doc Patched) error {
 	services, ok := doc["services"].(map[string]any)
 	if !ok {
@@ -432,6 +598,9 @@ func CheckMaster(doc Patched) error {
 					errs = append(errs, fmt.Errorf("service %s: option %s=%q", name, k, v))
 				}
 			}
+		}
+		if err := checkService(name, s); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)

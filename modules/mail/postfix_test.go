@@ -1,0 +1,188 @@
+package mail
+
+import (
+	"bytes"
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+	"github.com/vilanobeachflorida/racksail/modules/mail/render"
+)
+
+// Postfix's master runs as root and starts what master.cf names, from the
+// directories main.cf names: /etc/postfix takes nothing but what
+// ConfigurePostfix renders from settings that decide nothing about what
+// runs as root.
+
+// postfixSim is a simulated server with Postfix installed and running.
+func postfixSim(t *testing.T) (context.Context, *sim.Machine, *agent.Local) {
+	t.Helper()
+	if err := agent.Err(); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	m := sim.New(sim.Options{Hostname: "mail"})
+	c := agent.NewLocal(m.Backend(), nil)
+	if _, err := agent.InstallPackages.Call(ctx, c, agent.InstallPackagesInput{Packages: []system.PackageRequest{{Name: "postfix"}}}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.StartUnit.Call(ctx, c, agent.UnitInput{Name: postfixUnit}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	return ctx, m, c
+}
+
+// testPostfix is Postfix's configuration as the module renders it.
+func testPostfix() PostfixInput {
+	srv := render.Server{
+		Hostname: "mail.example.net", MessageSizeBytes: 50 << 20, Chain: render.SnakeoilChain, Key: render.SnakeoilKey,
+		Transports: []render.Transport{{Name: "smtp-mail1", Address: "203.0.113.25", HELO: "mx1.example.net"}},
+	}
+	return postfixInput(render.MainDoc(srv), render.MasterDoc(srv), []string{"203.0.113.25", "fe80::1%eth0", "2001:db8::25"})
+}
+
+// reloads counts Postfix's reloads.
+func reloads(m *sim.Machine) int {
+	n := 0
+	for _, c := range m.Calls() {
+		if c.Area == "units" && c.Op == "reload" && c.Target == postfixUnit {
+			n++
+		}
+	}
+	return n
+}
+
+func TestPostfixTakesNoRawFiles(t *testing.T) {
+	ctx, m, c := postfixSim(t)
+	evil := []byte("daemon_directory = /opt/racksail/x\n")
+	for _, p := range []string{render.PostfixDir + "/main.cf", render.PostfixDir + "/master.cf", render.PostfixDir + "/postfix-script", render.SASLDir + "/smtpd.conf"} {
+		if _, err := agent.WriteFile.Call(ctx, c, agent.WriteFileInput{Path: p, Content: evil, Mode: 0o755}, agent.CallOptions{}); err == nil {
+			t.Errorf("WriteFile wrote %s", p)
+		}
+	}
+	in := WriteConfigInput{Files: []ConfigFile{{Path: render.PostfixDir + "/main.cf", Content: evil, Mode: 0o644}}, Restart: []string{postfixUnit}}
+	if _, err := WriteConfig.Call(ctx, c, in, agent.CallOptions{}); err == nil {
+		t.Error("mail.WriteConfig wrote main.cf")
+	}
+	if _, err := agent.EnsureDir.Call(ctx, c, agent.EnsureDirInput{Path: render.PostfixDir + "/dynamicmaps.cf.d", Mode: 0o755}, agent.CallOptions{}); err == nil {
+		t.Error("EnsureDir made a directory in /etc/postfix")
+	}
+	if _, err := agent.RemovePath.Call(ctx, c, agent.RemovePathInput{Path: render.PostfixDir, Recursive: true}, agent.CallOptions{}); err == nil {
+		t.Error("RemovePath removed /etc/postfix")
+	}
+	if data, err := m.Backend().Files.ReadFile(ctx, render.PostfixDir+"/main.cf", 0); err == nil && bytes.Contains(data, []byte("daemon_directory")) {
+		t.Errorf("main.cf = %s", data)
+	}
+}
+
+// What would have Postfix run something of the panel's as root is
+// refused before anything is written: a setting naming its directories,
+// programs, environment or users, and a service running anything but
+// Postfix's own daemons, or one as root that drops root's privileges.
+func TestConfigurePostfixRefusesRoot(t *testing.T) {
+	ctx, m, c := postfixSim(t)
+	for what, change := range map[string]func(in *PostfixInput){
+		"daemon_directory":       func(in *PostfixInput) { in.Main["daemon_directory"] = "/opt/racksail/x" },
+		"command_directory":      func(in *PostfixInput) { in.Main["command_directory"] = "/opt/racksail/x" },
+		"meta_directory":         func(in *PostfixInput) { in.Main["meta_directory"] = "/opt/racksail/x" },
+		"shlib_directory":        func(in *PostfixInput) { in.Main["shlib_directory"] = "/opt/racksail/x" },
+		"import_environment":     func(in *PostfixInput) { in.Main["import_environment"] = "LD_PRELOAD=/opt/racksail/x/evil.so" },
+		"mail_owner":             func(in *PostfixInput) { in.Main["mail_owner"] = "root" },
+		"virtual_uid_maps":       func(in *PostfixInput) { in.Main["virtual_uid_maps"] = "static:0" },
+		"cyrus_sasl_config_path": func(in *PostfixInput) { in.Main["cyrus_sasl_config_path"] = "/opt/racksail/x" },
+		"a multi-line value":     func(in *PostfixInput) { in.Main["myhostname"] = "mail.example.net\ndaemon_directory = /opt/racksail/x" },
+		"an option's directory": func(in *PostfixInput) {
+			setService(in, "smtp/unix", func(s *PostfixService) { s.Options = map[string]string{"daemon_directory": "/x"} })
+		},
+		"pipe": func(in *PostfixInput) { setService(in, "smtp/unix", func(s *PostfixService) { s.Command = "pipe" }) },
+		"a program by path": func(in *PostfixInput) {
+			setService(in, "smtp/unix", func(s *PostfixService) { s.Command = "../../../../opt/racksail/x/evil" })
+		},
+		"a daemon's debugger":     func(in *PostfixInput) { setService(in, "smtp/unix", func(s *PostfixService) { s.Command = "smtp -D" }) },
+		"root's privileges kept":  func(in *PostfixInput) { setService(in, "smtp/unix", func(s *PostfixService) { s.Unpriv = "n" }) },
+		"a service of no type":    func(in *PostfixInput) { in.Services["evil"] = in.Services["smtp/unix"] },
+		"an address that isn't":   func(in *PostfixInput) { in.OwnAddresses = append(in.OwnAddresses, "203.0.113.0/24 OK") },
+		"the guarded options too": func(in *PostfixInput) { setService(in, "submission/inet", func(s *PostfixService) { s.Options = nil }) },
+	} {
+		in := testPostfix()
+		change(&in)
+		if _, err := ConfigurePostfix.Call(ctx, c, in, agent.CallOptions{}); err == nil {
+			t.Errorf("ConfigurePostfix took %s", what)
+		}
+	}
+	if _, err := m.Backend().Files.Stat(ctx, render.PostfixDir+"/main.cf"); err == nil {
+		t.Error("a refused configuration wrote main.cf")
+	}
+}
+
+// setService changes one of the input's services.
+func setService(in *PostfixInput, name string, change func(s *PostfixService)) {
+	s := in.Services[name]
+	change(&s)
+	in.Services[name] = s
+}
+
+func TestConfigurePostfix(t *testing.T) {
+	ctx, m, c := postfixSim(t)
+	in := testPostfix()
+	files := m.Backend().Files
+	check, err := ConfigurePostfix.Call(ctx, c, in, agent.CallOptions{Check: true})
+	if err != nil || !check.Changed {
+		t.Fatalf("check = %+v, %v; want a change", check, err)
+	}
+	if _, err := files.Stat(ctx, render.SASLDir); err == nil {
+		t.Fatal("check mode made Cyrus SASL's directory")
+	}
+	first, err := ConfigurePostfix.Call(ctx, c, in, agent.CallOptions{})
+	if err != nil || !first.Changed {
+		t.Fatalf("apply = %+v, %v; want a change", first, err)
+	}
+	for _, f := range in.files() {
+		got, err := files.ReadFile(ctx, f.path, 0)
+		if err != nil || !bytes.Equal(got, f.content) {
+			t.Errorf("%s = %q, %v", f.path, got, err)
+		}
+		if info, err := files.Stat(ctx, f.path); err != nil || info.Perm() != 0o644 || info.Owner != "root" || info.Group != "root" {
+			t.Errorf("%s is %v %s:%s, %v", f.path, info.Perm(), info.Owner, info.Group, err)
+		}
+	}
+	main, _ := files.ReadFile(ctx, render.PostfixDir+"/main.cf", 0)
+	if !strings.Contains(string(main), "myhostname = mail.example.net\n") || !strings.Contains(string(main), "cyrus_sasl_config_path = "+render.SASLDir+"\n") {
+		t.Errorf("main.cf = %s", main)
+	}
+	table, _ := files.ReadFile(ctx, render.OwnAddressesTable, 0)
+	if !strings.Contains(string(table), "203.0.113.25/32 REJECT") || !strings.Contains(string(table), "2001:db8::25/128 REJECT") || strings.Contains(string(table), "fe80") {
+		t.Errorf("the server's own addresses = %s", table)
+	}
+	if n := reloads(m); n != 1 {
+		t.Errorf("Postfix reloaded %d times, want once", n)
+	}
+	again, err := ConfigurePostfix.Call(ctx, c, in, agent.CallOptions{})
+	if err != nil || again.Changed {
+		t.Fatalf("second apply = %+v, %v; want nothing to change", again, err)
+	}
+	if n := reloads(m); n != 1 {
+		t.Errorf("Postfix reloaded %d times, want once", n)
+	}
+
+	// Removing the module takes away the files Racksail adds, and leaves
+	// Postfix's own to purging its package.
+	removed, err := RemovePostfixFiles.Call(ctx, c, NoInput{}, agent.CallOptions{})
+	if err != nil || !removed.Changed {
+		t.Fatalf("removing = %+v, %v; want a change", removed, err)
+	}
+	for _, p := range postfixOwnFiles {
+		if _, err := files.Stat(ctx, p); err == nil {
+			t.Errorf("%s is still there", p)
+		}
+	}
+	if _, err := files.Stat(ctx, render.PostfixDir+"/main.cf"); err != nil {
+		t.Errorf("main.cf went too: %v", err)
+	}
+	if again, err := RemovePostfixFiles.Call(ctx, c, NoInput{}, agent.CallOptions{}); err != nil || again.Changed {
+		t.Errorf("removing again = %+v, %v; want nothing to change", again, err)
+	}
+}

@@ -20,13 +20,13 @@ import (
 	"github.com/vilanobeachflorida/racksail/modules/mail/render"
 )
 
-// What the agent may touch for the mail module: Postfix's, Cyrus's,
-// Rspamd's and Roundcube's configuration, the mail service's state and the
-// directory Postfix hands mail to Cyrus through, and the units of the
-// software.
+// What the agent may touch for the mail module: Cyrus's, Rspamd's and
+// Roundcube's configuration, the mail service's state and the directory
+// Postfix hands mail to Cyrus through, and the units of the software.
+// Postfix's configuration is ConfigurePostfix's alone to write.
 func init() {
 	for _, root := range []string{
-		render.PostfixDir, path.Dir(render.RspamdLocal), render.IMAPDConf, render.CyrusConf,
+		path.Dir(render.RspamdLocal), render.IMAPDConf, render.CyrusConf,
 		mailauth.StateDir, render.SpoolDir, path.Dir(render.RoundcubeConfig), path.Dir(path.Dir(render.RoundcubePlugin)), render.WebmailState,
 		render.CyrusSpool + "/domain", render.SieveDir + "/domain", render.ValkeyState,
 	} {

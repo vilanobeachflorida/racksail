@@ -12805,6 +12805,10 @@
         ],
         "type": "object"
       },
+      "MailNoInput": {
+        "additionalProperties": false,
+        "type": "object"
+      },
       "MailOnlyInstalledInput": {
         "additionalProperties": false,
         "properties": {
@@ -12821,6 +12825,86 @@
         },
         "required": [
           "steps"
+        ],
+        "type": "object"
+      },
+      "MailPostfixInput": {
+        "additionalProperties": false,
+        "properties": {
+          "main": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "main.cf's settings by name, none of which decides what runs as root or as whom",
+            "type": "object"
+          },
+          "ownAddresses": {
+            "description": "The server's addresses, which port 25 refuses mail from as it does loopback's",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4096,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "services": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MailPostfixService"
+            },
+            "description": "master.cf's services by name and type, such as smtp/inet, each running one of Postfix's own daemons",
+            "type": "object"
+          }
+        },
+        "required": [
+          "main",
+          "services"
+        ],
+        "type": "object"
+      },
+      "MailPostfixService": {
+        "additionalProperties": false,
+        "properties": {
+          "chroot": {
+            "description": "Whether the service runs chrooted: y, n, or - for Postfix's default",
+            "type": "string"
+          },
+          "command": {
+            "description": "The Postfix daemon the service runs, such as smtpd, with -v alone after it",
+            "type": "string"
+          },
+          "maxproc": {
+            "description": "How many processes the service runs at most, or - for Postfix's default",
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The main.cf settings the service overrides, as master.cf's -o options",
+            "type": "object"
+          },
+          "private": {
+            "description": "Whether only Postfix reaches the service: y, n, or - for Postfix's default",
+            "type": "string"
+          },
+          "unpriv": {
+            "description": "Whether the service drops root's privileges: y, n, or - for Postfix's default; only local and virtual keep them",
+            "type": "string"
+          },
+          "wakeup": {
+            "description": "How often master wakes the service, in seconds, or - for never",
+            "type": "string"
+          }
+        },
+        "required": [
+          "private",
+          "unpriv",
+          "chroot",
+          "wakeup",
+          "maxproc",
+          "command"
         ],
         "type": "object"
       },
@@ -60994,6 +61078,119 @@
         ]
       }
     },
+    "/v1/ops/mail.ConfigurePostfix": {
+      "post": {
+        "description": "Writes Postfix's main.cf and master.cf from the settings and services given, with the table of the server's own addresses, the sendmail command's header checks and Cyrus SASL's settings, then has Postfix reload when any changed and it runs. No setting may decide what runs as root or as whom, such as daemon_directory, and every service runs one of Postfix's own daemons. Nothing happens when every file is as it would be written.",
+        "operationId": "mail.ConfigurePostfix",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailPostfixInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Configure Postfix",
+        "tags": [
+          "mail"
+        ]
+      }
+    },
     "/v1/ops/mail.ControlUnits": {
       "post": {
         "description": "Starts or stops, in order, those of the units named that are installed, as turning the mail module on and off does.",
@@ -63362,6 +63559,119 @@
           }
         },
         "summary": "Read received reports",
+        "tags": [
+          "mail"
+        ]
+      }
+    },
+    "/v1/ops/mail.RemovePostfixFiles": {
+      "post": {
+        "description": "Removes the files Racksail adds to those Postfix's package ships, which purging the package leaves: Cyrus SASL's settings, the table of the server's own addresses and the sendmail command's header checks.",
+        "operationId": "mail.RemovePostfixFiles",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailNoInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Remove Racksail's Postfix files",
         "tags": [
           "mail"
         ]
