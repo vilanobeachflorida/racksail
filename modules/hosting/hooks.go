@@ -856,20 +856,13 @@ func (m *Module) checkAccountLimits(ctx context.Context, c *hooks.Context) error
 		return nil
 	}
 	if ch.Op == changeset.OpUpdate {
-		sub, err := customerOf(ctx, rd, ch.ID)
+		plan, onPlan, err := m.accountPlan(ctx, rd, c.ChangeSet, ch.ID)
 		if err != nil {
 			return err
 		}
-		if sub != nil {
-			plan, err := Plan.Get(ctx, rd, sub.Spec.Plan)
-			if err != nil {
-				if store.ErrNotFound.Is(err) {
-					return nil
-				}
-				return err
-			}
-			if after.Limits != plan.Spec.Resources.AccountLimits() {
-				return ErrLimitsFromPlan.New("plan", plan.Spec.Name)
+		if onPlan {
+			if plan != nil && after.Limits != plan.Resources.AccountLimits() {
+				return ErrLimitsFromPlan.New("plan", plan.Name)
 			}
 			return nil
 		}
@@ -885,6 +878,96 @@ func (m *Module) checkAccountLimits(ctx context.Context, c *hooks.Context) error
 		return err
 	}
 	return checkLimitsAllocation(r, after.Limits)
+}
+
+// accountPlan returns the settings of the plan an account's customer is
+// on, and whether it has a customer; the settings are nil when the plan is
+// gone. In an undo it is the plan the undo leaves the customer on, with the
+// settings it leaves the plan with, as the change set it undoes found
+// them: an undo reverts the account first, since that change set changed
+// it last, so its limits follow a plan the undo hasn't put back yet.
+func (m *Module) accountPlan(ctx context.Context, rd store.Reader, cs *changeset.ChangeSet, acct store.ID) (*PlanSpec, bool, error) {
+	var undone *changeset.ChangeSet
+	if svc := m.services(); cs != nil && cs.UndoOf != "" && svc != nil && svc.Pipeline != nil {
+		var err error
+		if undone, err = svc.Pipeline.Get(ctx, cs.UndoOf); err != nil {
+			return nil, false, err
+		}
+	}
+	plan, changed, err := undoneCustomer(undone, acct)
+	switch {
+	case err != nil:
+		return nil, false, err
+	case changed && plan == "":
+		// The change set gave the account its customer, which the undo
+		// removes.
+		return nil, false, nil
+	case !changed:
+		sub, err := customerOf(ctx, rd, acct)
+		if err != nil || sub == nil {
+			return nil, false, err
+		}
+		plan = sub.Spec.Plan
+	}
+	if spec, changed, err := undonePlan(undone, plan); changed || err != nil {
+		return spec, err == nil, err
+	}
+	obj, err := Plan.Get(ctx, rd, plan)
+	if err != nil {
+		if store.ErrNotFound.Is(err) {
+			return nil, true, nil
+		}
+		return nil, false, err
+	}
+	return &obj.Spec, true, nil
+}
+
+// undoneCustomer returns the plan an undo of cs puts an account's customer
+// back on, as cs found it, and whether cs changed the account's customer.
+// The plan is empty when cs gave the account its customer, which the undo
+// removes.
+func undoneCustomer(cs *changeset.ChangeSet, acct store.ID) (store.ID, bool, error) {
+	if cs == nil {
+		return "", false, nil
+	}
+	created := false
+	for _, c := range cs.Changes {
+		if c.Kind != Customer.Name() || c.Scope.Level != store.ScopeAccount || c.Scope.ID != acct {
+			continue
+		}
+		if c.Op == changeset.OpCreate {
+			created = true
+			continue
+		}
+		var before CustomerSpec
+		if err := json.Unmarshal(c.Before, &before); err != nil {
+			return "", false, err
+		}
+		return before.Plan, true, nil
+	}
+	return "", created, nil
+}
+
+// undonePlan returns a plan's settings as cs found them, which an undo of
+// cs puts back, and whether cs changed them; nil when cs made the plan.
+func undonePlan(cs *changeset.ChangeSet, plan store.ID) (*PlanSpec, bool, error) {
+	if cs == nil {
+		return nil, false, nil
+	}
+	for _, c := range cs.Changes {
+		if c.ID != plan || c.Kind != Plan.Name() {
+			continue
+		}
+		if c.Op == changeset.OpCreate {
+			return nil, true, nil
+		}
+		var before PlanSpec
+		if err := json.Unmarshal(c.Before, &before); err != nil {
+			return nil, false, err
+		}
+		return &before, true, nil
+	}
+	return nil, false, nil
 }
 
 // checkLimitsAllocation refuses limits for an account of a reseller that

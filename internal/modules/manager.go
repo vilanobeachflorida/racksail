@@ -603,6 +603,30 @@ func (m *Manager) TurnsItselfOn(id string) bool {
 	return len(anyOf) == 0 || slices.ContainsFunc(anyOf, m.Enabled)
 }
 
+// TurnsItselfOnFor reports whether a module turns itself on for what the
+// person ctx carries asks for: it does (TurnsItselfOn), and they may turn
+// it on themselves. For someone who may not, such as an account's owner
+// installing a custom build while the builder is off, it waits to be
+// turned on, as a module that doesn't turn itself on does, instead of
+// putting a change they can't make in their change set. Without a person
+// in ctx, or an authorizer, the change pipeline decides when the change
+// set turns the module on.
+func (m *Manager) TurnsItselfOnFor(ctx context.Context, id string) bool {
+	if !m.TurnsItselfOn(id) {
+		return false
+	}
+	actor, ok := auth.ActorFrom(ctx)
+	if !ok || m.opts.Services == nil || m.opts.Services.Authorizer == nil {
+		return true
+	}
+	rid, ok := m.Resource(id)
+	if !ok {
+		return false
+	}
+	perm := auth.KindPermission(Kind.Name(), ActionTurnOn)
+	return m.opts.Services.Authorizer.Authorize(ctx, actor, perm, auth.Target{Scope: store.ServerScope(), Object: rid}) == nil
+}
+
 func (m *Manager) turnOnRequest(ctx context.Context, ids []string) (changeset.Request, error) {
 	req := changeset.Request{}
 	var names []string

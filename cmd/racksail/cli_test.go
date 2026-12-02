@@ -107,6 +107,29 @@ func TestRolesSkipTheAPICommands(t *testing.T) {
 	}
 }
 
+// Every role is named where the architecture's internals say what the
+// binary runs.
+func TestTheRolesAreDocumented(t *testing.T) {
+	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "architecture", "internals.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, binary, ok := strings.Cut(string(doc), "\n## The binary\n")
+	if !ok {
+		t.Fatal("internals.md has no section on the binary")
+	}
+	_, run, ok := strings.Cut(binary, "\n- **Run Racksail:**")
+	if !ok {
+		t.Fatal("internals.md doesn't list the commands that run Racksail")
+	}
+	run, _, _ = strings.Cut(run, "\n")
+	for _, name := range roles {
+		if !strings.Contains(run, "`"+name+"`") {
+			t.Errorf("internals.md doesn't say what racksail %s does", name)
+		}
+	}
+}
+
 // The commands work against a panel: they sign in, preview and make
 // changes, follow the jobs that carry them out and read the results.
 func TestCommandsAgainstAPanel(t *testing.T) {

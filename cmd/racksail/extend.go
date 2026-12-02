@@ -86,7 +86,7 @@ func newRecipes(cfg config.Config, st store.Store, kinds *store.KindRegistry, re
 			return rp.Recipes(), true
 		},
 		ModuleOn:  func(id string) bool { return manager.State(id).IsOn() },
-		OnDemand:  manager.TurnsItselfOn,
+		OnDemand:  manager.TurnsItselfOnFor,
 		TurnOn:    manager.TurnOnRequest,
 		DataKinds: func(kind string) bool { _, ok := data.Backup(kind); return ok },
 		DataPaths: func(ctx context.Context, r *store.Resource) ([]string, error) {

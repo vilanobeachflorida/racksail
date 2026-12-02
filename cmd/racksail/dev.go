@@ -233,20 +233,24 @@ func simulatedUpstream(backend *system.Backend) *http.Client {
 // edgeVisitor is what health checks visit sites with in racksail dev:
 // whatever name a check visits, it reaches the edge in this process, as the
 // name's DNS would send a visitor to the server, trusting the local CA the
-// edge's certificates come from. Like the checks' own client, it doesn't
-// follow redirects, so a check can expect one.
+// edge's certificates come from. The scheme picks the edge's listener, on
+// whatever port the check names, so https always meets TLS. Like the
+// checks' own client, it doesn't follow redirects, so a check can expect
+// one.
 func edgeVisitor(e *edge.Edge) *http.Client {
 	dialer := &net.Dialer{Timeout: 10 * time.Second}
-	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
-		httpAddr, httpsAddr := e.Addrs()
-		target := httpAddr
-		if _, port, _ := net.SplitHostPort(addr); port == "443" {
+	edgeConn := func(ctx context.Context, network string, https bool) (net.Conn, error) {
+		target, httpsAddr := e.Addrs()
+		if https {
 			target = httpsAddr
 		}
 		if target == "" {
 			return nil, errors.New("the edge doesn't serve yet")
 		}
 		return dialer.DialContext(ctx, network, target)
+	}
+	dial := func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return edgeConn(ctx, network, false)
 	}
 	dialTLS := func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, _, err := net.SplitHostPort(addr)
@@ -260,7 +264,7 @@ func edgeVisitor(e *edge.Edge) *http.Client {
 		}
 		roots := x509.NewCertPool()
 		roots.AppendCertsFromPEM(root)
-		conn, err := dial(ctx, network, addr)
+		conn, err := edgeConn(ctx, network, true)
 		if err != nil {
 			return nil, err
 		}

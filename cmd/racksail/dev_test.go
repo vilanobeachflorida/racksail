@@ -105,9 +105,10 @@ func TestPanelAgentAndEdgeInOneProcess(t *testing.T) {
 		t.Errorf("certificate names = %v", names)
 	}
 	// Recipes' health checks reach the same page through the edge, whose
-	// local CA they trust, without asking anyone's DNS.
+	// local CA they trust, without asking anyone's DNS, on whichever port
+	// they name: https meets the edge's TLS, http its plain listener.
 	check := reconcile.AgentChecker{Agent: d.core.agent, HTTP: edgeVisitor(d.edge)}
-	for _, url := range []string{"https://demo.localhost/", "http://demo.localhost/"} {
+	for _, url := range []string{"https://demo.localhost/", "http://demo.localhost/", "https://demo.localhost:8443/", "http://demo.localhost:8080/", "http://demo.localhost:443/"} {
 		if err := check.Check(ctx, "", reconcile.HealthCheck{Name: url, Type: reconcile.CheckHTTP, Target: url, Timeout: 10 * time.Second}); err != nil {
 			t.Errorf("the health check of %s didn't pass: %v", url, err)
 		}

@@ -17,6 +17,10 @@ import (
 // which an install copies onto the new system.
 const ImageSource = "/usr/local/bin/racksail"
 
+// simulatedCmdline is the kernel command line of the simulated installer
+// image: that of the real image's first boot menu entry on amd64.
+const simulatedCmdline = "BOOT_IMAGE=/live/vmlinuz boot=live quiet splash console=ttyS0,115200n8 console=tty0"
+
 // SimulatedImage is a simulated machine booted from the installer image,
 // with two empty 64 GB disks to install on and a network that reaches
 // Debian, for trying the installer and testing it on any machine.
@@ -36,6 +40,11 @@ func SimulatedImage() (*sim.Machine, error) {
 		return nil, err
 	}
 	if err := simWrite(ctx, f, ImageSource, []byte("racksail binary"), 0o755); err != nil {
+		return nil, err
+	}
+	// It was started from the boot menu's first entry, on the screen and the
+	// serial console, which the servers it installs keep.
+	if err := simWrite(ctx, f, "/proc/cmdline", []byte(simulatedCmdline+"\n"), 0o444); err != nil {
 		return nil, err
 	}
 	// Its network reaches Debian's own mirror.

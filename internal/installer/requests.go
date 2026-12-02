@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -77,6 +78,66 @@ type Requests struct {
 	// Poll is how often each side looks where it can't watch the
 	// directory; a fifth of a second when zero.
 	Poll time.Duration
+	// Stats, when set, follows how Serve is doing, for the panel's health
+	// check and metrics.
+	Stats *RequestStats
+}
+
+// RequestStats follows how the panel serves the console's requests. The
+// zero value is ready to use.
+type RequestStats struct {
+	mu                         sync.Mutex
+	started, serving, watching bool
+	answered, dropped, stopped int64
+	err                        error
+}
+
+// RequestState is how serving the console's requests is going.
+type RequestState struct {
+	// Started says the panel started serving them at all, which only the
+	// panel on a server does.
+	Started bool
+	// Serving says it answers them now, and Polling that it looks for them
+	// on a timer, since it can't watch their directory.
+	Serving, Polling bool
+	// Answered counts the requests answered, Dropped those found after the
+	// console had stopped waiting, and Stopped the times serving stopped on
+	// an error.
+	Answered, Dropped, Stopped int64
+	// Err is why serving last stopped, until it serves again.
+	Err error
+}
+
+// State returns how serving is going.
+func (s *RequestStats) State() RequestState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return RequestState{
+		Started: s.started, Serving: s.serving, Polling: s.serving && !s.watching,
+		Answered: s.answered, Dropped: s.dropped, Stopped: s.stopped, Err: s.err,
+	}
+}
+
+// Check returns why the panel doesn't answer the console's requests, or
+// nil while it does.
+func (s *RequestStats) Check(context.Context) error {
+	st := s.State()
+	switch {
+	case st.Serving:
+		return nil
+	case st.Err != nil:
+		return fmt.Errorf("the panel stopped answering the server's console: %w", st.Err)
+	}
+	return errors.New("the panel isn't answering the server's console")
+}
+
+func (s *RequestStats) update(fn func(s *RequestStats)) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fn(s)
 }
 
 // wake returns what wakes a side waiting for the other's files: changes in
@@ -188,12 +249,23 @@ func (r Requests) Ask(ctx context.Context, req ConsoleRequest) (ConsoleResponse,
 
 // Serve answers the console's requests with handle until ctx ends. The
 // panel runs it; requests older than the console waits for are dropped.
-func (r Requests) Serve(ctx context.Context, handle func(context.Context, ConsoleRequest) ConsoleResponse) error {
+func (r Requests) Serve(ctx context.Context, handle func(context.Context, ConsoleRequest) ConsoleResponse) (err error) {
+	r.Stats.update(func(s *RequestStats) { s.started = true })
+	defer func() {
+		r.Stats.update(func(s *RequestStats) {
+			s.serving = false
+			if err != nil {
+				s.err = err
+				s.stopped++
+			}
+		})
+	}()
 	if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 		return err
 	}
 	changes, tick, stop := r.wake(ctx)
 	defer stop()
+	r.Stats.update(func(s *RequestStats) { s.serving, s.watching, s.err = true, changes != nil, nil })
 	for {
 		entries, err := os.ReadDir(r.Dir)
 		if err != nil {
@@ -216,10 +288,12 @@ func (r Requests) Serve(ctx context.Context, handle func(context.Context, Consol
 			case json.Unmarshal(data, &req) != nil:
 				resp.Error = "the request couldn't be read"
 			case time.Since(req.Time) > maxRequestAge:
+				r.Stats.update(func(s *RequestStats) { s.dropped++ })
 				continue
 			default:
 				resp = handle(ctx, req)
 			}
+			r.Stats.update(func(s *RequestStats) { s.answered++ })
 			out, err := json.Marshal(resp)
 			if err != nil {
 				continue
@@ -237,6 +311,7 @@ func (r Requests) Serve(ctx context.Context, handle func(context.Context, Consol
 			// way to looking on a timer.
 			if !ok {
 				changes, tick = nil, time.Tick(r.poll())
+				r.Stats.update(func(s *RequestStats) { s.watching = false })
 			}
 		case <-tick:
 		}

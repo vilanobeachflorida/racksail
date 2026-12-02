@@ -493,3 +493,77 @@ func TestRefusalsStayWhereTheyWere(t *testing.T) {
 		t.Errorf("slots = %+v", slots)
 	}
 }
+
+// A module's hook may update a resource without changing anything of it,
+// so that what it makes for that resource on the server stands, as hosting
+// touches an account when a plan dedicates an address to it. Undoing the
+// change set updates the resource again, as it is by then, so the revert
+// of what was made for it stands too, and so does undoing the undo. An
+// update that changed nothing for anything made for it is still left out.
+func TestUndoTouchesWhatChangesForOthersWereMadeFor(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, Retention{}, nil)
+	if err := e.kinds.Register(slotKind); err != nil {
+		t.Fatal(err)
+	}
+	module := Source{Type: "module", Name: "slots", Hook: "test.page.create.plan"}
+	e.hooks.rewrite = func(*ChangeSet, []int) {}
+	held := e.wait(t, mustSubmit(t, e.engine, Request{Actor: e.owner, Changes: []Change{e.createPage(pageSpec{Path: "held.html", Content: "v1"})}})).Changes[0].ID
+	touch := func(cs *ChangeSet) {
+		r, err := e.store.Get(ctx, held)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		cs.Changes = append(cs.Changes, ResourceChange{Op: OpUpdate, Kind: "test.page", ID: held, After: r.Spec, Source: module})
+	}
+	e.hooks.rewrite = func(cs *ChangeSet, _ []int) {
+		touch(cs)
+		raw, _ := json.Marshal(slotSpec{For: held, Port: 7000})
+		cs.Changes = append(cs.Changes, ResourceChange{Op: OpCreate, Kind: slotKind.Name(), Scope: store.ServerScope(), After: raw, Source: module})
+	}
+	made := e.wait(t, mustSubmit(t, e.engine, Request{Actor: e.owner, Changes: []Change{e.createPage(pageSpec{Path: "asked.html", Content: "x"})}}))
+	if made.State != StateApplied || len(made.Changes) != 3 || len(slotsOf(t, e)) != 1 {
+		t.Fatalf("the page, the touch and the slot = %+v", made)
+	}
+	e.hooks.rewrite = func(*ChangeSet, []int) {}
+	raw, _ := json.Marshal(pageSpec{Path: "held.html", Content: "v2"})
+	e.submit(t, false, Change{Op: OpUpdate, Kind: "test.page", ID: held, Spec: raw})
+
+	undo, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: made.ID})
+	if err != nil {
+		t.Fatalf("undoing the change set with the touch = %v", err)
+	}
+	if undo = e.wait(t, undo); undo.State != StateApplied || len(slotsOf(t, e)) != 0 {
+		t.Fatalf("the undo = %+v, slots %+v", undo, slotsOf(t, e))
+	}
+	touched := slices.IndexFunc(undo.Changes, func(c ResourceChange) bool { return c.ID == held })
+	if touched < 0 || undo.Changes[touched].Op != OpUpdate || !sameJSON(undo.Changes[touched].Before, undo.Changes[touched].After) {
+		t.Errorf("the undo doesn't touch the page the slot was made for: %+v", undo.Changes)
+	}
+	if slices.Contains(undo.ChangedSince, held) {
+		t.Errorf("the touch says it replaces what changed since: %v", undo.ChangedSince)
+	}
+	if got := e.file(pagesDir + "/held.html"); got != "v2" {
+		t.Errorf("the touched page = %q, want it as it was changed since", got)
+	}
+	redo, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: undo.ID})
+	if err != nil {
+		t.Fatalf("undoing the undo = %v", err)
+	}
+	if redo = e.wait(t, redo); redo.State != StateApplied || len(slotsOf(t, e)) != 1 {
+		t.Errorf("the slot after undoing the undo = %+v, %+v", redo, slotsOf(t, e))
+	}
+
+	// A touch with nothing made for its resource has nothing to stand on.
+	e.hooks.rewrite = func(cs *ChangeSet, _ []int) { touch(cs) }
+	alone := e.wait(t, mustSubmit(t, e.engine, Request{Actor: e.owner, Changes: []Change{e.createPage(pageSpec{Path: "alone.html", Content: "x"})}}))
+	e.hooks.rewrite = func(*ChangeSet, []int) {}
+	if alone.State != StateApplied || len(alone.Changes) != 2 {
+		t.Fatalf("the page with the touch alone = %+v", alone)
+	}
+	preview, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: alone.ID, DryRun: true})
+	if err != nil || len(preview.Changes) != 1 || preview.Changes[0].Op != OpDelete {
+		t.Errorf("undoing the touch alone = %+v, %v", preview, err)
+	}
+}

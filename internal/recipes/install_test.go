@@ -23,6 +23,7 @@ import (
 	"golang.org/x/crypto/blake2b"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -341,7 +342,9 @@ func TestInstallRefusals(t *testing.T) {
 
 // A recipe that needs a module that turns itself on, as the builder does
 // for a custom build, turns it on first in its own change set; one that
-// needs another module that is off waits for it.
+// needs another module that is off waits for it, and so does one whose
+// module would turn itself on for someone who may turn it on, for anyone
+// else, who is told to have it turned on first.
 func TestInstallTurnsOnWhatTurnsItselfOn(t *testing.T) {
 	ctx := context.Background()
 	c := newCatalogServer(t)
@@ -351,7 +354,11 @@ func TestInstallTurnsOnWhatTurnsItselfOn(t *testing.T) {
 	var asked []string
 	p := newPanel(t, func(o *EngineOptions) {
 		o.Facts = nil
-		o.OnDemand = func(id string) bool { return id == "builder" }
+		// Only the server's admins may turn modules on.
+		o.OnDemand = func(ctx context.Context, id string) bool {
+			a, ok := auth.ActorFrom(ctx)
+			return id == "builder" && ok && slices.ContainsFunc(a.Grants, func(g auth.Grant) bool { return g.Role == auth.RoleAdmin })
+		}
 		o.TurnOn = func(ctx context.Context, id string) (changeset.Request, error) {
 			asked = append(asked, id)
 			return changeset.Request{Title: "Turn on " + id, Changes: []changeset.Change{turnOn}}, nil
@@ -363,6 +370,24 @@ func TestInstallTurnsOnWhatTurnsItselfOn(t *testing.T) {
 	}
 	acct := p.newAccount(t)
 	inputs := map[string]any{"domain": "a.example", "dbPassword": "pw"}
+	owner := auth.WithActor(ctx, &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: acct}}})
+	r, _, err := p.recipes.Recipe(ctx, Source{Catalog: cat, Item: "custom"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.recipes.Fit(owner, r); !errors.Is(err, ErrModuleOff) {
+		t.Errorf("the item fits an account's owner, who can't turn the builder on: %v", err)
+	}
+	if _, err := p.recipes.InstallRequest(owner, InstallInput{Source: Source{Catalog: cat, Item: "custom"}, Scope: acct, Inputs: inputs}); !errors.Is(err, ErrModuleOff) {
+		t.Errorf("an account's owner installing it: %v", err)
+	}
+	if len(asked) != 0 {
+		t.Errorf("turned on %v for the account's owner", asked)
+	}
+	ctx = auth.WithActor(ctx, &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}})
+	if err := p.recipes.Fit(ctx, r); err != nil {
+		t.Errorf("the item doesn't fit an admin: %v", err)
+	}
 	req, err := p.recipes.InstallRequest(ctx, InstallInput{Source: Source{Catalog: cat, Item: "custom"}, Scope: acct, Inputs: inputs})
 	if err != nil {
 		t.Fatal(err)
