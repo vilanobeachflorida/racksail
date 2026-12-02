@@ -187,13 +187,18 @@ func (r Requests) Ask(ctx context.Context, req ConsoleRequest) (ConsoleResponse,
 }
 
 // Serve answers the console's requests with handle until ctx ends. The
-// panel runs it; requests older than the console waits for are dropped.
+// panel runs it; requests older than the console waits for are dropped, and
+// so are answers left that long, which no console waits for any more.
 func (r Requests) Serve(ctx context.Context, handle func(context.Context, ConsoleRequest) ConsoleResponse) error {
 	if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 		return err
 	}
 	changes, tick, stop := r.wake(ctx)
 	defer stop()
+	// Where the directory is watched nothing lands while the console is
+	// quiet, so a timer wakes the panel when what it left is due to go.
+	due := time.NewTimer(maxRequestAge)
+	defer due.Stop()
 	for {
 		entries, err := os.ReadDir(r.Dir)
 		if err != nil {
@@ -229,6 +234,7 @@ func (r Requests) Serve(ctx context.Context, handle func(context.Context, Consol
 				_ = os.Rename(tmp, filepath.Join(r.Dir, name+".response"))
 			}
 		}
+		due.Reset(r.sweep(time.Now()))
 		select {
 		case <-ctx.Done():
 			return nil
@@ -239,6 +245,39 @@ func (r Requests) Serve(ctx context.Context, handle func(context.Context, Consol
 				changes, tick = nil, time.Tick(r.poll())
 			}
 		case <-tick:
+		case <-due.C:
 		}
 	}
+}
+
+// sweep removes what nobody will read any more, once it is as old as a
+// request may be: an answer the console stopped waiting for before it came,
+// and a file either side left half written when it stopped. A console waits
+// for less than that from when it asked, which was before the panel
+// answered, so an answer that old is past its reader. sweep returns how long
+// until the next of the rest is that old, or a request's age when nothing
+// is waiting to go.
+func (r Requests) sweep(now time.Time) time.Duration {
+	next := maxRequestAge
+	entries, err := os.ReadDir(r.Dir)
+	if err != nil {
+		return next
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || (!strings.HasSuffix(name, ".response") && !strings.HasSuffix(name, ".tmp")) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		age := now.Sub(info.ModTime())
+		if age >= maxRequestAge {
+			_ = os.Remove(filepath.Join(r.Dir, name))
+			continue
+		}
+		next = min(next, maxRequestAge-age)
+	}
+	return next
 }

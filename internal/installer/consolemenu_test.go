@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -45,11 +46,11 @@ func TestRequestsReachThePanelAndComeBack(t *testing.T) {
 	if _, err := reqs.Ask(ctx, ConsoleRequest{Action: RequestReset, By: "sam", Username: "nobody"}); err == nil || !strings.Contains(err.Error(), "no user nobody") {
 		t.Errorf("unknown user = %v", err)
 	}
-	// A request the console stopped waiting for long ago is dropped.
+	// A request the console stopped waiting for long ago is dropped. It is
+	// left as the console leaves one, whole, so the panel can't read it
+	// half written and answer that it couldn't.
 	old, _ := json.Marshal(ConsoleRequest{Action: RequestAudit, By: "sam", Time: time.Now().Add(-time.Hour)})
-	if err := os.WriteFile(filepath.Join(dir, "stale.request"), old, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	leave(t, dir, "stale.request", old)
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		if _, err := os.Stat(filepath.Join(dir, "stale.request")); errors.Is(err, os.ErrNotExist) {
@@ -74,6 +75,64 @@ func TestRequestsReachThePanelAndComeBack(t *testing.T) {
 	defer stop()
 	if _, err := reqs.Ask(quick, ConsoleRequest{Action: RequestAudit, By: "sam"}); err == nil || !strings.Contains(err.Error(), "didn't answer") {
 		t.Errorf("no panel = %v", err)
+	}
+}
+
+// leave puts a file in the requests' directory the way each side does:
+// written beside it under a name the other side passes over, then renamed.
+func leave(t *testing.T, dir, name string, data []byte) {
+	t.Helper()
+	tmp := filepath.Join(dir, "."+name+".tmp")
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestServeDropsWhatNobodyWaitsFor(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	dir := t.TempDir()
+	reqs := Requests{Dir: dir, Owner: noOwner, Poll: 5 * time.Millisecond}
+	aged := func(name string, age time.Duration) {
+		t.Helper()
+		leave(t, dir, name, []byte(`{"link":"/sign-in/reset#late"}`))
+		at := time.Now().Add(-age)
+		if err := os.Chtimes(filepath.Join(dir, name), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An answer that came after the console stopped waiting, and a file a
+	// side left half written when it stopped.
+	aged("late.response", maxRequestAge+time.Minute)
+	aged(".gone.tmp", maxRequestAge+time.Minute)
+	// One that is as old a moment after the panel starts, while nothing
+	// else lands to wake it.
+	aged("soon.response", maxRequestAge-100*time.Millisecond)
+	// An answer the console may still be waiting for stays.
+	aged("fresh.response", time.Second)
+	go func() {
+		_ = reqs.Serve(ctx, func(context.Context, ConsoleRequest) ConsoleResponse { return ConsoleResponse{} })
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var left []string
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			left = append(left, e.Name())
+		}
+		if slices.Equal(left, []string{"fresh.response"}) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("left behind: %v", left)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 
