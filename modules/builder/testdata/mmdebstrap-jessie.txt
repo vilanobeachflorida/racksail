@@ -8,6 +8,7 @@
 --aptopt=Acquire::Retries "5"
 --keyring=/usr/share/keyrings/debian-archive-keyring.gpg
 --keyring=/usr/share/keyrings/debian-archive-removed-keys.gpg
+--hook-dir=/usr/share/mmdebstrap/hooks/jessie-or-older
 jessie
 /var/cache/racksail/builder/roots/x
 deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/20180701T000000Z/ jessie main

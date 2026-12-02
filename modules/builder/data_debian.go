@@ -23,7 +23,7 @@ package builder
 // extensions check their minimum against.
 var debianReleases = []DebianRelease{
 	{
-		Codename: "jessie", Version: "8", Snapshot: "20180701T000000Z", Security: "jessie/updates", OldKeys: true,
+		Codename: "jessie", Version: "8", Snapshot: "20180701T000000Z", Security: "jessie/updates", OldKeys: true, EssentialInSteps: true,
 		Packages: map[string]string{
 			"png": "libpng12-dev", "freetype": "libfreetype6-dev", "ldap": "libldap2-dev", "enchant": "libenchant-dev",
 			"c-client": "libc-client2007e-dev", "mpdec": "libmpdec-dev", "avif": "", "maxminddb": "", "argon2": "",

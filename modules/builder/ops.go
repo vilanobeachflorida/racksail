@@ -715,7 +715,8 @@ func treeBytes(ctx context.Context, files system.Files, dir string) (int64, erro
 // release's build packages, from its snapshot and its security updates of
 // the same day, whose Release files expired long ago. apt checks the
 // snapshots' signatures against Debian's archive keys, the removed ones
-// too for the releases whose keys have expired since they signed.
+// too for the releases whose keys have expired since they signed. The
+// essential packages of Debian 8 go in with mmdebstrap's hooks for it.
 func mmdebstrapCommand(deb *DebianRelease, arch, target string) system.Command {
 	args := []string{
 		"--mode=root", "--variant=buildd", "--format=directory", "--architectures=" + arch,
@@ -724,6 +725,9 @@ func mmdebstrapCommand(deb *DebianRelease, arch, target string) system.Command {
 	}
 	if deb.OldKeys {
 		args = append(args, "--keyring=/usr/share/keyrings/debian-archive-keyring.gpg", "--keyring=/usr/share/keyrings/debian-archive-removed-keys.gpg")
+	}
+	if deb.EssentialInSteps {
+		args = append(args, "--hook-dir=/usr/share/mmdebstrap/hooks/jessie-or-older")
 	}
 	args = append(args, deb.Codename, target,
 		"deb [check-valid-until=no] "+snapshotURL("debian", deb.Snapshot)+" "+deb.Codename+" main",
