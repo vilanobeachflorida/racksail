@@ -278,7 +278,8 @@ const numbers = new Set<number>([0, 1]);
  * What the browser's Intl writes in a locale for the moments and numbers
  * in answers, as screens format them: dates, times and how long ago, and
  * numbers in every unit. They're the locale's words for the data, which
- * no catalog has.
+ * no catalog has. The names of units alone are unitNames, which pass only
+ * where a form offers them to choose from.
  */
 export function formattedValues(locale: string): string[] {
   const intl = createIntl({ locale, messages: {}, onError: () => {} });
@@ -295,16 +296,6 @@ export function formattedValues(locale: string): string[] {
     }
   }
   const units = Intl.supportedValuesOf("unit");
-  // Inputs name their units as Intl does, without a number.
-  for (const unit of units) {
-    for (const unitDisplay of ["long", "short", "narrow"] as const) {
-      for (const part of intl.formatNumberToParts(1, { style: "unit", unit, unitDisplay })) {
-        if (part.type === "unit") {
-          out.add(part.value.trim());
-        }
-      }
-    }
-  }
   for (const value of numbers) {
     out
       .add(f.bytes(value))
@@ -313,6 +304,27 @@ export function formattedValues(locale: string): string[] {
     for (const unit of [...units, ...units.map((u) => `${u}-per-second`)]) {
       for (const unitDisplay of ["long", "short", "narrow"] as const) {
         out.add(intl.formatNumber(value, { style: "unit", unit, unitDisplay }));
+      }
+    }
+  }
+  return [...out];
+}
+
+/**
+ * The names Intl gives units in a locale without a number, as a form's
+ * unit picker offers them: "hr" or "day". They're the locale's words, but
+ * only as a choice in a select; anywhere else, "day" was written into the
+ * code.
+ */
+export function unitNames(locale: string): string[] {
+  const intl = createIntl({ locale, messages: {}, onError: () => {} });
+  const out = new Set<string>();
+  for (const unit of Intl.supportedValuesOf("unit")) {
+    for (const unitDisplay of ["long", "short", "narrow"] as const) {
+      for (const part of intl.formatNumberToParts(1, { style: "unit", unit, unitDisplay })) {
+        if (part.type === "unit") {
+          out.add(part.value.trim());
+        }
       }
     }
   }

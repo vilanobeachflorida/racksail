@@ -73,4 +73,18 @@ describe("the untranslated text sweep", () => {
       "<div role='option'><span translate='no'>Ed25519 keys</span></div>";
     expect(untranslatedText()).toEqual(['text "Later" in <option>']);
   });
+
+  it("passes the browser's names of units only as all of a select's choice", () => {
+    document.body.innerHTML =
+      "<button role='combobox'><span>hr</span></button>" +
+      "<div role='option'>day</div>" +
+      "<select aria-hidden='true'><option value='1'>day</option></select>" +
+      "<div role='option'>[Éṽééŕý] day</div>" +
+      "<p>day</p><label>[Ŵááíţ] hour</label>";
+    expect(untranslatedText(document.body, [], "en-XA", ["hr", "day", "hour"])).toEqual([
+      'text "day" in <div>',
+      'text "day" in <p>',
+      'text "hour" in <label>',
+    ]);
+  });
 });
