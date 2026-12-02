@@ -343,9 +343,6 @@ func TestCopyOnItsOwn(t *testing.T) {
 	}
 }
 
-// A renewal leaves the certificate it replaces beside it, with a key of
-// its own: the inventory, the copy and the key kept are all the newer
-// one's.
 // A certificate's chain is its certificate with those of the CA bundle
 // cPanel keeps beside it, which the importer writes itself where the
 // certificate's pem data goes, in PEM and without a key.
@@ -405,6 +402,9 @@ func TestCertificateChain(t *testing.T) {
 	}
 }
 
+// A renewal leaves the certificate it replaces beside it, with a key of
+// its own: the inventory, the copy and the key kept are all the newer
+// one's.
 func TestRenewedCertificate(t *testing.T) {
 	defer func(old func() time.Time) { now = old }(now)
 	now = func() time.Time { return time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC) }

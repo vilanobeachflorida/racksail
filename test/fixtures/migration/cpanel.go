@@ -23,12 +23,12 @@ var cpanelTree embed.FS
 // laid out as the tree under cpanel/cpmove-acme, with a certificate for
 // example.com, the CA bundle beside it and its key under sslcerts/ and
 // sslkeys/, and an expired certificate for old.example.org whose key
-// isn't there. The archive's
-// files are under top: cpmove-acme as pkgacct names it, or a name such as
-// backup-11.17.2026_01-00-00_acme as the backups an account makes from
-// cPanel are named. With homeTar, the account's home directory is in
-// homedir.tar, as pkgacct packs it; otherwise it is under homedir/, as
-// the backups cPanel makes for an account lay it out.
+// isn't there. The archive's files are under top: cpmove-acme as pkgacct
+// names it, or a name such as backup-11.17.2026_01-00-00_acme as the
+// backups an account makes from cPanel are named. With homeTar, the
+// account's home directory is in homedir.tar, as pkgacct packs it;
+// otherwise it is under homedir/, as the backups cPanel makes for an
+// account lay it out.
 func CPanelBackup(top string, homeTar bool) []byte {
 	return CPanelBackupWith(top, homeTar, nil)
 }
