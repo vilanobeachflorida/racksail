@@ -10467,7 +10467,7 @@
             "type": "boolean"
           },
           "events": {
-            "description": "Event types to send, as patterns such as *.failed or backups.*; * sends every event",
+            "description": "Event types to send, as patterns such as *.failed or backups.*; * sends every event, and when empty, the panel's alerts: failures, security events, monitoring's warnings such as a disk filling up, alerts that fire, checks and services that go down such as a certificate about to expire, sites that can't be reached, disks and pools in trouble, crashes, cluster servers that go offline, safe mode, hooks switched off, Racksail's updates and reboots the server schedules",
             "examples": [
               [
                 "*.failed",
@@ -10478,7 +10478,6 @@
               "type": "string"
             },
             "maxItems": 64,
-            "minItems": 1,
             "type": [
               "array",
               "null"
@@ -10533,8 +10532,7 @@
         },
         "required": [
           "name",
-          "type",
-          "events"
+          "type"
         ],
         "type": "object"
       },
@@ -49157,7 +49155,7 @@
             "type": "boolean"
           },
           "events": {
-            "description": "Event types to send, as patterns such as *.failed; failures, security events, alerts that fire, safe mode, hooks switched off, Racksail's updates and reboots the server schedules when empty",
+            "description": "Event types to send, as patterns such as *.failed; when empty, the panel's alerts: failures, security events, monitoring's warnings such as a disk filling up, alerts that fire, checks and services that go down such as a certificate about to expire, sites that can't be reached, disks and pools in trouble, crashes, cluster servers that go offline, safe mode, hooks switched off, Racksail's updates and reboots the server schedules",
             "items": {
               "type": "string"
             },
@@ -52781,7 +52779,7 @@
             "type": "boolean"
           },
           "events": {
-            "description": "Event types to send, as patterns such as *.failed; failures, security events, alerts that fire, safe mode, hooks switched off, Racksail's updates and reboots the server schedules when empty",
+            "description": "Event types to send, as patterns such as *.failed; when empty, the panel's alerts: failures, security events, monitoring's warnings such as a disk filling up, alerts that fire, checks and services that go down such as a certificate about to expire, sites that can't be reached, disks and pools in trouble, crashes, cluster servers that go offline, safe mode, hooks switched off, Racksail's updates and reboots the server schedules",
             "items": {
               "type": "string"
             },
@@ -57096,7 +57094,7 @@
             "type": "boolean"
           },
           "events": {
-            "description": "Event types to send, as patterns such as *.failed; failures, security events, alerts that fire, safe mode, hooks switched off, Racksail's updates and reboots the server schedules when empty",
+            "description": "Event types to send, as patterns such as *.failed; when empty, the panel's alerts: failures, security events, monitoring's warnings such as a disk filling up, alerts that fire, checks and services that go down such as a certificate about to expire, sites that can't be reached, disks and pools in trouble, crashes, cluster servers that go offline, safe mode, hooks switched off, Racksail's updates and reboots the server schedules",
             "items": {
               "type": "string"
             },

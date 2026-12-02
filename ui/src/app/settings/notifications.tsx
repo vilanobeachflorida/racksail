@@ -359,7 +359,9 @@ export function AddChannel({ onDone }: { onDone: () => void }) {
   const typeTitle = useChannelTypeTitle();
   const [name, setName] = useState("");
   const [type, setType] = useState("");
-  const [events, setEvents] = useState("*.failed, core.safe_mode.*, core.hook.disabled");
+  // Empty leaves the channel to the panel's alerts, which the server keeps
+  // up to date, rather than patterns someone on their first boot can't judge.
+  const [events, setEvents] = useState("");
   const [minSeverity, setMinSeverity] = useState("warning");
   const [locale, setLocale] = useState("");
   const [quiet, setQuiet] = useState<QuietHours | undefined>(undefined);
@@ -380,7 +382,7 @@ export function AddChannel({ onDone }: { onDone: () => void }) {
                 name,
                 type,
                 settings: spec,
-                events: patterns(events),
+                events: patterns(events).length > 0 ? patterns(events) : undefined,
                 minSeverity: (minSeverity || undefined) as Schemas["ChannelSpec"]["minSeverity"],
                 quietHours: quiet,
                 locale: locale || undefined,
@@ -421,7 +423,17 @@ export function AddChannel({ onDone }: { onDone: () => void }) {
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${id}-events`}>{intl.formatMessage(m.notifyEvents)}</Label>
-            <Input id={`${id}-events`} value={events} onChange={(e) => setEvents(e.target.value)} />
+            <Input
+              id={`${id}-events`}
+              translate="no"
+              placeholder="*.failed, backups.*"
+              aria-describedby={`${id}-events-help`}
+              value={events}
+              onChange={(e) => setEvents(e.target.value)}
+            />
+            <p id={`${id}-events-help`} className="text-muted-foreground text-xs">
+              {intl.formatMessage(m.notifyChannelEventsHelp)}
+            </p>
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${id}-min`}>{intl.formatMessage(m.notifyMinSeverity)}</Label>
@@ -580,9 +592,15 @@ function Channels() {
                   ) : null}
                 </TableCell>
                 <TableCell>{typeTitle(c.spec.type)}</TableCell>
-                <TableCell className="font-mono text-xs" translate="no">
-                  {(c.spec.events ?? []).join(", ")}
-                </TableCell>
+                {(c.spec.events ?? []).length > 0 ? (
+                  <TableCell className="font-mono text-xs" translate="no">
+                    {(c.spec.events ?? []).join(", ")}
+                  </TableCell>
+                ) : (
+                  <TableCell className="text-muted-foreground text-xs">
+                    {intl.formatMessage(m.notifyChannelEventsDefault)}
+                  </TableCell>
+                )}
                 <TableCell>
                   {c.status?.lastSent
                     ? f.relative(new Date(c.status.lastSent))

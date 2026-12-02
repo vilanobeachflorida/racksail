@@ -23518,13 +23518,13 @@ export interface components {
             /** @description Stops sending until the channel is enabled again */
             disabled?: boolean;
             /**
-             * @description Event types to send, as patterns such as *.failed or backups.*; * sends every event
+             * @description Event types to send, as patterns such as *.failed or backups.*; * sends every event, and when empty, the panel's alerts: failures, security events, monitoring's warnings such as a disk filling up, alerts that fire, checks and services that go down such as a certificate about to expire, sites that can't be reached, disks and pools in trouble, crashes, cluster servers that go offline, safe mode, hooks switched off, Racksail's updates and reboots the server schedules
              * @example [
              *       "*.failed",
              *       "core.safe_mode.*"
              *     ]
              */
-            events: string[] | null;
+            events?: string[] | null;
             /** @description The language of the panel's own words in the channel's messages, such as de or pt-BR; English when empty */
             locale?: string;
             /**
@@ -41897,7 +41897,7 @@ export interface components {
         MyPreferences: {
             /** @description Send notifications to my email address */
             email: boolean;
-            /** @description Event types to send, as patterns such as *.failed; failures, security events, alerts that fire, safe mode, hooks switched off, Racksail's updates and reboots the server schedules when empty */
+            /** @description Event types to send, as patterns such as *.failed; when empty, the panel's alerts: failures, security events, monitoring's warnings such as a disk filling up, alerts that fire, checks and services that go down such as a certificate about to expire, sites that can't be reached, disks and pools in trouble, crashes, cluster servers that go offline, safe mode, hooks switched off, Racksail's updates and reboots the server schedules */
             events?: string[] | null;
             /**
              * @description Only send events at least this urgent; warning when empty
@@ -43626,7 +43626,7 @@ export interface components {
         NotificationPreferences: {
             /** @description Send notifications to my email address */
             email: boolean;
-            /** @description Event types to send, as patterns such as *.failed; failures, security events, alerts that fire, safe mode, hooks switched off, Racksail's updates and reboots the server schedules when empty */
+            /** @description Event types to send, as patterns such as *.failed; when empty, the panel's alerts: failures, security events, monitoring's warnings such as a disk filling up, alerts that fire, checks and services that go down such as a certificate about to expire, sites that can't be reached, disks and pools in trouble, crashes, cluster servers that go offline, safe mode, hooks switched off, Racksail's updates and reboots the server schedules */
             events?: string[] | null;
             /**
              * @description Only send events at least this urgent; warning when empty
@@ -45733,7 +45733,7 @@ export interface components {
         PreferencesSpec: {
             /** @description Send notifications to my email address */
             email: boolean;
-            /** @description Event types to send, as patterns such as *.failed; failures, security events, alerts that fire, safe mode, hooks switched off, Racksail's updates and reboots the server schedules when empty */
+            /** @description Event types to send, as patterns such as *.failed; when empty, the panel's alerts: failures, security events, monitoring's warnings such as a disk filling up, alerts that fire, checks and services that go down such as a certificate about to expire, sites that can't be reached, disks and pools in trouble, crashes, cluster servers that go offline, safe mode, hooks switched off, Racksail's updates and reboots the server schedules */
             events?: string[] | null;
             /**
              * @description Only send events at least this urgent; warning when empty

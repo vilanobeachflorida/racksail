@@ -259,6 +259,35 @@ func TestRoutingEventsToChannels(t *testing.T) {
 	}
 }
 
+// A channel that names no events, as the setup wizard adds one, gets the
+// panel's alerts: a disk filling up and a certificate about to expire, as
+// well as failures, but not what needs nobody's attention.
+func TestChannelsWithoutEventsGetTheAlerts(t *testing.T) {
+	p := newPanel(t, Options{})
+	r := newReceiver(t, http.StatusOK, "")
+	p.run(t)
+	p.createChannel(t, ChannelSpec{
+		Name: "Ops", Type: "webhook", Settings: settings(WebhookSettings{URL: r.srv.URL}), MinSeverity: events.SeverityWarning,
+	}, nil)
+	server := store.ServerScope()
+	p.publish(t, "web.site.created", events.SeverityInfo, server)
+	p.publish(t, "monitoring.warning.cleared", events.SeverityWarning, server)
+	p.publish(t, "monitoring.warning.raised", events.SeverityError, server)
+	p.publish(t, "monitoring.check.down", events.SeverityError, server)
+	p.publish(t, "storage.disk.health_failed", events.SeverityCritical, server)
+	p.publish(t, "backups.run.failed", events.SeverityError, server)
+	waitFor(t, "sent the four alerts", func() bool { return len(r.requests()) == 4 })
+	got := titles(r)
+	slices.Sort(got)
+	want := []string{
+		"Something about backups.run.failed", "Something about monitoring.check.down",
+		"Something about monitoring.warning.raised", "Something about storage.disk.health_failed",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("titles = %v, want %v", got, want)
+	}
+}
+
 func TestRetriesThenGivesUp(t *testing.T) {
 	p := newPanel(t, Options{Schedule: []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}})
 	p.clock.real = true
@@ -546,6 +575,8 @@ func TestPreferencesWant(t *testing.T) {
 	for typ, want := range map[string]bool{
 		"web.site.failed": true, "security.login.blocked": true, "web.site.created": false,
 		"monitoring.alert.fired": true, "monitoring.alert.resolved": false,
+		// A disk filling up and a failing disk reach people who never chose.
+		"monitoring.warning.raised": true, "monitoring.warning.cleared": false, "storage.disk.health_failed": true,
 	} {
 		if got := p.Wants(events.Event{Type: typ, Severity: events.SeverityError}); got != want {
 			t.Errorf("default %s: %v", typ, got)

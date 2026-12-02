@@ -499,6 +499,8 @@ export const notifySettingsMessages = {
   notifyMineTest: m("app.notifications.mineTest"),
   notifyMineTestSent: m("app.notifications.mineTestSent"),
   notifyEvents: m("app.notifications.events"),
+  notifyChannelEventsHelp: m("app.notifications.channelEventsHelp"),
+  notifyChannelEventsDefault: m("app.notifications.channelEventsDefault"),
   notifyMinSeverity: m("app.notifications.minSeverity"),
   notifyDefaultWarning: m("app.notifications.defaultWarning"),
   notifyAnySeverity: m("app.notifications.anySeverity"),
