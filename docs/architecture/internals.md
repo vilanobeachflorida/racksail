@@ -1139,8 +1139,8 @@ The command bar adds to the shell's navigation and module commands: resources fo
 | `ui/src/design/theme.css` | `racksail theme css` | `TestThemeCSSMatchesTheUI` |
 | `ui/src/design/themes.json` | `racksail theme spec` | `TestUISpecMatchesTheUI` |
 | `catalog/themes/<id>/theme.yaml` | `racksail theme export <id>` for each built-in theme | `TestCatalogThemesMatchTheBuiltins` |
-| `brand/logo/`, `brand/icons/`, `brand/terminal/`, the icons in `ui/public/`, `docs/site/src/assets/mark-*.svg` and `docs/site/public/favicon.svg` | `go run ./brand/gen` | `TestGeneratedFilesAreCurrent` in `brand/gen` |
+| `brand/logo/`, `brand/icons/`, `brand/terminal/`, the panel's icons (`ui/public/favicon.*`, `ui/public/favicon-32.png`, `ui/public/apple-touch-icon.png` and `ui/public/app-icon-*.png`), `docs/site/src/assets/mark-*.svg` and `docs/site/public/favicon.svg` | `go run ./brand/gen` | `TestGeneratedFilesAreCurrent` in `brand/gen` |
 | `ui/src/design/brand.ts`, `internal/theme/mark_grid.go` | `go run ./brand/gen` | the same test |
 | `ui/src/lib/api/schema.d.ts` | `npm run gen:api` | `npm run check:api`, part of `make check` |
 
-`make gen` regenerates all of them.
+`make gen` regenerates all of them. `.gitattributes` marks each of them `linguist-generated`, so GitHub folds them away in pull requests and leaves them out of the languages it counts, and the Makefile's `GENERATED` list, which `make gen-check` compares after regenerating, covers each of them; `TestGeneratedFilesAreMarked` in `docs/architecture` holds both to this table.
