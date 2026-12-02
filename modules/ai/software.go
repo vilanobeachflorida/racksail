@@ -43,8 +43,7 @@ const (
 	llamaRun      = "racksail-ai-llama"
 	llamaUpstream = "/run/" + llamaRun + "/server.sock"
 	// panelGroup may connect to the socket: the panel's own.
-	panelGroup     = "racksail"
-	racksailBinary = "/usr/bin/racksail"
+	panelGroup = "racksail"
 )
 
 // llamaUnits are the service's units, in the order they start.
@@ -80,6 +79,9 @@ type serviceSettings struct {
 	Threads       int
 	ContextLength int
 	Idle          time.Duration
+	// Binary is the server's racksail executable, which the wake proxy
+	// runs.
+	Binary string
 }
 
 // What a local model needs past its file when no memory cap is set:
@@ -106,7 +108,7 @@ func contextLength(spec LocalSpec, model ModelSpec) int {
 
 // settingsFor fills in a service's settings.
 func settingsFor(spec LocalSpec, model ModelSpec, facts system.MachineFacts) serviceSettings {
-	s := serviceSettings{ModelPath: modelPath(model.Name), CPUPercent: spec.CPUPercent, Threads: spec.Threads, ContextLength: contextLength(spec, model)}
+	s := serviceSettings{ModelPath: modelPath(model.Name), CPUPercent: spec.CPUPercent, Threads: spec.Threads, ContextLength: contextLength(spec, model), Binary: facts.Racksail()}
 	if spec.MemoryMaxMB > 0 {
 		s.MemoryMax = int64(spec.MemoryMaxMB) << 20
 	} else {
@@ -163,7 +165,7 @@ func llamaUnitFiles(s serviceSettings) (map[string][]byte, error) {
 	return system.WakeSpec{
 		Name: llamaBase, Description: app.Description, Socket: llamaSocket, SocketGroup: panelGroup,
 		Upstream: llamaUpstream, IdleTimeout: s.Idle, StartTimeout: 2 * time.Minute,
-		Binary: racksailBinary, App: app,
+		Binary: s.Binary, App: app,
 	}.Units()
 }
 

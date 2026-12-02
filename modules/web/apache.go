@@ -30,6 +30,9 @@ type apacheConfig struct {
 	Account string
 	Port    int
 	Sites   []*siteConfig
+	// Binary is the server's racksail executable, which the wake proxy
+	// in front of Apache runs.
+	Binary string
 }
 
 // apacheRunDir is the Apache's runtime directory, relative to /run.
@@ -102,7 +105,7 @@ func apacheUnits(a apacheConfig) (map[string][]byte, []string, error) {
 	units, err := system.WakeSpec{
 		Name: base, Description: app.Description, Socket: apacheEdgeSocket(a.Account), SocketGroup: edgeGroup,
 		Upstream: "127.0.0.1:" + strconv.Itoa(a.Port), IdleTimeout: idleDefault, StartTimeout: startTimeout,
-		Binary: racksailBinary, App: app,
+		Binary: a.Binary, App: app,
 	}.Units()
 	if err != nil {
 		return nil, nil, err

@@ -38,7 +38,7 @@ func golden(t *testing.T, name string, got []byte) {
 // The local model service's units: woken by its socket, stopped when
 // idle, capped, at the lowest CPU and disk priority, and sandboxed.
 func TestLlamaUnits(t *testing.T) {
-	facts := system.MachineFacts{Arch: "amd64", MemoryBytes: 16 << 30}
+	facts := system.MachineFacts{Arch: "amd64", MemoryBytes: 16 << 30, RacksailBinary: system.PackagedRacksail}
 	facts.CPU.Cores = 8
 	model := ModelSpec{Name: "qwen3-4b", Title: "Qwen3 4B", SizeBytes: 2_500_000_000, ContextLength: 32768, Size: "medium"}
 	units, err := llamaUnitFiles(settingsFor(LocalSpec{}, model, facts))

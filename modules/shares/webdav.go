@@ -62,8 +62,6 @@ const (
 	signInMode = 0o400
 	// webdavIdle is how long Apache stays up without a client.
 	webdavIdle = 10 * time.Minute
-	// racksailBinary runs the wake proxy.
-	racksailBinary = "/usr/bin/racksail"
 	// bcryptCost keeps a guess at a password slow without making signing
 	// in so.
 	bcryptCost = 10
@@ -270,10 +268,11 @@ func renderWebDAVGroups(groups []WebDAVGroup) []byte {
 }
 
 // webdavUnitFiles renders the WebDAV server's units: the socket the edge
-// connects to, the wake proxy and Apache, sandboxed as the shares' group,
-// writing files only that group may change, and reaching the data disks'
-// shares, which their group's permissions keep it to.
-func webdavUnitFiles() (map[string][]byte, error) {
+// connects to, the wake proxy, which the server's racksail executable
+// runs, and Apache, sandboxed as the shares' group, writing files only
+// that group may change, and reaching the data disks' shares, which their
+// group's permissions keep it to.
+func webdavUnitFiles(binary string) (map[string][]byte, error) {
 	app := system.ServiceSpec{
 		Description:      "Apache serving the shares over WebDAV",
 		ExecStart:        []string{apacheBinary, "-f", webdavConf, "-D", "FOREGROUND"},
@@ -292,7 +291,7 @@ func webdavUnitFiles() (map[string][]byte, error) {
 	return system.WakeSpec{
 		Name: webdavBase, Description: app.Description, Socket: webdavSocket, SocketGroup: "racksail-edge",
 		Upstream: "127.0.0.1:" + strconv.Itoa(webdavPort), IdleTimeout: webdavIdle, StartTimeout: 30 * time.Second,
-		Binary: racksailBinary, App: app,
+		Binary: binary, App: app,
 	}.Units()
 }
 

@@ -45,9 +45,13 @@ type MachineFacts struct {
 	USB       []USBDeviceFact `json:"usb,omitempty" doc:"USB devices plugged in"`
 	Hugepages HugepagesFact   `json:"hugepages,omitzero" doc:"The huge pages the kernel keeps"`
 	// Timezone should be UTC on every Racksail server.
-	Timezone    string    `json:"timezone"`
-	BootTime    time.Time `json:"bootTime"`
-	CollectedAt time.Time `json:"collectedAt"`
+	Timezone string `json:"timezone"`
+	// RacksailBinary is where the racksail executable is installed, one
+	// of RacksailBinaries; Racksail says where to take it to be when
+	// it's empty.
+	RacksailBinary string    `json:"racksailBinary,omitempty" doc:"Where the racksail executable is installed: /usr/bin/racksail by its package, /usr/local/bin/racksail by the installer and install.sh"`
+	BootTime       time.Time `json:"bootTime"`
+	CollectedAt    time.Time `json:"collectedAt"`
 }
 
 // OSRelease is the subset of /etc/os-release Racksail uses.

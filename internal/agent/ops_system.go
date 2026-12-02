@@ -18,7 +18,14 @@ var GetFacts = Register(Def[Empty, system.MachineFacts]{
 	Summary:  "Describe the machine",
 	ReadOnly: true,
 	Run: func(ctx context.Context, env *Env, _ Empty) (system.MachineFacts, error) {
-		return env.System.Facts.Facts(ctx)
+		facts, err := env.System.Facts.Facts(ctx)
+		if err != nil {
+			return facts, err
+		}
+		// What runs the racksail executable, such as sites' wake proxies,
+		// runs it from wherever this server has it.
+		facts.RacksailBinary = system.FindRacksail(ctx, env.System.Files)
+		return facts, nil
 	},
 })
 

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files")
@@ -233,7 +235,7 @@ func TestRenderWebDAV(t *testing.T) {
 	if err := checkWebDAVConfig(conf); err != nil {
 		t.Errorf("the agent refuses the module's own render: %v", err)
 	}
-	units, err := webdavUnitFiles()
+	units, err := webdavUnitFiles(system.PackagedRacksail)
 	if err != nil {
 		t.Fatal(err)
 	}
