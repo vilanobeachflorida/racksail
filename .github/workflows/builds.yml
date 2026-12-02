@@ -119,7 +119,8 @@ jobs:
           # The agent's own operations build, as on a server, in the roots
           # made above, and they run as root.
           sudo "$RUNNER_TEMP/publish" build -arch "$ARCH" -out dist "${hashes[@]}"
-      # What built is published even when another recipe of the job failed.
+      # What built is published even when another recipe of the job failed,
+      # and nothing is when nothing built.
       - name: Sign
         if: ${{ !cancelled() }}
         run: |
@@ -128,7 +129,7 @@ jobs:
             cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
           done
       - name: Push
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && hashFiles('dist/*.tar.gz') != '' }}
         env:
           REGISTRY_USERNAME: ${{ github.actor }}
           REGISTRY_PASSWORD: ${{ github.token }}
