@@ -25,6 +25,10 @@ var GetFacts = Register(Def[Empty, system.MachineFacts]{
 		// What runs the racksail executable, such as sites' wake proxies,
 		// runs it from wherever this server has it.
 		facts.RacksailBinary = system.FindRacksail(ctx, env.System.Files)
+		// The panel holds back what the agent would refuse without root's
+		// leave, so its previews say so.
+		_, err = env.System.Files.Stat(ctx, system.PrivilegedContainersMarker)
+		facts.PrivilegedContainers = err == nil
 		return facts, nil
 	},
 })

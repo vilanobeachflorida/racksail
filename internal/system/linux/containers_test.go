@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -397,6 +398,35 @@ func TestContainersUpdateRestart(t *testing.T) {
 	}
 	info, err := b.Containers.InspectContainer(ctx, dockerRef, "web")
 	if err != nil || info.Restart != "on-failure" || info.MaxRetries != 3 {
+		t.Errorf("inspected %+v (%v)", info, err)
+	}
+}
+
+// Inspecting a container says what of the server it was given, binds and
+// mounts alike, so the agent can tell one that could take the server over.
+func TestContainersInspectWhatTheyWereGiven(t *testing.T) {
+	ctx := context.Background()
+	b, _, _, _, _ := engineBackend(t, map[string]http.HandlerFunc{
+		"GET /containers/tools/json": answer(map[string]any{
+			"Id": "c2", "Name": "/tools",
+			"HostConfig": map[string]any{"Privileged": false, "CapAdd": []string{"NET_ADMIN", "sys_admin"}},
+			"Mounts": []map[string]any{
+				{"Type": "bind", "Source": "/var/run/docker.sock", "Destination": "/var/run/docker.sock"},
+				{"Type": "volume", "Source": "/var/lib/docker/volumes/x/_data", "Destination": "/data"},
+				{"Type": "bind", "Source": "/srv/racksail/apps/tools", "Destination": "/config"},
+			},
+		}),
+		"GET /containers/web/json": answer(map[string]any{"Id": "c1", "Name": "/web", "HostConfig": map[string]any{"Privileged": true}}),
+	})
+	info, err := b.Containers.InspectContainer(ctx, dockerRef, "tools")
+	if err != nil || info.Privileged || !slices.Equal(info.CapAdd, []string{"NET_ADMIN", "sys_admin"}) ||
+		!slices.Equal(info.Binds, []string{"/var/run/docker.sock", "/srv/racksail/apps/tools"}) {
+		t.Fatalf("inspected %+v (%v)", info, err)
+	}
+	if got := info.TakesServer(); !strings.Contains(got, "socket") {
+		t.Errorf("the engine's socket could take the server over: %q", got)
+	}
+	if info, err := b.Containers.InspectContainer(ctx, dockerRef, "web"); err != nil || !info.Privileged || info.TakesServer() == "" {
 		t.Errorf("inspected %+v (%v)", info, err)
 	}
 }

@@ -289,6 +289,19 @@ func (m *Module) appNetwork(ctx context.Context, rd store.Reader, n AppNetwork, 
 }
 
 // secretOf resolves one of a resource's secrets.
+// rootAllows refuses a container of the server's engine that could take
+// the server over while root on the server hasn't allowed such containers,
+// before anything runs, as the agent refuses it whoever asks.
+func rootAllows(facts system.MachineFacts, e system.EngineRef, spec system.ContainerSpec) error {
+	if e.Rootless() || facts.PrivilegedContainers {
+		return nil
+	}
+	if what := spec.TakesServer(); what != "" {
+		return agent.ErrTakesServer.New("name", spec.Name, "what", what, "marker", system.PrivilegedContainersMarker)
+	}
+	return nil
+}
+
 func secretOf(ctx context.Context, req reconcile.Request, ref string) (string, error) {
 	if ref == "" || req.Secrets == nil {
 		return "", nil
@@ -522,6 +535,9 @@ func (r *appReconciler) Plan(ctx context.Context, obj *store.Object[AppSpec, App
 			dbEnv[k] = v
 		}
 		spec.Env = envList(dbEnv)
+	}
+	if err := rootAllows(req.Facts, eng, spec); err != nil {
+		return reconcile.Plan{}, err
 	}
 	pull := obj.Spec.Refresh != obj.Status.Image.Refresh
 	plan.Steps = append(plan.Steps, EnsureContainer.Titled("Run "+obj.Spec.Name, EnsureContainerInput{
@@ -910,6 +926,9 @@ func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec,
 	}
 	wanted := map[string]bool{}
 	for _, c := range containers {
+		if err := rootAllows(req.Facts, eng, c); err != nil {
+			return reconcile.Plan{}, err
+		}
 		in := EnsureContainerInput{
 			Auth: authFor(c.Image, auth), Engine: eng, Name: c.Name, Spec: c, Running: !obj.Spec.Stopped, Pull: obj.Spec.Refresh != obj.Status.Refresh, WaitSeconds: waitSeconds,
 		}

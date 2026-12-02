@@ -230,7 +230,7 @@ The complete feature list for Racksail 1.0. Everything here ships in 1.0; there 
 - GPU access: Intel and AMD through /dev/dri
 - Updates: digest checks, snapshot of app data first, rollback, per-app auto-update policy
 - Logs, metrics, shell into a container, start/stop/restart
-- Privileged containers and Docker socket access only after an explicit warning
+- Privileged containers and Docker socket access only after an explicit warning, and on the server's own engine only once root on the server allowed them
 - Backups of app data
 
 ## 18. Virtual machines

@@ -1097,6 +1097,14 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 		if err := checkBinds(ctx, env, e, in.Spec.Mounts); err != nil {
 			return ContainerResult{}, err
 		}
+		// The panel's warnings are the panel's own: a container of the
+		// server's engine that could take the server over also needs root's
+		// leave, which a panel that was broken into can't give itself.
+		if !e.Rootless() {
+			if err := agent.CheckTakesServer(ctx, env, in.Name, in.Spec.TakesServer()); err != nil {
+				return ContainerResult{}, err
+			}
+		}
 		c := env.System.Containers
 		// What answers on an account's socket must say it runs rootless
 		// before it is given a container and its mounts to make.

@@ -62,7 +62,7 @@ The agent refuses to install a service for an account without these settings.
 | A customer attacks another customer on the same server | A Linux user, a slice and quotas per account, sandboxed services, private `/tmp`, limits on what each service may listen on |
 | The internet attacks the panel | Authentication on everything, rate limits and lockouts, passkeys and second steps, confirmation before sensitive changes, protection against cross-site requests, strict content security policies, secure cookies, optional address allowlists |
 | A compromised site tries to take the server | It runs as its account's user in a sandbox, with no access to other accounts, the panel or the agent's socket |
-| A compromised panel tries to take the server | The panel runs unprivileged, and the agent only runs typed, checked operations, recording every one |
+| A compromised panel tries to take the server | The panel runs unprivileged, and the agent only runs typed, checked operations, recording every one; containers that could take the server over need root's leave on the server |
 | A malicious or careless add-on, recipe or theme | Permissions enforced on every call, sandboxed processes, no network unless declared, previews and audit of every change, safe mode, signed catalogs, no code in themes |
 | The supply chain | Pinned upstream sources checked against signatures and checksums, a wait before new upstream releases reach the catalog, signed Racksail releases with software bills of materials, dependency and license checks |
 

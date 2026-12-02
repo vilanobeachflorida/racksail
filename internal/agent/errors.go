@@ -17,6 +17,7 @@ var (
 	ErrNotFound         = i18n.Define("agent.not_found", http.StatusNotFound, "The {op} operation couldn't find what it needs: {reason}.")
 	ErrConflict         = i18n.Define("agent.conflict", http.StatusConflict, "The {op} operation conflicts with the machine's state: {reason}.")
 	ErrUnreachable      = i18n.Define("agent.unreachable", http.StatusServiceUnavailable, "The agent isn't reachable: {reason}.")
+	ErrTakesServer      = i18n.Define("agent.takes_server", http.StatusForbidden, "{name} gets {what}, with which it could take the server over, and root on the server hasn't allowed that. Root allows it by making {marker}.")
 )
 
 // errorCode returns the code an error carries, or "".

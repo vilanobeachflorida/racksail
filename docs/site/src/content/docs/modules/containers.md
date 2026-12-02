@@ -61,6 +61,8 @@ Three settings give a container more than a container should have, and each show
 
 Accepting a warning records it with the app, in `acceptRisks`, so the panel, the API and the assistant all refuse these settings until someone accepts them. A compose file that asks for them, with `privileged: true`, `network_mode: host` or a mounted engine socket, needs the same.
 
+Running privileged, the engine's socket and capabilities that give as much, such as `SYS_ADMIN`, could take the server over, so on the server's own engine they also need root's leave on the server, which a panel that was broken into can't give itself. Until root makes the file `/var/lib/racksail-agent/allow-privileged-containers`, for example with `sudo touch /var/lib/racksail-agent/allow-privileged-containers`, the agent refuses to make such a container or run a command in one, and the panel says so before the change goes ahead. Deleting the file takes the leave back for what is made or shelled into from then on. The server's own network doesn't need it.
+
 ## Where data lives
 
 The server's apps and stacks keep their data in `/srv/racksail/apps/<name>`, on the system disk, until you choose a storage pool in the engine's settings: app data then gets a volume of its own on that pool, with a quota if you set one. The location can't move while apps keep data in it. An account's apps keep theirs in the account's directory, under `/srv/racksail/accounts/<account>/apps/<name>`.

@@ -852,7 +852,15 @@ type engineContainer struct {
 			Name              string `json:"Name"`
 			MaximumRetryCount int    `json:"MaximumRetryCount"`
 		} `json:"RestartPolicy"`
+		Privileged bool     `json:"Privileged"`
+		CapAdd     []string `json:"CapAdd"`
 	} `json:"HostConfig"`
+	// Mounts lists what it mounts however it was asked for, as binds or as
+	// mounts.
+	Mounts []struct {
+		Type   string `json:"Type"`
+		Source string `json:"Source"`
+	} `json:"Mounts"`
 	NetworkSettings struct {
 		Ports map[string][]struct {
 			HostIP   string `json:"HostIp"`
@@ -880,6 +888,12 @@ func (c engineContainer) info() system.ContainerInfo {
 		StartedAt: engineTime(c.State.StartedAt), FinishedAt: engineTime(c.State.FinishedAt), ExitCode: c.State.ExitCode,
 		RestartCount: c.RestartCount, Labels: c.Config.Labels,
 		Restart: c.HostConfig.RestartPolicy.Name, MaxRetries: c.HostConfig.RestartPolicy.MaximumRetryCount,
+		Privileged: c.HostConfig.Privileged, CapAdd: c.HostConfig.CapAdd,
+	}
+	for _, m := range c.Mounts {
+		if m.Type == "bind" {
+			out.Binds = append(out.Binds, m.Source)
+		}
 	}
 	if out.Restart == "" {
 		out.Restart = "no"

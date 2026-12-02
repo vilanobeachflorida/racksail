@@ -49,9 +49,11 @@ type MachineFacts struct {
 	// RacksailBinary is where the racksail executable is installed, one
 	// of RacksailBinaries; Racksail says where to take it to be when
 	// it's empty.
-	RacksailBinary string    `json:"racksailBinary,omitempty" doc:"Where the racksail executable is installed: /usr/bin/racksail by its package, /usr/local/bin/racksail by the installer and install.sh"`
-	BootTime       time.Time `json:"bootTime"`
-	CollectedAt    time.Time `json:"collectedAt"`
+	RacksailBinary string `json:"racksailBinary,omitempty" doc:"Where the racksail executable is installed: /usr/bin/racksail by its package, /usr/local/bin/racksail by the installer and install.sh"`
+	// PrivilegedContainers says root made PrivilegedContainersMarker.
+	PrivilegedContainers bool      `json:"privilegedContainers,omitempty" doc:"Whether root on the server allows its own container engines containers that could take it over, by making /var/lib/racksail-agent/allow-privileged-containers"`
+	BootTime             time.Time `json:"bootTime"`
+	CollectedAt          time.Time `json:"collectedAt"`
 }
 
 // OSRelease is the subset of /etc/os-release Racksail uses.

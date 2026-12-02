@@ -4,6 +4,8 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // What the containers module makes of an app from elsewhere, such as an
@@ -14,8 +16,8 @@ import (
 
 // RiskyCapabilities are the capabilities that give a container much of
 // the server, which an app gets only with that risk accepted, as it runs
-// privileged.
-var RiskyCapabilities = []string{"ALL", "SYS_ADMIN", "SYS_MODULE", "SYS_RAWIO", "SYS_PTRACE", "SYS_BOOT", "DAC_READ_SEARCH", "MAC_ADMIN", "MAC_OVERRIDE", "SYS_TIME", "BPF", "PERFMON"}
+// privileged. They are the ones the agent also holds for root's leave.
+var RiskyCapabilities = system.RiskyCapabilities
 
 // UnraidLANNetwork matches the networks Unraid gives containers addresses
 // on the LAN with, named after the interface they sit on, such as br0 or

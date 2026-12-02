@@ -3642,6 +3642,26 @@
       "ContainerInfo": {
         "additionalProperties": false,
         "properties": {
+          "binds": {
+            "description": "The server's directories and files it mounts",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "capAdd": {
+            "description": "Capabilities it got beyond the default ones",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "exitCode": {
             "description": "How its last run ended",
             "format": "int64",
@@ -3705,6 +3725,10 @@
               "array",
               "null"
             ]
+          },
+          "privileged": {
+            "description": "Whether it runs with every privilege of the server",
+            "type": "boolean"
           },
           "restart": {
             "description": "When the engine starts it again: no, always, unless-stopped or on-failure",
@@ -12335,6 +12359,10 @@
               "array",
               "null"
             ]
+          },
+          "privilegedContainers": {
+            "description": "Whether root on the server allows its own container engines containers that could take it over, by making /var/lib/racksail-agent/allow-privileged-containers",
+            "type": "boolean"
           },
           "racksailBinary": {
             "description": "Where the racksail executable is installed: /usr/bin/racksail by its package, /usr/local/bin/racksail by the installer and install.sh",
