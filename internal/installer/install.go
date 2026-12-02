@@ -51,6 +51,11 @@ type Options struct {
 	// with, from KernelConsoles, which the new system keeps: a server
 	// installed over its serial console can still be reached there.
 	Consoles []string
+	// BasicGraphics says the installer image was started with nomodeset,
+	// as its basic graphics entry starts it, from KernelBasicGraphics,
+	// which the new system keeps: a screen that stays black without it
+	// for the installer does for the new system too.
+	BasicGraphics bool
 }
 
 // kernelConsole is a console= value the new system may keep: a screen,
@@ -74,23 +79,50 @@ func KernelConsoles(cmdline string) []string {
 	return out
 }
 
-// grubConsolesPath is where the new system's GRUB finds the consoles to
-// start the kernel with; update-grub reads it after /etc/default/grub.
+// KernelBasicGraphics reports whether a kernel command line has
+// nomodeset, which keeps the kernel to drawing on the screen the way the
+// firmware set it up.
+func KernelBasicGraphics(cmdline string) bool {
+	return slices.Contains(strings.Fields(cmdline), "nomodeset")
+}
+
+// grubConsolesPath is where the new system's GRUB finds what to start the
+// kernel with past Debian's own settings; update-grub reads it after
+// /etc/default/grub.
 const grubConsolesPath = "/etc/default/grub.d/racksail-consoles.cfg"
 
-// grubConsoles renders the GRUB settings that start the new system's kernel
-// on the consoles the installer image had, with GRUB's own menu on the
-// first serial port among them. Arm servers show the firmware's console on
-// their serial port, which GRUB's console already reaches.
-func grubConsoles(consoles []string) []byte {
-	var b strings.Builder
-	b.WriteString("# Written by the Racksail installer: the consoles the installer image was\n" +
-		"# started with, so the server shows its boot and a login prompt there too.\n")
-	params := make([]string, len(consoles))
-	for i, c := range consoles {
-		params[i] = "console=" + c
+// grubSerialPath is a script grub-mkconfig runs after 00_header, which
+// sets GRUB's terminals up, for what it adds to them.
+const grubSerialPath = "/etc/grub.d/01_racksail-serial"
+
+// grubConsoles renders the GRUB settings that start the new system's
+// kernel on the consoles the installer image had, and with nomodeset when
+// the image was started with it; nil when there is neither.
+func grubConsoles(opts Options) []byte {
+	var params []string
+	for _, c := range opts.Consoles {
+		params = append(params, "console="+c)
 	}
-	fmt.Fprintf(&b, "GRUB_CMDLINE_LINUX=\"$GRUB_CMDLINE_LINUX %s\"\n", strings.Join(params, " "))
+	if opts.BasicGraphics {
+		params = append(params, "nomodeset")
+	}
+	if len(params) == 0 {
+		return nil
+	}
+	return fmt.Appendf(nil, "# Written by the Racksail installer: the consoles the installer image was\n"+
+		"# started with, so the server shows its boot and a login prompt there too,\n"+
+		"# and the basic graphics it was started with, if it was.\n"+
+		"GRUB_CMDLINE_LINUX=\"$GRUB_CMDLINE_LINUX %s\"\n", strings.Join(params, " "))
+}
+
+// grubSerial renders the script that has GRUB's menu on the first serial
+// port among the consoles too, as the installer image's own menu is, once
+// GRUB finds the port: grub-mkconfig's own serial settings set the port up
+// whether or not the machine has it, and one without it would show GRUB's
+// errors on every boot. Arm servers show the firmware's console on their
+// serial port, which GRUB's console already reaches. nil when no console
+// is a serial port GRUB drives.
+func grubSerial(consoles []string) []byte {
 	for _, c := range consoles {
 		port, settings, _ := strings.Cut(c, ",")
 		unit, ok := strings.CutPrefix(port, "ttyS")
@@ -104,10 +136,17 @@ func grubConsoles(consoles []string) []byte {
 		if speed == "" {
 			speed = "115200"
 		}
-		fmt.Fprintf(&b, "GRUB_TERMINAL=\"console serial\"\nGRUB_SERIAL_COMMAND=\"serial --unit=%s --speed=%s\"\n", unit, speed)
-		break
+		return fmt.Appendf(nil, "#!/bin/sh\n"+
+			"# Written by the Racksail installer: GRUB's menu on the serial console the\n"+
+			"# installer image was started on too, when the machine has the port.\n"+
+			"cat <<'EOF'\n"+
+			"if serial --unit=%s --speed=%s; then\n"+
+			"\tterminal_input --append serial\n"+
+			"\tterminal_output --append serial\n"+
+			"fi\n"+
+			"EOF\n", unit, speed)
 	}
-	return []byte(b.String())
+	return nil
 }
 
 // firmwareByDriver names the package of Debian's non-free-firmware area
@@ -368,8 +407,11 @@ func InstallSteps(a *Answers, inv []system.Disk, opts Options) ([]Step, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(opts.Consoles) > 0 {
-		files = append(files, agent.TargetFile{Path: grubConsolesPath, Content: grubConsoles(opts.Consoles), Mode: 0o644})
+	if consoles := grubConsoles(opts); consoles != nil {
+		files = append(files, agent.TargetFile{Path: grubConsolesPath, Content: consoles, Mode: 0o644})
+	}
+	if serial := grubSerial(opts.Consoles); serial != nil {
+		files = append(files, agent.TargetFile{Path: grubSerialPath, Content: serial, Mode: 0o755})
 	}
 	steps = append(steps, Step{Title: "Configure the system", Ops: []agent.Step{
 		agent.WriteTargetFstab.Step(agent.TargetFstabInput{Device: layout.Root.Devices[0], ESP: esp, Subvolumes: layout.Subvolumes}),
