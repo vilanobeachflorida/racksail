@@ -209,10 +209,11 @@ type opCommand struct {
 	opts  *Options
 	flags *flagSet
 	in    struct {
-		file    flagValue
-		sets    flagValue
-		replace bool
-		all     bool
+		file     flagValue
+		sets     flagValue
+		setFiles flagValue
+		replace  bool
+		all      bool
 		// yes goes ahead with an operation that removes data or is
 		// critical without asking.
 		yes bool
@@ -229,6 +230,7 @@ func (b *builder) command(op *Operation, name string) *cobra.Command {
 	oc := &opCommand{doc: b.doc, op: op, opts: b.cfg.Options, flags: newFlagSet(b.doc)}
 	oc.in.file.typ = "file"
 	oc.in.sets.typ, oc.in.sets.repeat = "path=value", true
+	oc.in.setFiles.typ, oc.in.setFiles.repeat = "path=file", true
 	oc.kind, _ = b.kind(op.Kind)
 	if op.Method == http.MethodPut {
 		oc.current = b.doc.At(http.MethodGet, op.Path)
@@ -263,6 +265,7 @@ func (b *builder) command(op *Operation, name string) *cobra.Command {
 		f := cmd.Flags()
 		f.VarP(&oc.in.file, "file", "f", "read the request body from a JSON or YAML file, or - for standard input; flags change it further")
 		f.Var(&oc.in.sets, "set", "set a field of the request body, as path=value, such as spec.limits.cpu=200; values are JSON when they parse as JSON")
+		f.Var(&oc.in.setFiles, "set-file", "set a field of the request body to what a file holds, as path=file, such as yaml=workflow.yaml; path=- reads standard input")
 		if oc.current != nil {
 			f.BoolVar(&oc.in.replace, "replace", false, "send only what the flags and --file say, instead of starting from the current settings")
 		}
@@ -597,11 +600,22 @@ func (oc *opCommand) answer(ctx context.Context, c *Client, cmd *cobra.Command, 
 	case isWrapped(v):
 		cs, _ = json.Marshal(v.(*object).get("changeSet"))
 	}
-	if format != "table" {
+	text, isFile := fileOf(v)
+	switch {
+	case format != "table":
 		if err := Write(out, raw, format); err != nil {
 			return err
 		}
-	} else if cs != nil {
+	case isFile:
+		// The file itself, such as an exported workflow, so that > saves
+		// it as it is.
+		if _, err := io.WriteString(out, text); err != nil {
+			return err
+		}
+		if !strings.HasSuffix(text, "\n") {
+			fmt.Fprintln(out)
+		}
+	case cs != nil:
 		if err := printChangeSet(out, cs); err != nil {
 			return err
 		}
@@ -618,8 +632,10 @@ func (oc *opCommand) answer(ctx context.Context, c *Client, cmd *cobra.Command, 
 				detailTable(out, others, nil)
 			}
 		}
-	} else if err := printTable(out, v, oc.listKind()); err != nil {
-		return err
+	default:
+		if err := printTable(out, v, oc.listKind()); err != nil {
+			return err
+		}
 	}
 	// A check started nothing to follow.
 	if oc.opts.Detach || oc.checking(cmd) {
@@ -635,6 +651,32 @@ func (oc *opCommand) answer(ctx context.Context, c *Client, cmd *cobra.Command, 
 		}
 	}
 	return nil
+}
+
+// fileOf recognises an answer that is a file: its name, and what it holds
+// as text, as an exported workflow or a VPN peer's configuration is.
+func fileOf(v any) (string, bool) {
+	o, ok := v.(*object)
+	if !ok || len(o.keys) != 2 {
+		return "", false
+	}
+	named := false
+	text, found := "", false
+	for _, k := range o.keys {
+		s, ok := o.values[k].(string)
+		switch {
+		case !ok:
+			return "", false
+		case k == "filename" || k == "fileName":
+			named = true
+		default:
+			text, found = s, true
+		}
+	}
+	if !named || !found {
+		return "", false
+	}
+	return text, true
 }
 
 // isWrapped recognises an answer that carries a change set with other

@@ -358,8 +358,22 @@ func detailTable(w io.Writer, o *object, kind *store.KindInfo) {
 					fmt.Fprintf(tw, "%s:\t%s\n", name, text)
 				}
 			default:
-				if text := cell(t, formatFor(k)); text != "" {
-					fmt.Fprintf(tw, "%s:\t%s\n", name, strings.ReplaceAll(text, "\n", " "))
+				text := cell(t, formatFor(k))
+				switch {
+				case text == "":
+				case strings.Contains(strings.TrimRight(text, "\n"), "\n"):
+					// Text of several lines, such as a configuration
+					// file, keeps them, indented under its name.
+					fmt.Fprintf(tw, "%s:\n", name)
+					tw.Flush()
+					for _, line := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
+						if line != "" {
+							line = "  " + line
+						}
+						fmt.Fprintln(w, line)
+					}
+				default:
+					fmt.Fprintf(tw, "%s:\t%s\n", name, strings.TrimRight(text, "\n"))
 				}
 			}
 		}

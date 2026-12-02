@@ -208,6 +208,28 @@ func TestTables(t *testing.T) {
 		t.Errorf("row without domains = %q", got)
 	}
 
+	// Text of several lines keeps them, as a configuration file does.
+	v, _ = decodeOrdered([]byte(`{"peer":"phone","config":"[Interface]\nAddress = 10.8.0.2/32\n\n[Peer]\nEndpoint = vpn.example:51820\n","qr":"x"}`))
+	out.Reset()
+	printTable(&out, v, nil)
+	if want := "peer:  phone\nconfig:\n  [Interface]\n  Address = 10.8.0.2/32\n\n  [Peer]\n  Endpoint = vpn.example:51820\nqr:  x\n"; out.String() != want {
+		t.Errorf("detail =\n%s\nwant\n%s", out.String(), want)
+	}
+
+	// An answer that is a file is the file.
+	for raw, want := range map[string]string{
+		`{"filename":"deploy.yaml","yaml":"format: 1\n"}`:    "format: 1\n",
+		`{"config":"[Interface]\n","fileName":"phone.conf"}`: "[Interface]\n",
+		`{"filename":"deploy.yaml","yaml":"a","more":"b"}`:   "",
+		`{"name":"deploy","yaml":"format: 1\n"}`:             "",
+		`{"filename":"deploy.yaml","size":3}`:                "",
+	} {
+		v, _ := decodeOrdered([]byte(raw))
+		if text, ok := fileOf(v); text != want || ok != (want != "") {
+			t.Errorf("fileOf(%s) = %q, %v", raw, text, ok)
+		}
+	}
+
 	if got := candidates([]byte(`{"items":[{"id":"whk_1","spec":{"url":"https://a"}},{"id":"site_1","name":"blog"}]}`), "id", "whk"); strings.Join(got, ",") != "whk_1\thttps://a" {
 		t.Errorf("candidates = %q", got)
 	}

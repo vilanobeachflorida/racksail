@@ -575,6 +575,42 @@ func TestCheckingARequest(t *testing.T) {
 	}
 }
 
+// --set-file sets a field to what a file holds, as it is, such as the YAML
+// of a workflow exported before.
+func TestFieldsFromFiles(t *testing.T) {
+	isolate(t)
+	p := newPanel(t)
+	p.json("POST /api/v1/core/webhooks", http.StatusOK, fmt.Sprintf(changeSetJSON, "planned", true, ""))
+	file := filepath.Join(t.TempDir(), "description.md")
+	os.WriteFile(file, []byte("Line one\n@ line two: {\"not\": \"JSON\"}\n"), 0o600)
+	if out, err := run(t, "", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*",
+		"--set-file", "spec.description="+file, "--dry-run"); err != nil {
+		t.Fatal(err, out)
+	}
+	spec, _ := p.last("POST", "/api/v1/core/webhooks").Body["spec"].(map[string]any)
+	if spec["description"] != "Line one\n@ line two: {\"not\": \"JSON\"}\n" {
+		t.Errorf("description = %q", spec["description"])
+	}
+	if out, err := run(t, "from standard input", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*",
+		"--set-file", "spec.description=-", "--dry-run"); err != nil {
+		t.Fatal(err, out)
+	}
+	if spec, _ := p.last("POST", "/api/v1/core/webhooks").Body["spec"].(map[string]any); spec["description"] != "from standard input" {
+		t.Errorf("from standard input = %q", spec["description"])
+	}
+	binary := filepath.Join(t.TempDir(), "logo.png")
+	os.WriteFile(binary, []byte{0x89, 'P', 'N', 'G', 0xff, 0xfe}, 0o600)
+	for _, set := range []string{"spec.description=" + binary, "spec.description", "=" + file, "spec.description=" + filepath.Join(t.TempDir(), "missing")} {
+		before := len(p.requests)
+		if _, err := run(t, "", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*", "--set-file", set); err == nil {
+			t.Errorf("--set-file %s was taken", set)
+		}
+		if len(p.requests) != before {
+			t.Errorf("--set-file %s sent a request", set)
+		}
+	}
+}
+
 // What an action returns is shown once it's applied.
 func TestActionOutput(t *testing.T) {
 	isolate(t)

@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
@@ -167,7 +168,51 @@ func (oc *opCommand) body(ctx context.Context, c *Client, cmd *cobra.Command, re
 			return nil, fmt.Errorf("--set %s: %w", where, err)
 		}
 	}
+	for _, s := range oc.in.setFiles.values {
+		where, name, ok := strings.Cut(s, "=")
+		if !ok || where == "" || name == "" {
+			return nil, fmt.Errorf("--set-file takes path=file, such as yaml=workflow.yaml, not %q", s)
+		}
+		steps, err := parsePath(where)
+		if err != nil {
+			return nil, fmt.Errorf("--set-file %s: %w", where, err)
+		}
+		text, err := readText(name, cmd.InOrStdin())
+		if err != nil {
+			return nil, fmt.Errorf("--set-file %s: %w", where, err)
+		}
+		if _, err := setAt(doc, steps, text); err != nil {
+			return nil, fmt.Errorf("--set-file %s: %w", where, err)
+		}
+	}
 	return doc, nil
+}
+
+// maxText bounds what --set-file reads into one field.
+const maxText = 16 << 20
+
+// readText reads a file whole, or standard input for -, as the text a
+// field takes, such as a workflow's YAML, kept as it is.
+func readText(name string, stdin io.Reader) (string, error) {
+	r := stdin
+	if name != "-" {
+		f, err := os.Open(name)
+		if err != nil {
+			return "", err
+		}
+		defer f.Close()
+		r = f
+	}
+	raw, err := io.ReadAll(io.LimitReader(r, maxText+1))
+	switch {
+	case err != nil:
+		return "", err
+	case len(raw) > maxText:
+		return "", fmt.Errorf("%s is larger than the %s a field may take", name, humanBytes(maxText))
+	case !utf8.Valid(raw):
+		return "", fmt.Errorf("%s isn't text; a file to send as it is goes with --file to a command that takes one", name)
+	}
+	return string(raw), nil
 }
 
 // currentBody reads what an update starts from: the fields of the thing as

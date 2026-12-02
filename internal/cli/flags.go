@@ -94,7 +94,7 @@ func (v *flagValue) IsBoolFlag() bool { return v.typ == "bool" }
 
 // globalFlags are the names the shared and per-command flags take, which
 // fields of requests can't.
-var globalFlags = []string{"profile", "server", "ca-file", "output", "dry-run", "detach", "all", "file", "set", "replace", "yes", "help"}
+var globalFlags = []string{"profile", "server", "ca-file", "output", "dry-run", "detach", "all", "file", "set", "set-file", "replace", "yes", "help"}
 
 // checkFlag asks the panel to check a request without doing it, for the
 // operations whose dryRun does that rather than answer with a preview:
