@@ -147,13 +147,30 @@ func kindColumns(items []any, kind *store.KindInfo) []column {
 	}
 	cols := []column{{path: []string{"id"}, header: "ID"}}
 	seen := map[string]bool{"id": true}
+	headers := map[string]bool{"ID": true}
 	add := func(path, format string) {
 		if seen[path] {
 			return
 		}
 		seen[path] = true
 		parts := strings.Split(path, ".")
-		cols = append(cols, column{path: parts, header: heading(parts[len(parts)-1]), format: format})
+		// A column through a list, such as spec.domains.name, shows what
+		// each of its items has, and is named after the list.
+		named := len(parts) - 1
+		for i := range parts[:len(parts)-1] {
+			if throughList(items, parts[:i+1]) {
+				named = i
+				break
+			}
+		}
+		header := heading(parts[named])
+		// Two columns never read the same: the later one says what it's
+		// part of, as STATUS NAME after NAME.
+		for i := named - 1; headers[header] && i >= 0; i-- {
+			header = heading(parts[i]) + " " + header
+		}
+		headers[header] = true
+		cols = append(cols, column{path: parts, header: header, format: format})
 	}
 	if kind.UI.TitleField != "" {
 		add("spec."+kind.UI.TitleField, "")
@@ -165,6 +182,17 @@ func kindColumns(items []any, kind *store.KindInfo) []column {
 		add("status.phase", "status")
 	}
 	return cols
+}
+
+// throughList reports whether the items hold a list at the path.
+func throughList(items []any, path []string) bool {
+	for _, item := range items[:min(len(items), 50)] {
+		o, _ := item.(*object)
+		if _, ok := lookup(o, path).([]any); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // preferred columns come first, in this order; stamps go last.
@@ -362,14 +390,33 @@ func formatFor(key string) string {
 	return ""
 }
 
+// lookup finds the value at a path. Through a list, it is the values of
+// each of its items there, as a list of their own.
 func lookup(o *object, path []string) any {
 	var v any = o
-	for _, p := range path {
-		obj, ok := v.(*object)
-		if !ok {
+	for i, p := range path {
+		switch t := v.(type) {
+		case *object:
+			v = t.get(p)
+		case []any:
+			var out []any
+			for _, item := range t {
+				obj, ok := item.(*object)
+				if !ok {
+					continue
+				}
+				switch found := lookup(obj, path[i:]).(type) {
+				case nil:
+				case []any:
+					out = append(out, found...)
+				default:
+					out = append(out, found)
+				}
+			}
+			return out
+		default:
 			return nil
 		}
-		v = obj.get(p)
 	}
 	return v
 }

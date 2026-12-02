@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 func TestNames(t *testing.T) {
@@ -184,6 +186,26 @@ func TestTables(t *testing.T) {
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("detail lacks %q:\n%s", s, out.String())
 		}
+	}
+
+	// A kind's column through a list shows what each item has there, named
+	// after the list, and no two columns read the same, as a site's
+	// domains beside its name.
+	site := &store.KindInfo{UI: store.UIHints{TitleField: "name",
+		Columns: []store.Column{{Field: "spec.domains.name"}, {Field: "status.name"}, {Field: "status.phase", Format: "status"}}}}
+	v, _ = decodeOrdered([]byte(`{"items":[{"id":"site_1","spec":{"name":"blog","domains":[{"name":"blog.example"},{"name":"www.blog.example"}]},
+		"status":{"name":"blog-1","phase":"ready"}},{"id":"site_2","spec":{"name":"shop","domains":[]},"status":{"phase":"pending"}}]}`))
+	out.Reset()
+	printTable(&out, v, site)
+	lines = strings.Split(out.String(), "\n")
+	if got := strings.Join(strings.Fields(lines[0]), " "); got != "ID NAME DOMAINS STATUS NAME PHASE" {
+		t.Errorf("header = %q", got)
+	}
+	if got := strings.Join(strings.Fields(lines[1]), " "); got != "site_1 blog blog.example, www.blog.example blog-1 ready" {
+		t.Errorf("row = %q", got)
+	}
+	if got := strings.Join(strings.Fields(lines[2]), " "); got != "site_2 shop pending" {
+		t.Errorf("row without domains = %q", got)
 	}
 
 	if got := candidates([]byte(`{"items":[{"id":"whk_1","spec":{"url":"https://a"}},{"id":"site_1","name":"blog"}]}`), "id", "whk"); strings.Join(got, ",") != "whk_1\thttps://a" {
