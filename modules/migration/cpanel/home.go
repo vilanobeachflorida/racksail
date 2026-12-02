@@ -37,6 +37,9 @@ const (
 	// homeBatch is how many paths one find or du is given, and how many
 	// names one grep looks for or leaves out.
 	homeBatch = 100
+	// missingLine is the most find or du prints of a path it is given
+	// that isn't there, the path aside.
+	missingLine = 64
 	// runOutput is what is kept of what one command prints.
 	runOutput = 8 << 20
 )
@@ -107,8 +110,8 @@ func (a *account) listLiveHome(ctx context.Context) error {
 			roots = append(roots, s.docroot)
 		}
 	}
-	for start := 0; start < len(roots); start += homeBatch {
-		argv := slices.Concat([]string{findBin}, roots[start:min(start+homeBatch, len(roots))],
+	for _, batch := range homeBatches(roots) {
+		argv := slices.Concat([]string{findBin}, batch,
 			[]string{"-maxdepth", "4", "-type", "f", "-name", ".htaccess", "-size", "-257k", "-printf", findEntry})
 		if err := run(argv...); err != nil {
 			return err
@@ -123,11 +126,14 @@ func (a *account) listLiveHome(ctx context.Context) error {
 // each, but for what isn't there, which a home may well lack, as it may
 // .autorespond/, or have lost since it was listed. Run keeps the start of
 // what a command prints as errors, so a line it may have cut is left out
-// with the rest. A command that exited as neither does, as one stopped by
-// a signal, may have read less than it printed of.
+// with the rest, and when all it kept says what isn't there, what it cut
+// may have said what couldn't be read, which is said instead. A command
+// that exited as neither does, as one stopped by a signal, may have read
+// less than it printed of.
 func unread(res remote.RunOutput) []string {
 	lines := strings.Split(res.Stderr, "\n")
-	if len(res.Stderr) >= remote.MaxStderr {
+	cut := len(res.Stderr) >= remote.MaxStderr
+	if cut {
 		lines = lines[:len(lines)-1]
 	}
 	var out []string
@@ -136,8 +142,32 @@ func unread(res remote.RunOutput) []string {
 			out = append(out, l)
 		}
 	}
-	if len(out) == 0 && res.ExitCode > 1 {
+	switch {
+	case len(out) > 0:
+	case cut && res.ExitCode != 0:
+		out = append(out, "it printed more of what it couldn't read than is kept, and what is kept says only what isn't there")
+	case res.ExitCode > 1:
 		out = append(out, fmt.Sprintf("it exited with %d", res.ExitCode))
+	}
+	return out
+}
+
+// homeBatches splits paths into those one find or du is given at a time:
+// up to homeBatch, and no more than what it prints of those that aren't
+// there fits in what Run keeps of what a command prints as errors, so
+// that alone never fills it and what couldn't be read is kept after it.
+func homeBatches(paths []string) [][]string {
+	var out [][]string
+	size := 0
+	for _, p := range paths {
+		n := len(p) + missingLine
+		if last := len(out) - 1; last >= 0 && len(out[last]) < homeBatch && size+n <= remote.MaxStderr {
+			out[last] = append(out[last], p)
+			size += n
+			continue
+		}
+		out = append(out, []string{p})
+		size = n
 	}
 	return out
 }
@@ -191,8 +221,8 @@ func (a *account) listLiveFiles(ctx context.Context, rels []string) error {
 	slices.Sort(paths)
 	paths = slices.Compact(paths)
 	var failed []string
-	for start := 0; start < len(paths); start += homeBatch {
-		argv := slices.Concat([]string{findBin}, paths[start:min(start+homeBatch, len(paths))], []string{"-maxdepth", "0", "-type", "f", "-printf", findEntry})
+	for _, batch := range homeBatches(paths) {
+		argv := slices.Concat([]string{findBin}, batch, []string{"-maxdepth", "0", "-type", "f", "-printf", findEntry})
 		res, err := p.session.Run(ctx, argv...)
 		if err != nil {
 			return err
@@ -239,12 +269,12 @@ func (a *account) sizeLiveHome(ctx context.Context) error {
 	// du counts what it has counted once, so a directory inside another
 	// it was given is sized with another du.
 	for _, layer := range layers(slices.Concat(dirs, own)) {
-		for start := 0; start < len(layer); start += homeBatch {
-			var argv []string
-			for _, rel := range layer[start:min(start+homeBatch, len(layer))] {
-				argv = append(argv, a.home+"/"+rel)
-			}
-			res, err := p.session.Run(ctx, append([]string{duBin, "-sb"}, argv...)...)
+		var paths []string
+		for _, rel := range layer {
+			paths = append(paths, a.home+"/"+rel)
+		}
+		for _, batch := range homeBatches(paths) {
+			res, err := p.session.Run(ctx, append([]string{duBin, "-sb"}, batch...)...)
 			if err != nil {
 				return err
 			}

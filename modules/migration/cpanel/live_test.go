@@ -892,12 +892,95 @@ func TestUnread(t *testing.T) {
 			[]string{"find: '/home/acme/mail/example.com': Permission denied"}},
 		// Run keeps the start of what is printed as errors, which may cut
 		// the last line.
-		{remote.RunOutput{Stderr: strings.Repeat("du: cannot access '/home/acme/mail/gone': No such file or directory\n", 70)[:remote.MaxStderr], ExitCode: 1}, nil},
+		// What isn't there alone can't fill what is kept (homeBatches), so
+		// what was cut of more of it may have said what couldn't be read.
+		{remote.RunOutput{Stderr: strings.Repeat("du: cannot access '/home/acme/mail/gone': No such file or directory\n", 70)[:remote.MaxStderr], ExitCode: 1},
+			[]string{"it printed more of what it couldn't read than is kept, and what is kept says only what isn't there"}},
+		{remote.RunOutput{Stderr: ("du: cannot read directory '/home/acme/mail/x/cur': Permission denied\n" +
+			strings.Repeat("du: cannot access '/home/acme/mail/gone': No such file or directory\n", 70))[:remote.MaxStderr], ExitCode: 1},
+			[]string{"du: cannot read directory '/home/acme/mail/x/cur': Permission denied"}},
 		{remote.RunOutput{ExitCode: 137}, []string{"it exited with 137"}},
 	} {
 		if got := unread(c.res); !slices.Equal(got, c.want) {
 			t.Errorf("unread(%+v) = %q, want %q", c.res, got, c.want)
 		}
+	}
+}
+
+// Each find or du is given as many paths as what it prints of those that
+// aren't there fits in what is kept of what it prints as errors, up to
+// homeBatch, and a path too long for that alone, the paths in their
+// order.
+func TestHomeBatches(t *testing.T) {
+	var paths []string
+	for i := range 250 {
+		paths = append(paths, fmt.Sprintf("/home/acme/mail/example.com/box%03d", i))
+	}
+	paths = append(paths, "/home/acme/"+strings.Repeat("x", remote.MaxStderr), "/home/acme/a")
+	size := func(b []string) int {
+		n := 0
+		for _, p := range b {
+			n += len(p) + missingLine
+		}
+		return n
+	}
+	batches := homeBatches(paths)
+	var got []string
+	for i, b := range batches {
+		if len(b) == 0 || len(b) > homeBatch || len(b) > 1 && size(b) > remote.MaxStderr {
+			t.Errorf("a batch of %d paths, %d bytes of what isn't there", len(b), size(b))
+		}
+		if i+1 < len(batches) && len(b) < homeBatch && size(b)+len(batches[i+1][0])+missingLine <= remote.MaxStderr {
+			t.Errorf("batch %d of %d paths had room for the next path", i, len(b))
+		}
+		got = append(got, b...)
+	}
+	if !slices.Equal(got, paths) {
+		t.Errorf("the batches have %d paths, not the %d given in their order", len(got), len(paths))
+	}
+	if n := len(batches); n < 8 {
+		t.Errorf("%d paths in %d batches", len(paths), n)
+	}
+}
+
+// What a live home's find and du couldn't read the plan says even after
+// what they print of many paths that aren't there, as of sites whose
+// document roots are gone.
+func TestLiveHomeUnreadableAfterGone(t *testing.T) {
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	main := "---\naddon_domains:\n  example.net: net.example.com\nmain_domain: example.com\nparked_domains:\n  - example.org\nsub_domains:\n" +
+		"  - net.example.com\n  - shop.example.com\n"
+	changes := map[string]string{"homedir/zz/index.html": "<p>zz</p>\n"}
+	for i := range 80 {
+		d := fmt.Sprintf("gone%02d.example.com", i)
+		main += "  - " + d + "\n"
+		changes["userdata/"+d] = fmt.Sprintf("documentroot: /home/acme/gone%02d\nhomedir: /home/acme\nservername: %s\nuser: acme\n", i, d)
+	}
+	main += "  - zz.example.com\n"
+	changes["userdata/zz.example.com"] = "documentroot: /home/acme/zz\nhomedir: /home/acme\nservername: zz.example.com\nuser: acme\n"
+	changes["userdata/main"] = main
+	l := newLiveServer(t, changes)
+	l.src.Sim.Failing = []string{"/home/acme/zz"}
+	inv, err := l.open(t, 1<<30).Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if find(inv.Accounts[0].Items, "site:zz.example.com") == nil {
+		t.Fatalf("no site:zz.example.com among %d items", len(inv.Accounts[0].Items))
+	}
+	for _, w := range []string{
+		"acme's home couldn't all be listed, so the plan may be missing some of its mailboxes, their settings or what its .htaccess files say: " +
+			"find: '/home/acme/zz': Input/output error",
+		"acme's sites and mail couldn't all be sized, so the plan may give them less room than they take: " +
+			"du: cannot read directory '/home/acme/zz': Input/output error",
+	} {
+		if !warned(inv, w) {
+			t.Errorf("no warning of %q among %+v", w, inv.Warnings)
+		}
+	}
+	if warned(inv, "than is kept") {
+		t.Errorf("what couldn't be read was cut: %+v", inv.Warnings)
 	}
 }
 
