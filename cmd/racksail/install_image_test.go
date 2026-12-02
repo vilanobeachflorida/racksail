@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/installer"
+	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
 func TestInstallOnTheSimulatedImage(t *testing.T) {
@@ -49,7 +50,7 @@ func TestInstallOnTheSimulatedImage(t *testing.T) {
 	if err := os.WriteFile(missing, []byte(strings.Replace(data, "/dev/vdb", "/dev/vdz", 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := run(t, "install", "--sim", "--answers", missing); err == nil || !strings.Contains(err.Error(), "isn't on this machine") {
+	if _, err := run(t, "install", "--sim", "--answers", missing); err == nil || !strings.Contains(err.Error(), "isn't on this server") {
 		t.Errorf("a missing disk: %v", err)
 	}
 	restore := filepath.Join(dir, "restore.yaml")
@@ -74,12 +75,39 @@ func TestTheSimulatedConsoleOnlySaysItWouldRestart(t *testing.T) {
 	}
 	var out strings.Builder
 	env := &consoleEnv{Session: s, simulated: true, out: &out}
-	if err := env.Power(context.Background(), "poweroff"); err != nil || out.String() != "The machine would shut down now.\n" {
+	if err := env.Power(context.Background(), "poweroff"); err != nil || out.String() != "The server would shut down now.\n" {
 		t.Errorf("power = %q, %v", out.String(), err)
 	}
 	for _, c := range m.Calls() {
 		if c.Area == "exec" {
 			t.Errorf("the simulated console ran %s", c)
+		}
+	}
+}
+
+// The Linux console takes the theme's colors while the installer runs, so
+// its screens are navy behind, and gets its own back after; other
+// terminals keep theirs.
+func TestTheLinuxConsoleTakesThePalette(t *testing.T) {
+	pal := theme.Default().Console
+	term := func(name string) func(string) string {
+		return func(k string) string {
+			if k == "TERM" {
+				return name
+			}
+			return ""
+		}
+	}
+	load, reset := consolePalette(term("linux"), pal, theme.Color16)
+	if load != pal.LinuxPalette() || !strings.HasPrefix(load, "\x1b]P001214F") || reset != theme.LinuxPaletteReset {
+		t.Errorf("the Linux console gets %q, then %q", load, reset)
+	}
+	for _, c := range []struct {
+		term  string
+		depth theme.ColorDepth
+	}{{"vt220", theme.Color16}, {"linux", theme.NoColor}, {"xterm-256color", theme.Color256}, {"", theme.NoColor}} {
+		if load, reset := consolePalette(term(c.term), pal, c.depth); load != "" || reset != "" {
+			t.Errorf("%q at depth %d gets %q, then %q", c.term, c.depth, load, reset)
 		}
 	}
 }

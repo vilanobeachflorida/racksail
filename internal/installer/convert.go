@@ -90,7 +90,7 @@ func ConvertSteps(a *Answers, binary string) ([]Step, error) {
 }
 
 // ErrNotDebian13 is returned when converting anything but Debian 13.
-var ErrNotDebian13 = errors.New("this machine doesn't run Debian 13 (trixie), which Racksail needs")
+var ErrNotDebian13 = errors.New("this server doesn't run Debian 13 (trixie), which Racksail needs")
 
 // Convert checks that the machine runs Debian 13 and then runs the steps
 // through the agent client, which must be backed by the local machine.
