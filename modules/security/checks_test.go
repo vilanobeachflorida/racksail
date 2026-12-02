@@ -31,8 +31,9 @@ func sumOf(s string) string {
 // and keeps what it found until the panel says it kept it; files marked
 // as safe don't stop it, a preview reads nothing, and a release that
 // can't be read is refused, saying which, without the server's words.
+// The module stays off, as its scheduler would take the records first.
 func TestCheckReleaseKeepsWhatItRefused(t *testing.T) {
-	e := newWebEnv(t)
+	e := newWebEnvOff(t)
 	dir := "sites/shop/releases/r3"
 	root := path.Join(system.AccountDir(e.slug), dir)
 	image := "GIF89a" + evalShell
@@ -107,9 +108,10 @@ func TestCheckReleaseKeepsWhatItRefused(t *testing.T) {
 
 // What the panel takes are records it can keep, oldest first and a batch
 // at a time; a record that isn't one is dropped rather than answered each
-// time.
+// time. The module stays off, as its scheduler would take the records
+// first.
 func TestTakeRefusalsAnswersRecordsOldestFirst(t *testing.T) {
-	e := newWebEnv(t)
+	e := newWebEnvOff(t)
 	files := e.Machine.Backend().Files
 	at := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	keep := func(i int) Refusal {
