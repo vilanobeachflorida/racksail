@@ -248,7 +248,7 @@ function ShareForm() {
   const intl = useIntl();
   const params = useParams({ strict: false }) as { shareId?: string };
   const editing = params.shareId !== undefined;
-  const existing = useShare(params.shareId ?? "");
+  const existing = useShare(params.shareId);
   if (editing && (existing.isPending || !existing.kind)) {
     return <Skeleton className="mx-auto h-64 w-full max-w-3xl" />;
   }

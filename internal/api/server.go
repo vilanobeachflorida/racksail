@@ -398,6 +398,12 @@ func (s *Server) runChecks(ctx context.Context) []Check {
 			defer cancel()
 			if err := hc.Check(checkCtx); err != nil {
 				c.Status, c.Message = "failing", i18n.From(err).Message
+				// The answer says only what an error's code means, so
+				// the rest, such as all of an error without one, is
+				// logged for whoever looks into it.
+				if err.Error() != c.Message {
+					s.opts.Log.Warn("a health check failed", "check", hc.Name, "error", err)
+				}
 			}
 			checks[i] = c
 		}()

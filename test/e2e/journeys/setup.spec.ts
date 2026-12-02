@@ -144,10 +144,10 @@ test("walks a new server through every step of the setup wizard", async ({ page,
 
     const destination = page.getByRole("region", { name: "Where backups go" });
     await destination.getByRole("textbox", { name: /^Name/ }).first().fill("local-disk");
-    await choose(page, destination.getByRole("combobox", { name: /^Type/ }), /^local$/i);
+    await choose(page, destination.getByRole("combobox", { name: /^Where/ }), /^This server$/);
     await destination
-      .getByRole("group", { name: "Local" })
-      .getByRole("textbox", { name: "Path", exact: true })
+      .getByRole("group", { name: "This server" })
+      .getByRole("textbox", { name: "Directory", exact: true })
       .fill("/srv/racksail/backups/local-disk");
     await destination.getByRole("button", { name: "Preview and add" }).click();
     await applyPreview(page);

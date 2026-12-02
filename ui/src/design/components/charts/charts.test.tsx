@@ -113,6 +113,45 @@ describe("the time series chart", () => {
     width.mockRestore();
   });
 
+  it("gives events too close to tell apart one flag, big enough to point at", async () => {
+    const width = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains("u-over") ? Number.parseFloat(this.style.width) || 0 : 0;
+      });
+    const deployed = times[1] as number;
+    renderWithProviders(
+      <TimeSeries
+        title="Load"
+        times={times}
+        series={[{ label: "Load", values: [1, 2, 3, 4] }]}
+        events={[
+          { time: deployed, label: "Deployed" },
+          { time: deployed + 1_000, label: "Restarted", severity: "error" },
+          { time: deployed + 2_000, label: "Scaled", severity: "warning" },
+          { time: times[3] as number, label: "Backed up" },
+        ]}
+      />,
+    );
+    const together = await screen.findByRole("button", {
+      name: /^3 events: .*Deployed.*Restarted.*Scaled$/,
+    });
+    const alone = screen.getByRole("button", { name: /Backed up$/ });
+    expect(
+      screen.getAllByRole("button", { name: /Deployed|Restarted|Scaled|Backed up/ }),
+    ).toHaveLength(2);
+    // The worst of them colors the flag they share.
+    expect(together).toHaveClass("border-danger");
+    expect(alone).toHaveClass("border-info");
+    for (const flag of [together, alone]) {
+      expect(flag).toHaveClass("size-[max(1.5rem,24px)]");
+    }
+    expect(
+      Number.parseFloat(alone.style.left) - Number.parseFloat(together.style.left),
+    ).toBeGreaterThanOrEqual(28);
+    width.mockRestore();
+  });
+
   it("keeps each series' color when others are filtered out", async () => {
     const root = document.documentElement;
     const palette = ["#007CFD", "#E2622C", "#139A6B"];

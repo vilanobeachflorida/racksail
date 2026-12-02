@@ -221,6 +221,26 @@ func TestCheckAndRestoreTest(t *testing.T) {
 	}
 }
 
+// The health check that restic is installed passes once a destination
+// installed it, in the simulation as on a server, and fails without it.
+func TestResticHealthCheck(t *testing.T) {
+	te := newEnv(t)
+	if err := te.m.checkRestic(ctx, te.Services); err != nil {
+		t.Fatalf("with no destination: %v", err)
+	}
+	te.key(t)
+	te.destination(t, "offsite")
+	if err := te.m.checkRestic(ctx, te.Services); err != nil {
+		t.Errorf("with a destination: %v", err)
+	}
+	if err := te.Machine.Backend().Files.Remove(ctx, resticBinary()); err != nil {
+		t.Fatal(err)
+	}
+	if err := te.m.checkRestic(ctx, te.Services); err == nil {
+		t.Error("restic is gone and the check passes")
+	}
+}
+
 // An account's archive holds its resources and their data in the portable
 // format; imported into another account, each module makes them again.
 func TestArchiveExportAndImport(t *testing.T) {

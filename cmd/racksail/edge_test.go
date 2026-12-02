@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -59,7 +60,7 @@ func TestEdgeTakesTheSocketSystemdPasses(t *testing.T) {
 	child := exec.Command(os.Args[0], "-test.run=^TestEdgeTakesTheSocketSystemdPasses$")
 	child.Env = append(os.Environ(), "RACKSAIL_TEST_EDGE_CONFIG="+config, "LISTEN_FDS=1", "XDG_DATA_HOME="+dir)
 	child.ExtraFiles = []*os.File{file}
-	var output bytes.Buffer
+	var output childOutput
 	child.Stdout, child.Stderr = &output, &output
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
@@ -71,7 +72,8 @@ func TestEdgeTakesTheSocketSystemdPasses(t *testing.T) {
 
 	// Nobody accepts on this process's copy of the socket, so an edge that
 	// ignored it would leave requests waiting; each attempt has a deadline.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// The edge takes a while to start where the race detector slows it.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	client := edge.DialAdmin(sock)
 	var routes []edge.Route
@@ -82,7 +84,7 @@ func TestEdgeTakesTheSocketSystemdPasses(t *testing.T) {
 		if err == nil {
 			break
 		}
-		if time.Since(start) > 5*time.Second {
+		if time.Since(start) > 45*time.Second {
 			t.Fatalf("the edge never answered on the socket it was given: %v\n%s", err, output.String())
 		}
 	}
@@ -152,4 +154,23 @@ func shortTemp(t *testing.T) string {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	return dir
+}
+
+// childOutput is what the edge's process prints, which the test reads
+// while the process may still be writing.
+type childOutput struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (o *childOutput) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.b.Write(p)
+}
+
+func (o *childOutput) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.b.String()
 }

@@ -69,6 +69,11 @@ type DebianRelease struct {
 	// expired since; Debian 13's apt checks a signature with Sequoia as of
 	// when it was made, when they were valid.
 	OldKeys bool
+	// EssentialInSteps says the release's essential packages can't be
+	// installed in one go, as Debian 8's init pre-depends on systemd-sysv,
+	// so mmdebstrap installs them in steps, with the hooks it has for
+	// Debian 8 and older.
+	EssentialInSteps bool
 	// Packages maps the names extensions use for build packages to the
 	// release's own; an empty name means the release doesn't have one.
 	Packages map[string]string

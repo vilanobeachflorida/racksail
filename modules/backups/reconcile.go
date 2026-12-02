@@ -100,6 +100,7 @@ func (r *destinationReconciler) Apply(ctx context.Context, obj *store.Object[Des
 		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: obj.Generation}, now)
 		return st, err
 	}
+	opened := ""
 	for _, res := range results {
 		if res.Step.Op != InitRepository.Name() {
 			continue
@@ -108,12 +109,25 @@ func (r *destinationReconciler) Apply(ctx context.Context, obj *store.Object[Des
 		if json.Unmarshal(res.Output, &out) == nil && out.ID != "" {
 			st.Repository = out.ID
 		}
+		if in, ok := res.Step.Input.(RepoInput); ok && in.Repo.Password != "" {
+			opened = keyFingerprint(in.Repo.Password)
+		}
 	}
 	if svc := r.m.services(); svc != nil {
 		if key, err := currentKey(ctx, svc.Store, svc.Secrets); err == nil {
-			moved := st.Key != key.Fingerprint
-			st.Key = key.Fingerprint
-			if moved && svc.Modules != nil {
+			// The repository opens with the key the plan had. A ceremony
+			// that replaced the key after that leaves the destination on
+			// the one before, which its next reconcile moves from.
+			if opened == "" {
+				opened = key.Fingerprint
+			}
+			moved := st.Key != opened
+			st.Key = opened
+			switch {
+			case svc.Modules == nil:
+			case opened != key.Fingerprint:
+				svc.Modules.Enqueue(obj.ID, "the backup key changed")
+			case moved:
 				svc.Modules.Enqueue(key.ID, "a destination moved to the backup key")
 			}
 		}

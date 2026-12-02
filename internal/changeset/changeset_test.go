@@ -280,7 +280,7 @@ func buildEnv(t *testing.T, cfg envConfig) *env {
 		ctx = context.Background()
 	}
 	kinds := store.NewKindRegistry()
-	for _, k := range []store.Kind{pageKind, menuKind, ticketKind, labelKind, gateKind, probeKind, account.Kind, resellerKind, offerKind} {
+	for _, k := range []store.Kind{pageKind, menuKind, ticketKind, labelKind, gateKind, probeKind, account.Kind, resellerKind, offerKind, notebookKind} {
 		if err := kinds.Register(k); err != nil {
 			t.Fatal(err)
 		}

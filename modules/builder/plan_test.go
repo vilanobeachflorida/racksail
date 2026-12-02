@@ -1,8 +1,11 @@
 package builder
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // The scripts, the build's unit and mmdebstrap's arguments are rendered
@@ -102,6 +105,17 @@ func TestBuildRootsAreNamedByWhatTheyHold(t *testing.T) {
 	}
 	cmd := mmdebstrapCommand(deb, AMD64, "/var/cache/racksail/builder/roots/x")
 	golden(t, "mmdebstrap-jessie.txt", []byte(cmd.Path+"\n"+strings.Join(cmd.Args, "\n")+"\n"))
+}
+
+// A root that couldn't be made says why: mmdebstrap's last words, after
+// everything it reported doing.
+func TestRootFailureEndsWithTheReason(t *testing.T) {
+	err := &system.ExitError{Program: programMmdebstrap, ExitCode: 25,
+		Stderr: strings.Repeat("I: installing essential packages...\n", 50) + "E: installing the essential packages failed\n"}
+	got := rootFailure(fmt.Errorf("running it: %w", err))
+	if !strings.HasPrefix(got, "mmdebstrap exited with status 25: ...") || !strings.HasSuffix(got, "E: installing the essential packages failed") {
+		t.Errorf("reason = %q", got)
+	}
 }
 
 func TestShellQuoting(t *testing.T) {

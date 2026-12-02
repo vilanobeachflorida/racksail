@@ -31,8 +31,13 @@ func (s *stack) createWebhook(body map[string]any) *changeset.ChangeSet {
 func TestCancelingAWebhookTest(t *testing.T) {
 	s := newStack(t, RateLimit{})
 	hold := make(chan struct{})
+	arrived := make(chan struct{}, 1)
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.Header.Get("Racksail-Event"), "ping") {
+			select {
+			case arrived <- struct{}{}:
+			default:
+			}
 			select {
 			case <-hold:
 			case <-r.Context().Done():
@@ -75,6 +80,13 @@ func TestCancelingAWebhookTest(t *testing.T) {
 			t.Fatal("the test's job never ran")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+	// The job runs before it sends the ping; it is canceled while the
+	// receiver holds the ping, as a slow receiver would.
+	select {
+	case <-arrived:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the ping never arrived")
 	}
 	if resp := s.call("admin", "POST", "/api/v1/jobs/"+string(job.ID)+"/cancel", nil, nil); resp.StatusCode != http.StatusOK {
 		t.Fatalf("cancel = %d %s", resp.StatusCode, bodyOf(resp))

@@ -174,14 +174,12 @@ func TestMailFollowsItsAddresses(t *testing.T) {
 	if got := e.transport(t, "example.org"); got != "" {
 		t.Errorf("the other account's mail leaves by %q", got)
 	}
-	e.Settle(t)
-	d, err := Domain.Get(ctx, e.Store, acmeDomain)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(publishedSPF(d.Status), "ip4:203.0.113.30") {
-		t.Errorf("the records acme's domain says it needs: %+v", d.Status.Records)
-	}
+	// The domain says what it needs once it is reconciled again, which
+	// isn't a job Settle would wait for.
+	eventually(t, "the records acme's domain says it needs to name its address", func() bool {
+		d, err := Domain.Get(ctx, e.Store, acmeDomain)
+		return err == nil && strings.Contains(publishedSPF(d.Status), "ip4:203.0.113.30")
+	})
 
 	if _, err := e.addrs.Release(ctx, e.Store, acme.ID); err != nil {
 		t.Fatal(err)

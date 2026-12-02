@@ -7,7 +7,7 @@ const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const axeRun = 5_000;
 
 /** The time limit of every test, as vite.config.ts sets it. */
-const testTimeout = 20_000;
+export const testTimeout = 20_000;
 
 /**
  * The time limit for a test that runs axe the given number of times: the

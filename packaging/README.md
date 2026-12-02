@@ -10,6 +10,7 @@ This directory is for what turns a `racksail` binary into something people insta
 | [cloud-init/](cloud-init/) | User data that converts a cloud server on its first boot |
 | [release/](release/) | Release channels, nightly versions, checksums and the release manifest |
 | [licenses/](licenses/) | The license allowlist check and the notices releases ship with |
+| [vulncheck/](vulncheck/) and [osv-scanner.toml](osv-scanner.toml) | govulncheck's runs, and the advisories that don't affect Racksail |
 | [spdx/](spdx/) | SPDX license expressions, shared with the catalog tool |
 
 ## systemd units
@@ -76,4 +77,4 @@ Release binaries come from `make cross` with `VERSION` and `CHANNEL` set. `make 
 
 ## Vulnerabilities
 
-`make vulncheck` runs govulncheck on the Go code, which reports only vulnerabilities the code can reach, and osv-scanner on every `go.mod` and npm lockfile. An advisory that doesn't affect Racksail, such as one about parsing untrusted input in a tool that only reads the repository's own files at build time, goes in [osv-scanner.toml](osv-scanner.toml) with the reason and a date when it lapses, so it gets looked at again. Renovate reads the same advisories, from GitHub and from the OSV database, and proposes fixed versions as soon as they are published, without the usual wait.
+`make vulncheck` runs govulncheck on the Go code, which reports only vulnerabilities the code can reach, and osv-scanner on every `go.mod` and npm lockfile. An advisory that doesn't affect Racksail, such as one about parsing untrusted input in a tool that only reads the repository's own files at build time, goes in [osv-scanner.toml](osv-scanner.toml) with the reason and a date when it lapses, so it gets looked at again. govulncheck has no way to be told that, so [vulncheck/](vulncheck/) runs it on each Go module and sets aside the advisories the file lists, by their IDs or aliases, until their dates. Renovate reads the same advisories, from GitHub and from the OSV database, and proposes fixed versions as soon as they are published, without the usual wait.

@@ -64,6 +64,25 @@ function waitForRests(module?: (params: Readonly<Record<string, string>>) => str
 }
 
 /**
+ * What keeps a module's screen of one thing, such as /disks/$diskId, off
+ * /disks/new, the generic form for a new one: the router ranks a module's
+ * static path above a generic one whatever comes after it, so the screen
+ * would take "new" for an ID. A module with a form of its own names that
+ * path itself.
+ */
+function exceptNew(path: string) {
+  const param = /^\/[^/$]+\/\$(\w+)(?:\/|$)/.exec(path)?.[1];
+  if (!param) {
+    return {};
+  }
+  return {
+    params: {
+      parse: (raw: Record<string, string>) => (raw[param] === "new" ? false : raw),
+    },
+  };
+}
+
+/**
  * The router, told what its screens wait for: every screen but the home
  * screen shows once the rests of the modules that are on have loaded, so
  * whatever they add to it is there when it does.
@@ -396,6 +415,7 @@ export function createAppRouter(
           path: route.path,
           component: lazyRouteComponent(route.screen),
           staticData: { title: route.title },
+          ...exceptNew(route.path),
         }),
       );
       // Without a first screen of its own, the module's page lists its kinds.

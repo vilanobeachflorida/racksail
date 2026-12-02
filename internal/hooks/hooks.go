@@ -689,6 +689,11 @@ type Runner struct {
 	mu sync.Mutex
 	// overrides are the loosenings with core.override already recorded.
 	overrides map[string]bool
+
+	observeMu sync.Mutex
+	// observing holds the calls waiting for each observe hook that has any,
+	// in the order they were made.
+	observing map[string][]func()
 }
 
 var _ changeset.Hooks = (*Runner)(nil)
@@ -730,7 +735,8 @@ type HookDisabledData struct {
 }
 
 // settle records a hook's outcome. It returns an error only for a failure
-// (not a denial) of a hook that blocks when it fails.
+// (not a denial or refusal) of a hook that blocks when it fails. Denials and
+// refusals are the hook working, so they don't count toward the breaker.
 func (r *Runner) settle(ctx context.Context, reg Registration, err error, denial bool) error {
 	var failure error
 	if err != nil && !denial {
@@ -747,6 +753,17 @@ func (r *Runner) settle(ctx context.Context, reg Registration, err error, denial
 		return ErrHookFailed.Wrap(err, "hook", reg.Name())
 	}
 	return nil
+}
+
+// refusal reports whether a modify hook's error is the hook refusing the
+// change, such as one that can't be planned the way it asks, rather than
+// failing: an error with a code and a 4xx status, returned in time.
+func refusal(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || i18n.CodeOf(err) == "" {
+		return false
+	}
+	status := i18n.From(err).Status
+	return status >= 400 && status < 500
 }
 
 // switchedOff tells admins that the circuit breaker switched a hook off:
@@ -835,9 +852,11 @@ func (r *Runner) validate(ctx context.Context, point Point, newContext func() *C
 // change set and may change the specs of the changes its point is about, add
 // changes and add effects. A hook that changed anything else has failed, as
 // if it had returned an error: its work is thrown away and its failure mode
-// decides whether the change goes ahead. What a hook did is labelled with
-// its source, and two hooks changing the same field of the same resource are
-// recorded as a conflict.
+// decides whether the change goes ahead. A hook refuses a change by
+// returning an error with a code and a 4xx status: one that blocks stops it
+// with that error, one that lets changes through is left out of the plan.
+// What a hook did is labelled with its source, and two hooks changing the
+// same field of the same resource are recorded as a conflict.
 func (r *Runner) Modify(ctx context.Context, point string, cs *changeset.ChangeSet, changes []int) error {
 	touched := map[string][]changeset.Source{}
 	for _, reg := range r.Registry.For(Point(point), Modify) {
@@ -851,11 +870,19 @@ func (r *Runner) Modify(ctx context.Context, point string, cs *changeset.ChangeS
 		}
 		hc := &Context{Point: Point(point), ChangeSet: work, Changes: slices.Clone(changes), Actor: cs.Actor.Clone()}
 		err = call(ctx, reg.Deadline, func(ctx context.Context) error { return reg.OnModify(ctx, hc) })
+		refused := refusal(ctx, err)
 		if err == nil {
 			err = overstep(orig, work, changes)
 		}
-		if err := r.settle(ctx, reg, err, false); err != nil {
+		if err := r.settle(ctx, reg, err, refused); err != nil {
 			return err
+		}
+		if refused {
+			if reg.Failure == Block {
+				return err
+			}
+			r.log().Info("hook refused a change it lets through", "owner", reg.Owner, "point", reg.Point, "error", err)
+			continue
 		}
 		if err != nil {
 			continue
@@ -952,8 +979,9 @@ func overstep(orig, work *changeset.ChangeSet, mine []int) error {
 	return nil
 }
 
-// Applied implements changeset.Hooks. Observe hooks run in the background
-// and can't affect the change. It also records in the audit log what hooks
+// Applied implements changeset.Hooks. Observe hooks run in the background,
+// each getting change sets in the order they were applied, and can't affect
+// the change. It also records in the audit log what hooks
 // contributed to the changes the point is about, attributed to them.
 func (r *Runner) Applied(ctx context.Context, point string, cs *changeset.ChangeSet, changes []int) {
 	r.attribute(ctx, Point(point), cs, changes)
@@ -972,7 +1000,7 @@ func (r *Runner) observe(ctx context.Context, hc *Context) {
 		// Observers run side by side, so each gets its own copy.
 		c := *hc
 		c.ChangeSet, c.Changes, c.Actor = hc.ChangeSet.Clone(), slices.Clone(hc.Changes), hc.Actor.Clone()
-		go func(reg Registration) {
+		r.inTurn(reg.Owner+" "+string(reg.Point), func() {
 			err := call(ctx, reg.Deadline, func(ctx context.Context) error {
 				reg.OnObserve(ctx, &c)
 				return nil
@@ -980,8 +1008,43 @@ func (r *Runner) observe(ctx context.Context, hc *Context) {
 			if err := r.settle(ctx, reg, err, false); err != nil {
 				r.log().Warn("observe hook failed", "owner", reg.Owner, "error", err)
 			}
-		}(reg)
+		})
 	}
+}
+
+// inTurn runs fn in the background once the calls made to the same hook
+// before it are done, so a hook learns what happened in the order it
+// happened: that an account was created before that it was suspended.
+// Different hooks don't wait for each other, and a call that overruns its
+// deadline lets the next one start, so a hook that hangs holds up only
+// itself, and only for its deadline.
+func (r *Runner) inTurn(hook string, fn func()) {
+	r.observeMu.Lock()
+	defer r.observeMu.Unlock()
+	waiting, running := r.observing[hook]
+	if r.observing == nil {
+		r.observing = map[string][]func(){}
+	}
+	r.observing[hook] = append(waiting, fn)
+	if running {
+		return
+	}
+	go func() {
+		for {
+			r.observeMu.Lock()
+			waiting := r.observing[hook]
+			if len(waiting) == 0 {
+				delete(r.observing, hook)
+				r.observeMu.Unlock()
+				return
+			}
+			next := waiting[0]
+			waiting[0] = nil
+			r.observing[hook] = waiting[1:]
+			r.observeMu.Unlock()
+			next()
+		}
+	}()
 }
 
 // clone copies a change set for a modify hook, through JSON, so that nothing

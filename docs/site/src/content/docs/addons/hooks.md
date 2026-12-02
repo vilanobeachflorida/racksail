@@ -47,6 +47,7 @@ What a modify hook adds is labelled with where it came from in the preview, and 
 ## Order, deadlines and failures
 
 - Hooks run in a fixed order: by priority, then by owner, so the order never depends on what was installed first.
+- The panel calls each observe hook with what happened in the order it happened, one call at a time, so a hook hears that an account was created before it hears that the account was suspended. Different hooks don't wait for each other, and a call that runs out of time lets the next one go ahead. An add-on answers each call at once and does the work in the background, so the work of two calls can overlap.
 - Two hooks setting the same field to different values is a conflict. The preview shows it, and the change can't be applied until it's resolved.
 - Every in-line hook has a deadline: two seconds unless it asks for more, ten at most.
 - A hook that errs or runs out of time follows its failure mode: `allow` lets the change through, and is the default; `block` stops it, and is the default for validate hooks marked as security policies.
@@ -54,7 +55,7 @@ What a modify hook adds is labelled with where it came from in the preview, and 
 
 ### The circuit breaker
 
-A hook that fails five times in a row is switched off. The panel publishes `core.hook.disabled`, which reaches admins through their notifications, and records it in the audit log. It stays off across restarts until an admin switches it back on, from **Settings → Rules** or with `POST /api/v1/hooks/enable`.
+A hook that fails five times in a row is switched off. Refusals don't count: a validate hook that denies a change, or a module's modify hook that finds it can't be planned, is doing its job. The panel publishes `core.hook.disabled`, which reaches admins through their notifications, and records it in the audit log. It stays off across restarts until an admin switches it back on, from **Settings → Rules** or with `POST /api/v1/hooks/enable`.
 
 ## Configuration patches and invariants
 

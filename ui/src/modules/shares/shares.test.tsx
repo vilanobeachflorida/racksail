@@ -516,6 +516,14 @@ describe("a share's screen", () => {
 });
 
 describe("adding a share", () => {
+  it("asks for no share when making a new one", async () => {
+    const { sent } = show("/shares/shares/new", {
+      "GET /api/v1/shares/shares/": () => json({}, 404),
+    });
+    expect(await screen.findByRole("combobox", { name: "Pool" })).toHaveTextContent("tank");
+    expect(sent.filter((r) => r.path === "/api/v1/shares/shares/")).toEqual([]);
+  });
+
   it("previews the share the form describes", async () => {
     const { sent } = show("/shares/shares/new", {
       "POST /api/v1/shares/shares": () => json(changeSet({ id: "chg_new", title: "Share Media" })),

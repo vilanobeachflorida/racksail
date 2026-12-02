@@ -17,6 +17,8 @@ export default defineModule({
   routes: [
     { path: "/", title: m("builder.builds.title"), screen: () => import("./screens/builds") },
     { path: "/new", title: m("builder.new.title"), screen: () => import("./screens/new") },
+    // The recipes' own address for a new one, as the shell's "New recipe" opens it.
+    { path: "/recipes/new", title: m("builder.new.title"), screen: () => import("./screens/new") },
     {
       path: "/recipes/$recipeId",
       title: m("builder.recipe.kind"),

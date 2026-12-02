@@ -79,8 +79,8 @@ export function useShares() {
   return { kind: kinds.share, ...list, isPending: list.isPending || kinds.isPending, shares };
 }
 
-/** One share, kept current. */
-export function useShare(id: string) {
+/** One share, kept current; nothing is asked for without an ID, as for a new share. */
+export function useShare(id: string | undefined) {
   const kinds = useShareKinds();
   const one = useResource(kinds.share, id);
   return {

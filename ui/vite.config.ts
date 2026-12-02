@@ -18,6 +18,11 @@ const moduleMessages = /[\\/]src[\\/]modules[\\/][^\\/]+[\\/]messages[\\/]en\.js
 // and English messages, and the theme engine when the server or a reseller
 // has a theme.
 const atStart = [moduleEntries, moduleMessages, /\/src\/design\/theme\/(?:css|layers)\.ts$/];
+// The modules whose manifests say they're required, which are on in every
+// panel: the home screen shows their cards, which wait for their rests and
+// the rests' words, and the shell then shows the overlays the rests add.
+// A test holds this to the manifests.
+export const requiredModules = ["network"];
 
 export default defineConfig({
   plugins: [
@@ -27,7 +32,8 @@ export default defineConfig({
     // Before it renders, the shell also loads every module's entry file and
     // English messages, and the theme engine when the server or a reseller
     // has a theme; the home screen then loads the attention inbox, its words
-    // and the core's kinds', and the quick actions.
+    // and the core's kinds', the quick actions, the setup wizard's card with
+    // its words for the server's admins, and what the required modules show.
     bundleBudget({
       budget: 250_000,
       atStart,
@@ -35,6 +41,10 @@ export default defineConfig({
         /\/src\/app\/screens\/inbox\/card\.tsx$/,
         /\/src\/app\/screens\/(?:inbox|kinds)\/messages\/en\.json$/,
         /\/src\/app\/screens\/resources\/(?:kinds|quick)\.tsx?$/,
+        /\/src\/app\/onboarding\/(?:card\.tsx|messages\/en\.json)$/,
+        new RegExp(
+          `/src/modules/(?:${requiredModules.join("|")})/(?:rest\\.ts|card\\.tsx|overlay\\.tsx|messages/rest/en\\.json)$`,
+        ),
       ],
     }),
     // Each module's budgets from the same conventions: what turning it on

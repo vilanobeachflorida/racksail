@@ -645,7 +645,7 @@ var EnsureRoot = agent.Register(agent.Def[EnsureRootInput, EnsureRootOutput]{
 		log := tail(string(out.Stdout)+string(out.Stderr), 4096)
 		if err != nil {
 			cache.RemoveAll(context.WithoutCancel(ctx), staging)
-			return EnsureRootOutput{Log: log}, ErrRootFailed.Wrap(err, "debian", deb.Version, "reason", err.Error())
+			return EnsureRootOutput{Log: log}, ErrRootFailed.Wrap(err, "debian", deb.Version, "reason", rootFailure(err))
 		}
 		if _, err := cache.Stat(ctx, rootStamp(name)); err == nil {
 			// Another call made the root meanwhile.
@@ -715,7 +715,8 @@ func treeBytes(ctx context.Context, files system.Files, dir string) (int64, erro
 // release's build packages, from its snapshot and its security updates of
 // the same day, whose Release files expired long ago. apt checks the
 // snapshots' signatures against Debian's archive keys, the removed ones
-// too for the releases whose keys have expired since they signed.
+// too for the releases whose keys have expired since they signed. The
+// essential packages of Debian 8 go in with mmdebstrap's hooks for it.
 func mmdebstrapCommand(deb *DebianRelease, arch, target string) system.Command {
 	args := []string{
 		"--mode=root", "--variant=buildd", "--format=directory", "--architectures=" + arch,
@@ -725,10 +726,23 @@ func mmdebstrapCommand(deb *DebianRelease, arch, target string) system.Command {
 	if deb.OldKeys {
 		args = append(args, "--keyring=/usr/share/keyrings/debian-archive-keyring.gpg", "--keyring=/usr/share/keyrings/debian-archive-removed-keys.gpg")
 	}
+	if deb.EssentialInSteps {
+		args = append(args, "--hook-dir=/usr/share/mmdebstrap/hooks/jessie-or-older")
+	}
 	args = append(args, deb.Codename, target,
 		"deb [check-valid-until=no] "+snapshotURL("debian", deb.Snapshot)+" "+deb.Codename+" main",
 		"deb [check-valid-until=no] "+snapshotURL("debian-security", deb.Snapshot)+" "+deb.Security+" main")
 	return system.Command{Path: programMmdebstrap, Args: args, Timeout: 2 * time.Hour, MaxOutput: 1 << 20}
+}
+
+// rootFailure says why mmdebstrap failed. It reports each step on
+// standard error as it goes, so the reason is at the end of it.
+func rootFailure(err error) string {
+	var exit *system.ExitError
+	if !errors.As(err, &exit) {
+		return err.Error()
+	}
+	return fmt.Sprintf("mmdebstrap exited with status %d: %s", exit.ExitCode, tail(strings.TrimSpace(exit.Stderr), 512))
 }
 
 func tail(s string, n int) string {

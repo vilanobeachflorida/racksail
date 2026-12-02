@@ -275,6 +275,29 @@ func archiveHash(h string) string {
 	return "{CRYPT}" + h
 }
 
+// archiveMailName is the directory and file name a mailbox's mail has in an
+// account archive, data/mail/<domain>/<local part>.tar, since an archive's
+// paths can't have an @. A byte of the local part that they can't have
+// either, or that can't start a name, is written as _ and its hex code, and
+// so is _ itself, so no two mailboxes share a file.
+func archiveMailName(address string) (domain, local string, err error) {
+	l, domain, ok := mailauth.SplitAddress(address)
+	if !ok {
+		return "", "", fmt.Errorf("%q isn't a mailbox's address", address)
+	}
+	var b strings.Builder
+	for i := 0; i < len(l); i++ {
+		c := l[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', (c == '.' || c == '-') && i > 0:
+			b.WriteByte(c)
+		default:
+			fmt.Fprintf(&b, "_%02x", c)
+		}
+	}
+	return domain, b.String(), nil
+}
+
 func (a *archive) Export(ctx context.Context, rd store.Reader, r *store.Resource, dir string) (capabilities.ArchiveExport, error) {
 	var out capabilities.ArchiveExport
 	svc := a.m.services()
@@ -303,14 +326,18 @@ func (a *archive) Export(ctx context.Context, rd store.Reader, r *store.Resource
 			Mailbox: &capabilities.MailboxItem{Address: mb.Spec.Address, Name: mb.Spec.Name, QuotaBytes: int64(mb.Spec.QuotaMB) << 20},
 			Data:    []capabilities.ItemData{{Name: "mail", Type: capabilities.ContentMailbox, Format: capabilities.FormatMaildir, SizeBytes: mb.Status.UsedBytes}},
 		}
+		domain, local, err := archiveMailName(mb.Spec.Address)
+		if err != nil {
+			return out, err
+		}
 		out.Items = append(out.Items, item)
-		file := "data/mail/" + mb.Spec.Address + ".tar"
+		file := "data/mail/" + domain + "/" + local + ".tar"
 		out.Contents = append(out.Contents, capabilities.ArchiveContent{
 			Type: capabilities.ContentMailbox, Resource: r.ID, Item: key, Name: "mail", Path: file, Format: capabilities.FormatMaildir,
 		})
-		work := ".mail-export/" + mb.Spec.Address
+		work := ".mail-export/" + domain + "/" + local
 		out.Steps = append(out.Steps,
-			agent.EnsureDir.Titled("Make room for the mail in the archive", agent.EnsureDirInput{Path: dir + "/data/mail", Mode: 0o750, Parents: true}),
+			agent.EnsureDir.Titled("Make room for the mail in the archive", agent.EnsureDirInput{Path: dir + "/data/mail/" + domain, Mode: 0o750, Parents: true}),
 			ExportMaildir.Titled("Export "+mb.Spec.Address+"'s mail", ExportMaildirInput{Address: mb.Spec.Address, Dir: dir + "/" + work}),
 			agent.CreateArchive.Titled("Pack "+mb.Spec.Address+"'s mail", agent.CreateArchiveInput{Root: dir, Source: work, Dest: file, Format: system.FormatTar, Mode: 0o640}),
 			agent.RemovePath.Titled("Clean up after the export", agent.RemovePathInput{Path: dir + "/.mail-export", Recursive: true}),

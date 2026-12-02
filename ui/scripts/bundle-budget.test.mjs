@@ -1,6 +1,10 @@
 // @vitest-environment node
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { requiredModules } from "../vite.config";
 import { bundleBudget, compressedSize, firstLoad } from "./bundle-budget.mjs";
+import { trackedFiles } from "./tracked.mjs";
 
 /**
  * @param {string} fileName
@@ -130,5 +134,17 @@ describe("the bundle budget", () => {
       ),
     );
     expect(compressedSize("a".repeat(1000))).toBeLessThan(100);
+  });
+});
+
+describe("the panel's first screen", () => {
+  it("counts what each module whose manifest says it's required shows", () => {
+    const modules = join(import.meta.dirname, "..", "..", "modules");
+    const required = trackedFiles(modules)
+      .filter((file) => /^[^/]+\/manifest\.yaml$/.test(file))
+      .filter((file) => /^required: true$/m.test(readFileSync(join(modules, file), "utf8")))
+      .map((file) => file.slice(0, file.indexOf("/")));
+    expect(required).toContain("network");
+    expect([...requiredModules].sort()).toEqual(required);
   });
 });

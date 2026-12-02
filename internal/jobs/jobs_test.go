@@ -270,8 +270,11 @@ func TestCancelAndWatch(t *testing.T) {
 		job, _ := q.Enqueue(ctx, "test.block", nil, Options{})
 		updates, stop := q.Watch(ctx, job.ID)
 		defer stop()
+		// A watch tells what happens from then on, and the worker may have
+		// started the job before it began.
+		started, _ := q.Get(ctx, job.ID)
 		deadline := time.After(2 * time.Second)
-		for running := false; !running; {
+		for running := started != nil && started.State == StateRunning; !running; {
 			select {
 			case u := <-updates:
 				running = u.Job != nil && u.Job.State == StateRunning

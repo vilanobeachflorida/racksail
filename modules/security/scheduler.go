@@ -3,6 +3,7 @@ package security
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // clamIdle is how long ClamAV's scanner may sit unused before it is
@@ -343,7 +345,9 @@ func (m *Module) stopIdleClam(ctx context.Context, now time.Time) {
 	if svc == nil || svc.Agent == nil {
 		return
 	}
-	if _, err := agent.StopUnit.Call(ctx, svc.Agent, agent.UnitInput{Name: clamdUnit}, agent.CallOptions{}); err != nil {
+	// Without ClamAV installed there's no scanner to stop, which isn't
+	// worth a warning every minute.
+	if _, err := agent.StopUnit.Call(ctx, svc.Agent, agent.UnitInput{Name: clamdUnit}, agent.CallOptions{}); err != nil && !errors.Is(err, system.ErrNotFound) && !agent.ErrNotFound.Is(err) {
 		m.log().Warn("stopping ClamAV's idle scanner", "error", err)
 		return
 	}

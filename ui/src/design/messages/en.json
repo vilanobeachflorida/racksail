@@ -21,6 +21,7 @@
   "design.table.viewName": "View name",
   "design.chart.legend": "Series",
   "design.chart.event": "{time}: {event}",
+  "design.chart.events": "{count, plural, one {# event} other {# events}}: {events}",
   "design.chart.table": "Show the data as a table",
   "design.chart.time": "Time",
   "design.chart.noValue": "No data",

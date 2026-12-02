@@ -392,6 +392,11 @@ func TestBeneathNeverFollowsLinks(t *testing.T) {
 	if _, err := view.Stat(ctx, "/srv/racksail/accounts/a/uploads"); !errors.Is(err, system.ErrNotFound) {
 		t.Errorf("after removing: %v", err)
 	}
+	// Removing what isn't there, even where a directory above it is
+	// missing too, removes nothing.
+	if err := view.RemoveAll(ctx, "/srv/racksail/accounts/a/uploads/build/tmp"); err != nil {
+		t.Errorf("removing under a missing directory: %v", err)
+	}
 
 	// A FIFO an account planted where a file was expected is refused at
 	// once instead of holding the agent.
