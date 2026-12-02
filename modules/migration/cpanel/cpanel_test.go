@@ -194,6 +194,12 @@ func TestScanUploaded(t *testing.T) {
 					t.Errorf("no %s among %v", key, keys)
 				}
 			}
+			// wordpress was made with database prefixing off, and comes over
+			// as mysql.sql has it all the same.
+			if u := find(items, "database_user:wordpress"); u == nil || len(u.DatabaseUser.Grants) != 1 ||
+				u.DatabaseUser.Grants[0].Database != "database:acme_wp" || !slices.Equal(u.DatabaseUser.Grants[0].Privileges, []string{"SELECT"}) {
+				t.Errorf("wordpress: %+v", u)
+			}
 			if site := find(items, "site:example.com"); site != nil {
 				if site.Site.RuntimeVersion != "8.1" || !slices.Contains(site.Site.Aliases, "www.example.com") || site.Site.Certificate != "certificate:example.com" {
 					t.Errorf("example.com: %+v", site.Site)
@@ -253,6 +259,9 @@ func TestScanUploaded(t *testing.T) {
 			}
 			if h := got["database_user:acme_wp passwordHash"]; h != "*02C9A294B198A7CA52D0A0069FC975EB6A1AB7B7" {
 				t.Errorf("acme_wp's hash: %q", h)
+			}
+			if h := got["database_user:wordpress passwordHash"]; h != "*9B500343BC52E2911172EB52AE5CF4847604C6E5" {
+				t.Errorf("wordpress's hash: %q", h)
 			}
 			if k := got["certificate:example.com key"]; !strings.Contains(k, "PRIVATE KEY") {
 				t.Errorf("the certificate's key: %q", k)

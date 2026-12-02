@@ -50,7 +50,7 @@ Each **Copy the data** has pkgacct make each chosen account's archive anew and c
 | Main domains, addon domains, subdomains and parked domains | Sites, with their document roots from the account's userdata; parked domains and `www.` names are the main domain's aliases, and an addon domain keeps the subdomain cPanel made for it as an alias |
 | MultiPHP versions | Each site's PHP version, such as 8.1 for `ea-php81` |
 | `.htaccess` files | The native stack, or the Apache-compatible stack when they need Apache, with the password files of the directories Directory Privacy protects |
-| MySQL databases and users | Databases from the archive's dumps, and users with their hosts, grants and password hashes from `mysql.sql`, or, live, from the server's MySQL |
+| MySQL databases and users | Databases from the archive's dumps, and users with their hosts, grants and password hashes from `mysql.sql`, those named without the account's prefix among them, or, live, from the server's MySQL |
 | Mail domains and mailboxes | The same, with the mailboxes' mail, quotas and password hashes |
 | Forwarders and default addresses | Aliases, and a domain's catch-all when its default address forwards to an address |
 | Autoresponders | Automatic replies, with their subjects, text and dates |
