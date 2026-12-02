@@ -645,7 +645,7 @@ var EnsureRoot = agent.Register(agent.Def[EnsureRootInput, EnsureRootOutput]{
 		log := tail(string(out.Stdout)+string(out.Stderr), 4096)
 		if err != nil {
 			cache.RemoveAll(context.WithoutCancel(ctx), staging)
-			return EnsureRootOutput{Log: log}, ErrRootFailed.Wrap(err, "debian", deb.Version, "reason", err.Error())
+			return EnsureRootOutput{Log: log}, ErrRootFailed.Wrap(err, "debian", deb.Version, "reason", rootFailure(err))
 		}
 		if _, err := cache.Stat(ctx, rootStamp(name)); err == nil {
 			// Another call made the root meanwhile.
@@ -733,6 +733,16 @@ func mmdebstrapCommand(deb *DebianRelease, arch, target string) system.Command {
 		"deb [check-valid-until=no] "+snapshotURL("debian", deb.Snapshot)+" "+deb.Codename+" main",
 		"deb [check-valid-until=no] "+snapshotURL("debian-security", deb.Snapshot)+" "+deb.Security+" main")
 	return system.Command{Path: programMmdebstrap, Args: args, Timeout: 2 * time.Hour, MaxOutput: 1 << 20}
+}
+
+// rootFailure says why mmdebstrap failed. It reports each step on
+// standard error as it goes, so the reason is at the end of it.
+func rootFailure(err error) string {
+	var exit *system.ExitError
+	if !errors.As(err, &exit) {
+		return err.Error()
+	}
+	return fmt.Sprintf("mmdebstrap exited with status %d: %s", exit.ExitCode, tail(strings.TrimSpace(exit.Stderr), 512))
 }
 
 func tail(s string, n int) string {
