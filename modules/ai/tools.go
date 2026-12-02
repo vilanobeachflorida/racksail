@@ -34,11 +34,12 @@ type Tool struct {
 	Destructive bool       `json:"destructive,omitempty" doc:"Whether it removes data"`
 	// Approval says every call needs the person's approval, in auto mode
 	// too, and AsksFor the fields that make a call need it: they route mail
-	// to, send data to or fetch from an address the call names. Calls whose
-	// arguments don't show all they change, such as a restore's or an
-	// add-on kind's, always need it.
+	// to, send data to or fetch from an address the call names, or accept
+	// something for the person, such as a license. Calls whose arguments
+	// don't show all they change, such as a restore's or an add-on kind's,
+	// always need it.
 	Approval bool     `json:"approval,omitempty" doc:"Whether every call needs your approval, in auto mode too: what it changes routes mail or reaches addresses its arguments name, or isn't all in its arguments, as with a restore or an add-on's kind"`
-	AsksFor  []string `json:"asksFor,omitempty" doc:"The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names"`
+	AsksFor  []string `json:"asksFor,omitempty" doc:"The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names, or accept something for you, such as a license"`
 	// Schema is what the tool takes: the operation's path and query
 	// parameters, and its body under body.
 	Schema json.RawMessage `json:"schema" doc:"What it takes, as a JSON schema: the operation's parameters, and its body under body"`

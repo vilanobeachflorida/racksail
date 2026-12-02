@@ -623,17 +623,12 @@ func (e *engine) systemPrompt(ctx context.Context, t *turn, set settings, offere
 	return b.String()
 }
 
-// hints are the modules' descriptions of the kinds of the tools offered.
+// hints are the modules' descriptions of the tools offered.
 func (e *engine) hints(svc *modules.Services, offered []Tool) string {
 	if svc == nil || svc.Modules == nil {
 		return ""
 	}
-	kinds := map[string]bool{}
-	for _, t := range offered {
-		if t.Kind != "" {
-			kinds[t.Kind] = true
-		}
-	}
+	about := subjectsOf(offered)
 	var b strings.Builder
 	for _, mod := range svc.Modules.Registry().All() {
 		hp, ok := mod.(modules.HintProvider)
@@ -641,10 +636,10 @@ func (e *engine) hints(svc *modules.Services, offered []Tool) string {
 			continue
 		}
 		for _, h := range hp.Hints() {
-			if !kinds[h.Kind] {
+			name, ok := about.hint(mod.Manifest().ID, h)
+			if !ok {
 				continue
 			}
-			name := h.Kind
 			if h.Action != "" {
 				name += " " + h.Action
 			}
@@ -652,6 +647,32 @@ func (e *engine) hints(svc *modules.Services, offered []Tool) string {
 		}
 	}
 	return b.String()
+}
+
+// toolSubjects are the kinds and the groups of a set of tools, which
+// decide the hints that go with them.
+type toolSubjects struct{ kinds, groups map[string]bool }
+
+func subjectsOf(tools []Tool) toolSubjects {
+	s := toolSubjects{kinds: map[string]bool{}, groups: map[string]bool{}}
+	for _, t := range tools {
+		if t.Kind != "" {
+			s.kinds[t.Kind] = true
+		}
+		s.groups[t.Group] = true
+	}
+	return s
+}
+
+// hint says whether a module's hint goes with the tools, and the name a
+// model reads it under: a hint about a kind goes with the kind's tools,
+// whichever module gives it, and one without a kind, about the module's
+// operations, with the module's own tools.
+func (s toolSubjects) hint(module string, h modules.Hint) (string, bool) {
+	if h.Kind == "" {
+		return module, s.groups[module]
+	}
+	return h.Kind, s.kinds[h.Kind]
 }
 
 // toolSpecs are the tools a round offers the model: the internal ones and
@@ -726,9 +747,10 @@ func (e *engine) call(ctx context.Context, t *turn, set settings, all, offered [
 		return callOutcome{message: Message{Role: RoleTool, Tool: &tr, Text: text, Cards: cards, Created: e.m.clock()}}
 	}
 	// Why a tool failed can echo what came from outside, such as a
-	// resource's name or a server's answer, so it reaches the model as data.
+	// resource's name or a server's answer, so it reaches the model as data,
+	// without secrets.
 	failed := func(err string) callOutcome {
-		return result(ToolResult{Risk: store.RiskRead, State: CallFailed, Error: err}, "The tool failed: "+wrapData("error", err))
+		return result(ToolResult{Risk: store.RiskRead, State: CallFailed, Error: err}, failureText(red, err))
 	}
 	var args map[string]json.RawMessage
 	if err := json.Unmarshal(argumentsOrEmpty(call.Arguments), &args); err != nil {
@@ -850,7 +872,7 @@ func (e *engine) dispatchResult(ctx context.Context, tool Tool, args map[string]
 	result func(ToolResult, string, ...Card) callOutcome) callOutcome {
 	status, body, err := e.dispatch(ctx, tool, args, dryRun)
 	if err != nil {
-		return result(ToolResult{Risk: tool.Risk, State: CallFailed, Error: err.Error()}, "The tool failed: "+wrapData("error", err.Error()))
+		return result(ToolResult{Risk: tool.Risk, State: CallFailed, Error: err.Error()}, failureText(red, err.Error()))
 	}
 	clean := red.JSON(body)
 	tr := ToolResult{Risk: tool.Risk, Status: status, State: CallDone}
@@ -928,6 +950,12 @@ func (g *reachGuard) refusal() (string, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.what, g.what != ""
+}
+
+// failureText tells the model why a tool failed: the reason, which can
+// echo what came from outside, marked as data and without secrets.
+func failureText(red *redactor, reason string) string {
+	return "The tool failed: " + wrapData("error", red.Text(reason))
 }
 
 // wrapData marks what came from outside the model's instructions as data.
