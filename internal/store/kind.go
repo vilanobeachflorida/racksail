@@ -568,11 +568,21 @@ func (k *KindOf[S, T]) Default(ctx context.Context, r *Resource) error {
 	if k.defaults == nil {
 		return nil
 	}
+	// Decoding drops the fields S doesn't have, so a misspelled one would
+	// be gone before Validate saw it; it is refused here instead, as it is
+	// for kinds without defaults. Fields the defaults fill in may still be
+	// missing, so only unknown ones count yet.
+	fields := validateDocument(k.spec, r.Spec, "spec")
+	if unknown := slices.DeleteFunc(slices.Clone(fields), func(f i18n.FieldError) bool {
+		return f.Code != i18n.ErrUnknownName.Code
+	}); len(unknown) > 0 {
+		return i18n.Invalid(unknown...)
+	}
 	obj, err := k.Decode(r)
 	if err != nil {
 		// A spec whose fields have the wrong types can't be defaulted, so
 		// it is refused here, naming the fields, as Validate would.
-		if fields := validateDocument(k.spec, r.Spec, "spec"); len(fields) > 0 {
+		if len(fields) > 0 {
 			return i18n.Invalid(fields...)
 		}
 		return i18n.Invalid(i18n.Field("spec", i18n.ErrBadValue, "reason", "the spec doesn't match the kind's schema"))

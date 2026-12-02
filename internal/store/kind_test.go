@@ -380,6 +380,33 @@ func TestKindValidateAndDefaults(t *testing.T) {
 	}
 }
 
+// Filling in defaults decodes the spec, which drops what the kind has no
+// field for, so a misspelled field is refused first, as Validate refuses it
+// for kinds without defaults, rather than vanish unseen. A field that is
+// missing is left for Validate, since defaults may fill it in.
+func TestDefaultsKeepNoMisspelledField(t *testing.T) {
+	k := testSiteKind()
+	ctx := context.Background()
+	acct := AccountScope(NewID("acct"))
+	misspelled := `{"domains":["a.example"],"runtme":"php"}`
+	r := &Resource{Meta: Meta{ID: NewID("tsite"), Kind: "test.site", Scope: acct}, Spec: json.RawMessage(misspelled)}
+	err := k.Default(ctx, r)
+	var e *i18n.Error
+	if !errors.As(err, &e) || len(e.Fields) != 1 || e.Fields[0].Path != "spec.runtme" || e.Fields[0].Code != i18n.ErrUnknownName.Code {
+		t.Errorf("a misspelled field = %v", err)
+	}
+	if string(r.Spec) != misspelled {
+		t.Errorf("the refused spec became %s", r.Spec)
+	}
+	r = &Resource{Meta: Meta{ID: NewID("tsite"), Kind: "test.site", Scope: acct}, Spec: json.RawMessage(`{}`)}
+	if err := k.Default(ctx, r); err != nil {
+		t.Fatalf("a spec missing its domains: %v", err)
+	}
+	if obj, err := k.Decode(r); err != nil || obj.Spec.Runtime != "static" {
+		t.Errorf("defaulted to %s, %v", r.Spec, err)
+	}
+}
+
 func TestEventNames(t *testing.T) {
 	tests := map[string]string{
 		"deploy":         "web.site.deployed",
