@@ -28,7 +28,7 @@ make dev
 make check
 ```
 
-It runs gofmt, go vet and staticcheck (for darwin and Linux), builds for darwin, linux/amd64 and linux/arm64, the Go tests, and the UI's type check, lint, tests and build. A pull request needs it to pass on Linux and macOS. CI also runs `make test-race` and `make docs`.
+It runs gofmt, go vet and staticcheck (for darwin and Linux), builds for darwin, linux/amd64 and linux/arm64, the Go tests, the UI's type check, lint, tests and build, the add-on SDKs' tests, the official add-ons' vet, staticcheck and tests, the FOSSBilling server manager's tests and the end-to-end suites' own tools. A pull request needs it to pass on Linux and macOS. CI also runs more, such as `make test-race`, the end-to-end suites, the budgets and `make docs`; [Developing Racksail](https://vilanobeachflorida.github.io/racksail/architecture/development/#check-your-work) lists all of it, and `make help` lists every target.
 
 Other useful targets:
 

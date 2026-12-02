@@ -48,6 +48,7 @@ It runs gofmt, go vet and staticcheck for macOS and Linux, builds for darwin, li
 | `make catalog-check` | Every item of the official catalog |
 | `make e2e-local` | The end-to-end suites against `racksail dev`; CI also compares every screen with its visual baseline |
 | `make e2e-journeys` | What people do with the panel from start to finish, from the first-boot wizard to a migration, each journey against a `racksail dev` of its own |
+| `make budgets` | `racksail dev` filled with realistic data, with every module off, with web hosting on and with everything on: each start answering within 5 seconds, every list and get within 100 ms at the 95th percentile, and idle memory, measured on Linux, under 100, 250 and 500 MB |
 | `make e2e-pseudo` | Every screen in the pseudo-locales en-XA and ar-XB: text that skipped the message catalogs, layouts that can't take longer text, and right-to-left layouts that don't mirror |
 | `make ci-lint` | The workflows, with actionlint, and the shell scripts, with shellcheck |
 

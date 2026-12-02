@@ -72,7 +72,7 @@ make dev
 
 | Command | What it does |
 |---|---|
-| `make check` | What a pull request must pass: formatting, vet and staticcheck, builds for darwin and Linux, the Go tests, the UI's checks and build, and the tests of the add-on SDKs, the official add-ons and the FOSSBilling server manager. CI also runs the Go tests with the race detector, the end-to-end suites and the dependency checks, and builds the docs |
+| `make check` | What a pull request must pass: formatting, vet and staticcheck, builds for darwin and Linux, the Go tests, the UI's checks and build, the tests of the add-on SDKs, the official add-ons and the FOSSBilling server manager, and the end-to-end suites' own tools. CI also runs the Go tests with the race detector, the end-to-end suites, the resource and performance budgets and the dependency checks, and builds the docs |
 | `make build` | Builds the UI and `bin/racksail` with the UI embedded |
 | `make gen` | Regenerates the OpenAPI documents and the UI's generated types and theme |
 | `make docs` | Builds the documentation site |
