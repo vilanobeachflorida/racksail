@@ -134,22 +134,24 @@ func (s *Server) Code() string { return s.code[:4] + "-" + s.code[4:] }
 // when the browser mode stops.
 func (s *Server) Updates() <-chan string { return s.updates }
 
-// newCode makes a code of eight characters from an alphabet without
-// characters people mix up.
+// codeAlphabet leaves out the characters people mix up, 0 and O, 1 and I,
+// so a code has none of them to be read as another.
+const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+// newCode makes a code of eight characters from codeAlphabet.
 func newCode() (string, error) {
 	b := make([]byte, 5)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
-	enc := base32.NewEncoding("ABCDEFGHJKLMNPQRSTUVWXYZ23456789").WithPadding(base32.NoPadding)
+	enc := base32.NewEncoding(codeAlphabet).WithPadding(base32.NoPadding)
 	return enc.EncodeToString(b), nil
 }
 
 // normalizeCode reads a code the way people type it: any case, with or
 // without the dash and spaces.
 func normalizeCode(c string) string {
-	c = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(c))
-	return strings.NewReplacer("0", "O", "1", "I").Replace(c)
+	return strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(c))
 }
 
 // selfSigned makes the certificate the browser mode serves, valid for a day,
