@@ -289,3 +289,69 @@ func TestReleasesPassTheAgentProtocol(t *testing.T) {
 		}
 	}
 }
+
+// TestKeptVendorKeysAreCheckedAgain puts another key in the place of one
+// InstallVendorKey kept, as whatever can write the panel's settings could:
+// the PostgreSQL repository and the vendors' archives refuse it, and
+// InstallVendorKey fetches the vendor's own again.
+func TestKeptVendorKeysAreCheckedAgain(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	other := newSimVendor()
+	if other.fingerprint == "" || other.fingerprint == simVendor.fingerprint {
+		t.Fatal("there's no other key to put in the vendors' place")
+	}
+	keep := func(name string) {
+		t.Helper()
+		if _, err := InstallVendorKey.Call(ctx, te.Agent, VendorKeyInput{Key: name}, agent.CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	replace := func(name string) {
+		t.Helper()
+		if err := te.Machine.Backend().Files.WriteFile(ctx, keyPath(name), other.armored, 0o644, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	keep("pgdg")
+	if _, err := EnsurePostgresRepository.Call(ctx, te.Agent, RepositoryInput{}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	rendered, err := pgdgSource(simVendor.armored).Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	replace("pgdg")
+	if res, err := EnsurePostgresRepository.Call(ctx, te.Agent, RepositoryInput{}, agent.CallOptions{Check: true}); err != nil || !res.Changed {
+		t.Errorf("the preview with another key kept = %+v, %v", res, err)
+	}
+	if _, err := EnsurePostgresRepository.Call(ctx, te.Agent, RepositoryInput{}, agent.CallOptions{}); !ErrVendorKey.Is(err) {
+		t.Errorf("the repository with another key kept: %v", err)
+	}
+	if key := te.readFile(t, rendered.KeyPath); key != string(simVendor.armored) {
+		t.Errorf("apt was given another key:\n%s", key)
+	}
+	keep("pgdg")
+	if key := te.readFile(t, keyPath("pgdg")); key != string(simVendor.armored) {
+		t.Error("the vendor's key wasn't fetched again")
+	}
+	if res, err := EnsurePostgresRepository.Call(ctx, te.Agent, RepositoryInput{}, agent.CallOptions{}); err != nil || res.Changed {
+		t.Errorf("the repository once the key is the vendor's again = %+v, %v", res, err)
+	}
+
+	// The vendors' archives are checked with the pinned key alone.
+	keep("mysql")
+	replace("mysql")
+	in := ReleaseInput{Engine: engineMySQL, Version: "8.4"}
+	if _, err := InstallRelease.Call(ctx, te.Agent, in, agent.CallOptions{}); !ErrVendorKey.Is(err) {
+		t.Errorf("an archive checked with another key: %v", err)
+	}
+	if dir, _ := releaseDirs(*releaseOf(engineMySQL, "8.4")); te.exists(dir) {
+		t.Error("the archive was unpacked")
+	}
+	keep("mysql")
+	if _, err := InstallRelease.Call(ctx, te.Agent, in, agent.CallOptions{}); err != nil {
+		t.Errorf("the archive with the vendor's key: %v", err)
+	}
+}
