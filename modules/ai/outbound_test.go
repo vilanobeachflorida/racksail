@@ -225,11 +225,10 @@ func fieldFormats(raw json.RawMessage, components map[string]json.RawMessage, pr
 	}
 }
 
-// Every field of a change the assistant may make that names an address
-// or a host either makes the call wait for the person's approval, keeps
-// the tool from being offered, or is one checked to send nothing
-// anywhere a call could choose.
-func TestAddressFieldsAreAccountedFor(t *testing.T) {
+// bodyFields lists the body fields of every tool of the whole API, by
+// tool, with their schema formats, as schemaPaths walks them.
+func bodyFields(t *testing.T) ([]Tool, map[string]map[string]string) {
+	t.Helper()
 	tools, raw := generatedTools(t)
 	var doc struct {
 		Paths      map[string]map[string]json.RawMessage `json:"paths"`
@@ -240,11 +239,8 @@ func TestAddressFieldsAreAccountedFor(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	used := map[string]bool{}
+	out := map[string]map[string]string{}
 	for _, tool := range tools {
-		if !tool.Mutating || tool.Risk == store.RiskRead || tool.Approval {
-			continue
-		}
 		var op struct {
 			RequestBody struct {
 				Content map[string]struct {
@@ -255,31 +251,60 @@ func TestAddressFieldsAreAccountedFor(t *testing.T) {
 		_ = json.Unmarshal(doc.Paths[tool.Path][strings.ToLower(tool.Method)], &op)
 		fields := map[string]string{}
 		fieldFormats(op.RequestBody.Content["application/json"].Schema, doc.Components.Schemas, "body", 0, nil, fields)
-		for path, format := range fields {
+		out[tool.Name] = fields
+	}
+	return tools, out
+}
+
+// changeFields calls fn with every body field of the tools that change
+// something without asking every time, with the field's own name and its
+// schema format.
+func changeFields(t *testing.T, fn func(tool Tool, path, leaf, format string)) {
+	t.Helper()
+	tools, fields := bodyFields(t)
+	for _, tool := range tools {
+		if !tool.Mutating || tool.Risk == store.RiskRead || tool.Approval {
+			continue
+		}
+		for path, format := range fields[tool.Name] {
 			leaf := path[strings.LastIndexByte(path, '.')+1:]
-			leaf = strings.TrimSuffix(leaf, "[]")
-			if path == "body.server" || (!addressField.MatchString(leaf) && !slices.Contains(addressFormats, format)) {
-				continue
-			}
-			if covered(tool.AsksFor, path) {
-				continue
-			}
-			on := tool.Kind
-			if on == "" {
-				on = tool.Name
-			}
-			reviewed := false
-			for key := range reachesNothing {
-				k, field, _ := strings.Cut(key, " ")
-				if (k == on || k == tool.Name) && within(path, field) {
-					reviewed, used[key] = true, true
-				}
-			}
-			if !reviewed {
-				t.Errorf("%s takes %s, which sounds like an address: make it ask or deny it in reachRules, or say in reachesNothing why it sends nothing", tool.Name, path)
-			}
+			fn(tool, path, strings.TrimSuffix(leaf, "[]"), format)
 		}
 	}
+}
+
+// reviewedField reports whether a list of fields checked by hand, keyed by
+// the kind or operation and the end of their path, names a tool's field,
+// and marks the entries that do as used.
+func reviewedField(reviewed map[string]string, used map[string]bool, tool Tool, path string) bool {
+	on := tool.Kind
+	if on == "" {
+		on = tool.Name
+	}
+	found := false
+	for key := range reviewed {
+		k, field, _ := strings.Cut(key, " ")
+		if (k == on || k == tool.Name) && within(path, field) {
+			found, used[key] = true, true
+		}
+	}
+	return found
+}
+
+// Every field of a change the assistant may make that names an address
+// or a host either makes the call wait for the person's approval, keeps
+// the tool from being offered, or is one checked to send nothing
+// anywhere a call could choose.
+func TestAddressFieldsAreAccountedFor(t *testing.T) {
+	used := map[string]bool{}
+	changeFields(t, func(tool Tool, path, leaf, format string) {
+		if path == "body.server" || (!addressField.MatchString(leaf) && !slices.Contains(addressFormats, format)) || covered(tool.AsksFor, path) {
+			return
+		}
+		if !reviewedField(reachesNothing, used, tool, path) {
+			t.Errorf("%s takes %s, which sounds like an address: make it ask or deny it in reachRules, or say in reachesNothing why it sends nothing", tool.Name, path)
+		}
+	})
 	for key := range reachesNothing {
 		if !used[key] {
 			t.Errorf("reachesNothing lists %q, which no tool's field matches any more", key)

@@ -77,9 +77,10 @@ func (m *Module) registerMCP(a huma.API, svc *modules.Services, base string) {
 		Summary: "Talk to the MCP server",
 		Description: "The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with " +
 			"the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools that change " +
-			"something take dryRun, to preview the change as a change set first; those that route mail or reach an address they name, or bring back " +
-			"what the call doesn't show, are only previewed. Tools that send email or requests of someone's choosing, run commands, or submit, apply " +
-			"or undo change sets are never offered.",
+			"something take dryRun, to preview the change as a change set first; those that route mail or reach an address they name, run a command " +
+			"or let in a key, a person or an address they name, set a secret, or bring back what the call doesn't show, are only previewed. Tools " +
+			"that send email or requests of someone's choosing, open a terminal or run a command the call names, or submit, apply or undo change " +
+			"sets are never offered.",
 		RequestBody: &huma.RequestBody{Required: true, Description: "A JSON-RPC message, or a batch of them", Content: map[string]*huma.MediaType{
 			"application/json": {Schema: &huma.Schema{Type: huma.TypeObject, Description: "A JSON-RPC 2.0 request, notification or response, or an array of them"}},
 		}},
@@ -266,6 +267,11 @@ func mcpSchema(t Tool) json.RawMessage {
 	return raw
 }
 
+// mcpAsks says why the MCP server only previews a change whose own
+// arguments ask.
+const mcpAsks = "This change routes mail to or reaches an address it names, runs a command or lets in a key, a person or an address it names, " +
+	"sets a secret, or brings back what the call doesn't show"
+
 // mcpCall runs a tool for an MCP client.
 func (m *Module) mcpCall(ctx context.Context, svc *modules.Services, actor *auth.Actor, p party, name string, args map[string]json.RawMessage) (map[string]any, error) {
 	red := newRedactor()
@@ -314,12 +320,13 @@ func (m *Module) mcpCall(ctx context.Context, svc *modules.Services, actor *auth
 		_ = json.Unmarshal(raw, &dryRun)
 		delete(args, "dryRun")
 	}
-	// A change that routes mail, reaches an address it names or brings
-	// back what the call doesn't show is only ever previewed here: the
-	// person applies its change set in the panel, as no tool applies one.
+	// A change that routes mail, reaches an address it names, runs a
+	// command or lets someone in, sets a secret or brings back what the
+	// call doesn't show is only ever previewed here: the person applies its
+	// change set in the panel, as no tool applies one.
 	asks := tool.asks(args)
 	if asks && !tool.DryRun {
-		return text("This change routes mail to or reaches an address it names, or brings back what the call doesn't show, so it needs your approval in the panel; it didn't run.", true), nil
+		return text(mcpAsks+", so it needs your approval in the panel; it didn't run.", true), nil
 	}
 	// A change that runs is judged by what its change set holds once
 	// planned, before anything is written, as composite operations make
@@ -332,7 +339,7 @@ func (m *Module) mcpCall(ctx context.Context, svc *modules.Services, actor *auth
 		call = api.WithPlanCheck(ctx, guard.check)
 	}
 	status, body, err := m.chat.dispatch(call, tool, args, preview)
-	why := "This change routes mail to or reaches an address it names, or brings back what the call doesn't show"
+	why := mcpAsks
 	if what, refused := guard.refusal(); refused && err == nil {
 		why = "This change holds " + what + ", which needs your approval"
 		if !tool.DryRun {

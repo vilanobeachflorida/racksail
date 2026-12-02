@@ -2551,11 +2551,11 @@
         "additionalProperties": false,
         "properties": {
           "approval": {
-            "description": "Whether every call needs your approval, in auto mode too: what it changes routes mail or reaches addresses its arguments name, or isn't all in its arguments, as with a restore or an add-on's kind",
+            "description": "Whether every call needs your approval, in auto mode too: what it changes routes mail, reaches addresses its arguments name or makes new ways in, or isn't all in its arguments, as with a restore or an add-on's kind",
             "type": "boolean"
           },
           "asksFor": {
-            "description": "The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names",
+            "description": "The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names, run a command it names, let in a key or an address it names, or set a secret",
             "items": {
               "type": "string"
             },
@@ -76702,7 +76702,7 @@
     },
     "/api/v1/ai/mcp": {
       "post": {
-        "description": "The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools that change something take dryRun, to preview the change as a change set first; those that route mail or reach an address they name, or bring back what the call doesn't show, are only previewed. Tools that send email or requests of someone's choosing, run commands, or submit, apply or undo change sets are never offered.",
+        "description": "The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools that change something take dryRun, to preview the change as a change set first; those that route mail or reach an address they name, run a command or let in a key, a person or an address they name, set a secret, or bring back what the call doesn't show, are only previewed. Tools that send email or requests of someone's choosing, open a terminal or run a command the call names, or submit, apply or undo change sets are never offered.",
         "operationId": "callAiMcp",
         "parameters": [
           {
