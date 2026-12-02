@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"runtime"
 	"slices"
@@ -248,7 +249,7 @@ func TestMeasureLeavesUnsizedOnlyWhatDuCantFinish(t *testing.T) {
 		}
 		return out, nil
 	}
-	sizes, err := measurePaths(context.Background(), paths, du)
+	sizes, err := measurePaths(context.Background(), [][]string{paths}, du)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +270,7 @@ func TestMeasureLeavesUnsizedOnlyWhatDuCantFinish(t *testing.T) {
 	calls = nil
 	ctx, cancel := context.WithTimeout(context.Background(), duRetryRoom+remote.RunTimeout-time.Minute)
 	defer cancel()
-	if sizes, err = measurePaths(ctx, paths, du); err != nil {
+	if sizes, err = measurePaths(ctx, [][]string{paths}, du); err != nil {
 		t.Fatal(err)
 	}
 	if len(calls) != 3 || len(sizes) != duBatch {
@@ -337,7 +338,7 @@ func TestMeasureKeepsTheTimeOfTheBatchesToCome(t *testing.T) {
 		return out, nil
 	}
 	ctx := clockContext{Context: context.Background(), deadline: start.Add(2 * time.Hour)}
-	sizes, err := measurePaths(ctx, paths, du)
+	sizes, err := measurePaths(ctx, [][]string{paths}, du)
 	if err != nil {
 		t.Fatalf("the scan ran out of time measuring: %v", err)
 	}
@@ -357,11 +358,53 @@ func TestMeasureKeepsTheTimeOfTheBatchesToCome(t *testing.T) {
 	// those du can't finish alone.
 	clock, batches, again = start, 0, 0
 	ctx.deadline = start.Add(6 * time.Hour)
-	if sizes, err = measurePaths(ctx, paths, du); err != nil {
+	if sizes, err = measurePaths(ctx, [][]string{paths}, du); err != nil {
 		t.Fatal(err)
 	}
 	if again != len(paths) || len(sizes) != len(paths)-len(slow) {
 		t.Errorf("with six hours, du measured %d paths again and sized %d", again, len(sizes))
+	}
+
+	// The apps' folders and the VMs' disk images are measured before the
+	// shares, each in batches of their own, but none of them again before
+	// every share's batch had its du: here measuring them again would have
+	// left the shares' batches less time than they take.
+	var others, shares []string
+	for i := range 2 * duBatch {
+		others = append(others, fmt.Sprintf("/mnt/cache/appdata/app%03d", i))
+		if i%duBatch == 3 {
+			slow[others[i]] = true
+		}
+	}
+	shares = paths[:5*duBatch]
+	var order []string
+	clock, batches, again = start, 0, 0
+	ctx.deadline = start.Add(2 * time.Hour)
+	traced := func(ctx context.Context, batch []string) (map[string]int64, error) {
+		kind := "share"
+		if strings.HasPrefix(batch[0], "/mnt/cache/") {
+			kind = "app"
+		}
+		if len(batch) == 1 {
+			kind += " again"
+		}
+		order = append(order, kind)
+		return du(ctx, batch)
+	}
+	if sizes, err = measurePaths(ctx, [][]string{others, shares}, traced); err != nil {
+		t.Fatalf("the scan ran out of time measuring the shares: %v", err)
+	}
+	if want := []string{"app", "app", "share", "share", "share", "share", "share"}; len(order) < len(want) || !slices.Equal(order[:len(want)], want) {
+		t.Errorf("du measured %q", order)
+	}
+	if left := ctx.deadline.Sub(clock); left < duRetryRoom {
+		t.Errorf("measuring left the scan %s", left)
+	}
+	// The time left measures the first apps' paths again, up to the slow
+	// one, and no share's.
+	sized := slices.Sorted(maps.Keys(sizes))
+	if again != 4 || order[len(order)-1] != "app again" || !slices.Equal(sized, others[:3]) {
+		t.Errorf("du measured %q and sized %q", order, sized)
 	}
 }
 

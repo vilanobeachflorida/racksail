@@ -557,14 +557,9 @@ func (r sshFiles) read(ctx context.Context) (Files, error) {
 	// images first, then the shares, so a share too large to measure in
 	// time leaves no VM behind unmeasured.
 	shares, others := sizedPaths(f)
-	if f.Sizes, err = r.measure(ctx, others); err != nil {
+	if f.Sizes, err = r.measure(ctx, others, shares); err != nil {
 		return Files{}, err
 	}
-	sizes, err := r.measure(ctx, shares)
-	if err != nil {
-		return Files{}, err
-	}
-	maps.Copy(f.Sizes, sizes)
 	return f, nil
 }
 
@@ -613,9 +608,9 @@ const duBatch = 20
 // their own leaves for what the scan does once the shares are measured.
 const duRetryRoom = 30 * time.Minute
 
-// measure sizes paths of the server with du.
-func (r sshFiles) measure(ctx context.Context, paths []string) (map[string]int64, error) {
-	return measurePaths(ctx, paths, r.du)
+// measure sizes groups of paths of the server with du.
+func (r sshFiles) measure(ctx context.Context, groups ...[]string) (map[string]int64, error) {
+	return measurePaths(ctx, groups, r.du)
 }
 
 // du sizes paths with one du on the server. A path du can't read, as while
@@ -635,26 +630,31 @@ func (r sshFiles) du(ctx context.Context, paths []string) (map[string]int64, err
 	return out, nil
 }
 
-// measurePaths sizes paths in batches with du. Once every batch has had
-// its du, the paths of those du couldn't finish are measured each on its
-// own while the scan has time for one more du that can't finish, which
-// takes as long as a command may, and for what it does after the shares.
-// Only what du can't finish alone is left unsized, for the plan to say,
-// rather than every path of its batch, and measuring again never takes the
-// time a batch still to come needs, which would fail the scan.
-func measurePaths(ctx context.Context, paths []string, du func(context.Context, []string) (map[string]int64, error)) (map[string]int64, error) {
+// measurePaths sizes groups of paths in batches with du, in the order
+// given, each group's batches of its own paths alone, so a path du can't
+// finish leaves no other group's unsized. Once every batch of every group
+// has had its du, the paths of those du couldn't finish are measured each
+// on its own, the first group's first, while the scan has time for one
+// more du that can't finish, which takes as long as a command may, and for
+// what it does after measuring. Only what du can't finish alone is left
+// unsized, for the plan to say, rather than every path of its batch, and
+// measuring again never takes the time a batch still to come needs, which
+// would fail the scan.
+func measurePaths(ctx context.Context, groups [][]string, du func(context.Context, []string) (map[string]int64, error)) (map[string]int64, error) {
 	out := map[string]int64{}
 	var again []string
-	for _, batch := range duBatches(paths, duBatch) {
-		sizes, err := du(ctx, batch)
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		switch {
-		case err == nil:
-			maps.Copy(out, sizes)
-		case len(batch) > 1:
-			again = append(again, batch...)
+	for _, paths := range groups {
+		for _, batch := range duBatches(paths, duBatch) {
+			sizes, err := du(ctx, batch)
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			switch {
+			case err == nil:
+				maps.Copy(out, sizes)
+			case len(batch) > 1:
+				again = append(again, batch...)
+			}
 		}
 	}
 	for _, p := range again {
