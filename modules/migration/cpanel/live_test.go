@@ -261,7 +261,7 @@ func TestLiveTransfer(t *testing.T) {
 
 // A copy has pkgacct pack what the items chosen of the account need: the
 // home for mail and sites, the databases for their dumps, and neither
-// for a certificate, which is among the settings.
+// for a certificate, whose chain is written from the settings.
 func TestLivePacksWhatIsChosen(t *testing.T) {
 	defer func(every time.Duration) { pollEvery = every }(pollEvery)
 	pollEvery = time.Millisecond
@@ -280,7 +280,7 @@ func TestLivePacksWhatIsChosen(t *testing.T) {
 	}{
 		{[]string{"mailbox:jo@example.com"}, false, true},
 		{[]string{"database:acme_wp"}, true, false},
-		{[]string{"certificate:example.com"}, true, true},
+		{[]string{"certificate:example.com", "database:acme_wp"}, true, false},
 		{[]string{"site:example.com", "database:acme_shop"}, false, false},
 	} {
 		var chosen []capabilities.ArchiveItem
@@ -994,7 +994,8 @@ func TestLiveScanAccounts(t *testing.T) {
 }
 
 // Live, a certificate's chain is written from the settings the scan
-// copied, with the CA bundle beside it, as it is from an archive.
+// copied, with the CA bundle beside it, as it is from an archive, so a
+// copy of a certificate alone has pkgacct pack nothing.
 func TestLiveCertificateChain(t *testing.T) {
 	defer func(every time.Duration) { pollEvery = every }(pollEvery)
 	pollEvery = time.Millisecond
@@ -1011,7 +1012,12 @@ func TestLiveCertificateChain(t *testing.T) {
 		t.Fatal("no certificate:example.com")
 	}
 	imp := l.open(t, 1<<30)
-	tr := transfersOf(t, imp, []capabilities.ArchiveItem{*cert})["certificate:example.com pem"]
+	ts := transfersOf(t, imp, []capabilities.ArchiveItem{*cert})
+	tr, ok := ts["certificate:example.com pem"]
+	if len(ts) != 1 || !ok || tr.Archive != "" || !imp.Copies(tr) {
+		t.Fatalf("the transfers of a certificate alone: %+v", ts)
+	}
+	started := len(l.sim.Started())
 	dest := remote.StagingDir(l.id) + "/acme/certificate/example.com.pem"
 	write := func(ctx context.Context, data []byte) error {
 		return remote.WriteFile(ctx, l.env.Agent, l.id, dest, data)
@@ -1022,5 +1028,8 @@ func TestLiveCertificateChain(t *testing.T) {
 	got, err := l.env.Machine.Backend().Files.ReadFile(ctx, dest, 1<<20)
 	if err != nil || strings.Count(string(got), "-----BEGIN CERTIFICATE-----") != 2 || strings.Contains(string(got), "PRIVATE") {
 		t.Errorf("example.com's chain: %q %v", got, err)
+	}
+	if n := len(l.sim.Started()); n != started {
+		t.Errorf("writing a certificate's chain had pkgacct pack %d archives", n-started)
 	}
 }

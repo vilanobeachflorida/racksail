@@ -471,11 +471,13 @@ func (o owners) of(it capabilities.ArchiveItem) *account {
 
 // Transfers implements hooks.Importer: everything comes out of the
 // accounts' archives, the home directory out of homedir.tar, which is
-// taken out first, when the archive keeps one. Live, each account's
-// archive is had first, made by pkgacct anew and copied over SSH by the
-// importer itself (Copy), with the home and the databases only when what
-// is chosen of the account needs them; what it takes is worked out from
-// the data, as the archive isn't made yet.
+// taken out first, when the archive keeps one, but for certificates'
+// chains, which the importer writes from the settings it read (Copy).
+// Live, each account's archive is had first, made by pkgacct anew and
+// copied over SSH by the importer itself, with the home and the databases
+// only when what is chosen of the account needs them, and none is made of
+// an account only certificates are chosen of; what it takes is worked out
+// from the data, as the archive isn't made yet.
 func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveItem) ([]hooks.ImportTransfer, error) {
 	if err := im.load(ctx, false); err != nil {
 		return nil, err
@@ -523,7 +525,7 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 			}
 		}
 		needs[a] = need
-		if p.from != "" {
+		if p.from != "" && slices.ContainsFunc(ts, func(t hooks.ImportTransfer) bool { return !chainOf(t) }) {
 			keep(hooks.ImportTransfer{ID: p.from, Method: hooks.TransferArchive, Path: p.user + ".tar.gz"})
 		}
 		if p.homeTar && need.home {
@@ -615,7 +617,9 @@ func (im *Importer) itemTransfers(ctx context.Context, a *account, it capabiliti
 			if !ok {
 				continue
 			}
-			t.Path = p.member("sslcerts/" + c.file)
+			// Its chain is written from the settings, taken out of no
+			// archive (copyChain).
+			t.Archive, t.Path = "", p.member("sslcerts/"+c.file)
 		default:
 			continue
 		}
@@ -804,9 +808,10 @@ func chainOf(t hooks.ImportTransfer) bool {
 // through the WHM API, with the home and the databases only when what the
 // transfers take of the account needs them, and copied over SSH into the
 // staging directory, so each copy, the last before the switch among them,
-// brings what the account has then. The data comes out of it where
-// pkgacct puts it, which the scan's transfers name, and the secrets are
-// read on the server, so the archive isn't read here.
+// brings what the account has then, but for its certificates, which come
+// as the scan read them. The data comes out of it where pkgacct puts it,
+// which the scan's transfers name, and the secrets are read on the
+// server, so the archive isn't read here.
 func (im *Importer) Copy(ctx context.Context, t hooks.ImportTransfer, to source.CopyTarget) (source.CopyStats, error) {
 	if chainOf(t) {
 		return im.copyChain(ctx, t, to)
@@ -840,13 +845,17 @@ func (im *Importer) Copy(ctx context.Context, t hooks.ImportTransfer, to source.
 // copyChain writes the chain of the certificate a transfer takes, as the
 // settings of its account read it: the certificate, then those of the CA
 // bundle of its name it doesn't have, in PEM, whatever else the file of
-// either holds left out.
+// either holds left out. Live, those are the settings the scan copied, as
+// the key kept with the chain is read from, so the two always match and a
+// certificate renewed since comes over once a scan has read it. Each
+// account's files are below a top directory of its own, so the path
+// alone says whose settings to read.
 func (im *Importer) copyChain(ctx context.Context, t hooks.ImportTransfer, to source.CopyTarget) (source.CopyStats, error) {
 	if err := im.load(ctx, false); err != nil {
 		return source.CopyStats{}, err
 	}
 	for _, p := range im.packs {
-		if p.from != t.Archive || !strings.HasPrefix(t.Path, p.member("sslcerts/")) {
+		if !strings.HasPrefix(t.Path, p.member("sslcerts/")) {
 			continue
 		}
 		a, err := im.account(ctx, p)
