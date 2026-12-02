@@ -35,7 +35,7 @@ func FirewallBootUnit() []byte {
 	fmt.Fprintf(&b, "%s\n", GeneratedHeader)
 	b.WriteString("[Unit]\n")
 	b.WriteString("Description=Racksail firewall\n")
-	b.WriteString("Documentation=https://racksail.com/docs/modules/network/\n")
+	b.WriteString("Documentation=https://vilanobeachflorida.github.io/racksail/modules/network/\n")
 	b.WriteString("DefaultDependencies=no\n")
 	b.WriteString("Wants=network-pre.target\n")
 	b.WriteString("Before=network-pre.target shutdown.target\n")
