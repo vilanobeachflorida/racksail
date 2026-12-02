@@ -117,6 +117,8 @@ test("migrates an Unraid server's shares, share user and app over SSH", async ({
       ],
       default: true,
     },
+    // Making the pool formats its disks, so it takes the name again.
+    confirm: "media",
   });
 
   await test.step("the source, its host key confirmed, and its scan", async () => {
