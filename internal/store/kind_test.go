@@ -384,6 +384,30 @@ func TestKindValidateAndDefaults(t *testing.T) {
 // field for, so a misspelled field is refused first, as Validate refuses it
 // for kinds without defaults, rather than vanish unseen. A field that is
 // missing is left for Validate, since defaults may fill it in.
+// Messages call a resource by its kind's title field, the first of a list,
+// and by its ID when the field has no text.
+func TestTitleOf(t *testing.T) {
+	info := &KindInfo{UI: UIHints{TitleField: "site.domains"}}
+	const id = ID("site_01")
+	for spec, want := range map[string]string{
+		`{"site":{"domains":["example.com","www.example.com"]}}`: "example.com",
+		`{"site":{"domains":"example.org"}}`:                     "example.org",
+		`{"site":{"domains":[]}}`:                                "site_01",
+		`{"site":{"domains":[""]}}`:                              "site_01",
+		`{"site":{"domains":[3]}}`:                               "site_01",
+		`{"site":{}}`:                                            "site_01",
+		`{"site":"example.net"}`:                                 "site_01",
+		`not json`:                                               "site_01",
+	} {
+		if got := info.TitleOf(id, json.RawMessage(spec)); got != want {
+			t.Errorf("%s: %q, want %q", spec, got, want)
+		}
+	}
+	if got := (&KindInfo{}).TitleOf(id, json.RawMessage(`{"name":"x"}`)); got != "site_01" {
+		t.Errorf("a kind without a title field: %q", got)
+	}
+}
+
 func TestDefaultsKeepNoMisspelledField(t *testing.T) {
 	k := testSiteKind()
 	ctx := context.Background()

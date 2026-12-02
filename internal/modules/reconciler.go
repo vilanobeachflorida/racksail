@@ -468,24 +468,10 @@ func (m *Manager) kindTitle(kind string) string {
 // title is what a resource is called: its kind's title field, or its ID.
 func (m *Manager) title(r *store.Resource) string {
 	k, ok := m.kindRegistry().Get(r.Kind)
-	if !ok || k.Info().UI.TitleField == "" {
+	if !ok {
 		return string(r.ID)
 	}
-	var v any
-	if json.Unmarshal(r.Spec, &v) != nil {
-		return string(r.ID)
-	}
-	for _, key := range strings.Split(k.Info().UI.TitleField, ".") {
-		fields, _ := v.(map[string]any)
-		v = fields[key]
-	}
-	if list, ok := v.([]any); ok && len(list) > 0 {
-		v = list[0]
-	}
-	if name, ok := v.(string); ok && name != "" {
-		return name
-	}
-	return string(r.ID)
+	return k.Info().TitleOf(r.ID, r.Spec)
 }
 
 // kindRegistry is the panel's kinds.

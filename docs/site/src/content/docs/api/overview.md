@@ -167,7 +167,7 @@ Racksail sends live updates as [Server-Sent Events](https://html.spec.whatwg.org
 
 | Stream | Sends |
 |---|---|
-| `GET /api/v1/events/stream` | Events as they happen; `type=web.site.*` picks which |
+| `GET /api/v1/events/stream` | Events as they happen; `type=web.site.*` picks which. `summary=true`, here and on `GET /api/v1/events`, leaves out the events of a change set's changes that went through, which the change set's own event sums up |
 | `GET /api/v1/jobs/{id}/stream` | A job's progress and every line of its log, until it ends |
 | `GET /api/v1/resources/stream` | A notice whenever a resource you can see changes; `kind=` picks which |
 

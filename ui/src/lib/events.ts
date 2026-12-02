@@ -35,6 +35,15 @@ export interface TimelineEventList {
   next?: string;
 }
 
+/**
+ * Whether an event says that one change of a change set went through,
+ * which the change set's own event sums up, as the timeline's summary
+ * leaves out. The event of a change that failed says why, so it stays.
+ */
+export function summedUp(event: TimelineEvent): boolean {
+  return Boolean(event.changeSet && event.subject) && event.type !== `${event.kind}.failed`;
+}
+
 /** The message id that translates an event type. */
 export function eventMessageId(type: string): string {
   return `event.${type}`;

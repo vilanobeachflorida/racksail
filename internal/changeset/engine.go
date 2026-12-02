@@ -1059,8 +1059,7 @@ func (e *Engine) runApply(ctx context.Context, job *jobs.Job, args json.RawMessa
 			// unknown, so it doesn't count as done.
 			err = stopped
 		}
-		eventType, severity := e.eventType(c), events.SeverityInfo
-		msg := cs.Title
+		eventType, severity, msg := e.eventType(c), events.SeverityInfo, e.eventMessage(c)
 		if err != nil {
 			eventType, severity, msg = c.Kind+".failed", events.SeverityError, i18n.From(err).Message
 			r.Log(slog.LevelError, "applying failed", "resource", c.ID, "error", msg)
@@ -1380,6 +1379,37 @@ func (e *Engine) eventType(c ResourceChange) string {
 	return store.Action{Name: c.Action}.EventName(c.Kind)
 }
 
+// eventMessage says what a change that went through did to its resource,
+// in the past tense and naming it, such as "Site example.com created." or
+// "Pool tank: disk added.". The change set's own event says what was
+// asked for, in its title.
+func (e *Engine) eventMessage(c ResourceChange) string {
+	what := c.Kind + " " + string(c.ID)
+	if k, ok := e.opts.Kinds.Get(c.Kind); ok {
+		spec := c.After
+		if len(spec) == 0 {
+			spec = c.Before
+		}
+		info := k.Info()
+		what = info.Title + " " + info.TitleOf(c.ID, spec)
+	}
+	switch c.Op {
+	case OpCreate:
+		return what + " created."
+	case OpUpdate:
+		return what + " changed."
+	case OpDelete:
+		return what + " deleted."
+	}
+	// An action's event names what it did, such as deployed or
+	// disk_added; one word reads as a sentence after the resource.
+	past := strings.Split(strings.TrimPrefix(e.eventType(c), c.Kind+"."), "_")
+	if len(past) == 1 {
+		return what + " " + past[0] + "."
+	}
+	return what + ": " + strings.Join(past, " ") + "."
+}
+
 func (e *Engine) publish(ctx context.Context, ev events.Event) {
 	if e.opts.Events == nil {
 		return
@@ -1398,9 +1428,19 @@ func (e *Engine) publishSet(ctx context.Context, t events.Type, cs *ChangeSet, u
 		}
 	}
 	raw, _ := json.Marshal(data)
-	message := cs.Title
-	if t.Name == events.ChangeSetFailed.Name && cs.Error != "" {
-		message = cs.Error
+	// A title says what was asked for, as a command, so the message says
+	// what became of it, as the panel's own words do.
+	var message string
+	switch t.Name {
+	case events.ChangeSetApplied.Name:
+		message = "Applied: " + cs.Title
+	case events.ChangeSetUndone.Name:
+		message = "Undone: " + cs.Title
+	default:
+		message = "Couldn't apply: " + cs.Title
+		if cs.Error != "" {
+			message += ". " + cs.Error
+		}
 	}
 	e.publish(ctx, events.Event{Type: t.Name, Severity: t.Severity, Scope: cs.Owner(), Actor: cs.Actor, ChangeSet: cs.ID, Job: cs.Job, Message: message, Data: raw})
 }

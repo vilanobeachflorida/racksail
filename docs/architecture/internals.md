@@ -327,6 +327,8 @@ err := svc.Events.Publish(ctx, events.Event{
 })
 ```
 
+An event's message says in English what happened, in the past tense, and the UI shows its catalogs' words instead for the types they have. The event of each change a change set makes says what became of the resource, called by its kind's title field or its ID (`KindInfo.TitleOf`), such as `Site example.com created.` or, for an action, `Pool tank: disk added.`; the change set's own, published once it is done, says what became of what was asked for, such as `Applied: Create site`, and for a failure why. Lists and streams of events take `summary`, which leaves out the events of changes that went through (`Event.SummedUp`), since their change set's event sums them up, and keeps those of changes that failed, which say why: the home screen's recent activity is that summary, a line for each change.
+
 Publishing stores the event in the timeline, which gives it a sequence number; subscribers, live streams and the webhook dispatcher follow the timeline by that number, so a slow one catches up instead of missing events, and a stream a client reconnects to resumes from `Last-Event-ID`. What someone did, and every attempt that was refused, goes to `svc.Audit.Record` with the actor; the pipeline records every change itself, `api.Authorize` and `api.AuthorizeRead` record the requests they refuse, and records made during an API request carry its ID.
 
 Work that takes a while runs as a job. Register its type from `init` and queue it with arguments; the queue keeps it in the database, runs four at a time, retries it as its type says, and streams its progress and log to whoever follows it:

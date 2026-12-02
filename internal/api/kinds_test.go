@@ -182,6 +182,24 @@ func TestKindOperations(t *testing.T) {
 			t.Errorf("events = %v, missing %s", types, want)
 		}
 	}
+	// A summary has a line per change, the change sets' own events, and
+	// none for each resource they changed.
+	var summary struct {
+		Events []events.Event `json:"events"`
+	}
+	s.call("owner", "GET", "/api/v1/events?summary=true", nil, &summary)
+	var applied int
+	for _, e := range summary.Events {
+		if e.SummedUp() {
+			t.Errorf("the summary has %s about %s", e.Type, e.Subject)
+		}
+		if e.Type == events.ChangeSetApplied.Name {
+			applied++
+		}
+	}
+	if applied < 4 {
+		t.Errorf("the summary has %d applied change sets: %+v", applied, summary.Events)
+	}
 	var audit struct {
 		Records []events.AuditRecord `json:"records"`
 	}

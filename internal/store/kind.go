@@ -248,6 +248,30 @@ func (k *KindInfo) OwnedAt(level ScopeLevel) bool {
 	return level == k.Scope || slices.Contains(k.Levels, level)
 }
 
+// TitleOf is what a resource of the kind is called in messages: the value
+// of the kind's title field in its spec, the first one when the field is a
+// list, or else its ID.
+func (k *KindInfo) TitleOf(id ID, spec json.RawMessage) string {
+	if k.UI.TitleField == "" {
+		return string(id)
+	}
+	var v any
+	if json.Unmarshal(spec, &v) != nil {
+		return string(id)
+	}
+	for _, key := range strings.Split(k.UI.TitleField, ".") {
+		fields, _ := v.(map[string]any)
+		v = fields[key]
+	}
+	if list, ok := v.([]any); ok && len(list) > 0 {
+		v = list[0]
+	}
+	if name, ok := v.(string); ok && name != "" {
+		return name
+	}
+	return string(id)
+}
+
 // levelsText says where resources of the kind are owned, for messages.
 func (k *KindInfo) levelsText() string {
 	levels := append([]ScopeLevel{k.Scope}, k.Levels...)

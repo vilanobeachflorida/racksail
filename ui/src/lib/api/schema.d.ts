@@ -76152,6 +76152,8 @@ export interface operations {
                 job?: string;
                 /** @description Only events at least this urgent */
                 minSeverity?: "info" | "notice" | "warning" | "error" | "critical";
+                /** @description A line per change: leaves out the events of the changes of a change set that went through, which the change set's own event sums up */
+                summary?: boolean;
             };
             header?: never;
             path?: never;
@@ -76190,6 +76192,8 @@ export interface operations {
                 subject?: string;
                 /** @description Only events at least this urgent */
                 minSeverity?: "info" | "notice" | "warning" | "error" | "critical";
+                /** @description A line per change: leaves out the events of the changes of a change set that went through, which the change set's own event sums up */
+                summary?: boolean;
             };
             header?: {
                 /** @description Resume after this event, as browsers do when they reconnect */

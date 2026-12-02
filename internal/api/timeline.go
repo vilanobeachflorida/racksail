@@ -106,6 +106,7 @@ type listEventsInput struct {
 	Types       []string        `query:"type" explode:"true" doc:"Only events of these types, as patterns such as web.site.*; repeat it for several"`
 	Job         store.ID        `query:"job" doc:"Only the events of this job"`
 	MinSeverity events.Severity `query:"minSeverity" enum:"info,notice,warning,error,critical" doc:"Only events at least this urgent"`
+	Summary     bool            `query:"summary" doc:"A line per change: leaves out the events of the changes of a change set that went through, which the change set's own event sums up"`
 }
 
 type eventList struct {
@@ -120,6 +121,7 @@ type streamEventsInput struct {
 	Scope       string          `query:"scope" doc:"Only events of one owner: server, reseller:<id> or account:<id>"`
 	Subject     store.ID        `query:"subject" doc:"Only events about this resource"`
 	MinSeverity events.Severity `query:"minSeverity" enum:"info,notice,warning,error,critical" doc:"Only events at least this urgent"`
+	Summary     bool            `query:"summary" doc:"A line per change: leaves out the events of the changes of a change set that went through, which the change set's own event sums up"`
 	LastEventID store.ID        `header:"Last-Event-ID" doc:"Resume after this event, as browsers do when they reconnect"`
 }
 
@@ -249,7 +251,7 @@ func (s *Server) registerTimeline() {
 		if err != nil {
 			return nil, err
 		}
-		q.Job, q.MinSeverity, q.Cursor, q.Limit = in.Job, in.MinSeverity, in.Cursor, in.Limit
+		q.Job, q.MinSeverity, q.Summary, q.Cursor, q.Limit = in.Job, in.MinSeverity, in.Summary, in.Cursor, in.Limit
 		list, next, err := log.QueryEvents(ctx, q)
 		if err != nil {
 			return nil, err
@@ -296,7 +298,7 @@ func (s *Server) registerTimeline() {
 				after = 0
 			}
 		}
-		filter := events.Filter{Types: in.Types, Scope: scope, Subject: in.Subject, MinSeverity: in.MinSeverity}
+		filter := events.Filter{Types: in.Types, Scope: scope, Subject: in.Subject, MinSeverity: in.MinSeverity, Summary: in.Summary}
 		if !r.all {
 			filter.Scopes = r.scopes
 		}

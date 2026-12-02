@@ -118224,6 +118224,16 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "description": "A line per change: leaves out the events of the changes of a change set that went through, which the change set's own event sums up",
+            "explode": false,
+            "in": "query",
+            "name": "summary",
+            "schema": {
+              "description": "A line per change: leaves out the events of the changes of a change set that went through, which the change set's own event sums up",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -118320,6 +118330,16 @@
                 "critical"
               ],
               "type": "string"
+            }
+          },
+          {
+            "description": "A line per change: leaves out the events of the changes of a change set that went through, which the change set's own event sums up",
+            "explode": false,
+            "in": "query",
+            "name": "summary",
+            "schema": {
+              "description": "A line per change: leaves out the events of the changes of a change set that went through, which the change set's own event sums up",
+              "type": "boolean"
             }
           },
           {

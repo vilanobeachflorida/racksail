@@ -16,7 +16,7 @@ import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
 import { listEvents, streams } from "@/lib/api/operations";
-import { eventText, type Severity, type TimelineEvent } from "@/lib/events";
+import { eventText, type Severity, summedUp, type TimelineEvent } from "@/lib/events";
 import { useFormat } from "@/lib/format";
 import { useLiveQuery } from "@/lib/live";
 import { cn } from "@/lib/utils";
@@ -60,17 +60,23 @@ export function severityLine(intl: IntlShape, severity: string, text: string): R
   });
 }
 
-/** The home card of the latest events, kept current as they happen. */
+/**
+ * The home card of the latest events, kept current as they happen, with a
+ * line for each change: a change set's own event stands for the changes
+ * in it that went through.
+ */
 export function RecentActivity() {
   const intl = useIntl();
   const f = useFormat();
   const api = useApi();
   const events = useLiveQuery<TimelineEvent[], TimelineEvent>({
     queryKey: ["events", "recent"],
-    queryFn: async () => (await listEvents(api, { limit: shown })).events ?? [],
+    queryFn: async () => (await listEvents(api, { limit: shown, summary: true })).events ?? [],
     stream: { url: streams.events, types: ["event"] },
     apply: (list, event) =>
-      [event.data, ...(list ?? []).filter((e) => e.id !== event.data.id)].slice(0, shown),
+      summedUp(event.data)
+        ? (list ?? [])
+        : [event.data, ...(list ?? []).filter((e) => e.id !== event.data.id)].slice(0, shown),
   });
   const title = intl.formatMessage(messages.activityTitle);
   return (
