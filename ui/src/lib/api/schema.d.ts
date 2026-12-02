@@ -31952,7 +31952,7 @@ export interface components {
             limit?: string[] | null;
             /** @description A single resource the grant is limited to, for collaborators */
             object?: string;
-            /** @description For collaborators, the permissions they get instead of read-only access; for other roles, special permissions added by name */
+            /** @description For collaborators, the permissions they get instead of read-only access; for other roles, only the special permissions core.impersonate, secrets.read and core.override, added by name */
             permissions?: string[] | null;
             /**
              * @description What the grant lets its holder do

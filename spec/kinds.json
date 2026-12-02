@@ -15900,7 +15900,7 @@
                 "type": "string"
               },
               "permissions": {
-                "description": "For collaborators, the permissions they get instead of read-only access; for other roles, special permissions added by name",
+                "description": "For collaborators, the permissions they get instead of read-only access; for other roles, only the special permissions core.impersonate, secrets.read and core.override, added by name",
                 "items": {
                   "type": "string"
                 },
@@ -17610,7 +17610,7 @@
                 "type": "string"
               },
               "permissions": {
-                "description": "For collaborators, the permissions they get instead of read-only access; for other roles, special permissions added by name",
+                "description": "For collaborators, the permissions they get instead of read-only access; for other roles, only the special permissions core.impersonate, secrets.read and core.override, added by name",
                 "items": {
                   "type": "string"
                 },
