@@ -293,7 +293,9 @@ describe("the setup wizard", () => {
     const events = await screen.findByRole("textbox", { name: "Events" });
     // The field starts empty and says what empty sends, full disks among it.
     expect(events).toHaveValue("");
-    expect(events).toHaveAccessibleDescription(/when empty, the panel's alerts: .*a disk filling up/);
+    expect(events).toHaveAccessibleDescription(
+      /when empty, the panel's alerts: .*a disk filling up/,
+    );
     await user.type(screen.getByRole("textbox", { name: "Name" }), "Ops");
     await user.click(screen.getByRole("combobox", { name: "Type" }));
     await user.click(await screen.findByRole("option", { name: "Webhook" }));
