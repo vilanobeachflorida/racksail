@@ -97,8 +97,10 @@ resources:
       # The queue holds the work in hand and nothing worth keeping.
       volumes:
         - {name: data, path: /data, excludeFromBackups: true}
+      # An error reply, such as LOADING while the data set loads, still
+      # leaves the client with a zero exit status, so only PONG counts.
       healthCheck:
-        shell: valkey-cli ping || exit 1
+        shell: valkey-cli ping | grep -q PONG || exit 1
     dependsOn: [network]
   - name: app
     kind: containers.app

@@ -50,6 +50,29 @@ resources:
       # renovate: datasource=docker depName=deluan/navidrome
       image: deluan/navidrome:0.64.2
       digest: sha256:38dc2727bfcfd5ede290f8ada114fc90368146f265ae4701ddddbcbe2a44ee52
+      # Requests reach Navidrome from the engine's gateway, the edge's and
+      # any other process's on the server alike, so its login limit would
+      # count everyone as one client. The gateway, read from the routes as
+      # the container starts, is trusted for the client's address alone,
+      # which the edge writes itself: sign-in by header stays off, as no
+      # request can carry a header whose name has spaces in it.
+      env:
+        ND_EXTAUTH_USERHEADER: No sign-in by header
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          gateway=$(ip route | awk '$1 == "default" { print $3; exit }')
+          if [ -z "$gateway" ]; then
+            echo "no default route, so no gateway to trust" >&2
+            exit 1
+          fi
+          ND_EXTAUTH_TRUSTEDSOURCES=$gateway/32
+          export ND_EXTAUTH_TRUSTEDSOURCES
+          exec "$@"
+        - navidrome
+      command: [/app/navidrome]
       volumes:
         - {name: data, path: /data}
         - {type: share, share: "${inputs.music}", path: /music, readOnly: true}

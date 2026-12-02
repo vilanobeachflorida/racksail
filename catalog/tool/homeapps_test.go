@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -12,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -655,6 +657,7 @@ var homeChecks = map[string]homeCheck{
 		if m, ok := homeMount(c, "/data"); !ok || m.ReadOnly || m.Source != h.shares["share_02szac8ffs7a5dwdz0t7bmjvfr"] {
 			t.Errorf("Immich keeps its library at %+v", m)
 		}
+		homeImmichBackups(t, h, c)
 		if !server.Spec.GPU || dbc.ShmSizeBytes != 128<<20 {
 			t.Errorf("Immich's server GPU %v, its database's /dev/shm %d", server.Spec.GPU, dbc.ShmSizeBytes)
 		}
@@ -663,6 +666,8 @@ var homeChecks = map[string]homeCheck{
 		if c.Health == nil || c.Health.StartPeriod != 900*time.Second {
 			t.Errorf("Immich's server counts failed health checks from the start: %+v", c.Health)
 		}
+		homeValkey(t, h, apps["redis"], "redis-cli")
+		homeImmichServer(t, server, c)
 	},
 	"home-assistant": func(t *testing.T, h *homeEnv, apps map[string]*homeApp) {
 		c, _ := h.container(t, apps["app"])
@@ -686,7 +691,9 @@ var homeChecks = map[string]homeCheck{
 	"vaultwarden": func(t *testing.T, h *homeEnv, apps map[string]*homeApp) {
 		c, _ := h.container(t, apps["app"])
 		vars := homeVars(c)
-		if vars["DOMAIN"] != "https://vault.example.test" || vars["SIGNUPS_ALLOWED"] != "false" || vars["ADMIN_TOKEN"] != "correct-horse-battery-staple" {
+		// The admin token was given as an Argon2 PHC string, which reaches
+		// Vaultwarden as it is, so it never holds the token itself.
+		if vars["DOMAIN"] != "https://vault.example.test" || vars["SIGNUPS_ALLOWED"] != "false" || vars["ADMIN_TOKEN"] != homeAdminTokenHash {
 			t.Errorf("Vaultwarden's variables %v", vars)
 		}
 		// Sign-ins are told apart by the address the edge says they came
@@ -738,6 +745,7 @@ var homeChecks = map[string]homeCheck{
 		// The broker takes tasks from anyone who reaches it, so only
 		// Paperless does.
 		h.ownNetwork(t, apps, "paperless-ngx")
+		homeValkey(t, h, apps["broker"], "valkey-cli")
 		// The first start installs OCR languages, and an upgrade migrates
 		// the database, before Paperless answers, which its health check
 		// waits for.
@@ -773,16 +781,58 @@ var homeChecks = map[string]homeCheck{
 		}
 	},
 	"audiobookshelf": func(t *testing.T, h *homeEnv, apps map[string]*homeApp) {
-		c, _ := h.container(t, apps["app"])
+		app := apps["app"]
+		c, _ := h.container(t, app)
 		if m, ok := homeMount(c, "/audiobooks"); !ok || m.ReadOnly {
 			t.Errorf("Audiobookshelf finds its books at %+v", m)
 		}
+		// Its own user listens on the port the edge reaches, which its
+		// health check asks too.
+		port := fmt.Sprint(app.Spec.Web.Port)
+		if v := homeVars(c)["PORT"]; v != port {
+			t.Errorf("Audiobookshelf listens on %q, and the edge reaches it on %s", v, port)
+		}
+		url := "http://127.0.0.1:" + port + app.Spec.Web.HealthPath
+		if passed, ok := homeHealthCheck(t, c, map[string]string{"wget": "[ \"$*\" = " + homeQuote("-q --spider "+url) + " ]\n"}); ok && !passed {
+			t.Errorf("Audiobookshelf's health check %q doesn't ask %s", c.Health.Test, url)
+		}
+		// Its first start as its own user goes through the whole share, and
+		// an upgrade migrates the database, before it answers, which its
+		// health check waits for.
+		if c.Health.StartPeriod != 600*time.Second {
+			t.Errorf("Audiobookshelf counts failed health checks after %v", c.Health.StartPeriod)
+		}
+		homeAudiobookshelf(t, app, c)
 	},
 	"navidrome": func(t *testing.T, h *homeEnv, apps map[string]*homeApp) {
 		c, _ := h.container(t, apps["app"])
 		if m, ok := homeMount(c, "/music"); !ok || !m.ReadOnly {
 			t.Errorf("Navidrome reads the music share as %+v", m)
 		}
+		// It trusts the engine's gateway, which the edge reaches it from,
+		// for the client's address, read from the routes as it starts
+		// rather than set beforehand, and doesn't start without it.
+		vars := homeVars(c)
+		if v, set := vars["ND_EXTAUTH_TRUSTEDSOURCES"]; set || !slices.Equal(c.Command, []string{"/app/navidrome"}) {
+			t.Errorf("Navidrome is given the trusted sources %q, started by %q", v, c.Command)
+		}
+		link := "172.18.0.0/16 dev eth0 scope link  src 172.18.0.5\n"
+		for routes, want := range map[string]string{"default via 172.18.0.1 dev eth0 \n" + link: "172.18.0.1/32", link: ""} {
+			ip := "[ \"$*\" = route ] || exit 1\nprintf '%s' '" + routes + "'\n"
+			env, ok, err := homeRun(t, c, map[string]string{"ip": ip}, []string{"awk"})
+			if !ok {
+				break
+			}
+			switch {
+			case want == "" && err == nil:
+				t.Errorf("Navidrome starts without a gateway, trusting %q", env["ND_EXTAUTH_TRUSTEDSOURCES"])
+			case want != "" && (err != nil || env["ND_EXTAUTH_TRUSTEDSOURCES"] != want):
+				t.Errorf("with the routes %q Navidrome trusts %q, not %s: %v", routes, env["ND_EXTAUTH_TRUSTEDSOURCES"], want, err)
+			}
+		}
+		// What a trusted source says in the header Navidrome takes users
+		// from signs them in, so it is one no request can carry.
+		homeNoRequestCarries(t, vars["ND_EXTAUTH_USERHEADER"])
 	},
 	"plex": func(t *testing.T, h *homeEnv, apps map[string]*homeApp) {
 		app := apps["app"]
@@ -818,31 +868,57 @@ func homeSharePath(t *testing.T, app *homeApp) string {
 }
 
 // homeStart runs the shell an app's container starts with on this
-// machine, as the container does, with env in place of what the shell
-// ends by running and a stat that gives the shares' group of the share
-// mounted at share alone, and returns the environment env ran with; ok is
-// false on a machine without the shell.
+// machine, as homeRun does, with a stat that gives the shares' group of
+// the share mounted at share alone.
 func homeStart(t *testing.T, c system.ContainerSpec, share string, vars ...string) (env map[string]string, ok bool, err error) {
+	t.Helper()
+	return homeRun(t, c, map[string]string{"stat": homeStat(map[string]string{"-c %g " + share: homeShareGID})}, []string{"tr"}, vars...)
+}
+
+// homeRun runs the shell an app's container starts with on this machine,
+// as the container does, with env in place of what the shell ends by
+// running, and returns the environment env ran with. The shell finds the
+// stand-ins given and the programs named in real, besides env, and
+// nothing else, as homeBin has them; ok is false on a machine without
+// them.
+func homeRun(t *testing.T, c system.ContainerSpec, fakes map[string]string, real []string, vars ...string) (env map[string]string, ok bool, err error) {
+	t.Helper()
+	return homeRunWith(t, c, []string{"env"}, fakes, real, vars...)
+}
+
+// homeRunWith runs the shell an app's container starts with as homeRun
+// does, with command in place of what the shell ends by running, such as
+// the container's own command with homeImage standing in for the program
+// it starts; command prints the environment it runs with, as env does,
+// and that environment is returned.
+func homeRunWith(t *testing.T, c system.ContainerSpec, command []string, fakes map[string]string, real []string, vars ...string) (env map[string]string, ok bool, err error) {
 	t.Helper()
 	if len(c.Entrypoint) != 4 || c.Entrypoint[0] != "/bin/sh" || c.Entrypoint[1] != "-c" {
 		t.Fatalf("%s starts with %q", c.Name, c.Entrypoint)
 	}
-	if _, err := exec.LookPath(c.Entrypoint[0]); err != nil {
-		t.Logf("how %s starts isn't checked without %s", c.Name, c.Entrypoint[0])
+	bin, ok := homeBin(t, fakes, append([]string{"env"}, real...)...)
+	if !ok {
 		return nil, false, nil
 	}
-	bin := t.TempDir()
-	stat := fmt.Sprintf("#!/bin/sh\n[ \"$*\" = \"-c %%g %s\" ] || exit 1\necho %s\n", share, homeShareGID)
-	if err := os.WriteFile(filepath.Join(bin, "stat"), []byte(stat), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(c.Entrypoint[0], append(slices.Clone(c.Entrypoint[1:]), "env")...)
-	cmd.Env = append([]string{"PATH=" + bin + ":/usr/bin:/bin"}, vars...)
+	cmd := exec.Command(c.Entrypoint[0], slices.Concat(c.Entrypoint[1:], command)...)
+	cmd.Env = append([]string{"PATH=" + bin}, vars...)
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, true, err
 	}
 	return homeVarsOf(string(out)), true, nil
+}
+
+// homeStat is a stand-in for stat that answers each of the argument lists
+// given, such as "-c %g /data", with its answer, and fails for any other.
+func homeStat(answers map[string]string) string {
+	var b strings.Builder
+	b.WriteString("case \"$*\" in\n")
+	for _, args := range slices.Sorted(maps.Keys(answers)) {
+		fmt.Fprintf(&b, "%q) echo %s ;;\n", args, answers[args])
+	}
+	b.WriteString("*) exit 1 ;;\nesac\n")
+	return b.String()
 }
 
 // homeGroup checks that an app's container gives its image the variable
@@ -866,6 +942,417 @@ func homeGroup(t *testing.T, c system.ContainerSpec, share, variable string, var
 	}
 }
 
+// homeBin is a directory holding stand-ins for the programs a container
+// runs, each a shell script, and links to the programs named in real on
+// this machine, to be the whole of a PATH: a shell line run with it can
+// run nothing else, so nothing it does reaches this machine unasked. ok
+// is false on a machine without the shell or one of those programs.
+func homeBin(t *testing.T, fakes map[string]string, real ...string) (bin string, ok bool) {
+	t.Helper()
+	for _, name := range append([]string{"/bin/sh"}, real...) {
+		if _, err := exec.LookPath(name); err != nil {
+			t.Logf("what needs %s isn't run on this machine", name)
+			return "", false
+		}
+	}
+	bin = t.TempDir()
+	for name, script := range fakes {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range real {
+		p, _ := exec.LookPath(name)
+		if err := os.Symlink(p, filepath.Join(bin, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return bin, true
+}
+
+// homeHealthCheck runs a container's shell health check on this machine,
+// with stand-ins for what it runs, and reports whether it passes; ok is
+// false on a machine without what it needs.
+func homeHealthCheck(t *testing.T, c system.ContainerSpec, fakes map[string]string, real ...string) (passed, ok bool) {
+	t.Helper()
+	if c.Health == nil || len(c.Health.Test) != 2 || c.Health.Test[0] != "CMD-SHELL" {
+		t.Fatalf("%s's health check is %+v, not a shell line", c.Name, c.Health)
+	}
+	bin, ok := homeBin(t, fakes, real...)
+	if !ok {
+		return false, false
+	}
+	cmd := exec.Command("/bin/sh", "-c", c.Health.Test[1])
+	cmd.Env = []string{"PATH=" + bin}
+	return cmd.Run() == nil, true
+}
+
+// homeValkey checks that a Valkey's health check passes once the server
+// answers PONG, and not while it answers with an error, such as LOADING
+// as it loads its data, which its client prints with a zero exit status,
+// nor when the client can't reach it.
+func homeValkey(t *testing.T, h *homeEnv, app *homeApp, client string) {
+	t.Helper()
+	c, _ := h.container(t, app)
+	for _, answer := range []struct {
+		script  string
+		healthy bool
+	}{
+		{"echo PONG", true},
+		{"echo 'LOADING Valkey is loading the dataset in memory'", false},
+		{"echo 'MASTERDOWN Link with MASTER is down and replica-serve-stale-data is set to no'", false},
+		{"echo 'Could not connect to Valkey at 127.0.0.1:6379: Connection refused' >&2; exit 1", false},
+	} {
+		passed, ok := homeHealthCheck(t, c, map[string]string{client: "[ \"$*\" = ping ] || exit 2\n" + answer.script + "\n"}, "grep")
+		if !ok {
+			return
+		}
+		if passed != answer.healthy {
+			t.Errorf("%s's health check passes: %v, when %s does: %s", app.Spec.Name, passed, client, answer.script)
+		}
+	}
+}
+
+// homeNoRequestCarries checks that no request can carry a header of the
+// name given: an HTTP server, such as Go's that Navidrome and the edge
+// are built on, refuses a request with it, while it takes one with a
+// header of an ordinary name.
+func homeNoRequestCarries(t *testing.T, name string) {
+	t.Helper()
+	if name == "" {
+		t.Error("no header is named")
+		return
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	for header, want := range map[string]int{name: http.StatusBadRequest, "Remote-User": http.StatusOK} {
+		conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(conn, "GET / HTTP/1.1\r\nHost: app.test\r\n%s: admin\r\nConnection: close\r\n\r\n", header)
+		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		conn.Close()
+		if resp.StatusCode != want {
+			t.Errorf("a request with the header %q was answered %d, not %d", header, resp.StatusCode, want)
+		}
+	}
+}
+
+// homeImmichServer checks that Immich's server starts from the image's
+// own command as the image's user 1000 rather than as root: in the shares'
+// group, read from the share as it starts, with the groups the engine
+// gives the container besides, such as the graphics', the umask 002 that
+// lets the share's users change what it writes, and /tmp for a home.
+// While anything at the top of the share is root's, as the thumbnails'
+// and transcodes' volumes mounted there are when made, everything root
+// owns in it is given to that user first, made writable by the group but
+// for links, whose targets that would change; it doesn't start when the
+// share's group can't be read.
+func homeImmichServer(t *testing.T, server *homeApp, c system.ContainerSpec) {
+	t.Helper()
+	if c.User != "" || !slices.Equal(c.Command, []string{"tini", "--", "/bin/bash", "-c", "start.sh"}) {
+		t.Fatalf("Immich's server starts as %q with %q", c.User, c.Command)
+	}
+	// Its volumes are mounted in the share, where what it gives its user
+	// reaches them.
+	for _, v := range server.Spec.Volumes {
+		if v.Type == containers.VolumeData && !strings.HasPrefix(v.Path, "/data/") {
+			t.Errorf("Immich's server mounts its volume %s at %s, out of its share", v.Name, v.Path)
+		}
+	}
+	top := "/data -mindepth 1 -maxdepth 1 -user 0"
+	given := []string{
+		"/data -mindepth 1 -user 0 ! -type l -exec chmod g+w {} +",
+		"/data -mindepth 1 -user 0 -exec chown -h 1000:" + homeShareGID + " {} +",
+	}
+	fakes := func(share, log string, answers map[string]string) map[string]string {
+		return map[string]string{
+			"stat": homeStat(map[string]string{"-c %g " + share: homeShareGID}),
+			// Root's own group, those the engine adds for the graphics and
+			// the shares', which the server is given once.
+			"id":      "[ \"$*\" = -G ] || exit 1\necho 0 44 " + homeShareGID + " 993\n",
+			"find":    homeRecorder(log, answers),
+			"setpriv": homeSetpriv,
+			"tini":    homeImage,
+		}
+	}
+	for _, start := range []struct {
+		rooted string
+		want   []string
+	}{
+		{"/data/thumbs\n/data/upload", append([]string{top}, given...)},
+		{"", []string{top}},
+	} {
+		log := filepath.Join(t.TempDir(), "find")
+		answers := map[string]string{}
+		if start.rooted != "" {
+			answers[top] = start.rooted
+		}
+		env, ok, err := homeRunWith(t, c, c.Command, fakes("/data", log, answers), nil)
+		if !ok {
+			return
+		}
+		if err != nil {
+			t.Fatalf("Immich's server doesn't start: %v", err)
+		}
+		if got := homeLines(t, log); !slices.Equal(got, start.want) {
+			t.Errorf("with %q of root's at the top of its share, Immich's server has find do %q, not %q", start.rooted, got, start.want)
+		}
+		want := "--reuid=1000 --regid=" + homeShareGID + " --groups=" + homeShareGID + ",44,993 -- tini -- /bin/bash -c start.sh"
+		if env["SETPRIV"] != want || strings.TrimLeft(env["UMASK"], "0") != "2" || env["HOME"] != "/tmp" || env["IMAGE"] != "-- /bin/bash -c start.sh" {
+			t.Errorf("Immich's server starts by setpriv %q with the umask %q and the home %q, the image's program given %q", env["SETPRIV"], env["UMASK"], env["HOME"], env["IMAGE"])
+		}
+	}
+	log := filepath.Join(t.TempDir(), "find")
+	if env, ok, err := homeRunWith(t, c, c.Command, fakes("/elsewhere", log, nil), nil); ok && err == nil {
+		t.Errorf("Immich's server starts without the group of its share, by setpriv %q", env["SETPRIV"])
+	}
+}
+
+// homeNodeUser is the node user of the images built on Node's Alpine
+// image, as Audiobookshelf's is, and homeNodePasswd their users file.
+const (
+	homeNodeUser   = "node:x:1000:1000:Linux User,,,:/home/node:/bin/sh\n"
+	homeNodePasswd = "root:x:0:0:root:/root:/bin/sh\n" +
+		"daemon:x:2:2:daemon:/sbin:/sbin/nologin\n" +
+		"nobody:x:65534:65534:nobody:/:/sbin/nologin\n" +
+		homeNodeUser
+)
+
+// homeAudiobookshelf checks that Audiobookshelf starts from the image's
+// own command as the image's node user rather than as root: given the
+// shares' group, read from the share as it starts, for its own in the
+// image's users file, and with the umask 002 that lets the share's users
+// change what it writes. Each of its data's directories still root's is
+// given to that user first, and while its settings' is, as on its first
+// start, so is everything root owns in the share, made writable by the
+// group but for links; it doesn't start when the share's group can't be
+// read, nor without a node user to run as.
+func homeAudiobookshelf(t *testing.T, app *homeApp, c system.ContainerSpec) {
+	t.Helper()
+	if c.User != "" || !slices.Equal(c.Command, []string{"tini", "--", "node", "dist-server/index.js"}) {
+		t.Fatalf("Audiobookshelf starts as %q with %q", c.User, c.Command)
+	}
+	sed, err := exec.LookPath("sed")
+	if err != nil {
+		t.Log("what needs sed isn't run on this machine")
+		return
+	}
+	// Every data volume's directory is root's when made, and those kept out
+	// of backups are made again when the rest is restored.
+	var volumes, remade []string
+	for _, v := range app.Spec.Volumes {
+		if v.Type == containers.VolumeData {
+			volumes = append(volumes, v.Path)
+			if v.Exclude {
+				remade = append(remade, v.Path)
+			}
+		}
+	}
+	if len(remade) == 0 {
+		t.Fatal("Audiobookshelf keeps every volume in its backups")
+	}
+	chown := func(dirs ...string) []string {
+		var out []string
+		for _, d := range dirs {
+			out = append(out, d+" -user 0 -exec chown -h 1000:"+homeShareGID+" {} +")
+		}
+		return out
+	}
+	share := []string{
+		"/audiobooks -mindepth 1 -user 0 ! -type l -exec chmod g+w {} +",
+		"/audiobooks -mindepth 1 -user 0 -exec chown -h 1000:" + homeShareGID + " {} +",
+	}
+	given := strings.Replace(homeNodePasswd, homeNodeUser, strings.Replace(homeNodeUser, ":1000:1000:", ":1000:"+homeShareGID+":", 1), 1)
+	// start runs the shell the container starts with, the share's group
+	// read from the share mounted where it is, the image's users file
+	// passwd and the data's directories rooted root's, and returns the
+	// environment the image's program runs with, what find was asked to do
+	// and the users file afterwards.
+	start := func(mounted, passwd string, rooted []string) (env map[string]string, finds []string, after string, ok bool, err error) {
+		dir := t.TempDir()
+		users, log := filepath.Join(dir, "passwd"), filepath.Join(dir, "find")
+		if err := os.WriteFile(users, []byte(passwd), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		answers := map[string]string{"-c %g " + mounted: homeShareGID}
+		for _, v := range volumes {
+			owner := "1000"
+			if slices.Contains(rooted, v) {
+				owner = "0"
+			}
+			answers["-c %u "+v] = owner
+		}
+		env, ok, err = homeRunWith(t, c, c.Command, map[string]string{
+			"stat": homeStat(answers),
+			"sed":  homeSed(sed, users),
+			"id":   homeID(sed, users),
+			"find": homeRecorder(log, nil),
+			"su":   homeSu,
+			"tini": homeImage,
+		}, nil)
+		raw, rerr := os.ReadFile(users)
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		return env, homeLines(t, log), string(raw), ok, err
+	}
+	for _, s := range []struct {
+		name   string
+		passwd string
+		rooted []string
+		want   []string
+	}{
+		{"its first start", homeNodePasswd, volumes, slices.Concat(share, chown(volumes...))},
+		{"a start again", given, nil, nil},
+		{"a start after its data is restored", homeNodePasswd, remade, chown(remade...)},
+	} {
+		env, finds, after, ok, err := start("/audiobooks", s.passwd, s.rooted)
+		if !ok {
+			return
+		}
+		if err != nil {
+			t.Fatalf("on %s Audiobookshelf doesn't start: %v", s.name, err)
+		}
+		if !slices.Equal(finds, s.want) {
+			t.Errorf("on %s Audiobookshelf has find do %q, not %q", s.name, finds, s.want)
+		}
+		if after != given {
+			t.Errorf("on %s Audiobookshelf leaves the users file as\n%s", s.name, after)
+		}
+		if env["SU_USER"] != "node" || strings.TrimLeft(env["UMASK"], "0") != "2" || env["IMAGE"] != "-- node dist-server/index.js" {
+			t.Errorf("on %s Audiobookshelf starts as %q with the umask %q, the image's program given %q", s.name, env["SU_USER"], env["UMASK"], env["IMAGE"])
+		}
+	}
+	if env, _, _, ok, err := start("/elsewhere", homeNodePasswd, nil); ok && err == nil {
+		t.Errorf("Audiobookshelf starts without the group of its share, as %q", env["SU_USER"])
+	}
+	if env, _, _, ok, err := start("/audiobooks", strings.TrimSuffix(homeNodePasswd, homeNodeUser), nil); ok && err == nil {
+		t.Errorf("Audiobookshelf starts without a node user, as %q", env["SU_USER"])
+	}
+}
+
+// homeImage is a stand-in for the program an image starts, which notes
+// the arguments it is given in IMAGE and prints the environment it runs
+// with.
+const homeImage = "IMAGE=\"$*\"\nexport IMAGE\nexec env\n"
+
+// homeSetpriv is a stand-in for util-linux's setpriv, which notes the
+// arguments it is given in SETPRIV and the umask it runs with in UMASK,
+// and runs what follows its options, after --.
+const homeSetpriv = `SETPRIV="$*"
+UMASK=$(umask)
+export SETPRIV UMASK
+while [ $# -gt 0 ] && [ "$1" != -- ]; do
+	shift
+done
+[ $# -gt 0 ] || exit 3
+shift
+exec "$@"
+`
+
+// homeSu is a stand-in for BusyBox's su as root runs it, which notes the
+// user it is given in SU_USER and the umask it runs with in UMASK. Its
+// options, -s and -c, are taken wherever they are up to --, as musl's
+// getopt_long finds them, and what is left is the user and the arguments
+// the shell runs the command with: a -- of the command's own is taken as
+// the end of su's options unless one comes before.
+const homeSu = `shell=/bin/sh
+command=
+n=$#
+while [ "$n" -gt 0 ]; do
+	case $1 in
+	-s | -c)
+		[ "$n" -ge 2 ] || exit 3
+		if [ "$1" = -s ]; then shell=$2; else command=$2; fi
+		shift 2
+		n=$((n - 2))
+		;;
+	--)
+		shift
+		n=$((n - 1))
+		break
+		;;
+	-*) exit 3 ;;
+	*)
+		set -- "$@" "$1"
+		shift
+		n=$((n - 1))
+		;;
+	esac
+done
+while [ "$n" -gt 0 ]; do
+	set -- "$@" "$1"
+	shift
+	n=$((n - 1))
+done
+[ $# -gt 0 ] && [ "$shell" = /bin/sh ] || exit 3
+SU_USER=$1
+UMASK=$(umask)
+export SU_USER UMASK
+shift
+exec /bin/sh -c "$command" "$@"
+`
+
+// homeSed is a stand-in for sed -i on /etc/passwd, which applies the
+// expression it is given to the file passwd in its place, with the sed
+// on this machine at sed.
+func homeSed(sed, passwd string) string {
+	return fmt.Sprintf(`[ $# = 3 ] && [ "$1" = -i ] && [ "$3" = /etc/passwd ] || exit 3
+out=$(%[1]s "$2" %[2]s) || exit 3
+printf '%%s\n' "$out" > %[2]s
+`, homeQuote(sed), homeQuote(passwd))
+}
+
+// homeID is a stand-in for id -g, which answers with the group the file
+// passwd gives the user named, read with the sed on this machine at sed,
+// and fails for a user the file hasn't.
+func homeID(sed, passwd string) string {
+	return fmt.Sprintf(`[ $# = 2 ] && [ "$1" = -g ] || exit 3
+gid=$(%[1]s -n "s/^$2:[^:]*:[0-9]*:\([0-9]*\):.*/\1/p" %[2]s)
+[ -n "$gid" ] || exit 1
+echo "$gid"
+`, homeQuote(sed), homeQuote(passwd))
+}
+
+// homeRecorder is a stand-in that notes each argument list it is run
+// with as a line of the file log, and prints the answer given for that
+// list, if any.
+func homeRecorder(log string, answers map[string]string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "printf '%%s\\n' \"$*\" >> %s\n", homeQuote(log))
+	b.WriteString("case \"$*\" in\n")
+	for _, args := range slices.Sorted(maps.Keys(answers)) {
+		fmt.Fprintf(&b, "%s) printf '%%s\\n' %s ;;\n", homeQuote(args), homeQuote(answers[args]))
+	}
+	b.WriteString("esac\n")
+	return b.String()
+}
+
+// homeLines are the argument lists a stand-in from homeRecorder noted in
+// log, none when it wasn't run.
+func homeLines(t *testing.T, log string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(log)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+}
+
+// homeQuote quotes s as one word of the shell's.
+func homeQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
 // homeMore are the inputs given besides each install test's, or instead of
 // them: the GPU for the apps that transcode with it, and no domain for two
 // of them, as a form left empty sends it, so they are served at a
@@ -879,7 +1366,13 @@ var homeMore = map[string]map[string]any{
 	// Two languages beyond the five Paperless comes with, one of them with
 	// a script.
 	"paperless-ngx": {"ocrLanguage": "deu+por+chi_sim"},
+	"vaultwarden":   {"adminToken": homeAdminTokenHash},
 }
+
+// homeAdminTokenHash is an Argon2 PHC string of an admin token, as
+// `vaultwarden hash` makes them, which Vaultwarden takes in place of the
+// token.
+const homeAdminTokenHash = "$argon2id$v=19$m=65540,t=3,p=4$bm90LWEtcmVhbC1zYWx0LWF0LWFsbA$Wq3HcdTjyM9L1dV8oQ5o2dAb8f0rCj1oZ2mR4tYx6uE"
 
 // host is where an app is served, as its install test and homeMore say.
 func (h *homeEnv) host(t *testing.T, id string) string {
@@ -1265,6 +1758,74 @@ func TestContainerAppImagesArePinned(t *testing.T) {
 	for _, id := range homeAppIDs {
 		if !slices.Contains(checked, id) {
 			t.Errorf("the catalog has no container app %s", id)
+		}
+	}
+}
+
+// homeImmichBackups checks what Immich says of its nightly database dumps.
+// They go to the backups folder of its library, on the share, where every
+// user of the share can read them, so the recipe says what they hold where
+// it's described and where the share is chosen.
+func homeImmichBackups(t *testing.T, h *homeEnv, c system.ContainerSpec) {
+	t.Helper()
+	if _, ok := homeMount(c, "/data/backups"); ok {
+		t.Errorf("Immich's database backups go to a volume of its own rather than the share: %+v", c.Mounts)
+	}
+	r := h.recipe(t, "immich")
+	i := slices.IndexFunc(r.Inputs, func(in recipes.Input) bool { return in.Name == "library" })
+	if i < 0 {
+		t.Fatal("Immich has no photo share input")
+	}
+	for where, text := range map[string]string{"description": r.Description, "photo share's input": r.Inputs[i].Description} {
+		for _, held := range []string{"database backups", "password hash", "session", "API key"} {
+			if !strings.Contains(text, held) {
+				t.Errorf("Immich's %s doesn't say what its database backups on the share hold (%s): %q", where, held, text)
+			}
+		}
+	}
+}
+
+// homeFirstVisits are the apps whose first visitor takes them over: who
+// first opens Jellyfin, Immich, Home Assistant, Navidrome or
+// Audiobookshelf creates its administrator, and who first opens Plex's
+// domain while it isn't claimed claims the server.
+var homeFirstVisits = []string{"jellyfin", "immich", "home-assistant", "navidrome", "audiobookshelf", "plex"}
+
+// Each app whose first visitor takes it over says so in its description
+// and where who can open it is chosen, with what to do: open it yourself
+// right after installing.
+func TestHomeAppsWarnAboutTheirFirstVisit(t *testing.T) {
+	cat, err := Load("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const advice = "right after installing"
+	for _, id := range homeFirstVisits {
+		it, ok := cat.Item(id)
+		if !ok {
+			t.Errorf("the catalog has no %s", id)
+			continue
+		}
+		r := it.Recipe
+		if !strings.Contains(r.Description, advice) {
+			t.Errorf("%s's description doesn't say to open it %s: %q", id, advice, r.Description)
+		}
+		i := slices.IndexFunc(r.Inputs, func(in recipes.Input) bool { return in.Name == "access" })
+		if i < 0 || !strings.Contains(r.Inputs[i].Description, advice) {
+			t.Errorf("%s doesn't warn where who can open it is chosen", id)
+		}
+	}
+	// Plex sees visits to port 32400 as from outside its own network, the
+	// engine's, so it can't be claimed there without a token.
+	if plex, ok := cat.Item("plex"); ok {
+		texts := []string{plex.Recipe.Description}
+		for _, in := range plex.Recipe.Inputs {
+			texts = append(texts, in.Description)
+		}
+		for _, text := range texts {
+			if strings.Contains(text, ":32400/web") {
+				t.Errorf("Plex is said to be claimed at its port: %q", text)
+			}
 		}
 	}
 }

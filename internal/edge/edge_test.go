@@ -541,6 +541,63 @@ func TestFastCGIFronts(t *testing.T) {
 	}
 }
 
+// An upstream sees the edge as its client and learns the client's address
+// from the headers that name it, which the edge writes whatever the client
+// sent: X-Forwarded-For and X-Real-IP name the client, and a True-Client-IP
+// the client sent, which some apps believe before either, goes. A FastCGI
+// upstream gets the same.
+func TestProxiedRequestsNameTheClient(t *testing.T) {
+	ctx := context.Background()
+	type seen struct{ forwardedFor, realIP, trueClientIP string }
+	heard := make(chan seen, 1)
+	record := func(w http.ResponseWriter, r *http.Request) {
+		heard <- seen{r.Header.Get("X-Forwarded-For"), r.Header.Get("X-Real-Ip"), r.Header.Get("True-Client-Ip")}
+	}
+	app := httptest.NewServer(http.HandlerFunc(record))
+	defer app.Close()
+	dir := shortTemp(t)
+	root := filepath.Join(dir, "app")
+	os.MkdirAll(root, 0o755)
+	os.WriteFile(filepath.Join(root, "index.php"), []byte("<?php"), 0o644)
+	sock := filepath.Join(dir, "php.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go fcgi.Serve(ln, http.HandlerFunc(record))
+
+	te := startEdge(t, Options{Dev: true})
+	if err := te.admin.SetRoutes(ctx, store.NewID("app"), []Route{
+		{ID: "app", Hosts: []string{"app.test"}, Handler: Handler{Type: HandleProxy, Upstreams: []Upstream{{Network: "tcp", Address: strings.TrimPrefix(app.URL, "http://")}}}},
+		{ID: "php", Hosts: []string{"php.test"}, Handler: Handler{Type: HandleFastCGI, Root: root, Upstreams: []Upstream{{Network: "unix", Address: sock}}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitRunning(t, true)
+	c := te.client(t)
+	for _, url := range []string{"https://app.test/", "https://php.test/index.php"} {
+		req, _ := http.NewRequest("GET", url, nil)
+		req.Header.Set("X-Forwarded-For", "203.0.113.7")
+		req.Header.Set("X-Real-IP", "203.0.113.8")
+		req.Header.Set("True-Client-IP", "203.0.113.9")
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatalf("GET %s: %v", url, err)
+		}
+		resp.Body.Close()
+		select {
+		case got := <-heard:
+			// The tests' client reaches the edge from the loopback address.
+			if got != (seen{forwardedFor: "127.0.0.1", realIP: "127.0.0.1"}) {
+				t.Errorf("%s: the upstream was told %+v", url, got)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s never reached its upstream: %d", url, resp.StatusCode)
+		}
+	}
+}
+
 // Routes come from the panel, built from what customers enter, such as
 // custom headers and their applications' environment. Nothing in them may
 // read the edge's files or the environment through Caddy's placeholders,

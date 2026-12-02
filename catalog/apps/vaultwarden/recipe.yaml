@@ -31,7 +31,11 @@ inputs:
   - name: adminToken
     type: password
     label: Admin page token
-    description: What opens the admin page at /admin, where you invite people and change settings. Use at least 20 characters.
+    description: >-
+      What opens the admin page at /admin, where you invite people and change settings. Use at least 20
+      characters. Better still, give an Argon2 PHC string of it, starting with $argon2id$, as `vaultwarden hash`
+      or the argon2 command makes one: the container then holds only the hash, Vaultwarden stops warning about a
+      plain token each time it starts, and you sign in to /admin with the token itself.
     required: true
     pattern: ".{20,256}"
   - name: signups
@@ -61,10 +65,10 @@ resources:
       env:
         DOMAIN: "https://${inputs.domain}"
         SIGNUPS_ALLOWED: "${inputs.signups}"
-        # The edge says who connected in X-Forwarded-For, which it sets
-        # itself rather than passing on a client's, and never in the
-        # X-Real-IP Vaultwarden reads by default; without this every
-        # sign-in would seem to come from the edge, sharing one rate limit.
+        # Every sign-in reaches Vaultwarden from the edge, so it reads who
+        # connected from X-Forwarded-For, which the edge writes itself
+        # rather than passing on a client's, and its rate limit tells
+        # them apart.
         IP_HEADER: X-Forwarded-For
       secretEnv: "ADMIN_TOKEN=${inputs.adminToken}"
       secretEnvNames: [ADMIN_TOKEN]
