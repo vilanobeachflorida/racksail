@@ -361,7 +361,9 @@ func TestLivePkgacctStalls(t *testing.T) {
 // account is left out with why, and the others come over all the same.
 func TestLiveSettingsTakeLong(t *testing.T) {
 	defer func(every, settings time.Duration) { pollEvery, settingsFor = every, settings }(pollEvery, settingsFor)
-	pollEvery, settingsFor = time.Millisecond, 50*time.Millisecond
+	// acme's pkgacct is done in a few milliseconds, which a busy machine
+	// running every package's tests at once can stretch well past 50.
+	pollEvery, settingsFor = time.Millisecond, time.Second
 	l := newLiveServer(t, nil)
 	l.sim.AddAccount("bravo", "bravo.example")
 	l.sim.Hangs = []string{"bravo"}
@@ -372,7 +374,7 @@ func TestLiveSettingsTakeLong(t *testing.T) {
 	if len(inv.Accounts) != 1 || inv.Accounts[0].Account.Slug != "acme" {
 		t.Fatalf("accounts: %+v", inv.Accounts)
 	}
-	if !warned(inv, "bravo doesn't come over: pkgacct didn't make the account's archive: pkgacct wasn't done after 50ms; scan again once that is seen to") {
+	if !warned(inv, "bravo doesn't come over: pkgacct didn't make the account's archive: pkgacct wasn't done after 1s; scan again once that is seen to") {
 		t.Errorf("no warning of bravo among %+v", inv.Warnings)
 	}
 }
