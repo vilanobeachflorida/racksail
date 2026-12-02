@@ -239,11 +239,7 @@ func (m *Module) tick(ctx context.Context) {
 			}
 		}
 	}
-	m.mu.Lock()
-	sweep := !m.swept
-	m.swept = true
-	m.mu.Unlock()
-	m.collectRefusals(ctx, m.refusalServers(ctx, sweep))
+	m.collectRefusals(ctx, m.refusalServers(ctx))
 	m.expireQuarantine(ctx, now)
 	m.stopIdleClam(ctx, now)
 	m.refreshClamInfo(ctx, now)

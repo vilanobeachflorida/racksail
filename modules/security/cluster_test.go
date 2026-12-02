@@ -2,6 +2,7 @@ package security
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -37,14 +38,20 @@ type web2 struct {
 	machine *sim.Machine
 	agent   agent.Client
 	edge    *edge.Table
-	// away has the server's agent not answer.
-	away atomic.Bool
+	// away has the server's agent not answer, offline has the cluster say
+	// so, and unlisted has the cluster fail to list its servers.
+	away     atomic.Bool
+	offline  atomic.Bool
+	unlisted atomic.Bool
 }
 
 func (w *web2) Servers(ctx context.Context, rd store.Reader) ([]capabilities.ClusterServer, error) {
+	if w.unlisted.Load() {
+		return nil, errors.New("reading the servers: database is locked")
+	}
 	return []capabilities.ClusterServer{
 		{Name: "panel", Address: netip.MustParseAddr("10.0.0.10"), Online: true},
-		{ID: w.id, Name: "web2", Address: netip.MustParseAddr("10.0.0.12"), Online: true, Roles: []string{"web"}},
+		{ID: w.id, Name: "web2", Address: netip.MustParseAddr("10.0.0.12"), Online: !w.offline.Load(), Roles: []string{"web"}},
 	}, nil
 }
 
@@ -361,5 +368,135 @@ func TestScanOfAccountOnAnotherServer(t *testing.T) {
 	}](t, resp.Body.Bytes())
 	if resp.Code != http.StatusConflict || refusal.Code != string(ErrMovedOffPanel.Code) || !reflect.DeepEqual(refusal.Params, map[string]any{"path": here.Path}) {
 		t.Errorf("putting back a copy kept on the panel's own server = %d %s", resp.Code, resp.Body)
+	}
+}
+
+// olderAgent is the agent of a server that runs an older Racksail, which
+// doesn't know the operations named.
+type olderAgent struct {
+	agent.Client
+	unknown []string
+}
+
+func (a olderAgent) Call(ctx context.Context, op string, input json.RawMessage, opts agent.CallOptions) (json.RawMessage, error) {
+	if slices.Contains(a.unknown, op) {
+		return nil, agent.ErrUnknownOperation.New("op", op)
+	}
+	return a.Client.Call(ctx, op, input, opts)
+}
+
+// newSweepEnv is a cluster of the panel's own server and web2 with the
+// module off, whose sweep a test starts and ticks itself, as Start and
+// the scheduler would.
+func newSweepEnv(t *testing.T) (*modulestest.Env, *web2, *Module) {
+	t.Helper()
+	m := sim.New(sim.Options{Hostname: "web2"})
+	w := &web2{id: store.NewID("srv"), machine: m, agent: agent.NewLocal(m.Backend(), nil), edge: edge.NewTable()}
+	mod := New()
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(capabilitiestest.NewFiles()), modulestest.StandIn("cluster", capabilities.Servers.Provide(w)), mod)...)
+	for _, id := range []string{"files", "cluster"} {
+		e.TurnOn(t, id)
+	}
+	w.panel = e.Agent
+	mod.mu.Lock()
+	mod.sweep = map[store.ID]bool{}
+	mod.mu.Unlock()
+	return e, w, mod
+}
+
+// sweepTick takes what checks refused where the scheduler's tick would.
+func sweepTick(mod *Module) { mod.collectRefusals(ctx, mod.refusalServers(ctx)) }
+
+func sweeping(mod *Module) bool {
+	mod.mu.Lock()
+	defer mod.mu.Unlock()
+	return mod.sweep != nil
+}
+
+// What a check refused on a joined server before the panel started is
+// taken from there once it can be: a server the cluster says is offline
+// isn't asked, one that can't be reached is asked again on the next tick,
+// and while the cluster can't list its servers the sweep waits for it.
+// The sweep ends once every server was swept.
+func TestSweepReachesEveryServerOfTheCluster(t *testing.T) {
+	e, w, mod := newSweepEnv(t)
+	scope := e.Account(t)
+	dir := "sites/blog/releases/r2"
+	rec := Refusal{
+		Key: refusalKey("acme", dir), Resource: store.NewID("site"), AccountID: scope.ID, Name: "blog", Release: "r2", Dir: dir, At: time.Now().UTC(),
+		Matches: []FileMatch{{Path: "x.php", Match: Match{Rule: "php.eval.request", Title: "Runs PHP code a request sends", Severity: SeverityHigh}, SHA256: sumOf(evalShell), Size: int64(len(evalShell))}},
+	}
+	files := w.machine.Backend().Files
+	for _, d := range []string{path.Dir(system.AgentStateDir), system.AgentStateDir, StateDir, RefusedDir} {
+		if err := files.Mkdir(ctx, d, 0o700, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+	}
+	if err := files.WriteFile(ctx, refusalFile(rec.Key), mustJSON(rec), 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	left := func() int {
+		t.Helper()
+		out, err := TakeRefusals.Call(ctx, w.agent, TakeRefusalsInput{}, agent.CallOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(out.Refusals)
+	}
+	found := func() []Finding {
+		t.Helper()
+		rows, err := mod.records().list(ctx, recordQuery{Kind: recFinding, All: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return decodeRows[Finding](rows)
+	}
+
+	w.unlisted.Store(true)
+	if got := mod.refusalServers(ctx); !reflect.DeepEqual(got, []store.ID{""}) {
+		t.Fatalf("while the cluster can't list its servers, looked for on %v", got)
+	}
+	sweepTick(mod)
+	if got := mod.refusalServers(ctx); len(got) != 0 || !sweeping(mod) {
+		t.Fatalf("with the panel's own server swept, looked for on %v, the sweep going on: %v", got, sweeping(mod))
+	}
+	w.unlisted.Store(false)
+
+	w.offline.Store(true)
+	if got := mod.refusalServers(ctx); len(got) != 0 || !sweeping(mod) {
+		t.Fatalf("with web2 offline, looked for on %v, the sweep going on: %v", got, sweeping(mod))
+	}
+	w.offline.Store(false)
+
+	w.away.Store(true)
+	sweepTick(mod)
+	w.away.Store(false)
+	if n := left(); n != 1 || len(found()) != 0 {
+		t.Fatalf("while web2 couldn't be reached, %d records were left there, and findings are %+v", n, found())
+	}
+	if got := mod.refusalServers(ctx); !reflect.DeepEqual(got, []store.ID{w.id}) {
+		t.Fatalf("after web2 couldn't be reached, looked for on %v", got)
+	}
+
+	sweepTick(mod)
+	if f := found(); len(f) != 1 || f[0].Path != dir+"/x.php" || f[0].Account != scope.ID {
+		t.Fatalf("findings once web2 answered = %+v", f)
+	}
+	if n := left(); n != 0 {
+		t.Fatalf("%d records are still on web2", n)
+	}
+	if got := mod.refusalServers(ctx); len(got) != 0 || sweeping(mod) {
+		t.Errorf("once every server was swept, looked for on %v, the sweep going on: %v", got, sweeping(mod))
+	}
+}
+
+// A joined server that runs a Racksail older than release checks never
+// ran one, so it is swept rather than asked again on every tick.
+func TestSweepPassesAServerWithoutReleaseChecks(t *testing.T) {
+	_, w, mod := newSweepEnv(t)
+	w.agent = olderAgent{Client: w.agent, unknown: []string{TakeRefusals.Name()}}
+	sweepTick(mod)
+	if got := mod.refusalServers(ctx); len(got) != 0 || sweeping(mod) {
+		t.Errorf("looked for on %v, the sweep going on: %v", got, sweeping(mod))
 	}
 }

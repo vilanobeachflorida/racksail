@@ -55,9 +55,11 @@ type Module struct {
 	// checks read before they went live, by checkKey.
 	planned map[store.ID]plannedCheck
 	staged  map[string]time.Time
-	// swept says what checks refused on every server of the cluster was
-	// taken once since the module started.
-	swept bool
+	// sweep holds the servers what checks refused was taken from since the
+	// module started, until it was taken from every server of the cluster,
+	// when it is nil again: records a check left before the panel stopped,
+	// or while a server couldn't be reached, are taken from there.
+	sweep map[store.ID]bool
 	// collecting is held while what checks refused is taken, so a record
 	// taken by one collection is recorded and said once it returns, and no
 	// other takes it meanwhile.
@@ -183,6 +185,7 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	}
 	loop, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	m.stop, m.done = cancel, make(chan struct{})
+	m.sweep = map[store.ID]bool{}
 	// A scanner left running when the panel last stopped is stopped once
 	// it has been idle a while, as if it had just scanned.
 	if m.lastScan.IsZero() {

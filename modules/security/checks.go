@@ -123,9 +123,9 @@ func (m *Module) checkedBefore(site store.ID, release string) bool {
 }
 
 // refusalServers are the servers to take what checks refused from: those
-// checks were planned on lately, pruning the rest, or every server of the
-// cluster when all is set, as when the panel starts.
-func (m *Module) refusalServers(ctx context.Context, all bool) []store.ID {
+// checks were planned on lately, pruning the rest, and those the sweep
+// since the module started hasn't taken it from yet.
+func (m *Module) refusalServers(ctx context.Context) []store.ID {
 	now := m.clock()
 	seen := map[store.ID]bool{}
 	m.mu.Lock()
@@ -142,18 +142,8 @@ func (m *Module) refusalServers(ctx context.Context, all bool) []store.ID {
 		}
 	}
 	m.mu.Unlock()
-	if all {
-		seen[""] = true
-		svc := m.services()
-		if svc != nil {
-			if cluster, err := capabilities.Servers.Get(svc.Capabilities); err == nil {
-				if list, err := cluster.Servers(ctx, svc.Store); err == nil {
-					for _, s := range list {
-						seen[s.ID] = true
-					}
-				}
-			}
-		}
+	for _, id := range m.unswept(ctx) {
+		seen[id] = true
 	}
 	out := make([]store.ID, 0, len(seen))
 	for id := range seen {
@@ -163,38 +153,118 @@ func (m *Module) refusalServers(ctx context.Context, all bool) []store.ID {
 	return out
 }
 
+// unswept are the servers the sweep since the module started is still to
+// take what checks refused from: the panel's own and each joined server
+// the cluster says is online, as one that isn't wouldn't answer; it is
+// tried once it is. A server that couldn't be reached is tried again on
+// the next tick. The sweep is over once every server the cluster lists
+// was swept.
+func (m *Module) unswept(ctx context.Context) []store.ID {
+	m.mu.Lock()
+	sweeping := m.sweep != nil
+	m.mu.Unlock()
+	if !sweeping {
+		return nil
+	}
+	servers, listed := m.clusterServers(ctx)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sweep == nil {
+		return nil
+	}
+	var out []store.ID
+	left := false
+	for _, s := range servers {
+		if m.sweep[s.ID] {
+			continue
+		}
+		left = true
+		if s.Online {
+			out = append(out, s.ID)
+		}
+	}
+	if listed && !left {
+		m.sweep = nil
+	}
+	return out
+}
+
+// clusterServers are the servers of the cluster, the panel's own first;
+// listed is false when the cluster couldn't say which others it has.
+// Without Multi-server, the panel's own is the only one.
+func (m *Module) clusterServers(ctx context.Context) (servers []capabilities.ClusterServer, listed bool) {
+	servers = []capabilities.ClusterServer{{Online: true}}
+	svc := m.services()
+	if svc == nil {
+		return servers, true
+	}
+	cluster, err := capabilities.Servers.Get(svc.Capabilities)
+	if err != nil {
+		return servers, true
+	}
+	list, err := cluster.Servers(ctx, svc.Store)
+	if err != nil {
+		m.log().Debug("listing the servers of the cluster", "error", err)
+		return servers, false
+	}
+	for _, s := range list {
+		if s.ID != "" {
+			servers = append(servers, s)
+		}
+	}
+	return servers, true
+}
+
 // collectRefusals takes what checks of releases refused on the servers
-// given and records it.
+// given and records it. A server it took everything from counts as swept.
 func (m *Module) collectRefusals(ctx context.Context, servers []store.ID) {
 	m.collecting.Lock()
 	defer m.collecting.Unlock()
 	for _, server := range servers {
-		if err := m.takeRefusals(ctx, server); err != nil {
+		drained, err := m.takeRefusals(ctx, server)
+		if err != nil {
 			m.log().Warn("taking what release checks refused", "server", server, "error", err)
+			continue
+		}
+		if drained {
+			m.mu.Lock()
+			if m.sweep != nil {
+				m.sweep[server] = true
+			}
+			m.mu.Unlock()
 		}
 	}
 }
 
 // takeRefusals takes what checks of releases refused on a server, a batch
-// at a time, deleting each batch once it is recorded.
-func (m *Module) takeRefusals(ctx context.Context, server store.ID) error {
+// at a time, deleting each batch once it is recorded. drained says nothing
+// is left; after maxTakes batches the rest waits for the next collection.
+func (m *Module) takeRefusals(ctx context.Context, server store.ID) (drained bool, err error) {
 	svc := m.services()
 	if svc == nil || svc.Agent == nil || svc.Store == nil {
-		return nil
+		return false, nil
 	}
 	client, err := agentOn(ctx, svc, server)
 	if err != nil {
-		return err
+		return false, err
 	}
 	var done []string
 	for i := 0; ; i++ {
 		out, err := TakeRefusals.Call(ctx, client, TakeRefusalsInput{Done: done}, agent.CallOptions{})
+		if i == 0 && agent.ErrUnknownOperation.Is(err) {
+			// An agent older than release checks never ran one, so it
+			// holds nothing to take, however often it is asked.
+			return true, nil
+		}
 		if err != nil {
-			return err
+			return false, err
 		}
 		done = nil
-		if len(out.Refusals) == 0 || i == maxTakes {
-			return nil
+		if len(out.Refusals) == 0 {
+			return true, nil
+		}
+		if i == maxTakes {
+			return false, nil
 		}
 		for _, r := range out.Refusals {
 			m.recordRefusal(ctx, r)

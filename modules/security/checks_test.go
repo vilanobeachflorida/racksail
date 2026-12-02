@@ -332,8 +332,9 @@ func TestRefusalsAreToldOnce(t *testing.T) {
 }
 
 // What checks refused is looked for on the servers checks were planned on
-// lately, and on the panel's own once it starts; a check planned long ago
-// is forgotten, with the release it read before it went live.
+// lately, and once the module starts on every server until each was
+// swept; a check planned long ago is forgotten, with the release it read
+// before it went live.
 func TestRefusalsAreLookedForWhereChecksRan(t *testing.T) {
 	m := New()
 	at := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
@@ -342,26 +343,45 @@ func TestRefusalsAreLookedForWhereChecksRan(t *testing.T) {
 	shop, blog := store.NewID("site"), store.NewID("site")
 	m.planCheck(shop, "r2", web2)
 	m.planCheck(blog, "r5", "")
-	if got := m.refusalServers(ctx, false); !reflect.DeepEqual(got, []store.ID{"", web2}) {
+	if got := m.refusalServers(ctx); !reflect.DeepEqual(got, []store.ID{"", web2}) {
 		t.Fatalf("looked for on %v", got)
 	}
 	if !m.checkedBefore(shop, "r2") || !m.checkedBefore(blog, "r5") || m.checkedBefore(blog, "") {
 		t.Fatal("the releases read before they went live aren't known")
 	}
 	at = at.Add(plannedFor)
-	if got := m.refusalServers(ctx, false); len(got) != 0 {
+	if got := m.refusalServers(ctx); len(got) != 0 {
 		t.Fatalf("looked for on %v after the checks were forgotten", got)
 	}
 	if m.checkedBefore(shop, "r2") {
 		t.Error("a release read long ago still counts as read before it went live")
 	}
-	if got := m.refusalServers(ctx, true); !reflect.DeepEqual(got, []store.ID{""}) {
-		t.Errorf("once started, looked for on %v", got)
+
+	// Started, as Start does, the module sweeps the panel's own server,
+	// the only one without Multi-server, until it was swept.
+	m.mu.Lock()
+	m.sweep = map[store.ID]bool{}
+	m.mu.Unlock()
+	for range 2 {
+		if got := m.refusalServers(ctx); !reflect.DeepEqual(got, []store.ID{""}) {
+			t.Fatalf("once started, looked for on %v", got)
+		}
+	}
+	m.mu.Lock()
+	m.sweep[""] = true
+	m.mu.Unlock()
+	if got := m.refusalServers(ctx); len(got) != 0 {
+		t.Errorf("looked for on %v once every server was swept", got)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sweep != nil {
+		t.Errorf("the sweep goes on: %v", m.sweep)
 	}
 }
 
 // What a check refused while the panel was away, or before it took it, is
-// taken once the module starts.
+// taken once the module starts, and again each time it starts.
 func TestRefusalsLeftBeforeStartAreTaken(t *testing.T) {
 	e := newWebEnvOff(t)
 	shop := e.site(t, "shop", web.SiteSource{Type: web.SourceUpload}, nil)
@@ -383,5 +403,17 @@ func TestRefusalsLeftBeforeStartAreTaken(t *testing.T) {
 	out, err := TakeRefusals.Call(ctx, e.Agent, TakeRefusalsInput{}, agent.CallOptions{})
 	if err != nil || len(out.Refusals) != 0 {
 		t.Fatalf("the record is still on the server: %+v, %v", out.Refusals, err)
+	}
+
+	e.TurnOff(t, "security")
+	dir = "sites/shop/releases/r5"
+	e.write(t, path.Join(system.AccountDir(e.slug), dir, "y.php"), []byte(evalShell))
+	in.Path, in.Release = dir, "r5"
+	if _, err := CheckRelease.Call(ctx, e.Agent, in, agent.CallOptions{}); !ErrWebShell.Is(err) {
+		t.Fatalf("the check while the module was off = %v", err)
+	}
+	e.TurnOn(t, "security")
+	if f := e.awaitFinding(t, "y.php"); f.Path != dir+"/y.php" {
+		t.Fatalf("the finding once the module started again = %+v", f)
 	}
 }
