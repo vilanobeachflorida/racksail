@@ -63,6 +63,13 @@ done
 
 if [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
 	systemctl --system daemon-reload >/dev/null || true
+	# The first install applies Racksail's kernel, network and clock
+	# defaults, as converting a server does. The server works without them,
+	# so a failure only says how to try again.
+	if [ "$1" = configure ] && [ -z "$2" ]; then
+		/usr/bin/racksail install --defaults >/dev/null ||
+			echo "racksail: the kernel, network and clock defaults weren't applied; run racksail install --defaults to try again" >&2
+	fi
 	# Over an earlier version, what runs restarts to run the new binary,
 	# while the edge's socket keeps listening.
 	if [ -n "$2" ]; then

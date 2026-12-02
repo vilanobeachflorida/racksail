@@ -163,9 +163,22 @@ account: {username: admin, sshKeys: ["` + testKey + `"]}
 	if err != nil {
 		t.Fatal(err)
 	}
-	steps, err := InstallSteps(a, inventory(t, m), Options{Arch: "amd64", Source: ImageSource})
+	steps, err := InstallSteps(a, inventory(t, m), Options{Arch: "amd64", Source: ImageSource, MemoryBytes: 16 << 30})
 	if err != nil {
 		t.Fatal(err)
+	}
+	var bootstrap agent.BootstrapInput
+	for _, s := range steps {
+		for _, op := range s.Ops {
+			if in, ok := op.Input.(agent.BootstrapInput); ok {
+				bootstrap = in
+			}
+		}
+	}
+	for _, want := range []string{system.ZramPackage, system.TimeSyncPackage} {
+		if !slices.Contains(bootstrap.Packages, want) {
+			t.Errorf("the new system doesn't get %s: %v", want, bootstrap.Packages)
+		}
 	}
 	client := agent.NewLocal(b, nil)
 	var titles []string
@@ -202,6 +215,24 @@ account: {username: admin, sshKeys: ["` + testKey + `"]}
 	}
 	if !strings.Contains(read("/etc/apt/sources.list"), "deb https://deb.debian.org/debian trixie main") {
 		t.Error("the unreachable mirror should have given way to Debian's own")
+	}
+	// The new system boots with Racksail's kernel and network defaults, its
+	// connection tracking table sized to the machine's memory, compressed
+	// swap and the clock synchronized.
+	sysctl := read(system.KernelSysctlFile)
+	for _, want := range []string{"net.ipv4.tcp_congestion_control = bbr\n", "net.core.default_qdisc = fq\n", "net.netfilter.nf_conntrack_max = 1048576\n"} {
+		if !strings.Contains(sysctl, want) {
+			t.Errorf("%s lacks %q:\n%s", system.KernelSysctlFile, want, sysctl)
+		}
+	}
+	if !strings.Contains(read(system.ModulesLoadFile), "tcp_bbr") {
+		t.Errorf("%s doesn't load BBR", system.ModulesLoadFile)
+	}
+	if !strings.Contains(read(system.ZramGeneratorFile), "[zram0]") {
+		t.Errorf("%s doesn't set up zram", system.ZramGeneratorFile)
+	}
+	if !strings.Contains(read(system.TimesyncdDropIn), "debian.pool.ntp.org") {
+		t.Errorf("%s doesn't name Debian's pool", system.TimesyncdDropIn)
 	}
 	for _, p := range []string{"/boot/efi/EFI/debian/shimx64.efi", "/boot/efi/EFI/BOOT/BOOTX64.EFI", "/boot/grub/i386-pc/core.img", "/boot/grub/grub.cfg", "/var/lib/racksail/bootstrap.json"} {
 		read(p)

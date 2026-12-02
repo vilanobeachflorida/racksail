@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"text/template"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/packaging/motd"
 )
 
@@ -35,6 +37,13 @@ type Package struct {
 	// ConsoleDropIn runs the status screen on the first console, as the
 	// convert plan installs them.
 	Motd, ConsoleDropIn []byte
+	// Defaults is whether the plan applies Racksail's kernel, network and
+	// clock defaults, which the first install has the binary apply with
+	// racksail install --defaults. Depends are the packages they install,
+	// which the package depends on instead: nothing can install packages
+	// while dpkg runs a maintainer script.
+	Defaults bool
+	Depends  []string
 }
 
 // ConsoleDropInDir is where the package keeps the first console's drop-in,
@@ -90,6 +99,18 @@ func Render(binary string) (*Package, error) {
 					return nil, fmt.Errorf("the convert plan's step %q has an operation the package can't express: %s", s.Title, op.Op)
 				}
 				p.Start = append(p.Start, in.Name)
+			case agent.KernelDefaultsInput:
+				if err := p.addDefault(s, op); err != nil {
+					return nil, err
+				}
+				if in.Zram {
+					p.Depends = append(p.Depends, system.ZramPackage)
+				}
+			case agent.TimeSyncInput:
+				if err := p.addDefault(s, op); err != nil {
+					return nil, err
+				}
+				p.Depends = append(p.Depends, system.TimeSyncPackage)
 			default:
 				// A new kind of step in the convert plan needs its counterpart
 				// here, or the package would set servers up differently.
@@ -102,6 +123,19 @@ func Render(binary string) (*Package, error) {
 }
 
 const header = "# Written by packaging/deb from the plan of racksail install --convert.\n"
+
+// addDefault leaves one of the plan's defaults to racksail install
+// --defaults, which applies installer.DefaultSteps and nothing else: an
+// operation those steps don't have would go unapplied.
+func (p *Package) addDefault(s installer.Step, op agent.Step) error {
+	for _, d := range installer.DefaultSteps() {
+		if slices.ContainsFunc(d.Ops, func(o agent.Step) bool { return reflect.DeepEqual(o, op) }) {
+			p.Defaults = true
+			return nil
+		}
+	}
+	return fmt.Errorf("the convert plan's step %q has an operation the package can't express: %s", s.Title, op.Op)
+}
 
 func sysusersLine(b *bytes.Buffer, in agent.EnsureUserInput) error {
 	if !in.System || in.UID != 0 || in.Shell != "" || !in.Locked {
@@ -134,6 +168,8 @@ func (p *Package) Scripts() (map[string][]byte, error) {
 	stop := slices.Clone(services)
 	slices.Reverse(stop)
 	data := map[string]any{
+		"Binary":        Binary,
+		"Defaults":      p.Defaults,
 		"ScriptBinary":  ScriptBinary,
 		"ScriptConsole": motd.ConsoleDropInPath,
 		"Units":         strings.Join(p.UnitOrder, " "),
@@ -223,6 +259,15 @@ done
 
 if [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
 	systemctl --system daemon-reload >/dev/null || true
+{{- if .Defaults}}
+	# The first install applies Racksail's kernel, network and clock
+	# defaults, as converting a server does. The server works without them,
+	# so a failure only says how to try again.
+	if [ "$1" = configure ] && [ -z "$2" ]; then
+		{{.Binary}} install --defaults >/dev/null ||
+			echo "racksail: the kernel, network and clock defaults weren't applied; run racksail install --defaults to try again" >&2
+	fi
+{{- end}}
 	# Over an earlier version, what runs restarts to run the new binary,
 	# while the edge's socket keeps listening.
 	if [ -n "$2" ]; then

@@ -51,6 +51,9 @@ type Options struct {
 	// with, from KernelConsoles, which the new system keeps: a server
 	// installed over its serial console can still be reached there.
 	Consoles []string
+	// MemoryBytes is the machine's memory, which the new system's
+	// connection tracking table is sized to.
+	MemoryBytes int64
 }
 
 // kernelConsole is a console= value the new system may keep: a screen,
@@ -151,7 +154,7 @@ func FirmwarePackages(facts system.MachineFacts) []string {
 func packages(arch string) []string {
 	out := []string{
 		"linux-image-" + arch, "initramfs-tools", "btrfs-progs", "dosfstools",
-		"systemd-resolved", "systemd-timesyncd", "openssh-server", "sudo", "ca-certificates",
+		"systemd-resolved", system.TimeSyncPackage, system.ZramPackage, "openssh-server", "sudo", "ca-certificates",
 		"locales", "console-setup", "keyboard-configuration", "zstd", "efibootmgr", "shim-signed",
 	}
 	if arch == "arm64" {
@@ -364,7 +367,7 @@ func InstallSteps(a *Answers, inv []system.Disk, opts Options) ([]Step, error) {
 		bootstrap.Packages = append(bootstrap.Packages, opts.Firmware...)
 	}
 	steps = append(steps, Step{Title: "Install Debian 13", Ops: []agent.Step{agent.BootstrapDebian.Step(bootstrap)}})
-	files, err := systemFiles(a)
+	files, err := systemFiles(a, opts.MemoryBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -402,8 +405,37 @@ func cleanSource(p string) error {
 	return nil
 }
 
+// tuningFiles are Racksail's kernel and network defaults and the clock's
+// settings, as agent.ApplyKernelDefaults and agent.ConfigureTimeSync write
+// them on a running server, for the new system to take from its first
+// boot. Its time zone stays UTC, which tzdata picks when nothing is asked.
+func tuningFiles(memoryBytes int64) ([]agent.TargetFile, error) {
+	sysctl, err := system.RenderSysctl(system.KernelDefaults(memoryBytes, true))
+	if err != nil {
+		return nil, err
+	}
+	modules, err := system.RenderModulesLoad(system.KernelModules)
+	if err != nil {
+		return nil, err
+	}
+	zram, err := system.ZramConfig{}.Render()
+	if err != nil {
+		return nil, err
+	}
+	timesync, err := system.TimeSync{}.Render()
+	if err != nil {
+		return nil, err
+	}
+	return []agent.TargetFile{
+		{Path: system.KernelSysctlFile, Content: sysctl, Mode: 0o644},
+		{Path: system.ModulesLoadFile, Content: modules, Mode: 0o644},
+		{Path: system.ZramGeneratorFile, Content: zram, Mode: 0o644},
+		{Path: system.TimesyncdDropIn, Content: timesync, Mode: 0o644},
+	}, nil
+}
+
 // systemFiles renders the configuration files of the installed system.
-func systemFiles(a *Answers) ([]agent.TargetFile, error) {
+func systemFiles(a *Answers, memoryBytes int64) ([]agent.TargetFile, error) {
 	fqdn := a.Hostname
 	if fqdn == "" {
 		fqdn = "racksail"
@@ -454,6 +486,11 @@ func systemFiles(a *Answers) ([]agent.TargetFile, error) {
 		kb := fmt.Sprintf("XKBMODEL=\"pc105\"\nXKBLAYOUT=%q\nXKBVARIANT=%q\nXKBOPTIONS=\"\"\nBACKSPACE=\"guess\"\n", layout, variant)
 		files = append(files, agent.TargetFile{Path: "/etc/default/keyboard", Content: []byte(kb), Mode: 0o644})
 	}
+	tuning, err := tuningFiles(memoryBytes)
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, tuning...)
 	// The server's screen and SSH logins show Racksail's status.
 	files = append(files,
 		agent.TargetFile{Path: motd.Path, Content: motd.Script, Mode: 0o755},

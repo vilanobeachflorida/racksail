@@ -102,7 +102,7 @@ func TestInstallDryRun(t *testing.T) {
 	}
 	// The simulated server has Racksail where its package puts it.
 	out, err = run(t, "install", "--answers", answers, "--sim")
-	if err != nil || !strings.Contains(out, "[6/6] Start the agent, the panel and their sockets") {
+	if err != nil || !strings.Contains(out, "[8/8] Start the agent, the panel and their sockets") || !strings.Contains(out, "Tune the kernel and the network") {
 		t.Errorf("simulated conversion = %s, %v", out, err)
 	}
 	if _, err := run(t, "install", "--answers", answers, "--sim", "--binary", "/srv/racksail/racksail"); err == nil {
@@ -122,6 +122,23 @@ func TestInstallDryRun(t *testing.T) {
 	out, err = run(t, "install", "--convert", "--dry-run", "--binary", "/usr/local/bin/racksail")
 	if err != nil || !strings.Contains(out, "Install Racksail's services") || strings.Contains(out, "Set the hostname") {
 		t.Errorf("--convert without answers = %s, %v", out, err)
+	}
+}
+
+// racksail install --defaults applies only the defaults converting
+// applies, as the Debian package has it do on its first install.
+func TestInstallDefaults(t *testing.T) {
+	out, err := run(t, "install", "--defaults", "--dry-run")
+	if err != nil || !strings.Contains(out, "Applying the defaults would:\n1. Tune the kernel and the network\n") ||
+		!strings.Contains(out, "2. Keep the clock on UTC and synchronized\n") || strings.Contains(out, "racksail-panel.service") {
+		t.Errorf("plan = %s, %v", out, err)
+	}
+	out, err = run(t, "install", "--defaults", "--sim")
+	if err != nil || out != "[1/2] Tune the kernel and the network\n[2/2] Keep the clock on UTC and synchronized\n" {
+		t.Errorf("simulated = %q, %v", out, err)
+	}
+	if _, err := run(t, "install", "--defaults", "--convert"); err == nil || !strings.Contains(err.Error(), "leave out --convert") {
+		t.Errorf("--defaults with --convert: %v", err)
 	}
 }
 

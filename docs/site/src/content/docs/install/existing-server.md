@@ -85,6 +85,8 @@ The script checks cosign and the trusted root against the checksums written in i
 - the `racksail` and `racksail-edge` system users, which the panel and the edge run as
 - Racksail's directories: `/etc/racksail`, `/var/lib/racksail`, `/srv/racksail`, `/opt/racksail`, `/var/log/racksail` and `/mnt/racksail`
 - the hostname, when you gave one
+- Racksail's kernel and network defaults: BBR congestion control with the fq scheduler, larger connection queues and buffers, a connection tracking table sized to the memory, hardened routing settings, and compressed swap in memory with zram
+- the clock, on UTC and synchronized by systemd-timesyncd, which takes the place of another time service such as chrony
 - the systemd units: `racksail-agent.service`, `racksail-panel.service` behind `racksail-panel.socket` and `racksail-edge.service` behind `racksail-edge.socket`, in `racksail.slice`, and `racksail-accounts.slice` for accounts
 - and starts the agent, the panel and both sockets
 
@@ -98,7 +100,7 @@ Then open `https://<the server's address>:8443` for the [setup wizard](../../get
 
 ## With the Debian package
 
-Every release also has a Debian package for each architecture, `racksail_<version>_amd64.deb` and `racksail_<version>_arm64.deb`. It sets the server up the same way: its units, users and directories come from the same plan the conversion carries out.
+Every release also has a Debian package for each architecture, `racksail_<version>_amd64.deb` and `racksail_<version>_arm64.deb`. It sets the server up the same way: its units, users and directories come from the same plan the conversion carries out, and its first install applies the same kernel and clock defaults with `racksail install --defaults`, which you can run again yourself.
 
 ```sh
 sudo apt install ./racksail_1.2.3_amd64.deb

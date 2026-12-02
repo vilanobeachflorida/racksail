@@ -23,6 +23,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -149,6 +150,13 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 	// The panel in this process and tools on the socket share one runtime,
 	// so they see the same audit trail and pending changes.
 	d.runtime = agent.NewRuntime(backend, agent.RuntimeOptions{Log: log})
+	if !machine.Loaded() {
+		// A newly installed server has the defaults the installer applies.
+		if err := installer.Convert(ctx, agent.NewLocalRuntime(d.runtime), installer.DefaultSteps(), nil); err != nil {
+			machine.Close()
+			return nil, fmt.Errorf("applying the installer's defaults to the simulated server: %w", err)
+		}
+	}
 	table := edge.NewTable()
 	edgeState := filepath.Join(cfg.Paths.State, "edge")
 	keepCaddyData(edgeState)
