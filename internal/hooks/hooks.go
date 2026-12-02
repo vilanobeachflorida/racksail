@@ -44,9 +44,6 @@ const (
 	Extend Kind = "extend"
 )
 
-// Kinds lists the hook kinds, from least to most powerful.
-func Kinds() []Kind { return []Kind{Observe, Validate, Modify, System, Provide, Extend} }
-
 // FailureMode says what happens when a synchronous hook errors or times out.
 type FailureMode string
 

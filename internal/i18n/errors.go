@@ -204,14 +204,6 @@ func Define(code Code, status int, message string) *Def {
 	return d
 }
 
-// Lookup returns the declaration of code.
-func Lookup(code Code) (*Def, bool) {
-	registry.RLock()
-	defer registry.RUnlock()
-	d, ok := registry.defs[code]
-	return d, ok
-}
-
 // Defs returns every declared code, sorted by code.
 func Defs() []*Def {
 	registry.RLock()

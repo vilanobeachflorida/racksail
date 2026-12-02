@@ -233,22 +233,6 @@ func (d *Document) Resolve(s *Schema) *Schema {
 	return s
 }
 
-// Schema returns the component schema with the given name.
-func (d *Document) Schema(name string) (*Schema, bool) {
-	s, ok := d.schemas[name]
-	return s, ok
-}
-
-// Find returns the operation with the given ID.
-func (d *Document) Find(id string) *Operation {
-	for _, op := range d.Operations {
-		if op.ID == id {
-			return op
-		}
-	}
-	return nil
-}
-
 // At returns the operation of a method on a path.
 func (d *Document) At(method, path string) *Operation {
 	for _, op := range d.Operations {

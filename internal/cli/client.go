@@ -221,9 +221,6 @@ func NewClient(server, token, caFile, profile string) (*Client, error) {
 	return &Client{Server: strings.TrimSuffix(server, "/"), Profile: profile, token: token, http: &http.Client{Transport: transport}}, nil
 }
 
-// HasToken reports whether the client signs in.
-func (c *Client) HasToken() bool { return c.token != "" }
-
 // Request is one call of the API.
 type Request struct {
 	Method string

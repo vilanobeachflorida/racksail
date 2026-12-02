@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"image"
-	"image/color"
 	"image/png"
 	"math"
 	"strconv"
@@ -91,15 +90,6 @@ func (c *Canvas) PNG() []byte {
 		panic(err)
 	}
 	return b.Bytes()
-}
-
-// At returns the color of a pixel with straight alpha.
-func (c *Canvas) At(x, y int) color.NRGBA {
-	p := c.px[y*c.W+x]
-	if p.A <= 0 {
-		return color.NRGBA{}
-	}
-	return color.NRGBA{channel(p.R / p.A), channel(p.G / p.A), channel(p.B / p.A), channel(p.A)}
 }
 
 // coverage returns how much of each pixel the path covers, from 0 to 1.
