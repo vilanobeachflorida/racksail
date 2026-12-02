@@ -467,6 +467,129 @@ describe("the setup wizard", () => {
     expect(screen.getByRole("heading", { name: "Assistant" })).toHaveFocus();
   });
 
+  describe("the assistant step", () => {
+    const model = (id: string, memoryMB: number) => ({
+      catalog: "official",
+      catalogName: "official",
+      catalogTitle: "Official",
+      id,
+      kind: "model",
+      name: id,
+      summary: `The ${id}.`,
+      licenseClass: "Apache-2.0",
+      official: true,
+      path: `models/${id}`,
+      version: "1",
+      requires: { memoryMB },
+    });
+    const provider = (name: string, disabled = false) => ({
+      id: `aiprov_${name}`,
+      kind: "ai.provider",
+      revision: 1,
+      generation: 1,
+      createdAt: "2026-11-16T00:00:00Z",
+      updatedAt: "2026-11-16T00:00:00Z",
+      scope: { level: "server" },
+      spec: { name, type: "openai", models: ["gpt-4o-mini"], disabled },
+    });
+    const at = (routes: Parameters<typeof fakeApi>[0]) => {
+      let state = wizard({ profile: "done", name: "done", network: "done" });
+      const saved: unknown[] = [];
+      const api = fakeApi({
+        "GET /api/v1/setup": () => json(state),
+        "PUT /api/v1/setup": async (request) => {
+          const body = (await request.json()) as { steps: { id: StepId; state: string }[] };
+          saved.push(body);
+          state = wizard({
+            profile: "done",
+            name: "done",
+            network: "done",
+            assistant: body.steps[0]?.state,
+          });
+          return json(state);
+        },
+        ...routes,
+      });
+      renderShell({
+        modules: [],
+        messages: shellMessages,
+        api,
+        path: "/welcome",
+        states: { ai: "on", marketplace: "on" },
+      });
+      return saved;
+    };
+
+    it("gives memory in GiB, as the rest of the panel does", async () => {
+      at({
+        "GET /api/v1/catalog/items": () =>
+          json({ items: [model("small", 4096), model("large", 16384)] }),
+        "GET /api/v1/ai/providers": () => json({ items: [] }),
+      });
+      expect(await screen.findByRole("heading", { name: "Assistant" })).toBeInTheDocument();
+      expect(
+        await screen.findByText(
+          "The server has 8 GiB of memory, which suits a medium local model.",
+        ),
+      ).toBeInTheDocument();
+      expect(await screen.findByText("Needs 4 GiB · Apache-2.0")).toBeInTheDocument();
+      expect(screen.getByText("Needs 16 GiB, more than the server has")).toBeInTheDocument();
+    });
+
+    it("leads to the providers and the catalogs when no catalog offers local models", async () => {
+      at({
+        "GET /api/v1/catalog/items": () => json({ items: [] }),
+        "GET /api/v1/ai/providers": () => json({ items: [] }),
+      });
+      expect(
+        await screen.findByText("No catalog that is on offers local models"),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Connect a provider" })).toHaveAttribute(
+        "href",
+        "/ai/providers",
+      );
+      expect(screen.getByRole("link", { name: "Turn on a catalog" })).toHaveAttribute(
+        "href",
+        "/marketplace/catalogs",
+      );
+      expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+    });
+
+    it("goes on without a local model once a provider is connected", async () => {
+      const user = userEvent.setup();
+      const saved = at({
+        "GET /api/v1/catalog/items": () => json({ items: [] }),
+        "GET /api/v1/ai/providers": () =>
+          json({ items: [provider("openrouter"), provider("spare", true)] }),
+      });
+      expect(
+        await screen.findByText("The assistant answers through openrouter"),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Continue" }));
+      expect(await screen.findByRole("heading", { name: "Backups" })).toBeInTheDocument();
+      expect(saved).toEqual([{ steps: [{ id: "assistant", state: "done" }] }]);
+    });
+
+    it("says when the local models couldn't load, and tries again", async () => {
+      const user = userEvent.setup();
+      let fail = true;
+      at({
+        "GET /api/v1/catalog/items": () =>
+          fail
+            ? json({ code: "internal", message: "The catalogs are unreachable." }, 500)
+            : json({ items: [model("small", 4096)] }),
+        "GET /api/v1/ai/providers": () => json({ items: [] }),
+      });
+      expect(await screen.findByText("The local models couldn't load")).toBeInTheDocument();
+      expect(
+        screen.queryByText("No catalog that is on offers local models"),
+      ).not.toBeInTheDocument();
+      fail = false;
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByRole("radio", { name: /small/ })).toBeInTheDocument();
+    });
+  });
+
   it("sends a test through the alert channel before going on", async () => {
     const user = userEvent.setup();
     const saved: unknown[] = [];

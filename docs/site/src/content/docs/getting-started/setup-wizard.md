@@ -48,7 +48,7 @@ How the internet sees the server:
 
 The assistant is a module of its own: turn it on here, or skip the step. The wizard lists the local models the catalogs offer, with how much memory each needs, and picks to begin with the largest one that needs at most half the server's memory. Models that need more memory than the server has can't be chosen. Accept the model's license, and the wizard downloads it.
 
-A server with too little memory for any local model can connect a provider in the assistant's settings instead.
+A server with too little memory for any local model can connect a provider in the assistant's settings instead, and when no catalog that is on offers local models, the wizard leads to those settings and to the catalogs. Once a provider is connected, **Continue** goes on without a local model.
 
 ## Backups
 
