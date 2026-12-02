@@ -27,12 +27,19 @@ function panel(health: () => Response | Promise<Response>) {
 
 describe("the shell", () => {
   it("shows the mark, the name and the panel's status", async () => {
-    renderApp(panel(() => json({ status: "ok", checks: [{ name: "agent", status: "ok" }] })));
+    const checks = ["agent", "ai.local", "storage.hd-idle", "mail.valkey"].map((name) => ({
+      name,
+      status: "ok",
+    }));
+    renderApp(panel(() => json({ status: "ok", checks })));
     expect(await screen.findByRole("link", { name: "Racksail" })).toHaveAttribute("href", "/");
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
     expect(await screen.findByText("Everything is working.")).toBeInTheDocument();
-    expect(screen.getByText("agent: working")).toBeInTheDocument();
+    // Checks that pass are counted, not listed by their internal names.
+    expect(screen.getByText("All 4 health checks pass.")).toBeInTheDocument();
+    expect(screen.queryByText(/storage\.hd-idle/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Failing health checks" })).not.toBeInTheDocument();
     expect(await screen.findByText("Racksail 1.2.3, stable channel")).toBeInTheDocument();
     expect(screen.getByText("Built with go1.27.0 for linux/arm64")).toBeInTheDocument();
     await waitFor(() => expect(document.title).toBe("Home · Racksail"));
@@ -40,20 +47,31 @@ describe("the shell", () => {
     expect(document.documentElement.dir).toBe("ltr");
   });
 
-  it("lists failing health checks", async () => {
+  it("lists only the failing health checks, and counts the rest", async () => {
     renderApp(
       panel(() =>
         json(
           {
             status: "degraded",
-            checks: [{ name: "agent", status: "failing", message: "the socket is gone" }],
+            checks: [
+              { name: "agent", status: "failing", message: "the socket is gone" },
+              { name: "ai.local", status: "ok" },
+              { name: "storage.hd-idle", status: "ok" },
+            ],
           },
           503,
         ),
       ),
     );
     expect(await screen.findByText("Something needs attention.")).toBeInTheDocument();
-    expect(screen.getByText("agent: the socket is gone")).toBeInTheDocument();
+    const failing = screen.getByRole("list", { name: "Failing health checks" });
+    expect(
+      within(failing)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["agent: the socket is gone"]);
+    expect(screen.getByText("The other 2 health checks pass.")).toBeInTheDocument();
+    expect(screen.queryByText(/ai\.local/)).not.toBeInTheDocument();
   });
 
   it("says so when the panel doesn't answer", async () => {
