@@ -3,8 +3,12 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/installer"
+	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
 func TestConsoleAndMotd(t *testing.T) {
@@ -31,8 +35,21 @@ func TestConsoleAndMotd(t *testing.T) {
 	if strings.Contains(out, "\x1b[2J") {
 		t.Error("--once draws without clearing the screen")
 	}
+	// The console's code is for its own screen; SSH logins get the small
+	// mark beside the status instead.
+	screen := strings.Split(out, "\n")
+	i := slices.IndexFunc(screen, func(l string) bool { return strings.HasPrefix(l, "Open ") })
+	url, _, _ := strings.Cut(strings.TrimPrefix(screen[max(i, 0)], "Open "), " ")
+	code, err := installer.QRCode(url)
+	if i < 0 || err != nil {
+		t.Fatalf("the console names no address to scan: %v\n%s", err, out)
+	}
 	out, err = run(t, "motd", "--sim", "--config", cfg)
-	if err != nil || !strings.Contains(out, "The panel:") || strings.Contains(out, "█") {
+	if err != nil || !strings.Contains(out, "The panel:") || strings.Contains(out, strings.SplitN(code, "\n", 2)[0]) {
 		t.Errorf("motd = %s, %v", out, err)
+	}
+	mark := strings.Split(strings.TrimRight(theme.Default().Console.Mark(theme.MarkSmall, theme.NoColor), "\n"), "\n")
+	if lines := strings.Split(out, "\n"); len(lines) < 2 || !strings.HasPrefix(lines[1], mark[0]) || !strings.Contains(lines[1], "runs Racksail") {
+		t.Errorf("the login message doesn't start with the mark beside the server:\n%s", out)
 	}
 }

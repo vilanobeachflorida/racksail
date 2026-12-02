@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/boombuler/barcode/qr"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
 // ServiceStatus is one of Racksail's services as the console shows it.
@@ -133,37 +136,81 @@ func (s ConsoleStatus) Attention() []string {
 	return out
 }
 
-// Render writes the status as text, the way the SSH login message shows it.
+// Render writes the status as text: the server, the panel's addresses and
+// the services, then what needs attention.
 func (s ConsoleStatus) Render() string {
+	return strings.Join(s.summary(), "\n") + "\n" + s.attention()
+}
+
+// Motd writes the status the way the SSH login message shows it: the small
+// mark, in the palette's colors at depth, beside the server, the panel's
+// addresses and the services, and what needs attention below them, where
+// its long lines have the width to themselves.
+func (s ConsoleStatus) Motd(pal theme.Console, depth theme.ColorDepth) string {
+	mark := strings.Split(strings.TrimRight(pal.Mark(theme.MarkSmall, depth), "\n"), "\n")
+	width := theme.MarkWidth(theme.MarkSmall)
+	text := s.summary()
 	var b strings.Builder
+	for i := 0; i < len(mark) || i < len(text); i++ {
+		left := strings.Repeat(" ", width)
+		if i < len(mark) {
+			// The mark's lines end where its shapes do.
+			drawn := utf8.RuneCountInString(sgrCodes.ReplaceAllString(mark[i], ""))
+			left = mark[i] + strings.Repeat(" ", max(0, width-drawn))
+		}
+		right := ""
+		if i < len(text) {
+			right = text[i]
+		}
+		b.WriteString(strings.TrimRight(left+"   "+right, " ") + "\n")
+	}
+	b.WriteString(s.attention())
+	return b.String()
+}
+
+// sgrCodes are the escape codes that color the mark.
+var sgrCodes = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+// summary is the server, the panel's addresses and the services, a line
+// each.
+func (s ConsoleStatus) summary() []string {
 	name := s.Hostname
 	if name == "" {
 		name = "This server"
 	}
-	fmt.Fprintf(&b, "%s runs Racksail %s.\n\n", name, s.Version)
+	lines := []string{fmt.Sprintf("%s runs Racksail %s.", name, s.Version), ""}
 	if len(s.PanelURLs) > 0 {
-		b.WriteString("The panel:\n")
+		lines = append(lines, "The panel:")
 		for _, u := range s.PanelURLs {
-			fmt.Fprintf(&b, "  %s\n", u)
+			lines = append(lines, "  "+u)
 		}
-		b.WriteString("\n")
+		lines = append(lines, "")
 	}
-	b.WriteString("Services:\n")
+	lines = append(lines, "Services:")
 	for _, svc := range s.Services {
-		mark := "running"
+		state := "running"
 		if svc.State == "listening" {
-			mark = "ready, starts on the first connection"
+			state = "ready, starts on the first connection"
 		}
 		if !svc.Running() {
-			mark = "not running (" + svc.State + ")"
+			state = "not running (" + svc.State + ")"
 		}
-		fmt.Fprintf(&b, "  %-6s %s\n", svc.Name, mark)
+		lines = append(lines, fmt.Sprintf("  %-6s %s", svc.Name, state))
 	}
-	if att := s.Attention(); len(att) > 0 {
-		b.WriteString("\nNeeds attention:\n")
-		for _, a := range att {
-			fmt.Fprintf(&b, "  - %s\n", a)
-		}
+	return lines
+}
+
+// attention is what needs looking at under its heading, with a blank line
+// before it, or nothing when all is well.
+func (s ConsoleStatus) attention() string {
+	att := s.Attention()
+	if len(att) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\nNeeds attention:\n")
+	for _, a := range att {
+		fmt.Fprintf(&b, "  - %s\n", a)
 	}
 	return b.String()
 }
