@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -149,15 +150,15 @@ func (s *Service) SetPreferences(ctx context.Context, actor *auth.Actor, prefs j
 
 // PasswordInput changes the actor's password.
 type PasswordInput struct {
-	Current string `json:"current,omitempty" maxLength:"1024" doc:"Your current password; not needed when you have none, or when a sign-in link let you in to choose one"`
+	Current string `json:"current,omitempty" maxLength:"1024" doc:"Your current password; not needed when a sign-in link let you in to choose one, or when you have none, which takes confirming it's you instead, or, with no way to confirm, signing in again"`
 	New     string `json:"new" maxLength:"1024" doc:"The new password"`
 	// EndOtherSessions signs the person out everywhere else.
 	EndOtherSessions bool `json:"endOtherSessions,omitempty" doc:"Sign out everywhere else too"`
 }
 
-// ChangePassword sets a new password for the actor. Unless they have no
-// password yet, or must choose a new one, the current one has to check
-// out.
+// ChangePassword sets a new password for the actor. Unless they must
+// choose a new one, the current one has to check out, and a first password
+// takes confirming it's them (recentProof).
 func (s *Service) ChangePassword(ctx context.Context, actor *auth.Actor, in PasswordInput) error {
 	if err := requirePerson(actor); err != nil {
 		return err
@@ -169,7 +170,9 @@ func (s *Service) ChangePassword(ctx context.Context, actor *auth.Actor, in Pass
 	if err != nil {
 		return err
 	}
-	if u.PasswordHash != "" && actor.Pending != PendingPassword {
+	switch {
+	case actor.Pending == PendingPassword:
+	case u.PasswordHash != "":
 		ok, _, err := auth.VerifyPassword(ctx, u.PasswordHash, in.Current)
 		if err != nil && !errors.Is(err, auth.ErrHashFormat) {
 			return err
@@ -178,6 +181,15 @@ func (s *Service) ChangePassword(ctx context.Context, actor *auth.Actor, in Pass
 			s.audit(ctx, actor, "core.user.change_password", u.ID, u.Home, events.OutcomeFailed, "wrong current password", "Change their password")
 			s.failed(ctx, u, auth.Client{IP: actor.IP})
 			return auth.ErrWrongPassword.New()
+		}
+	default:
+		// A first password is a way in that no outside provider checks, and
+		// that outlasts the provider's own, so holding the session isn't
+		// proof enough: a browser left open or a copied cookie mustn't
+		// get one.
+		if err := s.recentProof(ctx, actor); err != nil {
+			s.audit(ctx, actor, "core.user.change_password", u.ID, u.Home, events.OutcomeDenied, "no recent sign-in or confirmation", "Add a password")
+			return err
 		}
 	}
 	if err := auth.CheckPasswordStrength(in.New, u.Username); err != nil {
@@ -487,13 +499,20 @@ func (s *Service) StepUp(ctx context.Context, actor *auth.Actor, in StepUpInput,
 		_, err = s.finishPasskey(ctx, u, c.data, in.Credential, origin)
 	case in.Code != "":
 		err, how = s.checkTOTP(ctx, u, in.Code), "totp"
+	case in.Password != "" && u.PasswordHash == "":
+		// Someone who signs in with a directory's password, and has none of
+		// their own, confirms with that one, as the sign-in screen checks it.
+		how = "directory password"
+		if !s.checkDirectoryPassword(ctx, u, in.Password) {
+			err = auth.ErrWrongPassword.New()
+		}
 	case in.Password != "":
 		how = "password"
 		ok, _, verr := auth.VerifyPassword(ctx, u.PasswordHash, in.Password)
 		switch {
 		case verr != nil && !errors.Is(verr, auth.ErrHashFormat):
 			return nil, verr
-		case u.PasswordHash == "" || !ok:
+		case !ok:
 			err = auth.ErrWrongPassword.New()
 		}
 	default:
@@ -539,6 +558,24 @@ func (s *Service) SteppedUp(actor *auth.Actor) bool {
 	return actor != nil && actor.SteppedUpWithin(s.Policy().StepUp(), s.now())
 }
 
+// recentProof refuses unless the person confirmed it's them in the minutes
+// a confirmation lasts. Someone with no way to confirm, who signs in only
+// on a provider's own page, proves it by having signed in there during
+// them instead.
+func (s *Service) recentProof(ctx context.Context, actor *auth.Actor) error {
+	if s.SteppedUp(actor) {
+		return nil
+	}
+	if len(s.StepUpMethods(ctx, actor)) > 0 {
+		return auth.ErrStepUpRequired.New()
+	}
+	window := s.Policy().StepUp()
+	if !actor.SignedInAt.IsZero() && s.now().Sub(actor.SignedInAt) <= window {
+		return nil
+	}
+	return auth.ErrSignInAgain.New("minutes", int(window/time.Minute))
+}
+
 // RequireStepUp refuses a sensitive action from someone in the panel
 // unless they confirmed it's them recently. API tokens are scoped to what
 // they may do instead, and can't confirm anything; what they mustn't do at
@@ -567,14 +604,16 @@ func requirePerson(actor *auth.Actor) error {
 	return nil
 }
 
-// StepUpMethods lists how the person can confirm it's them.
+// StepUpMethods lists how the person can confirm it's them. A password is
+// their own, or, for someone without one, the one a directory checks when
+// they sign in.
 func (s *Service) StepUpMethods(ctx context.Context, actor *auth.Actor) []string {
 	u, err := s.stepUpUser(ctx, actor)
 	if err != nil {
 		return []string{}
 	}
 	out := []string{}
-	if u.PasswordHash != "" {
+	if u.PasswordHash != "" || len(s.passwordLinks(ctx, u)) > 0 {
 		out = append(out, "password")
 	}
 	if u.TOTP {

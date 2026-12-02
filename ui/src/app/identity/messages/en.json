@@ -249,7 +249,7 @@
   "identity.passkeysTeaser": "Your fingerprint, face or a security key: nothing to type, and nothing to steal.",
   "identity.passkeysTitle": "Passkeys",
   "identity.passwordAdd": "Add the password",
-  "identity.passwordAddDescription": "You sign in without a password now. Add one to sign in with it too.",
+  "identity.passwordAddDescription": "You sign in without a password of your own now. Add one to sign in with it too; it asks you to confirm it's you first, or, if you sign in only on a provider's page, to have signed in there in the last few minutes.",
   "identity.passwordAddTitle": "Add a password",
   "identity.passwordChange": "Change the password",
   "identity.passwordChanged": "Your password is changed.",

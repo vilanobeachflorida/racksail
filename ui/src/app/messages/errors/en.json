@@ -75,6 +75,7 @@
   "error.auth.self_delete": "You can't delete or turn off yourself. Ask another admin to do it.",
   "error.auth.session_expired": "Your session ended. Sign in again.",
   "error.auth.setup_done": "This panel already has an admin. Sign in instead.",
+  "error.auth.sign_in_again": "Sign out and sign in again to add a password: without another way to confirm it's you, a first password can only be added in the {minutes, plural, one {# minute} other {# minutes}} after signing in.",
   "error.auth.ssh_key_exists": "This key is already on the list, as {name}.",
   "error.auth.ssh_key_invalid": "This isn't an SSH public key Racksail accepts: {reason}.",
   "error.auth.step_up_required": "Confirm it's you to continue: enter your password or a code from your authenticator app, or use a passkey.",

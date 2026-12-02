@@ -122,6 +122,105 @@ func TestPasswordProviders(t *testing.T) {
 	}
 }
 
+// Someone a directory signs in has no password of their own. Holding their
+// session isn't enough to add one, which would sign in without the
+// directory and confirm sensitive changes: they confirm it's them first,
+// with the directory's password.
+func TestAFirstPasswordFromADirectoryNeedsItsPassword(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	shop := h.createAccount("shop", "")
+	h.provide(hooks.AuthProvider, "ldap", func(json.RawMessage) (any, error) { return ldap{secret: "x"}, nil })
+	h.connect(ProviderSpec{
+		Capability: "identity", Provider: "ldap", Title: "Company directory",
+		Match: "username", NewUsers: true, NewUserGrants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(shop)}},
+	})
+	res, err := h.svc.SignIn(ctx, SignInInput{Username: "carol", Password: "directory pass x"}, "", client)
+	if err != nil || res.Issued == nil {
+		t.Fatalf("directory sign-in = %+v, %v", res, err)
+	}
+	carol := h.actor(res.Issued.Secret)
+	if methods := h.svc.StepUpMethods(ctx, carol); !slices.Equal(methods, []string{"password"}) {
+		t.Errorf("the directory's password confirms it's carol: %v", methods)
+	}
+	// Even right after signing in, as with anyone else's password.
+	if err := h.svc.ChangePassword(ctx, carol, PasswordInput{New: "maple orchard lantern drift"}); !auth.ErrStepUpRequired.Is(err) {
+		t.Fatalf("a first password without confirming = %v", err)
+	}
+	if _, err := h.svc.StepUp(ctx, carol, StepUpInput{Password: "maple orchard lantern drift"}, client, ""); !auth.ErrWrongPassword.Is(err) {
+		t.Errorf("the password that was refused doesn't confirm: %v", err)
+	}
+	if _, err := h.svc.StepUp(ctx, carol, StepUpInput{Password: "directory pass y"}, client, ""); !auth.ErrWrongPassword.Is(err) {
+		t.Errorf("a wrong directory password = %v", err)
+	}
+	if got := h.get(carol.ID); got.FailedSignIns != 2 {
+		t.Errorf("wrong passwords count toward a lockout: %d", got.FailedSignIns)
+	}
+	issued, err := h.svc.StepUp(ctx, carol, StepUpInput{Password: "directory pass x"}, client, "")
+	if err != nil {
+		t.Fatalf("confirming with the directory's password = %v", err)
+	}
+	carol = h.actor(issued.Secret)
+	if err := h.svc.RequireStepUp(carol); err != nil {
+		t.Errorf("after confirming = %v", err)
+	}
+	if err := h.svc.ChangePassword(ctx, carol, PasswordInput{New: "maple orchard lantern drift"}); err != nil {
+		t.Fatalf("a first password once confirmed = %v", err)
+	}
+	// Her own password confirms from now on, as it signs her in.
+	if _, err := h.svc.StepUp(ctx, carol, StepUpInput{Password: "directory pass x"}, client, ""); !auth.ErrWrongPassword.Is(err) {
+		t.Errorf("the directory's password once she has her own = %v", err)
+	}
+	if _, err := h.svc.StepUp(ctx, carol, StepUpInput{Password: "maple orchard lantern drift"}, client, ""); err != nil {
+		t.Errorf("her own password = %v", err)
+	}
+}
+
+// Someone who signs in only on a provider's own page has no way to confirm
+// it's them, so a first password takes a sign-in there in the minutes a
+// confirmation lasts.
+func TestAFirstPasswordAfterSingleSignOnNeedsARecentSignIn(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	shop := h.createAccount("shop", "")
+	h.provide(hooks.AuthProvider, "oidc", func(json.RawMessage) (any, error) { return redirector{}, nil })
+	id := h.connect(ProviderSpec{
+		Capability: "identity", Provider: "oidc", Title: "Single sign-on",
+		Match: "email", NewUsers: true, NewUserGrants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(shop)}},
+	})
+	callback := "https://panel.example.test/api/v1/auth/providers/" + string(id) + "/callback"
+	signIn := func() *auth.Actor {
+		t.Helper()
+		_, state, err := h.svc.BeginProviderSignIn(ctx, id, callback, false, "", client)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := h.svc.CompleteProviderSignIn(ctx, state, callback, url.Values{"code": {"good"}}, "", client)
+		if err != nil || res.Issued == nil {
+			t.Fatalf("signing in = %+v, %v", res, err)
+		}
+		return h.actor(res.Issued.Secret)
+	}
+	ada := signIn()
+	if methods := h.svc.StepUpMethods(ctx, ada); len(methods) != 0 {
+		t.Errorf("methods = %v", methods)
+	}
+	h.clock.add(11 * time.Minute)
+	if err := h.svc.ChangePassword(ctx, ada, PasswordInput{New: "copper harbor willow tide"}); !auth.ErrSignInAgain.Is(err) {
+		t.Fatalf("a first password long after signing in = %v", err)
+	}
+	if _, err := h.svc.StepUp(ctx, ada, StepUpInput{Password: "copper harbor willow tide"}, client, ""); !auth.ErrWrongPassword.Is(err) {
+		t.Errorf("the password that was refused doesn't confirm: %v", err)
+	}
+	ada = signIn()
+	if err := h.svc.ChangePassword(ctx, ada, PasswordInput{New: "copper harbor willow tide"}); err != nil {
+		t.Fatalf("a first password right after signing in = %v", err)
+	}
+	if _, err := h.svc.StepUp(ctx, ada, StepUpInput{Password: "copper harbor willow tide"}, client, ""); err != nil {
+		t.Errorf("her new password confirms it's her: %v", err)
+	}
+}
+
 func TestRedirectProviders(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)

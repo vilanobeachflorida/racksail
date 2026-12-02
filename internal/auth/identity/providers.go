@@ -368,6 +368,59 @@ func (s *Service) signInWithProviders(ctx context.Context, username, password st
 	return nil, auth.ErrBadCredentials.New()
 }
 
+// passwordLink is one of a user's outside identities at a provider that
+// checks passwords typed on the panel's screen, such as a directory.
+type passwordLink struct {
+	link     *Link
+	provider auth.PasswordProvider
+}
+
+// passwordLinks lists u's identities at providers that are on and check
+// passwords, which sign them in when they have no password of their own.
+func (s *Service) passwordLinks(ctx context.Context, u *User) []passwordLink {
+	links, err := s.opts.Store.Links(ctx, u.ID)
+	if err != nil || len(links) == 0 {
+		return nil
+	}
+	list, err := s.providers(ctx, "identity")
+	if err != nil {
+		s.opts.Log.Warn("listing the sign-in providers", "error", err)
+		return nil
+	}
+	var out []passwordLink
+	for _, l := range links {
+		i := slices.IndexFunc(list, func(p *store.Object[ProviderSpec, ProviderStatus]) bool { return p.ID == l.Provider })
+		if i < 0 || l.Username == "" {
+			continue
+		}
+		ip, err := s.openIdentity(ctx, list[i])
+		if err != nil {
+			s.opts.Log.Warn("a sign-in provider can't be opened", "provider", l.Provider, "error", err)
+			continue
+		}
+		if pp, ok := ip.(auth.PasswordProvider); ok && ip.Method() == auth.MethodPassword {
+			out = append(out, passwordLink{link: l, provider: pp})
+		}
+	}
+	return out
+}
+
+// checkDirectoryPassword reports whether a provider u signs in through
+// takes the password for their identity there, the same one it signs in.
+func (s *Service) checkDirectoryPassword(ctx context.Context, u *User, password string) bool {
+	for _, d := range s.passwordLinks(ctx, u) {
+		identity, err := d.provider.CheckPassword(ctx, d.link.Username, password)
+		switch {
+		case auth.ErrBadCredentials.Is(err):
+		case err != nil:
+			s.opts.Log.Warn("a sign-in provider couldn't answer", "provider", d.link.Provider, "error", err)
+		case identity != nil && identity.Subject == d.link.Subject:
+			return true
+		}
+	}
+	return false
+}
+
 // userFor finds the user an outside identity signs in as: the one it is
 // linked to, the one it matches the first time, or a new one when the
 // provider adds users.

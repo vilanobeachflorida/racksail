@@ -43881,7 +43881,7 @@ export interface components {
             passkeys: components["schemas"]["PasskeyView"][] | null;
         };
         PasswordInput: {
-            /** @description Your current password; not needed when you have none, or when a sign-in link let you in to choose one */
+            /** @description Your current password; not needed when a sign-in link let you in to choose one, or when you have none, which takes confirming it's you instead, or, with no way to confirm, signing in again */
             current?: string;
             /** @description Sign out everywhere else too */
             endOtherSessions?: boolean;

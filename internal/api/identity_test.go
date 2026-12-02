@@ -1371,6 +1371,54 @@ func (s *stack) connectProvider(name string, method auth.ProviderMethod) store.I
 	return r.ID
 }
 
+// Someone a directory added has no password of their own, and their session
+// alone can't add one: they confirm it's them with the directory's
+// password first, which is all a stolen cookie lacks.
+func TestAFirstPasswordOverTheAPINeedsTheDirectorys(t *testing.T) {
+	s := newStack(t, RateLimit{})
+	s.setUp()
+	acct := s.newAccount("")
+	dir := s.connectProvider("ldap", auth.MethodPassword)
+	raw, _ := json.Marshal(identity.ProviderSpec{
+		Capability: "identity", Provider: "ldap", Title: "The ldap", Match: "username", NewUsers: true,
+		NewUserGrants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(acct)}},
+	})
+	ctx := context.Background()
+	if err := s.store.Write(ctx, store.WriteMeta{}, func(tx store.Tx) error {
+		r, err := tx.Get(ctx, dir)
+		if err != nil {
+			return err
+		}
+		r.Spec = raw
+		return tx.Update(ctx, r)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	carol := s.browser()
+	var answer SignInAnswer
+	if resp := carol.do("POST", "/api/v1/auth/sign-in", map[string]any{"username": "carol", "password": "directory pass"}, &answer); !answer.SignedIn {
+		t.Fatalf("signing in through the directory = %d %s", resp.StatusCode, bodyOf(resp))
+	}
+	var session Session
+	carol.do("GET", "/api/v1/session", nil, &session)
+	if !slices.Equal(session.StepUpMethods, []string{"password"}) {
+		t.Errorf("the directory's password confirms it's her: %v", session.StepUpMethods)
+	}
+	chosen := map[string]any{"new": "maple orchard lantern drift"}
+	if resp := carol.do("PUT", "/api/v1/me/password", chosen, nil); resp.StatusCode != http.StatusForbidden || s.problem(resp) != auth.ErrStepUpRequired.Code {
+		t.Fatalf("a first password without confirming = %d %s", resp.StatusCode, bodyOf(resp))
+	}
+	if resp := carol.do("POST", "/api/v1/session/step-up", map[string]any{"password": "maple orchard lantern drift"}, nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("the password that was refused = %d %s", resp.StatusCode, bodyOf(resp))
+	}
+	if resp := carol.do("POST", "/api/v1/session/step-up", map[string]any{"password": "directory pass"}, nil); resp.StatusCode != http.StatusOK {
+		t.Fatalf("confirming with the directory's password = %d %s", resp.StatusCode, bodyOf(resp))
+	}
+	if resp := carol.do("PUT", "/api/v1/me/password", chosen, nil); resp.StatusCode != http.StatusNoContent {
+		t.Errorf("a first password once confirmed = %d %s", resp.StatusCode, bodyOf(resp))
+	}
+}
+
 func TestLinkingProvidersOverTheAPI(t *testing.T) {
 	s := newStack(t, RateLimit{})
 	b := s.setUp()

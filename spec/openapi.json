@@ -53377,7 +53377,7 @@
         "additionalProperties": false,
         "properties": {
           "current": {
-            "description": "Your current password; not needed when you have none, or when a sign-in link let you in to choose one",
+            "description": "Your current password; not needed when a sign-in link let you in to choose one, or when you have none, which takes confirming it's you instead, or, with no way to confirm, signing in again",
             "maxLength": 1024,
             "type": "string"
           },

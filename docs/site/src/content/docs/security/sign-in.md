@@ -62,11 +62,13 @@ Requests that change something must come from the panel's own pages: the panel r
 
 Sensitive changes ask the person to confirm it's them, with their password, an authenticator code or a passkey, unless they did in the last 10 minutes. They are:
 
-- changes to how someone signs in: second steps, passkeys, API tokens, SSH keys, outside sign-ins and where security alerts go;
+- changes to how someone signs in: a first password for someone who has none, second steps, passkeys, API tokens, SSH keys, outside sign-ins and where security alerts go;
 - a new email address for anyone, your own included, since outside sign-in may match people by it the first time they sign in; a new name or language doesn't ask, and neither does undoing one, unless the undo also puts back later changes of the user;
 - adding, changing and deleting users, opening an account with an owner, and helping users back in;
 - viewing the panel as someone else;
 - changes the change pipeline rates critical, such as deleting an account.
+
+Someone who signs in with a directory's username and password, and has no password of their own, confirms with the directory's, which the panel checks with the directory as it does at sign-in. Someone who signs in only on a provider's own page has nothing to confirm with, so for them a first password takes having signed in there in the last 10 minutes instead: a session left open, or a copy of its cookie, can't add a way in that the provider never checks.
 
 A preview never asks: only an operation that answers `dryRun=true` with a preview counts as one, and asking any other operation for a dry run changes nothing about what it needs.
 

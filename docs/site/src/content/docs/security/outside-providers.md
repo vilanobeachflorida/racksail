@@ -30,6 +30,15 @@ Under **Settings → Security → Outside sign-ins**, **Link** a provider:
 
 From then on, signing in with that account signs you in as your user. An account at a provider signs in as one user only. Linking or unlinking asks you to confirm it's you, and you get an alert when an account is linked to your user. You can't unlink the only way you have to sign in.
 
+## Confirming it's you without a password of your own
+
+Someone a provider signs in, who has no password on the panel, still confirms it's them before [sensitive changes](../sign-in/#confirming-its-you):
+
+- with a directory, they type the directory's password, which the panel checks with the directory for the account linked to their user;
+- with an OpenID Connect provider alone, they have nothing to confirm with until they add a password of their own, as below, and then confirm with that.
+
+A password of their own, added under **Settings → Profile**, is a way in that the provider never checks, past its second step and after the directory has turned the account off. So adding the first one asks them to confirm it's them, or, with nothing to confirm with, to have signed in on the provider's page in the last 10 minutes. Once they have one, the sign-in screen checks it rather than the directory's.
+
 ## LDAP settings
 
 | Setting | What it is | To start with |
