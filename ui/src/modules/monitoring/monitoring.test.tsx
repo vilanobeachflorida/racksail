@@ -5,13 +5,17 @@ import { describe, expect, it } from "vitest";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import { createFormatters } from "@/lib/format";
 import { shellMessages } from "@/lib/i18n";
+import { emptyPanelKinds } from "@/test/empty-panel";
 import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import { changeSet } from "@/test/resources";
-import type { Warning } from "./api";
+import type { SeriesInfo, Warning } from "./api";
 import monitoring from "./index";
 import catalogEntry from "./messages/en.json";
 import catalogRest from "./messages/rest/en.json";
+import { checkTarget, metricGroups, partTargets, seriesLabel } from "./metrics";
 import { alignChart } from "./parts";
+import { resourceTargets } from "./resource-metrics";
+import { metricKinds } from "./rest";
 import screenCatalog from "./screens/messages/en.json";
 import { alertReasonText, botName, checkProblemText, warningText } from "./texts";
 
@@ -266,6 +270,61 @@ const chart = {
     },
   ],
 };
+
+const recorded = "2026-10-26T10:00:00Z";
+const server = { level: "server" };
+
+/** The series a server with a disk, a site and a check keeps. */
+const allSeries: SeriesInfo[] = [
+  {
+    name: "check.latency",
+    target: "moncheck_1",
+    resource: "moncheck_1",
+    scope: server,
+    last: recorded,
+  },
+  { name: "check.up", target: "moncheck_1", resource: "moncheck_1", scope: server, last: recorded },
+  {
+    name: "check.up",
+    target: "svc:site_1:answers",
+    resource: "site_1",
+    scope: acct,
+    last: recorded,
+  },
+  { name: "edge.requests", target: "site_1", resource: "site_1", scope: acct, last: recorded },
+  {
+    name: "racksail_web_php_workers",
+    target: "site_1",
+    resource: "site_1",
+    labels: { pool: "shop" },
+    scope: acct,
+    last: recorded,
+  },
+  { name: "resource.cpu", target: "site_1", resource: "site_1", scope: acct, last: recorded },
+  { name: "resource.io.read", target: "site_1", resource: "site_1", scope: acct, last: recorded },
+  { name: "resource.io.write", target: "site_1", resource: "site_1", scope: acct, last: recorded },
+  { name: "system.cpu", scope: server, last: recorded },
+  { name: "system.disk.read", target: "sda", scope: server, last: recorded },
+  { name: "system.disk.write", target: "sda", scope: server, last: recorded },
+  { name: "system.fs.percent", target: "/", scope: server, last: recorded },
+  { name: "system.net.rx", target: "eth0", scope: server, last: recorded },
+];
+
+/** Answers a list of series as the panel filters it. */
+function seriesAnswer(request: Request): Response {
+  const q = new URL(request.url).searchParams;
+  const prefix = q.get("prefix") ?? "";
+  const target = q.get("target");
+  const owner = q.get("resource");
+  return json({
+    series: allSeries.filter(
+      (s) =>
+        s.name.startsWith(prefix) &&
+        (target === null || (s.target ?? "") === target) &&
+        (owner === null || s.resource === owner),
+    ),
+  });
+}
 
 type Route = (request: Request) => Response | Promise<Response>;
 
@@ -686,6 +745,119 @@ describe("the tabs on sites", () => {
     );
     expect(new URL(url).searchParams.get("dryRun")).toBe("true");
   });
+
+  it("chart the server's parts, what runs and the checks on the timeline", async () => {
+    const asked: URLSearchParams[] = [];
+    const charted = (target: string | null, ...names: string[]) =>
+      asked.some((q) => q.get("target") === target && q.getAll("name").join() === names.join());
+    const user = userEvent.setup();
+    renderShell({
+      modules: [monitoring],
+      messages,
+      path: "/monitoring/timeline",
+      api: api({
+        "GET /api/v1/monitoring/series": seriesAnswer,
+        "GET /api/v1/monitoring/query": (request) => {
+          asked.push(new URL(request.url).searchParams);
+          return json(chart);
+        },
+      }),
+    });
+    await waitFor(() => expect(charted(null, "system.cpu")).toBe(true));
+    const pick = async (what: string) => {
+      await user.click(screen.getByRole("combobox", { name: "What to chart" }));
+      await user.click(await screen.findByRole("option", { name: what }));
+    };
+    await pick("Disk sda");
+    await waitFor(() => expect(charted("sda", "system.disk.read", "system.disk.write")).toBe(true));
+    await pick("Filesystem /");
+    await waitFor(() => expect(charted("/", "system.fs.percent")).toBe(true));
+    await pick("Interface eth0");
+    await waitFor(() => expect(charted("eth0", "system.net.rx")).toBe(true));
+    // What runs for a site: its own metrics, its requests and a module's.
+    await pick("shop.example.com");
+    await waitFor(() => expect(charted("site_1", "resource.cpu")).toBe(true));
+    await user.click(screen.getByRole("combobox", { name: "Which metrics" }));
+    expect(await screen.findByRole("option", { name: "Requests" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Disk reads and writes" })).toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "racksail_web_php_workers" }));
+    await waitFor(() => expect(charted("site_1", "racksail_web_php_workers")).toBe(true));
+    // A check people added, by its name, and a service's own.
+    await pick("Check Checkout");
+    await waitFor(() => expect(charted("moncheck_1", "check.up")).toBe(true));
+    await pick("shop.example.com: answers");
+    await waitFor(() => expect(charted("svc:site_1:answers", "check.up")).toBe(true));
+  });
+
+  it("open the timeline on a service from its row", async () => {
+    const asked: URLSearchParams[] = [];
+    const user = userEvent.setup();
+    renderShell({
+      modules: [monitoring],
+      messages,
+      path: "/monitoring/services",
+      api: api({
+        "GET /api/v1/monitoring/series": seriesAnswer,
+        "GET /api/v1/monitoring/query": (request) => {
+          asked.push(new URL(request.url).searchParams);
+          return json(chart);
+        },
+      }),
+    });
+    await user.click(
+      await screen.findByRole("link", { name: "Chart shop.example.com on the timeline" }),
+    );
+    await waitFor(() =>
+      expect(
+        asked.some(
+          (q) => q.get("target") === "site_1" && q.getAll("name").join() === "resource.cpu",
+        ),
+      ).toBe(true),
+    );
+    expect(screen.getByRole("combobox", { name: "What to chart" })).toHaveTextContent(
+      "shop.example.com",
+    );
+  });
+
+  it("chart what runs for a site, its requests and its checks on its Metrics tab", async () => {
+    const asked: URLSearchParams[] = [];
+    const user = userEvent.setup();
+    renderShell({
+      modules: [monitoring],
+      messages,
+      path: "/web/sites/site_1",
+      api: api({
+        "GET /api/v1/monitoring/series": seriesAnswer,
+        "GET /api/v1/monitoring/query": (request) => {
+          asked.push(new URL(request.url).searchParams);
+          return json(chart);
+        },
+      }),
+    });
+    await user.click(await screen.findByRole("tab", { name: "Metrics" }));
+    expect(await screen.findByText("Check answers")).toBeInTheDocument();
+    const charted = (target: string, ...names: string[]) =>
+      asked.some((q) => q.get("target") === target && q.getAll("name").join() === names.join());
+    await waitFor(() => {
+      expect(charted("site_1", "resource.cpu")).toBe(true);
+      expect(charted("site_1", "resource.io.read", "resource.io.write")).toBe(true);
+      expect(charted("site_1", "edge.requests")).toBe(true);
+      expect(charted("site_1", "racksail_web_php_workers")).toBe(true);
+      expect(charted("svc:site_1:answers", "check.up")).toBe(true);
+    });
+  });
+
+  it("say when nothing is recorded about a resource yet", async () => {
+    const user = userEvent.setup();
+    renderShell({
+      modules: [monitoring],
+      messages,
+      path: "/web/sites/site_1",
+      api: api({ "GET /api/v1/monitoring/series": () => json({ series: [] }) }),
+    });
+    await user.click(await screen.findByRole("tab", { name: "Metrics" }));
+    expect(await screen.findByText("Nothing is recorded about this yet")).toBeInTheDocument();
+  });
 });
 
 describe("what monitoring found, in the person's words", () => {
@@ -834,6 +1006,55 @@ describe("what monitoring found, in the person's words", () => {
 });
 
 describe("charts", () => {
+  const english = createIntl({ locale: "en", messages: { ...messages, ...screenCatalog } });
+
+  it("chart each target's metrics by family, then modules' own", () => {
+    expect(metricGroups(allSeries, "site_1").map((g) => [g.id, g.names])).toEqual([
+      ["resourceCpu", ["resource.cpu"]],
+      ["resourceIo", ["resource.io.read", "resource.io.write"]],
+      ["requests", ["edge.requests"]],
+      ["racksail_web_php_workers", ["racksail_web_php_workers"]],
+    ]);
+    expect(metricGroups(allSeries, "sda").map((g) => g.names)).toEqual([
+      ["system.disk.read", "system.disk.write"],
+    ]);
+    expect(metricGroups(allSeries, "").map((g) => g.id)).toEqual(["cpu"]);
+    expect(partTargets(allSeries)).toEqual({
+      disk: ["sda"],
+      filesystem: ["/"],
+      interface: ["eth0"],
+    });
+    expect(
+      resourceTargets(
+        allSeries.filter((s) => s.resource === "site_1"),
+        "site_1",
+      ),
+    ).toEqual(["site_1", "svc:site_1:answers"]);
+  });
+
+  it("name a service's own checks and series with their labels", () => {
+    expect(checkTarget("svc:unit:racksail-panel.service:panel answers")).toEqual({
+      target: "svc:unit:racksail-panel.service:panel answers",
+      service: "unit:racksail-panel.service",
+      check: "panel answers",
+    });
+    expect(checkTarget("moncheck_1")).toEqual({ target: "moncheck_1" });
+    expect(seriesLabel(english, "system.disk.write")).toBe("Written");
+    expect(seriesLabel(english, "racksail_web_php_workers", { pool: "shop", app: "x" })).toBe(
+      "racksail_web_php_workers (app=x, pool=shop)",
+    );
+  });
+
+  it("put the Metrics tab on kinds the panel has", () => {
+    for (const name of metricKinds) {
+      const module = name.slice(0, name.indexOf("."));
+      expect(
+        emptyPanelKinds(module).map((k) => k.name),
+        name,
+      ).toContain(name);
+    }
+  });
+
   it("put series on the times they share", () => {
     const aligned = alignChart(chart as never);
     expect(aligned.times).toEqual([1000, 2000]);
