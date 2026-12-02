@@ -26,7 +26,12 @@ describe("formatters", () => {
   const de = createFormatters(createIntl({ locale: "de", messages: shellMessages }));
 
   it("format sizes in decimal units, or binary ones for memory", () => {
-    expect(en.bytes(0)).toBe("0 byte");
+    expect(en.bytes(0)).toBe("0 B");
+    expect(en.bytes(512)).toBe("512 B");
+    expect(en.bytes(512, { perSecond: true })).toBe("512 B/s");
+    expect(en.bytes(512, { binary: true })).toBe("512 B");
+    expect(de.bytes(0)).toBe("0 B");
+    expect(en.bytes(1_500)).toBe("1.5 kB");
     expect(en.bytes(1_500_000)).toBe("1.5 MB");
     expect(en.bytes(26_000_000_000)).toBe("26 GB");
     expect(en.bytes(64 * 1024 * 1024, { binary: true })).toBe("64 MiB");
