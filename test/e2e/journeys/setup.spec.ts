@@ -88,17 +88,15 @@ test("walks a new server through every step of the setup wizard", async ({ page,
   });
 
   await test.step("names", async () => {
-    await page.getByRole("textbox", { name: "Name server 1" }).fill("ns1.example.com");
-    await page.getByRole("textbox", { name: "Name server 2" }).fill("ns2.example.com");
-    await page.getByRole("button", { name: "Preview and use these name servers" }).click();
-    await applyPreview(page);
-    await expect
-      .poll(async () => JSON.stringify(await (await page.request.get("/api/v1/dns/nameservers")).json()))
-      .toContain("ns2.example.com");
-    // Saving the server's name finishes the step.
+    // The name servers follow the domain until one is edited.
     await page.getByRole("textbox", { name: "Fully qualified name" }).fill("server1.example.com");
+    await expect(page.getByRole("textbox", { name: "Name server 1" })).toHaveValue("ns1.example.com");
+    await page.getByRole("textbox", { name: "Name server 2" }).fill("ns2.example.net");
+    // The step's one button saves the name, then the name servers, each
+    // previewed, and finishes the step after the last.
     await page.getByRole("button", { name: "Preview and save" }).click();
-    await applyPreview(page);
+    await applyPreview(page, /(Create|Update) network settings/);
+    await applyPreview(page, /(Create|Update) name servers/);
     await expect
       .poll(async () => {
         const settings = await (await page.request.get("/api/v1/network/settings")).json();
@@ -106,6 +104,9 @@ test("walks a new server through every step of the setup wizard", async ({ page,
         return `${spec.hostname}.${spec.domain}`;
       })
       .toBe("server1.example.com");
+    await expect
+      .poll(async () => JSON.stringify(await (await page.request.get("/api/v1/dns/nameservers")).json()))
+      .toContain("ns2.example.net");
   });
 
   await test.step("network", async () => {

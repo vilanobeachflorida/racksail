@@ -46,6 +46,12 @@ export interface PreviewOptions {
 }
 
 /**
+ * Where a preview got to: shown and waiting for the person, finding
+ * nothing to change, or failed, which a toast has said.
+ */
+export type PreviewOutcome = "shown" | "unchanged" | "failed";
+
+/**
  * Runs a change the way every change runs: a preview first, applied only
  * when the person agrees. A preview is applied as it was shown, or sent
  * again when the request asks for that.
@@ -57,20 +63,26 @@ export function useChangeFlow({ onApplied }: { onApplied?: () => void } = {}) {
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const preview = async (request: ChangeRequest, options: PreviewOptions = {}) => {
+  const preview = async (
+    request: ChangeRequest,
+    options: PreviewOptions = {},
+  ): Promise<PreviewOutcome> => {
     setBusy(true);
     try {
       const cs = (await request(true)) as ChangeSet | null;
-      if (cs !== null) {
-        setPending({
-          preview: cs,
-          request,
-          resend: options.resend ?? false,
-          ...(options.confirmText ? { confirmText: options.confirmText } : {}),
-        });
+      if (cs === null) {
+        return "unchanged";
       }
+      setPending({
+        preview: cs,
+        request,
+        resend: options.resend ?? false,
+        ...(options.confirmText ? { confirmText: options.confirmText } : {}),
+      });
+      return "shown";
     } catch (error) {
       toast.error(errorMessage(intl, error));
+      return "failed";
     } finally {
       setBusy(false);
     }

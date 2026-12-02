@@ -29,7 +29,9 @@ The assistant, migration, multi-server, builder, security scanning and home extr
 
 Give the server its fully qualified name, such as `panel.example.com`. The mail it sends and its own certificate use it. As you type, the wizard looks the name up and says whether it points at this server, partly elsewhere, somewhere else or nowhere yet, with the record to create where the domain's DNS is hosted: such as an `A` record for `panel.example.com` with the server's address.
 
-When the DNS module is on, the wizard also sets the name servers the server's domains delegate to, `ns1` and `ns2` of the domain to begin with, and looks each one up the same way. Each should point at this server: at your registrar, give them host records, also called glue records, with its address.
+When the DNS module is on, the wizard also sets the name servers the server's domains delegate to, and looks each one up the same way: the ones saved before, or `ns1` and `ns2` of the domain to begin with, which follow the name as you type it until you change one. Each should point at this server: at your registrar, give them host records, also called glue records, with its address.
+
+**Preview and save** saves what you changed, the name first and then the name servers, each with its own preview, and moves on once the last is applied. With nothing changed, **Keep this name**, or **Keep these names** with the DNS module on, moves on.
 
 ## Network
 

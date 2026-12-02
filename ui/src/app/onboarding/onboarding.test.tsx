@@ -108,6 +108,177 @@ describe("the setup wizard", () => {
     expect(saved).toEqual([{ steps: [{ id: "name", state: "skipped" }] }]);
   });
 
+  it("saves the name, then the name servers that follow its domain, before moving on", async () => {
+    const user = userEvent.setup();
+    const saved: unknown[] = [];
+    const sent: { request: string; body?: unknown }[] = [];
+    let state = wizard({ profile: "done" });
+    const send = async (request: Request, cs: Parameters<typeof changeSet>[0]) => {
+      const url = new URL(request.url);
+      sent.push({
+        request: `${request.method} ${url.pathname}${url.search}`,
+        body: await request.json(),
+      });
+      return json(changeSet({ changes: [], ...cs }));
+    };
+    const apply = (request: Request) => {
+      sent.push({ request: `${request.method} ${new URL(request.url).pathname}` });
+      return json({ ...changeSet({ changes: [] }), dryRun: false, state: "applying" }, 202);
+    };
+    const api = fakeApi({
+      "GET /api/v1/setup": () => json(state),
+      "PUT /api/v1/setup": async (request) => {
+        const body = (await request.json()) as { steps: { id: StepId; state: string }[] };
+        saved.push(body);
+        state = wizard({ profile: "done", name: body.steps[0]?.state });
+        return json(state);
+      },
+      "GET /api/v1/network/settings": () => json(settings),
+      "GET /api/v1/dns/nameservers": () => json({ items: [] }),
+      "POST /api/v1/setup/checks": () =>
+        json({ addresses: publicAddresses, checkedAt: "2026-11-16T00:00:00Z" }),
+      "PUT /api/v1/network/settings/netset_1": (request) =>
+        send(request, { id: "chg_name", title: "Update network settings" }),
+      "POST /api/v1/changesets/chg_name/apply": apply,
+      "POST /api/v1/dns/nameservers": (request) =>
+        send(request, { id: "chg_ns", title: "Create name servers" }),
+      "POST /api/v1/changesets/chg_ns/apply": apply,
+    });
+    renderShell({
+      modules: [],
+      messages: shellMessages,
+      api,
+      path: "/welcome",
+      states: { dns: "on" },
+    });
+    const first = await screen.findByRole("textbox", { name: "Name server 1" });
+    const second = screen.getByRole("textbox", { name: "Name server 2" });
+    await waitFor(() => expect(first).toBeEnabled());
+    expect(first).toHaveValue("ns1.example.com");
+
+    const field = screen.getByRole("textbox", { name: "Fully qualified name" });
+    await user.clear(field);
+    await user.type(field, "shop.example.org");
+    // Until they're edited, the name servers follow the domain typed.
+    expect(first).toHaveValue("ns1.example.org");
+    expect(second).toHaveValue("ns2.example.org");
+    await user.clear(second);
+    await user.type(second, "ns2.example.net");
+    await user.clear(field);
+    await user.type(field, "shop.example.net");
+    expect(first).toHaveValue("ns1.example.org");
+
+    await user.click(screen.getByRole("button", { name: "Preview and save" }));
+    await screen.findByRole("heading", { name: "Update network settings" });
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    // The step waits for the name servers' preview, which follows the name's.
+    await screen.findByRole("heading", { name: "Create name servers" });
+    expect(saved).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    expect(await screen.findByRole("heading", { name: "Network" })).toBeInTheDocument();
+    expect(saved).toEqual([{ steps: [{ id: "name", state: "done" }] }]);
+    expect(sent).toEqual([
+      {
+        request: "PUT /api/v1/network/settings/netset_1?dryRun=true",
+        body: { spec: { hostname: "shop", domain: "example.net" }, revision: 3 },
+      },
+      { request: "POST /api/v1/changesets/chg_name/apply" },
+      {
+        request: "POST /api/v1/dns/nameservers?dryRun=true",
+        body: { spec: { hosts: [{ name: "ns1.example.org" }, { name: "ns2.example.net" }] } },
+      },
+      { request: "POST /api/v1/changesets/chg_ns/apply" },
+    ]);
+  });
+
+  it("keeps the name servers saved before until they're changed, and never empties them", async () => {
+    const user = userEvent.setup();
+    const saved: unknown[] = [];
+    const previewed: unknown[] = [];
+    let state = wizard({ profile: "done" });
+    const nameservers = {
+      id: "nsset_1",
+      kind: "dns.nameservers",
+      revision: 2,
+      generation: 2,
+      createdAt: "2026-11-16T00:00:00Z",
+      updatedAt: "2026-11-16T00:00:00Z",
+      scope: { level: "server" },
+      spec: {
+        contact: "hostmaster@example.com",
+        hosts: [
+          { name: "ns1.example.com", addresses: ["203.0.113.10"] },
+          { name: "ns2.example.com" },
+        ],
+      },
+    };
+    const api = fakeApi({
+      "GET /api/v1/setup": () => json(state),
+      "PUT /api/v1/setup": async (request) => {
+        const body = (await request.json()) as { steps: { id: StepId; state: string }[] };
+        saved.push(body);
+        state = wizard({ profile: "done", name: body.steps[0]?.state });
+        return json(state);
+      },
+      "GET /api/v1/network/settings": () => json(settings),
+      "GET /api/v1/dns/nameservers": () => json({ items: [nameservers] }),
+      "POST /api/v1/setup/checks": () =>
+        json({ addresses: publicAddresses, checkedAt: "2026-11-16T00:00:00Z" }),
+      "PUT /api/v1/dns/nameservers/nsset_1": async (request) => {
+        previewed.push(await request.json());
+        return json(changeSet({ id: "chg_ns", title: "Update name servers", changes: [] }));
+      },
+    });
+    renderShell({
+      modules: [],
+      messages: shellMessages,
+      api,
+      path: "/welcome",
+      states: { dns: "on" },
+    });
+    const second = await screen.findByRole("textbox", { name: "Name server 2" });
+    await waitFor(() => expect(second).toHaveValue("ns2.example.com"));
+    expect(await screen.findByRole("button", { name: "Keep these names" })).toBeEnabled();
+
+    await user.clear(second);
+    await user.type(second, "ns2.example.net");
+    await user.click(screen.getByRole("button", { name: "Preview and save" }));
+    await screen.findByRole("heading", { name: "Update name servers" });
+    // A name server that keeps its name keeps its addresses.
+    expect(previewed).toEqual([
+      {
+        spec: {
+          contact: "hostmaster@example.com",
+          hosts: [
+            { name: "ns1.example.com", addresses: ["203.0.113.10"] },
+            { name: "ns2.example.net" },
+          ],
+        },
+        revision: 2,
+      },
+    ]);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("heading", { name: "Names" })).toBeInTheDocument();
+
+    const first = screen.getByRole("textbox", { name: "Name server 1" });
+    await user.clear(first);
+    await user.clear(second);
+    expect(screen.getByText("Give at least one name server.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Preview and save" })).toBeDisabled();
+    await user.type(first, "ns1");
+    expect(
+      screen.getByText("Give the name server's full name, such as ns1.example.com."),
+    ).toBeInTheDocument();
+
+    await user.type(first, ".example.com");
+    await user.type(second, "ns2.example.com");
+    await user.click(screen.getByRole("button", { name: "Keep these names" }));
+    expect(await screen.findByRole("heading", { name: "Network" })).toBeInTheDocument();
+    expect(saved).toEqual([{ steps: [{ id: "name", state: "done" }] }]);
+    expect(previewed).toHaveLength(1);
+  });
+
   it("finishes the profile step when the chosen profile's modules are on already", async () => {
     const user = userEvent.setup();
     const saved: unknown[] = [];
