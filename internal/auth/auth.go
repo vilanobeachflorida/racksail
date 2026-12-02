@@ -64,14 +64,15 @@ func KindPermission(kind, operation string) Permission {
 
 // Grant gives a role on a scope. Object narrows the grant to one resource,
 // for per-object grants to collaborators. Permissions narrows a
-// collaborator's grant, or adds special permissions to any grant. Limit
-// narrows any grant to the permissions its patterns match, as an API token
-// scoped to some permissions narrows its owner's grants.
+// collaborator's grant, or adds special permissions to any grant; other
+// roles carry what their role does and nothing more by name. Limit narrows
+// any grant to the permissions its patterns match, as an API token scoped
+// to some permissions narrows its owner's grants.
 type Grant struct {
 	Role        Role         `json:"role" enum:"admin,reseller,owner,collaborator,readonly" doc:"What the grant lets its holder do"`
 	Scope       store.Scope  `json:"scope" doc:"Where the grant applies: the whole server, a reseller and their customers, or one account"`
 	Object      store.ID     `json:"object,omitempty" doc:"A single resource the grant is limited to, for collaborators"`
-	Permissions []Permission `json:"permissions,omitempty" doc:"For collaborators, the permissions they get instead of read-only access; for other roles, special permissions added by name"`
+	Permissions []Permission `json:"permissions,omitempty" doc:"For collaborators, the permissions they get instead of read-only access; for other roles, only the special permissions core.impersonate, secrets.read and core.override, added by name"`
 	Limit       []string     `json:"limit,omitempty" doc:"Patterns the grant's permissions are narrowed to"`
 }
 
@@ -540,6 +541,9 @@ func (r *RoleAuthorizer) CanGrant(ctx context.Context, actor *Actor, g Grant) er
 	if actor == nil {
 		return i18n.ErrUnauthenticated.New()
 	}
+	// A grant saved before Validate refused names its role doesn't carry is
+	// judged by what it gives, so it can still be taken away.
+	g = effective(g)
 	if err := g.Validate(); err != nil {
 		return err
 	}
@@ -556,6 +560,18 @@ func (r *RoleAuthorizer) CanGrant(ctx context.Context, actor *Actor, g Grant) er
 		}
 	}
 	return ErrGrantNotAllowed.New("role", string(g.Role), "scope", g.Scope.String())
+}
+
+// effective returns g as far as it gives anything: of the permissions it
+// names, a grant other than a collaborator's carries the special ones only.
+func effective(g Grant) Grant {
+	ordinary := func(p Permission) bool { return !p.Special() }
+	if g.Role == RoleCollaborator || !slices.ContainsFunc(g.Permissions, ordinary) {
+		return g
+	}
+	g = g.Clone()
+	g.Permissions = slices.DeleteFunc(g.Permissions, ordinary)
+	return g
 }
 
 // patternsOf returns what a grant lets its holder do, as permission
@@ -647,6 +663,10 @@ func (g Grant) Validate() error {
 		switch {
 		case !validPattern(string(p)):
 			fields = append(fields, i18n.Field("permissions["+itoa(i)+"]", i18n.ErrBadValue, "reason", "use a permission name such as web.site.deploy, or a pattern such as web.*"))
+		case g.Role.Valid() && g.Role != RoleCollaborator && !p.Special():
+			// Other roles carry what their role does. A name on top would
+			// give what whoever hands out the role needn't have.
+			fields = append(fields, i18n.Field("permissions["+itoa(i)+"]", i18n.ErrBadValue, "reason", "only collaborators are given permissions by name, besides core.impersonate, secrets.read and core.override"))
 		case p == PermOverride && (g.Role != RoleAdmin || g.Scope.Level != store.ScopeServer):
 			// Loosening what protects every account is for server admins.
 			fields = append(fields, i18n.Field("permissions["+itoa(i)+"]", i18n.ErrBadValue, "reason", "only an admin's grant on the whole server can carry core.override"))
@@ -736,7 +756,8 @@ func itoa(i int) string {
 // permits reports whether a grant carries a permission. What a grant's scope
 // never carries it doesn't, even when it names it, so the guard doesn't rest
 // on such permissions only ever being checked against scopes the grant
-// can't reach.
+// can't reach. It carries exactly what CanGrant judges it by: the special
+// permissions it names, and what patternsOf returns.
 func permits(g Grant, perm Permission) bool {
 	if !carriedAt(g.Scope.Level, perm) {
 		return false
@@ -744,20 +765,10 @@ func permits(g Grant, perm Permission) bool {
 	if len(g.Limit) > 0 && !matchAny(g.Limit, string(perm)) {
 		return false
 	}
-	if slices.Contains(g.Permissions, perm) {
-		return true
-	}
 	if perm.Special() {
-		return false
+		return slices.Contains(g.Permissions, perm)
 	}
-	patterns := RolePermissions[g.Role]
-	if g.Role == RoleCollaborator && len(g.Permissions) > 0 {
-		patterns = nil
-		for _, p := range g.Permissions {
-			patterns = append(patterns, string(p))
-		}
-	}
-	return matchAny(patterns, string(perm))
+	return matchAny(patternsOf(g), string(perm))
 }
 
 func matchAny(patterns []string, name string) bool {
