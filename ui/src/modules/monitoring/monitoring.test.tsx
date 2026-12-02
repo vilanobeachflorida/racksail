@@ -92,7 +92,7 @@ function resource(
   } as Resource;
 }
 
-const acct = { level: "account", id: "acct_1" };
+const acct = { level: "account", id: "acct_1" } as const;
 const site = resource(
   "site_1",
   "web.site",
@@ -272,7 +272,7 @@ const chart = {
 };
 
 const recorded = "2026-10-26T10:00:00Z";
-const server = { level: "server" };
+const server = { level: "server" } as const;
 
 /** The series a server with a disk, a site and a check keeps. */
 const allSeries: SeriesInfo[] = [
