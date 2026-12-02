@@ -537,6 +537,9 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			// The copy is kept on the server its account ran on, and goes
 			// back into the account's files only while it runs there.
 			if accountServer(ctx, svc.Store, qf.Account) != qf.Server {
+				if qf.Server == "" {
+					return nil, ErrMovedOffPanel.New("path", qf.Path)
+				}
 				return nil, ErrRestoreMoved.New("path", qf.Path, "server", serverName(ctx, svc, qf.Server))
 			}
 			client, err := agentOn(ctx, svc, qf.Server)

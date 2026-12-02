@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"net/netip"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
@@ -338,5 +340,26 @@ func TestScanOfAccountOnAnotherServer(t *testing.T) {
 	}
 	if err := mod.purge(ctx, again, "admin"); err != nil {
 		t.Fatal(err)
+	}
+
+	// A copy kept on the panel's own server isn't put back once the
+	// account runs on web2, and the refusal names no server in words a
+	// translation would leave as they are.
+	here := QuarantinedFile{ID: newQuarantineID(), Account: scope.ID, Scope: scope, Path: "sites/blog/old.php", Reason: "A web shell", At: time.Now().UTC()}
+	row, err := encodeRow(recQuarantine, here.ID, string(scope.ID), "", "", here.At, here)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mod.records().put(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	runOn(t, e, nil, scope.ID, w.id)
+	resp = api.Post("/api/v1/security/quarantine/"+here.ID+"/restore", "Idempotency-Key: restore-3", map[string]any{})
+	refusal := decodeBody[struct {
+		Code   string         `json:"code"`
+		Params map[string]any `json:"params"`
+	}](t, resp.Body.Bytes())
+	if resp.Code != http.StatusConflict || refusal.Code != string(ErrMovedOffPanel.Code) || !reflect.DeepEqual(refusal.Params, map[string]any{"path": here.Path}) {
+		t.Errorf("putting back a copy kept on the panel's own server = %d %s", resp.Code, resp.Body)
 	}
 }

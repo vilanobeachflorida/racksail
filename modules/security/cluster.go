@@ -44,12 +44,10 @@ func agentOn(ctx context.Context, svc *modules.Services, server store.ID) (agent
 	return capabilities.AgentOf(ctx, svc.Capabilities, svc.Agent, server)
 }
 
-// serverName is the name of a server of the cluster, "the panel's own
-// server" for "", or its ID when the cluster can't say.
+// serverName is the name of a joined server of the cluster, or its ID when
+// the cluster can't say. Messages about the panel's own server, "", say so
+// in words of their own, which a parameter would leave untranslated.
 func serverName(ctx context.Context, svc *modules.Services, server store.ID) string {
-	if server == "" {
-		return "the panel's own server"
-	}
 	if cluster, err := capabilities.Servers.Get(svc.Capabilities); err == nil {
 		if list, err := cluster.Servers(ctx, svc.Store); err == nil {
 			for _, s := range list {

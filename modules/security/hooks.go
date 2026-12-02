@@ -185,6 +185,9 @@ func (m *Module) checkDeploy(ctx context.Context, c *hooks.Context) error {
 	server := siteServer(ctx, svc.Store, c.Change.ID, c.Change.Server, acct)
 	client, err := agentOn(ctx, svc, server)
 	if err != nil {
+		if server == "" {
+			return ErrUnchecked.Wrap(err, "site", name)
+		}
 		return ErrCheckerAway.Wrap(err, "site", name, "server", serverName(ctx, svc, server))
 	}
 	cctx, cancel := context.WithTimeout(ctx, deployCheckDeadline)

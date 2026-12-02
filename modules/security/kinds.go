@@ -38,6 +38,7 @@ var (
 	ErrFileMoved     = i18n.Define("security.file_moved", http.StatusConflict, "{path} isn't there as it was found: it was moved, deleted or changed since. Scan it again to see what is there now.")
 	ErrRestoreTaken  = i18n.Define("security.restore_taken", http.StatusConflict, "There is a file at {path} now. Move it away first, or put the quarantined file back under another name.")
 	ErrRestoreMoved  = i18n.Define("security.restore_moved", http.StatusConflict, "The quarantined copy of {path} is kept on {server}, where its account ran, and the account runs on another server now, so it can't be put back.")
+	ErrMovedOffPanel = i18n.Define("security.restore_moved_off_panel", http.StatusConflict, "The quarantined copy of {path} is kept on the panel's own server, where its account ran, and the account runs on another server now, so it can't be put back.")
 	ErrClamAVOff     = i18n.Define("security.clamav_off", http.StatusConflict, "ClamAV isn't in use. Turn on malware scanning in a scan first.")
 	ErrNoFiles       = i18n.Define("security.no_files", http.StatusConflict, "Scans read accounts' files through Files and terminal, which is off. Turn it on to scan.")
 	ErrClamAVMissing = i18n.Define("security.clamav_missing", http.StatusServiceUnavailable, "A scan looks for malware, but ClamAV isn't installed. Allow ClamAV in the module's settings.")
