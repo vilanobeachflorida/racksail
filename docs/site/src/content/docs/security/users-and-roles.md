@@ -63,7 +63,7 @@ Three permissions are never part of a role, even an admin's `*`, and are given b
 
 ### What you can give
 
-Nobody can give more than they have: you can only give a role somewhere if you have all of its permissions there yourself, and taking one away takes the same. A reseller can make their customers' users account owners, but never admins; an account owner can add collaborators to their own account. The panel also keeps one admin who can sign in: the last one can't be turned off, deleted or lose the role, and nobody can turn off or delete themselves.
+Nobody can give more than they have: you can only give a role somewhere if you have all of its permissions there yourself, and taking one away takes the same. Changing someone else at all, their email address, SSH keys, where they may sign in from, or turning them off, takes every role they have, since any of it reaches all they may do: you manage only the people you could give all their roles to. A reseller can make their customers' users account owners, but never admins; an account owner can add collaborators to their own account. The panel also keeps one admin who can sign in: the last one can't be turned off, deleted or lose the role, and nobody can turn off or delete themselves.
 
 When someone's roles change, their sessions get a new secret on their next request, carrying what they may do now; nobody keeps acting with roles they lost.
 

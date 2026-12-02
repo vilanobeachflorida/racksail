@@ -294,12 +294,22 @@ func (s *Service) removeAccountUsers(ctx context.Context, acct store.ID) {
 		if err != nil || len(changes) == 0 {
 			return err
 		}
-		_, err = s.submit(ctx, changeset.Request{Actor: auth.System("accounts"), Title: "Remove the users of a deleted account", Changes: changes})
+		_, err = s.submit(ctx, changeset.Request{Actor: cleanupActor(), Title: "Remove the users of a deleted account", Changes: changes})
 		return err
 	})
 	if err != nil {
 		s.opts.Log.Warn("removing the users of a deleted account", "account", acct, "error", err)
 	}
+}
+
+// cleanupActor is the panel taking away what a deleted account's people
+// held. Taking a grant away, or changing its holder, takes holding it, so
+// it holds the special permissions any of them may have been given too.
+func cleanupActor() *auth.Actor {
+	a := auth.System("accounts")
+	a.Grants = []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope(),
+		Permissions: []auth.Permission{auth.PermOverride, auth.PermSecretsRead, auth.PermImpersonate}}}
+	return a
 }
 
 // eachUser calls fn for every user the query selects, deleted ones left

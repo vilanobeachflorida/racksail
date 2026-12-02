@@ -462,6 +462,90 @@ func TestOwnSignInTakesThePanel(t *testing.T) {
 	}
 }
 
+// Managing users reaches those whose every grant the manager holds, as
+// helping them back in does: a helpdesk that may change users and give
+// read-only access can't change an admin's email address, give them an SSH
+// key or turn them off, nor make read-only access carry more by naming it.
+func TestManagersReachOnlyWhomTheyOutrank(t *testing.T) {
+	h := newHarness(t)
+	ada := h.admin("ada")
+	hana := h.user("hana", store.ServerScope(), auth.Grant{Role: auth.RoleCollaborator, Scope: store.ServerScope(), Permissions: []auth.Permission{
+		auth.PermUserRead, auth.PermUserUpdate, auth.PermUserCreate, auth.PermUserReset, auth.PermUserAddSSHKey, "*.read"}})
+	rita := h.user("rita", store.ServerScope(), auth.Grant{Role: auth.RoleReadOnly, Scope: store.ServerScope()})
+	desk, deskSession := h.signIn("hana")
+
+	escalate := auth.Grant{Role: auth.RoleReadOnly, Scope: store.ServerScope(), Permissions: []auth.Permission{
+		"core.module.turn_on", "core.module.update", "core.signin_policy.create", "core.signin_policy.update", "core.user.delete"}}
+	if _, err := h.update(desk, hana.ID, func(s *UserSpec) { s.Grants = append(s.Grants, escalate) }); !i18n.ErrInvalid.Is(err) {
+		t.Errorf("read-only access naming the server's modules = %v", err)
+	}
+	// One saved before that was refused carries nothing it names, and
+	// whoever may give read-only access takes it away.
+	h.saveAsIs(hana.ID, func(s *UserSpec) { s.Grants = append(s.Grants, escalate) })
+	az := auth.NewRoleAuthorizer(nil)
+	for _, perm := range escalate.Permissions {
+		if err := az.Authorize(h.ctx, h.actor(deskSession), perm, auth.Target{Scope: store.ServerScope()}); !errors.Is(err, i18n.ErrForbidden) {
+			t.Errorf("a saved read-only grant naming %s = %v", perm, err)
+		}
+	}
+	if _, err := h.update(desk, hana.ID, func(s *UserSpec) {
+		s.Grants = slices.DeleteFunc(s.Grants, func(g auth.Grant) bool { return g.Role == auth.RoleReadOnly })
+	}); err != nil {
+		t.Errorf("taking the saved grant away = %v", err)
+	}
+
+	// Nobody she doesn't outrank is hers to change.
+	for what, change := range map[string]func(*UserSpec){
+		"email address":     func(s *UserSpec) { s.Email = "desk@example.net" },
+		"allowed addresses": func(s *UserSpec) { s.AllowFrom = []string{"203.0.113.0/24"} },
+		"switch":            func(s *UserSpec) { s.Disabled = true },
+		"name":              func(s *UserSpec) { s.Name = "Ada L." },
+	} {
+		if _, err := h.update(desk, ada.ID, change); !auth.ErrGrantNotAllowed.Is(err) {
+			t.Errorf("changing an admin's %s = %v", what, err)
+		}
+	}
+	addKey := func(id store.ID, key string) changeset.Change {
+		return changeset.Change{Op: changeset.OpAction, Kind: KindUser, ID: id, Action: "add_ssh_key", Input: json.RawMessage(`{"name":"desk","publicKey":"` + key + `"}`)}
+	}
+	if _, err := h.submit(desk, "Add a key for ada", addKey(ada.ID, keys[0])); !auth.ErrGrantNotAllowed.Is(err) {
+		t.Errorf("giving an admin an SSH key = %v", err)
+	}
+	if u := h.get(ada.ID); u.Email != "" || len(u.AllowFrom) != 0 || len(u.SSHKeys) != 0 || u.Disabled || u.Name != "Ada" {
+		t.Errorf("ada = %+v", u)
+	}
+	// Whom she outranks she manages.
+	if _, err := h.update(desk, rita.ID, func(s *UserSpec) { s.Email = "rita@example.net" }); err != nil {
+		t.Errorf("a read-only user's email address = %v", err)
+	}
+	if _, err := h.submit(desk, "Add a key for rita", addKey(rita.ID, keys[1])); err != nil {
+		t.Errorf("giving a read-only user an SSH key = %v", err)
+	}
+	if u := h.get(rita.ID); u.Email != "rita@example.net" || len(u.SSHKeys) != 1 {
+		t.Errorf("rita = %+v", u)
+	}
+}
+
+// saveAsIs changes a user's settings straight in the resource store, as
+// settings saved before a check that refuses them now would be there.
+func (h *harness) saveAsIs(id store.ID, change func(*UserSpec)) {
+	h.t.Helper()
+	obj, err := UserKind.Get(h.ctx, h.resources, id)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	spec := obj.Spec
+	change(&spec)
+	r, err := h.resources.Get(h.ctx, id)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	r.Spec = specJSON(h.t, spec)
+	if err := h.resources.Write(h.ctx, store.WriteMeta{}, func(tx store.Tx) error { return tx.Update(h.ctx, r) }); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
 // What outside sign-in matches people by is a user's username and email
 // address, in whatever case; their name, language and the rest aren't.
 func TestSignInMatch(t *testing.T) {
@@ -899,8 +983,11 @@ func TestAccountsTakeTheirUsersAlong(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
 	shop := h.createAccount("shop", "")
-	bob := h.user("bob", store.AccountScope(shop), auth.Grant{Role: auth.RoleOwner, Scope: store.AccountScope(shop)})
-	zed := h.user("zed", store.ServerScope(), auth.Grant{Role: auth.RoleReadOnly, Scope: store.AccountScope(shop)}, auth.Grant{Role: auth.RoleReadOnly, Scope: store.ServerScope()})
+	// Taking away what they hold takes holding it, special permissions
+	// included, so the panel holds those too.
+	bob := h.user("bob", store.AccountScope(shop), auth.Grant{Role: auth.RoleOwner, Scope: store.AccountScope(shop), Permissions: []auth.Permission{auth.PermSecretsRead}})
+	zed := h.user("zed", store.ServerScope(), auth.Grant{Role: auth.RoleReadOnly, Scope: store.AccountScope(shop)},
+		auth.Grant{Role: auth.RoleAdmin, Scope: store.ServerScope(), Permissions: []auth.Permission{auth.PermImpersonate}})
 	if err := h.resources.Write(ctx, store.WriteMeta{}, func(tx store.Tx) error {
 		if err := tx.Delete(ctx, shop, 0); err != nil {
 			return err

@@ -1106,7 +1106,9 @@ func TestNewAddressesNeedConfirmingWhateverYouMayRead(t *testing.T) {
 		}
 		return s.finish("admin", changeSetOf(t, resp)).Changes[0].ID
 	}
-	bea := add(map[string]any{"username": "bea", "email": "bea@example.com", "grants": []map[string]any{{"role": "readonly", "scope": home}}})
+	// Bea holds nothing cleo doesn't, since changing someone at all takes
+	// every grant they hold.
+	bea := add(map[string]any{"username": "bea", "email": "bea@example.com", "grants": []map[string]any{}})
 	cleo := add(map[string]any{"username": "cleo", "grants": []map[string]any{{
 		"role": "collaborator", "scope": home, "object": bea, "permissions": []string{string(auth.PermUserUpdateProfile)},
 	}}})
