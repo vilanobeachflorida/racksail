@@ -1,16 +1,22 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 const pinRecipe = `format: 1
@@ -184,5 +190,206 @@ func TestPinRepeated(t *testing.T) {
 	results, err := Pin(t.Context(), srv.Client(), file, false)
 	if err != nil || !results[0].Changed || results[1].Changed {
 		t.Errorf("a stale source.archive should count as a change: %+v, %v", results, err)
+	}
+}
+
+// starterRecipe starts from a commit of a starter project, as GitHub's
+// archive of it, and carries the day of the commit as its version. An
+// update has moved the archive to a newer commit, leaving its checksum,
+// size and day as they were.
+const starterRecipe = `format: 1
+kind: app
+id: starter
+name: Starter
+version: "2026.11.09"
+summary: A new app from a starter project.
+license: MIT
+licenseClass: open-source
+maintainers: [{name: Example maintainers, github: example}]
+downloads:
+  - &release
+    # renovate: datasource=git-refs depName=example/starter branch=main
+    url: https://codeload.github.com/example/starter/tar.gz/COMMIT
+    sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    size: 10
+resources:
+  - name: site
+    kind: web.site
+    spec:
+      source:
+        type: archive
+        archive:
+          <<: *release
+          format: tar.gz
+`
+
+// serveFunc answers a client's requests itself, at any address.
+type serveFunc func(w http.ResponseWriter, r *http.Request)
+
+func (f serveFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	rec := httptest.NewRecorder()
+	f(rec, r)
+	resp := rec.Result()
+	resp.Request = r
+	return resp, nil
+}
+
+func TestPinStarterCommit(t *testing.T) {
+	const commit = "0123456789abcdef0123456789abcdef01234567"
+	// The archive as git archive makes it: a header for the whole archive
+	// holding the commit's hash, then the files, each with the commit's
+	// time, which is the next day in UTC.
+	committed := time.Date(2026, 12, 1, 23, 30, 0, 0, time.FixedZone("EST", -5*3600))
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	pkg := []byte(`{"name": "starter"}`)
+	for _, h := range []*tar.Header{
+		{Typeflag: tar.TypeXGlobalHeader, PAXRecords: map[string]string{"comment": commit}},
+		{Typeflag: tar.TypeDir, Name: "starter-" + commit + "/", Mode: 0o755, ModTime: committed},
+		{Typeflag: tar.TypeReg, Name: "starter-" + commit + "/package.json", Mode: 0o644, Size: int64(len(pkg)), ModTime: committed},
+	} {
+		if err := tw.WriteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tw.Write(pkg)
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	archive := buf.Bytes()
+	client := &http.Client{Transport: serveFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Host != "codeload.github.com":
+			http.NotFound(w, r)
+		case r.URL.Path == "/example/starter/tar.gz/"+commit:
+			w.Write(archive)
+		case r.URL.Path == "/example/broken/tar.gz/"+commit:
+			w.Write([]byte("not an archive"))
+		default:
+			http.NotFound(w, r)
+		}
+	})}
+	sum := sha256.Sum256(archive)
+	doc := strings.ReplaceAll(starterRecipe, "COMMIT", commit)
+	file := filepath.Join(t.TempDir(), "recipe.yaml")
+	if err := os.WriteFile(file, []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	results, err := Pin(t.Context(), client, file, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || !results[0].Changed || results[0].Version != "2026.12.02" {
+		t.Fatalf("results = %+v", results)
+	}
+	if got, _ := os.ReadFile(file); string(got) != doc {
+		t.Error("pinning without -write changed the recipe")
+	}
+	if _, err := Pin(t.Context(), client, file, true); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(file)
+	want := strings.NewReplacer(`version: "2026.11.09"`, `version: "2026.12.02"`,
+		strings.Repeat("a", 64), hex.EncodeToString(sum[:]), "size: 10", "size: "+strconv.Itoa(len(archive))).Replace(doc)
+	if string(got) != want {
+		t.Errorf("pinning didn't move the version to the commit's day with the checksum and size, or changed more:\n%s", got)
+	}
+	if results, err := Pin(t.Context(), client, file, false); err != nil || results[0].Changed {
+		t.Errorf("after -write everything should match: %+v, %v", results, err)
+	}
+
+	// A version that isn't a day follows a release, not the commit.
+	released := strings.Replace(want, `version: "2026.12.02"`, `version: "1.0.0"`, 1)
+	os.WriteFile(file, []byte(released), 0o644)
+	if results, err := Pin(t.Context(), client, file, true); err != nil || results[0].Changed || results[0].Version != "" {
+		t.Errorf("a release's version should be left alone: %+v, %v", results, err)
+	}
+	if got, _ := os.ReadFile(file); string(got) != released {
+		t.Errorf("pinning changed a release's version:\n%s", got)
+	}
+
+	// An archive of a commit that can't be read has no day to give.
+	broken := strings.Replace(want, "github.com/example/starter", "github.com/example/broken", 1)
+	os.WriteFile(file, []byte(broken), 0o644)
+	if _, err := Pin(t.Context(), client, file, true); err == nil || !strings.Contains(err.Error(), "can't be read") {
+		t.Errorf("an archive that isn't one should fail pinning: %v", err)
+	}
+}
+
+// Every archive of a commit the official catalog pins is one Renovate moves
+// to the newest commit of the branch its renovate comment names, and the
+// recipe's version is a day, which pinning then moves to the new commit's.
+func TestCommitArchivesFollowABranch(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "renovate.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		CustomManagers []struct {
+			ManagerFilePatterns []string `json:"managerFilePatterns"`
+			MatchStrings        []string `json:"matchStrings"`
+			PackageNameTemplate string   `json:"packageNameTemplate"`
+		} `json:"customManagers"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := Load("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := regexp.MustCompile(`^https://codeload\.github\.com/([^/]+/[^/]+)/tar\.gz/([0-9a-f]{40})$`)
+	pinned := 0
+	for _, it := range cat.Items {
+		text, err := os.ReadFile(filepath.Join("..", it.Dir, "recipe.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// What Renovate finds as commits of a branch, by the commit.
+		commits := map[string]map[string]string{}
+		for _, m := range cfg.CustomManagers {
+			if !slices.Contains(m.ManagerFilePatterns, `/^catalog/.+/recipe\.yaml$/`) {
+				continue
+			}
+			for _, s := range m.MatchStrings {
+				re := regexp.MustCompile(s)
+				for _, found := range re.FindAllStringSubmatch(string(text), -1) {
+					dep := map[string]string{"packageName": m.PackageNameTemplate}
+					for i, name := range re.SubexpNames() {
+						dep[name] = found[i]
+					}
+					if dep["datasource"] == "git-refs" {
+						dep["packageName"] = strings.ReplaceAll(dep["packageName"], "{{{depName}}}", dep["depName"])
+						commits[dep["currentDigest"]] = dep
+					}
+				}
+			}
+		}
+		for _, d := range it.Recipe.Downloads {
+			if !strings.HasPrefix(d.URL, "https://codeload.github.com/") {
+				continue
+			}
+			pinned++
+			m := archive.FindStringSubmatch(d.URL)
+			if m == nil {
+				t.Errorf("%s pins %s, which isn't an archive of a commit", it.Dir, d.URL)
+				continue
+			}
+			dep := commits[m[2]]
+			if dep == nil || dep["depName"] != m[1] || dep["packageName"] != "https://github.com/"+m[1] || dep["currentValue"] == "" {
+				t.Errorf("%s: Renovate doesn't find %s as a commit of a branch of %s: %v", it.Dir, d.URL, m[1], dep)
+			}
+			if !dayVersion.MatchString(it.Recipe.Version) {
+				t.Errorf("%s: the version %s isn't the day of the commit it starts from", it.Dir, it.Recipe.Version)
+			}
+		}
+	}
+	if pinned == 0 {
+		t.Error("the catalog pins no archive of a commit, so nothing was checked")
 	}
 }

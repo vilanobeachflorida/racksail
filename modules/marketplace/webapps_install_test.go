@@ -631,12 +631,16 @@ func TestWebContainerAppsInstall(t *testing.T) {
 			}
 			// The image's own entrypoint and command run, whatever a new
 			// release makes them, and Forgejo's setup gets the SSH port
-			// from the app's secret variables, which hold it as text.
+			// from the app's variables, which hold it as text. It isn't a
+			// secret, so it is shown with the others.
 			if len(c.Command) != 0 || len(c.Entrypoint) != 0 || len(app.Spec.Command) != 0 || len(app.Spec.Entrypoint) != 0 {
 				t.Errorf("the app replaces the image's command with %q and entrypoint with %q", c.Command, c.Entrypoint)
 			}
-			if env["FORGEJO__server__SSH_PORT"] != "2222" || env["FORGEJO__server__SSH_DOMAIN"] != "git.example.test" || !slices.Contains(app.Spec.SecretEnvNames, "FORGEJO__server__SSH_PORT") {
+			if env["FORGEJO__server__SSH_PORT"] != "2222" || env["FORGEJO__server__SSH_DOMAIN"] != "git.example.test" || app.Spec.Env["FORGEJO__server__SSH_PORT"] != "2222" {
 				t.Errorf("clone addresses don't name the published SSH port: %v", env)
+			}
+			if app.Spec.SecretEnv != "" || len(app.Spec.SecretEnvNames) != 0 {
+				t.Errorf("Forgejo keeps %q among its secret variables", app.Spec.SecretEnvNames)
 			}
 		}},
 		{item: "uptime-kuma", repository: "louislam/uptime-kuma", volumes: []string{"/app/data"}, check: func(t *testing.T, e *webAppsEnv, app *store.Object[containers.AppSpec, containers.AppStatus], c system.ContainerSpec) {

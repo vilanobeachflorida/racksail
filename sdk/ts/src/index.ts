@@ -30,9 +30,10 @@ export {
   mfaPassed, mfaPending, readBody, refuse, signIn,
 } from "./addon.ts";
 export type {
-  AddonRequest, DNSProvider, DNSRecord, DNSRecordSet, HookOptions, Identity, Logger, Message, Method, MFAChallenge, MFAResult,
-  MFAUser, NewChange, NotificationEvent, Notifier, PasswordSignIn, RedirectSignIn, RouteHandler, SecondStep, SignIn,
-  SignInProvider, SignInStart,
+  AddonRequest, AIChatAnswer, AIChatRequest, AIMessage, AIProvider, AITool, AIToolCall, AIUsage, BillingAccount, BillingNotice,
+  BillingPeriod, BillingSystem, BillingUsage, DNSProvider, DNSRecord, DNSRecordSet, FailoverAddress, FailoverIPs, HookOptions,
+  Identity, Logger, Message, Method, MFAChallenge, MFAResult, MFAUser, NewChange, NotificationEvent, Notifier, PasswordSignIn,
+  RedirectSignIn, RouteHandler, SecondStep, SignIn, SignInProvider, SignInStart,
 } from "./addon.ts";
 export { capabilities, levels, matchPoint, overlap, validateManifest } from "./manifest.ts";
 export type {

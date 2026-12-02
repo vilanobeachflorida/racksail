@@ -67,7 +67,7 @@ resources:
     kind: databases.database
     # The character set is left out, so the database has the engine's own:
     # utf8mb4 on MariaDB, MySQL and Percona, and UTF-8 on PostgreSQL.
-    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", description: "Joomla at ${inputs.domain}"}
+    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", description: "The Joomla site ${inputs.name}"}
   - name: databaseUser
     kind: databases.user
     spec:
@@ -75,7 +75,7 @@ resources:
       username: "${inputs.databaseName}"
       password: "${inputs.databasePassword}"
       grants: [{database: "${resources.database.id}", access: all}]
-      description: "Joomla at ${inputs.domain}"
+      description: "The Joomla site ${inputs.name}"
     dependsOn: [database]
   - name: site
     kind: web.site

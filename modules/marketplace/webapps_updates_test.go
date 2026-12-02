@@ -5,8 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
@@ -26,9 +28,7 @@ import (
 // webRenovateConfig is the repository's Renovate configuration.
 const webRenovateConfig = "../../.github/renovate.json"
 
-// webTracked is the package each item's version follows. The other items
-// start from a commit of a starter project and carry the day of it as
-// their version, which nothing publishes.
+// webTracked is the package each item's version follows.
 var webTracked = map[string]string{
 	"apps/ghost":             "ghost",
 	"apps/umami":             "ghcr.io/umami-software/umami",
@@ -37,6 +37,17 @@ var webTracked = map[string]string{
 	"apps/static-site":       "h5bp/html5-boilerplate",
 	"apps/nextjs-starter":    "create-next-app",
 	"stacks/nextjs-postgres": "create-next-app",
+}
+
+// webCommits is the repository and branch each of the other items follows.
+// They start from a commit of a starter project, pinned as GitHub's archive
+// of it, and carry the day of the commit as their version, which nothing
+// publishes: Renovate moves the archive to the branch's newest commit, and
+// the pins workflow writes its checksum, its size and the day.
+var webCommits = map[string]struct{ repo, branch string }{
+	"apps/nuxt-starter":           {"nuxt/starter", "v4"},
+	"apps/astro-starter":          {"withastro/blog-tutorial-demo", "complete"},
+	"stacks/nuxt-postgres-valkey": {"nuxt/starter", "v4"},
 }
 
 // webMark is a line a renovate comment marks, as Renovate reads it.
@@ -151,11 +162,28 @@ func TestWebRecipesMarkWhatUpdatesChange(t *testing.T) {
 			marks := webMarks(t, dir)
 			images := webImages(t, r)
 			dep, tracked := webTracked[dir]
-			if !tracked {
-				if len(marks) != 0 || len(images) != 0 {
-					t.Errorf("an item that follows no release marks %+v and runs %+v", marks, images)
+			if follows, ok := webCommits[dir]; ok {
+				if _, err := time.Parse("2006.01.02", r.Version); err != nil {
+					t.Errorf("the version %s isn't the day of the commit the item starts from, such as 2026.11.09", r.Version)
+				}
+				// The archive the site unpacks is the one line marked.
+				archive := "https://codeload.github.com/" + follows.repo + "/tar.gz/"
+				i := slices.IndexFunc(r.Downloads, func(d recipes.Download) bool { return strings.HasPrefix(d.URL, archive) })
+				if i < 0 {
+					t.Fatalf("no download is an archive of a commit of %s", follows.repo)
+				}
+				url := r.Downloads[i].URL
+				if len(marks) != 1 || marks[0].key != "url" || marks[0].datasource != "git-refs" || marks[0].depName != follows.repo ||
+					marks[0].value != follows.branch || marks[0].digest != strings.TrimPrefix(url, archive) || !strings.Contains(marks[0].text, url) {
+					t.Errorf("only %s should be marked, as a commit of %s's %s branch: %+v", url, follows.repo, follows.branch, marks)
+				}
+				if len(images) != 0 {
+					t.Errorf("an item that follows a branch runs %+v", images)
 				}
 				return
+			}
+			if !tracked {
+				t.Fatal("the item follows neither a release nor a branch")
 			}
 			want := 1 + len(images)
 			var versions []webMark

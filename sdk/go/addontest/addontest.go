@@ -341,8 +341,10 @@ func (p *Panel) changeSet(state string, actor *addon.Actor, changes []addon.Reso
 		if ch.Source.Type == "" {
 			ch.Source = addon.Source{Type: "request"}
 		}
-		if ch.State == "" {
-			ch.State = state
+		// A change's state is how far carrying it out got, which only an
+		// applied change set's changes have: all of them are in place.
+		if ch.State == "" && state == "applied" {
+			ch.State = "done"
 		}
 		if ch.Diff == nil && (ch.Op == addon.OpCreate || ch.Op == addon.OpUpdate) {
 			before := ch.Before

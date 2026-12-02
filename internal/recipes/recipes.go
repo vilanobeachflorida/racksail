@@ -424,12 +424,14 @@ func (r *Recipe) Request(values map[string]any, scope store.Scope, kinds *store.
 	}
 	ids := map[string]store.ID{}
 	infos := map[string]*store.KindInfo{}
+	settings := map[string]fields{}
 	for _, res := range ordered {
 		k, ok := kinds.Get(res.Kind)
 		if !ok {
 			return changeset.Request{}, i18n.ErrUnknownName.New("what", "kind", "name", res.Kind)
 		}
 		infos[res.Name] = k.Info()
+		settings[res.Name] = fieldsOf(k)
 		ids[res.Name] = store.NewID(k.Info().Prefix)
 	}
 	secretInputs := map[string]bool{}
@@ -444,7 +446,7 @@ func (r *Recipe) Request(values map[string]any, scope store.Scope, kinds *store.
 		if err := checkSecretInputs(res.Spec, "", sensitive, secretInputs); err != nil {
 			return changeset.Request{}, fmt.Errorf("recipe %s, resource %s: %w", r.ID, res.Name, err)
 		}
-		spec, err := substitute(res.Spec, values, ids)
+		spec, err := substitute(res.Spec, values, ids, settings[res.Name])
 		if err != nil {
 			return changeset.Request{}, err
 		}
@@ -537,12 +539,19 @@ func takeSecrets(doc map[string]any, sensitive []string) (map[string]string, err
 	return out, nil
 }
 
-func substitute(v any, values map[string]any, ids map[string]store.ID) (any, error) {
+// substitute fills in the references in v, which goes where at says.
+func substitute(v any, values map[string]any, ids map[string]store.ID, at fields) (any, error) {
 	switch x := v.(type) {
 	case string:
-		// A string that is exactly one reference keeps the input's type.
+		// A string that is exactly one reference keeps the input's type,
+		// unless it goes where only text does, such as a number into a
+		// variable's value.
 		if m := refPattern.FindStringSubmatch(x); m != nil && m[0] == x && m[1] == "inputs" {
-			return values[m[2]], nil
+			val := values[m[2]]
+			if _, isText := val.(string); val != nil && !isText && at.text() {
+				return asText(val), nil
+			}
+			return val, nil
 		}
 		var err error
 		out := refPattern.ReplaceAllStringFunc(x, func(ref string) string {
@@ -555,13 +564,13 @@ func substitute(v any, values map[string]any, ids map[string]store.ID) (any, err
 				err = ErrMissingInput.New("input", m[2])
 				return ""
 			}
-			return fmt.Sprint(val)
+			return asText(val)
 		})
 		return out, err
 	case map[string]any:
 		out := make(map[string]any, len(x))
 		for k, val := range x {
-			s, err := substitute(val, values, ids)
+			s, err := substitute(val, values, ids, at.key(k))
 			if err != nil {
 				return nil, err
 			}
@@ -571,7 +580,7 @@ func substitute(v any, values map[string]any, ids map[string]store.ID) (any, err
 	case []any:
 		out := make([]any, len(x))
 		for i, val := range x {
-			s, err := substitute(val, values, ids)
+			s, err := substitute(val, values, ids, at.item())
 			if err != nil {
 				return nil, err
 			}

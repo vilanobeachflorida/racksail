@@ -1118,11 +1118,11 @@ func checks(inst *store.Object[InstallationSpec, InstallationStatus]) ([]HealthC
 	}
 	var out []HealthCheck
 	for _, hc := range r.Health {
-		target, err := substitute(hc.Target, inst.Spec.Inputs, ids)
+		target, err := substitute(hc.Target, inst.Spec.Inputs, ids, fields{})
 		if err != nil {
 			return nil, err
 		}
-		hc.Target = fmt.Sprint(target)
+		hc.Target = asText(target)
 		out = append(out, hc)
 	}
 	return out, nil
