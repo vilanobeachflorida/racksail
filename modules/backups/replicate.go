@@ -147,7 +147,7 @@ func (m *Module) replicate(ctx context.Context, svc *modules.Services, rp *store
 	if err != nil {
 		return 0, nil, err
 	}
-	work, err := resolver{rd: svc.Store, kinds: svc.Kinds, data: data}.resolve(ctx, rp.Spec.Target)
+	work, err := newResolver(svc, data).resolve(ctx, rp.Spec.Target)
 	if err != nil {
 		return 0, nil, err
 	}

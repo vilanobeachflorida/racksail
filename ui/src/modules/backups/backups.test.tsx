@@ -210,6 +210,9 @@ describe("the backups module's words", () => {
     expect(targetText(intl, { accounts: ["a", "b"], paths: ["/mnt/racksail/tank"] })).toBe(
       "2 accounts and 1 folder",
     );
+    expect(targetText(intl, { server: true, plans: ["hplan_1", "hplan_2"] })).toBe(
+      "the server itself and the accounts on 2 plans",
+    );
     expect(targetText(intl, {})).toBe("nothing");
   });
 
@@ -528,6 +531,45 @@ describe("the backups screens", () => {
         secrets: { "provider.secret": "open sesame" },
       }),
     );
+  });
+
+  it("send the accounts on a hosting plan to a destination of their own", async () => {
+    let body: { spec?: { target?: unknown; destinations?: unknown } } = {};
+    const user = userEvent.setup();
+    const plan = (id: string, name: string) =>
+      resource(id, "hosting.plan", { name }, { phase: "ready" });
+    renderShell({
+      modules: [backups],
+      messages,
+      path: "/backups/policies/new",
+      api: api({
+        "GET /api/v1/kinds": () =>
+          json({ kinds: [...kinds, kind("hosting.plan", "plans", "Hosting plan", "name")] }),
+        "GET /api/v1/hosting/plans": () =>
+          json({ items: [plan("hplan_1", "Pro"), plan("hplan_2", "Basic")] }),
+        "POST /api/v1/backups/policies": async (request) => {
+          body = await request.json();
+          return json(changeSet({ id: "chg_pro", title: "Add the policy pro", risk: "medium" }));
+        },
+      }),
+    });
+    await user.type(await screen.findByRole("textbox", { name: "Name" }), "pro");
+    await user.click(
+      screen.getByRole("radio", {
+        name: "The accounts on some hosting plans, those opened on or moved to them later too",
+      }),
+    );
+    await user.click(await screen.findByRole("checkbox", { name: "Pro" }));
+    await user.click(await screen.findByRole("checkbox", { name: /offsite/ }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
+    await waitFor(() => expect(body.spec?.target).toEqual({ plans: ["hplan_1"] }));
+    expect(body.spec?.destinations).toEqual(["bkdest_1"]);
+  });
+
+  it("offer the accounts on plans only while there are hosting plans", async () => {
+    renderShell({ modules: [backups], messages, path: "/backups/policies/new", api: api() });
+    expect(await screen.findByRole("radio", { name: "Some accounts" })).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /hosting plans/ })).toBeNull();
   });
 
   it("back a policy up now through its preview", async () => {

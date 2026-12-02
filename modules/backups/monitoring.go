@@ -189,11 +189,12 @@ func (m *Module) Hints() []modules.Hint {
 				"Back up to the USB disk mounted at /mnt/racksail/usb1"}},
 		{Kind: Destination.Name(), Action: "check", Description: "Checks a destination's repository and test-restores a sample of its newest backup, as the monthly test does.",
 			Examples: []string{"Check that the offsite backups can be restored"}},
-		{Kind: Policy.Name(), Description: "What is backed up, how often and to which destinations: the server itself, every account, some accounts, " +
-			"single resources such as one site or database, or directories. Accounts on a hosting plan are backed up no more often, and kept no " +
-			"longer, than their plan says; followPlans backs them up exactly as their plan says.",
+		{Kind: Policy.Name(), Description: "What is backed up, how often and to which destinations: the server itself, every account, the accounts " +
+			"on some hosting plans (target.plans, which takes accounts opened on or moved to them later too), some accounts, single resources such " +
+			"as one site or database, or directories. Accounts on a hosting plan are backed up no more often, and kept no longer, than their plan " +
+			"says; followPlans backs them up exactly as their plan says.",
 			Examples: []string{"Back up every account nightly to offsite and keep 14 daily backups", "Back up the server and its panel every week",
-				"Follow the hosting plans' backup policies for every account"}},
+				"Follow the hosting plans' backup policies for every account", "Send the Pro plan's accounts to the offsite destination every night"}},
 		{Kind: Policy.Name(), Action: "run", Description: "Starts a backup of what a policy takes now, beside its schedule.",
 			Examples: []string{"Back up nightly now"}},
 		{Kind: Schedule.Name(), Description: "Takes read-only Btrfs snapshots of what it targets every few minutes and keeps as many as it says, " +

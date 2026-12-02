@@ -1829,13 +1829,13 @@ export interface paths {
         };
         /**
          * List policies
-         * @description What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy. Lists the policies you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. A policy can take the accounts on hosting plans, those opened on them later too, so each plan's backups go to destinations of their own, and accounts on a plan can follow its backup policy. Lists the policies you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listBackupsPolicies"];
         put?: never;
         /**
          * Create a backup policy
-         * @description What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. A policy can take the accounts on hosting plans, those opened on them later too, so each plan's backups go to destinations of their own, and accounts on a plan can follow its backup policy. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createBackupsPolicy"];
         delete?: never;
@@ -1853,7 +1853,7 @@ export interface paths {
         };
         /**
          * Get a backup policy
-         * @description Returns one backup policy: its settings (spec), and what Racksail last saw of it (status). What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy.
+         * @description Returns one backup policy: its settings (spec), and what Racksail last saw of it (status). What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. A policy can take the accounts on hosting plans, those opened on them later too, so each plan's backups go to destinations of their own, and accounts on a plan can follow its backup policy.
          */
         get: operations["getBackupsPolicy"];
         /**
@@ -21696,7 +21696,7 @@ export interface components {
              */
             time: string;
         };
-        /** @description Backup policy: What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy. */
+        /** @description Backup policy: What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. A policy can take the accounts on hosting plans, those opened on them later too, so each plan's backups go to destinations of their own, and accounts on a plan can follow its backup policy. */
         BackupsPolicy: {
             /**
              * Format: date-time
@@ -22618,6 +22618,8 @@ export interface components {
              *     ]
              */
             paths?: string[] | null;
+            /** @description Hosting plans whose accounts it takes, with everything they have, those opened on or moved to them later too */
+            plans?: string[] | null;
             /** @description Single resources it takes, such as one site or one database */
             resources?: string[] | null;
             /** @description Whether it takes the server itself: the panel's settings and secrets, and the data of what belongs to the server rather than an account */
@@ -58448,7 +58450,7 @@ export interface operations {
                 phase?: string[];
                 /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
                 q?: string;
-                /** @description The order: id, createdAt, updatedAt, generation, phase, name, destination, account, resource, with - in front for the reverse */
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, destination, plan, account, resource, with - in front for the reverse */
                 sort?: string;
                 /** @description Also list those being removed */
                 includeDeleted?: boolean;
@@ -58458,6 +58460,8 @@ export interface operations {
                 name?: string;
                 /** @description Only those whose destinations is this value */
                 destination?: string;
+                /** @description Only those whose target.plans is this value */
+                plan?: string;
                 /** @description Only those whose target.accounts is this value */
                 account?: string;
                 /** @description Only those whose target.resources is this value */

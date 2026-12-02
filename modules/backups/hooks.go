@@ -301,7 +301,7 @@ func askedAnew(now, before []excess) []excess {
 
 // policyAccounts lists the accounts a policy's target takes, in the order
 // its fields name them, with the field that names each.
-func policyAccounts(ctx context.Context, rd store.Reader, t Target) ([]store.ID, map[store.ID]string, error) {
+func policyAccounts(ctx context.Context, rd store.Reader, plans capabilities.AccountPlans, t Target) ([]store.ID, map[store.ID]string, error) {
 	var ids []store.ID
 	fields := map[store.ID]string{}
 	add := func(id store.ID, field string) {
@@ -320,6 +320,10 @@ func policyAccounts(ctx context.Context, rd store.Reader, t Target) ([]store.ID,
 				add(a.ID, "spec.target.allAccounts")
 			}
 		}
+	}
+	err := planAccounts(ctx, rd, plans, t.Plans, func(id store.ID, i int) { add(id, "spec.target.plans["+strconv.Itoa(i)+"]") })
+	if err != nil {
+		return nil, nil, err
 	}
 	for i, id := range t.Accounts {
 		add(id, "spec.target.accounts["+strconv.Itoa(i)+"]")
@@ -367,11 +371,11 @@ func (m *Module) checkPlans(ctx context.Context, c *hooks.Context) error {
 		if err := json.Unmarshal(ch.Before, &before); err != nil {
 			return err
 		}
-		if _, took, err = policyAccounts(ctx, rd, before.Target); err != nil {
+		if _, took, err = policyAccounts(ctx, rd, plans, before.Target); err != nil {
 			return err
 		}
 	}
-	ids, fields, err := policyAccounts(ctx, rd, after.Target)
+	ids, fields, err := policyAccounts(ctx, rd, plans, after.Target)
 	if err != nil {
 		return err
 	}

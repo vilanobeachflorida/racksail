@@ -6741,7 +6741,7 @@
       },
       "BackupsPolicy": {
         "additionalProperties": false,
-        "description": "Backup policy: What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy.",
+        "description": "Backup policy: What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. A policy can take the accounts on hosting plans, those opened on them later too, so each plan's backups go to destinations of their own, and accounts on a plan can follow its backup policy.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -8548,6 +8548,17 @@
                 "/mnt/racksail/tank/media"
               ]
             ],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "plans": {
+            "description": "Hosting plans whose accounts it takes, with everything they have, those opened on or moved to them later too",
             "items": {
               "type": "string"
             },
@@ -83622,7 +83633,7 @@
     },
     "/api/v1/backups/policies": {
       "get": {
-        "description": "What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy. Lists the policies you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. A policy can take the accounts on hosting plans, those opened on them later too, so each plan's backups go to destinations of their own, and accounts on a plan can follow its backup policy. Lists the policies you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listBackupsPolicies",
         "parameters": [
           {
@@ -83674,7 +83685,7 @@
             }
           },
           {
-            "description": "The order: id, createdAt, updatedAt, generation, phase, name, destination, account, resource, with - in front for the reverse",
+            "description": "The order: id, createdAt, updatedAt, generation, phase, name, destination, plan, account, resource, with - in front for the reverse",
             "in": "query",
             "name": "sort",
             "schema": {
@@ -83709,6 +83720,14 @@
             "description": "Only those whose destinations is this value",
             "in": "query",
             "name": "destination",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose target.plans is this value",
+            "in": "query",
+            "name": "plan",
             "schema": {
               "type": "string"
             }
@@ -83788,7 +83807,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. A policy can take the accounts on hosting plans, those opened on them later too, so each plan's backups go to destinations of their own, and accounts on a plan can follow its backup policy. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createBackupsPolicy",
         "parameters": [
           {
@@ -83964,7 +83983,7 @@
         "x-racksail-risk": "high"
       },
       "get": {
-        "description": "Returns one backup policy: its settings (spec), and what Racksail last saw of it (status). What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy.",
+        "description": "Returns one backup policy: its settings (spec), and what Racksail last saw of it (status). What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. A policy can take the accounts on hosting plans, those opened on them later too, so each plan's backups go to destinations of their own, and accounts on a plan can follow its backup policy.",
         "operationId": "getBackupsPolicy",
         "parameters": [
           {

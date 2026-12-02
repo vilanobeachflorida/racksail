@@ -52,7 +52,7 @@ Keep backups in more than one place, such as a disk of this server and storage e
 
 A policy says what is backed up, how often, where to and how long backups are kept. **Backups → Choose what to back up** asks for:
 
-- **What**: the server itself, which takes the panel's settings, people and secrets and the data that belongs to the server rather than an account, so the whole server can be restored; every account, those opened later too, or some of them; further folders under `/srv/racksail` or on a data disk; and patterns of what to leave out, such as `*.tmp`, beside the caches each module already leaves out.
+- **What**: the server itself, which takes the panel's settings, people and secrets and the data that belongs to the server rather than an account, so the whole server can be restored; every account, those opened later too; the accounts on some hosting plans, those opened on or moved to them later too; or some accounts; further folders under `/srv/racksail` or on a data disk; and patterns of what to leave out, such as `*.tmp`, beside the caches each module already leaves out.
 - **How often**: every hour, every day or every week.
 - **How long**: how many hourly, daily, weekly, monthly and yearly backups are kept, and how many of the newest whatever their age. A daily policy keeps 7 daily, 4 weekly and 6 monthly backups unless you say otherwise.
 - **Where**: one or more destinations, each of which gets every backup.
@@ -70,6 +70,8 @@ Backups run at the lowest CPU and disk priority, in a sandbox that can only writ
 ### Hosting plans
 
 On a server with [hosting plans](../hosting/), an account's plan says how often its account is backed up and how many backups are kept. A policy that takes accounts on a plan backs them up no more often, and keeps no more of their backups, than their plan allows; an account whose plan takes no backups is left out. Turn on **Follow the hosting plans** and the policy backs each account up exactly as its plan says. Changing a policy to ask more of an account than its plan allows is refused, saying which plan leaves it out. An account's own people see their plan's backup policy on their overview.
+
+Where a plan's backups go is up to the policies that take its accounts. Choose **The accounts on some hosting plans** under **What to back up**, tick the plans, and the policy takes every account on those plans, those opened on them or moved to them later too, and none that leave them, so one policy can send the accounts on a premium plan to storage elsewhere while another keeps the rest on a disk of the server. Snapshot schedules and replications can take the accounts on plans the same way.
 
 ## Snapshot schedules
 

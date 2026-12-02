@@ -238,7 +238,7 @@ func (m *Module) frequencies(ctx context.Context, svc *modules.Services, pol *st
 	if err != nil {
 		return out
 	}
-	work, err := resolver{rd: svc.Store, kinds: svc.Kinds, data: data}.resolve(ctx, pol.Spec.Target)
+	work, err := newResolver(svc, data).resolve(ctx, pol.Spec.Target)
 	if err != nil {
 		return out
 	}

@@ -63,6 +63,50 @@ var dbKind = store.Define[dbSpec, dbStatus](store.KindInfo{
 	UI: store.UIHints{TitleField: "name"},
 })
 
+// planSpec is a hosting plan, as far as the tests need one.
+type planSpec struct {
+	Name string `json:"name" doc:"The plan's name"`
+}
+
+type planStatus struct {
+	store.Status
+}
+
+// planKind stands in for the hosting module's plans, whose accounts
+// policies can take.
+var planKind = store.Define[planSpec, planStatus](store.KindInfo{
+	Name: capabilities.PlanKind, Prefix: "tplan", Scope: store.ScopeServer, Title: "Hosting plan", Plural: "plans", Description: "A plan the tests make.",
+	UI: store.UIHints{TitleField: "name"},
+})
+
+const fakeHostingManifest = `id: hosting
+name: Hosting
+description: Puts accounts on plans in the backups' tests.
+version: 0.0.0
+license: AGPL-3.0-or-later
+category: hosting
+dependencies: {}
+profiles: [all-in-one]
+hardware: {arch: [amd64, arm64]}
+cost: {idleMemoryMB: 0, activeMemoryMB: 0, diskMB: 0}
+upstream: []
+capabilities: {provides: [hosting.plans, hosting.usage]}
+`
+
+// fakeHosting keeps plans, puts accounts on them as the tests say, and
+// measures the space their files take.
+type fakeHosting struct {
+	modules.Base
+	plans *capabilitiestest.Plans
+	disk  *diskUsage
+}
+
+func (fakeHosting) Kinds() []store.Kind { return []store.Kind{planKind} }
+
+func (h fakeHosting) Capabilities(*modules.Services) []capabilities.Provision {
+	return []capabilities.Provision{capabilities.Plans.Provide(h.plans), capabilities.Usage.Provide(h.disk)}
+}
+
 const fakeWebManifest = `id: web
 name: Web
 description: Keeps sites in the backups' tests.
@@ -252,7 +296,7 @@ func newEnvWith(t *testing.T, storage *capabilitiestest.Storage) *testEnv {
 		pools = modulestest.StandIn("storage", capabilities.Storage.Provide(storage))
 	}
 	te.Env = modulestest.New(t, modulestest.Options{Machine: machine},
-		pools, modulestest.StandIn("hosting", capabilities.Plans.Provide(te.plans), capabilities.Usage.Provide(te.disk)),
+		pools, fakeHosting{Base: modules.NewBase([]byte(fakeHostingManifest)), plans: te.plans, disk: te.disk},
 		modulestest.StandIn("cluster", capabilities.Servers.Provide(te.cluster)), web, dbs, te.m)
 	st = te.Store
 	// The reconcile queue runs as in the panel, for what is reconciled
@@ -409,6 +453,18 @@ func (te *testEnv) site(t *testing.T, scope store.Scope, name string, files map[
 	}}})
 	te.write(t, siteDir(slugOf(ctx, te.Store, scope), name), files)
 	return id
+}
+
+// plan makes a hosting plan and returns what it gives the accounts on it,
+// backing them up as backups says, which the tests put accounts on with
+// te.plans.Put.
+func (te *testEnv) plan(t *testing.T, name string, backups capabilities.PlanBackups) capabilities.AccountPlan {
+	t.Helper()
+	id := store.NewID(planKind.Info().Prefix)
+	te.MustApply(t, changeset.Request{Title: "Add " + name, Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: planKind.Name(), ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, planSpec{Name: name}),
+	}}})
+	return capabilities.AccountPlan{ID: id, Name: name, Backups: backups}
 }
 
 // database makes a database.

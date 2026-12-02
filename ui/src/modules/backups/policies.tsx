@@ -35,6 +35,10 @@ export function targetText(intl: IntlShape, t: Target | undefined): string {
   if (t?.allAccounts) {
     parts.push(intl.formatMessage(m("backups.target.allAccounts")));
   }
+  const plans = list(t?.plans).length;
+  if (plans > 0) {
+    parts.push(intl.formatMessage(m("backups.target.plans"), { count: plans }));
+  }
   const accounts = list(t?.accounts).length;
   if (accounts > 0) {
     parts.push(intl.formatMessage(m("backups.target.accounts"), { count: accounts }));

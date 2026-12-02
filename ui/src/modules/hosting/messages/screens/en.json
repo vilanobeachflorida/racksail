@@ -147,7 +147,7 @@
   "hosting.plan.actionValue": "{action, select, notify {Tell the customer} throttle {Slow the account down} suspend {Suspend the account} other {{action}}}",
   "hosting.plan.back": "Back to plans",
   "hosting.plan.backups": "Backups",
-  "hosting.plan.backupsHelp": "How the backups module backs up the accounts on this plan.",
+  "hosting.plan.backupsHelp": "How often the accounts on this plan are backed up and how many backups are kept. The backup policies that take the plan's accounts say where their backups go.",
   "hosting.plan.basics": "Plan",
   "hosting.plan.code": "Code",
   "hosting.plan.codeHelp": "How billing systems refer to the plan: lowercase letters, digits and hyphens.",

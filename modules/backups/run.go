@@ -522,7 +522,7 @@ func scopeTag(scope store.Scope) string {
 // each account at its plan's when the policy follows plans, or the
 // policy's. keep is the retention of accounts their plans keep apart.
 func (m *Module) planRun(ctx context.Context, svc *modules.Services, pol *store.Object[PolicySpec, PolicyStatus], frequency string, data capabilities.DataContributions) ([]scopeWork, map[store.Scope]Retention, error) {
-	res := resolver{rd: svc.Store, kinds: svc.Kinds, data: data}
+	res := newResolver(svc, data)
 	all, err := res.resolve(ctx, pol.Spec.Target)
 	if err != nil {
 		return nil, nil, err

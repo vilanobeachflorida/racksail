@@ -164,7 +164,7 @@ func (m *Module) backUpAccount(ctx context.Context, svc *modules.Services, scope
 		if err != nil || pol.Deleted() || pol.Spec.Paused {
 			continue
 		}
-		work, err := (resolver{rd: svc.Store, kinds: svc.Kinds, data: data}).resolve(ctx, pol.Spec.Target)
+		work, err := newResolver(svc, data).resolve(ctx, pol.Spec.Target)
 		if err != nil {
 			return nil, err
 		}

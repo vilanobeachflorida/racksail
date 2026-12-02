@@ -105,6 +105,43 @@ type resolver struct {
 	rd    store.Reader
 	kinds *store.KindRegistry
 	data  capabilities.DataContributions
+	// plans says which plan each account is on; nil without hosting,
+	// which puts no account on a plan.
+	plans capabilities.AccountPlans
+}
+
+// newResolver resolves targets as the panel holds them now.
+func newResolver(svc *modules.Services, data capabilities.DataContributions) resolver {
+	r := resolver{rd: svc.Store, kinds: svc.Kinds, data: data}
+	if plans, err := capabilities.Plans.Get(svc.Capabilities); err == nil {
+		r.plans = plans
+	}
+	return r
+}
+
+// planAccounts calls on with each account on one of some hosting plans,
+// going by what rd holds, and the index in ids of the plan it is on.
+func planAccounts(ctx context.Context, rd store.Reader, plans capabilities.AccountPlans, ids []store.ID, on func(acct store.ID, plan int)) error {
+	if len(ids) == 0 || plans == nil {
+		return nil
+	}
+	all, err := listAll(ctx, rd, account.Kind.Name(), nil)
+	if err != nil {
+		return err
+	}
+	for _, a := range all {
+		if a.Deleted() {
+			continue
+		}
+		p, has, err := plans.Plan(ctx, rd, a.ID)
+		if err != nil {
+			return err
+		}
+		if i := slices.Index(ids, p.ID); has && i >= 0 {
+			on(a.ID, i)
+		}
+	}
+	return nil
 }
 
 // resolve lists what a target takes, by scope: the server first, then
@@ -148,6 +185,9 @@ func (r resolver) resolve(ctx context.Context, t Target) ([]scopeWork, error) {
 				accounts = append(accounts, a.ID)
 			}
 		}
+	}
+	if err := planAccounts(ctx, r.rd, r.plans, t.Plans, func(id store.ID, _ int) { accounts = append(accounts, id) }); err != nil {
+		return nil, err
 	}
 	accounts = append(accounts, t.Accounts...)
 	for _, id := range dedupeIDs(accounts) {
@@ -363,5 +403,5 @@ func (m *Module) ownDirs(ctx context.Context, svc *modules.Services) []string {
 
 // emptyTarget reports whether a target takes nothing.
 func emptyTarget(t Target) bool {
-	return !t.Server && !t.AllAccounts && len(t.Accounts) == 0 && len(t.Resources) == 0 && len(t.Paths) == 0
+	return !t.Server && !t.AllAccounts && len(t.Plans) == 0 && len(t.Accounts) == 0 && len(t.Resources) == 0 && len(t.Paths) == 0
 }

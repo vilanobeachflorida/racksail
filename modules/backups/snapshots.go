@@ -418,7 +418,7 @@ func (m *Module) runSnapshot(ctx context.Context, job *jobs.Job, raw json.RawMes
 	if err != nil {
 		return fail(err)
 	}
-	work, err := resolver{rd: svc.Store, kinds: svc.Kinds, data: data}.resolve(ctx, sch.Spec.Target)
+	work, err := newResolver(svc, data).resolve(ctx, sch.Spec.Target)
 	if err != nil {
 		return fail(err)
 	}

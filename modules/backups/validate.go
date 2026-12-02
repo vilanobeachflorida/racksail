@@ -13,6 +13,7 @@ import (
 	"filippo.io/age/agessh"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -206,9 +207,17 @@ func checkTarget(ctx context.Context, field string, t Target, what string) []i18
 	if t.AllAccounts && len(t.Accounts) > 0 {
 		fields = append(fields, bad(field+".accounts", "every account is taken already"))
 	}
+	if t.AllAccounts && len(t.Plans) > 0 {
+		fields = append(fields, bad(field+".plans", "every account is taken already"))
+	}
 	rd, ok := store.ReaderFrom(ctx)
 	if !ok {
 		return fields
+	}
+	for i, id := range t.Plans {
+		if p, err := rd.Get(ctx, id); err != nil || p.Kind != capabilities.PlanKind || p.Deleted() {
+			fields = append(fields, bad(field+".plans["+strconv.Itoa(i)+"]", "there's no hosting plan "+string(id)))
+		}
 	}
 	for i, id := range t.Accounts {
 		if a, err := rd.Get(ctx, id); err != nil || a.Kind != account.Kind.Name() || a.Deleted() {

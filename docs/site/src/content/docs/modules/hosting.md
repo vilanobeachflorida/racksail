@@ -62,7 +62,7 @@ A plan also chooses what the modules that offer something hold its accounts to. 
 | Assistant | The assistant, within the plan's `ai.tokens` limit | Assistant |
 | Analytics | Visitor analytics of the account's sites | Monitoring |
 
-- **Backups**: hourly, daily, weekly or none, and how many hourly, daily, weekly and monthly backups the backups module keeps for the accounts on the plan, in the destinations its own settings name.
+- **Backups**: hourly, daily, weekly or none, and how many hourly, daily, weekly and monthly backups the backups module keeps for the accounts on the plan. Where they go is the backups module's: a [backup policy](../backups/#hosting-plans) can take the accounts on a plan and send them to destinations of their own, such as storage elsewhere for one plan and a disk of the server for another.
 
 [Rules](../../addons/rules/) see the plan an account is on, as `plan`, so a server's or reseller's rules can go further, such as giving the sites of one plan more workers by default.
 
