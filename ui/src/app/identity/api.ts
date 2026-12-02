@@ -97,6 +97,24 @@ export const stepUp = (api: ApiClient, body: Schemas["StepUpInput"]) =>
 export const beginStepUpPasskey = (api: ApiClient) =>
   unwrap(api.POST("/api/v1/session/step-up/passkey"));
 
+/** Starts one of the person's second steps from an add-on, to confirm it's them. */
+export const beginStepUpMfa = (api: ApiClient, id: string) =>
+  unwrap(api.POST("/api/v1/session/step-up/mfa/{id}", { params: { path: { id } } }));
+
+/**
+ * Starts confirming it's the person at an outside provider they sign in
+ * with: the browser goes to the address it returns, and comes back to
+ * back, a path in the panel.
+ */
+export const startStepUpRedirect = async (api: ApiClient, provider: string, back: string) =>
+  (
+    await unwrap(
+      api.POST("/api/v1/session/step-up/providers/{provider}/start", {
+        params: { path: { provider }, query: { back } },
+      }),
+    )
+  ).location;
+
 export async function stopImpersonating(api: ApiClient): Promise<void> {
   await unwrap(api.DELETE("/api/v1/session/impersonation"));
 }

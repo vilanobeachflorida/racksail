@@ -87,8 +87,10 @@ type Session struct {
 	// Pending is what the person must do before anything else.
 	Pending        string     `json:"pending,omitempty" enum:"two-factor,password" doc:"What the person must do before anything else: set up a second step, or choose a new password"`
 	SteppedUpUntil *time.Time `json:"steppedUpUntil,omitempty" doc:"Until when sensitive actions go ahead without confirming it's them again"`
-	StepUpMethods  []string   `json:"stepUpMethods" doc:"How the person can confirm it's them: password, totp or passkey"`
-	ExpiresAt      *time.Time `json:"expiresAt,omitempty" doc:"When the session ends at the latest"`
+	StepUpMethods  []string   `json:"stepUpMethods" doc:"How the person can confirm it's them: password, totp, passkey, mfa:<id> for a second step from an add-on, directory:<id> for their password at an outside directory they sign in with, or redirect:<id> for signing in again on an outside provider's page"`
+	// StepUpTitles name the methods providers give.
+	StepUpTitles map[string]string `json:"stepUpTitles,omitempty" doc:"What the methods providers give are called, by method, such as the title of the directory directory:<id> names"`
+	ExpiresAt    *time.Time        `json:"expiresAt,omitempty" doc:"When the session ends at the latest"`
 	// Accounts are the accounts the person's grants name, for switching
 	// between them.
 	Accounts []SessionAccount `json:"accounts" doc:"The accounts the person's grants name, for switching between them"`
@@ -110,6 +112,24 @@ type preferencesInput struct {
 
 type stepUpInput struct {
 	Body identity.StepUpInput
+}
+
+type stepUpMFAOutput struct {
+	Body struct {
+		Ceremony string `json:"ceremony" doc:"Send it back to the step-up operation with the answer"`
+		Prompt   string `json:"prompt" doc:"What to tell the person"`
+		Input    bool   `json:"input" doc:"Whether the person types an answer; otherwise ask the step-up operation again until it says yes or no"`
+	}
+}
+
+type stepUpRedirectInput struct {
+	Provider store.ID `path:"provider" doc:"The sign-in provider's ID, as the method redirect:<id> names it"`
+	Back     string   `query:"back" maxLength:"2048" doc:"Where in the panel the browser goes back to, a path such as /settings/security; the panel's home when left out"`
+}
+
+type stepUpRedirectOutput struct {
+	SetCookie []http.Cookie `header:"Set-Cookie" doc:"The cookies that carry confirming it's you through the provider's page and back"`
+	Body      LinkStart
 }
 
 type stepUpOutput struct {
@@ -175,7 +195,8 @@ func (s *Server) registerSession() {
 	op = huma.Operation{
 		OperationID: "stepUp", Method: http.MethodPost, Path: Prefix + "/session/step-up", Tags: tags, Security: Protected,
 		Summary: "Confirm it's you",
-		Description: "Confirms it's the person, with their password, a code from their authenticator app or a passkey, so sensitive actions go ahead for the minutes the sign-in policy says. " +
+		Description: "Confirms it's the person, so sensitive actions go ahead for the minutes the sign-in policy says: with their password, here or at the outside directory they sign in with, " +
+			"a code from their authenticator app, a passkey, or the answer to a second step from an add-on. Wrong answers count towards a lockout, as when signing in. " +
 			"The session cookie changes. While viewing the panel as someone, it's the admin who confirms.",
 	}
 	Describe(&op, Info{Risk: store.RiskLow, Session: true})
@@ -224,6 +245,66 @@ func (s *Server) registerSession() {
 			return nil, err
 		}
 		return &passkeyOptionsOutput{Body: PasskeyOptions{Ceremony: ceremony, Options: options}}, nil
+	})
+
+	op = huma.Operation{
+		OperationID: "beginStepUpMfa", Method: http.MethodPost, Path: Prefix + "/session/step-up/mfa/{id}", Tags: tags, Security: Protected,
+		Summary: "Confirm it's you with a second step from an add-on",
+		Description: "Starts one of the person's second steps from an add-on to confirm it's them, which may send them a code or ask them to approve on another device. " +
+			"Send the ceremony to the step-up operation with the answer; a method without input answers auth.pending there until they approve.",
+	}
+	Describe(&op, Info{Risk: store.RiskLow, Session: true})
+	huma.Register(s.api, op, func(ctx context.Context, in *idPath) (*stepUpMFAOutput, error) {
+		actor, err := Actor(ctx)
+		if err != nil {
+			return nil, err
+		}
+		id, err := s.requireIdentity()
+		if err != nil {
+			return nil, err
+		}
+		ceremony, ch, err := id.BeginStepUpMFA(ctx, actor, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		out := &stepUpMFAOutput{}
+		out.Body.Ceremony, out.Body.Prompt, out.Body.Input = ceremony, ch.Prompt, ch.Input
+		return out, nil
+	})
+
+	op = huma.Operation{
+		OperationID: "startStepUpRedirect", Method: http.MethodPost, Path: Prefix + "/session/step-up/providers/{provider}/start", Tags: tags, Security: Protected,
+		Summary: "Confirm it's you at an outside provider",
+		Description: "Starts confirming it's the person by signing in again on the page of an outside provider they sign in with, such as an OpenID Connect provider. " +
+			"Send the browser to the location in the answer. The provider sends it back to the panel, which confirms the session and goes on to back, " +
+			"with #stepped-up=1 after it, or #step-up-error= and the error's code when it didn't work.",
+	}
+	Describe(&op, Info{Risk: store.RiskLow, Session: true})
+	huma.Register(s.api, op, func(ctx context.Context, in *stepUpRedirectInput) (*stepUpRedirectOutput, error) {
+		actor, err := Actor(ctx)
+		if err != nil {
+			return nil, err
+		}
+		id, err := s.requireIdentity()
+		if err != nil {
+			return nil, err
+		}
+		back := "/"
+		if in.Back != "" {
+			p, ok := panelPath(in.Back)
+			if !ok {
+				return nil, i18n.Invalid(i18n.Field("back", i18n.ErrBadValue, "reason", "use a path in the panel, such as /settings/security"))
+			}
+			back = p
+		}
+		c := auth.ClientFrom(ctx)
+		to, state, err := id.BeginStepUpRedirect(ctx, actor, in.Provider, providerCallback(ctx, in.Provider))
+		if err != nil {
+			return nil, err
+		}
+		out := &stepUpRedirectOutput{Body: LinkStart{Location: to}}
+		out.SetCookie = []http.Cookie{providerState(state, c.Secure), stepUpCookie(back, c.Secure), linkingCookie(false, c.Secure)}
+		return out, nil
 	})
 
 	op = huma.Operation{
@@ -285,6 +366,7 @@ func (s *Server) session(ctx context.Context, actor *auth.Actor) (Session, error
 	doc.Impersonation = id.ImpersonationOf(ctx, actor)
 	if actor.Type == auth.ActorUser {
 		doc.StepUpMethods = id.StepUpMethods(ctx, actor)
+		doc.StepUpTitles = id.StepUpTitles(ctx, doc.StepUpMethods)
 		if id.SteppedUp(actor) {
 			until := actor.SteppedUpAt.Add(id.Policy().StepUp())
 			doc.SteppedUpUntil = &until

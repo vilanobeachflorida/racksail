@@ -206,6 +206,8 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"saveSessionPreferences":    {open: true, body: map[string]any{"mode": "dark"}},
 		"stepUp":                    {open: true, body: map[string]any{"password": "not their password"}},
 		"beginStepUpPasskey":        {open: true},
+		"beginStepUpMfa":            {open: true, path: map[string]string{"id": string(store.NewID(identity.ProviderKind.Info().Prefix))}},
+		"startStepUpRedirect":       {open: true, path: provider},
 		"stopImpersonating":         {open: true, refusals: []string{"auth.not_impersonating"}},
 		"getMe":                     {open: true},
 		"updateMe":                  {open: true, body: map[string]any{"name": "Nobody"}},

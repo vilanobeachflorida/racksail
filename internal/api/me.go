@@ -667,7 +667,7 @@ func (s *Server) registerMe() {
 			return nil, err
 		}
 		out := &linkStartOutput{Body: LinkStart{Location: to}}
-		out.SetCookie = []http.Cookie{providerState(state, c.Secure), linkingCookie(true, c.Secure)}
+		out.SetCookie = []http.Cookie{providerState(state, c.Secure), linkingCookie(true, c.Secure), stepUpCookie("", c.Secure)}
 		return out, nil
 	})
 

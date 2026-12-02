@@ -63,6 +63,8 @@ var SignedInOperations = map[string]string{
 	"saveSessionPreferences":    "the caller's own preferences",
 	"stepUp":                    "the caller confirms it's them",
 	"beginStepUpPasskey":        "the caller confirms it's them",
+	"beginStepUpMfa":            "the caller confirms it's them",
+	"startStepUpRedirect":       "the caller confirms it's them",
 	"stopImpersonating":         "the caller's own session",
 	"getMe":                     "the caller's own user",
 	"updateMe":                  "the change pipeline authorizes the change of the caller's own user",

@@ -92,8 +92,8 @@ func (l *attempts) prune() {
 type challenge struct {
 	user store.ID
 	// purpose says what the challenge is for: signin, passkey-signin,
-	// passkey-register, passkey-step-up, mfa-enroll, provider or
-	// provider-link.
+	// passkey-register, passkey-step-up, mfa-enroll, mfa-step-up,
+	// provider, provider-link or provider-step-up.
 	purpose    string
 	method     string
 	persistent bool
@@ -105,6 +105,9 @@ type challenge struct {
 	// page started with: the browser comes back from another site, so the
 	// cookie, which is SameSite=Strict, doesn't come with it.
 	device string
+	// session is the session confirming it's the person through a
+	// provider's page steps up, which the way back doesn't carry either.
+	session store.ID
 	// failures counts wrong codes, so one challenge can't be used to guess
 	// forever.
 	failures int

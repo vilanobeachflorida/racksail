@@ -61092,7 +61092,7 @@
             "description": "The person's preferences for the panel, when they kept any"
           },
           "stepUpMethods": {
-            "description": "How the person can confirm it's them: password, totp or passkey",
+            "description": "How the person can confirm it's them: password, totp, passkey, mfa:\u003cid\u003e for a second step from an add-on, directory:\u003cid\u003e for their password at an outside directory they sign in with, or redirect:\u003cid\u003e for signing in again on an outside provider's page",
             "items": {
               "type": "string"
             },
@@ -61100,6 +61100,13 @@
               "array",
               "null"
             ]
+          },
+          "stepUpTitles": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What the methods providers give are called, by method, such as the title of the directory directory:\u003cid\u003e names",
+            "type": "object"
           },
           "steppedUpUntil": {
             "description": "Until when sensitive actions go ahead without confirming it's them again",
@@ -64153,11 +64160,11 @@
         "additionalProperties": false,
         "properties": {
           "ceremony": {
-            "description": "The ceremony the passkey request started",
+            "description": "The ceremony a passkey request or a second step from an add-on started",
             "type": "string"
           },
           "code": {
-            "description": "A code from the authenticator app",
+            "description": "A code from the authenticator app, or the answer a second step from an add-on asked for",
             "maxLength": 64,
             "type": "string"
           },
@@ -64165,11 +64172,38 @@
             "description": "The passkey's answer, as PublicKeyCredential.toJSON() gives it"
           },
           "password": {
-            "description": "The person's password",
+            "description": "The person's password: theirs on this panel, or theirs at the directory that provider names",
             "maxLength": 1024,
+            "type": "string"
+          },
+          "provider": {
+            "description": "The outside directory that checks the password, for people who sign in through one, as the method directory:\u003cid\u003e names it",
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "StepUpMFAOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ceremony": {
+            "description": "Send it back to the step-up operation with the answer",
+            "type": "string"
+          },
+          "input": {
+            "description": "Whether the person types an answer; otherwise ask the step-up operation again until it says yes or no",
+            "type": "boolean"
+          },
+          "prompt": {
+            "description": "What to tell the person",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ceremony",
+          "prompt",
+          "input"
+        ],
         "type": "object"
       },
       "StepUpOutputBody": {
@@ -78889,7 +78923,7 @@
     },
     "/api/v1/auth/providers/{id}/callback": {
       "get": {
-        "description": "Where an outside provider sends the browser back to. It finishes the sign-in and goes on to the panel, or to the sign-in screen when a second step is needed or something went wrong, with what to show there after the #.",
+        "description": "Where an outside provider sends the browser back to. It finishes the sign-in and goes on to the panel, or to the sign-in screen when a second step is needed or something went wrong, with what to show there after the #. Back from linking an identity, it goes to the security settings, and back from confirming it's the person, to where they were in the panel.",
         "operationId": "finishProviderSignIn",
         "parameters": [
           {
@@ -78927,6 +78961,15 @@
             "schema": {
               "description": "Set while linking an outside identity from the security settings, which the browser goes back to",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Set while confirming it's the person at the provider: where in the panel the browser goes back to",
+            "in": "cookie",
+            "name": "racksail_step_up",
+            "schema": {
+              "description": "Set while confirming it's the person at the provider: where in the panel the browser goes back to",
+              "type": "string"
             }
           }
         ],
@@ -163177,7 +163220,7 @@
     },
     "/api/v1/session/step-up": {
       "post": {
-        "description": "Confirms it's the person, with their password, a code from their authenticator app or a passkey, so sensitive actions go ahead for the minutes the sign-in policy says. The session cookie changes. While viewing the panel as someone, it's the admin who confirms.",
+        "description": "Confirms it's the person, so sensitive actions go ahead for the minutes the sign-in policy says: with their password, here or at the outside directory they sign in with, a code from their authenticator app, a passkey, or the answer to a second step from an add-on. Wrong answers count towards a lockout, as when signing in. The session cookie changes. While viewing the panel as someone, it's the admin who confirms.",
         "operationId": "stepUp",
         "requestBody": {
           "content": {
@@ -163235,6 +163278,60 @@
         "x-racksail-session": true
       }
     },
+    "/api/v1/session/step-up/mfa/{id}": {
+      "post": {
+        "description": "Starts one of the person's second steps from an add-on to confirm it's them, which may send them a code or ask them to approve on another device. Send the ceremony to the step-up operation with the answer; a method without input answers auth.pending there until they approve.",
+        "operationId": "beginStepUpMfa",
+        "parameters": [
+          {
+            "description": "The ID, as the list it comes from gives it",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The ID, as the list it comes from gives it",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepUpMFAOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Confirm it's you with a second step from an add-on",
+        "tags": [
+          "Session"
+        ],
+        "x-racksail-risk": "low",
+        "x-racksail-session": true
+      }
+    },
     "/api/v1/session/step-up/passkey": {
       "post": {
         "description": "Returns the options for navigator.credentials.get() to confirm it's the person with one of their passkeys; send the answer to the step-up operation.",
@@ -163274,6 +163371,79 @@
           "Session"
         ],
         "x-racksail-risk": "read",
+        "x-racksail-session": true
+      }
+    },
+    "/api/v1/session/step-up/providers/{provider}/start": {
+      "post": {
+        "description": "Starts confirming it's the person by signing in again on the page of an outside provider they sign in with, such as an OpenID Connect provider. Send the browser to the location in the answer. The provider sends it back to the panel, which confirms the session and goes on to back, with #stepped-up=1 after it, or #step-up-error= and the error's code when it didn't work.",
+        "operationId": "startStepUpRedirect",
+        "parameters": [
+          {
+            "description": "The sign-in provider's ID, as the method redirect:\u003cid\u003e names it",
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "description": "The sign-in provider's ID, as the method redirect:\u003cid\u003e names it",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Where in the panel the browser goes back to, a path such as /settings/security; the panel's home when left out",
+            "explode": false,
+            "in": "query",
+            "name": "back",
+            "schema": {
+              "description": "Where in the panel the browser goes back to, a path such as /settings/security; the panel's home when left out",
+              "maxLength": 2048,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkStart"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "description": "The cookies that carry confirming it's you through the provider's page and back",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Confirm it's you at an outside provider",
+        "tags": [
+          "Session"
+        ],
+        "x-racksail-risk": "low",
         "x-racksail-session": true
       }
     },

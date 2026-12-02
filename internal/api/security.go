@@ -137,7 +137,7 @@ var allowedWhilePending = map[string]bool{
 	"getSession": true, "saveSessionPreferences": true, "signOut": true, "getMe": true, "changeMyPassword": true,
 	"beginTotp": true, "confirmTotp": true, "listMyPasskeys": true, "beginPasskeyRegistration": true,
 	"finishPasskeyRegistration": true, "listMyMfa": true, "beginMfa": true, "finishMfa": true, "stepUp": true,
-	"beginStepUpPasskey": true, "stopImpersonating": true,
+	"beginStepUpPasskey": true, "beginStepUpMfa": true, "startStepUpRedirect": true, "stopImpersonating": true,
 }
 
 // gate keeps people to what they must do first, and asks them to confirm

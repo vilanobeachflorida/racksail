@@ -837,7 +837,7 @@ export interface paths {
         };
         /**
          * Come back from an outside provider
-         * @description Where an outside provider sends the browser back to. It finishes the sign-in and goes on to the panel, or to the sign-in screen when a second step is needed or something went wrong, with what to show there after the #.
+         * @description Where an outside provider sends the browser back to. It finishes the sign-in and goes on to the panel, or to the sign-in screen when a second step is needed or something went wrong, with what to show there after the #. Back from linking an identity, it goes to the security settings, and back from confirming it's the person, to where they were in the panel.
          */
         get: operations["finishProviderSignIn"];
         put?: never;
@@ -15999,9 +15999,29 @@ export interface paths {
         put?: never;
         /**
          * Confirm it's you
-         * @description Confirms it's the person, with their password, a code from their authenticator app or a passkey, so sensitive actions go ahead for the minutes the sign-in policy says. The session cookie changes. While viewing the panel as someone, it's the admin who confirms.
+         * @description Confirms it's the person, so sensitive actions go ahead for the minutes the sign-in policy says: with their password, here or at the outside directory they sign in with, a code from their authenticator app, a passkey, or the answer to a second step from an add-on. Wrong answers count towards a lockout, as when signing in. The session cookie changes. While viewing the panel as someone, it's the admin who confirms.
          */
         post: operations["stepUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session/step-up/mfa/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm it's you with a second step from an add-on
+         * @description Starts one of the person's second steps from an add-on to confirm it's them, which may send them a code or ask them to approve on another device. Send the ceremony to the step-up operation with the answer; a method without input answers auth.pending there until they approve.
+         */
+        post: operations["beginStepUpMfa"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16022,6 +16042,26 @@ export interface paths {
          * @description Returns the options for navigator.credentials.get() to confirm it's the person with one of their passkeys; send the answer to the step-up operation.
          */
         post: operations["beginStepUpPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session/step-up/providers/{provider}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm it's you at an outside provider
+         * @description Starts confirming it's the person by signing in again on the page of an outside provider they sign in with, such as an OpenID Connect provider. Send the browser to the location in the answer. The provider sends it back to the panel, which confirms the session and goes on to back, with #stepped-up=1 after it, or #step-up-error= and the error's code when it didn't work.
+         */
+        post: operations["startStepUpRedirect"];
         delete?: never;
         options?: never;
         head?: never;
@@ -47561,8 +47601,12 @@ export interface components {
             permissions: string[] | null;
             /** @description The person's preferences for the panel, when they kept any */
             preferences?: components["schemas"]["Preferences"];
-            /** @description How the person can confirm it's them: password, totp or passkey */
+            /** @description How the person can confirm it's them: password, totp, passkey, mfa:<id> for a second step from an add-on, directory:<id> for their password at an outside directory they sign in with, or redirect:<id> for signing in again on an outside provider's page */
             stepUpMethods: string[] | null;
+            /** @description What the methods providers give are called, by method, such as the title of the directory directory:<id> names */
+            stepUpTitles?: {
+                [key: string]: string;
+            };
             /**
              * Format: date-time
              * @description Until when sensitive actions go ahead without confirming it's them again
@@ -48945,14 +48989,24 @@ export interface components {
             title?: string;
         };
         StepUpInput: {
-            /** @description The ceremony the passkey request started */
+            /** @description The ceremony a passkey request or a second step from an add-on started */
             ceremony?: string;
-            /** @description A code from the authenticator app */
+            /** @description A code from the authenticator app, or the answer a second step from an add-on asked for */
             code?: string;
             /** @description The passkey's answer, as PublicKeyCredential.toJSON() gives it */
             credential?: unknown;
-            /** @description The person's password */
+            /** @description The person's password: theirs on this panel, or theirs at the directory that provider names */
             password?: string;
+            /** @description The outside directory that checks the password, for people who sign in through one, as the method directory:<id> names it */
+            provider?: string;
+        };
+        StepUpMFAOutputBody: {
+            /** @description Send it back to the step-up operation with the answer */
+            ceremony: string;
+            /** @description Whether the person types an answer; otherwise ask the step-up operation again until it says yes or no */
+            input: boolean;
+            /** @description What to tell the person */
+            prompt: string;
         };
         StepUpOutputBody: {
             /**
@@ -55964,6 +56018,8 @@ export interface operations {
                 racksail_device?: string;
                 /** @description Set while linking an outside identity from the security settings, which the browser goes back to */
                 racksail_linking?: boolean;
+                /** @description Set while confirming it's the person at the provider: where in the panel the browser goes back to */
+                racksail_step_up?: string;
             };
         };
         requestBody?: never;
@@ -99450,6 +99506,38 @@ export interface operations {
             };
         };
     };
+    beginStepUpMfa: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The ID, as the list it comes from gives it */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepUpMFAOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     beginStepUpPasskey: {
         parameters: {
             query?: never;
@@ -99466,6 +99554,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    startStepUpRedirect: {
+        parameters: {
+            query?: {
+                /** @description Where in the panel the browser goes back to, a path such as /settings/security; the panel's home when left out */
+                back?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The sign-in provider's ID, as the method redirect:<id> names it */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkStart"];
                 };
             };
             /** @description Error */

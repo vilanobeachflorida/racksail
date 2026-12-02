@@ -28,7 +28,7 @@ Under **Settings → Security → Outside sign-ins**, **Link** a provider:
 - for a directory, type your username and password there. The panel checks them with the directory once and keeps neither;
 - for an OpenID Connect provider, sign in on its page, which sends you back to your security settings.
 
-From then on, signing in with that account signs you in as your user. An account at a provider signs in as one user only. Linking or unlinking asks you to confirm it's you, and you get an alert when an account is linked to your user. You can't unlink the only way you have to sign in.
+From then on, signing in with that account signs you in as your user, and it [confirms it's you](../sign-in/#confirming-its-you) before sensitive changes too: with your password at the directory, or by signing in again on the provider's page. An account at a provider signs in as one user only. Linking or unlinking asks you to confirm it's you, and you get an alert when an account is linked to your user. You can't unlink the only way you have to sign in.
 
 ## LDAP settings
 
@@ -94,4 +94,4 @@ An add-on can provide any outside sign-in, or a second step such as approving a 
 | `mfa` | `challenge` | `{"user"}` | `{"prompt", "input", "state"}`: what to ask, and whether the person types an answer |
 | `mfa` | `verify` | `{"user", "state", "response"}` | `{"result"}`: `passed`, `pending` while the person hasn't answered, or `failed` |
 
-An identity is `{"subject", "username", "name", "email", "groups"}`, where `subject` identifies the person at the provider for good. A refusal is the person's credentials or choice; an error, answered as a problem, is a provider that couldn't answer, which the panel logs without blocking other ways in. The LDAP and OpenID Connect add-ons in `addons/` are complete examples.
+Confirming it's the person before a sensitive change calls the same methods as signing in, with the same callback, so a provider needn't tell the two apart. An identity is `{"subject", "username", "name", "email", "groups"}`, where `subject` identifies the person at the provider for good. A refusal is the person's credentials or choice; an error, answered as a problem, is a provider that couldn't answer, which the panel logs without blocking other ways in. The LDAP and OpenID Connect add-ons in `addons/` are complete examples.

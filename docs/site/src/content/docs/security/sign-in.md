@@ -60,13 +60,26 @@ Requests that change something must come from the panel's own pages: the panel r
 
 ## Confirming it's you
 
-Sensitive changes ask the person to confirm it's them, with their password, an authenticator code or a passkey, unless they did in the last 10 minutes. They are:
+Sensitive changes ask the person to confirm it's them, unless they did in the last 10 minutes. They are:
 
 - changes to how someone signs in: second steps, passkeys, API tokens, SSH keys, outside sign-ins and where security alerts go;
 - a new email address for anyone, your own included, since outside sign-in may match people by it the first time they sign in; a new name or language doesn't ask, and neither does undoing one, unless the undo also puts back later changes of the user;
 - adding, changing and deleting users, opening an account with an owner, and helping users back in;
 - viewing the panel as someone else;
 - changes the change pipeline rates critical, such as deleting an account.
+
+The person confirms it the ways they sign in:
+
+| Way | How |
+| --- | --- |
+| Password | Their password on the panel |
+| Authenticator app | A code from the app |
+| Passkey | One of their passkeys, as when signing in |
+| Second step from an add-on | The add-on's check, such as a code it sends or an approval on their phone |
+| Outside directory | Their password at a directory they sign in with, such as LDAP; the directory checks it |
+| Outside provider's page | Signing in again on the page of a provider they sign in with, such as OpenID Connect; the browser then comes back where it was, and the person tries what they were doing once more |
+
+Nobody is asked for a password they don't have: someone who signs in only through outside providers confirms it with them. That includes setting up a second step their role needs before the panel opens. A wrong answer counts towards a [lockout](#lockouts-and-rate-limits) as a failed sign-in does, and so does signing in on a provider's page as someone else. During a lockout, only a passkey or a provider's page confirms it.
 
 A preview never asks: only an operation that answers `dryRun=true` with a preview counts as one, and asking any other operation for a dry run changes nothing about what it needs.
 

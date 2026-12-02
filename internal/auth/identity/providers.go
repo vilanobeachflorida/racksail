@@ -562,23 +562,30 @@ func (s *Service) beginRedirect(ctx context.Context, id store.ID, callback strin
 }
 
 // ProviderReturn is how coming back from a provider's page went: signed
-// in, waiting for a second step, or an outside identity linked to the user
-// who started from their security settings.
+// in, waiting for a second step, an outside identity linked to the user
+// who started from their security settings, or the person confirmed it's
+// them.
 type ProviderReturn struct {
 	*SignInResult
 	// Linked is the provider whose identity was linked, when the browser
 	// came back from linking one.
 	Linked *store.Object[ProviderSpec, ProviderStatus]
+	// SteppedUp says the browser came back from confirming it's the
+	// person. Reissued is then their session's new secret, unless the
+	// session views the panel as someone and keeps its own.
+	SteppedUp bool
+	Reissued  *Issued
 }
 
 // CompleteProviderSignIn finishes signing in through a provider's page,
-// or linking an identity there, with the query the browser came back with.
+// linking an identity there, or confirming it's the person there, with the
+// query the browser came back with.
 func (s *Service) CompleteProviderSignIn(ctx context.Context, state, callback string, query url.Values, deviceSecret string, client auth.Client) (*ProviderReturn, error) {
 	if err := s.limiter.take(client.IP); err != nil {
 		return nil, err
 	}
 	purpose := s.challenges.purposeOf(state)
-	if purpose != "provider-link" {
+	if purpose != "provider-link" && purpose != "provider-step-up" {
 		purpose = "provider"
 	}
 	c, err := s.challenges.get(state, purpose)
@@ -606,6 +613,9 @@ func (s *Service) CompleteProviderSignIn(ctx context.Context, state, callback st
 			return nil, err
 		}
 		return nil, auth.ErrProviderFailed.Wrap(err, "provider", p.Spec.Title, "reason", "the sign-in didn't complete")
+	}
+	if purpose == "provider-step-up" {
+		return s.stepUpThrough(ctx, c, p, identity, client)
 	}
 	if purpose == "provider-link" {
 		u, err := s.User(ctx, c.user)
@@ -924,18 +934,7 @@ func (s *Service) BeginSecondStepMFA(ctx context.Context, challengeSecret string
 	if err != nil {
 		return nil, auth.ErrChallengeExpired.New()
 	}
-	enabled, err := s.opts.Store.MFAMethods(ctx, u.ID)
-	if err != nil {
-		return nil, err
-	}
-	if !slices.ContainsFunc(enabled, func(e *MFAEnrollment) bool { return e.Method == string(id) }) {
-		return nil, notFound(string(id))
-	}
-	p, err := s.provider(ctx, id, "mfa")
-	if err != nil {
-		return nil, err
-	}
-	m, err := s.openMFA(ctx, p)
+	m, p, err := s.enabledMFA(ctx, u, id)
 	if err != nil {
 		return nil, err
 	}
@@ -951,6 +950,26 @@ func (s *Service) BeginSecondStepMFA(ctx context.Context, challengeSecret string
 		return nil, err
 	}
 	return ch, nil
+}
+
+// enabledMFA opens a second step from an add-on that u has on.
+func (s *Service) enabledMFA(ctx context.Context, u *User, id store.ID) (auth.MFAMethod, *store.Object[ProviderSpec, ProviderStatus], error) {
+	enabled, err := s.opts.Store.MFAMethods(ctx, u.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !slices.ContainsFunc(enabled, func(e *MFAEnrollment) bool { return e.Method == string(id) }) {
+		return nil, nil, notFound(string(id))
+	}
+	p, err := s.provider(ctx, id, "mfa")
+	if err != nil {
+		return nil, nil, err
+	}
+	m, err := s.openMFA(ctx, p)
+	if err != nil {
+		return nil, nil, err
+	}
+	return m, p, nil
 }
 
 type mfaState struct {
