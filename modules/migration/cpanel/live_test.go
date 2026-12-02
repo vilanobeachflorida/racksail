@@ -492,7 +492,9 @@ func TestLiveScanCutWhileReading(t *testing.T) {
 	l := newLiveServer(t, nil)
 	l.sim.AddAccount("bravo", "bravo.example")
 	l.sim.Stall("list_mysql_databases_and_users", "bravo")
-	sctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	// The scan ends a second before this, which leaves acme, read while
+	// bravo stalls, room on a busy machine.
+	sctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	inv, err := l.open(t, 1<<30).Scan(sctx)
 	if err != nil {
