@@ -506,11 +506,16 @@ func problem(w http.ResponseWriter, err error) {
 	json.NewEncoder(w).Encode(p)
 }
 
-// addon finds a running add-on the signed-in actor may use.
+// addon finds a running add-on the signed-in actor may use. Its routes and
+// screens aren't operations the API's gate sees, so someone who must choose
+// a new password or set up a second step first is held to it here.
 func addon(r *http.Request, svc *modules.Services) (string, error) {
 	actor, ok := auth.ActorFrom(r.Context())
 	if !ok {
 		return "", i18n.ErrUnauthenticated.New()
+	}
+	if err := api.PendingError(actor); err != nil {
+		return "", err
 	}
 	inst := r.PathValue("addon")
 	if svc == nil || svc.Addons == nil || !mayUse(r.Context(), svc, actor, inst) {

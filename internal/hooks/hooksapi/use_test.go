@@ -138,3 +138,35 @@ func TestAddonsKnowWhoViewsAsSomeone(t *testing.T) {
 		t.Errorf("ada herself = %d %+v", rec.Code, got)
 	}
 }
+
+// Someone who must choose a new password or set up a second step does
+// nothing else in the panel until they have, its add-ons included.
+func TestAddonsWaitForWhatSomeoneMustDoFirst(t *testing.T) {
+	ada := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "ada", Source: auth.SourceUI, SessionID: "sess_ada",
+		Grants: []auth.Grant{{Role: auth.RoleCollaborator, Scope: store.ServerScope()}}}
+	pending := func(what string) *auth.Actor {
+		a := ada.Clone()
+		a.SessionID, a.Pending = "sess_"+what, what
+		return a
+	}
+	dir := &people{off: map[store.ID]bool{}, ended: map[string]bool{}}
+	h, _ := withAddon(t, signedIn{actor: ada, sessions: map[string]*auth.Actor{
+		"racksail_session=two-factor": pending("two-factor"),
+		"racksail_session=password":   pending("password"),
+	}}, dir)
+
+	for cookie, code := range map[string]string{"racksail_session=two-factor": "auth.two_factor_required", "racksail_session=password": "auth.password_change_required"} {
+		for _, rec := range []*httptest.ResponseRecorder{
+			ask(h, http.MethodPost, scanPath, cookie),
+			ask(h, http.MethodGet, "/api/v1/addons/site-guard/ui/overview.html", cookie),
+			ask(h, http.MethodGet, "/api/v1/addons/entries", cookie),
+		} {
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"code":"`+code+`"`) {
+				t.Errorf("%s = %d %s", cookie, rec.Code, rec.Body)
+			}
+		}
+	}
+	if rec := ask(h, http.MethodPost, scanPath, adaSession); rec.Code != http.StatusOK {
+		t.Errorf("ada with nothing to do first = %d %s", rec.Code, rec.Body)
+	}
+}
