@@ -396,6 +396,34 @@ func TestScreensFitTheConsole(t *testing.T) {
 	}
 }
 
+// A mistake too long for one line keeps under the field's value on every
+// line it wraps onto, as a note does.
+func TestFormMistakesWrapUnderTheirField(t *testing.T) {
+	f := &form{fields: []*field{text("host", "Hostname", "", 64), text("gw", "Gateway", "", 64)}}
+	f.fields[1].note = func() string { return "the router's address\nin the same network" }
+	f.fail("host", "A hostname is letters, digits and hyphens, at most 63 to a label and 253 in all, with a dot between its labels, such as web1.example.com.")
+	indent := strings.Repeat(" ", len("Hostname")+4)
+	lines := strings.Split(strings.TrimRight(f.view(styles{pal: theme.Default().Console, depth: theme.Color16}), "\n"), "\n")
+	gateway := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "Gateway") })
+	if gateway < 3 {
+		t.Fatalf("the mistake doesn't wrap onto lines of its own:\n%s", strings.Join(lines, "\n"))
+	}
+	// The mistake's lines are those between the two fields, the note's
+	// those after the second.
+	mistake, note := lines[1:gateway], lines[gateway+1:]
+	for _, l := range append(mistake, note...) {
+		if !strings.HasPrefix(l, indent) || strings.HasPrefix(l, indent+" ") {
+			t.Errorf("%q isn't under the value", l)
+		}
+		if w := visibleWidth(l); w > 76 {
+			t.Errorf("%q is %d wide", l, w)
+		}
+	}
+	if len(note) != 2 {
+		t.Errorf("the note's lines = %q", note)
+	}
+}
+
 // markLines are a mark's lines as the installer draws them without color.
 func markLines(size theme.MarkSize) []string {
 	return strings.Split(strings.TrimRight(theme.Default().Console.Mark(size, theme.NoColor), "\n"), "\n")
