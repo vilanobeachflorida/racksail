@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -416,6 +417,52 @@ func TestFollowingTheJob(t *testing.T) {
 	var cs map[string]any
 	if err := json.Unmarshal([]byte(out), &cs); err != nil || cs["job"] != "job_1" {
 		t.Errorf("json = %s, %v", out, err)
+	}
+}
+
+// A long job's stream drops now and then over its life, as when the panel
+// restarts. As long as the command gets through again, it keeps following,
+// however many times that adds up to; a panel it can't get through to a
+// few times in a row is given up on.
+func TestFollowingALongJob(t *testing.T) {
+	isolate(t)
+	defer func(wait time.Duration) { reconnectWait = wait }(reconnectWait)
+	reconnectWait = time.Millisecond
+	p := newPanel(t)
+	p.json("POST /api/v1/core/webhooks", http.StatusAccepted, fmt.Sprintf(changeSetJSON, "applying", false, "job_1"))
+	drops := 3 * reconnects
+	streams := 0
+	p.on("GET /api/v1/jobs/job_1/stream", func(w http.ResponseWriter, r *sent) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		streams++
+		if streams <= drops {
+			fmt.Fprintf(w, "id: %d\nevent: log\ndata: {\"seq\":%d,\"time\":\"2026-10-15T10:00:00Z\",\"level\":\"INFO\",\"message\":\"Step %d\"}\n\n", streams, streams, streams)
+			return
+		}
+		io.WriteString(w, "event: job\ndata: {\"id\":\"job_1\",\"title\":\"Create webhook\",\"state\":\"succeeded\"}\n\n")
+	})
+	out, err := run(t, "", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*")
+	if err != nil {
+		t.Fatalf("after %d drops: %v\n%s", drops, err, out)
+	}
+	if !strings.Contains(out, fmt.Sprintf("Step %d", drops)) || !strings.Contains(out, "Done.") {
+		t.Errorf("output =\n%s", out)
+	}
+
+	// The connection ends before any answer, every time. Go's transport
+	// may try a request again on its own, so the panel sees at least as
+	// many tries as the command makes.
+	streams = 0
+	p.on("GET /api/v1/jobs/job_1/stream", func(w http.ResponseWriter, r *sent) {
+		streams++
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			conn.Close()
+		}
+	})
+	_, err = run(t, "", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*")
+	if err == nil || !strings.Contains(err.Error(), "lost track of job job_1") || streams <= reconnects {
+		t.Errorf("a panel out of reach = %v after %d tries", err, streams)
 	}
 }
 

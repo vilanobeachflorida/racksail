@@ -112,9 +112,14 @@ func (l logLine) String() string {
 	return b.String()
 }
 
-// reconnects is how often following a stream picks it up again after it
-// drops, as when the panel restarts.
+// reconnects is how often in a row following a stream tries to pick it up
+// again after it drops, as when the panel restarts, without getting
+// through.
 const reconnects = 5
+
+// reconnectWait is how long following a stream waits before picking it up
+// again, once more for each try in a row that didn't get through.
+var reconnectWait = time.Second
 
 // followJob shows a job's log and progress until it ends, and returns the
 // job as it ended. quiet leaves the log out, for JSON and YAML output.
@@ -129,6 +134,9 @@ func followJob(ctx context.Context, c *Client, id string, w io.Writer, status *s
 		}
 		resp, err := c.Do(ctx, Request{Method: http.MethodGet, Path: api.Prefix + "/jobs/" + url.PathEscape(id) + "/stream", Header: h, Accept: "text/event-stream"})
 		if err == nil {
+			// It got through, so the drops of a job that runs for days
+			// don't add up to giving up on it.
+			failures = 0
 			err = readEvents(resp.Body, func(ev sseEvent) error {
 				if ev.ID != "" {
 					lastID = ev.ID
@@ -174,7 +182,7 @@ func followJob(ctx context.Context, c *Client, id string, w io.Writer, status *s
 		case <-ctx.Done():
 			status.clear()
 			return job, stopped(id)
-		case <-time.After(time.Duration(failures) * time.Second):
+		case <-time.After(time.Duration(failures) * reconnectWait):
 		}
 	}
 }
@@ -355,7 +363,7 @@ func watch(ctx context.Context, c *Client, req Request, w io.Writer, format stri
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(time.Duration(failures) * time.Second):
+		case <-time.After(time.Duration(failures) * reconnectWait):
 		}
 	}
 }
