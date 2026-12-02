@@ -388,10 +388,13 @@ func TestMediaPastTheCheckIsReadOnceLive(t *testing.T) {
 	if _, err := e.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000006.zip"}); err != nil {
 		t.Fatalf("the deploy with more media than the check reads in its time = %v", err)
 	}
-	second := e.siteObj(t, blog).Status.Release
-	if second == first || second == "" {
-		t.Fatalf("live %q after the deploy", second)
+	// The release the deploy made live, the newest, which the check may
+	// have rolled back from already.
+	releases := e.siteObj(t, blog).Status.Releases
+	if len(releases) == 0 || releases[0].ID == first {
+		t.Fatalf("the releases after the deploy = %+v", releases)
 	}
+	second := releases[0].ID
 	e.awaitJob(t, jobRelease, "Check release "+second+" for web shells")
 	if check := e.releaseCheck(t, "Check release "+second+" for web shells"); check.Rollback == "" {
 		t.Fatalf("the check once live = %+v", check)

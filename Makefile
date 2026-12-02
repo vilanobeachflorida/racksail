@@ -143,8 +143,10 @@ go-test:
 ui-test: $(UI_DEPS)
 	cd ui && $(NPM) test
 
+# The race detector slows tests several times over, and cmd/racksail's
+# alone outlast go test's ten minutes on CI's runners.
 test-race:
-	CGO_ENABLED=1 $(GO) test -race ./...
+	CGO_ENABLED=1 $(GO) test -race -timeout 30m ./...
 
 ui-check: ui-test
 	cd ui && $(NPM) run typecheck
