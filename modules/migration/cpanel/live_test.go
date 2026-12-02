@@ -802,7 +802,9 @@ func TestLiveCertificateChain(t *testing.T) {
 	imp := l.open(t, 1<<30)
 	tr := transfersOf(t, imp, []capabilities.ArchiveItem{*cert})["certificate:example.com pem"]
 	dest := remote.StagingDir(l.id) + "/acme/certificate/example.com.pem"
-	write := func(ctx context.Context, data []byte) error { return remote.WriteFile(ctx, l.env.Agent, l.id, dest, data) }
+	write := func(ctx context.Context, data []byte) error {
+		return remote.WriteFile(ctx, l.env.Agent, l.id, dest, data)
+	}
 	if _, err := imp.Copy(ctx, tr, source.CopyTarget{Dest: dest, MaxBytes: 1 << 30, Write: write}); err != nil {
 		t.Fatal(err)
 	}
