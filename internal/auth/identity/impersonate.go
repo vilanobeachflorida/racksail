@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
@@ -30,34 +31,11 @@ func (s *Service) Impersonate(ctx context.Context, actor *auth.Actor, id store.I
 	if err != nil {
 		return nil, err
 	}
-	refuse := func(reason string) error {
-		err := auth.ErrCannotImpersonate.New("user", target.Username, "reason", reason)
-		s.audit(ctx, actor, string(auth.PermImpersonate), target.ID, target.Home, events.OutcomeDenied, err.Message, "View the panel as "+target.Username)
-		return err
-	}
-	switch {
-	case target.ID == actor.ID:
-		return nil, refuse("that's you")
-	case target.Disabled:
-		return nil, refuse("the user is turned off")
-	}
-	for _, g := range target.Grants {
-		if g.Scope.Level == store.ScopeServer {
-			return nil, refuse("their grants cover the whole server")
+	if err := s.checkImpersonation(ctx, actor, target); err != nil {
+		if refusal(err) {
+			s.audit(ctx, actor, string(auth.PermImpersonate), target.ID, target.Home, events.OutcomeDenied, i18n.From(err).Message, "View the panel as "+target.Username)
 		}
-	}
-	if err := s.authorize(ctx, actor, auth.PermImpersonate, target.Home); err != nil {
-		s.audit(ctx, actor, string(auth.PermImpersonate), target.ID, target.Home, events.OutcomeDenied, i18n.From(err).Message, "View the panel as "+target.Username)
 		return nil, err
-	}
-	gc, err := s.grantChecker()
-	if err != nil {
-		return nil, err
-	}
-	for _, g := range target.Grants {
-		if err := gc.CanGrant(ctx, actor, g); err != nil {
-			return nil, refuse("they may do things you may not")
-		}
 	}
 	parent, err := s.SessionOf(ctx, actor)
 	if err != nil {
@@ -76,6 +54,69 @@ func (s *Service) Impersonate(ctx context.Context, actor *auth.Actor, id store.I
 	s.audit(ctx, actor, string(auth.PermImpersonate), target.ID, target.Home, events.OutcomeSuccess, "", "View the panel as "+target.Username)
 	s.publish(ctx, UserImpersonated, target, seen, actor.Name+" started viewing the panel as "+target.Username+".", UserEvent{Username: target.Username, Detail: actor.Name, IP: client.IP})
 	return issued, nil
+}
+
+// checkImpersonation checks that actor may view the panel as target: target
+// is someone else, turned on, with no grant on the whole server, and actor
+// holds core.impersonate where target belongs and every grant target
+// holds. Starting to view asks, and so does every request meanwhile, so the
+// viewing ends as soon as any of it stops being true. A refusal is
+// auth.cannot_impersonate, or core.forbidden without the permission.
+func (s *Service) checkImpersonation(ctx context.Context, actor *auth.Actor, target *User) error {
+	cannot := func(reason string) error {
+		return auth.ErrCannotImpersonate.New("user", target.Username, "reason", reason)
+	}
+	switch {
+	case target.ID == actor.Person():
+		return cannot("that's you")
+	case target.Disabled:
+		return cannot("the user is turned off")
+	}
+	for _, g := range target.Grants {
+		if g.Scope.Level == store.ScopeServer {
+			return cannot("their grants cover the whole server")
+		}
+	}
+	if err := s.authorize(ctx, actor, auth.PermImpersonate, target.Home); err != nil {
+		return err
+	}
+	gc, err := s.grantChecker()
+	if err != nil {
+		return err
+	}
+	for _, g := range target.Grants {
+		if gc.CanGrant(ctx, actor, g) != nil {
+			return cannot("they may do things you may not")
+		}
+	}
+	return nil
+}
+
+// refusal reports whether err refuses someone viewing the panel as someone
+// else, rather than saying the panel couldn't tell whether they may.
+func refusal(err error) bool {
+	return auth.ErrCannotImpersonate.Is(err) || errors.Is(err, i18n.ErrForbidden)
+}
+
+// viewerOf returns who views the panel as target through the session x,
+// when they still may: they're still there and turned on, and could start
+// viewing as target now. Otherwise the error is a refusal.
+func (s *Service) viewerOf(ctx context.Context, x *Session, target *User) (*User, error) {
+	by, err := s.User(ctx, x.Impersonator)
+	if store.ErrNotFound.Is(err) {
+		return nil, auth.ErrCannotImpersonate.New("user", target.Username, "reason", "whoever started viewing is gone")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if by.Disabled {
+		return nil, auth.ErrCannotImpersonate.New("user", target.Username, "reason", by.Username+" is turned off")
+	}
+	viewer := &auth.Actor{Type: auth.ActorUser, ID: by.ID, Name: by.Username, User: by.ID, Source: auth.SourceUI, Grants: by.Clone().Grants, SessionID: string(x.Parent)}
+	if err := s.checkImpersonation(ctx, viewer, target); err != nil {
+		return nil, err
+	}
+	return by, nil
 }
 
 func minTime(ts ...time.Time) time.Time {

@@ -593,12 +593,13 @@ var _ auth.SignInChecker = directory{}
 // SignedIn implements auth.SignInChecker as Authenticate would find the
 // actor's session or token now: still there, neither expired nor idle too
 // long, its person neither gone nor turned off, and a session viewing as
-// someone still with the session it started from. Asking doesn't count as
-// the session's activity: what asks acts on its own, as an add-on's screen
-// whose script keeps calling its routes does, and that mustn't keep a
-// session from going idle with nobody at the computer. A token's use is
-// recorded, which extends nothing. An actor signed in without either, as
-// racksail dev signs in its developer, has nothing to sign out of.
+// someone still with the session it started from and a viewer who could
+// start it now. Asking doesn't count as the session's activity: what asks
+// acts on its own, as an add-on's screen whose script keeps calling its
+// routes does, and that mustn't keep a session from going idle with nobody
+// at the computer. A token's use is recorded, which extends nothing. An
+// actor signed in without either, as racksail dev signs in its developer,
+// has nothing to sign out of.
 func (d directory) SignedIn(ctx context.Context, actor *auth.Actor) bool {
 	s := d.s
 	if actor == nil {
@@ -629,6 +630,13 @@ func (d directory) SignedIn(ctx context.Context, actor *auth.Actor) bool {
 		if x.Impersonator != "" {
 			parent, err := s.opts.Store.Session(ctx, x.Parent)
 			if err != nil || now.After(parent.ExpiresAt) {
+				return false
+			}
+			target, err := s.User(ctx, x.User)
+			if err != nil {
+				return false
+			}
+			if _, err := s.viewerOf(ctx, x, target); err != nil {
 				return false
 			}
 		}

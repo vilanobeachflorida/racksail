@@ -16,6 +16,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -904,6 +905,86 @@ func TestImpersonation(t *testing.T) {
 	}
 	if records := h.audit(string(auth.PermImpersonate)); len(records) < 3 {
 		t.Errorf("attempts are audited: %+v", records)
+	}
+}
+
+// Viewing the panel as someone lasts only while whoever views could start
+// it: every request asks again, so losing core.impersonate, or the user
+// gaining what the viewer doesn't hold, ends it at once, and what goes on
+// acting for the viewing, such as an add-on's screen, stops with it.
+func TestViewingEndsWithTheRightToIt(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	reseller := store.NewID("rsl")
+	shop := h.createAccount("shop", reseller)
+	h.user("rex", store.ResellerScope(reseller), auth.Grant{Role: auth.RoleReseller, Scope: store.ResellerScope(reseller), Permissions: []auth.Permission{auth.PermImpersonate}})
+	bob := h.user("bob", store.AccountScope(shop), auth.Grant{Role: auth.RoleOwner, Scope: store.AccountScope(shop)})
+	checker := h.svc.Directory().(auth.SignInChecker)
+
+	view := func() (*auth.Actor, string) {
+		t.Helper()
+		rex, _ := h.signIn("rex")
+		issued, err := h.svc.Impersonate(ctx, rex, bob.ID, client)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h.actor(issued.Secret), issued.Secret
+	}
+	ended := func(what string, as *auth.Actor, secret string) {
+		t.Helper()
+		if checker.SignedIn(ctx, as) {
+			t.Errorf("%s: what acts for the viewing still works", what)
+		}
+		if _, err := h.authenticate(secret); !auth.ErrSessionExpired.Is(err) {
+			t.Errorf("%s: viewing as bob = %v", what, err)
+		}
+	}
+
+	// Taking core.impersonate away ends a viewing already going on.
+	as, secret := view()
+	if !checker.SignedIn(ctx, as) {
+		t.Fatal("a viewing just started")
+	}
+	rexID := as.Impersonator
+	if _, err := h.update(root(), rexID, func(s *UserSpec) {
+		s.Grants = []auth.Grant{{Role: auth.RoleReseller, Scope: store.ResellerScope(reseller)}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ended("without core.impersonate", as, secret)
+	if !slices.ContainsFunc(h.audit(string(auth.PermImpersonate)), func(r events.AuditRecord) bool {
+		return r.Outcome == events.OutcomeDenied && r.Actor.Impersonator == rexID && strings.HasPrefix(r.Summary, "Keep viewing")
+	}) {
+		t.Error("the end of the viewing isn't in the audit log")
+	}
+
+	// So does bob gaining what rex can't give.
+	if _, err := h.update(root(), rexID, func(s *UserSpec) {
+		s.Grants = []auth.Grant{{Role: auth.RoleReseller, Scope: store.ResellerScope(reseller), Permissions: []auth.Permission{auth.PermImpersonate}}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	as, secret = view()
+	if _, err := h.update(root(), bob.ID, func(s *UserSpec) {
+		s.Grants = []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(shop), Permissions: []auth.Permission{auth.PermSecretsRead}}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ended("bob holding more than rex", as, secret)
+
+	// And whoever views signing in only from some addresses views from
+	// those only.
+	if _, err := h.update(root(), bob.ID, func(s *UserSpec) {
+		s.Grants = []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(shop)}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, secret = view()
+	if _, err := h.update(root(), rexID, func(s *UserSpec) { s.AllowFrom = []string{"203.0.113.0/24"} }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.authenticate(secret); !auth.ErrAddressNotAllowed.Is(err) {
+		t.Errorf("viewing from an address the viewer may not sign in from = %v", err)
 	}
 }
 
