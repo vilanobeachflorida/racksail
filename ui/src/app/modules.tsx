@@ -248,19 +248,39 @@ function byOrderThenLabel<T extends { order?: number }>(
 
 type Allowed = (permission: string | undefined) => boolean;
 
-/** The icon-rail entries of all modules, sorted by order, then label. */
+export interface NavGroup {
+  readonly module: ShellModule;
+  /** At least one. */
+  readonly entries: readonly ResolvedNavEntry[];
+}
+
+/**
+ * The icon-rail entries of all modules, by module: each module's together,
+ * sorted by order, then label, and the modules in the order they come,
+ * which is the panel's. Orders only compare within a module, so one
+ * module's numbering never scatters another's entries.
+ */
+export function navGroups(
+  modules: readonly ShellModule[],
+  intl: IntlShape,
+  allowed: Allowed = () => true,
+): NavGroup[] {
+  return modules.flatMap((module) => {
+    const entries = (module.nav ?? [])
+      .filter((entry) => allowed(entry.permission))
+      .map((entry) => ({ ...entry, module, href: modulePath(module, entry.to) }))
+      .sort(byOrderThenLabel<ResolvedNavEntry>(intl, (e) => e.label));
+    return entries.length > 0 ? [{ module, entries }] : [];
+  });
+}
+
+/** The icon-rail entries of all modules, in the rail's order. */
 export function navEntries(
   modules: readonly ShellModule[],
   intl: IntlShape,
   allowed: Allowed = () => true,
 ): ResolvedNavEntry[] {
-  return modules
-    .flatMap((module) =>
-      (module.nav ?? [])
-        .filter((entry) => allowed(entry.permission))
-        .map((entry) => ({ ...entry, module, href: modulePath(module, entry.to) })),
-    )
-    .sort(byOrderThenLabel<ResolvedNavEntry>(intl, (e) => e.label));
+  return navGroups(modules, intl, allowed).flatMap((group) => group.entries);
 }
 
 export interface ResolvedHomeCard extends HomeCard {

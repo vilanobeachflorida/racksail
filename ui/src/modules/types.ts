@@ -15,7 +15,10 @@ export interface NavEntry {
   readonly icon: LucideIcon;
   /** A path under the module's base path, such as "/" or "/sites". */
   readonly to: string;
-  /** Entries are sorted by order, then by label. */
+  /**
+   * A module's entries are sorted by order, then by label, and stay
+   * together in the rail, where modules keep the panel's order.
+   */
   readonly order?: number;
   /** A permission the user needs to see the entry. */
   readonly permission?: string;

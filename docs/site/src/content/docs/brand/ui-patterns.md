@@ -7,7 +7,7 @@ Every screen in the panel is built from the same parts, so something learned onc
 
 ## The frame
 
-- **Icon rail** on the start side: Home, each module's entries and Settings. On phones it moves into a menu sheet opened from the top bar.
+- **Icon rail** on the start side: Home, each module's entries and Settings. A module's entries stay together, in the panel's order of modules, and a module with several is a list named for it between rules; every label is unique and wraps rather than being cut off. On phones it moves into a menu sheet opened from the top bar, which shows those names.
 - **Top bar:** where you are as a breadcrumb, the command bar, jobs with a count of running ones, the assistant, appearance and help.
 - **Content** in the middle, with one page title (`h1`) per screen.
 - **Assistant dock** on the end side when the assistant module is on: a third of the window by default, resizable from a fifth to a half by dragging or with the arrow keys, and closable. On phones it opens as a sheet from the bottom, only when asked for.

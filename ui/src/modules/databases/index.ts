@@ -9,6 +9,8 @@ export default defineModule({
   id: "databases",
   name: m("databases.name"),
   nav: [
+    // The rail keeps an entry lit while any screen below it shows, so the
+    // first one is named for the whole module.
     {
       id: "overview",
       label: m("databases.nav.overview"),

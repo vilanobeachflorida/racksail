@@ -1,4 +1,4 @@
-import { Activity, GitCompare, LayoutDashboard, ListChecks, SlidersHorizontal } from "lucide-react";
+import { Activity, Gauge, GitCompare, ListChecks, SlidersHorizontal } from "lucide-react";
 import { messageIds } from "@/lib/messages";
 import { defineModule } from "../types";
 import type messages from "./messages/en.json";
@@ -9,10 +9,12 @@ export default defineModule({
   id: "performance",
   name: m("performance.name"),
   nav: [
+    // The rail keeps an entry lit while any screen below it shows, so the
+    // first one is named for the whole module.
     {
       id: "overview",
       label: m("performance.nav.overview"),
-      icon: LayoutDashboard,
+      icon: Gauge,
       to: "/",
       order: 1,
     },
