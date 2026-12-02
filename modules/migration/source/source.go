@@ -17,7 +17,6 @@ package source
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -323,16 +322,6 @@ var ErrSharedDirectory = i18n.Define("migration.shared_directory", http.StatusUn
 // Key returns an item's key: its type and the name that tells it apart,
 // such as site:example.com.
 func Key(t capabilities.ItemType, name string) string { return string(t) + ":" + name }
-
-// DecodeSettings reads a migration's settings.
-func DecodeSettings(raw json.RawMessage) (Settings, error) {
-	var s Settings
-	if len(raw) == 0 {
-		return s, nil
-	}
-	err := json.Unmarshal(raw, &s)
-	return s, err
-}
 
 // Runtimes are what sites run on, as archive items name them.
 var Runtimes = slices.Clone(capabilities.SiteRuntimes)
