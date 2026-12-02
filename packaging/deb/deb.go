@@ -51,6 +51,14 @@ type Package struct {
 // override it.
 const ConsoleDropInDir = "/usr/lib/systemd/system/getty@tty1.service.d/"
 
+// ConsoleDropInFile is the package's drop-in for the first console, and
+// ConsoleDropInWas where preinst keeps the one an upgrade replaces, for
+// postinst to tell whether it changed.
+const (
+	ConsoleDropInFile = ConsoleDropInDir + "racksail-console.conf"
+	ConsoleDropInWas  = "/run/racksail-console.conf.dpkg-old"
+)
+
 // Render builds the package's files for a racksail binary at binary.
 func Render(binary string) (*Package, error) {
 	steps, err := installer.ConvertSteps(&installer.Answers{Format: 1, Mode: installer.ModeConvert}, binary)
@@ -172,6 +180,8 @@ func (p *Package) Scripts() (map[string][]byte, error) {
 		"Defaults":      p.Defaults,
 		"ScriptBinary":  ScriptBinary,
 		"ScriptConsole": motd.ConsoleDropInPath,
+		"Console":       ConsoleDropInFile,
+		"ConsoleWas":    ConsoleDropInWas,
 		"Units":         strings.Join(p.UnitOrder, " "),
 		"Enable":        strings.Join(p.Enable, " "),
 		"Start":         strings.Join(p.Start, " "),
@@ -231,6 +241,12 @@ END
 		exit 1
 	fi
 fi
+
+# postinst restarts the first console only when an upgrade changes its
+# drop-in, so the one the upgrade replaces is kept to compare.
+if [ "$1" = upgrade ] && [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
+	cp {{.Console}} {{.ConsoleWas}} 2>/dev/null || true
+fi
 `,
 	"postinst": `#!/bin/sh
 # Written by packaging/deb from the plan of racksail install --convert.
@@ -276,8 +292,17 @@ if [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
 	# Then whatever is enabled and stopped starts, such as after the package
 	# was removed and is installed again; disabled units stay stopped.
 	deb-systemd-invoke start {{.Start}} >/dev/null || true
-	# The first console shows Racksail's status in place of its login prompt.
-	deb-systemd-invoke try-restart getty@tty1.service >/dev/null || true
+	# The first console shows Racksail's status in place of its login
+	# prompt once it restarts with the package's drop-in: after the first
+	# install, and after an upgrade that changed the drop-in. A restart ends
+	# a session on it, such as the shell the status screen's menu opens,
+	# which may be running this very upgrade, so with one open the console
+	# keeps what it runs until it next starts.
+	if [ "$1" = configure ] && { [ -z "$2" ] || ! cmp -s {{.Console}} {{.ConsoleWas}}; } &&
+		command -v ps >/dev/null && [ "$(ps -t tty1 -o pid= | wc -l)" -le 1 ]; then
+		deb-systemd-invoke try-restart getty@tty1.service >/dev/null || true
+	fi
+	rm -f {{.ConsoleWas}}
 fi
 `,
 	"prerm": `#!/bin/sh

@@ -78,8 +78,17 @@ if [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
 	# Then whatever is enabled and stopped starts, such as after the package
 	# was removed and is installed again; disabled units stay stopped.
 	deb-systemd-invoke start racksail-agent.service racksail-panel.socket racksail-panel.service racksail-edge.socket >/dev/null || true
-	# The first console shows Racksail's status in place of its login prompt.
-	deb-systemd-invoke try-restart getty@tty1.service >/dev/null || true
+	# The first console shows Racksail's status in place of its login
+	# prompt once it restarts with the package's drop-in: after the first
+	# install, and after an upgrade that changed the drop-in. A restart ends
+	# a session on it, such as the shell the status screen's menu opens,
+	# which may be running this very upgrade, so with one open the console
+	# keeps what it runs until it next starts.
+	if [ "$1" = configure ] && { [ -z "$2" ] || ! cmp -s /usr/lib/systemd/system/getty@tty1.service.d/racksail-console.conf /run/racksail-console.conf.dpkg-old; } &&
+		command -v ps >/dev/null && [ "$(ps -t tty1 -o pid= | wc -l)" -le 1 ]; then
+		deb-systemd-invoke try-restart getty@tty1.service >/dev/null || true
+	fi
+	rm -f /run/racksail-console.conf.dpkg-old
 fi
 
 ### scripts/postrm -rwxr-xr-x
@@ -124,6 +133,12 @@ a server uses the package or the install script, not both.
 END
 		exit 1
 	fi
+fi
+
+# postinst restarts the first console only when an upgrade changes its
+# drop-in, so the one the upgrade replaces is kept to compare.
+if [ "$1" = upgrade ] && [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
+	cp /usr/lib/systemd/system/getty@tty1.service.d/racksail-console.conf /run/racksail-console.conf.dpkg-old 2>/dev/null || true
 fi
 
 ### scripts/prerm -rwxr-xr-x
