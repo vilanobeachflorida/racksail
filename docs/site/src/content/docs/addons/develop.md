@@ -21,6 +21,8 @@ An add-on takes part in the panel in a few ways, and most do one or two of them:
 | Keep resources of its own | A [kind](../hooks/#kinds-an-add-on-adds) | `Kind` |
 | Show screens and serve API routes | [UI extensions](../ui-extensions/) | `Screens`, `Route` |
 
+Whatever it does, what it must remember belongs in the panel. Its service has a directory of its own, `/var/lib/racksail-addon/<id>`, but backups keep only the add-on's settings and the resources of its kinds, so whatever must outlast a restore, such as what someone asked it to do, goes in one of those; [The sandbox](../permissions/#the-sandbox) says what else its service has.
+
 The deploy guard needs one validate hook, at `web.site.deploy.validate`, the point every deploy of a site passes before anything is planned. [Hooks](../hooks/) lists the points and the order hooks run in.
 
 ## Start from the manifest
