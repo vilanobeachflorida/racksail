@@ -399,11 +399,10 @@ licenses:
 	$(GO) run ./packaging/licenses check
 
 # Advisories that don't affect Racksail are listed, with their reasons, in
-# packaging/osv-scanner.toml.
+# packaging/osv-scanner.toml. govulncheck can't read it, so it runs through
+# packaging/vulncheck, which can.
 vulncheck:
-	$(GO) run $(GOVULNCHECK) ./...
-	cd sdk/go && $(GO) run $(GOVULNCHECK) ./...
-	cd addons && $(GO) run $(GOVULNCHECK) ./...
+	$(GO) run ./packaging/vulncheck -govulncheck $(GOVULNCHECK) -config packaging/osv-scanner.toml . sdk/go addons
 	$(GO) run $(OSV_SCANNER) scan source --config packaging/osv-scanner.toml $(foreach f,$(shell git ls-files '*go.mod' '*package-lock.json' | grep -v '^\.'),--lockfile $(f))
 
 # Every fuzz target in the code, as its package's directory and its name,

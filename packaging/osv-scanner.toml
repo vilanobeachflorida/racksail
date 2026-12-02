@@ -1,6 +1,7 @@
-# Advisories osv-scanner reports that don't affect Racksail, for make
-# vulncheck. Each says why, and lapses on a date so it gets looked at again:
-# after ignoreUntil the advisory fails the check until it is fixed or
+# Advisories that don't affect Racksail, for make vulncheck: osv-scanner
+# reads this, and so does packaging/vulncheck for what govulncheck finds.
+# Each says why, and lapses on a date so it gets looked at again: from
+# ignoreUntil on, the advisory fails the check until it is fixed or
 # reviewed.
 
 [[IgnoredVulns]]
@@ -11,3 +12,200 @@ code highlighting (@astrojs/starlight, expressive-code, postcss-nested 6) and \
 only parses the site's own CSS while it builds. The advisory is about parsing \
 untrusted selectors and says build-time use on trusted sources isn't \
 affected. The fix is in 7.1.6, which postcss-nested 7 uses."""
+
+# go-jose v3 reaches Racksail only through the edge's embedded Caddy, whose
+# internal certificate authority (caddypki) builds on smallstep's
+# certificates and go.step.sm/crypto, which use it. That authority signs the
+# edge's own certificates with its own keys, and nothing hands it JOSE
+# objects from outside: Racksail doesn't load Caddy's ACME server, and its
+# own code doesn't import go-jose v3. v3 won't get fixes. go.step.sm/crypto
+# 0.92 moves to v4, but smallstep's certificates 0.30.2, the latest, doesn't
+# build with it yet. go-jose v4, which Racksail uses itself, has the fixes
+# from 4.1.6.
+
+[[IgnoredVulns]]
+id = "GHSA-4w3g-jfj2-cw2q"
+ignoreUntil = 2027-03-01
+reason = """go-jose v3 panics while it decrypts CBC-HMAC content. It reaches \
+Racksail only through Caddy's internal certificate authority, which decrypts \
+nothing anyone else sends it."""
+
+[[IgnoredVulns]]
+id = "GHSA-mgcc-cww5-fp2q"
+ignoreUntil = 2027-03-01
+reason = """go-jose v3 can be made to spin parsing a JWK with an RSA key. It \
+reaches Racksail only through Caddy's internal certificate authority, which \
+parses no keys from outside. go-jose v4 is on 4.1.6, which fixes this."""
+
+[[IgnoredVulns]]
+id = "GHSA-vvm8-gf78-28g4"
+ignoreUntil = 2027-03-01
+reason = """go-jose v3 panics on some JSON it parses. It reaches Racksail only \
+through Caddy's internal certificate authority, which parses no JOSE objects \
+from outside."""
+
+# These Incus advisories are about the Incus daemon, which servers run from
+# Debian's incus package and which gets its fixes from Debian's security
+# updates. Racksail builds only with Incus's Go client and API types, to talk
+# to the daemon; the advisories name whole packages of the module, so
+# govulncheck counts every call into the client as reaching them. No release
+# of the module fixes them yet.
+
+[[IgnoredVulns]]
+id = "GO-2026-6319"
+ignoreUntil = 2027-03-01
+reason = """The daemon misses project restrictions when it copies an instance \
+across projects. That is the daemon's code; Racksail builds only with the \
+client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-6318"
+ignoreUntil = 2027-03-01
+reason = """The daemon misses project restrictions when it copies a custom \
+volume across projects. That is the daemon's code; Racksail builds only with \
+the client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-5810"
+ignoreUntil = 2027-03-01
+reason = """The daemon dereferences a nil pointer when it imports a custom \
+volume backup whose snapshots leave out their expiry. That is the daemon's \
+code; Racksail builds only with the client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-5808"
+ignoreUntil = 2027-03-01
+reason = """The daemon hands a backup's compression algorithm to the \
+compressor in a way that lets arguments be injected. That is the daemon's \
+code; Racksail builds only with the client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-5806"
+ignoreUntil = 2027-03-01
+reason = """A client that downloads an image file names it after the hash the \
+image server gives, which can write outside its directory. Racksail never \
+downloads image files: it asks image servers only for an image's details \
+(GetImageAliasType and GetImage), and the daemon downloads images itself."""
+
+[[IgnoredVulns]]
+id = "GO-2026-5803"
+ignoreUntil = 2027-03-01
+reason = """A crafted image's templates/ symlink lets the daemon read and \
+write host files. That is the daemon's code; Racksail builds only with the \
+client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-5802"
+ignoreUntil = 2027-03-01
+reason = """The daemon's S3 API writes outside a bucket through a path in a \
+multipart upload. That is the daemon's code; Racksail builds only with the \
+client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-5801"
+ignoreUntil = 2027-03-01
+reason = """A crafted image's exec-output symlink lets the daemon write host \
+files. That is the daemon's code; Racksail builds only with the client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-5800"
+ignoreUntil = 2027-03-01
+reason = """The daemon dereferences a nil pointer when a backup's dependent \
+volumes leave out their disk, volume or pool. That is the daemon's code; \
+Racksail builds only with the client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-5799"
+ignoreUntil = 2027-03-01
+reason = """A user restricted to a project can get the daemon to run \
+commands. That is the daemon's code; Racksail builds only with the client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-5798"
+ignoreUntil = 2027-03-01
+reason = """A crafted image's rootfs/ symlink lets the daemon read and write \
+host files. That is the daemon's code; Racksail builds only with the \
+client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-5742"
+ignoreUntil = 2027-03-01
+reason = """The daemon dereferences nil pointers when it restores a backup \
+with malformed YAML. That is the daemon's code; Racksail builds only with \
+the client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-5612"
+ignoreUntil = 2027-03-01
+reason = """The daemon dereferences a nil pointer when it imports a custom \
+volume. That is the daemon's code; Racksail builds only with the client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-5397"
+ignoreUntil = 2027-03-01
+reason = """The daemon panics on a nil pointer in a bucket's metadata. That \
+is the daemon's code; Racksail builds only with the client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-5384"
+ignoreUntil = 2027-03-01
+reason = """The daemon dereferences a nil pointer when it imports an S3 \
+bucket. That is the daemon's code; Racksail builds only with the client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-5319"
+ignoreUntil = 2027-03-01
+reason = """The daemon accepts root certificates its OVN peer supplies when \
+it checks that peer. That is the daemon's code; Racksail builds only with \
+the client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-5280"
+ignoreUntil = 2027-03-01
+reason = """The daemon puts no bound on a binary it imports, which can fill \
+its disk. That is the daemon's code; Racksail builds only with the client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-5254"
+ignoreUntil = 2027-03-01
+reason = """The daemon can be made to send a HEAD request anywhere when it \
+checks an image before importing it. That is the daemon's code; Racksail \
+builds only with the client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-5252"
+ignoreUntil = 2027-03-01
+reason = """The daemon panics on a nil pointer when it imports an instance \
+backup that leaves out its volume. That is the daemon's code; Racksail \
+builds only with the client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-5168"
+ignoreUntil = 2027-03-01
+reason = """The daemon decodes YAML metadata without bounds. That is the \
+daemon's code; Racksail builds only with the client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-5127"
+ignoreUntil = 2027-03-01
+reason = """The daemon panics on a snapshot index it doesn't check. That is \
+the daemon's code; Racksail builds only with the client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-4359"
+ignoreUntil = 2027-03-01
+reason = """The daemon writes a container's environment settings into its \
+LXC configuration without escaping newlines. That is the daemon's code; \
+Racksail builds only with the client."""
+
+[[IgnoredVulns]]
+id = "GO-2026-4357"
+ignoreUntil = 2027-03-01
+reason = """A container image's templates let the daemon read and write host \
+files. That is the daemon's code; Racksail builds only with the client."""
+
+[[IgnoredVulns]]
+id = "GO-2025-4115"
+ignoreUntil = 2027-03-01
+reason = """A custom storage volume gives a local user root on the host. \
+That is the daemon's code; Racksail builds only with the client."""
