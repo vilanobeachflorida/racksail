@@ -164,6 +164,7 @@ func TestStartAfterACancelStaysHidden(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.job = job.ID
+	q.Start()
 	<-p.read
 	if _, err := q.Cancel(ctx, job.ID); err != nil {
 		t.Fatal(err)

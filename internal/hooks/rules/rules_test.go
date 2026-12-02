@@ -104,14 +104,16 @@ func newEnv(t *testing.T) *env {
 			t.Fatal(err)
 		}
 	}
-	e.queue = jobs.NewMemory(ctx, jobs.MemoryOptions{})
+	queue := jobs.NewMemory(ctx, jobs.MemoryOptions{})
+	e.queue = queue
 	engine, err := changeset.NewEngine(changeset.Options{
-		Store: st, Kinds: kinds, Jobs: e.queue, Hooks: &hooks.Runner{Registry: reg}, Authorizer: auth.NewRoleAuthorizer(nil),
+		Store: st, Kinds: kinds, Jobs: queue, Hooks: &hooks.Runner{Registry: reg}, Authorizer: auth.NewRoleAuthorizer(nil),
 		Runner: &reconcile.Runner{Store: st, Agent: agent.NewLocal(sim.New(sim.Options{}).Backend(), nil), Registry: recs},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	queue.Start()
 	e.engine = engine
 	e.admin = &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "Ada", Source: auth.SourceUI, Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
 	return e
