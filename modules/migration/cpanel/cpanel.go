@@ -79,7 +79,7 @@ func init() {
 					return nil, fmt.Errorf("a cPanel archive is read from an upload or a download")
 				}
 			}
-			return &Importer{env: env, accounts: map[*pack]*account{}, packing: map[string]packing{}}, nil
+			return &Importer{env: env, accounts: map[*pack]*account{}, unread: map[*pack]error{}, packing: map[string]packing{}}, nil
 		},
 	})
 }
@@ -127,11 +127,13 @@ type Importer struct {
 	env  source.Env
 	live *live
 	// packs are the accounts' archives, found once per opening, and
-	// accounts what each holds, read once too.
+	// accounts what each holds, read once too; unread are the accounts a
+	// live scan couldn't read, with why, which aren't read again.
 	packs    []*pack
 	loaded   bool
 	scanned  bool
 	accounts map[*pack]*account
+	unread   map[*pack]error
 	server   serverInfo
 	// notes are what finding the archives told the plan, such as the
 	// accounts a live scan couldn't read.
@@ -178,7 +180,7 @@ func (im *Importer) load(ctx context.Context, scan bool) error {
 		return nil
 	}
 	if im.env.Reach == source.ReachAPI {
-		im.packs, im.accounts, im.notes = nil, map[*pack]*account{}, warnings{}
+		im.packs, im.accounts, im.unread, im.notes = nil, map[*pack]*account{}, map[*pack]error{}, warnings{}
 		if err := im.loadLive(ctx, scan); err != nil {
 			return err
 		}
@@ -205,6 +207,9 @@ func (im *Importer) account(ctx context.Context, p *pack) (*account, error) {
 	if a, ok := im.accounts[p]; ok {
 		return a, nil
 	}
+	if err, ok := im.unread[p]; ok {
+		return nil, err
+	}
 	a, err := im.readPack(ctx, p)
 	if err != nil {
 		return nil, err
@@ -229,47 +234,17 @@ func (im *Importer) readPack(ctx context.Context, p *pack) (*account, error) {
 }
 
 // scanAll reads and scans each account the scan found, keeping those
-// read, with the error that left each out. Live, a few are read at once,
-// each read mostly waiting on the server.
+// read, with the error that left each out. A live scan has read its
+// accounts as it found them (scanLive).
 func (im *Importer) scanAll(ctx context.Context) ([]*account, []error) {
 	read := make([]*account, len(im.packs))
 	errs := make([]error, len(im.packs))
-	scan := func(i int) {
-		a, ok := im.accounts[im.packs[i]]
-		var err error
-		if !ok {
-			a, err = im.readPack(ctx, im.packs[i])
-		}
+	for i, p := range im.packs {
+		a, err := im.account(ctx, p)
 		if err == nil {
 			err = a.scan(ctx)
 		}
 		read[i], errs[i] = a, err
-	}
-	if im.env.Reach != source.ReachAPI {
-		for i := range im.packs {
-			scan(i)
-		}
-	} else {
-		var wg sync.WaitGroup
-		slots := make(chan struct{}, scanParallel)
-		for i := range im.packs {
-			wg.Go(func() {
-				select {
-				case slots <- struct{}{}:
-				case <-ctx.Done():
-					errs[i] = ctx.Err()
-					return
-				}
-				defer func() { <-slots }()
-				scan(i)
-			})
-		}
-		wg.Wait()
-	}
-	for i, p := range im.packs {
-		if read[i] != nil {
-			im.accounts[p] = read[i]
-		}
 	}
 	return read, errs
 }

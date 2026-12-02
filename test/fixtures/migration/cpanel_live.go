@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,6 +38,10 @@ type CPanelServer struct {
 	// get_pkgacct_session_state do, so pkgacct's log alone says how a
 	// session stands.
 	NoState bool
+	// Hangs are the accounts whose pkgacct never finishes, as one stuck on
+	// a hung mount: WHM says their sessions run, and their logs stay as
+	// they are.
+	Hangs []string
 
 	token string
 	mu    sync.Mutex
@@ -225,6 +230,9 @@ func (s *CPanelServer) session(id string) (string, url.Values, bool) {
 // is done.
 func (s *CPanelServer) poll(id string) bool {
 	user, q, _ := s.session(id)
+	if slices.Contains(s.Hangs, user) {
+		return false
+	}
 	s.polls[id]++
 	work := "files/home/cpmove-" + user + "/homedir.tar"
 	if s.Writes && s.polls[id] < s.Polls {

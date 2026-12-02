@@ -12,10 +12,12 @@ import (
 	"log"
 	"maps"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -320,34 +322,155 @@ func TestLiveNoRoom(t *testing.T) {
 	}
 }
 
-// On a WHM that can't say how a pkgacct session stands, its log says when
-// it is done; pkgacct prints nothing while it packs a large home, so one
-// that writes nothing either for longer than it may is taken to have
-// stopped, and its account is left out with the last line it printed,
-// while one that writes is waited on until its archive is made.
+// pkgacct prints nothing while it packs a large home, so one that writes
+// nothing either for longer than it may is taken to have stopped, and its
+// account is left out with the last line it printed, while one that
+// writes is waited on until its archive is made: on a WHM that says the
+// session runs, as one stuck on a hung mount does, as on one that can't
+// say how a session stands, whose log alone says when it is done.
 func TestLivePkgacctStalls(t *testing.T) {
 	defer func(every, stall time.Duration) { pollEvery, stallAfter = every, stall }(pollEvery, stallAfter)
 	pollEvery, stallAfter = time.Millisecond, time.Nanosecond
 	ctx := context.Background()
 
-	l := newLiveServer(t, nil)
-	l.sim.Polls, l.sim.NoState = 6, true
-	_, err := l.open(t, 1<<30).Scan(ctx)
-	if err == nil || !strings.Contains(err.Error(), `acme doesn't come over: pkgacct didn't make the account's archive: pkgacct stopped after "Copying homedir..."`) {
-		t.Fatalf("a scan of an account whose pkgacct stopped: %v", err)
-	}
-	if l.sim.Made() != 0 {
-		t.Fatalf("pkgacct made %d archives", l.sim.Made())
-	}
+	for _, noState := range []bool{false, true} {
+		l := newLiveServer(t, nil)
+		l.sim.Polls, l.sim.NoState = 6, noState
+		_, err := l.open(t, 1<<30).Scan(ctx)
+		if err == nil || !strings.Contains(err.Error(), `acme doesn't come over: pkgacct didn't make the account's archive: pkgacct stopped after "Copying homedir..."`) {
+			t.Fatalf("without the session's state %v, a scan of an account whose pkgacct stopped: %v", noState, err)
+		}
+		if l.sim.Made() != 0 {
+			t.Fatalf("without the session's state %v, pkgacct made %d archives", noState, l.sim.Made())
+		}
 
-	l = newLiveServer(t, nil)
-	l.sim.Polls, l.sim.Writes, l.sim.NoState = 6, true, true
-	inv, err := l.open(t, 1<<30).Scan(ctx)
+		l = newLiveServer(t, nil)
+		l.sim.Polls, l.sim.Writes, l.sim.NoState = 6, true, noState
+		inv, err := l.open(t, 1<<30).Scan(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(inv.Accounts) != 1 || l.sim.Made() != 1 {
+			t.Fatalf("without the session's state %v, a scan of an account whose pkgacct writes: %d accounts, %d archives made",
+				noState, len(inv.Accounts), l.sim.Made())
+		}
+	}
+}
+
+// pkgacct is given a while to pack an account's settings, after which the
+// account is left out with why, and the others come over all the same.
+func TestLiveSettingsTakeLong(t *testing.T) {
+	defer func(every, settings time.Duration) { pollEvery, settingsFor = every, settings }(pollEvery, settingsFor)
+	pollEvery, settingsFor = time.Millisecond, 50*time.Millisecond
+	l := newLiveServer(t, nil)
+	l.sim.AddAccount("bravo", "bravo.example")
+	l.sim.Hangs = []string{"bravo"}
+	inv, err := l.open(t, 1<<30).Scan(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(inv.Accounts) != 1 || l.sim.Made() != 1 {
-		t.Fatalf("a scan of an account whose pkgacct writes: %d accounts, %d archives made", len(inv.Accounts), l.sim.Made())
+	if len(inv.Accounts) != 1 || inv.Accounts[0].Account.Slug != "acme" {
+		t.Fatalf("accounts: %+v", inv.Accounts)
+	}
+	if !warned(inv, "bravo doesn't come over: pkgacct didn't make the account's archive: pkgacct wasn't done after 50ms; scan again once that is seen to") {
+		t.Errorf("no warning of bravo among %+v", inv.Warnings)
+	}
+}
+
+// A scan keeps to its job's time: the accounts it is done with when the
+// time nearly runs out come over, and those it isn't, here two whose
+// pkgacct never finishes, are left out and named, rather than the scan
+// failing; it ends early enough for the plan to be worked out.
+func TestLiveScanKeepsToItsTime(t *testing.T) {
+	defer func(every, reserve time.Duration) { pollEvery, scanReserve = every, reserve }(pollEvery, scanReserve)
+	pollEvery, scanReserve = time.Millisecond, time.Second
+	l := newLiveServer(t, nil)
+	for _, user := range []string{"bravo", "charlie", "delta", "echo"} {
+		l.sim.AddAccount(user, user+".example")
+	}
+	l.sim.Hangs = []string{"bravo", "charlie"}
+	imp := l.open(t, 1<<30)
+	deadline := time.Now().Add(4 * time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+	inv, err := imp.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left := time.Until(deadline); left < 500*time.Millisecond {
+		t.Errorf("the scan left %s of its time for the plan", left)
+	}
+	var slugs []string
+	for _, acct := range inv.Accounts {
+		slugs = append(slugs, acct.Account.Slug)
+	}
+	if !slices.Equal(slugs, []string{"acme", "delta", "echo"}) {
+		t.Errorf("accounts: %v", slugs)
+	}
+	if !warned(inv, "2 of the 6 accounts don't come over, as the scan's time ran out before it was done with them: bravo, charlie") {
+		t.Errorf("no warning of bravo and charlie among %+v", inv.Warnings)
+	}
+}
+
+// listaccts is asked for the accounts' names alone, which keeps its
+// answer small on a server of many accounts, and the answer of a WHM that
+// lists every field of every account all the same is read whole.
+func TestLiveListsAccounts(t *testing.T) {
+	const many = 20000
+	for _, honoursWant := range []bool{true, false} {
+		var mu sync.Mutex
+		var wants []string
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			mu.Lock()
+			wants = append(wants, q.Get("want"))
+			mu.Unlock()
+			var b strings.Builder
+			b.WriteString(`{"metadata":{"result":1,"version":1,"reason":"OK"},"data":{"acct":[`)
+			for i := range many {
+				if i > 0 {
+					b.WriteByte(',')
+				}
+				user := fmt.Sprintf("user%05d", i)
+				if honoursWant && q.Get("want") == "user" {
+					fmt.Fprintf(&b, `{"user":%q}`, user)
+					continue
+				}
+				// Every field WHM lists of an account, as it does without want.
+				fmt.Fprintf(&b, `{"user":%q,"domain":"%s.example","email":"owner@%s.example","plan":"Business","owner":"root",`+
+					`"ip":"192.0.2.10","ipv6":[],"partition":"home","shell":"/bin/bash","theme":"jupiter","startdate":"24 Jan 15 10:00",`+
+					`"unix_startdate":1706090400,"suspended":0,"suspendreason":"not suspended","suspendtime":null,"is_locked":0,`+
+					`"disklimit":"10240M","diskused":"1024M","inodeslimit":"unlimited","inodesused":12345,"maxaddons":"5","maxftp":"unlimited",`+
+					`"maxlst":"unlimited","maxparked":"unlimited","maxpop":"50","maxsql":"10","maxsub":"unlimited","max_defer_fail_percentage":"unlimited",`+
+					`"max_email_per_hour":"unlimited","min_defer_fail_to_trigger_protection":5,"outgoing_mail_hold":0,"outgoing_mail_suspended":0,`+
+					`"backup":1,"legacy_backup":0,"has_backup":1,"temporary":0,"uid":%d,"mailbox_format":"maildir","child_nodes":[]}`,
+					user, user, user, 1000+i)
+			}
+			b.WriteString(`]}}`)
+			_, _ = io.WriteString(w, b.String())
+		}))
+		srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+		srv.StartTLS()
+		sum := sha256.Sum256(srv.Certificate().Raw)
+		dial := func(ctx context.Context, network, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, network, srv.Listener.Addr().String())
+		}
+		api, err := source.NewAPIClient(whmSettings(source.APISettings{URL: "https://192.0.2.40:2087/", CertSHA256: hex.EncodeToString(sum[:])}), "whm-token", dial)
+		if err != nil {
+			t.Fatal(err)
+		}
+		users, err := (&live{api: api}).accounts(context.Background())
+		srv.Close()
+		if err != nil {
+			t.Fatalf("listing the accounts of a WHM that honours want %v: %v", honoursWant, err)
+		}
+		if len(users) != many || users[0] != "user00000" || users[many-1] != fmt.Sprintf("user%05d", many-1) {
+			t.Errorf("listing the accounts of a WHM that honours want %v: %d accounts", honoursWant, len(users))
+		}
+		if !slices.Equal(wants, []string{"user"}) {
+			t.Errorf("listaccts was asked for %q", wants)
+		}
 	}
 }
 
