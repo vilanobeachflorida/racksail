@@ -189,10 +189,11 @@ racksail ai run-ai-diagnosis site-down --target shop.example.com
 
 ## Searching the documentation
 
-The panel carries this documentation and searches it with SQLite's full-text search, so `/docs` and the documentation search answer without a model and without leaving the server. The assistant searches it too, and links the sections it used.
+The panel carries this documentation and searches it with SQLite's full-text search, so `/docs` and the documentation search answer without a model and without leaving the server. The panel's own help searches the same index, for everyone signed in, whether the assistant is on or not: **Search the documentation** in the help menu of the top bar, or in the command bar, which also offers to search the documentation for what you typed when nothing else matches it. The assistant searches it too, and links the sections it used.
 
 ```sh
 racksail ai search-ai-docs --search "dkim records"
+racksail docs search --search "dkim records"
 ```
 
 ## Tools

@@ -1,4 +1,8 @@
-package ai
+// Package help searches the documentation the panel carries, for the
+// panel's help and its assistant alike. The pages are split at their
+// headings into sections and indexed with SQLite's full-text search, in a
+// database kept in memory from the first search on.
+package help
 
 import (
 	"bufio"
@@ -13,15 +17,14 @@ import (
 	"strings"
 	"sync"
 
+	// The SQLite driver, which the index is built with.
+	_ "modernc.org/sqlite"
+
 	"github.com/vilanobeachflorida/racksail/docs/site"
 )
 
-// The documentation is searched with SQLite's full-text search: its pages
-// are split at their headings into sections, indexed in a database of the
-// module's own kept in memory the first time anyone searches.
-
-// docsBase is where the documentation site is published.
-const docsBase = "https://vilanobeachflorida.github.io/racksail/"
+// Base is where the documentation site is published.
+const Base = "https://vilanobeachflorida.github.io/racksail/"
 
 // DocHit is a section of the documentation that matches a search.
 type DocHit struct {
@@ -30,27 +33,34 @@ type DocHit struct {
 	Snippet string `json:"snippet" doc:"The words around what matched"`
 }
 
-type docsIndex struct {
+// Index is an index of the documentation's sections.
+type Index struct {
 	// mu serializes searches, which take a millisecond, on the one
 	// connection that holds the index.
 	mu   sync.Mutex
 	db   *sql.DB
 	conn *sql.Conn
 	err  error
-	// pages are the documentation's pages; tests give their own.
+	// pages hold the documentation's pages, under src/content/docs.
 	pages fs.FS
 }
 
-func newDocsIndex() *docsIndex { return &docsIndex{pages: site.Pages} }
+// NewIndex returns an index of the pages under src/content/docs of pages,
+// which the first search builds.
+func NewIndex(pages fs.FS) *Index { return &Index{pages: pages} }
+
+// Docs returns the index of the documentation the panel carries, which
+// every search of it shares, so it is built once.
+var Docs = sync.OnceValue(func() *Index { return NewIndex(site.Pages) })
 
 // connection returns the connection that holds the index, building it the
 // first time. An in-memory database lives as long as its connection, so
 // the index is kept on a connection taken from the pool for good, where
 // no pool setting can close it, and the next search builds it again
-// should that connection be lost all the same. d.mu is held.
-func (d *docsIndex) connection(ctx context.Context) (*sql.Conn, error) {
-	if d.conn != nil || d.err != nil {
-		return d.conn, d.err
+// should that connection be lost all the same. x.mu is held.
+func (x *Index) connection(ctx context.Context) (*sql.Conn, error) {
+	if x.conn != nil || x.err != nil {
+		return x.conn, x.err
 	}
 	// A search that is given up mustn't leave the index half built.
 	ctx = context.WithoutCancel(ctx)
@@ -63,35 +73,35 @@ func (d *docsIndex) connection(ctx context.Context) (*sql.Conn, error) {
 		db.Close()
 		return nil, err
 	}
-	if err := d.build(ctx, conn); err != nil {
+	if err := x.build(ctx, conn); err != nil {
 		conn.Close()
 		db.Close()
 		// The pages are built in, so what failed fails again.
-		d.err = err
+		x.err = err
 		return nil, err
 	}
-	d.db, d.conn = db, conn
+	x.db, x.conn = db, conn
 	return conn, nil
 }
 
 // reset lets go of a lost connection, so the next search builds the index
-// again. d.mu is held.
-func (d *docsIndex) reset() {
-	if d.conn != nil {
-		d.conn.Close()
+// again. x.mu is held.
+func (x *Index) reset() {
+	if x.conn != nil {
+		x.conn.Close()
 	}
-	if d.db != nil {
-		d.db.Close()
+	if x.db != nil {
+		x.db.Close()
 	}
-	d.db, d.conn = nil, nil
+	x.db, x.conn = nil, nil
 }
 
 // build makes the index on conn.
-func (d *docsIndex) build(ctx context.Context, conn *sql.Conn) error {
+func (x *Index) build(ctx context.Context, conn *sql.Conn) error {
 	if _, err := conn.ExecContext(ctx, `CREATE VIRTUAL TABLE docs USING fts5(title, heading, link UNINDEXED, body, tokenize = 'porter unicode61')`); err != nil {
 		return fmt.Errorf("making the documentation's index: %w", err)
 	}
-	return d.fill(ctx, conn)
+	return x.fill(ctx, conn)
 }
 
 var (
@@ -100,7 +110,7 @@ var (
 )
 
 // fill indexes every page, section by section.
-func (d *docsIndex) fill(ctx context.Context, conn *sql.Conn) error {
+func (x *Index) fill(ctx context.Context, conn *sql.Conn) error {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -112,7 +122,7 @@ func (d *docsIndex) fill(ctx context.Context, conn *sql.Conn) error {
 	}
 	defer stmt.Close()
 	root := "src/content/docs"
-	err = fs.WalkDir(d.pages, ".", func(p string, de fs.DirEntry, err error) error {
+	err = fs.WalkDir(x.pages, ".", func(p string, de fs.DirEntry, err error) error {
 		if err != nil || de.IsDir() {
 			return err
 		}
@@ -120,7 +130,7 @@ func (d *docsIndex) fill(ctx context.Context, conn *sql.Conn) error {
 		if ext != ".md" && ext != ".mdx" {
 			return nil
 		}
-		raw, err := fs.ReadFile(d.pages, p)
+		raw, err := fs.ReadFile(x.pages, p)
 		if err != nil {
 			return err
 		}
@@ -129,7 +139,7 @@ func (d *docsIndex) fill(ctx context.Context, conn *sql.Conn) error {
 			page = strings.TrimSuffix(page, "index")
 		}
 		for _, s := range sections(string(raw)) {
-			link := docsBase + page
+			link := Base + page
 			if page != "" && !strings.HasSuffix(link, "/") {
 				link += "/"
 			}
@@ -210,8 +220,8 @@ func slug(heading string) string {
 var queryWord = regexp.MustCompile(`[\p{L}\p{N}]+`)
 
 // Search returns the sections that match the words of a query, best
-// first.
-func (d *docsIndex) Search(ctx context.Context, query string, limit int) ([]DocHit, error) {
+// first, at most limit of them.
+func (x *Index) Search(ctx context.Context, query string, limit int) ([]DocHit, error) {
 	words := queryWord.FindAllString(strings.ToLower(query), 12)
 	if len(words) == 0 {
 		return nil, nil
@@ -223,16 +233,16 @@ func (d *docsIndex) Search(ctx context.Context, query string, limit int) ([]DocH
 		terms[i] = `"` + w + `"*`
 	}
 	match := strings.Join(terms, " OR ")
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	x.mu.Lock()
+	defer x.mu.Unlock()
 	for lost := false; ; lost = true {
-		conn, err := d.connection(ctx)
+		conn, err := x.connection(ctx)
 		if err != nil {
 			return nil, err
 		}
 		hits, err := search(ctx, conn, match, limit)
 		if !lost && (errors.Is(err, sql.ErrConnDone) || errors.Is(err, driver.ErrBadConn)) {
-			d.reset()
+			x.reset()
 			continue
 		}
 		return hits, err

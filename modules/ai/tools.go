@@ -281,13 +281,18 @@ func catalogFrom(raw []byte, ops []api.Operation) ([]Tool, map[string]string) {
 	return tools, held
 }
 
+// panelDocsSearch is the panel's help's search of the documentation, in
+// the index search_docs searches.
+const panelDocsSearch = "searchDocs"
+
 // heldBack says why the assistant may not call an operation, or nothing
-// when it may: not its own, nothing only a person in the panel may do,
-// nothing that streams, nothing critical, no email, outside requests or
-// commands, and nothing whose changes its arguments don't show. What
-// toolsFrom finds in an operation's parameters and body holds back the
-// rest (fileBody, deniedField), so every operation of the API is a tool
-// or held back for a stated reason.
+// when it may: not its own, nor the search of the documentation it runs
+// itself, nothing only a person in the panel may do, nothing that streams,
+// nothing critical, no email, outside requests or commands, and nothing
+// whose changes its arguments don't show. What toolsFrom finds in an
+// operation's parameters and body holds back the rest (fileBody,
+// deniedField), so every operation of the API is a tool or held back for a
+// stated reason.
 func heldBack(op api.Operation) string {
 	switch {
 	case op.ID == "":
@@ -304,6 +309,8 @@ func heldBack(op api.Operation) string {
 		return "it is critical, which people do themselves in the panel"
 	case strings.HasPrefix(op.Path, api.Prefix+"/ai/"):
 		return "it is the assistant's own, which people manage in the panel"
+	case op.ID == panelDocsSearch:
+		return "it searches the documentation the assistant searches itself, with " + toolSearchDocs
 	case deniedTools[op.ID] != "":
 		return deniedTools[op.ID]
 	case opaqueTools[op.ID] != "":

@@ -7636,6 +7636,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/docs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search the documentation
+         * @description Searches Racksail's documentation, which the panel carries, with SQLite's full-text search, and answers with the sections that match, best first, with their addresses on the documentation site. The panel's help searches with it, whether the assistant is on or not, in the index the assistant searches.
+         */
+        get: operations["searchDocs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events": {
         parameters: {
             query?: never;
@@ -30657,6 +30677,18 @@ export interface components {
             };
             /** @description The zone's new settings, which replace the old ones whole */
             spec: components["schemas"]["DnsZoneSpec"];
+        };
+        DocHit: {
+            /** @description The section's address on the documentation site */
+            link: string;
+            /** @description The words around what matched */
+            snippet: string;
+            /** @description The page's title and the section's heading */
+            title: string;
+        };
+        DocSearchOutputBody: {
+            /** @description The sections that match, best first */
+            items: components["schemas"]["DocHit"][] | null;
         };
         DocsOutputBody: {
             /** @description The sections that match, best first */
@@ -76109,6 +76141,40 @@ export interface operations {
                 };
             };
             /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    searchDocs: {
+        parameters: {
+            query: {
+                /** @description What to look for */
+                q: string;
+                /** @description How many sections to answer with at most */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocSearchOutputBody"];
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;

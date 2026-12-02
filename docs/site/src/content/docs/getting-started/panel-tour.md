@@ -10,7 +10,7 @@ The panel is one page with the same frame around every screen.
 ## The frame
 
 - **The icon rail** on the left has a button for each module that's on: sites, mail, DNS, apps, storage and the rest. Modules that are off don't appear.
-- **The top bar** holds the command bar, the jobs that are running, the appearance menu and help, and a breadcrumb of where you are.
+- **The top bar** holds the command bar, the jobs that are running, the appearance menu and help, and a breadcrumb of where you are. Help lists the keyboard shortcuts, links to this documentation, and searches it from inside the panel with **Search the documentation**: each section it finds opens here. It is the search the assistant uses, there whether the assistant is on or not.
 - **The content area** shows the screen you're on.
 - **The assistant dock** takes the right third of the window when the assistant module is on. You can resize it, collapse it, or on a phone pull it up from the bottom.
 
@@ -27,6 +27,7 @@ Press <kbd>⌘K</kbd>, or <kbd>Ctrl+K</kbd> on Windows and Linux, from anywhere.
 - open again what you opened recently
 - undo the last change you made
 - run an action a module offers: "new site", "restart php"
+- search the documentation, or, when nothing else matches what you typed, search the documentation for it
 - ask the assistant a question, when it's on, or use one of its `/` commands
 
 The command bar only offers what your role allows.

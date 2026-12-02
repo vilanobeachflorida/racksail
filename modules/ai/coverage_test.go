@@ -93,6 +93,7 @@ func TestEveryOperationIsAToolOrHeldBack(t *testing.T) {
 		"createHostingCustomer": deniedField,
 		"submitChangeSet":       opaqueTools["submitChangeSet"],
 		"runWebSite":            deniedTools["runWebSite"],
+		panelDocsSearch:         "it searches the documentation the assistant searches itself, with " + toolSearchDocs,
 	} {
 		if held[id] != want {
 			t.Errorf("%s is held back because %q, not %q", id, held[id], want)

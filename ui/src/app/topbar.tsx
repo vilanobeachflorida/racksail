@@ -135,7 +135,10 @@ function AppearanceMenu() {
   );
 }
 
-/** Help: the keyboard shortcuts and the documentation. */
+/**
+ * Help: the keyboard shortcuts, the documentation's search, which shares
+ * the assistant's, and the documentation.
+ */
 function HelpMenu() {
   const intl = useIntl();
   const shell = useShell();
@@ -154,6 +157,12 @@ function HelpMenu() {
           key: "shortcuts",
           content: intl.formatMessage(messages.shortcutsTitle),
           onSelect: () => shell.setShortcutsOpen(true),
+        },
+        {
+          kind: "item",
+          key: "search",
+          content: intl.formatMessage(messages.helpSearch),
+          onSelect: () => shell.searchDocs(),
         },
         {
           kind: "item",

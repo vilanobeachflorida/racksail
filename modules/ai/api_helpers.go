@@ -95,6 +95,13 @@ type diagnosisInput struct {
 
 type reportOutput struct{ Body Report }
 
+// DocHit is a section of the documentation that matches a search.
+type DocHit struct {
+	Title   string `json:"title" doc:"The page's title and the section's heading"`
+	Link    string `json:"link" doc:"The section's address on the documentation site"`
+	Snippet string `json:"snippet" doc:"The words around what matched"`
+}
+
 type docsInput struct {
 	Query string `query:"q" minLength:"1" maxLength:"300" doc:"What to look for"`
 	Limit int    `query:"limit" minimum:"1" maximum:"20" default:"8" doc:"How many sections to answer with at most"`
@@ -211,9 +218,9 @@ func (m *Module) registerHelpers(a huma.API, svc *modules.Services, base string)
 			return nil, err
 		}
 		out := &docsOutput{}
-		out.Body.Items = hits
-		if out.Body.Items == nil {
-			out.Body.Items = []DocHit{}
+		out.Body.Items = make([]DocHit, 0, len(hits))
+		for _, h := range hits {
+			out.Body.Items = append(out.Body.Items, DocHit(h))
 		}
 		return out, nil
 	})

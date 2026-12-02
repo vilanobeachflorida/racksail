@@ -243,6 +243,7 @@ func New(opts Options) *Server {
 	s.registerJobs()
 	s.registerTimeline()
 	s.registerSearch()
+	s.registerHelp()
 	s.registerInbox()
 	s.registerMetrics()
 	s.registerThemes()

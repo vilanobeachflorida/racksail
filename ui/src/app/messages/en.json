@@ -95,6 +95,7 @@
   "app.assistant.loading": "Loading the assistant",
   "app.help": "Help",
   "app.help.docs": "Documentation",
+  "app.help.search": "Search the documentation",
   "app.shortcuts.title": "Keyboard shortcuts",
   "app.key.name": "{key, select, ctrl {Ctrl} shift {Shift} alt {Alt} escape {Esc} enter {Enter} tab {Tab} space {Space} up {Up} down {Down} left {Left} right {Right} other {{key}}}",
   "app.key.then": "then",

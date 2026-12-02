@@ -8,11 +8,11 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/help"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -113,42 +113,11 @@ func TestRedactor(t *testing.T) {
 	}
 }
 
-// The documentation is searched by its sections, best first, with their
-// addresses.
-func TestDocsSearch(t *testing.T) {
-	d := &docsIndex{pages: fstest.MapFS{
-		"src/content/docs/modules/mail.md": {Data: []byte("---\ntitle: Mail\n---\n\nIntro.\n\n## Delivery problems\n\nCheck SPF, DKIM and DMARC records when mail lands in spam.\n\n## Quotas\n\nMailboxes have quotas.\n")},
-		"src/content/docs/modules/web.md":  {Data: []byte("---\ntitle: Web\n---\n\n## PHP versions\n\nSites choose a PHP version.\n")},
-	}}
-	hits, err := d.Search(ctx, "mail spam DKIM", 5)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(hits) == 0 || hits[0].Title != "Mail: Delivery problems" || hits[0].Link != docsBase+"modules/mail/#delivery-problems" {
-		t.Fatalf("hits = %+v", hits)
-	}
-	if hits, _ := d.Search(ctx, "   ", 5); len(hits) != 0 {
-		t.Errorf("an empty search found %+v", hits)
-	}
-	// The panel's own documentation is searchable, in an index of its own.
-	real, err := newDocsIndex().Search(ctx, "assistant", 3)
-	if err != nil || len(real) == 0 {
-		t.Errorf("the documentation = %+v, %v", real, err)
-	}
-	for _, h := range real {
-		if strings.HasPrefix(h.Title, "Mail:") || strings.HasPrefix(h.Title, "Web:") {
-			t.Errorf("the documentation found a test page: %+v", h)
-		}
-	}
-	if hits, _ := d.Search(ctx, "assistant", 5); len(hits) != 0 {
-		t.Errorf("the test pages found the documentation: %+v", hits)
-	}
-	// An index whose connection was lost is built again.
-	d.mu.Lock()
-	d.conn.Close()
-	d.mu.Unlock()
-	if hits, err := d.Search(ctx, "quotas", 5); err != nil || len(hits) != 1 || hits[0].Title != "Mail: Quotas" {
-		t.Errorf("after losing the connection = %+v, %v", hits, err)
+// The assistant searches the documentation the panel's help searches, in
+// the one index they share, which internal/help tests.
+func TestDocsAreThePanelHelps(t *testing.T) {
+	if New().docs != help.Docs() {
+		t.Error("the assistant searches an index of its own")
 	}
 }
 

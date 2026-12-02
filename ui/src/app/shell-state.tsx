@@ -42,6 +42,12 @@ export interface ShellState {
   showJob: (id: string) => void;
   shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
+  /** Whether the documentation's search shows, and the text it opened with. */
+  docsOpen: boolean;
+  docsQuery: string;
+  setDocsOpen: (open: boolean) => void;
+  /** Opens the documentation's search, looking for the text given, such as what the command bar has. */
+  searchDocs: (query?: string) => void;
   navOpen: boolean;
   setNavOpen: (open: boolean) => void;
   /** The assistant module's contribution, while the module is on. */
@@ -90,6 +96,7 @@ export function ShellStateProvider({
     setJobsOpenState(true);
   }, []);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [docs, setDocs] = useState({ open: false, query: "" });
   const [navOpen, setNavOpen] = useState(false);
   const [dock, setDock] = useState<DockState>(loadDock);
   // The sheet covers most of a phone's screen, so it opens only when asked
@@ -125,6 +132,10 @@ export function ShellStateProvider({
       showJob,
       shortcutsOpen,
       setShortcutsOpen,
+      docsOpen: docs.open,
+      docsQuery: docs.query,
+      setDocsOpen: (open) => setDocs((d) => ({ ...d, open })),
+      searchDocs: (query = "") => setDocs({ open: true, query }),
       navOpen,
       setNavOpen,
       assistant: available,
@@ -147,6 +158,7 @@ export function ShellStateProvider({
     focusedJob,
     showJob,
     shortcutsOpen,
+    docs,
     navOpen,
     available,
     docked,
