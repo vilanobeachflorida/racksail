@@ -23,7 +23,7 @@
   "hosting.billing.webhooks": "Any other system can follow what happens to accounts with a signed webhook on the hosting events, such as hosting.customer.suspended or hosting.usage.exceeded.",
   "hosting.cancel": "Cancel",
   "hosting.cards.accounts": "{count, plural, one {# hosting account} other {# hosting accounts}}, {active, number} active",
-  "hosting.cards.failed": "The hosting business couldn't be loaded",
+  "hosting.cards.failed": "The hosting business couldn't load",
   "hosting.cards.limits": "{over, plural, =0 {None over a limit} other {# over a limit}}, {near, plural, =0 {none close} other {# close}}",
   "hosting.cards.open": "Open the customers",
   "hosting.cards.removing": "{count, plural, one {# account is} other {# accounts are}} removed for good within a week",

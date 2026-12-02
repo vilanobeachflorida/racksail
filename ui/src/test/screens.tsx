@@ -1,9 +1,11 @@
 import { screen, waitFor } from "@testing-library/react";
+import { createIntl } from "react-intl";
 import { expect, it } from "vitest";
 import { humanize } from "@/lib/forms/model";
 import { availableLocales } from "@/lib/i18n";
 import { connectionLimit, LiveClient } from "@/lib/live";
 import type { Messages } from "@/lib/messages";
+import { pseudoMessage } from "@/lib/pseudo";
 import { loadModules, type ModuleId } from "@/modules/registry";
 import { hasRest } from "@/modules/types";
 import { axeTimeout, axeViolations, testTimeout } from "./axe";
@@ -188,6 +190,23 @@ const sizes = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte", "petabyte
 // The languages' names for themselves, which a choice of language shows,
 // are the browser's Intl's words too.
 const languages = availableLocales().map((l) => l.name);
+
+// How a home card says what didn't load, as en-XA shows it: "The apps
+// couldn't load", naming what failed, with no full stop, as every card's
+// failure reads alike beside the others.
+const failedEnding = createIntl({
+  locale: "en",
+  messages: { ending: pseudoMessage("couldn't load", "en-XA") },
+})
+  .formatMessage({ id: "ending" })
+  .slice(1);
+
+/** The titles of the failures on the screen that don't read as a home card's do. */
+function failuresTitledOtherwise(): string[] {
+  return shown("[data-slot=error-state]")
+    .map((e) => e.firstElementChild?.textContent?.trim() ?? "")
+    .filter((title) => !title.endsWith(failedEnding));
+}
 
 /**
  * Links in the screen marked as the page you're on that lead elsewhere:
@@ -406,6 +425,8 @@ export function itChecksHomeCards(ids: readonly ModuleId[]): void {
       }
       const unretried = errorsWithoutRetry();
       expect(unretried, `failures without Try again: ${unretried.join("; ")}`).toEqual([]);
+      const titled = failuresTitledOtherwise();
+      expect(titled, `failures not titled "The … couldn't load": ${titled.join("; ")}`).toEqual([]);
       expect(
         untranslatedText(document.body, [...sizes, ...languages]),
         "text outside the catalogs",

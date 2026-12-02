@@ -247,7 +247,7 @@
   "migration.switch.sourceZones": "Changed on the old server: {zones}",
   "migration.card.empty": "No migrations under way.",
   "migration.card.active": "{count, plural, one {# migration under way} other {# migrations under way}}",
-  "migration.card.failed": "The migrations couldn't load.",
+  "migration.card.failed": "The migrations couldn't load",
   "migration.card.open": "Open migrations",
   "migration.warning.owner_taken": "A user called {slug} is on this server already, so {account} comes over without a user for its owner.",
   "migration.warning.htaccess_unread": "{site}'s .htaccess files say things only Apache does, which a {runtime} site here doesn't read.",
