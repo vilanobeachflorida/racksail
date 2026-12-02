@@ -89,7 +89,7 @@ Status is never color alone. A status dot has a label, a badge has words, a tren
 
 ## Charts
 
-One y-axis per chart. A legend whenever there's more than one series, and each series keeps its color when others are filtered out. Events such as deploys and restarts are marked on the time axis. Every chart can show its data as a table.
+One y-axis per chart, starting at zero, or below it when values go there, and marked at round numbers far enough apart that no two read the same. A legend whenever there's more than one series, and each series keeps its color when others are filtered out. Events such as deploys and restarts are marked on the time axis. Every chart can show its data as a table.
 
 ## Code and terminals
 
