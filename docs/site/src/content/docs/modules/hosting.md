@@ -151,12 +151,12 @@ Any billing system can open and change accounts with three requests, signed in w
 `{ref}` is the account's ID, its customer's ID, its short name, or `service:` and the billing system's own reference of the service, such as `service:7781`. Two billing systems may number their services alike, so a service reference finds only the accounts the token may see, and `?system=` narrows it to those one billing system opened, as it named itself in `billing.system`, such as `service:7781?system=fossbilling`. A service reference that more than one account has is refused with `hosting.service_ambiguous` rather than taken to mean any of them.
 
 ```sh
-curl -X POST https://panel.racksail.com:8443/api/v1/hosting/provisioning/accounts \
+curl -X POST https://panel.example.com:8443/api/v1/hosting/provisioning/accounts \
   -H "Authorization: Bearer $RACKSAIL_TOKEN" \
   -H "Idempotency-Key: order-7781" \
   -H "Content-Type: application/json" \
   -d '{"slug": "acme", "name": "Acme", "plan": "business-pro",
-       "owner": {"username": "acme", "email": "jo@racksail.com"},
+       "owner": {"username": "acme", "email": "jo@example.com"},
        "billing": {"system": "mybilling", "service": "7781"}}'
 ```
 
