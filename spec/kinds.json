@@ -8195,7 +8195,7 @@
             "type": "object"
           },
           "dataDir": {
-            "description": "Where the app's data volumes live on the server. It is chosen when the app is created and can't be changed.",
+            "description": "Where the app's data volumes live on the server: a directory of its own in the app data location, or in the account's apps directory for an account's app. It is chosen when the app is created and can't be changed, and deleting the app deletes it with everything in it.",
             "type": "string"
           },
           "database": {
@@ -9687,7 +9687,7 @@
             "type": "string"
           },
           "dataDir": {
-            "description": "Where the stack's named volumes and relative paths are on the server. It is chosen when the stack is created and can't be changed.",
+            "description": "Where the stack's named volumes and relative paths are on the server: a directory of its own in the app data location, or in the account's apps directory for an account's stack. It is chosen when the stack is created and can't be changed, and deleting the stack deletes it with everything in it.",
             "type": "string"
           },
           "description": {

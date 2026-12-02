@@ -25101,7 +25101,7 @@ export interface components {
             containerLabels?: {
                 [key: string]: string;
             };
-            /** @description Where the app's data volumes live on the server. It is chosen when the app is created and can't be changed. */
+            /** @description Where the app's data volumes live on the server: a directory of its own in the app data location, or in the account's apps directory for an account's app. It is chosen when the app is created and can't be changed, and deleting the app deletes it with everything in it. */
             dataDir?: string;
             /** @description A database the app gets on the server's database servers, which the Databases module makes, and the variables it reaches it through */
             database?: components["schemas"]["ContainersAppDatabase"];
@@ -25974,7 +25974,7 @@ export interface components {
              *         image: nginx:1.27
              */
             compose: string;
-            /** @description Where the stack's named volumes and relative paths are on the server. It is chosen when the stack is created and can't be changed. */
+            /** @description Where the stack's named volumes and relative paths are on the server: a directory of its own in the app data location, or in the account's apps directory for an account's stack. It is chosen when the stack is created and can't be changed, and deleting the stack deletes it with everything in it. */
             dataDir?: string;
             /** @description What the stack is for */
             description?: string;
