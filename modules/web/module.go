@@ -327,15 +327,18 @@ func (m *Module) expirePreviews(ctx context.Context, now time.Time) error {
 }
 
 // approveName tells the edge whether a name may get a certificate on
-// demand: a site's or a preview's.
+// demand: a site's or a preview's. Of the server's own names, only a
+// site's own temporary address is one.
 func (m *Module) approveName(ctx context.Context, name string) (bool, error) {
 	svc := m.svc()
 	if svc == nil {
 		return false, nil
 	}
+	name = strings.ToLower(name)
+	own := m.reserved()
 	found := false
 	err := eachSite(ctx, svc.Store, store.Query{}, func(s *store.Object[SiteSpec, SiteStatus]) {
-		if s.Spec.Suspended == nil && containsHost(s.Status.Hosts, name) {
+		if s.Spec.Suspended == nil && containsHost(s.Status.Hosts, name) && (!reservedName(name, own) || tempHost(s.Status) == name) {
 			found = true
 		}
 	})

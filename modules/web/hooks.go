@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"time"
 
@@ -45,7 +44,7 @@ func (m *Module) Hooks(svc *servicesT) []hooks.Registration {
 		modify(actionPush, m.pushedRelease),
 		{
 			Point: hooks.KindPoint(Site.Name(), "*", changeset.StageValidate), Kind: hooks.Validate, Owner: hookOwner,
-			Security: true, Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Web hosting", OnValidate: m.checkZones,
+			Security: true, Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Web hosting", OnValidate: m.checkNames,
 		},
 		{
 			Point: hooks.KindPoint(Site.Name(), "*", changeset.StageValidate), Kind: hooks.Validate, Owner: hookOwner,
@@ -409,35 +408,4 @@ func (m *Module) addressRecords(ctx context.Context, rd store.Reader, owner capa
 		}
 	}
 	return out
-}
-
-// checkZones refuses a domain whose zone another account has here: that
-// account's DNS decides where it points, and serving it would take its
-// visitors.
-func (m *Module) checkZones(ctx context.Context, c *hooks.Context) error {
-	if c.Change == nil || c.Change.Op == changeset.OpDelete || c.Change.Kind != Site.Name() {
-		return nil
-	}
-	dns, err := capabilities.DNS.Get(m.caps())
-	if err != nil {
-		return nil
-	}
-	rd, ok := store.ReaderFrom(ctx)
-	if !ok {
-		return nil
-	}
-	var spec SiteSpec
-	if err := json.Unmarshal(c.Change.After, &spec); err != nil {
-		return err
-	}
-	for i, d := range spec.Domains {
-		zone, found, err := dns.Zone(ctx, rd, d.Name)
-		if err != nil {
-			return err
-		}
-		if found && zone.Scope != c.Change.Scope && zone.Scope.Level == store.ScopeAccount {
-			return i18n.Invalid(i18n.Field(fmt.Sprintf("spec.domains[%d].name", i), ErrZoneElsewhere, "domain", d.Name))
-		}
-	}
-	return nil
 }
