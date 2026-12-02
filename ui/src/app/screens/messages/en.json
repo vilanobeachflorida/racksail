@@ -556,7 +556,7 @@
   "app.updates.debianNext": "{codename} is the next major release. Every module is asked first, the system is snapshotted, and the server needs a reboot afterwards.",
   "app.updates.debianUpgrade": "Preview upgrading to {codename}",
   "app.updates.reboot": "The server needs a reboot to finish an upgrade.",
-  "app.updates.rebootAt": "The server reboots by itself {when}.",
+  "app.updates.rebootAt": "The server reboots by itself {when}. Turning off rebooting by itself cancels this, and a new reboot time moves it.",
   "app.updates.packages": "Debian's packages",
   "app.updates.packagesSecurity": "Install Debian's security updates as they come out",
   "app.updates.packagesScheduled": "Install every other update once a day, after snapshots of the system",

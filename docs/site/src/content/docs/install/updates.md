@@ -75,7 +75,7 @@ Racksail keeps the server's own packages up to date too, as **Settings → Updat
 
 - **Debian's security updates** install as they come out, with unattended-upgrades. This is on unless you turn it off.
 - **Every other update**, Debian's and those of vendors' repositories a module added, such as PHP's, installs once a day during the window when you turn it on, after snapshots of `/`, `/etc`, `/usr` and `/var/lib`. Held packages, such as a database version waiting for a tested upgrade, stay as they are. **Preview upgrading the packages** runs it now.
-- **Reboots**: when an update needs one, such as a new kernel, the panel says why. With **Reboot by itself when an update needs it** on, the server reboots at the time you choose, in UTC.
+- **Reboots**: when an update needs one, such as a new kernel, the panel says why. With **Reboot by itself when an update needs it** on, the server reboots at the time you choose, in UTC. A reboot that is already scheduled follows the settings: turning the switch off cancels it, and a new time moves it.
 
 The panel publishes `core.packages.upgraded` when packages were upgraded, `core.packages.failed` when an upgrade failed, with the snapshots to restore, and `core.reboot.scheduled` when the server will reboot by itself.
 
