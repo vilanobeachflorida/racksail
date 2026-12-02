@@ -144,6 +144,10 @@ type ImportRequest struct {
 	Owner string `json:"owner" doc:"The resource the instance belongs to"`
 	// Volumes are its volumes' backups, made into its volumes first.
 	Volumes []VolumeFile `json:"volumes,omitempty" doc:"Backups of its volumes, made into its volumes before it"`
+	// HostDevices are the addresses of the PCI devices the server needs, as
+	// MachineFacts.HostDevices lists them. A virtual machine's devices that
+	// would pass one through are left out, as LeftOut finds them.
+	HostDevices []string `json:"hostDevices,omitempty" doc:"The PCI devices the server needs, whose passthrough is left out"`
 }
 
 // ValidVolumeFiles checks that volume backups name volumes of an instance,
@@ -175,6 +179,37 @@ type ImportResult struct {
 // Incus has them.
 func IncusConfig(k string) bool {
 	return strings.HasPrefix(k, "volatile.") || strings.HasPrefix(k, "image.")
+}
+
+// PassedThrough is the address of the PCI device a device of a virtual
+// machine passes through to it, as a PCI device or a graphics card does.
+func PassedThrough(d Device) (string, bool) {
+	switch d["type"] {
+	case "pci":
+		return d["address"], true
+	case "gpu":
+		return d["pci"], true
+	}
+	return "", false
+}
+
+// LeftOut lists what an instance made from a backup has that importing it
+// leaves out: what Unmanaged finds, and the devices that would pass through
+// to a virtual machine a PCI device at one of hostDevices, which the server
+// needs. Only a virtual machine has its devices to itself: a system
+// container shares its graphics cards with the server.
+func LeftOut(in Instance, hostDevices []string) (keys, devices []string) {
+	keys, devices = Unmanaged(in)
+	if in.Type != InstanceVM {
+		return keys, devices
+	}
+	for name, d := range in.Devices {
+		if a, ok := PassedThrough(d); ok && slices.Contains(hostDevices, a) && !slices.Contains(devices, name) {
+			devices = append(devices, name)
+		}
+	}
+	slices.Sort(devices)
+	return keys, devices
 }
 
 // Unmanaged lists what an instance, or one of its snapshots, has beyond what

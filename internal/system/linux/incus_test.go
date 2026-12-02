@@ -390,6 +390,29 @@ func TestImportInstanceIncus(t *testing.T) {
 		}
 	}
 
+	// A virtual machine comes without the PCI devices the server needs,
+	// which the agent names, and with the free ones.
+	gpus := write("gpus.tar.gz", fakeBackup{
+		Type: "virtual-machine",
+		Devices: map[string]map[string]string{
+			"root":        {"type": "disk", "path": "/", "pool": "theirs"},
+			"gpu-console": {"type": "gpu", "gputype": "physical", "pci": "0000:00:02.0"},
+			"pci-nvme":    {"type": "pci", "address": "0000:02:00.0"},
+			"pci-free":    {"type": "pci", "address": "0000:04:00.0"},
+		},
+	})
+	out, err = v.ImportInstance(ctx, system.ImportRequest{Name: "gpus", Pool: "racksail", Path: gpus, Owner: "vm_01gpus", HostDevices: []string{"0000:00:02.0", "0000:02:00.0", "0000:03:00.0"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if devs := f.instances["gpus"].Devices; devs["gpu-console"] != nil || devs["pci-nvme"] != nil || devs["pci-free"]["address"] != "0000:04:00.0" {
+		t.Errorf("the virtual machine's devices = %v", devs)
+	}
+	if !slices.Equal(out.Dropped, []string{"device gpu-console", "device pci-nvme"}) {
+		t.Errorf("dropped from the virtual machine = %v", out.Dropped)
+	}
+	delete(f.instances, "gpus")
+
 	rooted := write("rooted.tar.gz", fakeBackup{
 		Type:    "container",
 		Config:  map[string]string{"volatile.idmap.next": `[{"Isuid":true,"Isgid":true,"Hostid":0,"Nsid":0,"Maprange":65536}]`},

@@ -1,6 +1,9 @@
 package system
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // PCIDeviceFact is a PCI device of the server, which can be passed through
 // to a virtual machine when the IOMMU keeps it apart from the rest.
@@ -36,6 +39,64 @@ func (d PCIDeviceFact) GPU() bool { return strings.HasPrefix(d.Class, "03") }
 // Bridge reports whether the device is a PCI bridge, which IOMMU groups
 // may hold beside the devices behind it without stopping passthrough.
 func (d PCIDeviceFact) Bridge() bool { return d.Class == "0604" || d.Class == "0600" }
+
+// HostUse is what the server needs the device for, which passing it
+// through to a virtual machine would take away from it; empty when
+// nothing. It completes "the device is ...".
+func (d PCIDeviceFact) HostUse() string {
+	switch {
+	case d.Bridge():
+		return "a bridge the devices behind it hang from"
+	case d.BootVGA:
+		return "the graphics card the server's own console is on"
+	case strings.HasPrefix(d.Class, "06"), d.Class == "0500", d.Class == "0c05", d.Class == "0800":
+		return "part of the motherboard"
+	case len(d.HostUses) > 0:
+		return "in use by the server, for its " + strings.Join(d.HostUses, " and ")
+	}
+	return ""
+}
+
+// TakenFromHost reports what passing the PCI device at an address through
+// to a virtual machine would take away from the server: the device itself
+// or another one of its IOMMU group, which goes with it, and what the
+// server needs that one for. A bridge in the group stays with the server.
+// An address the facts don't list has nothing of the server's behind it.
+func (f MachineFacts) TakenFromHost(address string) (PCIDeviceFact, string, bool) {
+	i := slices.IndexFunc(f.PCI, func(d PCIDeviceFact) bool { return d.Address == address })
+	if i < 0 {
+		return PCIDeviceFact{}, "", false
+	}
+	d := f.PCI[i]
+	if use := d.HostUse(); use != "" {
+		return d, use, true
+	}
+	if d.IOMMUGroup < 0 {
+		return PCIDeviceFact{}, "", false
+	}
+	for _, o := range f.PCI {
+		if o.IOMMUGroup != d.IOMMUGroup || o.Address == d.Address || o.Bridge() {
+			continue
+		}
+		if use := o.HostUse(); use != "" {
+			return o, use, true
+		}
+	}
+	return PCIDeviceFact{}, "", false
+}
+
+// HostDevices lists the addresses of the PCI devices that passing through
+// to a virtual machine would take something away from the server, as
+// TakenFromHost says.
+func (f MachineFacts) HostDevices() []string {
+	var out []string
+	for _, d := range f.PCI {
+		if _, _, taken := f.TakenFromHost(d.Address); taken {
+			out = append(out, d.Address)
+		}
+	}
+	return out
+}
 
 // USBDeviceFact is a USB device plugged into the server.
 type USBDeviceFact struct {

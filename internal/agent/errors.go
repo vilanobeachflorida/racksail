@@ -18,6 +18,7 @@ var (
 	ErrConflict         = i18n.Define("agent.conflict", http.StatusConflict, "The {op} operation conflicts with the machine's state: {reason}.")
 	ErrUnreachable      = i18n.Define("agent.unreachable", http.StatusServiceUnavailable, "The agent isn't reachable: {reason}.")
 	ErrTakesServer      = i18n.Define("agent.takes_server", http.StatusForbidden, "{name} gets {what}, with which it could take the server over, and root on the server hasn't allowed that. Root allows it by making {marker}.")
+	ErrDeviceHost       = i18n.Define("agent.device_host", http.StatusConflict, "{device} is {use}, so passing it through would take it away from the server.")
 )
 
 // errorCode returns the code an error carries, or "".

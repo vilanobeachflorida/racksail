@@ -69,6 +69,41 @@ func noSymlinkMedia(ctx context.Context, env *Env, spec system.InstanceSpec) err
 	return nil
 }
 
+// noHostDevices refuses a virtual machine a PCI device or graphics card the
+// server needs, as its facts say: the controller of a disk it uses, a
+// network card that is up, a bridge, the console's graphics card or part
+// of the motherboard. The panel refuses them first; the agent holds to it
+// whatever asks. A system container shares graphics cards with the server.
+func noHostDevices(ctx context.Context, env *Env, spec system.InstanceSpec) error {
+	if spec.Type != system.InstanceVM {
+		return nil
+	}
+	var addresses []string
+	for _, d := range spec.Devices {
+		if a, ok := system.PassedThrough(d); ok {
+			addresses = append(addresses, a)
+		}
+	}
+	if len(addresses) == 0 {
+		return nil
+	}
+	slices.Sort(addresses)
+	facts, err := env.System.Facts.Facts(ctx)
+	if err != nil {
+		return err
+	}
+	for _, a := range addresses {
+		if d, use, taken := facts.TakenFromHost(a); taken {
+			name := d.Address
+			if d.Name != "" {
+				name = d.Name + " (" + d.Address + ")"
+			}
+			return ErrDeviceHost.New("device", name, "use", use)
+		}
+	}
+	return nil
+}
+
 // instanceEffect describes an instance being made or changed: the memory
 // it may use and the disk its disks may take.
 func instanceEffect(action string, spec system.InstanceSpec) system.Effect {
@@ -263,7 +298,8 @@ var EnsureInstance = Register(Def[InstanceInput, Result]{
 	Name:    "vms.EnsureInstance",
 	Summary: "Make or change a machine",
 	Description: "Makes an Incus virtual machine or system container from an image, empty or as a copy, or gives an existing one the config, devices and volumes asked for. " +
-		"Only the config keys and devices Racksail sets are allowed: nothing makes an instance privileged or gives it raw settings. " +
+		"Only the config keys and devices Racksail sets are allowed: nothing makes an instance privileged or gives it raw settings, " +
+		"and a virtual machine isn't given a PCI device or graphics card the server needs, such as the controller of a disk it uses or a network card that is up. " +
 		"A running virtual machine whose change needs a reboot, such as a new PCI device, is restarted. Nothing happens when the instance is as asked.",
 	Effects: func(in InstanceInput) []system.Effect {
 		out := []system.Effect{instanceEffect("create", in.Spec)}
@@ -278,11 +314,23 @@ var EnsureInstance = Register(Def[InstanceInput, Result]{
 			return Result{}, err
 		}
 		cur, err := env.System.Virt.Instance(ctx, spec.Name)
+		missing := errors.Is(err, system.ErrNotFound)
 		switch {
-		case errors.Is(err, system.ErrNotFound) && spec.Source.Type == "backup":
+		case missing && spec.Source.Type == "backup":
 			// Only importing its backup makes it, which hasn't yet.
 			return Unchanged(), nil
-		case errors.Is(err, system.ErrNotFound):
+		case missing:
+		case err != nil:
+			return Result{}, err
+		case cur.Owner != spec.Owner:
+			return Result{}, ErrConflict.New("op", "vms.EnsureInstance", "reason", fmt.Sprintf("an instance called %s is already there and isn't this machine", spec.Name))
+		case sameInstance(cur, spec):
+			return Unchanged(), nil
+		}
+		if err := noHostDevices(ctx, env, spec); err != nil {
+			return Result{}, err
+		}
+		if missing {
 			effects := []system.Effect{instanceEffect("create", spec)}
 			if download, ok := imageDownload(ctx, env, spec); ok {
 				effects = append([]system.Effect{download}, effects...)
@@ -294,12 +342,6 @@ var EnsureInstance = Register(Def[InstanceInput, Result]{
 				return Result{}, err
 			}
 			return Changed(effects...), nil
-		case err != nil:
-			return Result{}, err
-		case cur.Owner != spec.Owner:
-			return Result{}, ErrConflict.New("op", "vms.EnsureInstance", "reason", fmt.Sprintf("an instance called %s is already there and isn't this machine", spec.Name))
-		case sameInstance(cur, spec):
-			return Unchanged(), nil
 		}
 		effects := []system.Effect{instanceEffect("update", spec)}
 		if system.UpdateNeedsRestart(cur, spec) {
@@ -870,7 +912,7 @@ var ImportInstance = Register(Def[ImportInput, ImportOutput]{
 	Name:    "vms.ImportInstance",
 	Summary: "Restore a machine from its backup",
 	Description: "Makes a stopped instance from a backup, with its disks in a storage pool, and its volumes from their backups. " +
-		"Before anything can start it, every config key and device Racksail wouldn't give an instance, its profiles and its snapshots are dropped, " +
+		"Before anything can start it, every config key and device Racksail wouldn't give an instance, such as a PCI device the server needs, its profiles and its snapshots are dropped, " +
 		"and a backup without a root disk, or of a container that would map the server's root user, is refused. " +
 		"An instance of the machine already there is left as it is, or replaced when asked, as a restore does, and brought back as it was when the backup can't replace it; " +
 		"a backup that isn't there yet is answered as such when asked to wait for it.",
@@ -905,6 +947,14 @@ var ImportInstance = Register(Def[ImportInput, ImportOutput]{
 		if env.Check {
 			return ImportOutput{Result: Changed(effect)}, nil
 		}
+		// A backup can come from another server, where the same addresses
+		// were other devices, so a virtual machine's PCI devices are held
+		// to what this server needs.
+		facts, ferr := env.System.Facts.Facts(ctx)
+		if ferr != nil {
+			return ImportOutput{}, ferr
+		}
+		host := facts.HostDevices()
 		var previous *system.ImportRequest
 		if err == nil {
 			// The instance there is kept in a backup of its own before it
@@ -914,7 +964,7 @@ var ImportInstance = Register(Def[ImportInput, ImportOutput]{
 			if err := env.System.Files.Mkdir(ctx, dir, 0o700, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
 				return ImportOutput{}, err
 			}
-			prev := system.ImportRequest{Name: in.Name, Pool: cur.Pool, Owner: in.Owner, Path: path.Join(dir, in.Name+".previous.tar.gz")}
+			prev := system.ImportRequest{Name: in.Name, Pool: cur.Pool, Owner: in.Owner, Path: path.Join(dir, in.Name+".previous.tar.gz"), HostDevices: host}
 			for _, v := range cur.Volumes {
 				prev.Volumes = append(prev.Volumes, system.VolumeFile{Volume: v.Name, Path: strings.TrimSuffix(prev.Path, ".tar.gz") + "." + v.Name + ".tar.gz"})
 			}
@@ -931,7 +981,7 @@ var ImportInstance = Register(Def[ImportInput, ImportOutput]{
 			}
 			previous = &prev
 		}
-		res, err := env.System.Virt.ImportInstance(ctx, system.ImportRequest{Name: in.Name, Pool: in.Pool, Path: in.Path, Owner: in.Owner, Volumes: in.Volumes})
+		res, err := env.System.Virt.ImportInstance(ctx, system.ImportRequest{Name: in.Name, Pool: in.Pool, Path: in.Path, Owner: in.Owner, Volumes: in.Volumes, HostDevices: host})
 		if err != nil {
 			if previous != nil {
 				if _, rerr := env.System.Virt.ImportInstance(context.WithoutCancel(ctx), *previous); rerr != nil {
@@ -1726,15 +1776,19 @@ func (in ReceiveInput) Validate() error {
 
 // ReceiveInstance pulls an instance another server is sending.
 var ReceiveInstance = Register(Def[ReceiveInput, Result]{
-	Name:        "vms.ReceiveInstance",
-	Summary:     "Receive a machine from another server",
-	Description: "Pulls an instance from the server that is sending it, with the migration's URL, certificate and secrets that server answered, and makes it here as its spec says.",
-	Sensitive:   true,
+	Name:    "vms.ReceiveInstance",
+	Summary: "Receive a machine from another server",
+	Description: "Pulls an instance from the server that is sending it, with the migration's URL, certificate and secrets that server answered, and makes it here as its spec says. " +
+		"A virtual machine isn't given a PCI device or graphics card this server needs.",
+	Sensitive: true,
 	Effects: func(in ReceiveInput) []system.Effect {
 		return []system.Effect{instanceEffect("create", in.Spec)}
 	},
 	Run: func(ctx context.Context, env *Env, in ReceiveInput) (Result, error) {
 		effect := instanceEffect("create", in.Spec)
+		if err := noHostDevices(ctx, env, in.Spec); err != nil {
+			return Result{}, err
+		}
 		if env.Check {
 			return Changed(effect), nil
 		}

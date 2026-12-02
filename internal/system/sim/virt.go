@@ -978,7 +978,7 @@ func (v simVirt) ImportInstance(ctx context.Context, req system.ImportRequest) (
 	}
 	config[system.InstanceOwnerKey] = req.Owner
 	view := system.Instance{Name: req.Name, Type: b.Spec.Type, Pool: req.Pool, Config: config, Devices: devices, Volumes: volumes}
-	keys, dropped := system.Unmanaged(view)
+	keys, dropped := system.LeftOut(view, req.HostDevices)
 	var out system.ImportResult
 	for _, k := range keys {
 		delete(config, k)

@@ -1024,7 +1024,7 @@ func (v *virt) claimImported(ctx context.Context, c incus.InstanceServer, req sy
 	for k, d := range put.Devices {
 		view.Devices[k] = system.Device(d)
 	}
-	keys, devices := system.Unmanaged(view)
+	keys, devices := system.LeftOut(view, req.HostDevices)
 	for _, k := range keys {
 		delete(put.Config, k)
 		out.Dropped = append(out.Dropped, "config "+k)
