@@ -143,11 +143,12 @@ test("walks a new server through every step of the setup wizard", async ({ page,
     await expect(page.getByText(/The backup key \S+ is kept\./)).toBeVisible({ timeout: 60_000 });
 
     const destination = page.getByRole("region", { name: "Where backups go" });
-    await destination.getByRole("textbox", { name: /^Name/ }).first().fill("local-disk");
-    await choose(page, destination.getByRole("combobox", { name: /^Where/ }), /^This server$/);
+    await destination.getByRole("textbox", { name: "Name", exact: true }).fill("local-disk");
+    // A disk of this server comes first, and asks for nothing else's settings.
+    await expect(destination.getByRole("radio", { name: /^This server/ })).toBeChecked();
+    await expect(destination.getByRole("textbox", { name: "Bucket", exact: true })).toHaveCount(0);
     await destination
-      .getByRole("group", { name: "This server" })
-      .getByRole("textbox", { name: "Directory", exact: true })
+      .getByRole("textbox", { name: "Folder", exact: true })
       .fill("/srv/racksail/backups/local-disk");
     await destination.getByRole("button", { name: "Preview and add" }).click();
     await applyPreview(page);
