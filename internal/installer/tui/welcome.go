@@ -143,27 +143,17 @@ func power(m *Model, action string) tea.Cmd {
 	}
 }
 
-// keyboards are the layouts the keyboard screen offers, as console-setup
-// names them, with the languages they are for.
-var keyboards = [][2]string{
-	{"us", "English (US)"}, {"gb", "English (UK)"}, {"de", "German"}, {"fr", "French"}, {"es", "Spanish"},
-	{"it", "Italian"}, {"pt", "Portuguese"}, {"br", "Portuguese (Brazil)"},
-	{"nl", "Dutch"}, {"be", "Belgian"}, {"ch", "Swiss"}, {"at", "Austrian"}, {"se", "Swedish"}, {"no", "Norwegian"},
-	{"dk", "Danish"}, {"fi", "Finnish"}, {"pl", "Polish"}, {"cz", "Czech"}, {"hu", "Hungarian"}, {"ru", "Russian"},
-	{"ua", "Ukrainian"}, {"tr", "Turkish"}, {"jp", "Japanese"}, {"kr", "Korean"},
-}
-
 // keyboardScreen picks the keyboard layout, for this console and the
-// installed system's.
+// installed system's, from those the browser mode offers too.
 type keyboardScreen struct {
 	menu menu
 }
 
 func newKeyboardScreen(m *Model) *keyboardScreen {
 	k := &keyboardScreen{}
-	for i, kb := range keyboards {
-		k.menu.items = append(k.menu.items, menuItem{key: kb[0], label: kb[1], note: kb[0]})
-		if kb[0] == m.answers.Keyboard {
+	for i, kb := range installer.Keyboards {
+		k.menu.items = append(k.menu.items, menuItem{key: kb.Layout, label: kb.Name, note: kb.Layout})
+		if kb.Layout == m.answers.Keyboard {
 			k.menu.cursor = i
 		}
 	}

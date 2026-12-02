@@ -361,7 +361,7 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	_ = s.page.Execute(w, map[string]any{
 		"SignedIn": s.signedIn(r), "Locked": locked, "Taken": taken, "Version": s.version,
-		"Error": r.URL.Query().Get("wrong") != "", "CSS": template.CSS(themeCSS()),
+		"Error": r.URL.Query().Get("wrong") != "", "CSS": template.CSS(themeCSS()), "Keyboards": installer.Keyboards,
 	})
 }
 

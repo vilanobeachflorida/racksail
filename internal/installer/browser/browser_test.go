@@ -8,10 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -395,6 +398,51 @@ func TestInstallsFromTheBrowser(t *testing.T) {
 	hostname, err := e.Backend.Files.ReadFile(context.Background(), system.InstallTarget+"/etc/hostname", 0)
 	if err != nil || strings.TrimSpace(string(hostname)) != "web2" {
 		t.Errorf("hostname = %q, %v", hostname, err)
+	}
+}
+
+// The page offers the keyboard layouts the console does, tells screen
+// readers how the install goes as its bar shows it, and moves the focus to
+// each step it shows, since the button that showed it may have been in a
+// step it hid.
+func TestThePageKeepsUpWithTheConsoleAndScreenReaders(t *testing.T) {
+	s := newServer(t, newEnv(t))
+	c := &client{t: t, h: s.Handler(), addr: "192.0.2.50"}
+	c.signIn(s.Code())
+	page := c.open("/").Body.String()
+	sel := regexp.MustCompile(`(?s)<select id="keyboard">(.*?)</select>`).FindStringSubmatch(page)
+	if sel == nil {
+		t.Fatalf("the page has no keyboard to choose:\n%s", page)
+	}
+	var offered []installer.Keyboard
+	for _, o := range regexp.MustCompile(`<option value="([^"]+)">([^<]+)</option>`).FindAllStringSubmatch(sel[1], -1) {
+		offered = append(offered, installer.Keyboard{Layout: o[1], Name: html.UnescapeString(o[2])})
+	}
+	if !slices.Equal(offered, installer.Keyboards) {
+		t.Errorf("the page offers %v, the console %v", offered, installer.Keyboards)
+	}
+	bar := regexp.MustCompile(`<div class="bar"[^>]*>`).FindString(page)
+	for _, want := range []string{`role="progressbar"`, `aria-labelledby="progress-title"`, `aria-valuemin="0"`, `aria-valuemax=`, `aria-valuenow=`} {
+		if !strings.Contains(bar, want) {
+			t.Errorf("the progress bar %s lacks %s", bar, want)
+		}
+	}
+	for _, want := range []string{`role="status" aria-live="polite"`, `setAttribute("aria-valuenow", done)`, `setAttribute("aria-valuetext", now)`, `announce(`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	steps := regexp.MustCompile(`<section id="step-[a-z]+"[^>]*>\s*<h[12][^>]*>`).FindAllString(page, -1)
+	if len(steps) != 5 {
+		t.Errorf("%d steps with a heading: %q", len(steps), steps)
+	}
+	for _, step := range steps {
+		if !strings.Contains(step, `tabindex="-1"`) {
+			t.Errorf("the heading of %s can't take the focus", step)
+		}
+	}
+	if m := regexp.MustCompile(`\$\("step-[a-z]+"\)\.hidden`).FindString(page); m != "" {
+		t.Errorf("the script sets %s itself rather than through show, which moves the focus", m)
 	}
 }
 
