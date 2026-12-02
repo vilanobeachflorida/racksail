@@ -56,7 +56,7 @@ The full list is in [conventions.md](docs/architecture/conventions.md). The shor
 
 ## Licenses
 
-Code is licensed under the [GNU Affero General Public License v3.0 or later](LICENSE). Recipes in the official catalog are licensed under MIT, and the documentation under CC BY 4.0. By contributing, you agree that your contribution is licensed the same way. New dependencies need an OSI-approved license compatible with AGPL-3.0, and a reason.
+Code is licensed under the [GNU Affero General Public License v3.0 or later](LICENSE). Recipes in the official catalog are licensed under [MIT](catalog/LICENSE), and the documentation under [CC BY 4.0](docs/LICENSE). By contributing, you agree that your contribution is licensed the same way. New dependencies need an OSI-approved license compatible with AGPL-3.0, and a reason.
 
 ## Conduct
 

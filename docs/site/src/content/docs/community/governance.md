@@ -33,7 +33,7 @@ Maintainers cut releases from `main`. Every release is built in CI, signed with 
 
 ## Licensing
 
-The code is licensed under AGPL-3.0-or-later, the official catalog's recipes under MIT and the documentation under CC BY 4.0. Contributors certify the [Developer Certificate of Origin](../contributing/#commits) by signing off their commits instead of assigning their work to anyone, so no single person or company, the maintainers included, can relicense the project.
+The code is licensed under [AGPL-3.0-or-later](https://github.com/vilanobeachflorida/racksail/blob/main/LICENSE), the official catalog's recipes under [MIT](https://github.com/vilanobeachflorida/racksail/blob/main/catalog/LICENSE) and the documentation under [CC BY 4.0](https://github.com/vilanobeachflorida/racksail/blob/main/docs/LICENSE). Contributors certify the [Developer Certificate of Origin](../contributing/#commits) by signing off their commits instead of assigning their work to anyone, so no single person or company, the maintainers included, can relicense the project.
 
 ## The name and logo
 

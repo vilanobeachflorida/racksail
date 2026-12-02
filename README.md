@@ -86,4 +86,4 @@ Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) to get starte
 
 ## License
 
-Racksail is licensed under the [GNU Affero General Public License v3.0 or later](LICENSE). Recipes in the official catalog are licensed under MIT, and the documentation under CC BY 4.0. The name and logo are looked after as described in [GOVERNANCE.md](GOVERNANCE.md).
+Racksail is licensed under the [GNU Affero General Public License v3.0 or later](LICENSE). Recipes in the official catalog are licensed under [MIT](catalog/LICENSE), and the documentation under [CC BY 4.0](docs/LICENSE). The name and logo are looked after as described in [GOVERNANCE.md](GOVERNANCE.md).

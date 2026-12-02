@@ -1,0 +1,22 @@
+---
+// Starlight's own footer, and under it the license the pages are under,
+// which docs/LICENSE holds, so whoever shares a page knows the terms.
+import Default from "@astrojs/starlight/components/Footer.astro";
+---
+
+<Default />
+<p class="license">
+  Written by the Racksail contributors and licensed under <a href="https://creativecommons.org/licenses/by/4.0/" rel="license">CC BY 4.0</a>.
+</p>
+
+<style>
+  .license {
+    margin-block: 1.5rem 0;
+    font-size: var(--sl-text-xs);
+    color: var(--sl-color-gray-3);
+    text-align: center;
+  }
+  .license a {
+    color: inherit;
+  }
+</style>
