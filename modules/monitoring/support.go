@@ -3,7 +3,7 @@ package monitoring
 import (
 	"context"
 	"fmt"
-	"path/filepath"
+	"path"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -18,13 +18,15 @@ import (
 // access log archive: the settings resource, which the module makes the
 // first time it runs, holds all of it, and a site's analytics the site's
 // own days, with a dump of the site's figures that a restore loads back.
+// The agent backs them up from where they are on the server, which is
+// where racksail dev's simulated server has them too.
 func (m *Module) Backups() []modules.Backup {
 	archive := func() string {
 		svc := m.services()
 		if svc == nil || svc.Config.Paths.State == "" {
 			return ""
 		}
-		return filepath.Join(svc.Config.Paths.State, "monitoring", "access")
+		return path.Join(machineState, "access")
 	}
 	return []modules.Backup{
 		{
@@ -47,7 +49,7 @@ func (m *Module) Backups() []modules.Backup {
 				if dir == "" || !obj.Spec.Site.Valid() {
 					return nil, nil
 				}
-				return []string{filepath.Join(dir, string(obj.Spec.Site))}, nil
+				return []string{path.Join(dir, string(obj.Spec.Site))}, nil
 			},
 			Dump: func(ctx context.Context, r *store.Resource, dir string) ([]agent.Step, error) {
 				obj, err := SiteAnalytics.Decode(r)

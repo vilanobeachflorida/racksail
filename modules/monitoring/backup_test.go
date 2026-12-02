@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"maps"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -293,6 +294,14 @@ func TestEnsureSettings(t *testing.T) {
 	paths, err := b.Paths(ctx, e.mustResource(t, obj.ID))
 	if err != nil || len(paths) != 1 || paths[0] != "/var/lib/racksail/monitoring/access" {
 		t.Errorf("the settings' data = %v, %v", paths, err)
+	}
+	// racksail dev keeps the panel's state under its data directory, where
+	// the agent doesn't go, and backs up its simulated server, which keeps
+	// the archive where a server does.
+	e.Services.Config.Paths.State = filepath.Join(t.TempDir(), "state")
+	paths, err = b.Paths(ctx, e.mustResource(t, obj.ID))
+	if err != nil || len(paths) != 1 || paths[0] != "/var/lib/racksail/monitoring/access" || agent.CheckRead(paths[0]) != nil {
+		t.Errorf("with the panel's state elsewhere, the settings' data = %v, %v", paths, err)
 	}
 
 	// What monitoring made leaves journald's own settings alone.
