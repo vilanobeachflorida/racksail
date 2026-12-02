@@ -62,6 +62,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["uptime", "ping", "certificate", "http", "tcp", "dns"],
       permission: "monitoring.check.create",
+      start: true,
       run: go("/monitoring/checks/new"),
     },
     {
@@ -70,6 +71,7 @@ export default defineRest({
       icon: BellPlus,
       keywords: ["notify", "threshold", "page", "warning"],
       permission: "monitoring.alert_rule.create",
+      start: true,
       run: go("/monitoring/alert-rules/new"),
     },
     {

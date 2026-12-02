@@ -67,6 +67,7 @@ export default defineRest({
       icon: UserRoundPlus,
       keywords: ["ftp", "sftp", "upload", "designer"],
       permission: "files.sftp_user.create",
+      start: true,
       run: ({ navigate }) => navigate(paths.sftpUsers),
     },
     {

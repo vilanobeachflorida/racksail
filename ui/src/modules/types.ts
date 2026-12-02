@@ -76,6 +76,12 @@ export interface CommandAction {
   /** A keyboard shortcut, such as "mod+shift+s". */
   readonly shortcut?: string;
   readonly permission?: string;
+  /**
+   * Whether it starts something new, such as a site, a mailbox or a
+   * migration, rather than going to a screen or changing a setting. The
+   * home screen's quick actions offer these, a module's first ones first.
+   */
+  readonly start?: boolean;
   readonly run: (context: CommandContext) => void | Promise<void>;
 }
 

@@ -40,6 +40,7 @@ export default defineRest({
       icon: History,
       keywords: ["restore", "undo", "snapshot", "point in time", "recover", "time machine"],
       permission: "backups.point.read",
+      start: true,
       run: go("/backups/restore"),
     },
     {
@@ -56,6 +57,7 @@ export default defineRest({
       icon: HardDriveUpload,
       keywords: ["restic", "s3", "sftp", "b2", "backblaze", "rest-server", "offsite"],
       permission: "backups.destination.create",
+      start: true,
       run: go("/backups/destinations/new"),
     },
     {
@@ -64,6 +66,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["schedule", "nightly", "retention", "backup policy"],
       permission: "backups.policy.create",
+      start: true,
       run: go("/backups/policies/new"),
     },
     {
@@ -72,6 +75,7 @@ export default defineRest({
       icon: Package,
       keywords: ["export", "download", "move", "migrate", "archive"],
       permission: "backups.archive.create",
+      start: true,
       run: go("/backups/archives"),
     },
   ],

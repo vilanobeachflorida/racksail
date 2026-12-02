@@ -12,6 +12,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["vm", "virtual machine", "system container", "incus", "windows", "linux"],
       permission: "vms.machine.create",
+      start: true,
       run: ({ navigate }) => navigate("/vms/machines/new"),
     },
     {
@@ -20,6 +21,7 @@ export default defineRest({
       icon: Import,
       keywords: ["unraid", "libvirt", "xml", "migrate", "qcow2", "vmdk"],
       permission: "vms.machine.create",
+      start: true,
       run: ({ navigate }) => navigate("/vms/machines/new?from=import"),
     },
     {
@@ -28,6 +30,7 @@ export default defineRest({
       icon: Disc3,
       keywords: ["iso", "installer", "image", "upload", "download", "virtio"],
       permission: "vms.iso.create",
+      start: true,
       run: ({ navigate }) => navigate("/vms/isos/new"),
     },
     {

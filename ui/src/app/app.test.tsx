@@ -145,6 +145,7 @@ describe("module contributions", () => {
         label: { id: "web.newSite" },
         icon: Plus,
         permission: "web.site.create",
+        start: true,
         run: ({ navigate }) => navigate("/web/sites"),
       },
     ],

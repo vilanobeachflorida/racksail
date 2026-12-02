@@ -27,6 +27,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["create", "mysql", "mariadb", "postgresql", "sql"],
       permission: "databases.database.create",
+      start: true,
       run: ({ navigate }) => navigate(paths.newDatabase),
     },
     {
@@ -35,6 +36,7 @@ export default defineRest({
       icon: KeyRound,
       keywords: ["create", "login", "grant"],
       permission: "databases.user.create",
+      start: true,
       run: ({ navigate }) => navigate(`${paths.users}/new`),
     },
     {
@@ -43,6 +45,7 @@ export default defineRest({
       icon: Server,
       keywords: ["create", "engine", "valkey", "redis", "memcached", "percona"],
       permission: "databases.server.create",
+      start: true,
       run: ({ navigate }) => navigate(`${paths.servers}/new`),
     },
     {

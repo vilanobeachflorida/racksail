@@ -37,7 +37,7 @@ The home screen starts with the **attention inbox**: what needs you, most urgent
 
 Items stay until what they're about is fixed. You can dismiss one from its menu, and it stays away until it changes, as the same job failing again does, or snooze it for a day or a week. **Show dismissed** lists them again to bring one back. The inbox keeps itself current while you look at it.
 
-Below are the panel's status, quick actions, which include starting a new resource of the kinds you may create, and recent activity across the server.
+Below are the panel's status, which names the health checks that fail and counts those that pass, quick actions, the things to start in the modules that are on, such as a site, a mail domain or a DNS zone, and a new resource of the kinds you may create, and recent activity across the server.
 
 ## Resources
 

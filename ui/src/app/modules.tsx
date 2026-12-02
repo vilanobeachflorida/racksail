@@ -321,6 +321,28 @@ export function moduleCommands(
   );
 }
 
+/**
+ * Up to count of the commands that start something new, for the home
+ * screen: each module's first, in the modules' order, then each one's
+ * second, and so on, so that no one module fills the card.
+ */
+export function startCommands(
+  modules: readonly ShellModule[],
+  allowed: Allowed,
+  count: number,
+): ResolvedCommand[] {
+  const starts = modules.map((module) => moduleCommands([module], allowed).filter((c) => c.start));
+  const picked: ResolvedCommand[] = [];
+  for (let round = 0; picked.length < count; round++) {
+    const next = starts.flatMap((commands) => commands.slice(round, round + 1));
+    if (next.length === 0) {
+      break;
+    }
+    picked.push(...next.slice(0, count - picked.length));
+  }
+  return picked;
+}
+
 /** Whether what is added to some kinds' resources, or "*" for every kind's, is added to a kind's. */
 function forKind(kinds: readonly string[], kind: string): boolean {
   return kinds.includes("*") || kinds.includes(kind);
