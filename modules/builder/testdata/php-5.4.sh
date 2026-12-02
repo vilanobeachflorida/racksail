@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds PHP 5.4.45 for linux/amd64; recipe 8a50e857663cd209a9bf2a21cdfd22a533802ba237ebde53651890e564f836db.
+# Builds PHP 5.4.45 for linux/amd64; recipe e3e304847aee0603d43dd023b22c751271a25e800fbd4269a42b6caf0b9c2b7b.
 # Written by Racksail's builder; it runs in a Debian jessie build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/builds/8a50e857663cd209a9bf2a21cdfd22a533802ba237ebde53651890e564f836db
+PREFIX=/opt/racksail/runtimes/builds/e3e304847aee0603d43dd023b22c751271a25e800fbd4269a42b6caf0b9c2b7b
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -13,7 +13,7 @@ step() { printf '==> %s\n' "$*"; }
 
 step 'Unpacking PHP 5.4.45'
 mkdir -p "$WORK/php"
-cp -R "$SRC/php/." "$WORK/php"/
+cp -R --preserve=timestamps "$SRC/php/." "$WORK/php"/
 mkdir -p /build/tmp/compat/include "/build/tmp/compat/lib/$MULTIARCH"
 for h in gmp.h; do
 	if [ -e "/usr/include/$MULTIARCH/$h" ]; then ln -sf "/usr/include/$MULTIARCH/$h" /build/tmp/compat/include/$h; fi
@@ -45,7 +45,7 @@ mkdir -p "$PREFIX/etc/conf.d"
 cp php.ini-production "$PREFIX/etc/php.ini"
 step 'Building opcache 7.0.5'
 mkdir -p "$WORK/pecl/opcache"
-cp -R "$SRC/pecl-opcache/." "$WORK/pecl/opcache"/
+cp -R --preserve=timestamps "$SRC/pecl-opcache/." "$WORK/pecl/opcache"/
 cd "$(find "$WORK/pecl/opcache" -maxdepth 3 -name config.m4 | awk '{ print length($0), $0 }' | sort -n | head -n 1 | cut -d' ' -f2- | xargs dirname)"
 "$PREFIX/bin/phpize"
 ./configure --with-php-config="$PREFIX/bin/php-config"
@@ -53,7 +53,7 @@ make -j"$JOBS"
 make install
 step 'Building sodium 1.0.7'
 mkdir -p "$WORK/pecl/sodium"
-cp -R "$SRC/pecl-sodium/." "$WORK/pecl/sodium"/
+cp -R --preserve=timestamps "$SRC/pecl-sodium/." "$WORK/pecl/sodium"/
 cd "$(find "$WORK/pecl/sodium" -maxdepth 3 -name config.m4 | awk '{ print length($0), $0 }' | sort -n | head -n 1 | cut -d' ' -f2- | xargs dirname)"
 "$PREFIX/bin/phpize"
 ./configure --with-php-config="$PREFIX/bin/php-config"
@@ -116,7 +116,7 @@ is_glibc() {
 }
 find "$PREFIX" -type f ! -path "$LIBS/*" > "$WORK/files"
 while read -r f; do
-	file -b "$f" | grep -q '^ELF' || continue
+	file -b "$f" | grep -qE '^ELF [^,]*(executable|shared object), .*dynamically linked' || continue
 	ldd "$f" 2>/dev/null | awk '$2 == "=>" && $3 ~ /^\// { print $3 }' | while read -r lib; do
 		name="$(basename "$lib")"
 		is_glibc "$name" && continue

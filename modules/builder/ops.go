@@ -1021,6 +1021,10 @@ func BuildCommand(p BuildPlan, jobs, memoryMB, minutes int) system.Command {
 		"BindPaths="+work+"/tmp:/build/tmp",
 		"BindPaths="+work+"/prefix:"+scriptPrefix(p),
 		"WorkingDirectory=/build/tmp",
+		// The roots of releases before Debian 12 keep their commands in
+		// /bin and /sbin, which systemd's default PATH leaves out on a
+		// host with a merged /usr.
+		"Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 		"Environment=RACKSAIL_JOBS="+strconv.Itoa(jobs),
 		"PrivateNetwork=yes", "PrivateTmp=yes", "PrivateDevices=yes", "ProtectHome=yes", "ProtectSystem=strict",
 		"NoNewPrivileges=yes", "ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ProtectKernelLogs=yes",
