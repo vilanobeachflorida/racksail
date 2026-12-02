@@ -82,7 +82,7 @@ test/                    end-to-end harness and fixtures
 - Use CSS logical properties (`margin-inline-start`, not `margin-left`) so right-to-left works.
 - Keyboard first: every action is reachable by keyboard and from the command bar. Visible focus rings everywhere.
 - WCAG 2.2 AA. axe runs in CI.
-- Loading uses skeletons, not spinners. Optimistic updates where safe. Live data over SSE, never polling.
+- Loading uses skeletons, not spinners. Optimistic updates where safe. Live data over SSE, never polling: screens and cards subscribe to the live client in `ui/src/lib/live.tsx` and never read on a timer. Only the client itself, when HTTP/1.1 leaves the browser too few connections for every stream, has the subscribers of a stream it can't connect read their data again every 30 seconds until it connects ([internals.md](internals.md#the-web-ui)).
 - Copy follows the voice in the brand guidelines: sentence case, plain words, no "please", errors say what happened and what to do.
 - Screens are lazy-loaded per module. Bundle budget: the first screen, the shell and what the home screen loads with it, under 250 KB compressed.
 - Module budgets: what a module's rest loads with its words, beyond what the shell has, under 20 KB compressed, and what each screen, card, tab or settings page it loads lazily adds beyond the shell and the rest, with the words it may load as it renders, under 200 KB. `npm run build` fails when one is over, as it does for the first screen.

@@ -199,7 +199,7 @@
   "containers.logs.filter": "Filter",
   "containers.logs.empty": "Nothing written yet",
   "containers.logs.emptyHelp": "Lines the containers write to their output show here as they come.",
-  "containers.logs.status": "{status, select, open {Live} retrying {Reconnecting…} other {Connecting…}}",
+  "containers.logs.status": "{status, select, open {Live} retrying {Reconnecting…} waiting {Waiting for a connection} other {Connecting…}}",
   "containers.logs.label": "Output of {name}",
   "containers.logs.pause": "Pause",
   "containers.logs.resume": "Resume",

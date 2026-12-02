@@ -77,10 +77,14 @@ export default function LogsTab({ kind, resource }: ResourceContext) {
         setLines((l) => appendLines(l, more));
       }
     },
-    // The stream starts again with the last lines, so what was kept goes.
-    () => {
-      setLines([]);
-      setWaiting([]);
+    // A stream that connects again starts with the last lines, so what was
+    // kept goes; one waiting for a connection sends nothing yet, so the
+    // lines stay until it connects.
+    (reason) => {
+      if (reason !== "waiting") {
+        setLines([]);
+        setWaiting([]);
+      }
     },
   );
   const count = lines.length;

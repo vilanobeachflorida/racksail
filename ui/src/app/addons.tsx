@@ -66,16 +66,27 @@ const entriesStream = "/api/v1/addons/entries/stream" satisfies keyof paths;
  * or going off, on its own after a crash loop too. The stream sends the
  * person's entries whole as it opens, so after every reconnect too, and
  * whenever they change; a read still under way is dropped, since it may
- * answer with what was there before. The shell mounts it once.
+ * answer with what was there before. While the stream waits for a
+ * connection the browser can spare, the entries are read again every so
+ * often instead. The shell mounts it once.
  */
 export function AddonEntriesWatch() {
   const queryClient = useQueryClient();
-  useLiveEvents<Schemas["EntriesChange"]>(entriesStream, ["entries"], (event) => {
-    const entries = event.data.entries ?? noEntries;
-    void queryClient
-      .cancelQueries({ queryKey: addonEntriesKey, exact: true })
-      .then(() => queryClient.setQueryData(addonEntriesKey, entries));
-  });
+  useLiveEvents<Schemas["EntriesChange"]>(
+    entriesStream,
+    ["entries"],
+    (event) => {
+      const entries = event.data.entries ?? noEntries;
+      void queryClient
+        .cancelQueries({ queryKey: addonEntriesKey, exact: true })
+        .then(() => queryClient.setQueryData(addonEntriesKey, entries));
+    },
+    (reason) => {
+      if (reason === "waiting") {
+        void queryClient.invalidateQueries({ queryKey: addonEntriesKey, exact: true });
+      }
+    },
+  );
   return null;
 }
 

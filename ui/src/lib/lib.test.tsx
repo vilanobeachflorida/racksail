@@ -14,6 +14,7 @@ import {
   LiveClient,
   LiveProvider,
   matchesEventType,
+  pageProtocol,
   upsertById,
   useLiveQuery,
 } from "./live";
@@ -199,6 +200,21 @@ describe("JSON Schema validation", () => {
 });
 
 describe("live data", () => {
+  /** A live client that keeps at most so many streams open, and has the others read again often. */
+  function limitedLive(maxConnections: number) {
+    const sources: FakeEventSource[] = [];
+    const live = new LiveClient({
+      open: (url) => {
+        const source = new FakeEventSource(url);
+        sources.push(source);
+        return source as unknown as EventSource;
+      },
+      maxConnections,
+      pollInterval: 20,
+    });
+    return { live, sources };
+  }
+
   function wrapper(live = fakeLive()) {
     const client = testQueryClient();
     return {
@@ -288,10 +304,10 @@ describe("live data", () => {
   it("shares one connection per stream and reconnects when the server refuses it", async () => {
     const { live, sources } = fakeLive();
     const seen: string[] = [];
-    const resets: number[] = [];
+    const resets: string[] = [];
     const off1 = live.subscribe("/s", ["a"], {
       onEvent: (e) => seen.push(`1:${e.type}:${String(e.data)}`),
-      onReset: () => resets.push(1),
+      onReset: (reason) => resets.push(reason),
     });
     const off2 = live.subscribe("/s", ["a", "b"], {
       onEvent: (e) => seen.push(`2:${e.type}:${String(e.data)}`),
@@ -308,10 +324,10 @@ describe("live data", () => {
     await waitFor(() => expect(sources).toHaveLength(2));
     expect(sources[1]?.url).toBe("/s");
     sources[1]?.open();
-    expect(resets).toEqual([1]);
+    expect(resets).toEqual(["reconnect"]);
     // The server says the client fell behind.
     sources[1]?.emit("resync", { reason: "lagging" });
-    expect(resets).toEqual([1, 1]);
+    expect(resets).toEqual(["reconnect", "resync"]);
     expect(seen).toHaveLength(3);
     off1();
     off2();
@@ -371,23 +387,21 @@ describe("live data", () => {
     expect(connectionLimit("h3")).toBe(Number.POSITIVE_INFINITY);
   });
 
+  it("takes a page served over TLS whose browser doesn't say how for HTTP/2, which the panel speaks there", () => {
+    expect(connectionLimit(pageProtocol("", "https:"))).toBe(Number.POSITIVE_INFINITY);
+    expect(connectionLimit(pageProtocol("", "http:"))).toBe(4);
+    expect(pageProtocol("http/1.1", "https:")).toBe("http/1.1");
+    expect(pageProtocol("h3", "https:")).toBe("h3");
+  });
+
   it("gives the streams asked for last the connections there are and has the rest read again", async () => {
-    const sources: FakeEventSource[] = [];
-    const live = new LiveClient({
-      open: (url) => {
-        const source = new FakeEventSource(url);
-        sources.push(source);
-        return source as unknown as EventSource;
-      },
-      maxConnections: 2,
-      pollInterval: 20,
-    });
+    const { live, sources } = limitedLive(2);
     const resets: string[] = [];
     const statuses: string[] = [];
     const follow = (url: string) =>
       live.subscribe(url, ["e"], {
         onEvent: () => {},
-        onReset: () => resets.push(url),
+        onReset: (reason) => resets.push(`${url} ${reason}`),
         onStatus: (status) => url === "/a" && statuses.push(status),
       });
     const open = () => sources.filter((s) => !s.closed).map((s) => s.url);
@@ -397,12 +411,13 @@ describe("live data", () => {
       source.open();
     }
     const offC = follow("/c");
-    // A third stream takes the connection of the one asked for first.
+    // A third stream takes the connection of the one asked for first,
+    // which says it waits rather than that it's connecting.
     expect(open()).toEqual(["/b", "/c"]);
-    expect(statuses.at(-1)).toBe("connecting");
+    expect(statuses.at(-1)).toBe("waiting");
     // Meanwhile its subscribers read their data again every so often.
-    await waitFor(() => expect(resets.filter((url) => url === "/a").length).toBeGreaterThan(1));
-    expect(resets.filter((url) => url !== "/a")).toEqual([]);
+    await waitFor(() => expect(resets.filter((r) => r === "/a waiting").length).toBeGreaterThan(1));
+    expect(resets.filter((r) => r !== "/a waiting")).toEqual([]);
     // Asked for again, it gets a connection back from the one that waited least.
     follow("/a");
     expect(open()).toEqual(["/c", "/a"]);
@@ -412,9 +427,56 @@ describe("live data", () => {
     expect(open()).toEqual(["/a", "/b"]);
     const before = resets.length;
     sources.at(-1)?.open();
-    expect(resets.slice(before)).toEqual(["/b"]);
+    expect(resets.slice(before)).toEqual(["/b reconnect"]);
     live.close();
     expect(open()).toEqual([]);
+  });
+
+  it("has a stream that waits before it ever opened read again once it connects", () => {
+    const { live, sources } = limitedLive(1);
+    const resets: string[] = [];
+    const statuses: string[] = [];
+    live.subscribe("/a", ["e"], {
+      onEvent: () => {},
+      onReset: (reason) => resets.push(reason),
+      onStatus: (status) => statuses.push(status),
+    });
+    // Another stream is asked for before the first one opens.
+    const offB = live.subscribe("/b", ["e"], { onEvent: () => {} });
+    expect(statuses.at(-1)).toBe("waiting");
+    offB();
+    sources.at(-1)?.open();
+    // What happened while it waited didn't reach it.
+    expect(statuses.at(-1)).toBe("open");
+    expect(resets).toEqual(["reconnect"]);
+    live.close();
+  });
+
+  it("reads a live query again while its stream waits for a connection", async () => {
+    const limited = limitedLive(1);
+    const { Wrapper } = wrapper(limited);
+    let calls = 0;
+    const { result } = renderHook(
+      () =>
+        useLiveQuery<number, string>({
+          queryKey: ["count"],
+          queryFn: async () => ++calls,
+          stream: { url: "/api/v1/events/stream", types: ["event"] },
+          apply: () => undefined,
+        }),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => expect(result.current.data).toBe(1));
+    expect(result.current.liveStatus).toBe("connecting");
+    const off = limited.live.subscribe("/api/v1/inbox/stream", ["changed"], { onEvent: () => {} });
+    await waitFor(() => expect(result.current.liveStatus).toBe("waiting"));
+    await waitFor(() => expect(result.current.data).toBeGreaterThan(2));
+    off();
+    await waitFor(() => expect(result.current.liveStatus).toBe("connecting"));
+    const settled = calls;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    // Connected again, it no longer reads on a timer.
+    expect(calls).toBe(settled);
   });
 
   it("reads a live query again after a reconnect", async () => {

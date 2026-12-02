@@ -3,8 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { Job } from "@/lib/changes";
 import { shellMessages } from "@/lib/i18n";
+import { LiveClient } from "@/lib/live";
 import { axeTimeout, axeViolations } from "@/test/axe";
-import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
+import { FakeEventSource, fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import { webhookKind } from "@/test/resources";
 
 const failed: Job = {
@@ -138,6 +139,47 @@ describe("the jobs screens", () => {
     });
     expect(await screen.findByText("Wrote the settings")).toBeInTheDocument();
     expect(await screen.findByText("Done")).toBeInTheDocument();
+  });
+
+  it("read a running job and its log while its stream waits for a connection", async () => {
+    const sources: FakeEventSource[] = [];
+    const live = new LiveClient({
+      open: (url) => {
+        const source = new FakeEventSource(url);
+        sources.push(source);
+        return source as unknown as EventSource;
+      },
+      maxConnections: 1,
+      pollInterval: 20,
+    });
+    let now: Job = running;
+    const { api } = panel({
+      "GET /api/v1/jobs/job_running": () => json(now),
+      "GET /api/v1/jobs/job_running/logs": () =>
+        json({
+          lines: [
+            { seq: 1, time: "2026-10-15T12:01:02Z", level: "INFO", message: "Wrote the settings" },
+          ],
+        }),
+    });
+    renderShell({ modules: [], messages: shellMessages, path: "/jobs/job_running", api, live });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Update webhook" }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(sources.some((s) => s.url === "/api/v1/jobs/job_running/stream")).toBe(true),
+    );
+    // A stream asked for since takes the one connection there is.
+    live.subscribe("/api/v1/other/stream", ["changed"], { onEvent: () => {} });
+    expect(await screen.findByText("Wrote the settings")).toBeInTheDocument();
+    now = {
+      ...running,
+      state: "succeeded",
+      progress: { done: 3, total: 3 },
+      finishedAt: "2026-10-15T12:01:05Z",
+    };
+    expect(await screen.findByText("Done")).toBeInTheDocument();
+    expect(screen.getByText("Wrote the settings")).toBeInTheDocument();
   });
 
   it("say when a job doesn't exist", async () => {

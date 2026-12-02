@@ -18,10 +18,20 @@ export interface LiveEvent<T = unknown> {
 }
 
 /**
- * Whether a stream's events reach its subscribers: "connecting" also while
- * it waits for a connection the browser can spare.
+ * Whether a stream's events reach its subscribers. A stream "waiting" has
+ * no connection until the browser can spare one, which may take a while:
+ * its subscribers show what they have, and read it again every so often.
  */
-export type LiveStatus = "connecting" | "open" | "retrying";
+export type LiveStatus = "connecting" | "open" | "retrying" | "waiting";
+
+/**
+ * Why a stream's subscribers should read their data again: the stream
+ * connected again after a break ("reconnect"), the server said the client
+ * fell behind ("resync"), or the stream is waiting for a connection, and
+ * its events don't come ("waiting"). Only a reconnect sends what a stream
+ * sends as it opens, such as the last lines of a log.
+ */
+export type ResetReason = "reconnect" | "resync" | "waiting";
 
 type EventSourceFactory = (url: string) => EventSource;
 
@@ -30,11 +40,10 @@ export interface LiveHandlers {
   onEvent: (event: LiveEvent) => void;
   onStatus?: (status: LiveStatus) => void;
   /**
-   * Events may have been missed: the stream connected again after a break,
-   * the server said the client fell behind, or the stream is waiting for a
-   * connection. Data kept current by the stream should be read again.
+   * Events may have been missed, for the reason given. Data kept current
+   * by the stream should be read again.
    */
-  onReset?: () => void;
+  onReset?: (reason: ResetReason) => void;
 }
 
 interface Subscriber extends LiveHandlers {
@@ -92,10 +101,24 @@ export function connectionLimit(protocol: string): number {
   return /^h[23]/.test(protocol) ? Number.POSITIVE_INFINITY : 4;
 }
 
-/** The protocol the page was loaded over, or "" where the browser doesn't say. */
-function pageProtocol(): string {
+/**
+ * The protocol a page was loaded over, given what the browser reports and
+ * the page's scheme. A browser that reports nothing, as some don't, loaded
+ * a page served over TLS with HTTP/2, which the panel and the edge both
+ * speak there; without TLS browsers speak only HTTP/1.1.
+ */
+export function pageProtocol(reported: string, scheme: string): string {
+  if (reported !== "") {
+    return reported;
+  }
+  return scheme === "https:" ? "h2" : "http/1.1";
+}
+
+/** The protocol this page was loaded over. */
+function thisPageProtocol(): string {
   const entries = globalThis.performance?.getEntriesByType?.("navigation") ?? [];
-  return (entries[0] as PerformanceNavigationTiming | undefined)?.nextHopProtocol ?? "";
+  const reported = (entries[0] as PerformanceNavigationTiming | undefined)?.nextHopProtocol ?? "";
+  return pageProtocol(reported, globalThis.location?.protocol ?? "");
 }
 
 const everything = () => true;
@@ -165,10 +188,10 @@ function route(url: string): { connection: string; wants: (data: unknown) => boo
  * resync event from the server, tells subscribers to read their data again.
  *
  * Where the browser can spare fewer connections than there are streams,
- * the streams asked for last get them, as what someone just opened, such
- * as a job's log, matters most. The others wait, their subscribers reading
- * their data again every so often, and connect as after a break once a
- * connection is free.
+ * as over HTTP/1.1, the streams asked for last get them, as what someone
+ * just opened, such as a job's log, matters most. The others wait, saying
+ * so, their subscribers reading their data again every so often, and
+ * connect as after a break once a connection is free.
  */
 export class LiveClient {
   private streams = new Map<string, Stream>();
@@ -182,7 +205,7 @@ export class LiveClient {
   constructor(options: LiveClientOptions = {}) {
     this.open = options.open ?? ((url) => new EventSource(url, { withCredentials: true }));
     this.maxDelay = options.maxDelay ?? 30_000;
-    this.maxConnections = options.maxConnections ?? connectionLimit(pageProtocol());
+    this.maxConnections = options.maxConnections ?? connectionLimit(thisPageProtocol());
     this.pollInterval = options.pollInterval ?? 30_000;
   }
 
@@ -259,11 +282,12 @@ export class LiveClient {
     const ranked = [...this.streams.values()].sort((a, b) => b.wanted - a.wanted);
     const waiting = ranked.slice(this.maxConnections);
     for (const stream of waiting) {
-      if (this.active(stream)) {
-        this.disconnect(stream);
-        stream.reconnect = true;
-        stream.attempt = 0;
-        this.setStatus(stream, "connecting");
+      this.disconnect(stream);
+      // What happens while it waits is missed, whether it was open before or not.
+      stream.reconnect = true;
+      stream.attempt = 0;
+      if (stream.status !== "waiting") {
+        this.setStatus(stream, "waiting");
       }
     }
     for (const stream of ranked.slice(0, this.maxConnections)) {
@@ -280,7 +304,7 @@ export class LiveClient {
       this.poll = setInterval(() => {
         for (const stream of this.streams.values()) {
           if (!this.active(stream)) {
-            this.reset(stream);
+            this.reset(stream, "waiting");
           }
         }
       }, this.pollInterval);
@@ -306,9 +330,9 @@ export class LiveClient {
     }
   }
 
-  private reset(stream: Stream) {
+  private reset(stream: Stream, reason: ResetReason) {
     for (const s of stream.subscribers) {
-      s.onReset?.();
+      s.onReset?.(reason);
     }
   }
 
@@ -325,7 +349,7 @@ export class LiveClient {
       stream.attempt = 0;
       this.setStatus(stream, "open");
       if (stream.reconnect) {
-        this.reset(stream);
+        this.reset(stream, "reconnect");
       }
       stream.reconnect = true;
     });
@@ -360,7 +384,7 @@ export class LiveClient {
         return;
       }
       if (type === resyncEvent) {
-        this.reset(stream);
+        this.reset(stream, "resync");
         return;
       }
       const message = raw as MessageEvent<string>;
@@ -403,14 +427,14 @@ export function useLiveClient(): LiveClient {
 
 /**
  * Calls onEvent for every event of the given types from a stream while the
- * component is mounted, and onReset when events may have been missed, and
- * returns the connection's status. A null URL listens to nothing.
+ * component is mounted, and onReset when events may have been missed, with
+ * why, and returns the connection's status. A null URL listens to nothing.
  */
 export function useLiveEvents<T = unknown>(
   url: string | null,
   types: readonly string[],
   onEvent: (event: LiveEvent<T>) => void,
-  onReset?: () => void,
+  onReset?: (reason: ResetReason) => void,
 ): LiveStatus {
   const client = useLiveClient();
   const [status, setStatus] = useState<LiveStatus>("connecting");
@@ -426,7 +450,7 @@ export function useLiveEvents<T = unknown>(
     return client.subscribe(url, typeKey.split("\n"), {
       onEvent: (event) => handlers.current.onEvent(event as LiveEvent<T>),
       onStatus: setStatus,
-      onReset: () => handlers.current.onReset?.(),
+      onReset: (reason) => handlers.current.onReset?.(reason),
     });
   }, [client, url, typeKey]);
   return status;
@@ -453,9 +477,10 @@ export interface LiveQueryOptions<TData, TEvent, TSelected = TData> {
 /**
  * A query kept current by server-sent events instead of polling: the data
  * loads once, then each event updates the cache in place. When events may
- * have been missed, after a reconnect or a resync, it loads again. A panel
- * that answers the load with 404 doesn't have that data at all, so its
- * stream isn't opened.
+ * have been missed, after a reconnect or a resync, and every so often while
+ * its stream waits for a connection, it loads again. A panel that answers
+ * the load with 404 doesn't have that data at all, so its stream isn't
+ * opened.
  */
 export function useLiveQuery<TData, TEvent = unknown, TSelected = TData>({
   queryKey,
