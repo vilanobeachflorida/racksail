@@ -82,10 +82,13 @@ var reachRules = []reachRule{
 	{on: "web.site", fields: []string{"source.archive.url", "source.git.url", "container.image"}, reach: reachAsks},
 	// Environments are free-form, and their values tell code where to send
 	// mail, errors or data, such as an SMTP relay, an error tracker's DSN
-	// or a database's URL.
-	{on: "web.site", fields: []string{"env"}, reach: reachAsks},
-	{on: "containers.app", fields: []string{"env"}, reach: reachAsks},
-	{on: "containers.stack", fields: []string{"env"}, reach: reachAsks},
+	// or a database's URL. Encrypted variables reach as far and override
+	// the plain ones: they arrive in a change's secrets, which give the
+	// field referring to them a new reference, whether the resource's own
+	// update sets them or an operation sets one of them.
+	{on: "web.site", fields: []string{"env", "secrets"}, reach: reachAsks},
+	{on: "containers.app", fields: []string{"env", "secretEnv"}, reach: reachAsks},
+	{on: "containers.stack", fields: []string{"env", "secretEnv"}, reach: reachAsks},
 	{on: "core.catalog", fields: []string{"url", "mirrors"}, reach: reachAsks},
 	{on: "core.addon", fields: []string{"package"}, reach: reachAsks},
 	{on: "core.account_addon", fields: []string{"package"}, reach: reachAsks},
