@@ -82,6 +82,38 @@ func TestGoModulesOfThisRepository(t *testing.T) {
 	}
 }
 
+// A module replaced with a directory of the repository, as the add-ons'
+// SDK is, is Racksail's own code rather than a dependency.
+func TestGoModulesLeaveOutLocalDirectories(t *testing.T) {
+	if testing.Short() {
+		t.Skip("lists packages with go list")
+	}
+	dir := t.TempDir()
+	files := map[string]string{
+		"go.mod":        "module example.com/addon\n\ngo 1.27\n\nrequire example.com/sdk v0.0.0\n\nreplace example.com/sdk => ../sdk\n",
+		"addon.go":      "package addon\n\nimport _ \"example.com/sdk\"\n",
+		"../sdk/go.mod": "module example.com/sdk\n\ngo 1.27\n",
+		"../sdk/sdk.go": "package sdk\n",
+	}
+	addon := filepath.Join(dir, "addon")
+	for name, data := range files {
+		p := filepath.Join(addon, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mods, err := GoModules(context.Background(), addon, []string{"./..."}, []string{"linux/amd64"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mods) != 0 {
+		t.Errorf("modules = %+v, want none", mods)
+	}
+}
+
 func TestNpmPackages(t *testing.T) {
 	lock := `{
   "name": "example", "lockfileVersion": 3,

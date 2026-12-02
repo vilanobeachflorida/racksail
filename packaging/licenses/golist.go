@@ -25,10 +25,15 @@ type Module struct {
 var Platforms = []string{"linux/amd64", "linux/arm64", "darwin/arm64", "darwin/amd64"}
 
 // GoModules lists the modules the packages matching patterns use on every
-// platform, with tests when tests is set, leaving out the main module and
-// the standard library. It runs in dir, the root of a Go module.
+// platform, with tests when tests is set, leaving out the main module, the
+// standard library and the modules this repository holds itself, which a
+// module replaces with their directory, as the add-ons do with the SDK.
+// Those are Racksail, under its license. It runs in dir, the root of a Go
+// module.
 func GoModules(ctx context.Context, dir string, patterns []string, platforms []string, tests bool) ([]Module, error) {
-	const format = `{{with .Module}}{{if not .Main}}{{with .Replace}}{{.Path}} {{.Version}} {{.Dir}}{{else}}{{$.Module.Path}} {{$.Module.Version}} {{$.Module.Dir}}{{end}}{{end}}{{end}}`
+	// Tabs keep each field in its place when one is empty, as a
+	// directory's version is.
+	const format = "{{with .Module}}{{if not .Main}}{{with .Replace}}{{.Path}}\t{{.Version}}\t{{.Dir}}{{else}}{{$.Module.Path}}\t{{$.Module.Version}}\t{{$.Module.Dir}}{{end}}{{end}}{{end}}"
 	seen := map[string]Module{}
 	for _, p := range platforms {
 		goos, goarch, ok := strings.Cut(p, "/")
@@ -51,16 +56,13 @@ func GoModules(ctx context.Context, dir string, patterns []string, platforms []s
 		}
 		sc := bufio.NewScanner(bytes.NewReader(out))
 		for sc.Scan() {
-			fields := strings.Fields(sc.Text())
-			if len(fields) == 0 {
+			fields := strings.Split(sc.Text(), "\t")
+			if len(fields) != 3 {
 				continue
 			}
-			m := Module{Path: fields[0]}
-			if len(fields) > 1 {
-				m.Version = fields[1]
-			}
-			if len(fields) > 2 {
-				m.Dir = strings.Join(fields[2:], " ")
+			m := Module{Path: fields[0], Version: fields[1], Dir: fields[2]}
+			if localDir(m.Path) {
+				continue
 			}
 			seen[m.Path+"@"+m.Version] = m
 		}
@@ -71,6 +73,13 @@ func GoModules(ctx context.Context, dir string, patterns []string, platforms []s
 	}
 	sort.Slice(mods, func(i, j int) bool { return mods[i].Path < mods[j].Path })
 	return mods, nil
+}
+
+// localDir reports whether a replacement names a directory rather than a
+// module, which go.mod spells as an absolute path or one starting with ./
+// or ../.
+func localDir(path string) bool {
+	return filepath.IsAbs(path) || strings.HasPrefix(path, "./") || strings.HasPrefix(path, "../")
 }
 
 // licenseFile matches the names modules keep their licenses under.
