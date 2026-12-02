@@ -98,10 +98,12 @@ func (p *people) Members(ctx context.Context, account store.ID) ([]auth.Director
 func (p *people) SSHKeys(ctx context.Context, user store.ID) ([]auth.SSHKey, error) { return nil, nil }
 
 // signedIn signs in requests with the session cookie of one person, and
-// with tokens, when it has some, as they are.
+// with tokens and the cookies of other sessions, when it has some, as they
+// are.
 type signedIn struct {
-	actor  *auth.Actor
-	tokens map[string]*auth.Actor
+	actor    *auth.Actor
+	tokens   map[string]*auth.Actor
+	sessions map[string]*auth.Actor
 }
 
 const adaSession = "racksail_session=ada"
@@ -112,6 +114,9 @@ func (s signedIn) Authenticate(ctx context.Context, r *http.Request) (*auth.Acto
 			return a.Clone(), nil
 		}
 		return nil, auth.ErrTokenInvalid.New()
+	}
+	if a, ok := s.sessions[r.Header.Get("Cookie")]; ok {
+		return a.Clone(), nil
 	}
 	if r.Header.Get("Cookie") != adaSession {
 		return nil, nil

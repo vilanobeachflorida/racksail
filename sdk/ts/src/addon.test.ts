@@ -45,7 +45,7 @@ function helper(): { addon: Addon; seen: unknown[] } {
     (call) => ({ steps: [writeFile("Write the note", join(call.dir, "note.txt"), call.resource.spec.text)] }),
     (call) => ({ status: { written: call.results?.length ?? 0 } }),
   );
-  addon.route("GET", "/sites/{id}/hello", "Say hello", (req) => ({ site: req.params["id"], to: req.actor?.name }));
+  addon.route("GET", "/sites/{id}/hello", "Say hello", (req) => ({ site: req.params["id"], to: req.actor?.name, permissions: req.actor?.permissions }));
   addon.route("POST", "/notes", "Keep a note", (req) => {
     const note = req.json<{ text: string }>();
     seen.push(["note", note]);
@@ -241,6 +241,11 @@ describe("an add-on", () => {
   test("serves routes and screens", async () => {
     const res = await panel.request("GET", "/sites/site_01/hello");
     assert.deepEqual([res.status, JSON.parse(res.body.toString())], [200, { site: "site_01", to: "ada" }]);
+    // A token narrowed to some permissions comes with them, to be held to.
+    const narrowed = await panel.request("GET", "/sites/site_01/hello", undefined, {
+      type: "token", id: "tok_test", name: "guard scans", user: "user_test", source: "api", permissions: ["dns.*", "core.addon.use"],
+    });
+    assert.deepEqual(JSON.parse(narrowed.body.toString()), { site: "site_01", to: "guard scans", permissions: ["dns.*", "core.addon.use"] });
     const screen = await panel.screen("overview.html");
     assert.deepEqual([screen.status, screen.body.toString(), screen.headers["content-type"]], [200, "<p>/overview.html</p>", "text/html; charset=utf-8"]);
   });

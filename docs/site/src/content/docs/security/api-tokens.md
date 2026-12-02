@@ -52,6 +52,10 @@ A token kept to some permissions, such as `web.*`, or to some accounts, sees no 
 
 One thing a token can always do is revoke itself, whatever its permissions, so a token that leaked can be stopped by whoever has it, such as with `racksail logout --revoke`. It can't revoke your other tokens.
 
+## Tokens and add-ons
+
+An add-on's [API routes and screens](../../addons/ui-extensions/#api-routes) do what the add-on says, so the panel can't tell which of a token's permissions they need. A token kept to some permissions uses them only when its permissions include `core.addon.use`, or a pattern that covers it, such as `core.addon.*`; an **Only look** token doesn't. No role needs to be given it: it only lets a token that is kept to some permissions use add-ons as you may. The add-on is told the permissions the token was kept to and holds it to them in what it serves. A token kept to some accounts uses only the add-ons of those accounts, never one a server admin installed for the whole server. Any other request for an add-on's route or screen answers `404`, as for an add-on you may not use.
+
 ## Keep track of tokens
 
 **Settings → API tokens** lists your tokens with what each may do, when it expires, and when and from where it was last used. A token you don't recognize, or one that's no longer used, is worth revoking: **Revoke** stops it at once, for every program that has it. Making a token also sends you a security alert, so one you didn't make doesn't go unnoticed.

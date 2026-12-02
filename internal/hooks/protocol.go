@@ -289,7 +289,9 @@ func ProtocolDocument() ([]byte, error) {
 	})
 	forwarded := []*huma.Param{
 		{Name: "path", In: "path", Required: true, Description: "The rest of the path", Schema: &huma.Schema{Type: "string"}},
-		{Name: "Racksail-Actor", In: "header", Description: "Who is asking, as JSON: type, id, name, user and source. The panel signed them in and checked they may use the add-on", Schema: &huma.Schema{Type: "string"}},
+		{Name: "Racksail-Actor", In: "header", Description: "Who is asking, as JSON: type, id, name, user and source, with impersonator and impersonatorName " +
+			"while someone views the panel as the person, and permissions, the permission names and patterns an API token was narrowed to. " +
+			"The panel signed them in and checked they may use the add-on; what they may do with it is the add-on's to decide, a token only within its permissions", Schema: &huma.Schema{Type: "string"}},
 		{Name: "Racksail-Request-Id", In: "header", Description: "The ID of the panel request this one comes from, for the add-on's logs", Schema: &huma.Schema{Type: "string"}},
 	}
 	for _, m := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {

@@ -428,6 +428,26 @@ func SelfAllowed(actor *Actor, perm Permission) bool {
 	return perm == PermUserRead || (actor.Type == ActorUser && actor.Impersonator == "")
 }
 
+// PermAddonUse is what an API token narrowed to some permissions must name,
+// as it is or by a pattern such as core.addon.*, to use add-ons' routes and
+// screens. Whoever may use an add-on needs no grant of it, so no role
+// carries it and the permission matrix leaves it out.
+const PermAddonUse Permission = "core.addon.use"
+
+// AddonsAllowed reports whether what an API token was narrowed to lets the
+// actor use an add-on's routes and screens, which do what the add-on says,
+// so the panel can't hold them to the token's other permissions: a token
+// narrowed to some permissions only when they include PermAddonUse, and one
+// narrowed to some accounts only their add-ons, never those of the whole
+// server. Everyone else passes; whether they may use the add-on is for its
+// scope to say.
+func AddonsAllowed(actor *Actor, serverWide bool) bool {
+	if actor == nil || (serverWide && len(actor.Accounts) > 0) {
+		return false
+	}
+	return len(actor.Limit) == 0 || matchAny(actor.Limit, string(PermAddonUse))
+}
+
 // ownUser reports whether the actor may use perm on target because target
 // is their own user.
 func ownUser(actor *Actor, perm Permission, target Target) bool {

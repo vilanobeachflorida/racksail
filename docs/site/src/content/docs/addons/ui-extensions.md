@@ -49,7 +49,7 @@ routes:
 
 A manifest with a tab or a column that names no `kind`, or a column whose `path` isn't one of its `GET` routes, is refused, so every entry an add-on declares has somewhere to show.
 
-The runtime attaches the entries while the add-on is on, and takes them away when it's turned off, removed or stopped by safe mode, so they come and go with it. `GET /api/v1/addons/entries` lists the entries of every add-on the person asking may use, with the add-on each belongs to; `?point=ui.tab` narrows it to one type. Everyone signed in may use an add-on a server admin installed, and an account's add-on is for those who may see that account's add-ons. `GET /api/v1/addons/entries/stream` sends the same entries as Server-Sent Events, all of them as it opens and again whenever they change, so the panel shows an add-on's entries as soon as it runs and takes them away as soon as it stops, whoever installed, turned off or removed it.
+The runtime attaches the entries while the add-on is on, and takes them away when it's turned off, removed or stopped by safe mode, so they come and go with it. `GET /api/v1/addons/entries` lists the entries of every add-on the person asking may use, with the add-on each belongs to; `?point=ui.tab` narrows it to one type. Everyone signed in may use an add-on a server admin installed, and an account's add-on is for those who may see that account's add-ons. An [API token](../../security/api-tokens/#tokens-and-add-ons) kept to some permissions uses add-ons only when they include `core.addon.use`, and one kept to some accounts only those accounts' add-ons. `GET /api/v1/addons/entries/stream` sends the same entries as Server-Sent Events, all of them as it opens and again whenever they change, so the panel shows an add-on's entries as soon as it runs and takes them away as soon as it stops, whoever installed, turned off or removed it.
 
 ### Columns
 
@@ -78,7 +78,7 @@ A screen is a page the add-on serves itself at `GET /ui/<path>` on its socket, a
 
 A frame's address works while the screen is in use, for half an hour after its last request and twelve hours at most, and stops when the add-on is turned off or stops, once the person who opened it is turned off or may no longer use the add-on, and once what they opened it with stops working: when they sign out or their session is ended, or the API token they used is revoked or expires. Opening the screen again gives it a new one. What a frame asks for doesn't count as the person's activity: a screen that keeps calling its routes doesn't keep their session from ending once they leave the panel idle. A person keeps 16 frames open at most, and opening another closes their own used longest ago, never someone else's. A card's frame is 12rem tall and a tab's 24rem, and a screen that an entry opens fills the panel's screen.
 
-The request reaches the add-on with `Racksail-Actor`, who is looking, as JSON with their `type`, `id`, `name`, `user` and `source`, and `Racksail-Request-Id`, the panel's ID for the request, for the add-on's logs. The person's cookies and credentials stay with the panel. Of the headers the add-on answers with, the panel keeps only those of the content's type, language and caching, so the frame's Content Security Policy is always the panel's.
+The request reaches the add-on with `Racksail-Actor`, who is looking, as JSON with their `type`, `id`, `name`, `user` and `source`, `impersonator` and `impersonatorName` while someone views the panel as them, and `permissions`, what an API token was kept to, and `Racksail-Request-Id`, the panel's ID for the request, for the add-on's logs. The person's cookies and credentials stay with the panel. Of the headers the add-on answers with, the panel keeps only those of the content's type, language and caching, so the frame's Content Security Policy is always the panel's.
 
 ## API routes
 
@@ -99,7 +99,7 @@ The panel serves them under `/api/v1/addons/<id>/`, here `GET /api/v1/addons/sit
 - the person is signed in, by a session or an API token, and may use the add-on, as for entries, or it comes from the frame of one of the add-on's screens, as the person who opened it;
 - the method and the path match a route the manifest declares. Anything else answers `404` without reaching the add-on.
 
-As with screens, the add-on learns who asks from `Racksail-Actor` and never sees their credentials. It decides itself what that person may do with what it serves, and changes it makes on their behalf go through its own API access, with its own [permissions](../permissions/). Bodies, both ways, are limited to 8 MiB, and an add-on that doesn't answer gives `addons.unreachable`.
+As with screens, the add-on learns who asks from `Racksail-Actor` and never sees their credentials. It decides itself what that person may do with what it serves, a token only within its `permissions`, which are the panel's permission names and patterns, such as `dns.*` or `*.read`; to judge a person by their roles, an add-on that may read users reads theirs. Changes it makes on their behalf go through its own API access, with its own [permissions](../permissions/). Bodies, both ways, are limited to 8 MiB, and an add-on that doesn't answer gives `addons.unreachable`.
 
 ## Words and look
 

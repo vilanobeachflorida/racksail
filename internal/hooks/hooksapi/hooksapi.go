@@ -475,7 +475,8 @@ func followEntries(ctx context.Context, svc *modules.Services, r *hooks.Runner, 
 
 // mayUse reports whether an actor may use an add-on: everyone signed in
 // may use a server's add-ons, and an account's add-on those who may see
-// the account's add-ons.
+// the account's add-ons, but an API token only as far as its narrowing
+// lets it use add-ons at all.
 func mayUse(ctx context.Context, svc *modules.Services, actor *auth.Actor, inst string) bool {
 	if svc.Addons == nil {
 		return false
@@ -484,7 +485,11 @@ func mayUse(ctx context.Context, svc *modules.Services, actor *auth.Actor, inst 
 	if !ok {
 		return false
 	}
-	if grants.Scope.Level == store.ScopeServer || grants.Scope.Level == "" {
+	serverWide := grants.Scope.Level == store.ScopeServer || grants.Scope.Level == ""
+	if !auth.AddonsAllowed(actor, serverWide) {
+		return false
+	}
+	if serverWide {
 		return true
 	}
 	if svc.Authorizer == nil {

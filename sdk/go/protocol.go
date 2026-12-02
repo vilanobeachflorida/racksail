@@ -34,6 +34,11 @@ type Actor struct {
 	// the person.
 	Impersonator     string `json:"impersonator,omitempty"`
 	ImpersonatorName string `json:"impersonatorName,omitempty"`
+	// Permissions are the permission names and patterns an API token was
+	// narrowed to, such as dns.* or *.read, which the add-on's routes and
+	// screens hold the token to; empty when it wasn't narrowed. Only
+	// requests for routes and screens carry them.
+	Permissions []string `json:"permissions,omitempty"`
 }
 
 // Scope levels: who a resource belongs to.
