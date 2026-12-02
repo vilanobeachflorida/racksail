@@ -948,6 +948,92 @@ describe("the updates page", () => {
     expect(calls).toEqual(['install ?dryRun=true {"version":"1.3.0"}']);
   });
 
+  it("asks for the release's name, not an id, before upgrading Debian", async () => {
+    const user = userEvent.setup();
+    const api = fakeApi({
+      ...shell,
+      "GET /api/v1/kinds": () =>
+        json({
+          kinds: [
+            {
+              name: "core.update_settings",
+              module: "core",
+              title: "Update settings",
+              plural: "update-settings",
+              prefix: "upd",
+              scope: "server",
+              actions: [
+                {
+                  name: "upgrade_os",
+                  title: "Upgrade Debian",
+                  summary: "Upgrade Debian to its next major release",
+                  risk: "critical",
+                },
+              ],
+              ui: { titleField: "channel", hidden: true },
+            },
+          ],
+        }),
+      "GET /api/v1/core/update-settings": () =>
+        json({
+          items: [
+            {
+              id: "upd_01m8t9hfx6fmsvr5yfwca8bs1y",
+              kind: "core.update_settings",
+              revision: 2,
+              generation: 1,
+              scope: { level: "server" },
+              createdAt: "2026-10-15T12:00:00Z",
+              updatedAt: "2026-10-15T12:00:00Z",
+              spec: { channel: "stable" },
+              status: {
+                running: "1.2.0",
+                os: { codename: "trixie", version: "13", next: "forky" },
+              },
+            },
+          ],
+        }),
+      "POST /api/v1/core/update-settings/upd_01m8t9hfx6fmsvr5yfwca8bs1y/actions/upgrade_os": () =>
+        json(
+          preview("Upgrade Debian to forky", {
+            risk: "critical",
+            snapshot: true,
+            changes: [
+              {
+                op: "action",
+                action: "upgrade_os",
+                kind: "core.update_settings",
+                id: "upd_01m8t9hfx6fmsvr5yfwca8bs1y",
+                scope: { level: "server" },
+                source: { type: "request" },
+                before: { channel: "stable" },
+                after: { channel: "stable" },
+              },
+            ],
+            effects: [{ type: "package", action: "update-index", target: "apt" }],
+          }),
+        ),
+    });
+    renderShell({ modules: [], messages: shellMessages, api, path: "/settings/updates" });
+    await user.click(await screen.findByRole("button", { name: "Preview upgrading to forky" }));
+    const dialog = await screen.findByRole("dialog");
+    // The action and the update settings in words, by their channel, with
+    // no id to read.
+    expect(await within(dialog).findByText("Upgrade Debian")).toBeInTheDocument();
+    expect(within(dialog).getByText("Update settings")).toBeInTheDocument();
+    expect(await within(dialog).findByText("stable")).toBeInTheDocument();
+    expect(within(dialog).getByText("Update index")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/upd_01m8|upgrade_os|update-index/)).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Apply" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Upgrade Debian to forky?" });
+    expect(confirm).toHaveTextContent("Type forky to confirm");
+    expect(confirm).toHaveTextContent("It removes no data. A snapshot is taken first.");
+    const upgrade = within(confirm).getByRole("button", { name: "Upgrade Debian to forky" });
+    expect(upgrade).toBeDisabled();
+    await user.type(within(confirm).getByRole("textbox"), "forky");
+    expect(upgrade).toBeEnabled();
+  });
+
   it("says how Debian's packages are kept up to date and saves the settings", async () => {
     const user = userEvent.setup();
     let saved: Record<string, unknown> | undefined;

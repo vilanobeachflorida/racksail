@@ -20,3 +20,13 @@ export function withKeys<T>(items: readonly T[], key: (item: T) => string): [str
 export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
 }
+
+/**
+ * Text written for people from a name that has none in the catalogs, such
+ * as a path segment or an action: mail-domains becomes "Mail domains",
+ * turn_on "Turn on".
+ */
+export function sentence(text: string): string {
+  const words = text.replace(/[-_]+/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}

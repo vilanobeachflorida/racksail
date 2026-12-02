@@ -1,9 +1,19 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Globe } from "lucide-react";
 import { afterEach, describe, expect, it } from "vitest";
 import { shellMessages } from "@/lib/i18n";
+import type { ModuleUI } from "@/modules/types";
 import { fakeApi, json, renderApp, renderShell } from "@/test/render";
+import { changeSet } from "@/test/resources";
 import { type StepId, splitName, stepIds, suggestModel } from "./api";
+
+const webModule: ModuleUI = {
+  id: "web",
+  name: { id: "web.name" },
+  description: { id: "web.description" },
+  icon: Globe,
+};
 
 function wizard(states: Partial<Record<StepId, string>> = {}, finished = false) {
   return {
@@ -143,6 +153,67 @@ describe("the setup wizard", () => {
     expect(await screen.findByRole("heading", { name: "Names" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(saved).toEqual([{ steps: [{ id: "profile", state: "done" }] }]);
+  });
+
+  it("previews a profile with the modules it turns on by name, in the panel's words", async () => {
+    const user = userEvent.setup();
+    const api = fakeApi({
+      "GET /api/v1/setup": () => json(wizard()),
+      "GET /api/v1/modules/profiles": () =>
+        json({
+          profiles: [
+            {
+              id: "web-hosting",
+              name: "Web hosting",
+              description: "Sites with their mail and DNS.",
+              modules: ["network", "web"],
+            },
+          ],
+        }),
+      "POST /api/v1/modules/profiles/web-hosting": () =>
+        json({
+          skipped: [],
+          changeSet: changeSet({
+            title: "Turn on the Web hosting profile",
+            risk: "low",
+            changes: [
+              {
+                op: "action",
+                action: "turn_on",
+                kind: "core.module",
+                id: "mod_01m8t9hfwgfw5bc1azqcx0xybq",
+                scope: { level: "server" },
+                source: { type: "request" },
+                before: { module: "web", enabled: false },
+                after: { module: "web", enabled: true },
+                diff: [{ path: "enabled", op: "replace", before: false, after: true }],
+              },
+            ],
+            effects: [{ type: "service", action: "enable", target: "racksail-edge.service" }],
+          }),
+        }),
+    });
+    renderShell({
+      modules: [webModule],
+      messages: { ...shellMessages, "web.name": "Web hosting", "web.description": "Sites." },
+      api,
+      path: "/welcome",
+      states: {},
+    });
+    await user.click(await screen.findByRole("radio", { name: /^Web hosting/ }));
+    await user.click(screen.getByRole("button", { name: "Preview and apply" }));
+    const preview = await screen.findByRole("dialog");
+    expect(
+      await within(preview).findByRole("heading", { name: "Turn on the Web hosting profile" }),
+    ).toBeInTheDocument();
+    // The module by its name, the action and kind in words, and turning a
+    // service on as the words table says it.
+    expect(within(preview).getByText("Web hosting")).toBeInTheDocument();
+    expect(within(preview).getByText("Module")).toBeInTheDocument();
+    expect(within(preview).getAllByText("Turn on")).toHaveLength(2);
+    expect(
+      within(preview).queryByText(/mod_01m8|core\.module|turn_on|Enable/),
+    ).not.toBeInTheDocument();
   });
 
   it("makes the backup key before it asks where backups go", async () => {

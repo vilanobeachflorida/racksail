@@ -36,13 +36,13 @@ Shortcuts without ⌘ don't fire while you type in a field. Modules add their ow
 
 Every change, from a form, a recipe, an automation, an add-on or the assistant, is shown before it's applied, in one component:
 
-- what happens to each resource, field by field, with old values struck through and secrets hidden
+- what happens to each resource, field by field, with old values struck through and secrets hidden; resources show by their names, by their IDs only when they have none, and kinds and actions in words rather than codes
 - what happens on the server: packages, services, ports, files, and downloads with their sizes
 - how much it costs: download, disk and memory
 - what hooks and add-ons added, and any conflicts between them, which block applying until resolved
 - how risky it is, and whether a snapshot is taken first
 
-Changes that remove data say where, in the protected colors, and ask for confirmation. Critical ones also ask for the resource's name to be typed. After applying, the preview offers undo.
+Changes that remove data say where, in the protected colors, and ask for confirmation, as high-risk and critical ones do. The confirmation asks the change itself as its question, says whether data is removed and whether it can be restored, and its button repeats the change. Critical ones also ask for the resource's name to be typed. After applying, the preview offers undo.
 
 ## Confirmations
 

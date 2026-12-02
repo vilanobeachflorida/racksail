@@ -164,7 +164,9 @@ function GiveDialog({
           <ChangePreview
             changeSet={preview}
             kindLabel={labels.kind}
+            actionLabel={labels.action}
             resourceName={labels.resourceName}
+            resourceLabel={labels.resourceLabel}
             onApply={apply}
             onCancel={onClose}
             applying={applying}
