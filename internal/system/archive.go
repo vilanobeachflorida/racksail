@@ -95,6 +95,12 @@ type UnpackSpec struct {
 	// defaults.
 	MaxBytes   int64
 	MaxEntries int
+	// Allow, when set, is asked before the unpack makes or replaces an
+	// entry of a directory it didn't make itself, with that directory as
+	// it is, the entry's name in the tree and the file or link the entry
+	// replaces, nil when it replaces none. An error stops the unpack, so a
+	// caller can hold it to what a user may change of what was there.
+	Allow func(dir FileInfo, name string, replaced *FileInfo) error
 }
 
 // ArchiveStats counts what was packed or unpacked.
@@ -422,10 +428,13 @@ func Unpack(ctx context.Context, t Tree, spec UnpackSpec) (ArchiveStats, error) 
 	if err != nil {
 		return stats, err
 	}
-	if err := prepareDest(t, dest, spec.Merge, spec.Owner); err != nil {
+	u := &unpacker{
+		ctx: ctx, t: t, spec: spec, dest: dest, stats: &stats,
+		made: map[string]bool{}, created: map[string]bool{}, dirs: map[string]FileInfo{}, unpacked: map[string]bool{},
+	}
+	if err := u.prepareDest(); err != nil {
 		return stats, err
 	}
-	u := &unpacker{ctx: ctx, t: t, spec: spec, dest: dest, stats: &stats, made: map[string]bool{dest: true}}
 	if spec.Format == FormatZip {
 		r, err := t.OpenRandom(archive)
 		if err != nil {
@@ -476,69 +485,98 @@ func decompressor(f ArchiveFormat, r io.Reader) (io.ReadCloser, error) {
 	return nil, fmt.Errorf("archive format %q: %w", f, ErrInvalid)
 }
 
-// prepareDest makes sure the destination exists and, unless merging, that
-// it is empty.
-func prepareDest(t Tree, dest string, merge bool, owner Owner) error {
-	info, err := t.Lstat(dest)
-	switch {
-	case errors.Is(err, ErrNotFound):
-		return mkdirAll(t, dest, owner, nil)
-	case err != nil:
-		return err
-	case !info.IsDir():
-		return fmt.Errorf("%s isn't a directory: %w", dest, ErrExists)
-	case merge:
-		return nil
-	}
-	children, err := t.ReadDir(dest)
-	if err != nil {
-		return err
-	}
-	if len(children) > 0 {
-		return fmt.Errorf("%s isn't empty: %w", dest, ErrNotEmpty)
-	}
-	return nil
-}
-
-// mkdirAll creates name and its missing parents. made remembers directories
-// already known to exist.
-func mkdirAll(t Tree, name string, owner Owner, made map[string]bool) error {
-	if name == "." || made[name] {
-		return nil
-	}
-	info, err := t.Lstat(name)
-	if err == nil {
-		if !info.IsDir() {
-			return fmt.Errorf("%s exists and isn't a directory: %w", name, ErrExists)
-		}
-		if made != nil {
-			made[name] = true
-		}
-		return nil
-	}
-	if !errors.Is(err, ErrNotFound) {
-		return err
-	}
-	if err := mkdirAll(t, path.Dir(name), owner, made); err != nil {
-		return err
-	}
-	if err := t.Mkdir(name, 0o755, owner); err != nil && !errors.Is(err, ErrExists) {
-		return err
-	}
-	if made != nil {
-		made[name] = true
-	}
-	return nil
-}
-
 type unpacker struct {
 	ctx   context.Context
 	t     Tree
 	spec  UnpackSpec
 	dest  string
 	stats *ArchiveStats
-	made  map[string]bool
-	count int
+	// made are the directories known to be there, created the ones the
+	// unpack made itself, and dirs how the others were when it first
+	// wrote in them.
+	made    map[string]bool
+	created map[string]bool
+	dirs    map[string]FileInfo
+	// unpacked are the regular files the unpack wrote, the only ones a
+	// hard link may copy.
+	unpacked map[string]bool
+	count    int
+}
+
+// prepareDest makes sure the destination exists and, unless merging, that
+// it is empty.
+func (u *unpacker) prepareDest() error {
+	info, err := u.t.Lstat(u.dest)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return u.mkdirAll(u.dest)
+	case err != nil:
+		return err
+	case !info.IsDir():
+		return fmt.Errorf("%s isn't a directory: %w", u.dest, ErrExists)
+	}
+	u.made[u.dest] = true
+	if u.spec.Merge {
+		return nil
+	}
+	children, err := u.t.ReadDir(u.dest)
+	if err != nil {
+		return err
+	}
+	if len(children) > 0 {
+		return fmt.Errorf("%s isn't empty: %w", u.dest, ErrNotEmpty)
+	}
+	return nil
+}
+
+// mkdirAll creates name and its missing parents.
+func (u *unpacker) mkdirAll(name string) error {
+	if name == "." || u.made[name] {
+		return nil
+	}
+	info, err := u.t.Lstat(name)
+	if err == nil {
+		if !info.IsDir() {
+			return fmt.Errorf("%s exists and isn't a directory: %w", name, ErrExists)
+		}
+		u.made[name] = true
+		return nil
+	}
+	if !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	if err := u.mkdirAll(path.Dir(name)); err != nil {
+		return err
+	}
+	if err := u.allow(name, nil); err != nil {
+		return err
+	}
+	switch err := u.t.Mkdir(name, 0o755, u.spec.Owner); {
+	case err == nil:
+		u.created[name] = true
+	case !errors.Is(err, ErrExists):
+		return err
+	}
+	u.made[name] = true
+	return nil
+}
+
+// allow asks the spec's Allow before name is made or replaced, unless the
+// unpack made the directory it is in.
+func (u *unpacker) allow(name string, replaced *FileInfo) error {
+	dir := path.Dir(name)
+	if u.spec.Allow == nil || u.created[dir] {
+		return nil
+	}
+	info, ok := u.dirs[dir]
+	if !ok {
+		var err error
+		if info, err = u.t.Lstat(dir); err != nil {
+			return err
+		}
+		u.dirs[dir] = info
+	}
+	return u.spec.Allow(info, name, replaced)
 }
 
 // target maps an archive entry to a name in the tree, or "" when the entry
@@ -575,7 +613,7 @@ func filePerm(mode fs.FileMode) fs.FileMode { return mode.Perm() | 0o600 }
 func dirPerm(mode fs.FileMode) fs.FileMode { return mode.Perm() | 0o700 }
 
 func (u *unpacker) dir(name string, perm fs.FileMode) error {
-	if err := mkdirAll(u.t, path.Dir(name), u.spec.Owner, u.made); err != nil {
+	if err := u.mkdirAll(path.Dir(name)); err != nil {
 		return err
 	}
 	if !u.made[name] {
@@ -584,9 +622,13 @@ func (u *unpacker) dir(name string, perm fs.FileMode) error {
 		case err == nil && !info.IsDir():
 			return fmt.Errorf("%s exists and isn't a directory: %w", name, ErrExists)
 		case errors.Is(err, ErrNotFound):
+			if err := u.allow(name, nil); err != nil {
+				return err
+			}
 			if err := u.t.Mkdir(name, perm, u.spec.Owner); err != nil {
 				return err
 			}
+			u.created[name] = true
 		case err != nil:
 			return err
 		}
@@ -596,12 +638,31 @@ func (u *unpacker) dir(name string, perm fs.FileMode) error {
 	return nil
 }
 
+// existing describes what is at name that an entry would replace: nil
+// when nothing is, and an error when it is a directory.
+func (u *unpacker) existing(name string) (*FileInfo, error) {
+	info, err := u.t.Lstat(name)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	case info.IsDir():
+		return nil, fmt.Errorf("%s exists and is a directory: %w", name, ErrExists)
+	}
+	return &info, nil
+}
+
 func (u *unpacker) file(name string, r io.Reader, perm fs.FileMode) error {
-	if err := mkdirAll(u.t, path.Dir(name), u.spec.Owner, u.made); err != nil {
+	if err := u.mkdirAll(path.Dir(name)); err != nil {
 		return err
 	}
-	if info, err := u.t.Lstat(name); err == nil && info.IsDir() {
-		return fmt.Errorf("%s exists and is a directory: %w", name, ErrExists)
+	replaced, err := u.existing(name)
+	if err != nil {
+		return err
+	}
+	if err := u.allow(name, replaced); err != nil {
+		return err
 	}
 	room := u.spec.maxBytes() - u.stats.Bytes
 	n, err := u.t.Create(name, io.LimitReader(r, room+1), perm, u.spec.Owner)
@@ -612,6 +673,7 @@ func (u *unpacker) file(name string, r io.Reader, perm fs.FileMode) error {
 		u.t.Remove(name)
 		return fmt.Errorf("the archive unpacks to more than %d bytes: %w", u.spec.maxBytes(), ErrTooLarge)
 	}
+	u.unpacked[name] = true
 	u.stats.Files++
 	u.stats.Bytes += n
 	return nil
@@ -626,16 +688,21 @@ func (u *unpacker) symlink(name, target string) error {
 	if !LinkStaysInside(rel, target) {
 		return fmt.Errorf("the archive links %s to %q, outside the destination: %w", rel, target, ErrInvalid)
 	}
-	if err := mkdirAll(u.t, path.Dir(name), u.spec.Owner, u.made); err != nil {
+	if err := u.mkdirAll(path.Dir(name)); err != nil {
 		return err
 	}
-	if info, err := u.t.Lstat(name); err == nil {
-		if info.IsDir() {
-			return fmt.Errorf("%s exists and is a directory: %w", name, ErrExists)
-		}
+	replaced, err := u.existing(name)
+	if err != nil {
+		return err
+	}
+	if err := u.allow(name, replaced); err != nil {
+		return err
+	}
+	if replaced != nil {
 		if err := u.t.Remove(name); err != nil {
 			return err
 		}
+		delete(u.unpacked, name)
 	}
 	if err := u.t.Symlink(target, name, u.spec.Owner); err != nil {
 		return err
@@ -684,7 +751,8 @@ func (u *unpacker) tar(tr *tar.Reader) error {
 }
 
 // hardLink unpacks a hard link as a copy of the file it names, which must
-// already be unpacked; copies can't be used to reach outside the archive.
+// already be unpacked; copies can't be used to reach outside the archive,
+// such as a file of the destination that was there before.
 func (u *unpacker) hardLink(name, linkname string, perm fs.FileMode) error {
 	source, err := u.target(linkname)
 	if err != nil {
@@ -692,6 +760,9 @@ func (u *unpacker) hardLink(name, linkname string, perm fs.FileMode) error {
 	}
 	if source == "" {
 		return fmt.Errorf("hard link %s points at a stripped entry: %w", name, ErrInvalid)
+	}
+	if !u.unpacked[source] {
+		return fmt.Errorf("hard link %s to %s, which the archive didn't unpack before it: %w", name, linkname, ErrInvalid)
 	}
 	info, err := u.t.Lstat(source)
 	if err != nil {

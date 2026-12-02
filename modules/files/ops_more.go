@@ -397,6 +397,28 @@ func (in UnpackInput) Validate() error {
 	return nil
 }
 
+// unpackAllows holds an unpack, which the agent does as root, to what the
+// account's user could change of what was there before it: a folder an
+// entry goes in is one the user may reach and write, and a file or link an
+// entry replaces is one it may write and remove from its folder, as saving
+// over it would need. Folders the unpack made are the user's own.
+func (a accountFS) unpackAllows(ctx context.Context) func(dir system.FileInfo, name string, replaced *system.FileInfo) error {
+	checked := map[string]bool{}
+	return func(dir system.FileInfo, name string, replaced *system.FileInfo) error {
+		folder := parentOf(name)
+		if !checked[folder] {
+			if _, err := a.folder(ctx, folder); err != nil {
+				return err
+			}
+			checked[folder] = true
+		}
+		if replaced != nil && (!a.may(*replaced, accessWrite) || !a.mayUnlink(dir, *replaced)) {
+			return ErrFileDenied.New("action", "write", "path", name)
+		}
+		return nil
+	}
+}
+
 // Unpack unpacks an archive of an account's files into a folder.
 var Unpack = agent.Register(agent.Def[UnpackInput, ArchiveResult]{
 	Name:    "files.Unpack",
@@ -451,7 +473,7 @@ var Unpack = agent.Register(agent.Def[UnpackInput, ArchiveResult]{
 		}
 		stats, err := system.Unpack(ctx, tree, system.UnpackSpec{
 			Archive: in.Archive, Dest: dst, Format: system.FormatOf(in.Archive), Owner: a.owner(), Merge: in.Merge,
-			MaxBytes: maxArchiveBytes, MaxEntries: maxArchiveEntries,
+			MaxBytes: maxArchiveBytes, MaxEntries: maxArchiveEntries, Allow: a.unpackAllows(ctx),
 		})
 		if err != nil {
 			if errors.Is(err, system.ErrInvalid) || errors.Is(err, system.ErrTooLarge) || errors.Is(err, system.ErrNotEmpty) {

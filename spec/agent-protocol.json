@@ -2118,7 +2118,7 @@
             ]
           },
           "mirrors": {
-            "description": "Debian mirrors, tried in order until one answers",
+            "description": "Debian mirrors, tried in order until Debian is installed from one",
             "items": {
               "type": "string"
             },
@@ -24778,7 +24778,7 @@
     },
     "/v1/ops/BootstrapDebian": {
       "post": {
-        "description": "Finds the first of the mirrors that serves the release and installs Debian's important packages and the ones given below /target with mmdebstrap, which checks everything it downloads against Debian's archive keys. The new system's apt sources name the same mirror and Debian's security archive. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "description": "Installs Debian's important packages and the ones given below /target with mmdebstrap, which checks everything it downloads against Debian's archive keys, from the first of the mirrors that answers. When mmdebstrap fails partway, as it does when a mirror goes away or serves a broken file, the next mirror that answers takes over on a root cleared of what it left. The new system's apt sources name the mirror Debian came from and Debian's security archive. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
         "operationId": "BootstrapDebian",
         "parameters": [
           {

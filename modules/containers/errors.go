@@ -22,6 +22,7 @@ var (
 	ErrPathInAccount       = i18n.Define("containers.path_in_account", http.StatusUnprocessableEntity, "{path} can't be used: it is in an account's directory.")
 	ErrPathOutsideData     = i18n.Define("containers.path_outside_data", http.StatusUnprocessableEntity, "{path} can't be used: the server's apps keep their data in, and mount directories of, /srv/racksail or a data disk under /mnt/racksail.")
 	ErrPathReserved        = i18n.Define("containers.path_reserved", http.StatusUnprocessableEntity, "{path} can't be used: it holds Racksail's own sockets.")
+	ErrHostPathMissing     = i18n.Define("containers.host_path_missing", http.StatusUnprocessableEntity, "{path} isn't on the server, so it can't be mounted into a container. Make it first, or choose a path that is there.")
 	ErrNetworkMissing      = i18n.Define("containers.network_missing", http.StatusUnprocessableEntity, "The network {network} isn't one of this owner's container networks. Create it first, or choose another.")
 	ErrNetworkInUse        = i18n.Define("containers.network_in_use", http.StatusConflict, "The network {network} is used by {users}. Move them to another network first.")
 	ErrRuntimeInUse        = i18n.Define("containers.runtime_in_use", http.StatusConflict, "The server's apps, stacks and networks run in {runtime}, and they can't move to another engine. Remove them first to change the engine.")

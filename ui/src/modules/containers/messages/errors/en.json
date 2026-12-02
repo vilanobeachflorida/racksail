@@ -12,6 +12,7 @@
   "error.containers.engine_stopped": "{engine} isn't running. Turn the Containers module on, or wait for it to start.",
   "error.containers.exec_unavailable": "The agent this panel talks to can't run commands in containers.",
   "error.containers.follow_unavailable": "The agent this panel talks to can't follow what containers write.",
+  "error.containers.host_path_missing": "{path} isn't on the server, so it can't be mounted into a container. Make it first, or choose a path that is there.",
   "error.containers.name_clash": "{name} would give a container the name {container}, which another app or stack here has already. Choose another name.",
   "error.containers.name_taken": "{value} is already the name of another one here.",
   "error.containers.network_in_use": "The network {network} is used by {users}. Move them to another network first.",
