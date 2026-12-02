@@ -128,14 +128,42 @@ func (m *Module) startJob(ctx context.Context, id store.ID, action string, input
 	if err != nil {
 		return "", err
 	}
-	return j.ID, m.setStatus(ctx, id, func(st *MigrationStatus) { st.Job, st.Work, st.Failed = j.ID, action, "" })
+	if err := m.setStatus(ctx, id, func(st *MigrationStatus) { st.Job, st.Work, st.Failed = j.ID, action, "" }); err != nil {
+		return j.ID, err
+	}
+	// A job that ends at once, as a scan of half an upload does, may have
+	// recorded its end before the migration was marked busy with it, which
+	// undid that; it is recorded again.
+	if now, err := svc.Jobs.Get(ctx, j.ID); err == nil && now.State.Done() {
+		_, _, err := m.recordEnd(ctx, now)
+		return j.ID, err
+	}
+	return j.ID, nil
 }
 
-// jobEnded clears the migration's job once it ended, and records why it
-// failed.
+// jobEnded clears the migration's job once it ended, records why it
+// failed and says so.
 func (m *Module) jobEnded(ctx context.Context, j *jobs.Job) {
-	if j.Resource == "" {
+	id, failed, err := m.recordEnd(ctx, j)
+	if id == "" {
 		return
+	}
+	if err != nil && !store.ErrNotFound.Is(err) {
+		m.log().Warn("recording how a migration's job ended", "job", j.ID, "err", err)
+	}
+	if failed != "" {
+		m.publish(ctx, id, EventJobFailed, events.SeverityError, "A migration's job failed: "+failed, JobFailedData{Job: j.ID, Work: j.Type, Error: failed})
+	}
+	if svc := m.services(); svc != nil && svc.Modules != nil {
+		svc.Modules.Enqueue(id, "a migration job ended")
+	}
+}
+
+// recordEnd clears the migration's job once it ended and records why it
+// failed, if it did, which it returns with the migration's ID.
+func (m *Module) recordEnd(ctx context.Context, j *jobs.Job) (store.ID, string, error) {
+	if j.Resource == "" {
+		return "", "", nil
 	}
 	var args struct {
 		Migration store.ID `json:"migration"`
@@ -160,15 +188,7 @@ func (m *Module) jobEnded(ctx context.Context, j *jobs.Job) {
 			st.Failed = failed
 		}
 	})
-	if err != nil && !store.ErrNotFound.Is(err) {
-		m.log().Warn("recording how a migration's job ended", "job", j.ID, "err", err)
-	}
-	if failed != "" {
-		m.publish(ctx, id, EventJobFailed, events.SeverityError, "A migration's job failed: "+failed, JobFailedData{Job: j.ID, Work: j.Type, Error: failed})
-	}
-	if svc := m.services(); svc != nil && svc.Modules != nil {
-		svc.Modules.Enqueue(id, "a migration job ended")
-	}
+	return id, failed, err
 }
 
 // migrationOf reads the migration a job works on.
