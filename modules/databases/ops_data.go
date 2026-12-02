@@ -815,6 +815,12 @@ type CopyInput struct {
 	FromDatabase string    `json:"fromDatabase" doc:"The source database"`
 	To           ServerRef `json:"to" doc:"The copy's server"`
 	ToDatabase   string    `json:"toDatabase" doc:"The copy"`
+	// Replace empties the copy first, as pushing a staging site's database
+	// to production does; Charset and Collation are what the copy is made
+	// again with then, on MySQL-family servers.
+	Replace   bool   `json:"replace,omitempty" doc:"Whether the copy is emptied first, once the source's dump has been read whole"`
+	Charset   string `json:"charset,omitempty" doc:"The copy's default character set when it is emptied, on MySQL-family servers"`
+	Collation string `json:"collation,omitempty" doc:"The copy's default collation when it is emptied, on MySQL-family servers"`
 }
 
 // Validate implements agent.Input.
@@ -831,7 +837,7 @@ func (in CopyInput) Validate() error {
 	if in.From.Name == in.To.Name && in.FromDatabase == in.ToDatabase {
 		return fmt.Errorf("a database can't be copied onto itself")
 	}
-	return nil
+	return (DatabaseInput{Server: in.To, Database: in.ToDatabase, Charset: in.Charset, Collation: in.Collation}).Validate()
 }
 
 // CopyDatabase copies a database's tables and data into another, which may
@@ -870,7 +876,11 @@ var CopyDatabase = agent.Register(agent.Def[CopyInput, agent.Result]{
 			return agent.Result{}, err
 		}
 		defer env.System.Files.Remove(context.WithoutCancel(ctx), staged)
-		return agent.Changed(effect), loadFile(ctx, env, in.To, in.ToDatabase, staged)
+		var empty func() error
+		if in.Replace {
+			empty = func() error { return emptyDatabase(ctx, env, in.To, in.ToDatabase, in.Charset, in.Collation) }
+		}
+		return agent.Changed(effect), loadFile(ctx, env, in.To, in.ToDatabase, staged, empty)
 	},
 })
 

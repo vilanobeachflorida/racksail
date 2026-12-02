@@ -5107,6 +5107,14 @@
       "DatabasesCopyInput": {
         "additionalProperties": false,
         "properties": {
+          "charset": {
+            "description": "The copy's default character set when it is emptied, on MySQL-family servers",
+            "type": "string"
+          },
+          "collation": {
+            "description": "The copy's default collation when it is emptied, on MySQL-family servers",
+            "type": "string"
+          },
           "from": {
             "$ref": "#/components/schemas/DatabasesServerRef",
             "description": "The source database's server"
@@ -5114,6 +5122,10 @@
           "fromDatabase": {
             "description": "The source database",
             "type": "string"
+          },
+          "replace": {
+            "description": "Whether the copy is emptied first, once the source's dump has been read whole",
+            "type": "boolean"
           },
           "to": {
             "$ref": "#/components/schemas/DatabasesServerRef",

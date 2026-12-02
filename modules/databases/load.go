@@ -246,8 +246,10 @@ func stageLoad(ctx context.Context, env *agent.Env, s ServerRef, r io.Reader, li
 	return staged, counted.n, nil
 }
 
-// loadFile loads an SQL file of root's into a database as its loader.
-func loadFile(ctx context.Context, env *agent.Env, s ServerRef, database, file string) error {
+// loadFile loads an SQL file of root's into a database as its loader. A
+// non-nil empty runs once the file has been read whole, before it loads,
+// so a file that can't be read leaves the database as it was.
+func loadFile(ctx context.Context, env *agent.Env, s ServerRef, database, file string, empty func() error) error {
 	f, err := env.System.Files.Open(ctx, file)
 	if err != nil {
 		return err
@@ -263,6 +265,11 @@ func loadFile(ctx context.Context, env *agent.Env, s ServerRef, database, file s
 		return fmt.Errorf("loading into %s: %w", database, err)
 	}
 	defer env.System.Files.Remove(context.WithoutCancel(ctx), staged)
+	if empty != nil {
+		if err := empty(); err != nil {
+			return fmt.Errorf("emptying %s: %w", database, err)
+		}
+	}
 	return loadStaged(ctx, env, s, database, staged)
 }
 
