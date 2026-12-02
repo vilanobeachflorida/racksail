@@ -261,6 +261,43 @@ describe("the hosting module's entry", () => {
   });
 });
 
+describe("the home screen's card", () => {
+  it("counts the accounts by state", async () => {
+    show("/");
+    expect(await screen.findByText("3 hosting accounts, 2 active")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the customers" })).toHaveAttribute(
+      "href",
+      "/hosting/customers",
+    );
+  });
+
+  it("says there are none yet on a new server, and offers opening the first", async () => {
+    renderShell({
+      modules: [hosting],
+      messages: allMessages,
+      path: "/",
+      api: panel({
+        "GET /api/v1/hosting/overview": () =>
+          json({
+            accounts: 0,
+            active: 0,
+            suspended: 0,
+            terminated: 0,
+            overLimit: 0,
+            warning: 0,
+            throttled: 0,
+          }),
+      }),
+    });
+    expect(await screen.findByText("No hosting accounts yet")).toBeInTheDocument();
+    expect(screen.queryByText(/0 active/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open an account" })).toHaveAttribute(
+      "href",
+      "/hosting/open",
+    );
+  });
+});
+
 describe("the module's helpers", () => {
   it("make a short name from a customer's name", () => {
     expect(slugFrom("Acme Widgets, Inc.")).toBe("acmewidgetsinc");

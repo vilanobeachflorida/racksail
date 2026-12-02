@@ -32,7 +32,15 @@ import {
   useText,
   useVersions,
 } from "../api";
-import { FilesPage, FilesScreen, ListSkeleton, m, useAccountChoice, useFailure } from "../parts";
+import {
+  FilesPage,
+  FilesScreen,
+  ListSkeleton,
+  m,
+  NoAccounts,
+  useAccountChoice,
+  useFailure,
+} from "../parts";
 
 /** /files/edit: a file in the code editor, and how it differs from a snapshot. */
 function Editor() {
@@ -166,10 +174,7 @@ function Editor() {
           onRetry={choice.refetch}
         />
       ) : !choice.account && !choice.isPending ? (
-        <EmptyState
-          title={intl.formatMessage(m("files.account.none"))}
-          description={intl.formatMessage(m("files.account.noneHelp"))}
-        />
+        <NoAccounts />
       ) : path === "" ? (
         // An address without a file's path, which nothing would load.
         <EmptyState

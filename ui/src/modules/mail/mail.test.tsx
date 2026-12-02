@@ -473,6 +473,20 @@ describe("the mail module's entries", () => {
     expect(screen.getByRole("link", { name: "Open mail" })).toHaveAttribute("href", "/mail");
   });
 
+  it("says so on the home screen when there are no mail domains, and offers adding one", async () => {
+    const { api } = panel({
+      "GET /api/v1/mail/domains": () => json({ items: [] }),
+      "GET /api/v1/mail/mailboxes": () => json({ items: [] }),
+    });
+    render("/", api);
+    expect(await screen.findByText("No mail domains yet")).toBeInTheDocument();
+    expect(screen.queryByText(/with no mailboxes/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add a mail domain" })).toHaveAttribute(
+      "href",
+      "/mail/domains/new",
+    );
+  });
+
   it("opens a domain's checks and a mailbox's trace from the command bar", () => {
     const navigate = vi.fn();
     const command = (id: string) => {

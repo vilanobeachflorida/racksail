@@ -1,6 +1,9 @@
 import { Link } from "@tanstack/react-router";
+import { Plus } from "lucide-react";
 import { useId } from "react";
 import { useIntl } from "react-intl";
+import { usePermission } from "@/app/modules";
+import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState, StatusDot } from "@/design/components/ui/states";
@@ -12,6 +15,7 @@ export default function BusinessCard() {
   const intl = useIntl();
   const t = intl.formatMessage;
   const title = useId();
+  const can = usePermission();
   const overview = useOverview();
   const o = overview.data;
   return (
@@ -28,6 +32,18 @@ export default function BusinessCard() {
             error={overview.error}
             onRetry={() => void overview.refetch()}
           />
+        ) : o.accounts === 0 ? (
+          <>
+            <p className="text-sm">{t(m("hosting.cards.accounts"), { count: 0, active: 0 })}</p>
+            {can("core.account.create") ? (
+              <Button asChild size="sm" className="self-start">
+                <Link to="/hosting/open">
+                  <Plus aria-hidden="true" />
+                  {t(m("hosting.open.title"))}
+                </Link>
+              </Button>
+            ) : null}
+          </>
         ) : (
           <>
             <p className="text-sm">

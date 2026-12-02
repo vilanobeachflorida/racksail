@@ -718,6 +718,40 @@ describe("the comparison with a snapshot", () => {
   });
 });
 
+describe("the screens before there's an account", () => {
+  const none = { "GET /api/v1/core/accounts": () => json({ items: [] }) };
+
+  it("offer opening one with its hosting while hosting is on", async () => {
+    renderShell({
+      modules: [files],
+      messages,
+      path: "/files",
+      api: panel(none).api,
+      states: { files: "on", hosting: "on" },
+    });
+    expect(await screen.findByText("No accounts yet")).toBeInTheDocument();
+    expect(screen.queryByText(/under Hosting/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open an account" })).toHaveAttribute(
+      "href",
+      "/hosting/open",
+    );
+  });
+
+  it("offer opening one on the accounts' screen while hosting is off", async () => {
+    show("/files/terminal", none);
+    expect(await screen.findByRole("link", { name: "Open an account" })).toHaveAttribute(
+      "href",
+      "/accounts?new=1",
+    );
+  });
+
+  it("offer it only to who may open accounts", async () => {
+    show("/files/ssh-keys", none, (p) => p !== "core.account.create");
+    expect(await screen.findByText("No accounts yet")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open an account" })).not.toBeInTheDocument();
+  });
+});
+
 describe("SFTP users", () => {
   it("are listed with their folder and how they sign in", async () => {
     show("/files/sftp-users");

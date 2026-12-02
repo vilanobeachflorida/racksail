@@ -1,11 +1,13 @@
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { type LucideIcon, Plus } from "lucide-react";
 import { type ReactNode, useCallback, useId, useState } from "react";
 import { useIntl } from "react-intl";
-import { isOn, useModuleStates } from "@/app/modules";
+import { isOn, useModuleStates, usePermission } from "@/app/modules";
 import { ChangeDialog } from "@/app/screens/changes/dialog";
 import { type ChangeRequest, useChangeFlow } from "@/app/screens/changes/flow";
 import { useKindLabels } from "@/app/screens/resources/labels";
 import { ModuleOff } from "@/app/screens/resources/layout";
+import { Button } from "@/design/components/ui/button";
 import { Label } from "@/design/components/ui/field";
 import {
   Select,
@@ -15,6 +17,7 @@ import {
   SelectValue,
 } from "@/design/components/ui/select";
 import { Skeleton } from "@/design/components/ui/skeleton";
+import { EmptyState } from "@/design/components/ui/states";
 import { toast } from "@/design/components/ui/toaster";
 import type { ChangeSet } from "@/lib/changes";
 import { errorMessage } from "@/lib/errors";
@@ -124,6 +127,35 @@ export function useAccountChoice(): {
     error: accounts.error,
     refetch: () => void accounts.refetch(),
   };
+}
+
+/**
+ * What a screen shows before there's an account, whose files, SFTP users
+ * and terminals it would show: the first step is opening one, with its
+ * hosting on the customers' screen while hosting is on, or on the
+ * accounts' screen otherwise.
+ */
+export function NoAccounts({ icon }: { icon?: LucideIcon }) {
+  const intl = useIntl();
+  const allowed = usePermission();
+  const hosting = isOn(useModuleStates(), "hosting");
+  return (
+    <EmptyState
+      icon={icon}
+      title={intl.formatMessage(m("files.account.none"))}
+      description={intl.formatMessage(m("files.account.noneHelp"))}
+      action={
+        allowed("core.account.create") ? (
+          <Button asChild>
+            <Link to={hosting ? "/hosting/open" : "/accounts?new=1"}>
+              <Plus aria-hidden="true" />
+              {intl.formatMessage(m("files.account.open"))}
+            </Link>
+          </Button>
+        ) : undefined
+      }
+    />
+  );
 }
 
 /** Chooses the account a screen works on, when there is more than one. */

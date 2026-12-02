@@ -105,6 +105,7 @@ import {
   FilesScreen,
   ListSkeleton,
   m,
+  NoAccounts,
   useAccountChoice,
   useFailure,
 } from "../parts";
@@ -1324,11 +1325,7 @@ function Files() {
           onRetry={choice.refetch}
         />
       ) : !choice.account ? (
-        <EmptyState
-          icon={FolderOpen}
-          title={intl.formatMessage(m("files.account.none"))}
-          description={intl.formatMessage(m("files.account.noneHelp"))}
-        />
+        <NoAccounts icon={FolderOpen} />
       ) : (
         <FileBrowser
           key={choice.account.id}

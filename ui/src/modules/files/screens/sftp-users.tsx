@@ -42,6 +42,7 @@ import {
   FilesScreen,
   ListSkeleton,
   m,
+  NoAccounts,
   Section,
   useAccountChoice,
   useChange,
@@ -336,11 +337,7 @@ function SFTPUsers() {
           onRetry={() => void users.refetch()}
         />
       ) : !choice.account ? (
-        <EmptyState
-          icon={FolderKey}
-          title={intl.formatMessage(m("files.account.none"))}
-          description={intl.formatMessage(m("files.account.noneHelp"))}
-        />
+        <NoAccounts icon={FolderKey} />
       ) : (users.data ?? []).length === 0 ? (
         <EmptyState
           icon={FolderKey}

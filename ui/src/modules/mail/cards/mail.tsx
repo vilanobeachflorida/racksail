@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { Plus } from "lucide-react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
+import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState, StatusDot } from "@/design/components/ui/states";
@@ -38,14 +40,23 @@ function MailCardBody() {
   }
   const waiting = (queue.data ?? []).filter((m) => m.queue === "deferred").length;
   const held = (queue.data ?? []).filter((m) => m.queue === "hold").length;
+  const count = (domains.data ?? []).length;
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm">
         {intl.formatMessage(t("mail.card.counts"), {
-          domains: (domains.data ?? []).length,
+          domains: count,
           mailboxes: (mailboxes.data ?? []).length,
         })}
       </p>
+      {count === 0 && allowed(`${kinds.domain}.create`) ? (
+        <Button asChild size="sm" className="self-start">
+          <Link to="/mail/domains/new">
+            <Plus aria-hidden="true" />
+            {intl.formatMessage(t("mail.domains.add"))}
+          </Link>
+        </Button>
+      ) : null}
       {admin && server.data && queue.data ? (
         <ul className="flex flex-col gap-1">
           <li>

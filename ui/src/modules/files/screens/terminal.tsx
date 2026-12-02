@@ -15,7 +15,15 @@ import { unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
 import { filesKey, openRoot, openShell, paths, type TerminalTicket } from "../api";
-import { AccountSelect, FilesPage, FilesScreen, ListSkeleton, m, useAccountChoice } from "../parts";
+import {
+  AccountSelect,
+  FilesPage,
+  FilesScreen,
+  ListSkeleton,
+  m,
+  NoAccounts,
+  useAccountChoice,
+} from "../parts";
 import { ticketTransport } from "../transport";
 
 /** Whether an account has shell access, which its terminal needs. */
@@ -209,11 +217,7 @@ function TerminalScreen() {
         onRetry={choice.refetch}
       />
     ) : !choice.account ? (
-      <EmptyState
-        icon={SquareTerminal}
-        title={intl.formatMessage(m("files.account.none"))}
-        description={intl.formatMessage(m("files.account.noneHelp"))}
-      />
+      <NoAccounts icon={SquareTerminal} />
     ) : (
       <AccountTerminal
         key={choice.account.id}

@@ -35,6 +35,7 @@ import {
   FilesScreen,
   ListSkeleton,
   m,
+  NoAccounts,
   Section,
   useAccountChoice,
   useChange,
@@ -376,11 +377,7 @@ function SSHKeys() {
           onRetry={choice.refetch}
         />
       ) : !choice.account ? (
-        <EmptyState
-          icon={KeyRound}
-          title={intl.formatMessage(m("files.account.none"))}
-          description={intl.formatMessage(m("files.account.noneHelp"))}
-        />
+        <NoAccounts icon={KeyRound} />
       ) : (
         <>
           {kind ? (
