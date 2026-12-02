@@ -15,6 +15,11 @@ export interface EmptyStateProps extends Omit<ComponentProps<"div">, "title"> {
   description?: ReactNode;
   /** The first thing to do, usually one primary button. */
   action?: ReactNode;
+  /**
+   * Makes the title a heading of this level, for a state that takes the
+   * place of a whole screen; it's a paragraph otherwise.
+   */
+  headingLevel?: 1 | 2 | 3;
 }
 
 /** What a list or screen shows when there's nothing in it yet. */
@@ -23,9 +28,11 @@ export function EmptyState({
   title,
   description,
   action,
+  headingLevel,
   className,
   ...props
 }: EmptyStateProps) {
+  const Title = headingLevel ? (`h${headingLevel}` as const) : "p";
   return (
     <div
       data-slot="empty-state"
@@ -41,7 +48,7 @@ export function EmptyState({
         </div>
       ) : null}
       <div className="flex max-w-md flex-col gap-1">
-        <p className="font-semibold text-base">{title}</p>
+        <Title className="font-semibold text-base">{title}</Title>
         {description ? <p className="text-muted-foreground text-sm">{description}</p> : null}
       </div>
       {action ? <div className="mt-1 flex flex-wrap justify-center gap-2">{action}</div> : null}

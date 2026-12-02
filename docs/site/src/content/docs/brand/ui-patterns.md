@@ -70,6 +70,7 @@ Every table has a name: the heading above it, a label or a caption. A short tabl
 ## Empty and loading states
 
 - An empty list says what will appear there and offers one first step.
+- A screen of a module that is off says so in its title, with what the module does, and offers to turn it on, through its preview, to people who may.
 - Loading shows skeletons in the shape of what's coming, not spinners.
 - Data stays live: lists and statuses update as things change on the server, without reloading. After the connection drops, or when the server says the panel fell behind, they load again, so nothing missed stays out of date.
 - Where it's safe, the screen shows the result of an action at once and corrects itself if the server disagrees.
