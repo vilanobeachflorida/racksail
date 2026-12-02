@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -112,5 +113,49 @@ func TestUnpackAsksBeforeChangingWhatWasThere(t *testing.T) {
 		if _, err := f.Stat(ctx, "/srv/racksail/box/"+p); !errors.Is(err, system.ErrNotFound) {
 			t.Errorf("%s was written: %v", p, err)
 		}
+	}
+}
+
+// An unpack gives each file the time the archive recorded for it, so a
+// build from unpacked sources can tell which files were generated from
+// which.
+func TestUnpackKeepsFilesTimes(t *testing.T) {
+	ctx := context.Background()
+	m := New(Options{})
+	f := m.Backend().Files
+	for _, dir := range []string{"/srv/racksail", "/srv/racksail/box", "/srv/racksail/box/out"} {
+		if err := f.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+	}
+	made := time.Date(2025, 3, 4, 5, 6, 7, 0, time.UTC)
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	if err := tw.WriteHeader(&tar.Header{Name: "src/id.h", Mode: 0o644, Typeflag: tar.TypeReg, Size: 2, ModTime: made}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write([]byte("id")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.WriteFile(ctx, "/srv/racksail/box/src.tar", buf.Bytes(), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := f.OpenTree(ctx, "/srv/racksail/box")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Close()
+	if _, err := system.Unpack(ctx, tr, system.UnpackSpec{Archive: "src.tar", Dest: "out", Format: system.FormatTar}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := tr.Lstat("out/src/id.h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.ModTime.Equal(made) {
+		t.Errorf("id.h was unpacked with the time %v, not the archive's %v", info.ModTime, made)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/klauspost/compress/zstd"
 )
@@ -711,6 +712,18 @@ func (u *unpacker) symlink(name, target string) error {
 	return nil
 }
 
+// keepTime gives an unpacked file the time the archive recorded for it,
+// when the tree can set times. A build from unpacked sources would
+// otherwise take the files a release ships generated for older than what
+// they're generated from.
+func (u *unpacker) keepTime(name string, mtime time.Time) error {
+	t, ok := u.t.(TreeTimes)
+	if !ok || mtime.IsZero() {
+		return nil
+	}
+	return t.SetModTime(name, mtime)
+}
+
 func (u *unpacker) tar(tr *tar.Reader) error {
 	for {
 		hdr, err := tr.Next()
@@ -735,7 +748,9 @@ func (u *unpacker) tar(tr *tar.Reader) error {
 		case tar.TypeDir:
 			err = u.dir(name, dirPerm(mode))
 		case tar.TypeReg:
-			err = u.file(name, tr, filePerm(mode))
+			if err = u.file(name, tr, filePerm(mode)); err == nil {
+				err = u.keepTime(name, hdr.ModTime)
+			}
 		case tar.TypeSymlink:
 			err = u.symlink(name, hdr.Linkname)
 		case tar.TypeLink:
@@ -798,7 +813,9 @@ func (u *unpacker) zip(zr *zip.Reader) error {
 		case mode&fs.ModeSymlink != 0:
 			err = u.zipSymlink(f, name)
 		case mode.IsRegular():
-			err = u.zipFile(f, name, filePerm(mode))
+			if err = u.zipFile(f, name, filePerm(mode)); err == nil {
+				err = u.keepTime(name, f.Modified)
+			}
 		default:
 			u.stats.Skipped++
 		}
