@@ -371,6 +371,32 @@ describe("the modules page", () => {
     stream?.emit("notice", { op: "status", id: "mod_notes", kind: "core.module", phase: "ready" });
     expect(await within(notes).findByText("Active")).toBeInTheDocument();
   });
+
+  it("says why a module's last change hasn't finished", async () => {
+    const waiting =
+      "Notes can't finish changing until the panel reaches web2. The agent isn't reachable: dial tcp 10.0.0.12:7443: i/o timeout. It tries again until then, or until the server is removed from the cluster.";
+    const api = fakeApi({
+      ...shell,
+      "GET /api/v1/modules": () =>
+        json({
+          modules: [
+            {
+              manifest: manifest("notes"),
+              enabled: false,
+              state: "active",
+              usage: { resources: 1 },
+              resource: "mod_notes",
+              unfinished: waiting,
+            },
+          ],
+        }),
+      "GET /api/v1/modules/profiles": () => json({ profiles: [] }),
+    });
+    renderShell({ modules: [], messages: shellMessages, api, path: "/settings/modules" });
+    const notes = await screen.findByRole("group", { name: "Notes" });
+    expect(within(notes).getByText("Its last change hasn't finished")).toBeInTheDocument();
+    expect(within(notes).getByText(waiting)).toBeInTheDocument();
+  });
 });
 
 describe("the rules page", () => {

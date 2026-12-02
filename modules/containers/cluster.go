@@ -5,6 +5,8 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -80,4 +82,27 @@ func placedEngines(ctx context.Context, rd store.Reader) ([]placedEngine, error)
 		}
 	}
 	return out, nil
+}
+
+var _ modules.ServerRemovalPlanner = (*Module)(nil)
+
+// PlanServerRemoval implements modules.ServerRemovalPlanner: on another
+// server of a cluster, where accounts' apps and stacks ran in their own
+// Podman, removing the module removes what the engines kept there once
+// their software is gone, as it does on the panel's own server.
+func (m *Module) PlanServerRemoval(ctx context.Context, req modules.TransitionRequest) (reconcile.Plan, error) {
+	placed, err := placedEngines(ctx, req.Read)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	var plan reconcile.Plan
+	for _, e := range []system.EngineRef{{Runtime: system.RuntimeDocker}, {Runtime: system.RuntimePodman}} {
+		plan.Steps = append(plan.Steps, RemoveEngine.Titled("Remove what "+engineName(e)+" kept", EngineInput{Engine: e}))
+	}
+	for _, p := range placed {
+		if p.Server == req.Server && p.Rootless() {
+			plan.Steps = append(plan.Steps, RemoveEngine.Titled("Remove what "+engineName(p.EngineRef)+" kept", EngineInput{Engine: p.EngineRef}))
+		}
+	}
+	return plan, nil
 }

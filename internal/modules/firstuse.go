@@ -433,6 +433,10 @@ type ModuleInfo struct {
 	Dependents []string `json:"dependents,omitempty" doc:"Modules that are on and need it"`
 	// Error is why the module didn't start.
 	Error string `json:"error,omitempty" doc:"Why the module didn't start"`
+	// Unfinished is why the module's last change hasn't finished, such as
+	// a server of the cluster it has to run on that doesn't answer, while
+	// it is tried again.
+	Unfinished string `json:"unfinished,omitempty" doc:"Why the module's last change hasn't finished, such as a server of the cluster it waits for; it is tried again"`
 	// Suspends says the module can be turned off while resources use it,
 	// keeping them.
 	Suspends bool `json:"suspends,omitempty" doc:"Whether the module can be turned off while resources use it, keeping them"`
@@ -467,6 +471,9 @@ func (m *Manager) Info(ctx context.Context, id string) (*ModuleInfo, error) {
 			}
 			if obj != nil {
 				info.Usage, info.Installed, info.Removed = obj.Status.Usage, obj.Status.Installed, obj.Spec.Removed
+				if obj.Status.Phase == store.PhaseFailed {
+					info.Unfinished = obj.Status.Message
+				}
 			}
 		}
 	}
@@ -489,7 +496,8 @@ func (m *Manager) Info(ctx context.Context, id string) (*ModuleInfo, error) {
 	}
 	info.Dependents = dependents
 	if err, ok := m.Failed()[id]; ok {
-		info.Error = strings.TrimSpace(err.Error())
+		// Not starting is said once, as what didn't start.
+		info.Error, info.Unfinished = strings.TrimSpace(err.Error()), ""
 	}
 	info.Exportable = info.Usage.Resources > 0
 	return info, nil

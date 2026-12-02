@@ -617,6 +617,12 @@ var homeData = map[string][]string{
 	"plex":                    {"config"},
 }
 
+// homeNeeded are the apps, by name, that hold nothing worth keeping but
+// that an app that does can't do without, which its recipe says it
+// depends on, so they stay with it when it is kept: Paperless-ngx hands
+// its work to its broker, which it reaches by its host name.
+var homeNeeded = map[string]bool{"paperless-broker": true}
+
 // homeCheck checks what is particular to one of the apps.
 type homeCheck func(t *testing.T, h *homeEnv, apps map[string]*homeApp)
 
@@ -1466,15 +1472,16 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 
 	// Uninstalling keeps the apps' data, as every one of these recipes
 	// says it does unless asked otherwise: the apps that hold data stay,
-	// with it, detached from the installation, and so do the networks they
-	// join, while those whose volumes are all caches, as Immich's machine
-	// learning with its models, go. Navidrome and Paperless-ngx are
-	// uninstalled without their data, which goes with them, network and
-	// all. The shares are never touched.
+	// running, with it, detached from the installation, and so do the
+	// networks they join and the apps they can't do without, as
+	// Paperless-ngx's broker, while the rest, whose volumes are all
+	// caches, as Immich's machine learning with its models, go. Navidrome
+	// and Syncthing are uninstalled without their data, which goes with
+	// them, network and all. The shares are never touched.
 	files := h.Machine.Backend().Files
 	for _, id := range homeAppIDs {
 		var in recipes.UninstallInput
-		keep := id != "navidrome" && id != "paperless-ngx"
+		keep := id != "navidrome" && id != "syncthing"
 		if !keep {
 			in.KeepData = &keep
 		}
@@ -1492,7 +1499,7 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 			res, err := h.Store.Get(ctx, app.ID)
 			info, exists := h.Machine.ContainerState(homeDocker, app.Spec.Name)
 			_, statErr := files.Stat(ctx, app.Spec.DataDir)
-			switch kept := keep && len(homeData[app.Spec.Name]) > 0; {
+			switch kept := keep && (len(homeData[app.Spec.Name]) > 0 || homeNeeded[app.Spec.Name]); {
 			case kept && (err != nil || res.Labels["racksail.com/kept-from"] != id || !exists || info.State != "running" || statErr != nil):
 				t.Errorf("uninstalling %s didn't keep %s and its data: %v, %+v, %v", id, app.Spec.Name, err, info, statErr)
 			case !kept && (!store.ErrNotFound.Is(err) || exists || statErr == nil):
@@ -1509,6 +1516,24 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 				t.Errorf("uninstalling %s without its data kept the network %s", id, n.Spec.Name)
 			}
 		}
+		// What stays holds the names the recipe gives it, so the item can't
+		// be installed again until that is removed, as its notes say, and
+		// one uninstalled without its data can.
+		req, err = h.installRequest(t, id, homeMore[id], id == "plex")
+		if err == nil {
+			var cs *changeset.ChangeSet
+			if cs, err = h.Submit(t, req); err == nil && cs.State != changeset.StateApplied {
+				err = errors.New(cs.Error)
+			}
+		}
+		switch {
+		case keep && !containers.ErrNameClash.Is(err) && !containers.ErrNameTaken.Is(err):
+			t.Errorf("installing %s again while what it kept is there wasn't refused for its name: %v", id, err)
+		case !keep && err != nil:
+			t.Errorf("installing %s again after uninstalling it without its data: %s", id, homeError(err))
+		case !keep:
+			h.Settle(t)
+		}
 	}
 	for id, dir := range h.shares {
 		if _, err := h.Store.Get(ctx, id); err != nil {
@@ -1517,6 +1542,63 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 		if _, err := files.Stat(ctx, dir); err != nil {
 			t.Errorf("the share %s's files are gone: %v", id, err)
 		}
+	}
+}
+
+// An installed app's health checks, which run every few minutes long after
+// the install, fail while its container fails its own health check, and
+// pass again once it passes, with no domain to check it at: the resource
+// check reads the app's phase, which says so once the app is reconciled
+// again, as the containers module's watch has it be as soon as the check
+// starts or stops failing.
+func TestHomeAppHealthFollowsItsContainer(t *testing.T) {
+	if testing.Short() {
+		t.Skip("installs an app for home servers on a simulated server")
+	}
+	h := newHomeEnv(t)
+	ctx := context.Background()
+	inst := h.install(t, "navidrome", homeMore["navidrome"], false)
+	app := h.apps(t, inst)["app"]
+	if app == nil || app.Spec.Web == nil || app.Spec.Web.Host != "" {
+		t.Fatalf("navidrome isn't installed as an app served at a temporary name: %+v", app)
+	}
+	check := func() recipes.InstallationHealth {
+		t.Helper()
+		if err := h.Runner.Reconcile(ctx, app.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+		health, err := h.Services.Recipes.Check(ctx, inst.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return health
+	}
+	if health := check(); !health.Healthy {
+		t.Fatalf("navidrome isn't healthy once installed: %+v", health.Health)
+	}
+	if !h.Machine.FailHealthCheck(homeDocker, app.Spec.Name) {
+		t.Fatal("navidrome runs without a health check")
+	}
+	health := check()
+	if health.Healthy || len(health.Health) != 1 || !strings.Contains(health.Health[0].Message, "The health check of navidrome fails.") {
+		t.Errorf("with its container failing its health check, navidrome's health is %+v", health)
+	}
+	if st := h.installation(t, inst.ID).Status; st.Phase != store.PhaseDegraded {
+		t.Errorf("with its container failing its health check, the installation is %s", st.Phase)
+	}
+	// The engine starts the container again, and its check passes.
+	engine := h.Machine.Backend().Containers
+	if err := engine.StopContainer(ctx, homeDocker, app.Spec.Name, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.StartContainer(ctx, homeDocker, app.Spec.Name); err != nil {
+		t.Fatal(err)
+	}
+	if health := check(); !health.Healthy {
+		t.Errorf("once its container's check passes again, navidrome's health is %+v", health.Health)
+	}
+	if st := h.installation(t, inst.ID).Status; st.Phase != store.PhaseReady {
+		t.Errorf("once its container's check passes again, the installation is %s: %s", st.Phase, st.Message)
 	}
 }
 

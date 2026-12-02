@@ -130,8 +130,10 @@ upgrade:
 uninstall:
   keepData: true
   notes: >-
-    The settings, users, progress, metadata and downloaded podcasts are kept unless you choose otherwise. The
-    audiobook share belongs to the Shares module and is kept either way.
+    Unless you choose to remove the data, the app itself is kept, still running and serving your audiobooks and
+    podcasts, with the settings, users, progress, metadata and downloaded podcasts. It stays on the Containers
+    page, where you can stop it, or remove it, which deletes its data after a snapshot; until then Audiobookshelf
+    can't be installed again. The audiobook share belongs to the Shares module and is kept either way.
 tests:
   inputs: {library: share_05krv70k0247r5v06tyfm4p3qh, domain: books.example.test}
   timeoutSeconds: 600

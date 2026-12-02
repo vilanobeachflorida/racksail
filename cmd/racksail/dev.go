@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -335,22 +336,42 @@ func runDevAgent(ctx context.Context, backend *system.Backend, rt *agent.Runtime
 
 // serveOnFirstConnection serves the simulated agent's socket, building its
 // server when a tool first connects. The panel calls the agent in this
-// process, and the server's API takes memory only tools need. It returns
-// nil once ctx ends.
+// process, and the server's API takes memory only tools need. An error
+// that passes, such as running out of file descriptors, is waited out
+// with growing pauses, as the server's own HTTP server does once it
+// serves, rather than ending racksail dev. It returns nil once ctx ends.
 func serveOnFirstConnection(ctx context.Context, ln net.Listener, build func() *agent.Server) error {
 	stop := context.AfterFunc(ctx, func() { ln.Close() })
-	conn, err := ln.Accept()
-	if !stop() {
-		// ctx ended, closing the listener.
-		if conn != nil {
-			conn.Close()
+	for pause := 5 * time.Millisecond; ; pause = min(2*pause, time.Second) {
+		conn, err := ln.Accept()
+		if err != nil && acceptPasses(err) {
+			select {
+			case <-time.After(pause):
+				continue
+			case <-ctx.Done():
+				return nil
+			}
 		}
-		return nil
+		if !stop() {
+			// ctx ended, closing the listener.
+			if conn != nil {
+				conn.Close()
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return build().Serve(ctx, &pendingListener{Listener: ln, conn: conn})
 	}
-	if err != nil {
-		return err
-	}
-	return build().Serve(ctx, &pendingListener{Listener: ln, conn: conn})
+}
+
+// acceptPasses reports whether an error of a listener's Accept passes, as
+// running out of file descriptors or a connection reset before it was
+// accepted does, which the agent's own listeners wait out too.
+func acceptPasses(err error) bool {
+	return errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) ||
+		errors.Is(err, syscall.ECONNABORTED) || errors.Is(err, syscall.ECONNRESET)
 }
 
 // pendingListener hands out a connection accepted before it, then those

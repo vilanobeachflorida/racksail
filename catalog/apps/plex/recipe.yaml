@@ -129,8 +129,10 @@ upgrade:
 uninstall:
   keepData: true
   notes: >-
-    Plex's library, metadata and settings are kept unless you choose otherwise. The media share belongs to the
-    Shares module and is kept either way. Remove the server from your Plex account afterwards if you don't
+    Unless you choose to remove the data, Plex itself is kept, still running and serving your media, with its
+    library, metadata and settings. It stays on the Containers page, where you can stop it, or remove it, which
+    deletes its data after a snapshot; until then Plex can't be installed again. The media share belongs to the
+    Shares module and is kept either way. Once Plex is gone, remove the server from your Plex account if you don't
     install it again.
 tests:
   inputs: {media: share_02dsnm0c0qfvpg2evsx7xdbe00, domain: plex.example.test}

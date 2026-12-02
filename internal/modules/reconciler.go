@@ -45,6 +45,19 @@ type ServerTransitionPlanner interface {
 	PlanServerTransition(ctx context.Context, req TransitionRequest) (reconcile.Plan, error)
 }
 
+// ServerRemovalPlanner is implemented by modules without a
+// ServerTransitionPlanner whose removal clears more on a server than
+// their resources and software, such as what container engines kept: it
+// plans that for another server of a cluster, as PlanTransition does with
+// Remove for the panel's own, with the request's Server set, and its steps
+// run there after UninstallPlan's, on every server the module ran
+// something on. It plans removal alone, so the module still can't be
+// turned off, or removed keeping its data, while its resources run on
+// another server.
+type ServerRemovalPlanner interface {
+	PlanServerRemoval(ctx context.Context, req TransitionRequest) (reconcile.Plan, error)
+}
+
 // TransitionRequest is what a TransitionPlanner plans for.
 type TransitionRequest struct {
 	Module *Manifest
@@ -333,12 +346,22 @@ func (m *Manager) elsewhere(ctx context.Context, mod Module, obj *store.Object[M
 		if err != nil {
 			return nil, err
 		}
+		remover, removes := mod.(ServerRemovalPlanner)
 		for _, server := range servers {
 			plans[server] = merge(plans[server], UninstallPlan(man, shared))
 			if planner {
 				if err := plan(server, TransitionRequest{From: current, To: StateOff, Remove: true, KeepData: usage.Resources > 0}); err != nil {
 					return nil, err
 				}
+			} else if removes {
+				extra, err := remover.PlanServerRemoval(ctx, TransitionRequest{
+					Module: man, Server: server, From: current, To: StateOff, Remove: true, KeepData: usage.Resources > 0,
+					Usage: usageOf(placed[server]), Shared: shared, Read: rd,
+				})
+				if err != nil {
+					return nil, err
+				}
+				plans[server] = merge(plans[server], extra)
 			}
 		}
 	}
@@ -504,6 +527,8 @@ type onServer struct {
 	ex     reconcile.Executor
 	owner  store.ID
 	server store.ID
+	// module is the module's name, for saying what waits for the server.
+	module string
 }
 
 func (o onServer) Run(ctx context.Context, steps []agent.Step) ([]agent.StepResult, error) {
@@ -513,16 +538,42 @@ func (o onServer) Run(ctx context.Context, steps []agent.Step) ([]agent.StepResu
 	if se, ok := o.ex.(reconcile.ServerExecutor); ok {
 		ex, err := se.OnServer(ctx, o.server)
 		if err != nil {
-			return nil, fmt.Errorf("reaching the server %s: %w", o.server, err)
+			return nil, o.unreachable(ctx, err)
 		}
-		return ex.Run(ctx, steps)
+		results, err := ex.Run(ctx, steps)
+		return results, o.lost(ctx, err)
 	}
 	svc := o.m.opts.Services
 	client, err := capabilities.AgentOf(ctx, svc.Capabilities, svc.Agent, o.server)
 	if err != nil {
-		return nil, fmt.Errorf("reaching the server %s: %w", o.server, err)
+		return nil, o.unreachable(ctx, err)
 	}
-	return agent.Execute(ctx, client, steps, agent.CallOptions{Owner: o.owner}, nil)
+	results, err := agent.Execute(ctx, client, steps, agent.CallOptions{Owner: o.owner}, nil)
+	return results, o.lost(ctx, err)
+}
+
+// lost is what running the steps failed with: that the server isn't
+// reached when its agent wasn't, and what a step failed with otherwise.
+func (o onServer) lost(ctx context.Context, err error) error {
+	if !agent.ErrUnreachable.Is(err) {
+		return err
+	}
+	return o.unreachable(ctx, err)
+}
+
+// unreachable says, in the module's status, that its transition waits for
+// the server, which it names: the module keeps its state, and the
+// transition is tried again, until the server answers or leaves the
+// cluster, which nothing else would tell from a transition that is stuck.
+func (o onServer) unreachable(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return err
+	}
+	name := string(o.server)
+	if names, _ := o.m.clusterServers(ctx, o.m.opts.Services.Store); names[o.server] != "" {
+		name = names[o.server]
+	}
+	return ErrUnreachable.Wrap(err, "module", o.module, "server", name, "reason", i18n.From(err).Message)
 }
 
 // name returns a module's name, or its id when it isn't registered.
@@ -631,7 +682,7 @@ func (r moduleReconciler) Apply(ctx context.Context, obj *store.Object[ModuleSpe
 	err = reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, now)
 	for i := 0; err == nil && i < len(elsewhere); i++ {
 		sp := elsewhere[i]
-		err = reconcile.ApplySteps(ctx, obj.Generation, sp.plan, onServer{m: m, ex: ex, owner: obj.ID, server: sp.server}, &st.Status, now)
+		err = reconcile.ApplySteps(ctx, obj.Generation, sp.plan, onServer{m: m, ex: ex, owner: obj.ID, server: sp.server, module: man.Name}, &st.Status, now)
 	}
 	if err != nil {
 		// The status recorded keeps the state it was in.

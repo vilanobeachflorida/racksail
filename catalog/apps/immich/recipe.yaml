@@ -221,9 +221,11 @@ upgrade:
 uninstall:
   keepData: true
   notes: >-
-    The database is kept unless you choose otherwise, with the network it joins; the thumbnails, transcoded
-    videos and models, which Immich makes again, go with the rest. The originals are on the photo share, which
-    belongs to the Shares module and is kept either way.
+    Unless you choose to remove the data, the database is kept, still running, with the network it joins, while
+    the rest goes, with the thumbnails, transcoded videos and models, which Immich makes again. The database stays
+    on the Containers page, where removing it deletes its data after a snapshot; until then Immich can't be
+    installed again. The originals are on the photo share, which belongs to the Shares module and is kept either
+    way.
 tests:
   inputs:
     library: share_02szac8ffs7a5dwdz0t7bmjvfr

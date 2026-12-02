@@ -633,7 +633,7 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 	// resources made last first.
 	var gone []InstalledResource
 	specs := map[store.ID][]byte{}
-	kept := map[store.ID]bool{}
+	kept, holds := map[store.ID]bool{}, map[store.ID]bool{}
 	for _, ch := range changes {
 		specs[ch.ID], kept[ch.ID] = ch.Spec, true
 	}
@@ -655,9 +655,10 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 			return changeset.Request{}, err
 		}
 		specs[res.ID] = cur.Spec
-		if kept[res.ID], err = e.keeps(ctx, cur, true); err != nil {
+		if holds[res.ID], err = e.keeps(ctx, cur, true); err != nil {
 			return changeset.Request{}, err
 		}
+		kept[res.ID] = holds[res.ID]
 		if !kept[res.ID] {
 			if kept[res.ID], err = e.inUse(ctx, cur); err != nil {
 				return changeset.Request{}, err
@@ -665,7 +666,7 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 		}
 		gone = append(gone, res)
 	}
-	keepReferenced(gone, specs, e.needs(before, gone), kept)
+	keepReferenced(gone, specs, needs(before, gone, holds), kept)
 	var dropped []changeset.Change
 	for i := len(gone) - 1; i >= 0; i-- {
 		res := gone[i]
@@ -998,7 +999,7 @@ func (e *Engine) UninstallRequest(ctx context.Context, id store.ID, in Uninstall
 	}
 	gone := map[store.ID]bool{}
 	specs := map[store.ID][]byte{}
-	kept := map[store.ID]bool{}
+	kept, holds := map[store.ID]bool{}, map[store.ID]bool{}
 	for _, res := range inst.Spec.Resources {
 		r, err := e.opts.Store.Get(ctx, res.ID)
 		if store.ErrNotFound.Is(err) {
@@ -1009,16 +1010,17 @@ func (e *Engine) UninstallRequest(ctx context.Context, id store.ID, in Uninstall
 			return changeset.Request{}, err
 		}
 		specs[res.ID] = r.Spec
-		if kept[res.ID], err = e.keeps(ctx, r, keepData); err != nil {
+		if holds[res.ID], err = e.keeps(ctx, r, true); err != nil {
 			return changeset.Request{}, err
 		}
+		kept[res.ID] = keepData && holds[res.ID]
 		if !kept[res.ID] {
 			if kept[res.ID], err = e.inUse(ctx, r); err != nil {
 				return changeset.Request{}, err
 			}
 		}
 	}
-	keepReferenced(inst.Spec.Resources, specs, e.needs(recipe, inst.Spec.Resources), kept)
+	keepReferenced(inst.Spec.Resources, specs, needs(recipe, inst.Spec.Resources, holds), kept)
 	req := changeset.Request{Title: "Uninstall " + inst.Spec.Name}
 	for i := len(inst.Spec.Resources) - 1; i >= 0; i-- {
 		res := inst.Spec.Resources[i]
@@ -1059,10 +1061,12 @@ func (e *Engine) keeps(ctx context.Context, r *store.Resource, keepData bool) (b
 }
 
 // needs maps each of the resources given to those of them its entry in
-// the recipe depends on that hold no data, such as the database user a
-// site connects as, which its spec doesn't name. Whether a resource
-// holding data is worth keeping was asked of it alone.
-func (e *Engine) needs(r *Recipe, resources []InstalledResource) map[store.ID][]store.ID {
+// the recipe depends on that hold no data worth keeping, holds saying
+// which do, whatever their kind: the database user a site connects as,
+// which its spec doesn't name, or the broker an app reaches by its host
+// name, whose queue holds nothing worth keeping. Whether a resource that
+// holds data worth keeping stays was asked of it alone.
+func needs(r *Recipe, resources []InstalledResource, holds map[store.ID]bool) map[store.ID][]store.ID {
 	if r == nil {
 		return nil
 	}
@@ -1077,7 +1081,7 @@ func (e *Engine) needs(r *Recipe, resources []InstalledResource) map[store.ID][]
 			continue
 		}
 		for _, name := range res.DependsOn {
-			if dep, ok := installed[name]; ok && (e.opts.DataKinds == nil || !e.opts.DataKinds(dep.Kind)) {
+			if dep, ok := installed[name]; ok && !holds[dep.ID] {
 				out[from.ID] = append(out[from.ID], dep.ID)
 			}
 		}

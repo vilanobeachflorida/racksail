@@ -39870,6 +39870,8 @@ export interface components {
             state: "off" | "on" | "active" | "stopping" | "removing";
             /** @description Whether the module can be turned off while resources use it, keeping them */
             suspends?: boolean;
+            /** @description Why the module's last change hasn't finished, such as a server of the cluster it waits for; it is tried again */
+            unfinished?: string;
             /** @description How many resources of the module's kinds there are */
             usage: components["schemas"]["Usage"];
         };

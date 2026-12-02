@@ -112,9 +112,11 @@ upgrade:
 uninstall:
   keepData: true
   notes: >-
-    Syncthing's keys, settings and index are kept unless you choose otherwise, with the network it joins; with
-    the keys the server keeps its device ID if you install it again. The synced folders are on the share, which
-    belongs to the Shares module and is kept either way.
+    Unless you choose to remove the data, Syncthing itself is kept, still running and syncing the share with your
+    other devices, with its keys, settings and index and the network it joins. It stays on the Containers page,
+    where you can stop it, or remove it, which deletes its data after a snapshot; until then Syncthing can't be
+    installed again, and a new install after that is a new device, with an ID your other devices have to accept.
+    The synced folders are on the share, which belongs to the Shares module and is kept either way.
 tests:
   inputs: {folders: share_05ak319j3wr63rrnef9taepzsj, domain: sync.example.test}
   timeoutSeconds: 600

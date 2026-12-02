@@ -327,6 +327,11 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 	info := kind.Info()
 	var old, next *store.Resource
 	var action store.Action
+	// unfit is why the kind couldn't fill in a new resource's defaults,
+	// such as a spec whose fields have the wrong types. It stops the change
+	// only once the authorizer has answered, so the attempt is recorded,
+	// denied or failed, as one the kind's validation refuses.
+	var unfit error
 	risk := info.Risks.Update
 	// A change to a resource no earlier change of the draft touched is
 	// planned against its stored version.
@@ -349,10 +354,7 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 		if len(next.Spec) == 0 {
 			next.Spec = json.RawMessage("{}")
 		}
-		if err := kind.Default(ctx, next); err != nil {
-			return err
-		}
-		if next.Server == "" && e.opts.Place != nil {
+		if unfit = kind.Default(ctx, next); unfit == nil && next.Server == "" && e.opts.Place != nil {
 			server, err := e.opts.Place(ctx, p.view, next)
 			if err != nil {
 				return err
@@ -424,6 +426,9 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 			e.refusal(ctx, p, actor, perm, next, err, title)
 		}
 	}()
+	if unfit != nil {
+		return unfit
+	}
 	if len(ch.Secrets) > 0 {
 		if ch.Op != OpCreate && ch.Op != OpUpdate {
 			return i18n.Invalid(i18n.Field("secrets", i18n.ErrBadValue, "reason", "only creating or updating a resource sets secrets"))

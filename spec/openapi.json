@@ -45084,6 +45084,10 @@
             "description": "Whether the module can be turned off while resources use it, keeping them",
             "type": "boolean"
           },
+          "unfinished": {
+            "description": "Why the module's last change hasn't finished, such as a server of the cluster it waits for; it is tried again",
+            "type": "string"
+          },
           "usage": {
             "$ref": "#/components/schemas/Usage",
             "description": "How many resources of the module's kinds there are"
