@@ -44,7 +44,7 @@ How the internet sees the server:
 
 ## Assistant
 
-The assistant is a module of its own: turn it on here, or skip the step. The wizard lists the local models the catalogs offer, with how much memory each needs, and picks to begin with the largest one that needs at most half the server's memory. Models that need more memory than the server has can't be chosen. Accept the model's license, and the wizard downloads it.
+The assistant is a module of its own: turn it on here, or skip the step. The wizard says which size of local model the server's memory suits, as the assistant's [model picker](../../modules/ai/#the-model-picker) recommends it, and lists the local models the catalogs offer, with how much memory each needs, and picks to begin with the largest one that needs at most half the server's memory. Models that need more memory than the server has can't be chosen. Accept the model's license, and the wizard downloads it.
 
 A server with too little memory for any local model can connect a provider in the assistant's settings instead.
 

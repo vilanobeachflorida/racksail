@@ -126,8 +126,8 @@ func TestTheWizardKeepsItsProgress(t *testing.T) {
 	if w.Finished || len(w.Steps) != len(StepIDs) || stateOf(w, StepProfile) != StateTodo {
 		t.Errorf("a new wizard = %+v", w.SetupProgress)
 	}
-	// The simulated server has 8 GiB.
-	if w.Server.Hostname != "web1" || w.Server.ModelSize != "medium" || w.Server.MemoryBytes != 8<<30 || w.Restore != nil {
+	// The simulated server has 8 GiB, which suits a small model.
+	if w.Server.Hostname != "web1" || w.Server.ModelSize != "small" || w.Server.MemoryBytes != 8<<30 || w.Restore != nil {
 		t.Errorf("server = %+v, restore %+v", w.Server, w.Restore)
 	}
 
@@ -411,8 +411,10 @@ func TestChecksOfAServerBehindCarrierNAT(t *testing.T) {
 	}
 }
 
+// The wizard suggests the size of model the assistant's model picker
+// recommends, from 4, 16 and 32 GB as the assistant's page says.
 func TestModelSizes(t *testing.T) {
-	for memory, want := range map[int64]string{2 << 30: "", 4 << 30: "small", 8 << 30: "medium", 15_900 << 20: "large", 64 << 30: "large"} {
+	for memory, want := range map[int64]string{2 << 30: "", 4 << 30: "small", 8 << 30: "small", 15_900 << 20: "medium", 31_400 << 20: "large", 64 << 30: "large"} {
 		if got := ModelSize(memory); got != want {
 			t.Errorf("ModelSize(%d) = %q, want %q", memory, got, want)
 		}
