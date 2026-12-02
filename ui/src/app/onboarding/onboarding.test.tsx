@@ -82,6 +82,8 @@ describe("the setup wizard", () => {
     renderShell({ modules: [], messages: shellMessages, api, path: "/welcome", states: {} });
     await screen.findByRole("heading", { level: 1, name: "Set up your server" });
     expect(await screen.findByRole("heading", { name: "Names" })).toBeInTheDocument();
+    // The step the wizard opens on leaves focus where the page put it.
+    expect(screen.getByRole("heading", { name: "Names" })).not.toHaveFocus();
     const steps = screen.getByRole("navigation", { name: "Setup steps" });
     expect(within(steps).getByRole("button", { name: /^Names/ })).toHaveAttribute(
       "aria-current",
@@ -105,6 +107,8 @@ describe("the setup wizard", () => {
 
     await user.click(screen.getByRole("button", { name: "Skip this step" }));
     expect(await screen.findByRole("heading", { name: "Network" })).toBeInTheDocument();
+    // The next step's title takes focus, as a new page's does.
+    expect(screen.getByRole("heading", { name: "Network" })).toHaveFocus();
     expect(saved).toEqual([{ steps: [{ id: "name", state: "skipped" }] }]);
   });
 
@@ -459,6 +463,8 @@ describe("the setup wizard", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await waitFor(() => expect(saved).toEqual([{ steps: [{ id: "network", state: "done" }] }]));
     expect(await screen.findByRole("heading", { name: "Assistant" })).toBeInTheDocument();
+    // The button that was pressed went with the step; focus didn't.
+    expect(screen.getByRole("heading", { name: "Assistant" })).toHaveFocus();
   });
 
   it("sends a test through the alert channel before going on", async () => {
