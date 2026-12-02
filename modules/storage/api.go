@@ -458,8 +458,18 @@ func (m *Module) enrollKey(ctx context.Context, password string, dryRun bool) (*
 		svc.Audit.Record(ctx, auditEnroll(actor))
 	}
 	out := &enrollOutput{}
-	if st, err := agent.ZFSStatus.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{}); err == nil {
-		out.Body.Pending = st.KeyPending || (dryRun && res.Changed)
+	// A key just handed to the firmware, or one a preview would hand it,
+	// waits for the next start whatever a later read says.
+	if res.Changed {
+		out.Body.Pending = true
+		return out, nil
 	}
+	// Otherwise the key may wait already, or need no enrolling; a read that
+	// fails says so rather than answer that nothing waits.
+	st, err := agent.ZFSStatus.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
+	if err != nil {
+		return nil, err
+	}
+	out.Body.Pending = st.KeyPending
 	return out, nil
 }
