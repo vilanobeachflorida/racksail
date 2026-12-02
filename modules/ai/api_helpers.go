@@ -221,7 +221,8 @@ func (m *Module) registerHelpers(a huma.API, svc *modules.Services, base string)
 	op = huma.Operation{OperationID: "listAiTools", Method: http.MethodGet, Path: base + "/tools", Tags: []string{apiTag}, Security: api.Protected,
 		Summary: "List the assistant's tools",
 		Description: "Lists the API operations the assistant may call for you, each with its group and risk: those of the page you name first. " +
-			"Operations that send email or requests of your choosing, run commands, stream, or need you in the panel are never tools."}
+			"Operations that send email or requests of your choosing, open a terminal or run a command you name, stream, or need you in the panel " +
+			"are never tools."}
 	api.Describe(&op, api.Info{Operation: "list-tools", Permission: string(PermChat), Risk: store.RiskRead})
 	huma.Register(a, op, func(ctx context.Context, in *toolsInput) (*toolsOutput, error) {
 		actor, _, err := m.authorize(ctx, svc, PermChat, "")

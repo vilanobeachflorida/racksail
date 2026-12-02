@@ -3,7 +3,6 @@ package ai
 import (
 	"context"
 	"encoding/json"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -107,8 +106,6 @@ var deniedKinds = map[string]bool{"core.notification_channel": true, "core.smtp_
 
 // deniedActions are actions that send a message, whatever their kind.
 var deniedActions = map[string]bool{"notify": true, "send": true, "send_test": true, "test": true, "redeliver": true}
-
-var deniedPattern = regexp.MustCompile(`(?i)(terminal|console|exec|shell)`)
 
 // catalog is the tools of an API document, made once for each document.
 type catalog struct {
@@ -311,8 +308,6 @@ func heldBack(op api.Operation) string {
 		return deniedTools[op.ID]
 	case opaqueTools[op.ID] != "":
 		return opaqueTools[op.ID]
-	case deniedPattern.MatchString(op.ID) || deniedPattern.MatchString(op.Path):
-		return "it opens or runs a terminal, a console or commands, which the assistant has no tool for"
 	case op.Mutating && deniedKinds[op.Kind]:
 		return "it changes where the panel sends its notifications, mail, webhooks or billing events"
 	case op.Mutating && deniedActions[op.Operation]:

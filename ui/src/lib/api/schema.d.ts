@@ -657,7 +657,7 @@ export interface paths {
         };
         /**
          * List the assistant's tools
-         * @description Lists the API operations the assistant may call for you, each with its group and risk: those of the page you name first. Operations that send email or requests of your choosing, run commands, stream, or need you in the panel are never tools.
+         * @description Lists the API operations the assistant may call for you, each with its group and risk: those of the page you name first. Operations that send email or requests of your choosing, open a terminal or run a command you name, stream, or need you in the panel are never tools.
          */
         get: operations["listAiTools"];
         put?: never;
