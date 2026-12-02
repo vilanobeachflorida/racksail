@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/humatest"
@@ -38,6 +39,11 @@ type browser struct {
 	s      *stack
 	client *http.Client
 	header http.Header
+}
+
+// stepUpAnswer is what confirming it's you answers.
+type stepUpAnswer struct {
+	SteppedUpUntil time.Time `json:"steppedUpUntil"`
 }
 
 func (s *stack) browser() *browser {
@@ -485,7 +491,8 @@ func TestPendingStepsOverTheAPI(t *testing.T) {
 func TestManagingUsersOverTheAPI(t *testing.T) {
 	s := newStack(t, RateLimit{})
 	admin := s.setUp()
-	admin.do("POST", "/api/v1/session/step-up", map[string]any{"password": testPassword}, nil)
+	var confirmed stepUpAnswer
+	admin.do("POST", "/api/v1/session/step-up", map[string]any{"password": testPassword}, &confirmed)
 
 	// Opening an account adds its owner, with a sign-in link.
 	var opened OpenedAccount
@@ -527,6 +534,18 @@ func TestManagingUsersOverTheAPI(t *testing.T) {
 	}
 	if resp := admin.do("POST", "/api/v1/me/tokens", map[string]any{"name": "x"}, nil); resp.StatusCode != http.StatusForbidden {
 		t.Errorf("making the owner a token = %d", resp.StatusCode)
+	}
+	// Confirming it's her again while viewing as the owner answers with
+	// the new confirmation, the one the session says it has.
+	time.Sleep(5 * time.Millisecond)
+	var again stepUpAnswer
+	if resp := admin.do("POST", "/api/v1/session/step-up", map[string]any{"password": testPassword}, &again); resp.StatusCode != http.StatusOK {
+		t.Fatalf("confirming while viewing as the owner = %d %s", resp.StatusCode, bodyOf(resp))
+	}
+	admin.do("GET", "/api/v1/session", nil, &session)
+	if !again.SteppedUpUntil.After(confirmed.SteppedUpUntil) || session.SteppedUpUntil == nil ||
+		again.SteppedUpUntil.Sub(*session.SteppedUpUntil).Abs() > time.Millisecond {
+		t.Errorf("confirmed until %v, then %v, and the session says %v", confirmed.SteppedUpUntil, again.SteppedUpUntil, session.SteppedUpUntil)
 	}
 	if resp := admin.do("DELETE", "/api/v1/session/impersonation", nil, nil); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("stop = %d %s", resp.StatusCode, bodyOf(resp))

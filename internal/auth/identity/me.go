@@ -543,12 +543,14 @@ func (s *Service) StepUp(ctx context.Context, actor *auth.Actor, in StepUpInput,
 		s.opts.Log.Warn("clearing failed sign-ins", "user", u.ID, "error", err)
 	}
 	s.audit(ctx, actor, "auth.step_up", u.ID, u.Home, events.OutcomeSuccess, "", "Confirm it's them with "+how)
+	// Viewing as someone, the actor carries the impersonator's confirmation,
+	// so it counts for the rest of this request and in the answer.
+	actor.SteppedUpAt = now
 	if actor.Impersonator != "" {
 		// The impersonated session keeps its own cookie; the parent's new
 		// secret is only needed once the impersonation ends.
 		return nil, nil
 	}
-	actor.SteppedUpAt = now
 	return issued, nil
 }
 

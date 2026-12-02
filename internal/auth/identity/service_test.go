@@ -372,6 +372,37 @@ func TestStepUp(t *testing.T) {
 	}
 }
 
+// Viewing the panel as someone, the admin confirms it's them, and the
+// confirmation counts from then: for the request that made it, which
+// answers with it, as much as for the requests after it.
+func TestStepUpWhileViewingAsSomeone(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	acct := h.createAccount("shop", "")
+	h.admin("ada")
+	admin, _ := h.signIn("ada")
+	bob := h.user("bob", store.AccountScope(acct), auth.Grant{Role: auth.RoleOwner, Scope: store.AccountScope(acct)})
+	if _, err := h.svc.StepUp(ctx, admin, StepUpInput{Password: password}, client, ""); err != nil {
+		t.Fatal(err)
+	}
+	issued, err := h.svc.Impersonate(ctx, admin, bob.ID, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.clock.add(3 * time.Minute)
+	as := h.actor(issued.Secret)
+	again, err := h.svc.StepUp(ctx, as, StepUpInput{Password: password}, client, "")
+	if err != nil || again != nil {
+		t.Fatalf("confirming while viewing as bob = %+v, %v", again, err)
+	}
+	if !as.SteppedUpAt.Equal(h.clock.now()) {
+		t.Errorf("the request that confirmed carries the confirmation from %v, not %v", as.SteppedUpAt, h.clock.now())
+	}
+	if later := h.actor(issued.Secret); !later.SteppedUpAt.Equal(h.clock.now()) {
+		t.Errorf("the requests after it carry it too: %v", later.SteppedUpAt)
+	}
+}
+
 func TestTOTPAndRecovery(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
