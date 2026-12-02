@@ -460,7 +460,7 @@ func (r *appReconciler) Plan(ctx context.Context, obj *store.Object[AppSpec, App
 	if obj.Deleted() {
 		eng = ranIn(obj.Status.Engine, eng)
 		steps := []agent.Step{RemoveContainer.Titled("Remove the container of "+obj.Spec.Name, ContainerInput{Engine: eng, Name: obj.Spec.Name})}
-		if obj.Spec.DataDir != "" {
+		if obj.Spec.DataDir != "" && removableDataDir(ctx, rd, obj.Scope, obj.ID, obj.Spec.DataDir) {
 			steps = append(steps, agent.RemovePath.Titled("Remove the data of "+obj.Spec.Name, agent.RemovePathInput{Path: obj.Spec.DataDir, Recursive: true}))
 		}
 		return reconcile.Plan{Steps: append(steps, teardownSteps(ctx, rd, obj.Scope, eng, obj.Spec.DataDir)...)}, nil
@@ -1007,7 +1007,7 @@ func (r *stackReconciler) planDelete(ctx context.Context, obj *store.Object[Stac
 	for _, name := range sortedKeys(networks) {
 		steps = append(steps, RemoveNetwork.Titled("Remove the network "+name, RemoveNetworkInput{Engine: eng, Name: name, IfUnused: true}))
 	}
-	if obj.Spec.DataDir != "" {
+	if obj.Spec.DataDir != "" && removableDataDir(ctx, rd, obj.Scope, obj.ID, obj.Spec.DataDir) {
 		steps = append(steps, agent.RemovePath.Titled("Remove the data of "+obj.Spec.Name, agent.RemovePathInput{Path: obj.Spec.DataDir, Recursive: true}))
 	}
 	return reconcile.Plan{Steps: append(steps, teardownSteps(ctx, rd, obj.Scope, eng, obj.Spec.DataDir)...)}
