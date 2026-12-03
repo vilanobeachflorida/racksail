@@ -121,13 +121,16 @@ func (r *destinationReconciler) Apply(ctx context.Context, obj *store.Object[Des
 			if opened == "" {
 				opened = key.Fingerprint
 			}
-			moved := st.Key != opened
 			st.Key = opened
 			switch {
 			case svc.Modules == nil:
 			case opened != key.Fingerprint:
 				svc.Modules.Enqueue(obj.ID, "the backup key changed")
-			case moved:
+			case !slices.Contains(key.Counted, obj.ID):
+				// The key counts the destinations on it from their saved
+				// statuses, and this one's is saved after this returns.
+				// A key that looks before then has the destination
+				// reconciled again, which asks it again.
 				svc.Modules.Enqueue(key.ID, "a destination moved to the backup key")
 			}
 		}
