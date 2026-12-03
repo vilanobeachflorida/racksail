@@ -106,15 +106,24 @@ func TestKeyOnlyAdminGetsSudo(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var ran []string
+	var ran, tmpfiles []string
 	m.SetProgram(progChroot, func(_ context.Context, _ *sim.Machine, cmd system.Command) (system.Output, error) {
 		ran = append(ran, cmd.Args[1])
+		return system.Output{}, nil
+	})
+	m.SetProgram(progTmpfiles, func(_ context.Context, _ *sim.Machine, cmd system.Command) (system.Output, error) {
+		tmpfiles = append(tmpfiles, strings.Join(cmd.Args, " "))
 		return system.Output{}, nil
 	})
 	c := NewLocal(b, nil)
 	in := SystemSetupInput{Binary: "/usr/local/bin/racksail", Source: "/usr/local/bin/racksail", Admin: TargetAdmin{Username: "admin", SSHKeys: []string{installTestKey}}, Enable: []string{"ssh.service"}}
 	if _, err := SetUpInstalledSystem.Call(ctx, c, in, CallOptions{}); err != nil {
 		t.Fatal(err)
+	}
+	// systemd-tmpfiles needs /proc, which the new system doesn't have
+	// mounted, so it runs from outside.
+	if slices.Contains(ran, progTmpfiles) || !slices.Equal(tmpfiles, []string{"--root=" + system.InstallTarget + " --create"}) {
+		t.Errorf("systemd-tmpfiles ran in the new system: %v, and from outside it: %q", slices.Contains(ran, progTmpfiles), tmpfiles)
 	}
 	rule, err := b.Files.ReadFile(ctx, target(adminSudoers), 0)
 	if err != nil || !strings.Contains(string(rule), "admin ALL=(ALL:ALL) NOPASSWD: ALL\n") {

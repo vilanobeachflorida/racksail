@@ -34,6 +34,7 @@ func SimulatedImage() (*sim.Machine, error) {
 	// mmdebstrap, alone.
 	m.SetProgram("/usr/bin/mmdebstrap", simMmdebstrap)
 	m.SetProgram("/usr/sbin/chroot", simChroot)
+	m.SetProgram("/usr/bin/systemd-tmpfiles", simTmpfiles)
 	f := m.Backend().Files
 	release := "NAME=\"Racksail installer\"\nVERSION=\"0.0.0-dev\"\nVARIANT_ID=standard\nARCHITECTURE=amd64\n"
 	if err := simWrite(ctx, f, ReleaseFile, []byte(release), 0o644); err != nil {
@@ -165,6 +166,33 @@ func simAppendPasswd(ctx context.Context, f system.Files, root, name, home, shel
 	return f.WriteFile(ctx, p, append(cur, line...), 0o644, system.Owner{})
 }
 
+// simTmpfiles makes the directories Racksail's tmpfiles.d file names in the
+// system --root names, as systemd-tmpfiles --create does.
+func simTmpfiles(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+	root := ""
+	for _, a := range cmd.Args {
+		if r, ok := strings.CutPrefix(a, "--root="); ok {
+			root = r
+		}
+	}
+	if root == "" || !slices.Contains(cmd.Args, "--create") {
+		return system.Output{ExitCode: 1, Stderr: []byte("systemd-tmpfiles: the simulation only creates what --root= names\n")}, nil
+	}
+	f := m.Backend().Files
+	conf, err := f.ReadFile(ctx, path.Join(root, "/usr/lib/tmpfiles.d/racksail.conf"), 0)
+	if err != nil {
+		return system.Output{}, err
+	}
+	for line := range strings.SplitSeq(string(conf), "\n") {
+		if fields := strings.Fields(line); len(fields) >= 2 && fields[0] == "d" {
+			if err := mkdirAll(ctx, f, path.Join(root, fields[1])); err != nil {
+				return system.Output{}, err
+			}
+		}
+	}
+	return system.Output{}, nil
+}
+
 func simChroot(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
 	if len(cmd.Args) < 2 {
 		return system.Output{ExitCode: 125, Stderr: []byte("chroot: missing operand\n")}, nil
@@ -193,17 +221,9 @@ func simChroot(ctx context.Context, m *sim.Machine, cmd system.Command) (system.
 			}
 		}
 	case "/usr/bin/systemd-tmpfiles":
-		conf, err := f.ReadFile(ctx, path.Join(root, "/usr/lib/tmpfiles.d/racksail.conf"), 0)
-		if err != nil {
-			return system.Output{}, err
-		}
-		for line := range strings.SplitSeq(string(conf), "\n") {
-			if fields := strings.Fields(line); len(fields) >= 2 && fields[0] == "d" {
-				if err := mkdirAll(ctx, f, path.Join(root, fields[1])); err != nil {
-					return system.Output{}, err
-				}
-			}
-		}
+		// As Debian 13's does in a chroot without /proc.
+		return system.Output{ExitCode: 1, Stderr: []byte("/proc/ is not mounted, but required for successful operation of systemd-tmpfiles. " +
+			"Please mount /proc/. Alternatively, consider using the --root= or --image= switches.\n")}, nil
 	case "/usr/sbin/useradd":
 		if len(operands) != 1 {
 			return system.Output{ExitCode: 2, Stderr: []byte("useradd: give one user\n")}, nil

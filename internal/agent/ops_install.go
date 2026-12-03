@@ -865,8 +865,10 @@ var SetUpInstalledSystem = Register(Def[SystemSetupInput, Result]{
 		if err := inTarget(ctx, sys, progSysusers); err != nil {
 			return Result{}, err
 		}
-		if err := inTarget(ctx, sys, progTmpfiles, "--create"); err != nil {
-			return Result{}, err
+		// systemd-tmpfiles won't run in a chroot without /proc, so the
+		// installer's own works on the new system's files.
+		if _, err := sys.Exec.Run(ctx, system.Command{Path: progTmpfiles, Args: []string{"--root=" + system.InstallTarget, "--create"}, Timeout: 10 * time.Minute}); err != nil {
+			return Result{}, fmt.Errorf("systemd-tmpfiles for the new system: %w", err)
 		}
 		a := in.Admin
 		exists, err := hasUser(ctx, sys, a.Username)
