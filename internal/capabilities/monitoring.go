@@ -3,8 +3,8 @@ package capabilities
 import (
 	"context"
 	"fmt"
-	"regexp"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -67,8 +67,8 @@ type MetricSample struct {
 }
 
 var (
-	metricNamePattern  = regexp.MustCompile(`^racksail_[a-z][a-z0-9_]*$`)
-	metricLabelPattern = regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)
+	metricNamePattern  = lazyregexp.New(`^racksail_[a-z][a-z0-9_]*$`)
+	metricLabelPattern = lazyregexp.New(`^[a-z_][a-z0-9_]*$`)
 )
 
 // Validate checks a sample's name and labels.

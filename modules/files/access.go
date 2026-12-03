@@ -7,13 +7,13 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -326,7 +326,7 @@ func (a accountFS) entryOf(rel string, info system.FileInfo) Entry {
 // directory in .snapshots/racksail, on the system disk or at a data
 // disk's mount point, and a snapshot of one subvolume in it. Where it may
 // be is checked against the account's snapshot roots.
-var versionPattern = regexp.MustCompile(`^(/[A-Za-z0-9_.-]+)*/\.snapshots/racksail/[a-z][a-z0-9_]{0,63}/[A-Za-z0-9_.-]{1,200}-[0-9a-f]{8}$`)
+var versionPattern = lazyregexp.New(`^(/[A-Za-z0-9_.-]+)*/\.snapshots/racksail/[a-z][a-z0-9_]{0,63}/[A-Za-z0-9_.-]{1,200}-[0-9a-f]{8}$`)
 
 // snapshotRoots returns where snapshots that may hold the account's files
 // are kept, as SnapshotPaths takes them: /.snapshots/racksail for the

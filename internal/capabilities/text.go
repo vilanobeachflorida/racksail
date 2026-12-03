@@ -1,10 +1,11 @@
 package capabilities
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Archives and migrations bring text from other servers and from
@@ -52,7 +53,7 @@ func ValidItemKey(key string) bool {
 		!strings.HasPrefix(key, ".") && !strings.HasPrefix(key, "-")
 }
 
-var dataNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
+var dataNamePattern = lazyregexp.New(`^[a-z][a-z0-9_-]{0,62}$`)
 
 // ValidDataName reports whether name names some of an item's data, such as
 // files or dump.
@@ -60,7 +61,7 @@ func ValidDataName(name string) bool { return dataNamePattern.MatchString(name) 
 
 // domainPattern is a host name in lowercase without the final dot, of
 // labels of letters, digits and hyphens, as mail domains and sites have.
-var domainPattern = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
+var domainPattern = lazyregexp.New(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
 
 // validDomain reports whether name is a domain such as example.com.
 func validDomain(name string) bool { return len(name) <= 253 && domainPattern.MatchString(name) }

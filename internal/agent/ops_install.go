@@ -10,11 +10,11 @@ import (
 	"net"
 	"net/url"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -95,7 +95,7 @@ func checkSubvolumes(svs []system.SystemSubvolume) error {
 	return nil
 }
 
-var subvolumeName = regexp.MustCompile(`^@[a-z0-9_-]{0,31}$`)
+var subvolumeName = lazyregexp.New(`^@[a-z0-9_-]{0,31}$`)
 
 // target returns the path of p, a path of the installed system, below the
 // target.
@@ -340,8 +340,8 @@ type BootstrapInput struct {
 }
 
 var (
-	suitePattern       = regexp.MustCompile(`^[a-z]{3,16}$`)
-	debianPackageName  = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]{1,63}$`)
+	suitePattern       = lazyregexp.New(`^[a-z]{3,16}$`)
+	debianPackageName  = lazyregexp.New(`^[a-z0-9][a-z0-9+.-]{1,63}$`)
 	errNoMirrorAnswers = errors.New("none of the Debian mirrors answered")
 )
 
@@ -744,9 +744,9 @@ type SystemSetupInput struct {
 }
 
 var (
-	loginName     = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
-	cryptHash     = regexp.MustCompile(`^\$(y|6)\$[./A-Za-z0-9$=]{8,200}$`)
-	sshKeyPattern = regexp.MustCompile(`^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/=]{16,}( [^\r\n]{0,256})?$`)
+	loginName     = lazyregexp.New(`^[a-z][a-z0-9_-]{0,31}$`)
+	cryptHash     = lazyregexp.New(`^\$(y|6)\$[./A-Za-z0-9$=]{8,200}$`)
+	sshKeyPattern = lazyregexp.New(`^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/=]{16,}( [^\r\n]{0,256})?$`)
 )
 
 // Validate implements Input.
@@ -1078,7 +1078,7 @@ const (
 
 // keyboardLayout is a layout as console-setup names it, with an optional
 // variant after a dash, as the answers file takes it.
-var keyboardLayout = regexp.MustCompile(`^[a-z]{2}(-[a-z0-9]+)?$`)
+var keyboardLayout = lazyregexp.New(`^[a-z]{2}(-[a-z0-9]+)?$`)
 
 // ConsoleKeymapInput is the keyboard layout for the machine's consoles.
 type ConsoleKeymapInput struct {

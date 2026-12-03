@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -29,7 +29,7 @@ func init() {
 	Replication.WithDefaults(defaultReplication).WithValidator(validateReplication)
 }
 
-var namePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+var namePattern = lazyregexp.New(`^[a-z][a-z0-9-]{0,39}$`)
 
 func bad(path, reason string) i18n.FieldError {
 	return i18n.Field(path, i18n.ErrBadValue, "reason", reason)
@@ -314,7 +314,7 @@ func validateKey(ctx context.Context, obj, old *store.Object[KeySpec, KeyStatus]
 }
 
 // pointPattern is how restore points are named.
-var pointPattern = regexp.MustCompile(`^(backup:[a-z][a-z0-9_]{0,62}:[0-9a-f]{8,64}|snapshot:bksched_[a-z0-9_]{1,100}|request:bkreq_[a-z0-9_]{1,100}|change:[a-z][a-z0-9_]{0,62})$`)
+var pointPattern = lazyregexp.New(`^(backup:[a-z][a-z0-9_]{0,62}:[0-9a-f]{8,64}|snapshot:bksched_[a-z0-9_]{1,100}|request:bkreq_[a-z0-9_]{1,100}|change:[a-z][a-z0-9_]{0,62})$`)
 
 func validateRestore(ctx context.Context, obj, old *store.Object[RestoreSpec, RestoreStatus]) error {
 	s := obj.Spec

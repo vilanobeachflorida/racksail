@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -1275,7 +1275,7 @@ func (e *Engine) waitReady(ctx context.Context, inst *store.Object[InstallationS
 }
 
 // labelChars are what snapshot labels can't hold.
-var labelChars = regexp.MustCompile(`[^a-z0-9]+`)
+var labelChars = lazyregexp.New(`[^a-z0-9]+`)
 
 // checkEvery is how often installations are checked.
 const checkEvery = 5 * time.Minute

@@ -17,6 +17,7 @@ import (
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
@@ -259,8 +260,8 @@ func option(args []string, name string) string {
 }
 
 var (
-	simSocketServer = regexp.MustCompile(`^/run/racksail-db/([a-z][a-z0-9-]{1,19})(?:/mysqld\.sock)?$`)
-	simDatadir      = regexp.MustCompile(`(?m)^datadir = (.+)$`)
+	simSocketServer = lazyregexp.New(`^/run/racksail-db/([a-z][a-z0-9-]{1,19})(?:/mysqld\.sock)?$`)
+	simDatadir      = lazyregexp.New(`(?m)^datadir = (.+)$`)
 )
 
 // simServer finds the server a client connects to, and whether it runs.
@@ -404,17 +405,17 @@ func statements(script string) []string {
 }
 
 var (
-	reQuoted    = regexp.MustCompile(`'((?:[^']|'')*)'`)
-	reBacktick  = regexp.MustCompile("`([^`]*)`")
-	reDouble    = regexp.MustCompile(`"([^"]*)"`)
-	reAccount   = regexp.MustCompile(`'((?:[^']|'')*)'@'((?:[^']|'')*)'`)
-	reLimits    = regexp.MustCompile(`MAX_USER_CONNECTIONS (\d+)(?: MAX_STATEMENT_TIME (\d+))?`)
-	reGrant     = regexp.MustCompile("^GRANT (.+) ON `([^`]*)`\\.\\* TO (.+)$")
-	reRevoke    = regexp.MustCompile("^REVOKE ALL PRIVILEGES ON `([^`]*)`\\.\\* FROM (.+)$")
-	reCharset   = regexp.MustCompile(`CHARACTER SET ([a-z0-9_]+)(?: COLLATE ([a-z0-9_]+))?`)
-	reCreateTbl = regexp.MustCompile("^CREATE TABLE (?:IF NOT EXISTS )?[`\"]?([A-Za-z0-9_$]+)[`\"]? \\((.*)\\)")
-	reRows      = regexp.MustCompile("^-- rows [`\"]?([A-Za-z0-9_$]+)[`\"]? (\\d+) bytes (\\d+)")
-	reInsert    = regexp.MustCompile("^INSERT INTO [`\"]?([A-Za-z0-9_$]+)[`\"]?")
+	reQuoted    = lazyregexp.New(`'((?:[^']|'')*)'`)
+	reBacktick  = lazyregexp.New("`([^`]*)`")
+	reDouble    = lazyregexp.New(`"([^"]*)"`)
+	reAccount   = lazyregexp.New(`'((?:[^']|'')*)'@'((?:[^']|'')*)'`)
+	reLimits    = lazyregexp.New(`MAX_USER_CONNECTIONS (\d+)(?: MAX_STATEMENT_TIME (\d+))?`)
+	reGrant     = lazyregexp.New("^GRANT (.+) ON `([^`]*)`\\.\\* TO (.+)$")
+	reRevoke    = lazyregexp.New("^REVOKE ALL PRIVILEGES ON `([^`]*)`\\.\\* FROM (.+)$")
+	reCharset   = lazyregexp.New(`CHARACTER SET ([a-z0-9_]+)(?: COLLATE ([a-z0-9_]+))?`)
+	reCreateTbl = lazyregexp.New("^CREATE TABLE (?:IF NOT EXISTS )?[`\"]?([A-Za-z0-9_$]+)[`\"]? \\((.*)\\)")
+	reRows      = lazyregexp.New("^-- rows [`\"]?([A-Za-z0-9_$]+)[`\"]? (\\d+) bytes (\\d+)")
+	reInsert    = lazyregexp.New("^INSERT INTO [`\"]?([A-Za-z0-9_$]+)[`\"]?")
 )
 
 func unquote(s string) string { return strings.ReplaceAll(s, "''", "'") }
@@ -675,7 +676,7 @@ func (s *simSession) mysql(stmt string) error {
 	return nil
 }
 
-var reSchema = regexp.MustCompile(`TABLE_SCHEMA = '((?:[^']|'')*)'`)
+var reSchema = lazyregexp.New(`TABLE_SCHEMA = '((?:[^']|'')*)'`)
 
 // schemaRows answers the queries that describe tables: kind is table,
 // column or index, and the tables are those the query's IN list names.
@@ -938,14 +939,14 @@ func simRestricted(sql, key string) error {
 }
 
 var (
-	reRoleName   = regexp.MustCompile(`rolname = '((?:[^']|'')*)'`)
-	reCreateRole = regexp.MustCompile(`CREATE ROLE "([^"]+)" (NOLOGIN|LOGIN PASSWORD '((?:[^']|'')*)' CONNECTION LIMIT (-?\d+))`)
-	reRoleIn     = regexp.MustCompile(`^ALTER ROLE "([^"]+)" IN DATABASE "([^"]+)" (?:SET role = '([^']+)'|RESET role)$`)
-	reRoleConn   = regexp.MustCompile(`^ALTER ROLE "([^"]+)" CONNECTION LIMIT (-?\d+)$`)
-	reRolePass   = regexp.MustCompile(`^ALTER ROLE "([^"]+)" PASSWORD '((?:[^']|'')*)'$`)
-	reRoleTime   = regexp.MustCompile(`^ALTER ROLE "([^"]+)" (?:SET statement_timeout = '([^']+)'|RESET statement_timeout)$`)
-	reGrantRole  = regexp.MustCompile(`^GRANT "([^"]+)" TO "([^"]+)"$`)
-	reRevokeRole = regexp.MustCompile(`^REVOKE "([^"]+)" FROM "([^"]+)"$`)
+	reRoleName   = lazyregexp.New(`rolname = '((?:[^']|'')*)'`)
+	reCreateRole = lazyregexp.New(`CREATE ROLE "([^"]+)" (NOLOGIN|LOGIN PASSWORD '((?:[^']|'')*)' CONNECTION LIMIT (-?\d+))`)
+	reRoleIn     = lazyregexp.New(`^ALTER ROLE "([^"]+)" IN DATABASE "([^"]+)" (?:SET role = '([^']+)'|RESET role)$`)
+	reRoleConn   = lazyregexp.New(`^ALTER ROLE "([^"]+)" CONNECTION LIMIT (-?\d+)$`)
+	reRolePass   = lazyregexp.New(`^ALTER ROLE "([^"]+)" PASSWORD '((?:[^']|'')*)'$`)
+	reRoleTime   = lazyregexp.New(`^ALTER ROLE "([^"]+)" (?:SET statement_timeout = '([^']+)'|RESET statement_timeout)$`)
+	reGrantRole  = lazyregexp.New(`^GRANT "([^"]+)" TO "([^"]+)"$`)
+	reRevokeRole = lazyregexp.New(`^REVOKE "([^"]+)" FROM "([^"]+)"$`)
 )
 
 func (s *simSession) postgres(stmt string) error {

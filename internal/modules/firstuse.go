@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -29,7 +29,7 @@ type Install struct {
 	Archive *system.Archive
 }
 
-var versionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_-]{0,62}$`)
+var versionPattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9.+_-]{0,62}$`)
 
 // InstallSteps returns the steps that install one of a module's upstream
 // software the first time a resource needs it, for the module's

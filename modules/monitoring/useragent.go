@@ -2,8 +2,9 @@ package monitoring
 
 import (
 	"net/netip"
-	"regexp"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Visitors' devices, browsers and systems come from their user agents, and
@@ -93,7 +94,7 @@ var knownBots = []struct{ token, name string }{
 }
 
 // botToken finds a product token of a user agent that names itself a bot.
-var botToken = regexp.MustCompile(`(?i)([a-z0-9][a-z0-9._-]*(?:bot|crawler|spider|scraper))\b`)
+var botToken = lazyregexp.New(`(?i)([a-z0-9][a-z0-9._-]*(?:bot|crawler|spider|scraper))\b`)
 
 // Bot names that aren't a product's, which screens put in their own words.
 const (
@@ -149,7 +150,7 @@ func pageView(method, path string, status int) bool {
 
 // referrerName matches the names a referrer is kept by: a host name as
 // browsers send it, in ASCII, or an app's package name.
-var referrerName = regexp.MustCompile(`^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?)*$`)
+var referrerName = lazyregexp.New(`^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?)*$`)
 
 // referrerHost is the host a page was linked from, when it is another
 // site's: lowercase, without www, or the package of the app it was opened

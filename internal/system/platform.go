@@ -4,10 +4,11 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // The systemd units of Racksail itself.
@@ -289,7 +290,7 @@ type WakeSpec struct {
 	App ServiceSpec
 }
 
-var wakeNamePattern = regexp.MustCompile(`^racksail-[a-z0-9][a-z0-9-]{0,120}$`)
+var wakeNamePattern = lazyregexp.New(`^racksail-[a-z0-9][a-z0-9-]{0,120}$`)
 
 // Units returns the socket, the proxy service and the application service,
 // keyed by unit name.

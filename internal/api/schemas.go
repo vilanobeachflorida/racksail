@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"reflect"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -212,7 +212,7 @@ func vowelSound(word string) bool {
 	return strings.ContainsRune("aeiou", rune(lower[0]))
 }
 
-var refPattern = regexp.MustCompile(`"#/components/schemas/([^"]+)"`)
+var refPattern = lazyregexp.New(`"#/components/schemas/([^"]+)"`)
 
 // standalone turns a schema of the document into a JSON Schema document of
 // its own, with the schemas it refers to under $defs, for forms that build

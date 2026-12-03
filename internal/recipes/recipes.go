@@ -17,6 +17,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/spec"
 )
@@ -211,7 +212,7 @@ func Parse(data []byte) (*Recipe, error) {
 	return &r, nil
 }
 
-var refPattern = regexp.MustCompile(`\$\{([a-z]+)\.([a-zA-Z0-9]+)(\.id)?\}`)
+var refPattern = lazyregexp.New(`\$\{([a-z]+)\.([a-zA-Z0-9]+)(\.id)?\}`)
 
 func (r *Recipe) check() error {
 	inputs := map[string]bool{}
@@ -340,8 +341,8 @@ func (r *Recipe) Values(given map[string]any) (map[string]any, error) {
 }
 
 var (
-	domainPattern = regexp.MustCompile(`^(?i)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
-	emailPattern  = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+	domainPattern = lazyregexp.New(`^(?i)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
+	emailPattern  = lazyregexp.New(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
 )
 
 func checkValue(in Input, v any) error {

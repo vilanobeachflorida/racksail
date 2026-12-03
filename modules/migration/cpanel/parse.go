@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +20,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // The files a cpmove archive keeps are the account's own files on the
@@ -200,7 +200,7 @@ func ParseVhost(data []byte) (Vhost, error) {
 	return v, nil
 }
 
-var phpPackage = regexp.MustCompile(`^(?:ea|alt)-php([0-9])([0-9]{1,2})$`)
+var phpPackage = lazyregexp.New(`^(?:ea|alt)-php([0-9])([0-9]{1,2})$`)
 
 // PHPVersion is the version a MultiPHP setting names: 8.1 for ea-php81,
 // as EasyApache 4 names its packages, or alt-php81, as CloudLinux does;
@@ -263,7 +263,7 @@ const (
 const autorespond = "|/usr/local/cpanel/bin/autorespond"
 
 // localUser is a user of the server, as a destination names one.
-var localUser = regexp.MustCompile(`^[a-z_][a-z0-9_.-]{0,31}$`)
+var localUser = lazyregexp.New(`^[a-z_][a-z0-9_.-]{0,31}$`)
 
 func destinationKind(d string) DestinationKind {
 	switch {
@@ -362,7 +362,7 @@ func splitDestinations(s string) []string {
 // mailboxName is a mailbox's part before the @, as cPanel allows it:
 // never with a slash, as the name is a directory below mail/<domain>/ of
 // the home too.
-var mailboxName = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+=?^_{|}~-][A-Za-z0-9.!#$%&'*+=?^_{|}~-]{0,63}$`)
+var mailboxName = lazyregexp.New(`^[A-Za-z0-9!#$%&'*+=?^_{|}~-][A-Za-z0-9.!#$%&'*+=?^_{|}~-]{0,63}$`)
 
 // ParseMailPasswd reads the mailboxes a domain has, as
 // homedir/etc/<domain>/passwd keeps them: one line each, the mailbox's
@@ -431,11 +431,11 @@ type Grant struct {
 }
 
 var (
-	grantLine   = regexp.MustCompile(`(?is)^GRANT\s+(.+?)\s+ON\s+(\S+)\s+TO\s+'((?:[^'\\]|\\.)*)'@'((?:[^'\\]|\\.)*)'(.*)$`)
-	createUser  = regexp.MustCompile(`(?is)^CREATE\s+USER\s+(?:IF\s+NOT\s+EXISTS\s+)?'((?:[^'\\]|\\.)*)'@'((?:[^'\\]|\\.)*)'(.*)$`)
-	byPassword  = regexp.MustCompile(`(?is)IDENTIFIED\s+BY\s+PASSWORD\s+'([^']*)'`)
-	withAs      = regexp.MustCompile(`(?is)IDENTIFIED\s+WITH\s+'?([A-Za-z0-9_]+)'?\s+AS\s+'([^']*)'`)
-	privilegeOK = regexp.MustCompile(`^[A-Z][A-Z ]{0,63}$`)
+	grantLine   = lazyregexp.New(`(?is)^GRANT\s+(.+?)\s+ON\s+(\S+)\s+TO\s+'((?:[^'\\]|\\.)*)'@'((?:[^'\\]|\\.)*)'(.*)$`)
+	createUser  = lazyregexp.New(`(?is)^CREATE\s+USER\s+(?:IF\s+NOT\s+EXISTS\s+)?'((?:[^'\\]|\\.)*)'@'((?:[^'\\]|\\.)*)'(.*)$`)
+	byPassword  = lazyregexp.New(`(?is)IDENTIFIED\s+BY\s+PASSWORD\s+'([^']*)'`)
+	withAs      = lazyregexp.New(`(?is)IDENTIFIED\s+WITH\s+'?([A-Za-z0-9_]+)'?\s+AS\s+'([^']*)'`)
+	privilegeOK = lazyregexp.New(`^[A-Z][A-Z ]{0,63}$`)
 )
 
 // ParseGrants reads mysql.sql, the statements pkgacct writes to create
@@ -815,7 +815,7 @@ func ParseArchiveVersion(data []byte) string {
 	return ""
 }
 
-var versionText = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_~-]{0,63}$`)
+var versionText = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9.+_~-]{0,63}$`)
 
 // ParseQuotaFile reads the account's disk quota from pkgacct's quota
 // file, in bytes; 0 for none. cPanel keeps it in bytes, and older servers
@@ -942,7 +942,7 @@ func CreateCharset(data []byte) string {
 	return string(m[1])
 }
 
-var charsetClause = regexp.MustCompile(`(?i)DEFAULT\s+CHARACTER\s+SET\s+([A-Za-z0-9_]{1,64})`)
+var charsetClause = lazyregexp.New(`(?i)DEFAULT\s+CHARACTER\s+SET\s+([A-Za-z0-9_]{1,64})`)
 
 // DumpEngine reads the engine and its version from the first line of a
 // mysqldump file: mariadb for MariaDB's, mysql otherwise.
@@ -958,7 +958,7 @@ func DumpEngine(head []byte) (engine, version string) {
 	return engine, version
 }
 
-var dumpDistrib = regexp.MustCompile(`Distrib ([0-9]+\.[0-9]+[0-9.]*)`)
+var dumpDistrib = lazyregexp.New(`Distrib ([0-9]+\.[0-9]+[0-9.]*)`)
 
 // majorMinor keeps a version's first two numbers.
 func majorMinor(v string) string {

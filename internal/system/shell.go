@@ -8,9 +8,10 @@ import (
 	"fmt"
 	"io"
 	"path"
-	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // The shell protocol joins an account's shell host, which runs in the
@@ -65,7 +66,7 @@ type ShellHello struct {
 	Lang string `json:"lang,omitempty"`
 }
 
-var langPattern = regexp.MustCompile(`^[A-Za-z0-9_.@-]{1,64}$`)
+var langPattern = lazyregexp.New(`^[A-Za-z0-9_.@-]{1,64}$`)
 
 // Validate checks a hello before the host acts on it.
 func (h ShellHello) Validate() error {

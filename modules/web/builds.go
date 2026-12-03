@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -16,6 +15,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -70,7 +70,7 @@ func siteRuntimeRef(spec SiteSpec) string {
 	return runtimeRef(name, spec.Runtime.Version, spec.Runtime.Build)
 }
 
-var majorOnly = regexp.MustCompile(`^[0-9]+$`)
+var majorOnly = lazyregexp.New(`^[0-9]+$`)
 
 // offeredVersion is what the builder offers of a version a site names: the
 // release it names, or the newest of a line. A Node.js line, such as 24,

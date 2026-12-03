@@ -9,13 +9,13 @@ import (
 	"io"
 	"io/fs"
 	"path"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -608,7 +608,7 @@ func errPiecesChanged() error {
 // UploadsDir holds uploads' pieces until they are put together.
 const UploadsDir = "/srv/racksail/files/uploads"
 
-var uploadIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+var uploadIDPattern = lazyregexp.New(`^[0-9a-f]{32}$`)
 
 // UploadDir is where an upload's pieces wait.
 func UploadDir(id string) string { return path.Join(UploadsDir, id) }

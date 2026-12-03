@@ -6,11 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -150,8 +150,8 @@ type libvirtDomain struct {
 }
 
 var (
-	nameChars = regexp.MustCompile(`[^a-z0-9-]+`)
-	dashes    = regexp.MustCompile(`-+`)
+	nameChars = lazyregexp.New(`[^a-z0-9-]+`)
+	dashes    = lazyregexp.New(`-+`)
 )
 
 // machineName turns a VM's name, such as "Windows 11", into a machine's,
@@ -350,7 +350,7 @@ func parseLibvirt(data []byte, paths map[string]string) (Imported, error) {
 	return out, nil
 }
 
-var macPattern = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
+var macPattern = lazyregexp.New(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
 
 // guessOS tells Windows apart from the rest, from what the definition
 // says: Unraid's template, or its name.

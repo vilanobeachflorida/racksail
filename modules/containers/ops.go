@@ -9,7 +9,6 @@ import (
 	"maps"
 	"net/netip"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -1639,7 +1639,7 @@ type DirInput struct {
 	Path string `json:"path" doc:"The directory"`
 }
 
-var accountAppsPattern = regexp.MustCompile(`^/srv/racksail/accounts/[a-z][a-z0-9]{2,15}/apps$`)
+var accountAppsPattern = lazyregexp.New(`^/srv/racksail/accounts/[a-z][a-z0-9]{2,15}/apps$`)
 
 // Validate implements agent.Input.
 func (in DirInput) Validate() error {
@@ -1712,7 +1712,7 @@ func (in InspectInput) Validate() error {
 	return nil
 }
 
-var labelValuePattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,128}$`)
+var labelValuePattern = lazyregexp.New(`^[a-zA-Z0-9_.-]{1,128}$`)
 
 // InspectOutput lists containers as the engine reports them.
 type InspectOutput struct {

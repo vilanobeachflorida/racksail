@@ -6,7 +6,6 @@ import (
 	"math"
 	"net/url"
 	"path"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // lines splits a file DirectAdmin keeps into its lines, without their
@@ -357,7 +357,7 @@ func ParseUserValues(data []byte) []UserValues {
 	return out
 }
 
-var headerLine = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]{0,63}:`)
+var headerLine = lazyregexp.New(`^[A-Za-z][A-Za-z0-9-]{0,63}:`)
 
 // ParseReply reads an automatic reply's message, email/reply/<user>.msg:
 // its text, after the headers it starts with when it has them, of which
@@ -539,7 +539,7 @@ func EngineOf(collations []string) string {
 	return "mariadb"
 }
 
-var phpVersion = regexp.MustCompile(`^[0-9]{1,2}\.[0-9]{1,2}$`)
+var phpVersion = lazyregexp.New(`^[0-9]{1,2}\.[0-9]{1,2}$`)
 
 // ParsePHPVersions reads the PHP versions of the old server's slots, in
 // order, separated by commas, or by spaces alone, such as 8.3, 8.1; a slot
@@ -623,7 +623,7 @@ func (c Certificate) covers(name string) bool {
 	return false
 }
 
-var wpDBName = regexp.MustCompile(`define\(\s*['"]DB_NAME['"]\s*,\s*['"]([A-Za-z0-9_$-]{1,64})['"]\s*\)`)
+var wpDBName = lazyregexp.New(`define\(\s*['"]DB_NAME['"]\s*,\s*['"]([A-Za-z0-9_$-]{1,64})['"]\s*\)`)
 
 // WordPressDatabase finds the database a wp-config.php names.
 func WordPressDatabase(data []byte) string {

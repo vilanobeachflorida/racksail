@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -132,9 +132,9 @@ func init() {
 }
 
 var (
-	usernamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._@-]{1,63}$`)
-	localePattern   = regexp.MustCompile(`^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$`)
-	emailPattern    = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
+	usernamePattern = lazyregexp.New(`^[a-z0-9][a-z0-9._@-]{1,63}$`)
+	localePattern   = lazyregexp.New(`^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$`)
+	emailPattern    = lazyregexp.New(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
 )
 
 // NormalizeUsername is how usernames are compared: trimmed and lowercase.

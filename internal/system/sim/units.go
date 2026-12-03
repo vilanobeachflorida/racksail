@@ -6,11 +6,11 @@ import (
 	"context"
 	"io/fs"
 	"path"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -568,8 +568,8 @@ func matchesAny(name string, patterns []string) bool {
 }
 
 var (
-	propertyName  = regexp.MustCompile(`^[A-Z][A-Za-z]{1,63}$`)
-	propertyValue = regexp.MustCompile(`^[^\n\r\x00\\]{0,128}$`)
+	propertyName  = lazyregexp.New(`^[A-Z][A-Za-z]{1,63}$`)
+	propertyValue = lazyregexp.New(`^[^\n\r\x00\\]{0,128}$`)
 )
 
 // setPropertyHeader starts the drop-ins set-property writes, as systemd's.

@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/http"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -112,9 +112,9 @@ const (
 var (
 	// publicationName is a name that, with the owner's, makes a DNS label
 	// of a temporary host.
-	publicationName = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$`)
-	permissionName  = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_-]*)+$`)
-	groupName       = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	publicationName = lazyregexp.New(`^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$`)
+	permissionName  = lazyregexp.New(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_-]*)+$`)
+	groupName       = lazyregexp.New(`^[a-z_][a-z0-9_-]{0,31}$`)
 )
 
 // cleanPath reports whether p is a clean absolute path the edge takes as a

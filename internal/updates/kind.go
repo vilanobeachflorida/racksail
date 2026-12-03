@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -21,7 +21,7 @@ type Window struct {
 	TimeZone string `json:"timeZone,omitempty" maxLength:"64" doc:"The time zone the times are in; UTC when empty"`
 }
 
-var clockTime = regexp.MustCompile(`^([01][0-9]|2[0-3]):([0-5][0-9])$`)
+var clockTime = lazyregexp.New(`^([01][0-9]|2[0-3]):([0-5][0-9])$`)
 
 func clockMinutes(s string) int {
 	m := clockTime.FindStringSubmatch(s)

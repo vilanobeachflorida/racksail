@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -19,6 +18,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/events/webhook"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -360,7 +360,7 @@ type MatrixSettings struct {
 	AccessToken string `json:"accessToken" doc:"The bot account's access token; send its value in the change's secrets, as settings.accessToken"`
 }
 
-var matrixRoom = regexp.MustCompile(`^[!#][^:\s]+:[A-Za-z0-9.\-]+(:[0-9]+)?$`)
+var matrixRoom = lazyregexp.New(`^[!#][^:\s]+:[A-Za-z0-9.\-]+(:[0-9]+)?$`)
 
 func (s MatrixSettings) check() []i18n.FieldError {
 	fields := checkURL("homeserver", s.Homeserver, true)
@@ -448,7 +448,7 @@ type NtfySettings struct {
 	Password string `json:"password,omitempty" doc:"Send its value in the change's secrets, as settings.password"`
 }
 
-var ntfyTopic = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+var ntfyTopic = lazyregexp.New(`^[A-Za-z0-9_-]{1,64}$`)
 
 func (s NtfySettings) check() []i18n.FieldError {
 	fields := checkURL("server", s.Server, false)
@@ -520,7 +520,7 @@ type TelegramSettings struct {
 	ChatID   string `json:"chatId" doc:"The chat's ID, or @name for a public channel" example:"-1001234567890"`
 }
 
-var telegramChat = regexp.MustCompile(`^(-?[0-9]{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$`)
+var telegramChat = lazyregexp.New(`^(-?[0-9]{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$`)
 
 func (s TelegramSettings) check() []i18n.FieldError {
 	var fields []i18n.FieldError
@@ -543,7 +543,7 @@ func (env Env) telegramAPI() string {
 	return TelegramAPI
 }
 
-var telegramToken = regexp.MustCompile(`^[0-9]{1,20}:[A-Za-z0-9_-]{20,}$`)
+var telegramToken = lazyregexp.New(`^[0-9]{1,20}:[A-Za-z0-9_-]{20,}$`)
 
 type telegramChannel struct {
 	settings TelegramSettings

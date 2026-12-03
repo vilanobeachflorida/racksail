@@ -2,11 +2,11 @@ package render
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/modules/mail/mailauth"
 )
 
@@ -34,7 +34,7 @@ type Colors struct {
 	Brand, OnBrand, Link string
 }
 
-var colorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{3,8}$`)
+var colorPattern = lazyregexp.New(`^#[0-9a-fA-F]{3,8}$`)
 
 // Webmail is what webmail's configuration depends on.
 type Webmail struct {

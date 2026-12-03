@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/updates/sigstore"
 )
@@ -115,11 +116,11 @@ func PanelBackupPath(tag string) string { return PanelBackups + "/" + tag + "/st
 func keptBackup(tag string) string { return UpdateDir + "/" + tag + "/state.db" }
 
 var (
-	tagPattern        = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$`)
-	assetPattern      = regexp.MustCompile(`^racksail-linux-(amd64|arm64)$`)
-	sha256Hex         = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	snapshotLabel     = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
-	codenamePattern   = regexp.MustCompile(`^[a-z]{3,16}$`)
+	tagPattern        = lazyregexp.New(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$`)
+	assetPattern      = lazyregexp.New(`^racksail-linux-(amd64|arm64)$`)
+	sha256Hex         = lazyregexp.New(`^[0-9a-f]{64}$`)
+	snapshotLabel     = lazyregexp.New(`^[a-z][a-z0-9_]{0,63}$`)
+	codenamePattern   = lazyregexp.New(`^[a-z]{3,16}$`)
 	debianSourceFiles = []string{"/etc/apt/sources.list.d/debian.sources", "/etc/apt/sources.list"}
 	debianPrefFile    = "/etc/apt/preferences.d/racksail-debian.pref"
 )

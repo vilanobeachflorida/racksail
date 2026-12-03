@@ -21,7 +21,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -34,6 +33,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -90,7 +90,7 @@ const (
 // the provider alone. Its value is random, made the first time.
 const browserCookie = "racksail_oidc_browser"
 
-var browserValue = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+var browserValue = lazyregexp.New(`^[A-Za-z0-9_-]{43}$`)
 
 // panelBase is where browsers and apps reach the panel: its host name with
 // HTTPS, which the edge serves it under, or its own address and port.

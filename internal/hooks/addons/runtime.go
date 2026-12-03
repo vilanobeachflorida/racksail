@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/netip"
 	"path"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -24,6 +23,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/notify"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -150,7 +150,7 @@ func NewRuntime(opts Options) *Runtime {
 	}
 }
 
-var instanceSuffix = regexp.MustCompile(`[^a-z0-9]`)
+var instanceSuffix = lazyregexp.New(`[^a-z0-9]`)
 
 // Instance names the add-on's service: its id for add-ons a server admin
 // installed, and its id with a part of the account's for account add-ons,

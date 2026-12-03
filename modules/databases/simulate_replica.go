@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
@@ -155,7 +155,7 @@ func simSeqOfLSN(lsn string) int64 {
 	return (n - 0x3000000) / 0x28
 }
 
-var simPort = regexp.MustCompile(`(?m)^port = '?(\d+)'?$`)
+var simPort = lazyregexp.New(`(?m)^port = '?(\d+)'?$`)
 
 // simServerOnPort finds the database server listening on a port of a
 // simulated machine, with its configuration.
@@ -256,8 +256,8 @@ func simStandby(ctx context.Context, m *sim.Machine, dataDir string) (bool, erro
 }
 
 var (
-	simConninfo = regexp.MustCompile(`(?m)^primary_conninfo = '([^']*)'$`)
-	simSlotName = regexp.MustCompile(`(?m)^primary_slot_name = '([^']*)'$`)
+	simConninfo = lazyregexp.New(`(?m)^primary_conninfo = '([^']*)'$`)
+	simSlotName = lazyregexp.New(`(?m)^primary_slot_name = '([^']*)'$`)
 )
 
 // simReplicaConf reads where a simulated PostgreSQL replica follows its
@@ -330,7 +330,7 @@ func simFullDump(st *simState) []byte {
 	return fmt.Appendf(nil, "-- Racksail's simulated dump of every database (%s %s)\n-- position %d\n-- content %s\n", st.Engine, st.Version, st.Seq, st.content())
 }
 
-var reFullDump = regexp.MustCompile(`^-- Racksail's simulated dump of every database \([^)]*\)\n-- position (\d+)\n-- content (.+)\n$`)
+var reFullDump = lazyregexp.New(`^-- Racksail's simulated dump of every database \([^)]*\)\n-- position (\d+)\n-- content (.+)\n$`)
 
 // parseFullDump reads a dump simFullDump wrote.
 func parseFullDump(dump string) (int64, []byte, bool) {
@@ -392,9 +392,9 @@ func simBaseBackup(ctx context.Context, m *sim.Machine, cmd system.Command) (sys
 }
 
 var (
-	reChangeMaster = regexp.MustCompile(`MASTER_([A-Z_]+) = ('(?:[^']|'')*'|[A-Za-z0-9_]+)`)
-	reGrantAll     = regexp.MustCompile(`^GRANT (.+) ON \*\.\* TO (.+)$`)
-	reGTIDWait     = regexp.MustCompile(`^SELECT MASTER_GTID_WAIT\('([^']*)', (\d+)\)$`)
+	reChangeMaster = lazyregexp.New(`MASTER_([A-Z_]+) = ('(?:[^']|'')*'|[A-Za-z0-9_]+)`)
+	reGrantAll     = lazyregexp.New(`^GRANT (.+) ON \*\.\* TO (.+)$`)
+	reGTIDWait     = lazyregexp.New(`^SELECT MASTER_GTID_WAIT\('([^']*)', (\d+)\)$`)
 )
 
 // simSlaveColumns are the columns of SHOW SLAVE STATUS the simulated
@@ -515,10 +515,10 @@ func (s *simSession) mysqlReplica(stmt string) (bool, error) {
 }
 
 var (
-	reReplSlot   = regexp.MustCompile(`slot_name = '((?:[^']|'')*)'`)
-	reSlotCall   = regexp.MustCompile(`^SELECT pg_(create_physical|drop)_replication_slot\('((?:[^']|'')*)'`)
-	reReplayWait = regexp.MustCompile(`^SELECT pg_last_wal_replay_lsn\(\) >= '([^']*)'::pg_lsn$`)
-	reRoleRepl   = regexp.MustCompile(`^ALTER ROLE "([^"]+)" REPLICATION$`)
+	reReplSlot   = lazyregexp.New(`slot_name = '((?:[^']|'')*)'`)
+	reSlotCall   = lazyregexp.New(`^SELECT pg_(create_physical|drop)_replication_slot\('((?:[^']|'')*)'`)
+	reReplayWait = lazyregexp.New(`^SELECT pg_last_wal_replay_lsn\(\) >= '([^']*)'::pg_lsn$`)
+	reRoleRepl   = lazyregexp.New(`^ALTER ROLE "([^"]+)" REPLICATION$`)
 )
 
 // postgresReplica answers what replication sends a simulated PostgreSQL

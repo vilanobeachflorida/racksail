@@ -9,11 +9,12 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Programs every call runs, at the paths Debian installs them.
@@ -45,7 +46,7 @@ const (
 )
 
 // safeArgument is what the remote shell reads as it is, without quotes.
-var safeArgument = regexp.MustCompile(`^[A-Za-z0-9_./=:,@%+-]+$`)
+var safeArgument = lazyregexp.New(`^[A-Za-z0-9_./=:,@%+-]+$`)
 
 // shellQuote writes an argument so a POSIX shell reads it as one word,
 // whatever it holds.

@@ -3,7 +3,6 @@ package ai
 import (
 	"context"
 	"encoding/json"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -108,7 +108,7 @@ var deniedKinds = map[string]bool{"core.notification_channel": true, "core.smtp_
 // deniedActions are actions that send a message, whatever their kind.
 var deniedActions = map[string]bool{"notify": true, "send": true, "send_test": true, "test": true, "redeliver": true}
 
-var deniedPattern = regexp.MustCompile(`(?i)(terminal|console|exec|shell)`)
+var deniedPattern = lazyregexp.New(`(?i)(terminal|console|exec|shell)`)
 
 // catalog is the tools of an API document, made once for each document.
 type catalog struct {

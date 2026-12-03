@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -105,7 +105,7 @@ func RegisterSigningKey(name string, armored []byte) {
 	policy.signingKeys[name] = bytes.Clone(armored)
 }
 
-var signingKeyPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,62}$`)
+var signingKeyPattern = lazyregexp.New(`^[a-z0-9][a-z0-9.-]{0,62}$`)
 
 // signingKey returns a registered key.
 func signingKey(name string) ([]byte, bool) {
@@ -479,7 +479,7 @@ func checkServiceUser(ctx context.Context, users system.Users, id system.UnitIde
 // the panel runs as.
 var platformUsers = []string{"racksail", "racksail-edge"}
 
-var accountNamePattern = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+var accountNamePattern = lazyregexp.New(`^[a-z_][a-z0-9_-]{0,31}$`)
 
 func checkAccountName(kind, name string) error {
 	if !accountNamePattern.MatchString(name) {

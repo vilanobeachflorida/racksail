@@ -11,9 +11,10 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"regexp"
 	"sort"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Certificates installs certificates for services that read them from disk,
@@ -39,7 +40,7 @@ type CertInfo struct {
 	FingerprintSHA256 string    `json:"fingerprintSha256"`
 }
 
-var certNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
+var certNamePattern = lazyregexp.New(`^[a-z0-9][a-z0-9._-]{0,127}$`)
 
 // ValidCertName reports whether name can name a certificate directory.
 func ValidCertName(name string) bool {

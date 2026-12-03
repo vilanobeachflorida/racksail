@@ -6,13 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // maxLine bounds a line the parsers read; longer lines are skipped.
@@ -154,7 +154,7 @@ var cronShortcuts = map[string]string{
 	"@daily": "0 0 * * *", "@midnight": "0 0 * * *", "@hourly": "0 * * * *",
 }
 
-var cronField = regexp.MustCompile(`^[0-9A-Za-z*/,-]+$`)
+var cronField = lazyregexp.New(`^[0-9A-Za-z*/,-]+$`)
 
 // ParseCrontab reads a user's crontab: the jobs it runs, and the lines it
 // can't bring over, such as @reboot and those relying on the variables it
@@ -239,8 +239,8 @@ var cryptSchemes = []struct{ prefix, scheme string }{
 }
 
 var (
-	schemePrefix = regexp.MustCompile(`^\{[A-Z0-9.-]{2,32}\}\S+$`)
-	plainHash    = regexp.MustCompile(`^[\x21-\x7e]{8,512}$`)
+	schemePrefix = lazyregexp.New(`^\{[A-Z0-9.-]{2,32}\}\S+$`)
+	plainHash    = lazyregexp.New(`^[\x21-\x7e]{8,512}$`)
 )
 
 // ErrUnknownHash says a password hash's scheme can't be told, so its
@@ -266,7 +266,7 @@ func PasswordHash(h string) (string, error) {
 	return "", ErrUnknownHash
 }
 
-var mysqlNative = regexp.MustCompile(`^\*[0-9A-F]{40}$`)
+var mysqlNative = lazyregexp.New(`^\*[0-9A-F]{40}$`)
 
 // DatabaseHash checks a MySQL or MariaDB user's hash as mysql.user keeps
 // it, which the databases module takes in the engine's own form.
@@ -279,8 +279,8 @@ func DatabaseHash(h string) (string, bool) {
 }
 
 var (
-	postgresSCRAM = regexp.MustCompile(`^SCRAM-SHA-256\$[0-9]{1,7}:[A-Za-z0-9+/]{4,88}={0,2}\$[A-Za-z0-9+/]{4,88}={0,2}:[A-Za-z0-9+/]{4,88}={0,2}$`)
-	postgresMD5   = regexp.MustCompile(`^md5[0-9a-f]{32}$`)
+	postgresSCRAM = lazyregexp.New(`^SCRAM-SHA-256\$[0-9]{1,7}:[A-Za-z0-9+/]{4,88}={0,2}\$[A-Za-z0-9+/]{4,88}={0,2}:[A-Za-z0-9+/]{4,88}={0,2}$`)
+	postgresMD5   = lazyregexp.New(`^md5[0-9a-f]{32}$`)
 )
 
 // PostgresHash checks a PostgreSQL role's password as pg_authid keeps it,

@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -28,7 +28,7 @@ import (
 
 // promoteStamp is how the names of what a promotion keeps aside end: when
 // it began, such as 20261116T230000Z.
-var promoteStamp = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z$`)
+var promoteStamp = lazyregexp.New(`^[0-9]{8}T[0-9]{6}Z$`)
 
 // PromoteStamp is the stamp of a promotion that begins at t.
 func PromoteStamp(t time.Time) string { return t.UTC().Format("20060102T150405Z") }

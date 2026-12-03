@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -259,7 +259,7 @@ var RemoveNUT = agent.Register(agent.Def[NoInput, agent.Result]{
 
 // upsTarget is a UPS as upsc names it: name@host, with the port after the
 // host and IPv6 addresses in brackets.
-var upsTarget = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}@([A-Za-z0-9][A-Za-z0-9.-]{0,252}|\[[0-9A-Fa-f:.]{2,45}\])(:[0-9]{1,5})?$`)
+var upsTarget = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}@([A-Za-z0-9][A-Za-z0-9.-]{0,252}|\[[0-9A-Fa-f:.]{2,45}\])(:[0-9]{1,5})?$`)
 
 // UPSTargetInput names a UPS to read.
 type UPSTargetInput struct {
@@ -311,8 +311,8 @@ type UPSEvent struct {
 }
 
 var (
-	eventWord = regexp.MustCompile(`^[a-z]{2,16}$`)
-	spoolName = regexp.MustCompile(`^[0-9]{1,20}-[0-9]{1,10}\.json$`)
+	eventWord = lazyregexp.New(`^[a-z]{2,16}$`)
+	spoolName = lazyregexp.New(`^[0-9]{1,20}-[0-9]{1,10}\.json$`)
 )
 
 // Valid reports whether an event is one racksail ups-event writes.

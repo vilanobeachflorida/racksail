@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -20,6 +19,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -48,23 +48,23 @@ const (
 )
 
 var (
-	sshFailure = []*regexp.Regexp{
-		regexp.MustCompile(`^Failed (?:password|keyboard-interactive/pam|none) for (?:invalid user )?(\S*) from (\S+) port \d+`),
-		regexp.MustCompile(`^Invalid user (\S*) from (\S+) port \d+`),
-		regexp.MustCompile(`^error: maximum authentication attempts exceeded for (?:invalid user )?(\S*) from (\S+) port \d+`),
+	sshFailure = []*lazyregexp.Regexp{
+		lazyregexp.New(`^Failed (?:password|keyboard-interactive/pam|none) for (?:invalid user )?(\S*) from (\S+) port \d+`),
+		lazyregexp.New(`^Invalid user (\S*) from (\S+) port \d+`),
+		lazyregexp.New(`^error: maximum authentication attempts exceeded for (?:invalid user )?(\S*) from (\S+) port \d+`),
 	}
 	// sshScan are probes that never get as far as a user name.
-	sshScan = []*regexp.Regexp{
-		regexp.MustCompile(`^banner exchange: Connection from (\S+) port \d+: invalid format`),
-		regexp.MustCompile(`^Unable to negotiate with (\S+) port \d+: no matching`),
+	sshScan = []*lazyregexp.Regexp{
+		lazyregexp.New(`^banner exchange: Connection from (\S+) port \d+: invalid format`),
+		lazyregexp.New(`^Unable to negotiate with (\S+) port \d+: no matching`),
 	}
-	mailFailure = []*regexp.Regexp{
+	mailFailure = []*lazyregexp.Regexp{
 		// Postfix: warning: unknown[203.0.113.7]: SASL LOGIN authentication failed
-		regexp.MustCompile(`\[([0-9a-fA-F:.]+)\]: SASL [A-Z0-9-]+ authentication failed`),
+		lazyregexp.New(`\[([0-9a-fA-F:.]+)\]: SASL [A-Z0-9-]+ authentication failed`),
 		// Cyrus IMAP: badlogin: host [203.0.113.7] plain [SASL(-13): ...]
-		regexp.MustCompile(`badlogin: .*?\[([0-9a-fA-F:.]+)\]`),
+		lazyregexp.New(`badlogin: .*?\[([0-9a-fA-F:.]+)\]`),
 		// Dovecot: auth failed ... rip=203.0.113.7
-		regexp.MustCompile(`(?:auth failed|Authentication failure|password mismatch).*\brip=([0-9a-fA-F:.]+)`),
+		lazyregexp.New(`(?:auth failed|Authentication failure|password mismatch).*\brip=([0-9a-fA-F:.]+)`),
 	}
 )
 

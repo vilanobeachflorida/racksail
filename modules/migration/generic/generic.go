@@ -11,12 +11,12 @@ import (
 	"fmt"
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/modules/migration/htaccess"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
@@ -440,7 +440,7 @@ func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 }
 
 // phpVersion is how php -v starts, such as PHP 8.2.20 (cli).
-var phpVersion = regexp.MustCompile(`\bPHP ([0-9]{1,3})\.([0-9]{1,3})(\.[0-9]+)?\b`)
+var phpVersion = lazyregexp.New(`\bPHP ([0-9]{1,3})\.([0-9]{1,3})(\.[0-9]+)?\b`)
 
 // phpMajorMinor reads the version php -v printed, such as 8.2, and is
 // empty when it printed none.

@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"net/netip"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -55,7 +55,7 @@ func dataPath(v string) bool {
 // into a pool at least, so no section shares a whole pool.
 func sharePath(v string) bool { return checkSharePath(v) == nil }
 
-var sambaPrincipal = regexp.MustCompile(`^[@+&]{0,2}[a-z][a-z0-9._-]{0,40}$`)
+var sambaPrincipal = lazyregexp.New(`^[@+&]{0,2}[a-z][a-z0-9._-]{0,40}$`)
 
 // principals are the users and groups a share lets in: share users' and
 // share groups' Linux names alone, never root or anyone else the server
@@ -102,16 +102,16 @@ func networks(v string) bool {
 	return true
 }
 
-var vetoPattern = regexp.MustCompile(`^(/[A-Za-z0-9 ._*?~$#-]+)+/$`)
+var vetoPattern = lazyregexp.New(`^(/[A-Za-z0-9 ._*?~$#-]+)+/$`)
 
 // vetoList is a list of names as veto files and hide files take them,
 // such as /.DS_Store/Thumbs.db/: plain names and wildcards, never a %
 // that Samba would expand.
 func vetoList(v string) bool { return vetoPattern.MatchString(v) && len(v) <= 1024 }
 
-var sambaSizePattern = regexp.MustCompile(`^[0-9]{1,15}[KMGT]?$`)
+var sambaSizePattern = lazyregexp.New(`^[0-9]{1,15}[KMGT]?$`)
 
-var sambaWorkgroup = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,14}$`)
+var sambaWorkgroup = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._-]{0,14}$`)
 
 // sambaGlobalPatches are what system.samba.global hooks may set, and to
 // what: only ever as strict as Racksail's own settings or stricter.
@@ -193,7 +193,7 @@ func withPatches(own, patches map[string]sambaRule) map[string]sambaRule {
 	return out
 }
 
-var sambaSection = regexp.MustCompile(`^\[([^\]]*)\]$`)
+var sambaSection = lazyregexp.New(`^\[([^\]]*)\]$`)
 
 // sambaPaths returns the paths smb.conf names, for the agent to check
 // against links.
@@ -294,7 +294,7 @@ func checkSambaConfig(conf []byte) error {
 	return checkShadow(section, values)
 }
 
-var sambaMapLine = regexp.MustCompile(`^(\S+) = ([a-z][a-z0-9._-]{0,16})$`)
+var sambaMapLine = lazyregexp.New(`^(\S+) = ([a-z][a-z0-9._-]{0,16})$`)
 
 // checkUserMap takes only lines that map a share user's name to its own
 // Linux user, so no name can be mapped onto root or a system account.

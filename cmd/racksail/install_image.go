@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -24,6 +23,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/installer/browser"
 	"github.com/vilanobeachflorida/racksail/internal/installer/tui"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
@@ -138,7 +138,7 @@ func (l consoleLock) take(out io.Writer, wait bool, console string) (unlock func
 }
 
 // consoleName is a console as the image names it, such as tty1 or ttyS0.
-var consoleName = regexp.MustCompile(`^[a-zA-Z0-9]{1,16}$`)
+var consoleName = lazyregexp.New(`^[a-zA-Z0-9]{1,16}$`)
 
 // lockHolder names the console that has the lock, or says another console
 // before it has written its name, or where it has none.

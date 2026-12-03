@@ -8,18 +8,18 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 var (
-	packageNamePattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9.+-]+$`)
-	packageVersionPattern = regexp.MustCompile(`^[A-Za-z0-9.+~:-]+$`)
-	instLine              = regexp.MustCompile(`^Inst (\S+) (?:\[(\S+)\] )?\((\S+) (.*?)\s*\[(\S+)\]\)`)
+	packageNamePattern    = lazyregexp.New(`^[a-z0-9][a-z0-9.+-]+$`)
+	packageVersionPattern = lazyregexp.New(`^[A-Za-z0-9.+~:-]+$`)
+	instLine              = lazyregexp.New(`^Inst (\S+) (?:\[(\S+)\] )?\((\S+) (.*?)\s*\[(\S+)\]\)`)
 )
 
 const aptTimeout = 30 * time.Minute
@@ -48,7 +48,7 @@ func (p *packages) apt(ctx context.Context, args ...string) ([]byte, error) {
 
 // listsLack matches what apt says when its package lists have no such
 // package or version, or name a file the mirror no longer has.
-var listsLack = regexp.MustCompile(`Unable to locate package|has no installation candidate|Version '[^']*' for '[^']*' was not found|\b404\s+Not Found`)
+var listsLack = lazyregexp.New(`Unable to locate package|has no installation candidate|Version '[^']*' for '[^']*' was not found|\b404\s+Not Found`)
 
 // notInLists marks an apt failure as not found when apt says its package
 // lists lack what was asked for, as lists that were never downloaded, or
@@ -286,7 +286,7 @@ func (p *packages) AddSource(ctx context.Context, src system.AptSource) error {
 	return nil
 }
 
-var sourceNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,62}$`)
+var sourceNamePattern = lazyregexp.New(`^[a-z0-9][a-z0-9.-]{0,62}$`)
 
 func (p *packages) RemoveSource(ctx context.Context, name string) error {
 	if !sourceNamePattern.MatchString(name) {

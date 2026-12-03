@@ -3,10 +3,11 @@ package system
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Journal reads the systemd journal.
@@ -64,8 +65,8 @@ const (
 )
 
 var (
-	namespacePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
-	cursorPattern    = regexp.MustCompile(`^[A-Za-z0-9=;_.-]{1,512}$`)
+	namespacePattern = lazyregexp.New(`^[a-z][a-z0-9_-]{0,63}$`)
+	cursorPattern    = lazyregexp.New(`^[A-Za-z0-9=;_.-]{1,512}$`)
 )
 
 // Validate checks a query before it reaches journalctl or the simulation.

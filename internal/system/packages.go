@@ -11,8 +11,9 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
-	"regexp"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Packages installs software: Debian packages from pinned apt sources and
@@ -211,10 +212,10 @@ type Archive struct {
 }
 
 var (
-	sourceNamePattern  = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,62}$`)
-	aptWordPattern     = regexp.MustCompile(`^[A-Za-z0-9._/+-]+$`)
-	packageGlobPattern = regexp.MustCompile(`^[a-z0-9.+*-]+$`)
-	sha256Pattern      = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	sourceNamePattern  = lazyregexp.New(`^[a-z0-9][a-z0-9.-]{0,62}$`)
+	aptWordPattern     = lazyregexp.New(`^[A-Za-z0-9._/+-]+$`)
+	packageGlobPattern = lazyregexp.New(`^[a-z0-9.+*-]+$`)
+	sha256Pattern      = lazyregexp.New(`^[0-9a-f]{64}$`)
 )
 
 // Validate checks a source before anything is written.
@@ -293,7 +294,7 @@ func (s AptSource) Render() (AptFiles, error) {
 	return f, nil
 }
 
-var signingKeyNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,62}$`)
+var signingKeyNamePattern = lazyregexp.New(`^[a-z0-9][a-z0-9.-]{0,62}$`)
 
 func httpsURL(raw string) bool {
 	u, err := url.Parse(raw)
@@ -385,7 +386,7 @@ func (a Archive) CopyFile(w io.Writer, download io.Reader) (int64, error) {
 }
 
 // fileNamePattern is what a file download may be called.
-var fileNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$`)
+var fileNamePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$`)
 
 // FileName is what a file download is called in Dest.
 func (a Archive) FileName() string {

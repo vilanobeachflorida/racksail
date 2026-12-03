@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/netip"
 	"reflect"
-	"regexp"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -29,6 +28,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
@@ -442,7 +442,7 @@ func (s *Server) requireActor(ctx huma.Context, next func(huma.Context)) {
 	next(ctx)
 }
 
-var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{8,128}$`)
+var requestIDPattern = lazyregexp.New(`^[A-Za-z0-9_.-]{8,128}$`)
 
 type statusRecorder struct {
 	http.ResponseWriter

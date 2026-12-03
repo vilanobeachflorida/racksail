@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"reflect"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -14,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Problem is an RFC 9457 problem details object carrying Racksail's stable
@@ -206,7 +206,7 @@ func badRequestReason(msg string, fields []i18n.FieldError) string {
 	return msg
 }
 
-var sizeLimitPattern = regexp.MustCompile(`limit=(\d+) bytes`)
+var sizeLimitPattern = lazyregexp.New(`limit=(\d+) bytes`)
 
 // sizeLimit says how large a request may be, from what Huma said when one
 // was larger.

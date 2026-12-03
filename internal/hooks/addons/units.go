@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"net/netip"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -60,12 +60,12 @@ func TokenFile(id string) string { return TokenDir + "/" + id + ".token" }
 var (
 	// Instances are an add-on's id, with part of the account's for
 	// account add-ons.
-	instancePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,79}$`)
+	instancePattern = lazyregexp.New(`^[a-z0-9][a-z0-9-]{1,79}$`)
 	// Account slices are named by the account's slug, lowercase letters and
 	// digits starting with a letter.
-	slicePattern    = regexp.MustCompile(`^racksail-accounts-[a-z][a-z0-9]{2,15}\.slice$`)
-	versionPattern  = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$`)
-	hostNamePattern = regexp.MustCompile(`^(?i)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+	slicePattern    = lazyregexp.New(`^racksail-accounts-[a-z][a-z0-9]{2,15}\.slice$`)
+	versionPattern  = lazyregexp.New(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$`)
+	hostNamePattern = lazyregexp.New(`^(?i)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
 )
 
 // Host is a host an add-on may reach and the addresses it resolved to. A

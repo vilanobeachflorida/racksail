@@ -6,9 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -125,7 +125,7 @@ var RemoveUnit = Register(Def[UnitInput, Result]{
 	},
 })
 
-var dropInNamePattern = regexp.MustCompile(`^racksail[A-Za-z0-9_.-]{0,56}$`)
+var dropInNamePattern = lazyregexp.New(`^racksail[A-Za-z0-9_.-]{0,56}$`)
 
 // DropInInput is a drop-in for a unit Racksail doesn't own.
 type DropInInput struct {
@@ -376,7 +376,7 @@ type ListUnitsInput struct {
 	Patterns []string `json:"patterns" doc:"Glob patterns such as racksail-*"`
 }
 
-var unitPatternPattern = regexp.MustCompile(`^[A-Za-z0-9:_.@*?\[\]-]{1,128}$`)
+var unitPatternPattern = lazyregexp.New(`^[A-Za-z0-9:_.@*?\[\]-]{1,128}$`)
 
 // Validate implements Input.
 func (in ListUnitsInput) Validate() error {

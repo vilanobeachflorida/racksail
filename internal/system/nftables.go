@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"fmt"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // FirewallTable is the nftables table Racksail renders its firewall into.
@@ -193,13 +194,13 @@ type OutboundRule struct {
 }
 
 var (
-	nftSetNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,30}$`)
-	nftCommentPattern = regexp.MustCompile(`^[A-Za-z0-9 ._:/()-]{0,64}$`)
-	nftPortPattern    = regexp.MustCompile(`^([0-9]{1,5})(-([0-9]{1,5}))?$`)
+	nftSetNamePattern = lazyregexp.New(`^[a-z][a-z0-9_]{0,30}$`)
+	nftCommentPattern = lazyregexp.New(`^[A-Za-z0-9 ._:/()-]{0,64}$`)
+	nftPortPattern    = lazyregexp.New(`^([0-9]{1,5})(-([0-9]{1,5}))?$`)
 	nftProtocols      = []string{"tcp", "udp"}
 	nftRateUnits      = []string{"second", "minute", "hour"}
 	// forwardInPattern is an interface name, or the start of one with *.
-	forwardInPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,14}\*?$|^[A-Za-z0-9_.-]{15}$`)
+	forwardInPattern = lazyregexp.New(`^[A-Za-z0-9_.-]{1,14}\*?$|^[A-Za-z0-9_.-]{15}$`)
 )
 
 // incomingChain decides whether what comes from outside may come in.

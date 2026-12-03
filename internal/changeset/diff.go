@@ -4,13 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
-var identPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
+var identPattern = lazyregexp.New(`^[A-Za-z_][A-Za-z0-9_-]*$`)
 
 // Diff compares two JSON documents field by field. Paths use dots for
 // object keys and brackets for array indexes, such as domains[0] or

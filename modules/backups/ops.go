@@ -9,12 +9,12 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -360,7 +360,7 @@ type BackupInput struct {
 	Binds []agent.Snapshot `json:"binds,omitempty" doc:"Read-only snapshots read in the place of the subvolumes they were taken of"`
 }
 
-var hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$`)
+var hostnamePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$`)
 
 // Validate implements agent.Input.
 func (in BackupInput) Validate() error {
@@ -659,7 +659,7 @@ type CheckInput struct {
 	ReadData string `json:"readData,omitempty" doc:"How much of the data to read back: a part such as 3/12, or a percentage such as 5%; none when left out"`
 }
 
-var subsetPattern = regexp.MustCompile(`^([1-9][0-9]{0,3}/[1-9][0-9]{0,3}|[1-9][0-9]?(\.[0-9]+)?%|100%)$`)
+var subsetPattern = lazyregexp.New(`^([1-9][0-9]{0,3}/[1-9][0-9]{0,3}|[1-9][0-9]?(\.[0-9]+)?%|100%)$`)
 
 // Validate implements agent.Input.
 func (in CheckInput) Validate() error {
@@ -1059,7 +1059,7 @@ type resticKeyInfo struct {
 	ID      string `json:"id"`
 }
 
-var keyIDPattern = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
+var keyIDPattern = lazyregexp.New(`^[0-9a-f]{8,64}$`)
 
 // listKeys lists a repository's keys, opening it with r's.
 func listKeys(ctx context.Context, env *agent.Env, r Repo) ([]resticKeyInfo, error) {

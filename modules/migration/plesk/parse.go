@@ -18,7 +18,6 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,6 +28,7 @@ import (
 	"github.com/miekg/dns"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // maxLine bounds a line the parsers read; longer lines are skipped.
@@ -49,7 +49,7 @@ type Version struct {
 	Number string
 }
 
-var versionNumber = regexp.MustCompile(`\b([0-9]{1,3}(\.[0-9]{1,5}){1,3})\b`)
+var versionNumber = lazyregexp.New(`\b([0-9]{1,3}(\.[0-9]{1,5}){1,3})\b`)
 
 // ParseVersion reads what plesk version prints, a label and a value a
 // line, as in "Product version: Plesk Obsidian 18.0.61.5"; ok is false
@@ -73,12 +73,12 @@ func ParseVersion(data []byte) (Version, bool) {
 }
 
 var (
-	twoPart   = regexp.MustCompile(`^[0-9]{1,2}\.[0-9]{1,2}$`)
-	threePart = regexp.MustCompile(`^([0-9]{1,2}\.[0-9]{1,2})\.[0-9]{1,3}`)
-	handlerID = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,99}$`)
+	twoPart   = lazyregexp.New(`^[0-9]{1,2}\.[0-9]{1,2}$`)
+	threePart = lazyregexp.New(`^([0-9]{1,2}\.[0-9]{1,2})\.[0-9]{1,3}`)
+	handlerID = lazyregexp.New(`^[a-z0-9][a-z0-9._-]{0,99}$`)
 	// pleskHandler is the ID of a PHP handler Plesk installed itself, which
 	// names its version, such as plesk-php81-fpm.
-	pleskHandler = regexp.MustCompile(`^plesk-php([0-9])([0-9]{1,2})-`)
+	pleskHandler = lazyregexp.New(`^plesk-php([0-9])([0-9]{1,2})-`)
 )
 
 // ParsePHPHandlers reads what plesk bin php_handler --list prints: a
@@ -200,7 +200,7 @@ func target(zone, v string) string {
 	return v + "." + zone + "."
 }
 
-var recordType = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,9}$`)
+var recordType = lazyregexp.New(`^[A-Z][A-Z0-9]{0,9}$`)
 
 func recordLine(zone string, r Record) (string, error) {
 	typ := strings.ToUpper(strings.TrimSpace(r.Type))
@@ -289,7 +289,7 @@ type Certificate struct {
 	NotAfter time.Time
 }
 
-var hostWord = regexp.MustCompile(`^(\*\.)?[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
+var hostWord = lazyregexp.New(`^(\*\.)?[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
 
 // ParseCertificate reads the first certificate of a PEM text, as Plesk
 // keeps a certificate in its database.
@@ -604,7 +604,7 @@ func CatchAll(param string) string {
 	return addr
 }
 
-var wpDBName = regexp.MustCompile(`define\(\s*['"]DB_NAME['"]\s*,\s*['"]([A-Za-z0-9_$-]{1,64})['"]\s*\)`)
+var wpDBName = lazyregexp.New(`define\(\s*['"]DB_NAME['"]\s*,\s*['"]([A-Za-z0-9_$-]{1,64})['"]\s*\)`)
 
 // WordPressDatabase finds the database a wp-config.php names.
 func WordPressDatabase(data []byte) string {

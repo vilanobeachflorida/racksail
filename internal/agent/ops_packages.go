@@ -5,15 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 var (
-	packageNamePattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9.+-]+$`)
-	packageVersionPattern = regexp.MustCompile(`^[A-Za-z0-9.+~:-]+$`)
+	packageNamePattern    = lazyregexp.New(`^[a-z0-9][a-z0-9.+-]+$`)
+	packageVersionPattern = lazyregexp.New(`^[A-Za-z0-9.+~:-]+$`)
 )
 
 func checkPackageNames(names []string) error {
@@ -173,7 +173,7 @@ var RemovePackages = Register(Def[RemovePackagesInput, Result]{
 	},
 })
 
-var sourceNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,62}$`)
+var sourceNamePattern = lazyregexp.New(`^[a-z0-9][a-z0-9.-]{0,62}$`)
 
 // SourceInput names a vendor repository registered with RegisterAptSource.
 type SourceInput struct {

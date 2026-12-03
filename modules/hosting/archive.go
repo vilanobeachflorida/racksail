@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -143,7 +143,7 @@ func planFromItem(it capabilities.PlanItem, code string) PlanSpec {
 	return p
 }
 
-var nonCode = regexp.MustCompile(`[^a-z0-9]+`)
+var nonCode = lazyregexp.New(`[^a-z0-9]+`)
 
 // codeFor makes a plan's code from its name, unique among codes taken.
 func codeFor(name string, taken map[string]bool) string {

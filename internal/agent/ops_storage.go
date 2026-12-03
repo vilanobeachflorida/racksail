@@ -7,10 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -183,7 +183,7 @@ type SnapshotPathsInput struct {
 	Label string   `json:"label" doc:"Names the directory the snapshots go in, such as the ID of the change set they protect"`
 }
 
-var snapshotLabelPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+var snapshotLabelPattern = lazyregexp.New(`^[a-z][a-z0-9_]{0,63}$`)
 
 // Validate implements Input.
 func (in SnapshotPathsInput) Validate() error {
@@ -240,7 +240,7 @@ func systemSnapshot(p string) bool {
 	return ok && snapshotLabelPattern.MatchString(label) && snapshotNamePattern.MatchString(name)
 }
 
-var snapshotNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,200}-[0-9a-f]{8}$`)
+var snapshotNamePattern = lazyregexp.New(`^[A-Za-z0-9_.-]{1,200}-[0-9a-f]{8}$`)
 
 // SnapshotPaths snapshots the subvolumes that hold the given paths, once each,
 // so data a change removes can be brought back. Snapshots of the system disk
@@ -477,7 +477,7 @@ type BtrfsDeviceInput struct {
 	Device string `json:"device" doc:"Block device, such as /dev/sdb"`
 }
 
-var devicePattern = regexp.MustCompile(`^/dev/(disk/by-id/)?[A-Za-z0-9][A-Za-z0-9_.:-]*$`)
+var devicePattern = lazyregexp.New(`^/dev/(disk/by-id/)?[A-Za-z0-9][A-Za-z0-9_.:-]*$`)
 
 func checkDevicePath(dev string) error {
 	if !devicePattern.MatchString(dev) || strings.Contains(dev, "..") {
@@ -648,7 +648,7 @@ func checkMountPoint(p string) error {
 	return fmt.Errorf("filesystems are mounted at %s/<name> or at %s, not at %s", system.DataDisksDir, accountsArea, p)
 }
 
-var mountNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+var mountNamePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 
 // mountPointParent reports whether p is the directory mount points are made
 // in, where only directories may be made.
@@ -876,7 +876,7 @@ type DiskInput struct {
 	Name string `json:"name" doc:"Kernel name, such as sda or nvme0n1"`
 }
 
-var diskNamePattern = regexp.MustCompile(`^[a-z][a-z0-9]{1,31}$`)
+var diskNamePattern = lazyregexp.New(`^[a-z][a-z0-9]{1,31}$`)
 
 // Validate implements Input.
 func (in DiskInput) Validate() error {

@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -48,7 +48,7 @@ type ServerRef struct {
 	Replica bool `json:"replica,omitempty" doc:"Whether it is the replica of an account's own server, which runs as a system user of its own on a server the account doesn't run on"`
 }
 
-var accountSlugPattern = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}$`)
+var accountSlugPattern = lazyregexp.New(`^[a-z][a-z0-9]{2,15}$`)
 
 // Validate checks a reference.
 func (s ServerRef) Validate() error {
@@ -191,7 +191,7 @@ var (
 // settingValue is what any setting's value may be: a number, a size, a
 // word or a short list, never anything a configuration file would read as
 // more than one value.
-var settingValue = regexp.MustCompile(`^[A-Za-z0-9_.,:+/%-]{1,64}$`)
+var settingValue = lazyregexp.New(`^[A-Za-z0-9_.,:+/%-]{1,64}$`)
 
 // allowedSettings are the settings people may change, per SQL engine family
 // and per key-value engine, which share no settings.

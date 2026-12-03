@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/modules/builder/oci"
 )
@@ -278,7 +279,7 @@ func inventory(ctx context.Context, env *agent.Env, keep []string, now time.Time
 }
 
 // buildReference finds the builds a unit file or a command line names.
-var buildReference = regexp.MustCompile(regexp.QuoteMeta(buildsDir+"/") + `([0-9a-f]{64})`)
+var buildReference = lazyregexp.New(regexp.QuoteMeta(buildsDir+"/") + `([0-9a-f]{64})`)
 
 // runningBuilds are the builds Racksail's units name or running processes
 // run from. Sites run the build their settings name, which may be one no

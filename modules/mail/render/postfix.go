@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/modules/mail/mailauth"
 )
 
@@ -190,9 +190,9 @@ func MainDoc(s Server) Patched {
 }
 
 var (
-	settingPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,99}$`)
-	servicePattern = regexp.MustCompile(`^[A-Za-z0-9_.:\[\]-]{1,100}/(inet|unix|unix-dgram|fifo|pass)$`)
-	optionPattern  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,99}$`)
+	settingPattern = lazyregexp.New(`^[a-z][a-z0-9_]{0,99}$`)
+	servicePattern = lazyregexp.New(`^[A-Za-z0-9_.:\[\]-]{1,100}/(inet|unix|unix-dgram|fifo|pass)$`)
+	optionPattern  = lazyregexp.New(`^[a-z][a-z0-9_]{0,99}$`)
 )
 
 // CheckLine refuses a value that would break out of its line.

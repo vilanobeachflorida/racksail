@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"context"
 	"path"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -241,7 +241,7 @@ func (n simNetwork) Routes(ctx context.Context) ([]system.Route, error) {
 	return slices.Clone(m.routes), nil
 }
 
-var networkdFilePattern = regexp.MustCompile(`^50-racksail[A-Za-z0-9._-]*\.(network|netdev|link)$`)
+var networkdFilePattern = lazyregexp.New(`^50-racksail[A-Za-z0-9._-]*\.(network|netdev|link)$`)
 
 func (n simNetwork) ApplyConfig(ctx context.Context, files map[string][]byte) error {
 	n.m.delay(ctx, opNetwork, 0)
@@ -298,7 +298,7 @@ func (n simNetwork) Hostname(ctx context.Context) (string, error) {
 	return m.hostname, nil
 }
 
-var hostnamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+var hostnamePattern = lazyregexp.New(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 func (n simNetwork) SetHostname(ctx context.Context, name string) error {
 	if !hostnamePattern.MatchString(name) {

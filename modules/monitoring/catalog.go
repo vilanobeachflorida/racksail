@@ -1,9 +1,10 @@
 package monitoring
 
 import (
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // The metrics the module records itself, by name. Each series of a metric
@@ -112,7 +113,7 @@ var Metrics = []MetricInfo{
 }
 
 // moduleMetric matches the names of modules' own metrics.
-var moduleMetric = regexp.MustCompile(`^racksail_[a-z][a-z0-9_]*$`)
+var moduleMetric = lazyregexp.New(`^racksail_[a-z][a-z0-9_]*$`)
 
 // metricInfo returns what the module knows of a metric: one of its own, or
 // a module's, which is about a resource or the server.

@@ -11,12 +11,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/updates/sigstore"
 )
@@ -75,8 +75,8 @@ const (
 )
 
 var (
-	betaPre    = regexp.MustCompile(`^(beta|rc)\.[0-9]+$`)
-	nightlyPre = regexp.MustCompile(`^(alpha|(beta|rc)\.[0-9]+)\.nightly\.[0-9]{8}\.[0-9]+$`)
+	betaPre    = lazyregexp.New(`^(beta|rc)\.[0-9]+$`)
+	nightlyPre = lazyregexp.New(`^(alpha|(beta|rc)\.[0-9]+)\.nightly\.[0-9]{8}\.[0-9]+$`)
 )
 
 // ChannelOf tells which channel a version is released on, as the release

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Risk ranks how much harm an operation can do. It decides how changes are
@@ -634,11 +634,11 @@ func SensitiveFields(info *KindInfo) []string {
 const maxSensitivePath = 48
 
 var (
-	sensitivePathPattern = regexp.MustCompile(`^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*$`)
-	kindNamePattern      = regexp.MustCompile(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`)
-	pluralPattern        = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
-	actionNamePattern    = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
-	indexNamePattern     = regexp.MustCompile(`^[a-z][a-zA-Z0-9]*$`)
+	sensitivePathPattern = lazyregexp.New(`^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*$`)
+	kindNamePattern      = lazyregexp.New(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`)
+	pluralPattern        = lazyregexp.New(`^[a-z][a-z0-9-]*$`)
+	actionNamePattern    = lazyregexp.New(`^[a-z][a-z0-9_]*$`)
+	indexNamePattern     = lazyregexp.New(`^[a-z][a-zA-Z0-9]*$`)
 	// Actions named like the operations every kind has would be confused
 	// with them, in the API and in hook points.
 	reservedActions = map[string]bool{

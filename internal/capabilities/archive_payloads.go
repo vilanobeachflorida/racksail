@@ -8,13 +8,14 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // What every typed field of an archive item may hold. The same shapes are
@@ -26,43 +27,43 @@ import (
 // such as web.sites (meterPattern).
 var (
 	// featurePattern is what a plan turns on, such as hosting.shell.
-	featurePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$`)
+	featurePattern = lazyregexp.New(`^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$`)
 	// enginePattern names a database engine, such as mariadb.
-	enginePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+	enginePattern = lazyregexp.New(`^[a-z][a-z0-9-]{0,31}$`)
 	// versionPattern is a version, such as 8.2 or 11.4.3-1.
-	versionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_~-]{0,63}$`)
+	versionPattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9.+_~-]{0,63}$`)
 	// charsetPattern is a database's character set, such as utf8mb4.
-	charsetPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	charsetPattern = lazyregexp.New(`^[A-Za-z0-9_-]{1,64}$`)
 	// Database and database user names go to the engine's own programs,
 	// so they never start with a dash.
-	databaseNamePattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_$-]{0,63}$`)
-	databaseUserPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.$-]{0,79}$`)
+	databaseNamePattern = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9_$-]{0,63}$`)
+	databaseUserPattern = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9_.$-]{0,79}$`)
 	// databaseHostPattern is where a user may connect from, as engines
 	// write it: an address, a name, a network or a pattern with %.
-	databaseHostPattern = regexp.MustCompile(`^[A-Za-z0-9_.:%/*-]{1,255}$`)
+	databaseHostPattern = lazyregexp.New(`^[A-Za-z0-9_.:%/*-]{1,255}$`)
 	// privilegePattern is a privilege as engines name it, such as SELECT,
 	// ALL PRIVILEGES or CREATE TEMPORARY TABLES.
-	privilegePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z ]{0,63}$`)
+	privilegePattern = lazyregexp.New(`^[A-Za-z][A-Za-z ]{0,63}$`)
 	// schedulePattern is a schedule: five crontab fields, a shortcut such
 	// as @daily, or a systemd calendar event.
-	schedulePattern = regexp.MustCompile(`^[A-Za-z0-9 @*/,.:~_+-]{1,128}$`)
+	schedulePattern = lazyregexp.New(`^[A-Za-z0-9 @*/,.:~_+-]{1,128}$`)
 	// sftpUserPattern is a user who reaches files, as panels name them,
 	// such as acme-designer or designer@example.com.
-	sftpUserPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@+-]{0,127}$`)
+	sftpUserPattern = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9_.@+-]{0,127}$`)
 	// shareUserPattern is a user of file shares.
-	shareUserPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$`)
+	shareUserPattern = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$`)
 	// shareNamePattern is a share's name, which smb.conf writes as a
 	// section's name and NFS as a path.
-	shareNamePattern = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9 _.+-]{0,78}[A-Za-z0-9_.+-])?$`)
+	shareNamePattern = lazyregexp.New(`^[A-Za-z0-9_]([A-Za-z0-9 _.+-]{0,78}[A-Za-z0-9_.+-])?$`)
 	// appNamePattern is a container's name.
-	appNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+	appNamePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 	// imagePattern is a container image reference: an optional registry
 	// with its port, the repository, and a tag or a digest.
-	imagePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]*[a-z0-9])?(:[0-9]{1,5})?(/[a-z0-9]([a-z0-9._-]*[a-z0-9])?)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[0-9a-f]{64})?$`)
+	imagePattern = lazyregexp.New(`^[a-z0-9]([a-z0-9._-]*[a-z0-9])?(:[0-9]{1,5})?(/[a-z0-9]([a-z0-9._-]*[a-z0-9])?)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[0-9a-f]{64})?$`)
 	// envNamePattern is an environment variable's name.
-	envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,255}$`)
+	envNamePattern = lazyregexp.New(`^[A-Za-z_][A-Za-z0-9_]{0,255}$`)
 	// networkNamePattern is a container network's name.
-	networkNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+	networkNamePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 )
 
 // Limits of items' lists and texts.
@@ -603,8 +604,8 @@ func (c *CheckItem) Validate() error {
 var CheckTypes = []string{"http", "tcp", "tls", "dns"}
 
 var (
-	ruleMetricPattern   = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$`)
-	eventPatternPattern = regexp.MustCompile(`^[a-z0-9_*?-]+(\.[a-z0-9_*?-]+)*$`)
+	ruleMetricPattern   = lazyregexp.New(`^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$`)
+	eventPatternPattern = lazyregexp.New(`^[a-z0-9_*?-]+(\.[a-z0-9_*?-]+)*$`)
 )
 
 // Validate checks an alert rule: its name, a condition an account's rules

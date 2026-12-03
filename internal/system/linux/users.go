@@ -8,16 +8,16 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-var namePattern = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+var namePattern = lazyregexp.New(`^[a-z_][a-z0-9_-]{0,31}$`)
 
 func checkName(kind, name string) error {
 	if !namePattern.MatchString(name) {

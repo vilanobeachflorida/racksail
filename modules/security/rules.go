@@ -3,10 +3,11 @@ package security
 import (
 	"bytes"
 	"path"
-	"regexp"
 	"regexp/syntax"
 	"strings"
 	"sync"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // The web-shell rules find PHP files that let whoever reaches them run
@@ -54,7 +55,7 @@ type Rule struct {
 	Severity Severity `json:"severity" enum:"critical,high,medium" doc:"How sure the rule is: critical for a known shell, high for code that runs what a request sends, medium for code hidden the way shells hide"`
 	// re reads content whose ASCII letters were lowered; a rule without
 	// one finds its match with find, in the content as it is.
-	re   *regexp.Regexp
+	re   *lazyregexp.Regexp
 	find func(content []byte) []int
 	// needs is what content holds wherever the rule matches.
 	needs *cond
@@ -73,7 +74,7 @@ func rule(id, title string, sev Severity, pattern string) Rule {
 	if err := lowerPattern(tree); err != nil {
 		panic("rule " + id + ": " + err.Error())
 	}
-	return Rule{ID: id, Title: title, Severity: sev, re: regexp.MustCompile(tree.String()), needs: needOf(tree).cond()}
+	return Rule{ID: id, Title: title, Severity: sev, re: lazyregexp.New(tree.String()), needs: needOf(tree).cond()}
 }
 
 // imageMagic are how GIF, PNG and JPEG files start. They are raw bytes,

@@ -6,13 +6,14 @@ import (
 	"io"
 	"math"
 	"os"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // shape is how what a flag is given becomes part of a request.
@@ -555,7 +556,7 @@ func (f *field) scalar(s *Schema, text string) (any, error) {
 	return text, nil
 }
 
-var sizePattern = regexp.MustCompile(`^(?i)\s*([0-9]+(?:\.[0-9]+)?)\s*([kmgtp]?)(i?b?)\s*$`)
+var sizePattern = lazyregexp.New(`^(?i)\s*([0-9]+(?:\.[0-9]+)?)\s*([kmgtp]?)(i?b?)\s*$`)
 
 // parseSize reads a number of bytes, or a size as systemd writes them:
 // K, M, G, T and P count in 1024s, and KB, MB, GB, TB and PB in 1000s.

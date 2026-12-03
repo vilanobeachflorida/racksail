@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"net/netip"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -318,7 +318,7 @@ func findUser(ctx context.Context, env *agent.Env, name string) (*hsUser, error)
 	return nil, nil
 }
 
-var headscaleName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+var headscaleName = lazyregexp.New(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
 // HeadscaleUserInput names one of Headscale's users.
 type HeadscaleUserInput struct {
@@ -457,7 +457,7 @@ type MeshKeyInput struct {
 	Tags      []string `json:"tags,omitempty" doc:"Tags devices signed in with it get, such as tag:server"`
 }
 
-var meshTag = regexp.MustCompile(`^tag:[a-z0-9][a-z0-9-]{0,62}$`)
+var meshTag = lazyregexp.New(`^tag:[a-z0-9][a-z0-9-]{0,62}$`)
 
 // Validate implements agent.Input.
 func (in MeshKeyInput) Validate() error {

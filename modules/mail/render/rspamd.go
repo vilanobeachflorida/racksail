@@ -4,11 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/modules/mail/mailauth"
 )
@@ -131,8 +131,8 @@ func RspamdDoc(s Server) Patched {
 const milterBind = RspamdMilterSocket + " mode=0660 owner=_rspamd group=postfix"
 
 var (
-	rspamdFilePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,60}\.(conf|inc)$`)
-	uclKeyPattern     = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,100}$`)
+	rspamdFilePattern = lazyregexp.New(`^[a-z][a-z0-9_-]{0,60}\.(conf|inc)$`)
+	uclKeyPattern     = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,100}$`)
 )
 
 // CheckRspamd checks Rspamd's settings as a hook left them: file names

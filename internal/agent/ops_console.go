@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/packaging/motd"
 )
@@ -382,7 +382,7 @@ var PowerMachine = Register(Def[PowerInput, Result]{
 // only replaces its own, never removes them.
 const UplinkPrefix = "90-racksail-installer-"
 
-var uplinkFileName = regexp.MustCompile(`^90-racksail-installer-([a-z0-9][a-z0-9_.-]{0,62})\.(network|netdev)$`)
+var uplinkFileName = lazyregexp.New(`^90-racksail-installer-([a-z0-9][a-z0-9_.-]{0,62})\.(network|netdev)$`)
 
 // UplinkInput is the server's uplink configuration.
 type UplinkInput struct {

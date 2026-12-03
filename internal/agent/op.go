@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -223,7 +223,7 @@ var registry = struct {
 	errs []error
 }{ops: map[string]Entry{}}
 
-var opNamePattern = regexp.MustCompile(`^([a-z][a-z0-9]*\.)?[A-Z][A-Za-z0-9]*$`)
+var opNamePattern = lazyregexp.New(`^([a-z][a-z0-9]*\.)?[A-Z][A-Za-z0-9]*$`)
 
 // Register adds an operation to the allowlist. It is meant for package
 // variables:

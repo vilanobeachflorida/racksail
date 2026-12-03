@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -109,11 +109,11 @@ const nutUser = "racksail"
 const nutSpoolDir = "/var/lib/racksail-nut/events"
 
 var (
-	nutName   = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
-	nutRemote = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
-	nutDriver = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
-	nutHex    = regexp.MustCompile(`^[0-9a-fA-F]{4}$`)
-	nutLogin  = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,32}$`)
+	nutName   = lazyregexp.New(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+	nutRemote = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+	nutDriver = lazyregexp.New(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+	nutHex    = lazyregexp.New(`^[0-9a-fA-F]{4}$`)
+	nutLogin  = lazyregexp.New(`^[A-Za-z0-9_.-]{1,32}$`)
 )
 
 // nutEvents are the upsmon notifications Racksail hears about.

@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
@@ -88,7 +88,7 @@ var (
 	dockerLists   = []string{"registry-mirrors", "insecure-registries", "dns", "dns-opts", "dns-search", "hosts", "authorization-plugins",
 		"storage-opts", "exec-opts", "labels", "default-address-pools"}
 	dockerMaps = []string{"log-opts", "default-ulimits", "runtimes", "features", "builder"}
-	sizeValue  = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?[kmgKMG]?$`)
+	sizeValue  = lazyregexp.New(`^[0-9]+(\.[0-9]+)?[kmgKMG]?$`)
 )
 
 // dockerdReads reads daemon.json as Docker Engine 26 does.

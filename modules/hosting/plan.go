@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"regexp"
 	"slices"
 	"sort"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -224,9 +224,9 @@ func init() {
 }
 
 var (
-	meterNamePattern = regexp.MustCompile(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`)
-	featurePattern   = regexp.MustCompile(`^[a-z][a-z0-9-]{0,47}(\.[a-z][a-z0-9-]{0,47})?$`)
-	codePattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
+	meterNamePattern = lazyregexp.New(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`)
+	featurePattern   = lazyregexp.New(`^[a-z][a-z0-9-]{0,47}(\.[a-z][a-z0-9-]{0,47})?$`)
+	codePattern      = lazyregexp.New(`^[a-z0-9][a-z0-9-]{0,47}$`)
 )
 
 // planFields checks what a plan says on its own, with paths under prefix.

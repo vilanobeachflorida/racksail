@@ -6,12 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -211,7 +211,7 @@ func (in NetworkConfigInput) target(current map[string][]byte) map[string][]byte
 	return out
 }
 
-var fingerprintPattern = regexp.MustCompile(`^[0-9a-f]{0,64}$`)
+var fingerprintPattern = lazyregexp.New(`^[0-9a-f]{0,64}$`)
 
 // Validate implements Input. Every file is read the way networkd reads it
 // and held to the sections and directives Racksail renders.
@@ -305,7 +305,7 @@ type ConfirmNetworkInput struct {
 	Token string `json:"token" doc:"The token ApplyNetworkConfig returned"`
 }
 
-var tokenPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+var tokenPattern = lazyregexp.New(`^[0-9a-f]{32}$`)
 
 // Validate implements Input.
 func (in ConfirmNetworkInput) Validate() error {
@@ -372,7 +372,7 @@ type HostnameInput struct {
 	FQDN string `json:"fqdn,omitempty" doc:"Fully qualified name, the hostname followed by its domain, to set for 127.0.1.1 in /etc/hosts; /etc/hosts stays as it is when left out" example:"server1.example.com"`
 }
 
-var hostnamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+var hostnamePattern = lazyregexp.New(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // Validate implements Input.
 func (in HostnameInput) Validate() error {

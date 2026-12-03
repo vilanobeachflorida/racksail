@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
-	"regexp"
 	"slices"
 	"sort"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -128,7 +128,7 @@ type UpgradeOutput struct {
 	To   string `json:"to" doc:"The release it runs now"`
 }
 
-var labelKey = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]{0,61}[a-z0-9])?$`)
+var labelKey = lazyregexp.New(`^[a-z0-9]([a-z0-9._-]{0,61}[a-z0-9])?$`)
 
 func validateServer(ctx context.Context, obj, old *store.Object[ServerSpec, ServerStatus]) error {
 	var f fields
@@ -170,7 +170,7 @@ func validateServer(ctx context.Context, obj, old *store.Object[ServerSpec, Serv
 	return f.err()
 }
 
-var labelValue = regexp.MustCompile(`^[A-Za-z0-9._-]*$`)
+var labelValue = lazyregexp.New(`^[A-Za-z0-9._-]*$`)
 
 func sortedKeys[V any](m map[string]V) []string {
 	keys := make([]string, 0, len(m))

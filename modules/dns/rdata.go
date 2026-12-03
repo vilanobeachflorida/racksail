@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	mdns "github.com/miekg/dns"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // RecordType is a record type a zone holds.
@@ -270,7 +270,7 @@ func escapeTXT(s string) string {
 	return b.String()
 }
 
-var caaTagPattern = regexp.MustCompile(`^[a-z0-9]{1,15}$`)
+var caaTagPattern = lazyregexp.New(`^[a-z0-9]{1,15}$`)
 
 // CAATags are the property tags certificate authorities know.
 var CAATags = []string{"issue", "issuewild", "iodef", "issuemail", "issuevmc", "contactemail", "contactphone"}

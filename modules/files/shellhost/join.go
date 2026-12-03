@@ -8,11 +8,11 @@ import (
 	"net"
 	"os"
 	"os/signal"
-	"regexp"
 	"syscall"
 
 	"golang.org/x/term"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -27,8 +27,8 @@ import (
 const sftpServer = "/usr/lib/openssh/sftp-server"
 
 var (
-	termPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,63}$`)
-	langPattern = regexp.MustCompile(`^[A-Za-z0-9_.@-]{1,64}$`)
+	termPattern = lazyregexp.New(`^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,63}$`)
+	langPattern = lazyregexp.New(`^[A-Za-z0-9_.@-]{1,64}$`)
 )
 
 // JoinIO is where a joined sign-in reads and writes.
