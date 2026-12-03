@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path"
@@ -1012,6 +1013,49 @@ func TestHTTPServerRoundTrip(t *testing.T) {
 	unreachable := NewHTTPClient("http://127.0.0.1:1", nil)
 	if _, err := unreachable.Health(ctx); !errors.Is(err, ErrUnreachable) {
 		t.Errorf("unreachable agent: %v", err)
+	}
+}
+
+// The server builds an operation's handler the first time it's called, and
+// refuses what doesn't name an operation as a router with every operation
+// registered would.
+func TestOperationsAreBuiltWhenCalled(t *testing.T) {
+	srv := NewServer(sim.New(sim.Options{}).Backend(), "test", nil)
+	for name, o := range srv.ops {
+		if o.h != nil {
+			t.Fatalf("%s was built before anyone called it", name)
+		}
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	if _, err := GetFacts.Call(context.Background(), NewHTTPClient(ts.URL, ts.Client()), Empty{}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	built := true
+	srv.ops["GetFacts"].once.Do(func() { built = false })
+	if !built || srv.ops["WriteFile"].h != nil {
+		t.Errorf("after a call of GetFacts, GetFacts built %t, WriteFile built %t", built, srv.ops["WriteFile"].h != nil)
+	}
+	for _, tc := range []struct {
+		method, path string
+		status       int
+	}{
+		{http.MethodGet, "/v1/ops/GetFacts", http.StatusMethodNotAllowed},
+		{http.MethodPost, "/v1/ops/NoSuchOperation", http.StatusNotFound},
+		{http.MethodPost, "/v1/ops/GetFacts/more", http.StatusNotFound},
+	} {
+		req, err := http.NewRequest(tc.method, ts.URL+tc.path, strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != tc.status || (tc.status == http.StatusMethodNotAllowed && resp.Header.Get("Allow") != http.MethodPost) {
+			t.Errorf("%s %s = %d, Allow %q, want %d", tc.method, tc.path, resp.StatusCode, resp.Header.Get("Allow"), tc.status)
+		}
 	}
 }
 
