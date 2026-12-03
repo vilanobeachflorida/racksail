@@ -398,6 +398,56 @@ func TestPlatformUnits(t *testing.T) {
 	}
 }
 
+// A server whose package lists were never downloaded, as Debian's cloud
+// images come, gets them when it installs a package, and so does one whose
+// lists are out of date, when the mirror no longer has the package's file.
+// A check leaves the lists as they are, and so does an install that fails
+// for another reason.
+func TestInstallingDownloadsThePackageLists(t *testing.T) {
+	ctx := context.Background()
+	in := InstallPackagesInput{Packages: []system.PackageRequest{{Name: "nftables"}}}
+	downloads := func(m *sim.Machine) int {
+		n := 0
+		for _, c := range m.Calls() {
+			if c.Area == "packages" && c.Op == "update_index" {
+				n++
+			}
+		}
+		return n
+	}
+	installed := func(m *sim.Machine) bool {
+		pkgs, err := m.Backend().Packages.Installed(ctx, "nftables")
+		return err == nil && len(pkgs) == 1
+	}
+
+	cloud := sim.New(sim.Options{NoPackageLists: true})
+	c := NewLocal(cloud.Backend(), nil)
+	if _, err := InstallPackages.Call(ctx, c, in, CallOptions{Check: true}); err == nil || downloads(cloud) != 0 {
+		t.Errorf("a check without package lists: %v, after %d downloads of the lists", err, downloads(cloud))
+	}
+	if res, err := InstallPackages.Call(ctx, c, in, CallOptions{}); err != nil || !res.Changed || len(res.Effects) == 0 {
+		t.Fatalf("installing without package lists = %+v, %v", res, err)
+	}
+	if downloads(cloud) != 1 || !installed(cloud) {
+		t.Errorf("the lists were downloaded %d times, and nftables is installed: %v", downloads(cloud), installed(cloud))
+	}
+
+	stale := sim.New(sim.Options{})
+	stale.FailNext("packages.install", "nftables", errors.Join(errors.New("E: Failed to fetch nftables_1.1.3-1_amd64.deb  404  Not Found"), system.ErrNotFound))
+	if _, err := InstallPackages.Call(ctx, NewLocal(stale.Backend(), nil), in, CallOptions{}); err != nil {
+		t.Fatalf("installing with out of date lists: %v", err)
+	}
+	if downloads(stale) != 1 || !installed(stale) {
+		t.Errorf("the lists were downloaded %d times, and nftables is installed: %v", downloads(stale), installed(stale))
+	}
+
+	broken := sim.New(sim.Options{})
+	broken.FailNext("packages.install", "nftables", errors.New("E: Sub-process /usr/bin/dpkg returned an error code (1)"))
+	if _, err := InstallPackages.Call(ctx, NewLocal(broken.Backend(), nil), in, CallOptions{}); err == nil || downloads(broken) != 0 {
+		t.Errorf("an install dpkg failed: %v, after %d downloads of the lists", err, downloads(broken))
+	}
+}
+
 func TestPackagesAndSources(t *testing.T) {
 	ctx := context.Background()
 	m, c := newLocal(t)

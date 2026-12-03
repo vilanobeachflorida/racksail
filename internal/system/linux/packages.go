@@ -40,6 +40,21 @@ func (p *packages) apt(ctx context.Context, args ...string) ([]byte, error) {
 	return out.Stdout, err
 }
 
+// listsLack matches what apt says when its package lists have no such
+// package or version, or name a file the mirror no longer has.
+var listsLack = regexp.MustCompile(`Unable to locate package|has no installation candidate|Version '[^']*' for '[^']*' was not found|\b404\s+Not Found`)
+
+// notInLists marks an apt failure as not found when apt says its package
+// lists lack what was asked for, as lists that were never downloaded, or
+// are out of date, make it say. Downloading the lists may then help.
+func notInLists(err error) error {
+	var exit *system.ExitError
+	if errors.As(err, &exit) && listsLack.MatchString(exit.Stderr) {
+		return fmt.Errorf("%w: %w", err, system.ErrNotFound)
+	}
+	return err
+}
+
 func (p *packages) Installed(ctx context.Context, names ...string) ([]system.Package, error) {
 	if len(names) == 0 {
 		return nil, nil
@@ -76,7 +91,7 @@ func (p *packages) Candidates(ctx context.Context, names ...string) ([]system.Pa
 	}
 	sim, err := p.apt(ctx, append([]string{"install", "--simulate", "-q", "--no-install-recommends", "--"}, names...)...)
 	if err != nil {
-		return nil, fmt.Errorf("resolving %s: %w", strings.Join(names, " "), err)
+		return nil, fmt.Errorf("resolving %s: %w", strings.Join(names, " "), notInLists(err))
 	}
 	pkgs := parseInst(sim)
 	if len(pkgs) == 0 {
@@ -165,7 +180,7 @@ func (p *packages) Install(ctx context.Context, pkgs ...system.PackageRequest) e
 		args = append(args, r.Name+"="+r.Version)
 	}
 	if _, err := p.apt(ctx, args...); err != nil {
-		return fmt.Errorf("installing packages: %w", err)
+		return fmt.Errorf("installing packages: %w", notInLists(err))
 	}
 	return nil
 }

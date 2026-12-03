@@ -228,6 +228,9 @@ func (m *Machine) resolve(names []string) ([]system.Package, error) {
 		if _, installed := m.packages[name]; installed {
 			return nil
 		}
+		if m.noLists {
+			return fmt.Errorf("unable to locate package %s, as the package lists were never downloaded: %w", name, system.ErrNotFound)
+		}
 		e := catalogEntry(name)
 		if e.origin != debianOrigin && !m.hasSourceFor(e.origin, name) {
 			return fmt.Errorf("package %s has no installation candidate; it comes from %s: %w", name, e.origin, system.ErrNotFound)
@@ -296,7 +299,11 @@ func (p simPackages) UpdateIndex(ctx context.Context) error {
 		return err
 	}
 	defer m.mu.Unlock()
-	return m.record("packages", "update_index", "")
+	if err := m.record("packages", "update_index", ""); err != nil {
+		return err
+	}
+	m.noLists = false
+	return nil
 }
 
 func (p simPackages) Install(ctx context.Context, pkgs ...system.PackageRequest) error {

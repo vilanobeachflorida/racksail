@@ -34,6 +34,10 @@ type Options struct {
 	Realistic bool
 	// Clock returns the current time; it defaults to time.Now.
 	Clock func() time.Time
+	// NoPackageLists simulates a server whose package lists were never
+	// downloaded, as Debian's cloud images come: apt knows no package but
+	// the installed ones until the lists are downloaded.
+	NoPackageLists bool
 }
 
 // Machine is a simulated server. All methods are safe for concurrent use.
@@ -51,6 +55,7 @@ type Machine struct {
 	builtin   map[string]bool
 	reloads   int
 	packages  map[string]system.Package
+	noLists   bool // set while the package lists were never downloaded
 	offers    map[string]string
 	sources   map[string]system.AptSource
 	archives  map[string]system.Archive
@@ -142,6 +147,7 @@ func New(opts Options) *Machine {
 		enabled:   map[string]bool{},
 		builtin:   map[string]bool{},
 		packages:  map[string]system.Package{},
+		noLists:   opts.NoPackageLists,
 		offers:    map[string]string{},
 		sources:   map[string]system.AptSource{},
 		archives:  map[string]system.Archive{},

@@ -520,6 +520,36 @@ func TestPackagesCommands(t *testing.T) {
 	}
 }
 
+// What apt says when its package lists have no such package or version, or
+// name a file the mirror no longer has, counts as not found; its other
+// failures don't.
+func TestPackagesTheListsLack(t *testing.T) {
+	ctx := context.Background()
+	unfetched := "\nE: Unable to fetch some archives, maybe run apt-get update or try with --fix-missing?\n"
+	stderr := map[string]string{
+		"nftables":       "E: Unable to locate package nftables\n",
+		"knot":           "Package knot is not available, but is referred to by another package.\nE: Package 'knot' has no installation candidate\n",
+		"knot=3.4.7-1":   "E: Version '3.4.7-1' for 'knot' was not found\n",
+		"unbound":        "E: Failed to fetch http://deb.debian.org/debian/pool/main/u/unbound/unbound_1.22.0-2_amd64.deb  404  Not Found [IP: 151.101.2.132 80]" + unfetched,
+		"bind9":          "E: Failed to fetch http://deb.debian.org/debian/pool/main/b/bind9/bind9_9.20.9-1_amd64.deb  Temporary failure resolving 'deb.debian.org'" + unfetched,
+		"postfix":        "E: Sub-process /usr/bin/dpkg returned an error code (1)\n",
+		"postfix=3.10.1": "",
+	}
+	b, _, _, _ := newTestBackend(t, func(cmd system.Command) (system.Output, error) {
+		return system.Output{ExitCode: 100}, &system.ExitError{Program: cmd.Path, ExitCode: 100, Stderr: stderr[cmd.Args[len(cmd.Args)-1]]}
+	})
+	for arg, lacking := range map[string]bool{"nftables": true, "knot": true, "knot=3.4.7-1": true, "unbound": true, "bind9": false, "postfix": false, "postfix=3.10.1": false} {
+		name, version, _ := strings.Cut(arg, "=")
+		err := b.Packages.Install(ctx, system.PackageRequest{Name: name, Version: version})
+		if err == nil || errors.Is(err, system.ErrNotFound) != lacking {
+			t.Errorf("installing %s: %v", arg, err)
+		}
+	}
+	if _, err := b.Packages.Candidates(ctx, "nftables"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("resolving a package the lists lack: %v", err)
+	}
+}
+
 func tarGz(t *testing.T, files map[string]string, links map[string]string) []byte {
 	t.Helper()
 	var buf bytes.Buffer

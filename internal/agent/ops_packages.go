@@ -95,7 +95,13 @@ var InstallPackages = Register(Def[InstallPackagesInput, Result]{
 		if len(missing) == 0 {
 			return Unchanged(), nil
 		}
-		candidates, err := pk.Candidates(ctx, missingNames...)
+		// A check changes nothing, the package lists included.
+		fresh := env.Check
+		var candidates []system.Package
+		err = withFreshLists(ctx, pk, &fresh, func() (err error) {
+			candidates, err = pk.Candidates(ctx, missingNames...)
+			return err
+		})
 		if err != nil {
 			return Result{}, err
 		}
@@ -103,9 +109,28 @@ var InstallPackages = Register(Def[InstallPackagesInput, Result]{
 		if env.Check {
 			return Changed(effects...), nil
 		}
-		return Changed(effects...), pk.Install(ctx, missing...)
+		return Changed(effects...), withFreshLists(ctx, pk, &fresh, func() error { return pk.Install(ctx, missing...) })
 	},
 })
+
+// withFreshLists runs fn, which asks apt about packages or installs them,
+// and when apt can't find a package, downloads the package lists and runs
+// fn once more. apt knows no package at all on a server whose lists were
+// never downloaded, as Debian's cloud images come, and lists that are out
+// of date name versions the mirrors don't have any more. Other failures are
+// returned as they are. fresh says whether the lists were downloaded
+// already, and is set when they are.
+func withFreshLists(ctx context.Context, pk system.Packages, fresh *bool, fn func() error) error {
+	err := fn()
+	if !errors.Is(err, system.ErrNotFound) || *fresh || ctx.Err() != nil {
+		return err
+	}
+	*fresh = true
+	if uerr := pk.UpdateIndex(ctx); uerr != nil {
+		return fmt.Errorf("%w; downloading the package lists didn't work either: %w", err, uerr)
+	}
+	return fn()
+}
 
 // RemovePackagesInput lists packages to remove.
 type RemovePackagesInput struct {
