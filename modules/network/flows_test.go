@@ -29,9 +29,24 @@ func pending(t *testing.T, e *modulestest.Env) *agent.NetworkChange {
 	return st.Pending
 }
 
+// quiet waits until the reconcile queue has nothing queued or running.
+// Settle waits for jobs only, while what a change set or an outcome queues
+// is reconciled in the background. A test that stands in for the agent,
+// keeping a change or going back and then recording the outcome, waits for
+// quiet first: a reconcile between the two would apply the change again,
+// with a countdown of its own, as only the outcome says not to.
+func quiet(t *testing.T, e *modulestest.Env) {
+	t.Helper()
+	waitFor(t, "the reconcile queue to be quiet", func() bool {
+		s := e.Runner.Stats()
+		return s.Queued == 0 && s.Running == 0
+	})
+}
+
 // keep keeps the change waiting, as the panel's confirm operation does.
 func keep(t *testing.T, e *modulestest.Env, m *Module) {
 	t.Helper()
+	quiet(t, e)
 	p := pending(t, e)
 	if p == nil {
 		t.Fatal("no network change waits to be kept")
@@ -296,6 +311,7 @@ func TestARolledBackChangeIsntTriedAgainUntilAskedFor(t *testing.T) {
 		Spec: spec(t, AddressSpec{Address: "192.0.2.5", Prefix: 24, Interface: "enp9s0", External: true, Role: capabilities.AddressReserved}),
 	}}})
 	takeOver(t, e)
+	quiet(t, e)
 	p := pending(t, e)
 	if p == nil {
 		t.Fatal("nothing waits")
@@ -354,6 +370,7 @@ func TestARolledBackChangeIsntTriedAgainUntilAskedFor(t *testing.T) {
 	next := a.Spec
 	next.Prefix = 25
 	cs := e.MustApply(t, changeset.Request{Title: "Narrow it", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Address.Name(), ID: a.ID, Spec: spec(t, next)}}})
+	quiet(t, e)
 	p = pending(t, e)
 	if p == nil {
 		t.Fatal("nothing waits")
