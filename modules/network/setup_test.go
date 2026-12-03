@@ -68,6 +68,20 @@ func TestFirstStartWhateverTheHostnameIs(t *testing.T) {
 	}
 }
 
+// A server whose name has no domain, as Debian's cloud images come, gets
+// its settings applied on the first start, with the host name alone in
+// /etc/hosts.
+func TestFirstStartWithoutADomain(t *testing.T) {
+	e, _ := started(t, modulestest.Options{Machine: sim.New(sim.Options{Hostname: "racksail-cloud", NoDomain: true})})
+	if s := settingsOf(t, e); s.Spec.Hostname != "racksail-cloud" || s.Spec.Domain != "" || s.Status.FQDN != "racksail-cloud" {
+		t.Errorf("settings = %+v, %+v", s.Spec, s.Status)
+	}
+	hosts, err := e.Machine.Backend().Files.ReadFile(context.Background(), hostsFile, 1<<20)
+	if err != nil || !strings.Contains(string(hosts), "127.0.1.1\tracksail-cloud\t"+hostsMarker) {
+		t.Errorf("/etc/hosts = %q, %v", hosts, err)
+	}
+}
+
 // The firewall set up on the first start keeps SSH open on every port sshd
 // listens on.
 func TestFirstStartOpensSSHWhereItListens(t *testing.T) {

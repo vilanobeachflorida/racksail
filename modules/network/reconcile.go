@@ -902,13 +902,15 @@ func (r settingsReconciler) Plan(ctx context.Context, obj *store.Object[Settings
 		return reconcile.Plan{}, nil
 	}
 	s := obj.Spec
-	fqdn := s.Hostname
+	// Without a domain the full name is the host name alone, which is what
+	// SetHostsName sets when it's given no full name.
+	names := SetHostsNameInput{Hostname: s.Hostname}
 	if s.Domain != "" {
-		fqdn = s.Hostname + "." + s.Domain
+		names.FQDN = s.Hostname + "." + s.Domain
 	}
 	return reconcile.Plan{Steps: []agent.Step{
 		agent.SetHostname.Titled("Set the host name", agent.HostnameInput{Name: s.Hostname}),
-		SetHostsName.Titled("Set the server's full name", SetHostsNameInput{Hostname: s.Hostname, FQDN: fqdn}),
+		SetHostsName.Titled("Set the server's full name", names),
 	}}, nil
 }
 

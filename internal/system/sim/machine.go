@@ -38,6 +38,9 @@ type Options struct {
 	// downloaded, as Debian's cloud images come: apt knows no package but
 	// the installed ones until the lists are downloaded.
 	NoPackageLists bool
+	// NoDomain simulates a server whose name has no domain, as Debian's
+	// cloud images come: its fully qualified name is the host name alone.
+	NoDomain bool
 }
 
 // Machine is a simulated server. All methods are safe for concurrent use.
@@ -294,9 +297,13 @@ func hash(s string) uint64 {
 
 func (m *Machine) seed(opts Options) {
 	now := m.now()
+	fqdn := opts.Hostname + ".racksail.test"
+	if opts.NoDomain {
+		fqdn = opts.Hostname
+	}
 	m.facts = system.MachineFacts{
 		Hostname:       opts.Hostname,
-		FQDN:           opts.Hostname + ".racksail.test",
+		FQDN:           fqdn,
 		MachineID:      fmt.Sprintf("%016x%016x", hash(opts.Hostname), hash(opts.Hostname+"machine")),
 		BootID:         fmt.Sprintf("%016x%016x", hash(opts.Hostname+"boot"), hash(now.String())),
 		OS:             system.OSRelease{ID: "debian", VersionID: "13", VersionCodename: "trixie", PrettyName: "Debian GNU/Linux 13 (trixie)"},
