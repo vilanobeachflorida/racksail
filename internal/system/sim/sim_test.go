@@ -50,9 +50,9 @@ func TestFreshMachine(t *testing.T) {
 	if len(procs) != 1 || procs[0].Unit != "racksail-panel.service" {
 		t.Errorf("racksail processes = %+v", procs)
 	}
-	// An installed server holds the panel's edge-facing socket as it holds
-	// the edge's, both started at boot.
-	for _, name := range []string{system.PanelSocketUnit, system.EdgeSocketUnit} {
+	// An installed server holds the panel's sockets, the edge's and the
+	// add-ons', as it holds the edge's own, all started at boot.
+	for _, name := range []string{system.PanelSocketUnit, system.AddonsSocketUnit, system.EdgeSocketUnit} {
 		if st, err := b.Units.Status(ctx, name); err != nil || st.SubState != "listening" || st.UnitFileState != "enabled" {
 			t.Errorf("%s = %+v, %v", name, st, err)
 		}

@@ -164,7 +164,8 @@ func (s Sandbox) Entries() ([]UnitEntry, error) {
 		UnitEntry{"CapabilityBoundingSet", ""},
 		UnitEntry{"SystemCallArchitectures", "native"},
 		UnitEntry{"SystemCallFilter", "@system-service"},
-		// The agent's socket and the edge's admin socket live here.
+		// The agent's socket, the edge's admin socket and the panel's
+		// sockets live here.
 		UnitEntry{"InaccessiblePaths", "-" + RunDir},
 	)
 	if !s.AllowWriteExecute || s.Legacy {

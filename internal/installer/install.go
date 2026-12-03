@@ -298,7 +298,7 @@ func sysusersAndTmpfiles() (users, dirs []byte, err error) {
 // enabledUnits start at boot on an installed server.
 var enabledUnits = []string{
 	"systemd-networkd.service", "systemd-resolved.service", "systemd-timesyncd.service", "ssh.service",
-	AgentUnit, PanelSocket, PanelUnit, EdgeSocket,
+	AgentUnit, PanelSocket, AddonsSocket, PanelUnit, EdgeSocket,
 }
 
 // handoverPath is where the panel finds its first admin, and restorePath

@@ -23,8 +23,9 @@ const (
 	// SocketDir holds the socket each add-on serves the panel on, which
 	// systemd creates for the panel's user only.
 	SocketDir = system.RunDir + "/addons"
-	// GatewaySocket is where add-ons reach the panel's API.
-	GatewaySocket = system.RunDir + "/addons.sock"
+	// GatewaySocket is where add-ons reach the panel's API: the socket
+	// systemd holds for the panel through racksail-addons.socket.
+	GatewaySocket = system.AddonsSocket
 	// TokenDir holds each add-on's token, which systemd hands the add-on as
 	// a credential when it starts.
 	TokenDir = system.StateDir + "/addons"

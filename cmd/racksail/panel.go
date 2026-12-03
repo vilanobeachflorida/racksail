@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/coreos/go-systemd/v22/activation"
 	"github.com/spf13/cobra"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -39,20 +40,20 @@ func newPanelCommand() *cobra.Command {
 			started := startingUp()
 			// The edge reaches the panel over the Unix socket systemd passes
 			// in, where requests carry a forwarded client address the panel
-			// believes. Started by hand, or by units from before the socket,
-			// there is none: the panel only serves its own port, and the edge
-			// reaches it there.
-			socket, err := panelSocket()
+			// believes, and add-ons call it over another. Started by hand, or
+			// by units from before the sockets, there are none: the panel only
+			// serves its own port, and the edge reaches it there.
+			sockets, err := panelSockets(log)
 			if err != nil {
 				return err
 			}
-			if socket == nil {
+			if sockets.edge == nil {
 				log.Info("no edge socket from systemd; the panel serves its own port only, which the edge reaches it on")
 			}
 			agentClient := agent.DialUnix(cfg.Agent.Socket)
-			link := edgeLink(ctx, cfg, agentClient, socket != nil, log)
+			link := edgeLink(ctx, cfg, agentClient, sockets.edge != nil, log)
 			defer link.Close()
-			c, err := newCore(ctx, cfg, log, agentClient, link, socket != nil, outside{})
+			c, err := newCore(ctx, cfg, log, agentClient, link, sockets, outside{})
 			if err != nil {
 				return err
 			}
@@ -68,8 +69,8 @@ func newPanelCommand() *cobra.Command {
 			if len(cfg.Panel.AllowFrom) > 0 {
 				log.Info("the panel only accepts requests from panel.allow_from", "networks", cfg.Panel.AllowFrom)
 			}
-			if socket != nil {
-				servePanelSocket(ctx, socket, c.handler(apiServer), log)
+			if sockets.edge != nil {
+				servePanelSocket(ctx, sockets.edge, c.handler(apiServer), log)
 			}
 			srv := newHTTPServer(cfg.Panel.Listen, c.handler(apiServer), apiServer, log)
 			started(ctx)
@@ -89,19 +90,41 @@ func newPanelCommand() *cobra.Command {
 	return cmd
 }
 
-// panelSocket returns the Unix socket systemd passes in for the edge to
-// reach the panel through, racksail-panel.socket, or nil when there is none.
-func panelSocket() (net.Listener, error) {
-	passed, err := passedListeners()
+// passedSockets are the Unix sockets systemd passes the panel, each nil
+// when it passed none, as for a panel started by hand, by units from before
+// the socket or by racksail dev.
+type passedSockets struct {
+	// edge is racksail-panel.socket's, where the edge reaches the panel.
+	edge net.Listener
+	// addons is racksail-addons.socket's, where add-ons call the panel.
+	addons net.Listener
+}
+
+// panelSockets returns the sockets systemd passes in, told apart by the
+// names of the units they come from, which systemd passes with them. Any
+// other socket is closed: the panel believes where requests on the edge's
+// socket say they come from, so no other socket may be taken for that one.
+func panelSockets(log *slog.Logger) (passedSockets, error) {
+	named, err := activation.ListenersWithNames()
 	if err != nil {
-		return nil, err
+		return passedSockets{}, err
 	}
-	for _, l := range passed {
-		if _, ok := l.Addr().(*net.UnixAddr); ok {
-			return l, nil
+	var s passedSockets
+	for name, listeners := range named {
+		for _, ln := range listeners {
+			_, unix := ln.Addr().(*net.UnixAddr)
+			switch {
+			case unix && name == system.PanelSocketUnit && s.edge == nil:
+				s.edge = ln
+			case unix && name == system.AddonsSocketUnit && s.addons == nil:
+				s.addons = ln
+			default:
+				log.Warn("the panel doesn't take a socket systemd passed in", "name", name, "address", ln.Addr().String())
+				ln.Close()
+			}
 		}
 	}
-	return nil, nil
+	return s, nil
 }
 
 // servePanelSocket answers the panel's API on the Unix socket systemd passes

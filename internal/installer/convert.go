@@ -87,9 +87,10 @@ func ConvertSteps(a *Answers, binary string) ([]Step, error) {
 		agent.InstallConsoleScreen.Step(agent.ConsoleScreenInput{Binary: binary}),
 	}})
 	steps = append(steps, Step{Title: "Start the agent, the panel and their sockets", Ops: []agent.Step{
-		agent.EnableUnits.Step(agent.UnitsInput{Names: []string{AgentUnit, PanelSocket, PanelUnit, EdgeSocket}}),
+		agent.EnableUnits.Step(agent.UnitsInput{Names: []string{AgentUnit, PanelSocket, AddonsSocket, PanelUnit, EdgeSocket}}),
 		agent.StartUnit.Step(agent.UnitInput{Name: AgentUnit}),
 		agent.StartUnit.Step(agent.UnitInput{Name: PanelSocket}),
+		agent.StartUnit.Step(agent.UnitInput{Name: AddonsSocket}),
 		agent.StartUnit.Step(agent.UnitInput{Name: PanelUnit}),
 		agent.StartUnit.Step(agent.UnitInput{Name: EdgeSocket}),
 	}})

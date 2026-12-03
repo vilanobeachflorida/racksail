@@ -84,8 +84,9 @@ type core struct {
 
 // newCore wires the panel's services around an agent client and an edge
 // router. Resources, change sets, jobs, the timeline, the audit log and
-// webhook deliveries are kept in the panel database. socket says whether
-// the panel answers the edge on the socket systemd passed in.
+// webhook deliveries are kept in the panel database. sockets are the ones
+// systemd passed in: whether the edge has one says where it reaches the
+// panel, and the add-ons' one is where they call it.
 // outside is how the panel reaches beyond the server for what catalogs'
 // recipes install: the zero value is the network, as on a server.
 type outside struct {
@@ -95,7 +96,7 @@ type outside struct {
 	visits *http.Client
 }
 
-func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClient agent.Client, router edge.Router, socket bool, reach outside) (c *core, err error) {
+func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClient agent.Client, router edge.Router, sockets passedSockets, reach outside) (c *core, err error) {
 	if err := checkRegistries(); err != nil {
 		return nil, err
 	}
@@ -390,7 +391,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	}
 	// The edge is the core's, so publishing through it is too, whichever
 	// modules are on.
-	edges, err := newPublishing(ctx, cfg, db, svc, router, authorizer, runner, socket, log)
+	edges, err := newPublishing(ctx, cfg, db, svc, router, authorizer, runner, sockets.edge != nil, log)
 	if err != nil {
 		return nil, err
 	}
@@ -480,7 +481,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	// panel through their gateway.
 	addonRuntime.Load(ctx)
 	c.work.Go(func() { addonRuntime.Run(ctx) })
-	c.work.Go(func() { c.serveAddonGateway(ctx) })
+	c.work.Go(func() { c.serveAddonGateway(ctx, sockets.addons) })
 	// The update settings exist from the first start; then the updater
 	// finishes an update the panel restarted onto and looks for releases.
 	if err := updater.Boot(ctx); err != nil {

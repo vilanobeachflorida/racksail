@@ -558,7 +558,7 @@ func TestSetUnitPropertiesRefusesUnitsThePanelCantAdjust(t *testing.T) {
 	_, c := newLocal(t)
 	tiny := []system.UnitProperty{{Name: "TasksMax", Value: "1"}}
 	for _, unit := range []string{
-		system.AgentUnit, system.PanelUnit, system.PanelSocketUnit, system.EdgeUnit, system.EdgeSocketUnit,
+		system.AgentUnit, system.PanelUnit, system.PanelSocketUnit, system.AddonsSocketUnit, system.EdgeUnit, system.EdgeSocketUnit,
 		system.PlatformSlice, system.AccountsSlice, "racksail-addon@site.service",
 		"nftables.service", "systemd-networkd.service", "systemd-timesyncd.service",
 		"racksail-.slice", "racksail-accounts-.slice",

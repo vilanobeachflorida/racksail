@@ -8,6 +8,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -180,6 +181,40 @@ func TestConvertNamesTheServer(t *testing.T) {
 		if len(got) != 1 || got[0] != want {
 			t.Errorf("%s: the names set = %+v, want %+v", name, got, want)
 		}
+	}
+}
+
+// The panel can't create the socket add-ons call it on, so a server
+// starts racksail-addons.socket at boot, as it does the panel's other
+// one, and converting starts it before the panel, which takes it from
+// systemd. The simulated server already runs both, so the plan is read.
+func TestServersStartTheAddonsSocketBeforeThePanel(t *testing.T) {
+	steps, err := ConvertSteps(&Answers{Format: 1, Mode: ModeConvert}, "/usr/bin/racksail")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var enabled, started []string
+	for _, s := range steps {
+		for _, op := range s.Ops {
+			switch in := op.Input.(type) {
+			case agent.UnitsInput:
+				if op.Op == agent.EnableUnits.Name() {
+					enabled = append(enabled, in.Names...)
+				}
+			case agent.UnitInput:
+				if op.Op == agent.StartUnit.Name() {
+					started = append(started, in.Name)
+				}
+			}
+		}
+	}
+	for what, units := range map[string][]string{"converting": enabled, "installing": enabledUnits} {
+		if !slices.Contains(units, AddonsSocket) || !slices.Contains(units, PanelSocket) {
+			t.Errorf("%s enables %v, not both of the panel's sockets", what, units)
+		}
+	}
+	if i := slices.Index(started, AddonsSocket); i < 0 || i > slices.Index(started, PanelUnit) {
+		t.Errorf("converting starts %v, not %s before the panel", started, AddonsSocket)
 	}
 }
 

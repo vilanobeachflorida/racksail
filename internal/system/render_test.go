@@ -300,6 +300,53 @@ func TestPlatformUnitsGolden(t *testing.T) {
 	}
 }
 
+// The panel runs as racksail and can't create files in /run/racksail, so
+// systemd holds the socket add-ons call it on, from early in the boot, and
+// passes it to the panel. Add-ons run as users systemd makes up for them,
+// so any process may connect; account sandboxes can't reach /run/racksail.
+// The panel requires the socket, so it restarts onto a replaced one.
+func TestPlatformUnitsHoldTheAddonsSocketForThePanel(t *testing.T) {
+	units, err := PlatformUnits("/usr/bin/racksail")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock, err := ParseUnitFile(units[AddonsSocketUnit])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []UnitEntry{{"ListenStream", AddonsSocket}, {"SocketMode", "0666"}, {"Service", PanelUnit}} {
+		if got := lastValue(sock, "Socket", want.Key); got != want.Value {
+			t.Errorf("%s has %s=%q, want %q", AddonsSocketUnit, want.Key, got, want.Value)
+		}
+	}
+	if got := lastValue(sock, "Install", "WantedBy"); got != "sockets.target" {
+		t.Errorf("%s is wanted by %q, not sockets.target", AddonsSocketUnit, got)
+	}
+	sandbox, err := Sandbox{User: "blog"}.Entries()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(AddonsSocket, RunDir+"/") || !slices.Contains(sandbox, UnitEntry{"InaccessiblePaths", "-" + RunDir}) {
+		t.Errorf("account sandboxes can reach %s", AddonsSocket)
+	}
+	panel, err := ParseUnitFile(units[PanelUnit])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"Requires", "After"} {
+		deps := strings.Fields(lastValue(panel, "Unit", key))
+		for _, socket := range []string{PanelSocketUnit, AddonsSocketUnit} {
+			if !slices.Contains(deps, socket) {
+				t.Errorf("the panel's %s= doesn't name %s: %v", key, socket, deps)
+			}
+		}
+	}
+	names := PlatformUnitNames()
+	if !IsPlatformUnit(AddonsSocketUnit) || slices.Index(names, AddonsSocketUnit) > slices.Index(names, PanelUnit) {
+		t.Errorf("%s isn't installed before the panel: %v", AddonsSocketUnit, names)
+	}
+}
+
 func TestNetworkdGolden(t *testing.T) {
 	no, zero, long := false, 0, 129
 	cfg := NetworkConfig{

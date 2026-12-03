@@ -175,7 +175,7 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 			names.UseResolver(dns.SimulatedWorld(machine))
 		}
 	}
-	if d.core, err = newCore(ctx, cfg, log, agent.NewLocalRuntime(d.runtime), devRouter{Table: table, edge: d.edge}, false, reach); err != nil {
+	if d.core, err = newCore(ctx, cfg, log, agent.NewLocalRuntime(d.runtime), devRouter{Table: table, edge: d.edge}, passedSockets{}, reach); err != nil {
 		machine.Close()
 		return nil, err
 	}

@@ -37,7 +37,13 @@ const (
 	// whose forwarded client address the panel believes. It lives under
 	// /run/racksail, which account sandboxes can't reach, so a site can't use
 	// it to forge its apparent address. The panel keeps its own TCP port too.
-	PanelSocket  = "/run/racksail/panel.sock"
+	PanelSocket = "/run/racksail/panel.sock"
+	// AddonsSocket is where add-ons call the panel's API with their tokens.
+	// systemd holds it for the panel, which can't create files in
+	// /run/racksail. Any process may connect, since add-ons run as users
+	// systemd makes up for them, but only a running add-on's token gets an
+	// answer, and account sandboxes can't reach /run/racksail at all.
+	AddonsSocket = "/run/racksail/addons.sock"
 	DataDisksDir = "/mnt/racksail"
 	UnitDir      = "/etc/systemd/system"
 	// UdevRulesDir holds the udev rules the agent writes, such as the one
