@@ -193,24 +193,35 @@ func mirrorOutput(out io.Writer, file, console string) (io.Writer, func(), error
 
 // followOutput shows what file holds, and what is added to it, on out, until
 // stop is closed. A file made anew, or one that shrank, was started again by
-// a new install, and is shown from its start.
+// a new install, and is shown from its start. The copy it shows stays open
+// between looks, as Linux gives a new file the inode number of a removed one
+// that nothing holds open, and the copy made anew would pass for it.
 func followOutput(file string, out io.Writer, every time.Duration, stop <-chan struct{}) {
+	var f *os.File
 	var shown int64
-	var seen os.FileInfo
+	defer func() {
+		if f != nil {
+			f.Close()
+		}
+	}()
 	showNew := func() {
-		f, err := os.Open(file)
+		info, err := os.Stat(file)
 		if err != nil {
 			return
 		}
-		defer f.Close()
-		info, err := f.Stat()
-		if err != nil {
-			return
+		if f != nil {
+			held, err := f.Stat()
+			if err != nil || !os.SameFile(held, info) || info.Size() < shown {
+				f.Close()
+				f = nil
+			}
 		}
-		if seen != nil && (!os.SameFile(seen, info) || info.Size() < shown) {
+		if f == nil {
+			if f, err = os.Open(file); err != nil {
+				return
+			}
 			shown = 0
 		}
-		seen = info
 		if _, err := f.Seek(shown, io.SeekStart); err != nil {
 			return
 		}
