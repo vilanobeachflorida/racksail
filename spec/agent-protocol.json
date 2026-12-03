@@ -10906,6 +10906,13 @@
       "HostnameInput": {
         "additionalProperties": false,
         "properties": {
+          "fqdn": {
+            "description": "Fully qualified name, the hostname followed by its domain, to set for 127.0.1.1 in /etc/hosts; /etc/hosts stays as it is when left out",
+            "examples": [
+              "server1.example.com"
+            ],
+            "type": "string"
+          },
           "name": {
             "description": "Hostname, without the domain",
             "type": "string"
@@ -39645,6 +39652,7 @@
     },
     "/v1/ops/SetHostname": {
       "post": {
+        "description": "Sets the machine's hostname. Given fqdn, it also keeps the line for 127.0.1.1 in /etc/hosts as the fully qualified name followed by the hostname, as Debian's installer writes it, so the full name resolves on the server; every other line stays as it is.",
         "operationId": "SetHostname",
         "parameters": [
           {

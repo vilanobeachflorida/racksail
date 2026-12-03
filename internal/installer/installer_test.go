@@ -86,6 +86,11 @@ func TestConvertOnTheSimulatedServer(t *testing.T) {
 	ctx := context.Background()
 	m := sim.New(sim.Options{Hostname: "old"})
 	client := agent.NewLocal(m.Backend(), nil)
+	// The server's /etc/hosts, as Debian's installer wrote it.
+	debianHosts := "127.0.0.1\tlocalhost\n127.0.1.1\told.example.org\told\n\n# The following lines are desirable for IPv6 capable hosts\n::1     localhost ip6-localhost ip6-loopback\nff02::1 ip6-allnodes\nff02::2 ip6-allrouters\n"
+	if err := m.Backend().Files.WriteFile(ctx, system.HostsFile, []byte(debianHosts), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
 	steps, err := ConvertSteps(&Answers{Format: 1, Mode: ModeConvert, Hostname: "web1.example.test"}, "/usr/bin/racksail")
 	if err != nil {
 		t.Fatal(err)
@@ -107,6 +112,15 @@ func TestConvertOnTheSimulatedServer(t *testing.T) {
 	}
 	if h, _ := b.Network.Hostname(ctx); h != "web1" {
 		t.Errorf("hostname = %q", h)
+	}
+	// The full name is set in /etc/hosts, in place of the old one, and the
+	// rest of the file stays as it was.
+	hosts, err := b.Files.ReadFile(ctx, system.HostsFile, 0)
+	if want := strings.Replace(debianHosts, "127.0.1.1\told.example.org\told", "127.0.1.1\tweb1.example.test web1\t"+system.HostsMarker, 1); err != nil || string(hosts) != want {
+		t.Errorf("/etc/hosts = %q, %v, want %q", hosts, err, want)
+	}
+	if facts, err := agent.GetFacts.Call(ctx, client, agent.Empty{}, agent.CallOptions{}); err != nil || facts.FQDN != "web1.example.test" {
+		t.Errorf("the fully qualified name = %q, %v", facts.FQDN, err)
 	}
 	unit, err := b.Units.ReadUnit(ctx, PanelUnit)
 	if err != nil || !strings.Contains(string(unit), "User=racksail") {
@@ -140,6 +154,32 @@ func TestConvertOnTheSimulatedServer(t *testing.T) {
 	}
 	if _, err := ConvertSteps(&Answers{Mode: ModeInstall}, "/usr/bin/racksail"); err == nil {
 		t.Error("ConvertSteps only plans conversions")
+	}
+}
+
+// Converting sets the answers' fully qualified name along with the host
+// name, and a name without a domain leaves /etc/hosts as it is.
+func TestConvertNamesTheServer(t *testing.T) {
+	for name, want := range map[string]agent.HostnameInput{
+		"web1":                        {Name: "web1"},
+		"web1.example.test":           {Name: "web1", FQDN: "web1.example.test"},
+		"racksail-cloud.example.test": {Name: "racksail-cloud", FQDN: "racksail-cloud.example.test"},
+	} {
+		steps, err := ConvertSteps(&Answers{Format: 1, Mode: ModeConvert, Hostname: name}, "/usr/bin/racksail")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []agent.HostnameInput
+		for _, s := range steps {
+			for _, op := range s.Ops {
+				if in, ok := op.Input.(agent.HostnameInput); ok && op.Op == agent.SetHostname.Name() {
+					got = append(got, in)
+				}
+			}
+		}
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%s: the names set = %+v, want %+v", name, got, want)
+		}
 	}
 }
 

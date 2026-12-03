@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -363,9 +364,12 @@ func networkEffects(files map[string]string) []system.Effect {
 	return effects
 }
 
-// HostnameInput is a new hostname.
+// HostnameInput is a new hostname, and the fully qualified name that goes
+// with it.
 type HostnameInput struct {
 	Name string `json:"name" doc:"Hostname, without the domain"`
+	// FQDN is set in /etc/hosts, where the hostname command finds it.
+	FQDN string `json:"fqdn,omitempty" doc:"Fully qualified name, the hostname followed by its domain, to set for 127.0.1.1 in /etc/hosts; /etc/hosts stays as it is when left out" example:"server1.example.com"`
 }
 
 var hostnamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -375,25 +379,60 @@ func (in HostnameInput) Validate() error {
 	if !hostnamePattern.MatchString(in.Name) {
 		return fmt.Errorf("hostname %q must be lowercase letters, digits and hyphens", in.Name)
 	}
+	if in.FQDN != "" {
+		domain, ok := strings.CutPrefix(in.FQDN, in.Name+".")
+		ok = ok && len(in.FQDN) <= 253
+		for _, label := range strings.Split(domain, ".") {
+			ok = ok && hostnamePattern.MatchString(label)
+		}
+		if !ok {
+			return fmt.Errorf("fully qualified name %q must be the hostname followed by a domain", in.FQDN)
+		}
+	}
 	return nil
 }
 
-// SetHostname changes the machine's hostname.
+// SetHostname changes the machine's hostname and, given the fully qualified
+// name, sets that name in /etc/hosts too.
 var SetHostname = Register(Def[HostnameInput, Result]{
 	Name:    "SetHostname",
 	Summary: "Change the hostname",
+	Description: "Sets the machine's hostname. Given fqdn, it also keeps the line for 127.0.1.1 in /etc/hosts as the fully qualified name " +
+		"followed by the hostname, as Debian's installer writes it, so the full name resolves on the server; every other line stays as it is.",
 	Effects: func(in HostnameInput) []system.Effect {
-		return []system.Effect{{Type: system.EffectNetwork, Action: "hostname", Target: in.Name}}
+		effects := []system.Effect{{Type: system.EffectNetwork, Action: "hostname", Target: in.Name}}
+		if in.FQDN != "" {
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: system.HostsFile})
+		}
+		return effects
 	},
 	Run: func(ctx context.Context, env *Env, in HostnameInput) (Result, error) {
-		if cur, err := env.System.Network.Hostname(ctx); err == nil && cur == in.Name {
-			return Unchanged(), nil
+		res := Unchanged()
+		if cur, err := env.System.Network.Hostname(ctx); err != nil || cur != in.Name {
+			res = Changed(system.Effect{Type: system.EffectNetwork, Action: "hostname", Target: in.Name})
+			if !env.Check {
+				if err := env.System.Network.SetHostname(ctx, in.Name); err != nil {
+					return res, err
+				}
+			}
 		}
-		effect := system.Effect{Type: system.EffectNetwork, Action: "hostname", Target: in.Name}
+		if in.FQDN == "" {
+			return res, nil
+		}
+		files := env.System.Files
+		current, err := files.ReadFile(ctx, system.HostsFile, 1<<20)
+		if err != nil && !errors.Is(err, system.ErrNotFound) {
+			return res, err
+		}
+		next := system.RenderHosts(current, in.Name, in.FQDN)
+		if bytes.Equal(current, next) {
+			return res, nil
+		}
+		res = Changed(append(res.Effects, system.Effect{Type: system.EffectFile, Action: "write", Target: system.HostsFile})...)
 		if env.Check {
-			return Changed(effect), nil
+			return res, nil
 		}
-		return Changed(effect), env.System.Network.SetHostname(ctx, in.Name)
+		return res, files.WriteFile(ctx, system.HostsFile, next, 0o644, system.Owner{})
 	},
 })
 

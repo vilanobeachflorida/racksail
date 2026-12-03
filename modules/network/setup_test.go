@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -76,9 +78,41 @@ func TestFirstStartWithoutADomain(t *testing.T) {
 	if s := settingsOf(t, e); s.Spec.Hostname != "racksail-cloud" || s.Spec.Domain != "" || s.Status.FQDN != "racksail-cloud" {
 		t.Errorf("settings = %+v, %+v", s.Spec, s.Status)
 	}
-	hosts, err := e.Machine.Backend().Files.ReadFile(context.Background(), hostsFile, 1<<20)
-	if err != nil || !strings.Contains(string(hosts), "127.0.1.1\tracksail-cloud\t"+hostsMarker) {
+	hosts, err := e.Machine.Backend().Files.ReadFile(context.Background(), system.HostsFile, 1<<20)
+	if err != nil || !strings.Contains(string(hosts), "127.0.1.1\tracksail-cloud\t"+system.HostsMarker) {
 		t.Errorf("/etc/hosts = %q, %v", hosts, err)
+	}
+}
+
+// A server converted with a fully qualified name in its answers, here one
+// of Debian's cloud images, whose name has no domain, gets that name's
+// domain in its settings on the first start, with the full name in
+// /etc/hosts.
+func TestFirstStartAfterConvertingWithAFullName(t *testing.T) {
+	ctx := context.Background()
+	machine := sim.New(sim.Options{Hostname: "racksail-cloud", NoDomain: true})
+	files := machine.Backend().Files
+	// /etc/hosts as cloud-init writes it, when it manages the file, for a
+	// machine named without a domain.
+	cloudHosts := "# Your system has configured 'manage_etc_hosts' as True.\n127.0.1.1 racksail-cloud racksail-cloud\n127.0.0.1 localhost\n\n# The following lines are desirable for IPv6 capable hosts\n::1 localhost ip6-localhost ip6-loopback\nff02::1 ip6-allnodes\nff02::2 ip6-allrouters\n"
+	if err := files.WriteFile(ctx, system.HostsFile, []byte(cloudHosts), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	steps, err := installer.ConvertSteps(&installer.Answers{Format: 1, Mode: installer.ModeConvert, Hostname: "racksail-cloud.example.test"}, "/usr/bin/racksail")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := installer.Convert(ctx, agent.NewLocal(machine.Backend(), nil), steps, nil); err != nil {
+		t.Fatal(err)
+	}
+	e, _ := started(t, modulestest.Options{Machine: machine})
+	if s := settingsOf(t, e); s.Spec.Hostname != "racksail-cloud" || s.Spec.Domain != "example.test" || s.Status.FQDN != "racksail-cloud.example.test" {
+		t.Errorf("settings = %+v, %+v", s.Spec, s.Status)
+	}
+	hosts, err := files.ReadFile(ctx, system.HostsFile, 1<<20)
+	want := strings.Replace(cloudHosts, "127.0.1.1 racksail-cloud racksail-cloud", "127.0.1.1\tracksail-cloud.example.test racksail-cloud\t"+system.HostsMarker, 1)
+	if err != nil || string(hosts) != want {
+		t.Errorf("/etc/hosts = %q, %v, want %q", hosts, err, want)
 	}
 }
 

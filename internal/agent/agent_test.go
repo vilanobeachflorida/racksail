@@ -905,6 +905,53 @@ func TestNetworkAndSystemOps(t *testing.T) {
 	_ = m
 }
 
+// SetHostname given the fully qualified name sets it for 127.0.1.1 in
+// /etc/hosts and leaves the file's other lines as they were.
+func TestSetHostnameWithTheFullName(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	files := m.Backend().Files
+	debian := "127.0.0.1\tlocalhost\n127.0.1.1\tagent-test\n\n::1     localhost ip6-localhost ip6-loopback\n"
+	if err := files.WriteFile(ctx, system.HostsFile, []byte(debian), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	names := HostnameInput{Name: "web1", FQDN: "web1.example.com"}
+	if effects, err := PlannedEffects([]Step{SetHostname.Step(names)}); err != nil || len(effects) != 2 || effects[1].Target != system.HostsFile {
+		t.Errorf("planned effects = %+v, %v", effects, err)
+	}
+	if res, err := SetHostname.Call(ctx, c, names, CallOptions{Check: true}); err != nil || !res.Changed || len(res.Effects) != 2 {
+		t.Errorf("checking = %+v, %v", res, err)
+	}
+	if hosts, _ := files.ReadFile(ctx, system.HostsFile, 0); string(hosts) != debian {
+		t.Errorf("checking changed /etc/hosts to %q", hosts)
+	}
+	if res, err := SetHostname.Call(ctx, c, names, CallOptions{}); err != nil || !res.Changed || len(res.Effects) != 2 {
+		t.Fatalf("result = %+v, %v", res, err)
+	}
+	hosts, _ := files.ReadFile(ctx, system.HostsFile, 0)
+	if want := "127.0.0.1\tlocalhost\n127.0.1.1\tweb1.example.com web1\t# racksail\n\n::1     localhost ip6-localhost ip6-loopback\n"; string(hosts) != want {
+		t.Errorf("/etc/hosts = %q, want %q", hosts, want)
+	}
+	if facts, err := GetFacts.Call(ctx, c, Empty{}, CallOptions{}); err != nil || facts.Hostname != "web1" || facts.FQDN != "web1.example.com" {
+		t.Errorf("facts = %q, %q, %v", facts.Hostname, facts.FQDN, err)
+	}
+	if res, err := SetHostname.Call(ctx, c, names, CallOptions{}); err != nil || res.Changed {
+		t.Errorf("the same names again = %+v, %v", res, err)
+	}
+	// Without the full name, /etc/hosts stays as it is.
+	if _, err := SetHostname.Call(ctx, c, HostnameInput{Name: "web2"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := files.ReadFile(ctx, system.HostsFile, 0); !bytes.Equal(again, hosts) {
+		t.Errorf("/etc/hosts changed to %q", again)
+	}
+	for _, bad := range []string{"web2.example.com", "web1", "web1.", "web1..com", "web1.Example.com", "web1.-x.com", "web1." + strings.Repeat("a.", 125) + "com"} {
+		if _, err := SetHostname.Call(ctx, c, HostnameInput{Name: "web1", FQDN: bad}, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("fully qualified name %q: %v", bad, err)
+		}
+	}
+}
+
 func TestExecuteAndPlannedEffects(t *testing.T) {
 	ctx := context.Background()
 	m, c := newLocal(t)

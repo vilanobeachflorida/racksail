@@ -84,7 +84,7 @@ The script checks cosign and the trusted root against the checksums written in i
 
 - the `racksail` and `racksail-edge` system users, which the panel and the edge run as
 - Racksail's directories: `/etc/racksail`, `/var/lib/racksail`, `/srv/racksail`, `/opt/racksail`, `/var/log/racksail` and `/mnt/racksail`
-- the hostname, when you gave one
+- the hostname, when you gave one; a fully qualified name, such as `panel.example.com`, is also set in `/etc/hosts`, so the server's network settings take its domain
 - the systemd units: `racksail-agent.service`, `racksail-panel.service` behind `racksail-panel.socket` and `racksail-edge.service` behind `racksail-edge.socket`, in `racksail.slice`, and `racksail-accounts.slice` for accounts
 - and starts the agent, the panel and both sockets
 

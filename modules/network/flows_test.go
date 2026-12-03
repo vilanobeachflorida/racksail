@@ -416,8 +416,8 @@ func TestHostname(t *testing.T) {
 	if name, _ := e.Machine.Backend().Network.Hostname(ctx); name != "web1" {
 		t.Errorf("hostname = %q", name)
 	}
-	hosts, err := e.Machine.Backend().Files.ReadFile(ctx, hostsFile, 1<<20)
-	if err != nil || !strings.Contains(string(hosts), "127.0.1.1\tweb1.example.com web1\t"+hostsMarker) {
+	hosts, err := e.Machine.Backend().Files.ReadFile(ctx, system.HostsFile, 1<<20)
+	if err != nil || !strings.Contains(string(hosts), "127.0.1.1\tweb1.example.com web1\t"+system.HostsMarker) {
 		t.Errorf("/etc/hosts = %q, %v", hosts, err)
 	}
 	if st := settingsOf(t, e).Status; st.FQDN != "web1.example.com" {
@@ -427,24 +427,6 @@ func TestHostname(t *testing.T) {
 	bad.Domain = "not a domain"
 	if _, err := e.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Settings.Name(), ID: s.ID, Spec: spec(t, bad)}}}); err == nil {
 		t.Error("a bad domain was taken")
-	}
-}
-
-func TestRenderHosts(t *testing.T) {
-	debian := "127.0.0.1\tlocalhost\n127.0.1.1\tdebian.lan\tdebian\n\n::1     localhost ip6-localhost ip6-loopback\n"
-	got := string(RenderHosts([]byte(debian), "web1", "web1.example.com"))
-	want := "127.0.0.1\tlocalhost\n127.0.1.1\tweb1.example.com web1\t# racksail\n\n::1     localhost ip6-localhost ip6-loopback\n"
-	if got != want {
-		t.Errorf("hosts = %q, want %q", got, want)
-	}
-	if again := string(RenderHosts([]byte(got), "web1", "web1.example.com")); again != got {
-		t.Errorf("rendering twice changed it: %q", again)
-	}
-	if fresh := string(RenderHosts(nil, "box", "")); fresh != "127.0.1.1\tbox\t# racksail\n" {
-		t.Errorf("an empty file = %q", fresh)
-	}
-	if two := string(RenderHosts([]byte("127.0.1.1 a\n127.0.1.1 b\n10.0.0.1 db\n"), "c", "")); two != "127.0.1.1\tc\t# racksail\n10.0.0.1 db\n" {
-		t.Errorf("two lines for the address = %q", two)
 	}
 }
 

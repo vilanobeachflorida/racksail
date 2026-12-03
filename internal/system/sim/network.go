@@ -318,6 +318,25 @@ func (n simNetwork) SetHostname(ctx context.Context, name string) error {
 	return m.writeFile("/etc/hostname", []byte(name+"\n"), 0o644, system.Owner{})
 }
 
+// hostsName is the fully qualified name /etc/hosts gives the hostname, as
+// hostname --fqdn finds it there: the first name of the first line that
+// has the hostname among its names. It is empty when no line does, and the
+// name the machine was made with stands. The caller holds m.mu.
+func (m *Machine) hostsName() string {
+	n, ok := m.files[system.HostsFile]
+	if !ok || !n.mode.IsRegular() {
+		return ""
+	}
+	for line := range strings.Lines(string(n.data)) {
+		line, _, _ = strings.Cut(line, "#")
+		fields := strings.Fields(line)
+		if len(fields) > 1 && slices.ContainsFunc(fields[1:], func(name string) bool { return strings.EqualFold(name, m.hostname) }) {
+			return fields[1]
+		}
+	}
+	return ""
+}
+
 type simSysctl struct{ m *Machine }
 
 func (s simSysctl) Get(ctx context.Context, key string) (string, error) {
