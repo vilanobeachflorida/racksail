@@ -366,9 +366,12 @@ e2e-screenshots: build $(E2E_DEPS)
 # desktop and a phone: text that skipped the message catalogs, layouts that
 # don't fit text a third longer, and right-to-left layouts that don't mirror.
 # Playwright's report, with a screenshot of every screen, goes to
-# build/e2e-pseudo.
+# build/e2e-pseudo. The panel behind the UI is built first, so compiling it
+# doesn't count against the time Playwright gives it to start.
 e2e-pseudo: $(UI_DEPS) $(E2E_DEPS)
-	cd test/e2e && RACKSAIL_E2E_REPORT=$(CURDIR)/build/e2e-pseudo/playwright-report \
+	$(GO) build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN)/racksail-pseudo ./cmd/racksail
+	cd test/e2e && RACKSAIL_E2E_BINARY=$(CURDIR)/$(BIN)/racksail-pseudo \
+		RACKSAIL_E2E_REPORT=$(CURDIR)/build/e2e-pseudo/playwright-report \
 		RACKSAIL_E2E_RESULTS=$(CURDIR)/build/e2e-pseudo/playwright-results npx playwright test --config pseudo.config.ts
 
 # The end-to-end suites' own tools and sources.

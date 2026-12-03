@@ -10,6 +10,9 @@ import { hiddenBelow } from "./hidden";
 const devAddr = process.env.RACKSAIL_E2E_ADDR ?? "127.0.0.1:7270";
 const devData = process.env.RACKSAIL_E2E_DATA ?? ".dev-e2e-pseudo";
 const port = process.env.RACKSAIL_E2E_PSEUDO_PORT ?? "7271";
+// The panel: the binary make e2e-pseudo builds before Playwright starts, or
+// go run without one, whose compiling counts against the time to start.
+const racksail = process.env.RACKSAIL_E2E_BINARY ? `"${process.env.RACKSAIL_E2E_BINARY}"` : "go run ./cmd/racksail";
 
 const pseudo = fileURLToPath(new URL("./pseudo", import.meta.url));
 
@@ -35,7 +38,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `go run ./cmd/racksail dev --addr ${devAddr} --edge-http 127.0.0.1:0 --edge-https 127.0.0.1:0 --data ${devData}`,
+      command: `${racksail} dev --addr ${devAddr} --edge-http 127.0.0.1:0 --edge-https 127.0.0.1:0 --data ${devData}`,
       cwd: "../..",
       url: `http://${devAddr}/api/v1/health`,
       reuseExistingServer: !process.env.CI,
