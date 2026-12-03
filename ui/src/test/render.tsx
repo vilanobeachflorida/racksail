@@ -111,8 +111,16 @@ export function fakeLive(): { live: LiveClient; sources: FakeEventSource[] } {
   return { live, sources };
 }
 
+// Queries and mutations are kept for as long as their client: a test file
+// renders many apps, and the timers that drop what's unused after five
+// minutes kept every app's client in memory till the file ended.
 export const testQueryClient = () =>
-  new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: Infinity },
+      mutations: { retry: false, gcTime: Infinity },
+    },
+  });
 
 /**
  * Renders the whole app at a path, against a fake API. It's in English

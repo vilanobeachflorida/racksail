@@ -438,7 +438,10 @@ export function createAppRouter(
     // leaves the rest of the shell working.
     defaultErrorComponent: RouteError,
     defaultPreload: "intent",
-    scrollRestoration: true,
+    // Scroll positions are restored along the browser's own history. What
+    // restores them listens on the page for good, so an app on a memory
+    // history, as tests render many of on one page, goes without it.
+    scrollRestoration: history === undefined,
     ...(history ? { history } : {}),
   });
 }
