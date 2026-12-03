@@ -24,6 +24,12 @@ var (
 
 const aptTimeout = 30 * time.Minute
 
+// lockWait has apt wait up to five minutes for another apt or dpkg to
+// finish rather than fail at once. The apt that installs Racksail's package
+// is one: the package starts the panel before apt is done, and the panel
+// installs what its modules need right away.
+const lockWait = "DPkg::Lock::Timeout=300"
+
 type packages struct{ h *host }
 
 func checkPackages(names []string) error {
@@ -157,14 +163,14 @@ func parseAptShow(out []byte) map[string]system.Package {
 }
 
 func (p *packages) UpdateIndex(ctx context.Context) error {
-	if _, err := p.apt(ctx, "update", "-q"); err != nil {
+	if _, err := p.apt(ctx, "update", "-q", "-o", lockWait); err != nil {
 		return fmt.Errorf("updating the package index: %w", err)
 	}
 	return nil
 }
 
 func (p *packages) Install(ctx context.Context, pkgs ...system.PackageRequest) error {
-	args := []string{"install", "-y", "-q", "--no-install-recommends",
+	args := []string{"install", "-y", "-q", "--no-install-recommends", "-o", lockWait,
 		"-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "--"}
 	for _, r := range pkgs {
 		if !packageNamePattern.MatchString(r.Name) {
@@ -193,7 +199,7 @@ func (p *packages) Remove(ctx context.Context, purge bool, names ...string) erro
 	if purge {
 		verb = "purge"
 	}
-	if _, err := p.apt(ctx, append([]string{verb, "-y", "-q", "--"}, names...)...); err != nil {
+	if _, err := p.apt(ctx, append([]string{verb, "-y", "-q", "-o", lockWait, "--"}, names...)...); err != nil {
 		return fmt.Errorf("removing packages: %w", err)
 	}
 	return nil
@@ -220,7 +226,7 @@ func (p *packages) Upgrade(ctx context.Context, full bool) error {
 	if full {
 		verb = "full-upgrade"
 	}
-	args := []string{verb, "-y", "-q", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"}
+	args := []string{verb, "-y", "-q", "-o", lockWait, "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"}
 	if _, err := p.h.run.Run(ctx, system.Command{Path: progAptGet, Args: args, Timeout: 2 * time.Hour}); err != nil {
 		return fmt.Errorf("upgrading packages: %w", err)
 	}

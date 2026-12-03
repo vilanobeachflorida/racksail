@@ -515,7 +515,7 @@ func TestPackagesCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	argv := runner.argv()
-	if !slices.Contains(argv, "/usr/bin/apt-get install -y -q --no-install-recommends -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -- knot unbound=1.22.0-2") {
+	if !slices.Contains(argv, "/usr/bin/apt-get install -y -q --no-install-recommends -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -- knot unbound=1.22.0-2") {
 		t.Errorf("install command missing from %v", argv)
 	}
 }
