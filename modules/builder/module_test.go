@@ -16,6 +16,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -437,6 +438,78 @@ func TestSwitchesCutOffAfterTheLinkMoved(t *testing.T) {
 	}
 }
 
+// The runner stores a reconcile's status once the recipe's lock is
+// released, after Apply recorded it under the lock: what a build job
+// recorded in between stays, and otherwise the status is stored with what
+// the runner added to it.
+func TestMergeStatusKeepsWhatBuildJobsRecorded(t *testing.T) {
+	ctx := context.Background()
+	m := newModule()
+	var merger reconcile.StatusMerger
+	for _, rec := range m.Reconcilers() {
+		if rec.Kind() != Recipe.Name() {
+			continue
+		}
+		mg, merges := rec.(reconcile.StatusMerger)
+		_, plans := rec.(reconcile.ActionPlanner)
+		_, applies := rec.(reconcile.ActionApplier)
+		l, limited := rec.(reconcile.Limiter)
+		if !merges || !plans || !applies || !limited || l.Concurrency() != (recipeReconciler{}).Concurrency() {
+			t.Fatalf("the recipes' reconciler merges %v, plans actions %v, applies them %v, has a limit %v", merges, plans, applies, limited)
+		}
+		merger = mg
+	}
+	spec := RecipeSpec{Runtime: PHP, Version: "8.3", Extensions: []RecipeExtension{{Name: "intl"}}}
+	hash := spec.Hash()
+	obj := Recipe.New(store.ServerScope(), spec)
+	// What the reconcile worked out and recorded: the recipe shares a
+	// build that runs.
+	obj.Status = RecipeStatus{
+		Status: store.Status{Phase: store.PhasePending, ObservedGeneration: 1}, Hash: hash, Path: BundlePath(hash),
+		Build: &BuildRun{Hash: hash, Job: "job_01h455vb4pex5vsknk084sn02q", State: BuildRunning},
+	}
+	applied := obj.Status
+	applied.SetCondition(store.Condition{Type: reconcile.ConditionDrifted, Status: store.ConditionFalse, Reason: "Corrected"}, time.Now())
+	merge := func() RecipeStatus {
+		t.Helper()
+		stored, err := Recipe.Encode(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, again, err := merger.MergeStatus(ctx, stored, modulestest.JSON(t, applied))
+		if err != nil || again {
+			t.Fatalf("merging: again %v, %v", again, err)
+		}
+		var got RecipeStatus
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	// Nothing was recorded since: the runner's condition stays.
+	if got := merge(); got.Phase != store.PhasePending || got.Build == nil || got.Build.State != BuildRunning {
+		t.Errorf("with nothing recorded since: %+v", got)
+	} else if _, ok := got.Condition(reconcile.ConditionDrifted); !ok {
+		t.Errorf("the runner's condition was lost: %+v", got.Conditions)
+	}
+
+	// The build job switched the recipe meanwhile.
+	obj.Status.Phase, obj.Status.Active = store.PhaseReady, &BuildRef{Hash: hash, Path: BundlePath(hash)}
+	obj.Status.Build = &BuildRun{Hash: hash, Job: "job_01h455vb4pex5vsknk084sn02q", State: BuildSucceeded}
+	if got := merge(); got.Phase != store.PhaseReady || got.Active == nil || got.Build == nil || got.Build.State != BuildSucceeded {
+		t.Errorf("what the build job recorded was lost: %+v", got)
+	}
+
+	// Build jobs leave a recipe being deleted alone, so what its removal
+	// found is stored as it is.
+	now := time.Now()
+	obj.DeletedAt = &now
+	if got := merge(); got.Phase != store.PhasePending || got.Active != nil {
+		t.Errorf("a recipe being deleted: %+v", got)
+	}
+}
+
 // A restart cut off by the panel stopping says nothing about the build:
 // the switch isn't recorded as failed or undone, and the next reconcile
 // tries it again.
@@ -550,14 +623,27 @@ func TestRebuild(t *testing.T) {
 // answers with make a recipe for the owner in its account, whose build
 // the owner runs from a path known up front.
 func TestRuntimesCapability(t *testing.T) {
+	ctx := context.Background()
 	m := newModule()
-	e := newEnv(t, m)
+	e := modulestest.New(t, modulestest.Options{}, modulestest.StandIn("network"), fakeWeb{Base: modules.NewBase([]byte(fakeWebManifest))}, m)
+	e.TurnOn(t, "builder")
 	builds, err := capabilities.Runtimes.Get(e.Capabilities)
 	if err != nil {
 		t.Fatal(err)
 	}
 	scope := e.Account(t)
-	site := capabilities.Owner{ID: store.NewID("site"), Kind: "web.site", Scope: scope}
+	// The site is in the store, as the owner of what builder.runtimes makes
+	// always is: the builder removes the recipes of owners that are gone,
+	// which it looks for as it starts, so a recipe made for a site that was
+	// never there may go before the test is done with it. The site is
+	// written as it is, without the change set that would have its module
+	// ask for its build.
+	site := capabilities.Owner{ID: store.NewID(siteKind.Info().Prefix), Kind: siteKind.Name(), Scope: scope}
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: site.ID, Kind: site.Kind, Scope: scope}, Spec: modulestest.JSON(t, siteSpec{PHP: "8.1"})})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	req := capabilities.RuntimeRequest{Owner: site, Name: "php", Recipe: capabilities.RuntimeRecipe{Runtime: PHP, Version: "8.1", Extensions: []capabilities.RuntimeExtension{{Name: "redis"}}}}
 	plan, err := builds.Ensure(context.Background(), e.Store, req)
 	if err != nil {
@@ -567,6 +653,11 @@ func TestRuntimesCapability(t *testing.T) {
 		t.Fatalf("plan: %+v", plan)
 	}
 	e.MustApply(t, changeset.Request{Title: "Give the site its PHP", Changes: plan.Changes})
+	// However late the builder looks for them, the site's recipe isn't one
+	// of an owner that is gone.
+	if err := m.releaseOrphans(ctx); err != nil {
+		t.Fatal(err)
+	}
 	e.Settle(t)
 	b, err := builds.Bundle(context.Background(), e.Store, plan.Hash)
 	if err != nil || !b.Ready || len(b.Recipes) != 1 || b.Path != plan.BundlePath {
@@ -587,7 +678,10 @@ func TestRuntimesCapability(t *testing.T) {
 	if err != nil || len(release) != 1 || release[0].Op != changeset.OpDelete {
 		t.Fatalf("release: %+v, %v", release, err)
 	}
-	e.MustApply(t, changeset.Request{Title: "Remove the site", Changes: release})
+	// The builder keeps the recipe of a site that stays, so it goes in the
+	// change set that removes the site, to which the site's module adds
+	// what builder.runtimes released.
+	e.MustApply(t, changeset.Request{Title: "Remove the site", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: site.Kind, ID: site.ID}}})
 	e.Settle(t)
 	if _, err := e.Machine.Backend().Files.Stat(context.Background(), plan.Path); err == nil {
 		t.Error("the link of a released recipe is left")
