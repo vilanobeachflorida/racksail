@@ -15,6 +15,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -233,7 +234,10 @@ func TestAChangeMadeWhileAnotherWaitsGetsACountdownOfItsOwn(t *testing.T) {
 	}
 
 	// Nobody keeps it, so it goes back, taking the route with it, and the
-	// first change stays. Nothing applies it again on its own.
+	// first change stays. Nothing applies it again on its own. The route
+	// was applied by the first of the reconciles keeping the first change
+	// queued, so the others are waited for before it goes back.
+	quiet(t, e)
 	if _, err := agent.RollBackNetworkConfig.Call(ctx, e.Agent, agent.RollBackNetworkInput{Token: second.Token}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -299,6 +303,53 @@ func TestBridgesDontWaitForAnotherChange(t *testing.T) {
 		if r.Spec.Destination == "198.51.100.0/24" && r.Status.Code != ErrChangeWaits.Code {
 			t.Errorf("the route = %+v", r.Status)
 		}
+	}
+}
+
+// executor runs steps through the agent, as the reconcile runner does.
+type executor struct{ agent agent.Client }
+
+func (x executor) Run(ctx context.Context, steps []agent.Step) ([]agent.StepResult, error) {
+	return agent.Execute(ctx, x.agent, steps, agent.CallOptions{}, nil)
+}
+
+// A reconcile planned before a change was committed applies the
+// configuration as it is when the reconcile applies it, so it doesn't take
+// the change back: an address planned before a VM's bridge was added, as
+// keeping a change has every address reconciled, leaves the bridge.
+func TestAReconcilePlannedBeforeAChangeDoesntTakeItBack(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	ctx := context.Background()
+	takeOver(t, e)
+	keep(t, e, m)
+	quiet(t, e)
+	a := addressOf(t, e, "203.0.113.20")
+	r := addressReconciler{m}
+	plan, err := r.Plan(ctx, a, reconcile.Request{Read: e.Store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "A VM's bridge", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Bridge.Name(), Scope: store.ServerScope(),
+		Spec: spec(t, BridgeSpec{Name: "rsbr4", Mode: capabilities.BridgeNAT, Subnets: []string{"10.64.4.0/24"}}),
+	}}})
+	bridged := func() bool {
+		cfg, _ := e.Machine.Backend().Network.Config(ctx)
+		_, ok := cfg["50-racksail-rsbr4.netdev"]
+		return ok
+	}
+	if !bridged() {
+		t.Fatal("the bridge wasn't applied")
+	}
+	if _, err := r.Apply(ctx, a, plan, executor{e.Agent}); err != nil {
+		t.Fatal(err)
+	}
+	if !bridged() {
+		cfg, _ := e.Machine.Backend().Network.Config(ctx)
+		t.Errorf("the address took the bridge away: %v", slices.Sorted(maps.Keys(cfg)))
+	}
+	if p := pending(t, e); p != nil {
+		t.Errorf("pending = %+v", p)
 	}
 }
 
