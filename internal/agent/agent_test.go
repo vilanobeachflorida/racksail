@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -446,6 +447,28 @@ func TestInstallingDownloadsThePackageLists(t *testing.T) {
 	broken.FailNext("packages.install", "nftables", errors.New("E: Sub-process /usr/bin/dpkg returned an error code (1)"))
 	if _, err := InstallPackages.Call(ctx, NewLocal(broken.Backend(), nil), in, CallOptions{}); err == nil || downloads(broken) != 0 {
 		t.Errorf("an install dpkg failed: %v, after %d downloads of the lists", err, downloads(broken))
+	}
+}
+
+// The log says why an operation failed, but for operations on secrets.
+func TestFailedOperationsLogWhy(t *testing.T) {
+	ctx := context.Background()
+	var logs bytes.Buffer
+	m := sim.New(sim.Options{})
+	c := NewLocal(m.Backend(), slog.New(slog.NewJSONHandler(&logs, nil)))
+	m.FailNext("packages.install", "nftables", errors.New("E: Sub-process /usr/bin/dpkg returned an error code (1)"))
+	if _, err := InstallPackages.Call(ctx, c, InstallPackagesInput{Packages: []system.PackageRequest{{Name: "nftables"}}}, CallOptions{}); err == nil {
+		t.Fatal("the install should fail")
+	}
+	if !strings.Contains(logs.String(), `"error":"`) || !strings.Contains(logs.String(), "returned an error code (1)") {
+		t.Errorf("the log doesn't say why the install failed:\n%s", logs.String())
+	}
+	logs.Reset()
+	if _, err := UnsealCredential.Call(ctx, c, CredentialInput{Name: "racksail-none"}, CallOptions{}); err == nil {
+		t.Fatal("unsealing a credential that isn't there should fail")
+	}
+	if !strings.Contains(logs.String(), `"op":"UnsealCredential"`) || strings.Contains(logs.String(), `"error":`) {
+		t.Errorf("the log of a failed operation on a secret:\n%s", logs.String())
 	}
 }
 
