@@ -334,9 +334,9 @@ func phpOptions(p BuildPlan) []string {
 		opts = append(opts, "--without-pear")
 	}
 	// PHP-FPM tells systemd when it is ready, which sites' units wait for
-	// whatever the version. Every 5.x release builds take finds systemd's
-	// library through pkg-config, as 7.0 does, since the fix of PHP bug
-	// #67635, and the oldest root, Debian 8's, has libsystemd.
+	// whatever the version. From 5.5 configure finds systemd's library
+	// through pkg-config, since the fix of PHP bug #67635, and the oldest
+	// root, Debian 8's, has libsystemd; renderPHP points 5.4's at it.
 	opts = append(opts, "--with-fpm-systemd")
 	for _, f := range c.Flags {
 		switch f {
@@ -376,6 +376,11 @@ func renderPHP(b *strings.Builder, p BuildPlan) {
 	w("done")
 	w("cd \"$WORK/php\"")
 	w("step %s", shellQuote("Configuring PHP "+c.Version))
+	if compareVersions(versionLine(c.Version), "5.5") < 0 {
+		// PHP 5.4's configure looks for sd_notify in libsystemd-daemon
+		// only, which systemd 209 merged into libsystemd.
+		w("sed -i 's/-lsystemd-daemon/-lsystemd/g' configure")
+	}
 	w("./configure \\")
 	opts := phpOptions(p)
 	for i, o := range opts {
