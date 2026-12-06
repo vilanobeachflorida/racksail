@@ -350,10 +350,13 @@ func mysqlDefiners(r io.Reader, w io.Writer) error {
 					if _, err := br.Discard(len(m)); err != nil {
 						return err
 					}
-					if _, err := bw.WriteString("DEFINER=CURRENT_USER"); err != nil {
+					// With its parentheses, which the engines take either way,
+					// so a ( that follows can't join it when the SQL is read
+					// again: the rewrite gives the same for its own output.
+					if _, err := bw.WriteString("DEFINER=CURRENT_USER()"); err != nil {
 						return err
 					}
-					prev = 'R'
+					prev = ')'
 					continue
 				}
 			}

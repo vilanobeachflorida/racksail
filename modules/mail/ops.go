@@ -1044,7 +1044,7 @@ func ParseQueue(data []byte) ([]QueuedMessage, error) {
 		if len(line) == 0 {
 			continue
 		}
-		var raw struct {
+		var raw *struct {
 			Queue      string `json:"queue_name"`
 			ID         string `json:"queue_id"`
 			Arrival    int64  `json:"arrival_time"`
@@ -1057,6 +1057,10 @@ func ParseQueue(data []byte) ([]QueuedMessage, error) {
 		}
 		if err := json.Unmarshal(line, &raw); err != nil {
 			return nil, fmt.Errorf("reading the queue: %w", err)
+		}
+		if raw == nil {
+			// null, which is no message.
+			continue
 		}
 		m := QueuedMessage{ID: raw.ID, Queue: raw.Queue, Arrived: time.Unix(raw.Arrival, 0).UTC(), Size: raw.Size, Sender: raw.Sender}
 		for _, r := range raw.Recipients {

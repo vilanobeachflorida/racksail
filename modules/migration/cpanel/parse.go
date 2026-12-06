@@ -302,9 +302,10 @@ func ParseValiases(domain string, data []byte) Valiases {
 				// What cPanel does with mail nobody takes: refusing or
 				// discarding it, which Racksail does when no catch-all is
 				// set.
-			case capabilities.ValidEmail(low):
-				// An address that names itself keeps a copy, which its
-				// mailbox does anyway.
+			case capabilities.ValidEmail(low) && !strings.HasPrefix(d, "|") && !strings.HasPrefix(d, "/"):
+				// An address, unless it starts as Exim's programs and files
+				// do, such as /@example.com. One that names itself keeps a
+				// copy, which its mailbox does anyway.
 				if low != addr {
 					dests = append(dests, low)
 				}

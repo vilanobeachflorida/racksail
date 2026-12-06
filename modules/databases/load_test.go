@@ -86,12 +86,12 @@ func TestMySQLDefiners(t *testing.T) {
 	}, "\n")
 	want := strings.Join([]string{
 		"/*!50001 CREATE ALGORITHM=UNDEFINED */",
-		"/*!50013 DEFINER=CURRENT_USER SQL SECURITY DEFINER */",
+		"/*!50013 DEFINER=CURRENT_USER() SQL SECURITY DEFINER */",
 		"/*!50001 VIEW `v` AS select 1 */;",
-		"/*!50003 CREATE*/ /*!50017 DEFINER=CURRENT_USER*/ /*!50003 TRIGGER t BEFORE INSERT ON x FOR EACH ROW SET NEW.a = 1 */;;",
-		"CREATE DEFINER=CURRENT_USER PROCEDURE p() SELECT 1;",
-		"CREATE DEFINER=CURRENT_USER FUNCTION f() RETURNS INT RETURN 1;",
-		"CREATE DEFINER=CURRENT_USER EVENT e ON SCHEDULE EVERY 1 DAY DO SELECT 1;",
+		"/*!50003 CREATE*/ /*!50017 DEFINER=CURRENT_USER()*/ /*!50003 TRIGGER t BEFORE INSERT ON x FOR EACH ROW SET NEW.a = 1 */;;",
+		"CREATE DEFINER=CURRENT_USER() PROCEDURE p() SELECT 1;",
+		"CREATE DEFINER=CURRENT_USER() FUNCTION f() RETURNS INT RETURN 1;",
+		"CREATE DEFINER=CURRENT_USER() EVENT e ON SCHEDULE EVERY 1 DAY DO SELECT 1;",
 		"INSERT INTO posts VALUES ('see DEFINER=`root`@`localhost` here', \"DEFINER=root\", 'it\\'s DEFINER=x');",
 		"-- DEFINER=`root`@`localhost` stays in a comment",
 		"# DEFINER=root too",
@@ -205,8 +205,7 @@ func TestLoadsStayWithinTheirLimit(t *testing.T) {
 
 // FuzzMySQLDefiners checks the definer rewrite reads any SQL without
 // failing, leaves SQL without definers as it is, and settles: what it
-// rewrote twice it rewrites to the same again. A second pass may still tidy
-// the first's, as CURRENT_USER followed by () reads the same either way.
+// rewrote it rewrites to the same again.
 func FuzzMySQLDefiners(f *testing.F) {
 	for _, s := range []string{
 		"CREATE DEFINER=`root`@`%` VIEW v AS SELECT 1;",
@@ -225,12 +224,9 @@ func FuzzMySQLDefiners(f *testing.F) {
 		if !bytes.Contains(bytes.ToLower(sql), []byte("efiner")) && !bytes.Equal(out.Bytes(), sql) {
 			t.Fatalf("%q became %q", sql, out.Bytes())
 		}
-		var twice, thrice bytes.Buffer
-		if err := mysqlDefiners(bytes.NewReader(out.Bytes()), &twice); err != nil {
-			t.Fatal(err)
-		}
-		if err := mysqlDefiners(bytes.NewReader(twice.Bytes()), &thrice); err != nil || !bytes.Equal(thrice.Bytes(), twice.Bytes()) {
-			t.Fatalf("%q became %q, then %q (%v)", sql, twice.Bytes(), thrice.Bytes(), err)
+		var twice bytes.Buffer
+		if err := mysqlDefiners(bytes.NewReader(out.Bytes()), &twice); err != nil || !bytes.Equal(twice.Bytes(), out.Bytes()) {
+			t.Fatalf("%q became %q, then %q (%v)", sql, out.Bytes(), twice.Bytes(), err)
 		}
 	})
 }
