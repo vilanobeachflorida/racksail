@@ -23,6 +23,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -139,12 +140,16 @@ var (
 )
 
 // Register adds a source. Sources register from init functions, so a
-// mistake stops the binary from starting.
+// mistake stops the binary from starting. They are built into the binary,
+// so test binaries check their names and fields and the binary doesn't:
+// checking compiles patterns every process would keep.
 func Register(s Source) {
-	if !namePattern.MatchString(s.Name) || s.Title == "" || s.Open == nil {
+	if s.Name == "" || s.Title == "" || s.Open == nil || testing.Testing() && !namePattern.MatchString(s.Name) {
 		panic(fmt.Sprintf("migration source %q needs a name, a title and Open", s.Name))
 	}
-	checkSource(s)
+	if testing.Testing() {
+		checkSource(s)
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	if _, dup := sources[s.Name]; dup {

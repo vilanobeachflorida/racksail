@@ -24,11 +24,13 @@ const (
 )
 
 func init() {
-	iso := sampleImage("Debian 13.1.0 netinst")
-	sum := sha256.Sum256(iso)
-	sim.RegisterDownload(SampleISO, iso)
-	sim.RegisterDownload(SampleISOChecksums, []byte(hex.EncodeToString(sum[:])+"  debian-13.1.0-amd64-netinst.iso\n"))
-	sim.RegisterDownload(VirtioDriversURL, sampleImage("virtio-win drivers"))
+	iso := func() []byte { return sampleImage("Debian 13.1.0 netinst") }
+	sim.RegisterDownloadFunc(SampleISO, iso)
+	sim.RegisterDownloadFunc(SampleISOChecksums, func() []byte {
+		sum := sha256.Sum256(iso())
+		return []byte(hex.EncodeToString(sum[:]) + "  debian-13.1.0-amd64-netinst.iso\n")
+	})
+	sim.RegisterDownloadFunc(VirtioDriversURL, func() []byte { return sampleImage("virtio-win drivers") })
 	sim.RegisterProgram("/usr/bin/distrobuilder", simDistrobuilder)
 }
 

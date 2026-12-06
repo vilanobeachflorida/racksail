@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"testing"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 
@@ -74,14 +75,20 @@ func RenderUnit(name string) { allow(&policy.rendered, name) }
 // RegisterAptSource adds a vendor repository the agent may enable. The
 // panel can only refer to registered sources by name, so it can never add a
 // repository the binary doesn't know about.
+//
+// The sources are built into the binary, so test binaries check them and
+// the binary doesn't: checking one compiles patterns every process would
+// keep.
 func RegisterAptSource(src system.AptSource) {
 	policy.Lock()
 	defer policy.Unlock()
-	if err := src.Validate(); err != nil {
-		registry.Lock()
-		registry.errs = append(registry.errs, fmt.Errorf("agent: apt source %s: %w", src.Name, err))
-		registry.Unlock()
-		return
+	if testing.Testing() {
+		if err := src.Validate(); err != nil {
+			registry.Lock()
+			registry.errs = append(registry.errs, fmt.Errorf("agent: apt source %s: %w", src.Name, err))
+			registry.Unlock()
+			return
+		}
 	}
 	policy.aptSources[src.Name] = src
 }
@@ -89,20 +96,27 @@ func RegisterAptSource(src system.AptSource) {
 // RegisterSigningKey adds a vendor's armored OpenPGP public key that
 // archive signatures may be checked against. Like apt sources, the panel
 // names keys and never supplies them.
+//
+// The keys are built into the binary, so test binaries check each key and
+// its name and the binary doesn't: reading a key checks its signatures,
+// which for Node.js's release keys takes some 7 MB in every process the
+// binary starts. The key is kept as it is given, so it mustn't change.
 func RegisterSigningKey(name string, armored []byte) {
 	policy.Lock()
 	defer policy.Unlock()
-	_, err := openpgp.ReadArmoredKeyRing(bytes.NewReader(armored))
-	if err == nil && !signingKeyPattern.MatchString(name) {
-		err = fmt.Errorf("the name must be lowercase letters, digits, dots and dashes")
+	if testing.Testing() {
+		_, err := openpgp.ReadArmoredKeyRing(bytes.NewReader(armored))
+		if err == nil && !signingKeyPattern.MatchString(name) {
+			err = fmt.Errorf("the name must be lowercase letters, digits, dots and dashes")
+		}
+		if err != nil {
+			registry.Lock()
+			registry.errs = append(registry.errs, fmt.Errorf("agent: signing key %s: %w", name, err))
+			registry.Unlock()
+			return
+		}
 	}
-	if err != nil {
-		registry.Lock()
-		registry.errs = append(registry.errs, fmt.Errorf("agent: signing key %s: %w", name, err))
-		registry.Unlock()
-		return
-	}
-	policy.signingKeys[name] = bytes.Clone(armored)
+	policy.signingKeys[name] = armored
 }
 
 var signingKeyPattern = lazyregexp.New(`^[a-z0-9][a-z0-9.-]{0,62}$`)

@@ -122,8 +122,9 @@ var rules = []Rule{
 }
 
 // needles finds the strings the rules need, which the rules' conditions
-// refer to by their place in it.
-var needles = func() *automaton {
+// refer to by their place in it. It is built when content is first
+// scanned, rather than in every process the binary starts.
+var needles = sync.OnceValue(func() *automaton {
 	var strs []string
 	for _, r := range rules {
 		strs = r.needs.strings(strs)
@@ -137,7 +138,7 @@ var needles = func() *automaton {
 		r.needs.index(of)
 	}
 	return newAutomaton(strs)
-}()
+})
 
 // lowered holds the buffers content is lowered into, as large as the
 // largest file the rules read.
@@ -218,8 +219,9 @@ func ScanContent(name string, content []byte) []Match {
 	if !LooksLikePHP(name, content) {
 		return nil
 	}
-	found := make([]bool, needles.count)
-	needles.find(content, found)
+	n := needles()
+	found := make([]bool, n.count)
+	n.find(content, found)
 	var out []Match
 	var low *[]byte
 	for _, r := range rules {
