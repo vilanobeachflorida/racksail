@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -92,36 +93,54 @@ func TestCheckIdleMemory(t *testing.T) {
 		"racksail-panel.service": {50, 0},
 	})
 
+	// A file the page cache holds, which the report lists where fincore can
+	// tell.
+	cached := filepath.Join(cgroups, "cached.bin")
+	if err := os.WriteFile(cached, make([]byte, 2<<20), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
 	logs := t.TempDir()
-	if err := checkIdleMemory(ctx, server, cgroups, 0, 3, time.Millisecond, 100, logs); err != nil {
+	if err := checkIdleMemory(ctx, server, cgroups, cgroups, 0, 3, time.Millisecond, 100, logs); err != nil {
 		t.Fatal(err)
 	}
 	report, _ := os.ReadFile(filepath.Join(logs, "memory.txt"))
-	for _, want := range []string{
+	wants := []string{
 		"sample 3: 70.0 MiB",
 		"median: 70.0 MiB (racksail-agent.service 20.0 MiB, racksail-panel.service 50.0 MiB)",
 		// A line memory.stat doesn't have, here shmem and sock, is 0.
 		"racksail-agent.service: anon 19.0 MiB, active_file 0.0 MiB, shmem 0.0 MiB, kernel 1.0 MiB, sock 0.0 MiB; inactive_file 10.0 MiB, left out\n",
 		"racksail-panel.service: anon 49.0 MiB, active_file 0.0 MiB, shmem 0.0 MiB, kernel 1.0 MiB, sock 0.0 MiB; inactive_file 0.0 MiB, left out\n",
-	} {
+		// Then each cgroup's whole memory.stat, and the lines of it for
+		// memory the breakdown leaves out.
+		"after the samples:\nracksail-agent.service: memory.current 31457280\n    anon 19922944\n    file 99\n",
+		"\n  slab 0.0 MiB\n",
+		"\ntransparent huge pages: ",
+		"\npage cache, the files it holds most of:\n",
+		"\nthe agent's operations in the last five minutes:\n",
+	}
+	if _, err := exec.LookPath("fincore"); err == nil {
+		wants = append(wants, " MiB "+cached+"\n")
+	}
+	for _, want := range wants {
 		if !strings.Contains(string(report), want) {
 			t.Errorf("memory.txt doesn't say %q:\n%s", want, report)
 		}
 	}
 
-	err := checkIdleMemory(ctx, server, cgroups, 0, 1, time.Millisecond, 64, t.TempDir())
+	err := checkIdleMemory(ctx, server, cgroups, cgroups, 0, 1, time.Millisecond, 64, t.TempDir())
 	if err == nil || !strings.Contains(err.Error(), "70.0 MiB") || !strings.Contains(err.Error(), "over the 64 MiB budget") {
 		t.Errorf("services over the budget must fail with what they hold: %v", err)
 	}
 
 	empty := fakeCgroups(t, nil)
-	if err := checkIdleMemory(ctx, server, empty, 0, 1, time.Millisecond, 100, t.TempDir()); err == nil || !strings.Contains(err.Error(), "no services run") {
+	if err := checkIdleMemory(ctx, server, empty, empty, 0, 1, time.Millisecond, 100, t.TempDir()); err == nil || !strings.Contains(err.Error(), "no services run") {
 		t.Errorf("a slice without services must fail: %v", err)
 	}
 
 	waitCtx, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
 	defer cancel()
-	if err := checkIdleMemory(waitCtx, server, cgroups, time.Hour, 1, time.Millisecond, 100, t.TempDir()); err == nil {
+	if err := checkIdleMemory(waitCtx, server, cgroups, cgroups, time.Hour, 1, time.Millisecond, 100, t.TempDir()); err == nil {
 		t.Error("settling must stop when the run ends")
 	}
 }

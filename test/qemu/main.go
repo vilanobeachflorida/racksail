@@ -383,7 +383,7 @@ func run(ctx context.Context, c Config) error {
 	}
 	// Before the suites, which leave the panel busier than an idle server.
 	if sshReady && c.MemoryBudget > 0 {
-		if err := checkIdleMemory(ctx, ssh, "/sys/fs/cgroup", c.Settle, memorySamples, memoryEvery, c.MemoryBudget, logs); err != nil {
+		if err := checkIdleMemory(ctx, ssh, "/sys/fs/cgroup", "/", c.Settle, memorySamples, memoryEvery, c.MemoryBudget, logs); err != nil {
 			errs = append(errs, err)
 		}
 	}
