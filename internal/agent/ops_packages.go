@@ -282,6 +282,12 @@ var UpdatePackageIndex = Register(Def[Empty, Result]{
 // QueryPackagesInput lists packages to look up.
 type QueryPackagesInput struct {
 	Names []string `json:"names" doc:"Package names"`
+	// InstalledOnly asks only which of the packages are installed, which
+	// dpkg reads from its database, and not what installing the others
+	// would bring in, which apt has to resolve: the panel checks what each
+	// module has installed whenever it starts, and resolving takes seconds
+	// and much of apt's cache each time.
+	InstalledOnly bool `json:"installedOnly,omitempty" doc:"Only say which packages are installed, without resolving what installing the others would bring in"`
 }
 
 // Validate implements Input.
@@ -317,7 +323,7 @@ var QueryPackages = Register(Def[QueryPackagesInput, PackageQuery]{
 				rest = append(rest, n)
 			}
 		}
-		if len(rest) > 0 {
+		if len(rest) > 0 && !in.InstalledOnly {
 			candidates, err := env.System.Packages.Candidates(ctx, rest...)
 			if err != nil && !errors.Is(err, system.ErrNotFound) {
 				return q, err

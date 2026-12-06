@@ -449,6 +449,26 @@ func TestInstallingDownloadsThePackageLists(t *testing.T) {
 	}
 }
 
+// Looking up only what is installed leaves out what installing the rest
+// would bring in, which takes apt resolving it.
+func TestQueryPackages(t *testing.T) {
+	ctx := context.Background()
+	_, c := newLocal(t)
+	if _, err := InstallPackages.Call(ctx, c, InstallPackagesInput{Packages: []system.PackageRequest{{Name: "nftables"}}}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	in := QueryPackagesInput{Names: []string{"nftables", "mariadb-server"}}
+	q, err := QueryPackages.Call(ctx, c, in, CallOptions{})
+	if err != nil || len(q.Installed) != 1 || len(q.Candidates) == 0 {
+		t.Fatalf("query = %+v, %v", q, err)
+	}
+	in.InstalledOnly = true
+	q, err = QueryPackages.Call(ctx, c, in, CallOptions{})
+	if err != nil || len(q.Installed) != 1 || q.Installed[0].Name != "nftables" || len(q.Candidates) != 0 {
+		t.Errorf("query of what is installed = %+v, %v", q, err)
+	}
+}
+
 func TestPackagesAndSources(t *testing.T) {
 	ctx := context.Background()
 	m, c := newLocal(t)

@@ -17640,6 +17640,10 @@
       "QueryPackagesInput": {
         "additionalProperties": false,
         "properties": {
+          "installedOnly": {
+            "description": "Only say which packages are installed, without resolving what installing the others would bring in",
+            "type": "boolean"
+          },
           "names": {
             "description": "Package names",
             "items": {

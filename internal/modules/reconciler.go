@@ -793,7 +793,7 @@ func (m *Manager) installed(ctx context.Context, ex reconcile.Executor, man *Man
 			if len(names) == 0 {
 				continue
 			}
-			steps = append(steps, agent.QueryPackages.Titled(title, agent.QueryPackagesInput{Names: names}))
+			steps = append(steps, agent.QueryPackages.Titled(title, agent.QueryPackagesInput{Names: names, InstalledOnly: true}))
 			owners = append(owners, u.ID)
 		case "vendor-archive", "racksail-build":
 			steps = append(steps, agent.StatPath.Titled(title, agent.PathInput{Path: RuntimeDir(u.ID, "")}))

@@ -67,7 +67,7 @@ func runtimeInPlace(ctx context.Context, client agent.Client, spec RuntimeSpec) 
 	switch info.Source {
 	case "apt":
 		pkgs := packagesOf(spec)
-		q, err := agent.QueryPackages.Call(ctx, client, agent.QueryPackagesInput{Names: pkgs}, agent.CallOptions{})
+		q, err := agent.QueryPackages.Call(ctx, client, agent.QueryPackagesInput{Names: pkgs, InstalledOnly: true}, agent.CallOptions{})
 		if err != nil {
 			return false, "", err
 		}
