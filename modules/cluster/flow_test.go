@@ -127,6 +127,14 @@ func withStandIns(mods []modules.Module) []modules.Module {
 // network and DNS modules.
 func clusterOfTwoWith(t *testing.T, network, dns []capabilities.Provision, more ...modules.Module) (*modulestest.Env, *Module, store.ID, *sim.Machine) {
 	t.Helper()
+	return clusterOfTwoOn(t, updates.Build().Version, network, dns, more...)
+}
+
+// clusterOfTwoOn is clusterOfTwoWith with web2's agent on the given
+// release, which may be one the panel's doesn't work with: every reading
+// of web2 then says so, as it would of such a server.
+func clusterOfTwoOn(t *testing.T, release string, network, dns []capabilities.Provision, more ...modules.Module) (*modulestest.Env, *Module, store.ID, *sim.Machine) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	m := testModule()
@@ -164,7 +172,7 @@ func clusterOfTwoWith(t *testing.T, network, dns []capabilities.Provision, more 
 		t.Fatal(err)
 	}
 	machine := sim.New(sim.Options{Hostname: "web2"})
-	conn := &agent.Connector{Addr: addr, Credentials: creds, Server: agent.NewServer(machine.Backend(), updates.Build().Version, nil), Conns: 4}
+	conn := &agent.Connector{Addr: addr, Credentials: creds, Server: agent.NewServer(machine.Backend(), release, nil), Conns: 4}
 	go func() { _ = conn.Run(ctx) }()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
