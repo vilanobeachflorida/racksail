@@ -110,32 +110,29 @@ var deniedActions = map[string]bool{"notify": true, "send": true, "send_test": t
 
 var deniedPattern = lazyregexp.New(`(?i)(terminal|console|exec|shell)`)
 
-// catalog is the tools of an API document, made once for each document.
+// catalog is the tools of the panel's API, made once for each API. They
+// come from its whole document, which the panel builds when asked for
+// (api.Document), and which the catalog doesn't keep.
 type catalog struct {
 	mu    sync.Mutex
-	doc   *huma.OpenAPI
-	count int
+	api   huma.API
 	tools []Tool
 	index map[string]int
 }
 
-// Tools returns the tools of the API document: every operation people
-// may use that the assistant may call, grouped by module.
-func (c *catalog) Tools(doc *huma.OpenAPI) []Tool {
+// Tools returns the tools of an API: every operation people may use that
+// the assistant may call, grouped by module.
+func (c *catalog) Tools(a huma.API) []Tool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if doc == nil {
+	if a == nil {
 		return nil
 	}
-	n := 0
-	for _, p := range doc.Paths {
-		n += len(operationsOf(p))
-	}
-	if c.doc == doc && c.count == n && c.tools != nil {
+	if c.api == a && c.tools != nil {
 		return c.tools
 	}
-	c.doc, c.count = doc, n
-	c.tools = buildTools(doc)
+	c.api = a
+	c.tools = buildTools(api.Document(a))
 	c.index = make(map[string]int, len(c.tools))
 	for i, t := range c.tools {
 		c.index[t.Name] = i
@@ -144,8 +141,8 @@ func (c *catalog) Tools(doc *huma.OpenAPI) []Tool {
 }
 
 // Tool returns one tool by name.
-func (c *catalog) Tool(doc *huma.OpenAPI, name string) (Tool, bool) {
-	tools := c.Tools(doc)
+func (c *catalog) Tool(a huma.API, name string) (Tool, bool) {
+	tools := c.Tools(a)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	i, ok := c.index[name]
@@ -153,16 +150,6 @@ func (c *catalog) Tool(doc *huma.OpenAPI, name string) (Tool, bool) {
 		return Tool{}, false
 	}
 	return tools[i], true
-}
-
-func operationsOf(p *huma.PathItem) []*huma.Operation {
-	var out []*huma.Operation
-	for _, op := range []*huma.Operation{p.Get, p.Post, p.Put, p.Patch, p.Delete} {
-		if op != nil {
-			out = append(out, op)
-		}
-	}
-	return out
 }
 
 // buildTools makes the tools of an API document.

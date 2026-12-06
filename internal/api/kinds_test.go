@@ -4,16 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/danielgtaylor/huma/v2"
+
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -718,5 +722,88 @@ func TestWithArticle(t *testing.T) {
 		if got := sentenceTitle(&store.KindInfo{Title: title}); got != want {
 			t.Errorf("sentenceTitle(%q) = %q, want %q", title, got, want)
 		}
+	}
+}
+
+// The panel's server leaves the documentation of kinds' operations to a
+// server built when it's asked for, and builds a kind's schemas for its
+// forms in a registry of their own: they must be the document's.
+func TestKindsDocumentedOnDemand(t *testing.T) {
+	s := newStack(t, RateLimit{}).server
+	doc := s.documentation()
+	if s.api.OpenAPI().Paths["/api/v1/test/sites"] != nil || doc.api.OpenAPI().Paths["/api/v1/test/sites"] == nil {
+		t.Error("only the documented server documents the kinds' operations")
+	}
+	reg := doc.api.OpenAPI().Components.Schemas
+	same := func(kind, what string, got json.RawMessage, schema *huma.Schema) {
+		t.Helper()
+		want, err := standaloneIn(reg, schema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != string(want) {
+			t.Errorf("the forms' %s of %s isn't the document's:\n got %s\nwant %s", what, kind, got, want)
+		}
+	}
+	checked := 0
+	for _, k := range s.kinds.All() {
+		if _, ok := k.(store.SchemaKind); ok {
+			continue
+		}
+		info := k.Info()
+		got, err := s.describeFully(k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The document has these schemas already, so building them again
+		// only finds them.
+		spec, status := settingsSchemas(reg, k)
+		inputs, outputs := actionSchemas(reg, k)
+		same(info.Name, "spec", got.Spec, spec)
+		same(info.Name, "status", got.Status, status)
+		if len(got.Inputs) != len(inputs) || len(got.Outputs) != len(outputs) {
+			t.Errorf("%s: the forms have %d inputs and %d outputs, the document %d and %d", info.Name, len(got.Inputs), len(got.Outputs), len(inputs), len(outputs))
+		}
+		for name, schema := range inputs {
+			same(info.Name, name+"'s input", got.Inputs[name], schema)
+		}
+		for name, schema := range outputs {
+			same(info.Name, name+"'s output", got.Outputs[name], schema)
+		}
+		checked++
+	}
+	if checked == 0 {
+		t.Fatal("no kinds to check")
+	}
+}
+
+// A module gets the whole document from the API the panel's server gives
+// it, though what it registers its operations on leaves out the kinds'.
+func TestModulesGetTheWholeDocument(t *testing.T) {
+	var given huma.API
+	reg := modules.NewRegistry()
+	if err := reg.Add(newOpsModule(t, "reader", func(a huma.API, svc *modules.Services) {
+		if given == nil {
+			given = a
+		}
+	}), nil); err != nil {
+		t.Fatal(err)
+	}
+	kinds := store.NewKindRegistry()
+	if err := kinds.Register(siteKind); err != nil {
+		t.Fatal(err)
+	}
+	New(Options{Modules: reg, Services: &modules.Services{Kinds: kinds}, Log: slog.New(slog.DiscardHandler)})
+	path := Prefix + "/test/sites"
+	if given.OpenAPI().Paths[path] != nil {
+		t.Error("the panel's server documents the kinds' operations")
+	}
+	if Document(given).Paths[path] == nil {
+		t.Error("the document a module gets leaves out the kinds' operations")
+	}
+	// Huma reads the API's configuration from the API it registers
+	// operations on.
+	if c, ok := given.(interface{ Config() huma.Config }); !ok || c.Config().Info == nil || c.Config().Info.Title != "Racksail API" {
+		t.Error("the API a module gets hides the server's configuration from Huma")
 	}
 }

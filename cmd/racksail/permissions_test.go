@@ -18,7 +18,7 @@ func TestEveryOperationIsInThePermissionMatrix(t *testing.T) {
 	if err := auth.Err(); err != nil {
 		t.Fatal(err)
 	}
-	server := api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}})
+	server := api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}, Documented: true})
 	ops := server.Catalog()
 	if problems := api.CheckMatrix(ops, store.Kinds().All()); len(problems) > 0 {
 		t.Errorf("operations the permission matrix doesn't cover:\n%s", strings.Join(problems, "\n"))

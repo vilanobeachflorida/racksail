@@ -312,7 +312,7 @@ func TestStatusDiagnosesAndDocs(t *testing.T) {
 // those of the page come first.
 func TestToolCatalog(t *testing.T) {
 	te := newTestEnv(t)
-	all := te.m.chat.cat.Tools(te.m.chat.apiDoc())
+	all := te.m.chat.tools()
 	update, ok := toolNamed(all, "updateCoreAccount")
 	if !ok || !update.Mutating || !update.DryRun || update.Group != "core" || update.Risk != store.RiskMedium {
 		t.Fatalf("updateCoreAccount = %+v", update)

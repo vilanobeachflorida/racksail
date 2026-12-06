@@ -29,7 +29,7 @@ func TestEveryOperationHasACommand(t *testing.T) {
 	if root.PersistentPreRunE != nil {
 		t.Fatal(root.PersistentPreRunE(root, nil))
 	}
-	raw, err := api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}}).OpenAPI()
+	raw, err := api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}, Documented: true}).OpenAPI()
 	if err != nil {
 		t.Fatal(err)
 	}

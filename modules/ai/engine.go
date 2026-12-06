@@ -16,8 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/danielgtaylor/huma/v2"
-
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -309,7 +307,7 @@ func (e *engine) run(ctx context.Context, t *turn, st *convStream) {
 		return
 	}
 	red := e.redactorOf(t.conv.ID)
-	all := permittedTools(ctx, svc.Authorizer, t.person, e.cat.Tools(e.apiDoc()))
+	all := permittedTools(ctx, svc.Authorizer, t.person, e.tools())
 	groups := pageGroups(t.page, svc)
 	fit := budgetFor(t.model)
 	var enabled []string
@@ -488,12 +486,11 @@ func streamError(err error) *StreamError {
 	return &StreamError{Code: string(ie.Code), Message: ie.Message, Params: ie.Params}
 }
 
-func (e *engine) apiDoc() *huma.OpenAPI {
-	if a := e.m.humaAPI(); a != nil {
-		return a.OpenAPI()
-	}
-	return nil
-}
+// tools are the tools of the panel's API.
+func (e *engine) tools() []Tool { return e.cat.Tools(e.m.humaAPI()) }
+
+// tool is one of the tools of the panel's API, by name.
+func (e *engine) tool(name string) (Tool, bool) { return e.cat.Tool(e.m.humaAPI(), name) }
 
 // pageGroups are the tool groups of what the person looks at: the module
 // of the kind on screen, or of the panel's address.

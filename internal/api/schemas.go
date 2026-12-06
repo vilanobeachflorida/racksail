@@ -49,28 +49,14 @@ func (s *Server) register(name string, schema *huma.Schema) *huma.Schema {
 }
 
 // kindSchemas builds the schemas of a kind: its spec and status from their
-// Go types, the resource with them, a page of resources, and the bodies of
-// create and update requests.
+// Go types, the resource with them, a page of resources, the bodies of
+// create and update requests, and its actions' inputs and outputs.
 func (s *Server) kindSchemas(k store.Kind) kindDoc {
 	info := k.Info()
 	name := info.TypeName()
 	reg := s.api.OpenAPI().Components.Schemas
-	d := kindDoc{
-		name:    name,
-		spec:    reg.Schema(k.SpecType(), true, name+"Spec"),
-		status:  reg.Schema(k.StatusType(), true, name+"Status"),
-		inputs:  map[string]*huma.Schema{},
-		outputs: map[string]*huma.Schema{},
-	}
-	// Every resource, request and form shows the spec under one heading;
-	// kinds that share a spec type share its schema.
-	spec := d.spec
-	if d.spec.Ref != "" {
-		spec = reg.SchemaFromRef(d.spec.Ref)
-	}
-	if spec.Description == "" {
-		spec.Description = "The settings: what should exist, which Racksail puts in place"
-	}
+	d := kindDoc{name: name}
+	d.spec, d.status = settingsSchemas(reg, k)
 	base := reg.SchemaFromRef(reg.Schema(reflect.TypeFor[store.Resource](), true, "Resource").Ref)
 	props := map[string]*huma.Schema{}
 	for key, p := range base.Properties {
@@ -138,15 +124,42 @@ func (s *Server) kindSchemas(k store.Kind) kindDoc {
 		},
 		Required: []string{"spec"}, AdditionalProperties: false,
 	})
+	d.inputs, d.outputs = actionSchemas(reg, k)
+	return d
+}
+
+// settingsSchemas builds the schemas of a kind's spec and status in reg.
+// Every resource, request and form shows the spec under one heading; kinds
+// that share a spec type share its schema.
+func settingsSchemas(reg huma.Registry, k store.Kind) (spec, status *huma.Schema) {
+	name := k.Info().TypeName()
+	spec = reg.Schema(k.SpecType(), true, name+"Spec")
+	status = reg.Schema(k.StatusType(), true, name+"Status")
+	def := spec
+	if spec.Ref != "" {
+		def = reg.SchemaFromRef(spec.Ref)
+	}
+	if def.Description == "" {
+		def.Description = "The settings: what should exist, which Racksail puts in place"
+	}
+	return spec, status
+}
+
+// actionSchemas builds the schemas of a kind's actions' inputs and outputs
+// in reg, by action.
+func actionSchemas(reg huma.Registry, k store.Kind) (inputs, outputs map[string]*huma.Schema) {
+	info := k.Info()
+	name := info.TypeName()
+	inputs, outputs = map[string]*huma.Schema{}, map[string]*huma.Schema{}
 	for _, a := range info.Actions {
 		if a.Input != nil {
-			d.inputs[a.Name] = reg.Schema(reflect.TypeOf(a.Input), true, name+camel(a.Name)+"Input")
+			inputs[a.Name] = reg.Schema(reflect.TypeOf(a.Input), true, name+camel(a.Name)+"Input")
 		}
 		if a.Output != nil {
-			d.outputs[a.Name] = reg.Schema(reflect.TypeOf(a.Output), true, name+camel(a.Name)+"Output")
+			outputs[a.Name] = reg.Schema(reflect.TypeOf(a.Output), true, name+camel(a.Name)+"Output")
 		}
 	}
-	return d
+	return inputs, outputs
 }
 
 // described returns a copy of a schema, usually a reference to a named
@@ -212,16 +225,73 @@ func vowelSound(word string) bool {
 	return strings.ContainsRune("aeiou", rune(lower[0]))
 }
 
-var refPattern = lazyregexp.New(`"#/components/schemas/([^"]+)"`)
-
-// standalone turns a schema of the document into a JSON Schema document of
-// its own, with the schemas it refers to under $defs, for forms that build
-// themselves from a kind's schema.
-func (s *Server) standalone(schema *huma.Schema) (json.RawMessage, error) {
-	return standaloneIn(s.api.OpenAPI().Components.Schemas, schema)
+// forgetAnswers drops the schemas of answers from a server that serves
+// requests: only the document reads them, and the document comes from a
+// documented server (documentation). Huma checks parameters and request
+// bodies against the registry's schemas as requests come, so theirs stay,
+// with every schema they refer to.
+func (s *Server) forgetAnswers() {
+	doc := s.api.OpenAPI()
+	reg := doc.Components.Schemas
+	keep := map[string]bool{}
+	var walk func(schema *huma.Schema)
+	walk = func(schema *huma.Schema) {
+		if schema == nil {
+			return
+		}
+		refs := []string{schema.Ref}
+		if schema.Discriminator != nil {
+			for _, ref := range schema.Discriminator.Mapping {
+				refs = append(refs, ref)
+			}
+		}
+		for _, ref := range refs {
+			if name, ok := strings.CutPrefix(ref, "#/components/schemas/"); ok && !keep[name] {
+				keep[name] = true
+				walk(reg.Map()[name])
+			}
+		}
+		walk(schema.Items)
+		walk(schema.Not)
+		if more, ok := schema.AdditionalProperties.(*huma.Schema); ok {
+			walk(more)
+		}
+		for _, p := range schema.Properties {
+			walk(p)
+		}
+		for _, subs := range [][]*huma.Schema{schema.OneOf, schema.AnyOf, schema.AllOf} {
+			for _, sub := range subs {
+				walk(sub)
+			}
+		}
+	}
+	for _, item := range doc.Paths {
+		for _, op := range []*huma.Operation{item.Get, item.Head, item.Post, item.Put, item.Patch, item.Delete, item.Options, item.Trace} {
+			if op == nil {
+				continue
+			}
+			for _, p := range op.Parameters {
+				walk(p.Schema)
+			}
+			if op.RequestBody != nil {
+				for _, mt := range op.RequestBody.Content {
+					walk(mt.Schema)
+				}
+			}
+		}
+	}
+	for name := range reg.Map() {
+		if !keep[name] {
+			delete(reg.Map(), name)
+		}
+	}
 }
 
-// standaloneIn is standalone for a schema of any registry.
+var refPattern = lazyregexp.New(`"#/components/schemas/([^"]+)"`)
+
+// standaloneIn turns a schema of a registry into a JSON Schema document of
+// its own, with the schemas it refers to under $defs, for forms that build
+// themselves from a kind's schema.
 func standaloneIn(reg huma.Registry, schema *huma.Schema) (json.RawMessage, error) {
 	// Forms read the root's properties, so a root that only points at a
 	// named schema becomes that schema.

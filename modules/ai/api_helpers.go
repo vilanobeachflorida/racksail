@@ -228,7 +228,7 @@ func (m *Module) registerHelpers(a huma.API, svc *modules.Services, base string)
 		if err != nil {
 			return nil, err
 		}
-		all := permittedTools(ctx, svc.Authorizer, actor, m.chat.cat.Tools(m.chat.apiDoc()))
+		all := permittedTools(ctx, svc.Authorizer, actor, m.chat.tools())
 		var list []Tool
 		if strings.TrimSpace(in.Query) != "" {
 			list = findTools(all, in.Query, ModeAsk, 50)

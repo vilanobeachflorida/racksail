@@ -227,7 +227,7 @@ func (m *Module) mcpTools(ctx context.Context, svc *modules.Services, actor *aut
 			"inputSchema": json.RawMessage(`{"type":"object","properties":{"check":{"type":"string","enum":["site-down","site-slow","mail-delivery","dns","certificates","disk","migration"]},"target":{"type":"string","description":"The site, domain or mail domain, by ID or name"}},"required":["check"]}`),
 			"annotations": map[string]any{"title": "Diagnose a problem", "readOnlyHint": true, "openWorldHint": false}},
 	}
-	for _, t := range permittedTools(ctx, svc.Authorizer, actor, m.chat.cat.Tools(m.chat.apiDoc())) {
+	for _, t := range permittedTools(ctx, svc.Authorizer, actor, m.chat.tools()) {
 		desc := t.Summary
 		if t.Description != "" {
 			desc += ". " + t.Description
@@ -312,7 +312,7 @@ func (m *Module) mcpCall(ctx context.Context, svc *modules.Services, actor *auth
 		out["structuredContent"] = json.RawMessage(red.JSON(raw))
 		return out, nil
 	}
-	tools := permittedTools(ctx, svc.Authorizer, actor, m.chat.cat.Tools(m.chat.apiDoc()))
+	tools := permittedTools(ctx, svc.Authorizer, actor, m.chat.tools())
 	tool, ok := toolNamed(tools, name)
 	if !ok {
 		return nil, fmt.Errorf("there is no tool called %s", name)
