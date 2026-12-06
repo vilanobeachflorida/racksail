@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -108,11 +109,10 @@ func (b *billing) events() []string {
 	return out
 }
 
-// A connected billing system hears what happens to the accounts it bills;
-// one whose add-on is gone is degraded, and one that fails shows why.
-func TestBillingConnection(t *testing.T) {
-	ctx := context.Background()
-	e := newEnv(t)
+// connectBilling connects the billing system of an add-on, ledger, which
+// is told about the customers.
+func connectBilling(t *testing.T, e *env) (*billing, store.ID) {
+	t.Helper()
 	provider := &billing{}
 	if err := e.Hooks.Registry.Register(hooks.Registration{
 		Point: hooks.ProvideBilling, Kind: hooks.Provide, Owner: "addon:ledger",
@@ -127,6 +127,15 @@ func TestBillingConnection(t *testing.T) {
 		Op: changeset.OpCreate, Kind: Billing.Name(), ID: conn, Scope: store.ServerScope(),
 		Spec: modulestest.JSON(t, BillingSpec{Provider: "ledger", Events: []string{"hosting.customer.*"}}),
 	}}})
+	return provider, conn
+}
+
+// A connected billing system hears what happens to the accounts it bills;
+// one whose add-on is gone is degraded, and one that fails shows why.
+func TestBillingConnection(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	provider, conn := connectBilling(t, e)
 	if b, _ := Billing.Get(ctx, e.Store, conn); b.Status.Phase != store.PhaseReady {
 		t.Errorf("connection = %+v", b.Status)
 	}
@@ -214,6 +223,37 @@ func TestBillingConnection(t *testing.T) {
 	}}})
 	if b, _ := Billing.Get(ctx, e.Store, conn); b.Status.Phase != store.PhaseDegraded || b.Status.Code != ErrNoBillingProvider.Code {
 		t.Errorf("connection without its add-on = %+v", b.Status)
+	}
+}
+
+// The hook that tells billing systems about a change runs in the
+// background once the change is applied, when the account may have been
+// taken off its plan again: the billing system still hears it was put on
+// it, before it hears it was taken off, while the account, no longer a
+// customer, isn't welcomed.
+func TestBillingHearsOfCustomersGoneSince(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	provider, _ := connectBilling(t, e)
+	plan := e.plan(t, store.ServerScope(), starter)
+	acct := e.account(t, "gone", "")
+	// The change that put the account on its plan, as the hook gets it once
+	// the customer it made is gone.
+	cs := &changeset.ChangeSet{ID: store.NewID(store.PrefixChangeSet), Changes: []changeset.ResourceChange{{
+		Op: changeset.OpCreate, Kind: Customer.Name(), ID: store.NewID(Customer.Info().Prefix), Scope: store.AccountScope(acct),
+		After: modulestest.JSON(t, CustomerSpec{Plan: plan, Contact: Contact{Name: "Jo", Email: "jo@example.com"}}),
+	}}}
+	e.m.customerApplied(ctx, &hooks.Context{Point: "hosting.customer.create.applied", ChangeSet: cs, Changes: []int{0}})
+	provider.mu.Lock()
+	notices := slices.Clone(provider.notices)
+	provider.mu.Unlock()
+	if len(notices) != 1 || notices[0].Event != "hosting.customer.created" || notices[0].Account.Slug != "gone" || notices[0].Plan != "starter" {
+		t.Errorf("billing notices = %+v", notices)
+	}
+	for _, d := range e.emails(t) {
+		if d.Address == "jo@example.com" {
+			t.Errorf("an account no longer on a plan was welcomed: %+v", d)
+		}
 	}
 }
 

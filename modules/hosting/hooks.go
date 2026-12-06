@@ -701,9 +701,16 @@ func (m *Module) customerApplied(ctx context.Context, c *hooks.Context) {
 		ch := c.ChangeSet.Changes[i]
 		for _, t := range transitions(ch) {
 			sub, err := Customer.Get(ctx, svc.Store, ch.ID)
-			if err != nil && ch.Op == changeset.OpDelete {
-				// A customer that is gone is told about as it was.
-				sub, err = removedCustomer(ch)
+			// Observers run in the background once the change set is
+			// applied, so the customer may be gone by now: removed by this
+			// change, or by one applied since, as when an account is taken
+			// off its plan right after it was put on one. Its billing
+			// systems are told all the same, about the customer as the
+			// change left it, so none hears an account was taken off its
+			// plan without having heard it was put on one.
+			gone := err != nil && (ch.Op == changeset.OpDelete || store.ErrNotFound.Is(err))
+			if gone {
+				sub, err = changedCustomer(ch)
 			}
 			if err != nil {
 				if !store.ErrNotFound.Is(err) {
@@ -712,7 +719,8 @@ func (m *Module) customerApplied(ctx context.Context, c *hooks.Context) {
 				continue
 			}
 			id := fmt.Sprintf("%s/%s/%s", c.ChangeSet.ID, ch.ID, t.event)
-			if t.email != "" && !(t.email == TemplateWelcome && (m.settings(ctx).NoWelcome || ch.Labels[LabelImported] != "" || ch.Labels[LabelNoWelcome] != "")) {
+			// One that is gone gets no email, being no longer a customer.
+			if t.email != "" && !gone && !(t.email == TemplateWelcome && (m.settings(ctx).NoWelcome || ch.Labels[LabelImported] != "" || ch.Labels[LabelNoWelcome] != "")) {
 				vars, err := m.transitionVars(ctx, sub, t.email)
 				if err == nil {
 					_, err = m.sendEmail(ctx, svc.Store, sub, t.email, vars, t.severity, id)
@@ -735,10 +743,15 @@ func (m *Module) customerApplied(ctx context.Context, c *hooks.Context) {
 	}
 }
 
-// removedCustomer is a customer a change deleted, as it was before.
-func removedCustomer(ch changeset.ResourceChange) (*store.Object[CustomerSpec, CustomerStatus], error) {
+// changedCustomer is a customer as a change left it, or, for a change that
+// deleted it, as it was before.
+func changedCustomer(ch changeset.ResourceChange) (*store.Object[CustomerSpec, CustomerStatus], error) {
 	sub := &store.Object[CustomerSpec, CustomerStatus]{Meta: store.Meta{ID: ch.ID, Kind: ch.Kind, Scope: ch.Scope}}
-	return sub, json.Unmarshal(ch.Before, &sub.Spec)
+	spec := ch.After
+	if ch.Op == changeset.OpDelete {
+		spec = ch.Before
+	}
+	return sub, json.Unmarshal(spec, &sub.Spec)
 }
 
 // transition is a change in an account's life as a customer.
