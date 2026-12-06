@@ -6,6 +6,7 @@ import (
 	"io"
 	"path"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -67,11 +68,15 @@ type Output struct {
 	ExitCode int
 }
 
-// ExitError reports a program that exited with a non-zero status.
+// ExitError reports a program that exited with a non-zero status, or that
+// a signal ended.
 type ExitError struct {
 	Program  string
 	ExitCode int
 	Stderr   string
+	// Signal is the signal that ended the program, if one did, which
+	// leaves ExitCode -1.
+	Signal syscall.Signal
 }
 
 func (e *ExitError) Error() string {
@@ -79,10 +84,14 @@ func (e *ExitError) Error() string {
 	if len(msg) > 512 {
 		msg = msg[:512] + "..."
 	}
-	if msg == "" {
-		return fmt.Sprintf("%s exited with status %d", e.Program, e.ExitCode)
+	how := fmt.Sprintf("exited with status %d", e.ExitCode)
+	if e.Signal != 0 {
+		how = fmt.Sprintf("was ended by signal %d (%v)", int(e.Signal), e.Signal)
 	}
-	return fmt.Sprintf("%s exited with status %d: %s", e.Program, e.ExitCode, msg)
+	if msg == "" {
+		return e.Program + " " + how
+	}
+	return e.Program + " " + how + ": " + msg
 }
 
 // Validate checks that the command names an absolute program and that no

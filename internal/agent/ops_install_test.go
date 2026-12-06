@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -202,6 +203,23 @@ func TestConsoleOperations(t *testing.T) {
 	want := [][]string{{progNetworkctl, "reload"}, {progNetworkctl, "reload"}, {progNetworkctl, "reload"}, {progSystemctl, "poweroff"}}
 	if !slices.EqualFunc(ran, want, slices.Equal[[]string]) {
 		t.Errorf("ran %q, want %q", ran, want)
+	}
+
+	// systemctl that the shutdown it asked for terminates has done what it
+	// was asked; one killed for running out of time, or refused, hasn't.
+	for _, tc := range []struct {
+		err  *system.ExitError
+		done bool
+	}{
+		{&system.ExitError{Program: progSystemctl, ExitCode: -1, Signal: syscall.SIGTERM}, true},
+		{&system.ExitError{Program: progSystemctl, ExitCode: -1, Signal: syscall.SIGKILL}, false},
+		{&system.ExitError{Program: progSystemctl, ExitCode: 1, Stderr: "Operation inhibited"}, false},
+	} {
+		m.FailNext("exec.run", progSystemctl, tc.err)
+		res, err := PowerMachine.Call(ctx, c, PowerInput{Action: "reboot"}, CallOptions{})
+		if (err == nil) != tc.done || (err == nil && !res.Changed) {
+			t.Errorf("rebooting when systemctl %v: %+v, %v", tc.err, res, err)
+		}
 	}
 }
 

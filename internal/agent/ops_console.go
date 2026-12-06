@@ -9,6 +9,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
@@ -368,7 +369,16 @@ var PowerMachine = Register(Def[PowerInput, Result]{
 		if env.Check {
 			return Changed(effect), nil
 		}
-		if _, err := env.System.Exec.Run(ctx, system.Command{Path: progSystemctl, Args: []string{in.Action}}); err != nil {
+		_, err := env.System.Exec.Run(ctx, system.Command{Path: progSystemctl, Args: []string{in.Action}})
+		// The shutdown systemctl asks for stops every service, whichever
+		// runs systemctl among them, so systemd may terminate it before it
+		// exits: the machine is going down as asked. One that runs out of
+		// time is killed instead.
+		var exit *system.ExitError
+		if errors.As(err, &exit) && exit.Signal == syscall.SIGTERM {
+			err = nil
+		}
+		if err != nil {
 			return Result{}, err
 		}
 		return Changed(effect), nil

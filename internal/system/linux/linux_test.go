@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -992,8 +993,19 @@ func TestOSRunner(t *testing.T) {
 	if err != nil || len(out.Stdout) != 10 {
 		t.Errorf("output cap: %d bytes, %v", len(out.Stdout), err)
 	}
-	if _, err := r.Run(ctx, system.Command{Path: "/bin/sleep", Args: []string{"5"}, Timeout: 50 * time.Millisecond}); err == nil {
-		t.Error("the timeout should stop the program")
+	// A program a signal ends says which: systemd terminates what it stops,
+	// and a program that runs out of time is killed.
+	_, err = r.Run(ctx, system.Command{Path: "/bin/sh", Args: []string{"-c", "kill -TERM $$"}})
+	if !errors.As(err, &exitErr) || exitErr.Signal != syscall.SIGTERM || exitErr.ExitCode != -1 || !strings.Contains(err.Error(), "was ended by signal 15") {
+		t.Errorf("terminated program: %v", err)
+	}
+	err = r.Stream(ctx, system.Command{Path: "/bin/sh", Args: []string{"-c", "kill -TERM $$"}}, strings.NewReader(""), io.Discard)
+	if !errors.As(err, &exitErr) || exitErr.Signal != syscall.SIGTERM {
+		t.Errorf("terminated stream: %v", err)
+	}
+	_, err = r.Run(ctx, system.Command{Path: "/bin/sleep", Args: []string{"5"}, Timeout: 50 * time.Millisecond})
+	if !errors.As(err, &exitErr) || exitErr.Signal != syscall.SIGKILL {
+		t.Errorf("the timeout should kill the program: %v", err)
 	}
 	if _, err := r.Run(ctx, system.Command{Path: "/bin/echo", User: "nobody"}); !errors.Is(err, system.ErrInvalid) {
 		t.Errorf("running as a user without a lookup: %v", err)
