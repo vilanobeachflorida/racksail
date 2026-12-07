@@ -23,7 +23,7 @@ Choose what the server is for. A profile is a set of modules to turn on; you can
 | DNS server | Network, DNS, backups, monitoring |
 | Minimal | Network |
 
-The assistant, migration, multi-server, builder, security scanning and home extras are offered on their own. Turning a module on installs nothing yet: software comes the first time something needs it.
+The assistant, migration, multi-server, builder and security scanning are in no profile. The assistant has a step of its own below, the builder turns itself on when a catalog item needs a custom build, and you turn the others on in **Settings → Modules** when you need them, as you can any module. Home extras come only with the Home server profile. Turning a module on installs nothing yet: software comes the first time something needs it.
 
 ## Names
 
@@ -52,8 +52,10 @@ A server with too little memory for any local model can connect a provider in th
 
 Turn the backups module on, then:
 
-1. **Choose where backups go**: another disk, an SFTP server, a rest-server, or object storage such as S3 or Backblaze B2.
-2. **Make the backup key.** Backups are encrypted with it, and restoring a server whose panel is gone needs it. The wizard shows it **once**: write it down or keep it in a password manager, away from the server. Then type it back, so nobody keeps a key they never saved. Making the key may ask you to confirm your password first.
+1. **Make the backup key.** Backups are encrypted with it, and restoring a server whose panel is gone needs it. The wizard shows it **once**: write it down or keep it in a password manager, away from the server. Then type it back, so nobody keeps a key they never saved. Making the key may ask you to confirm your password first.
+2. **Choose where backups go**: another disk, an SFTP server, a rest-server, or object storage such as S3 or Backblaze B2. Backups are encrypted with the key before they go anywhere, so the wizard asks for a destination once the key is kept.
+
+**Continue** waits until there are both.
 
 If the server was installed with **Restore a server from its backup**, the wizard says so at its top. The restore starts once the backups module is on, from a profile that has it or in this step, and the wizard shows whether it's still waiting or why it didn't start.
 

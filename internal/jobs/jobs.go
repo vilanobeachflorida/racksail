@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -201,7 +201,7 @@ func (t Type) backoff(attempt int) time.Duration {
 	return d
 }
 
-var typeNamePattern = regexp.MustCompile(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_.]*$`)
+var typeNamePattern = lazyregexp.New(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_.]*$`)
 
 func (t Type) check() error {
 	switch {

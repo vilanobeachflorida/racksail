@@ -11,7 +11,6 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +21,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -66,9 +66,9 @@ const (
 )
 
 var (
-	tokenPattern = regexp.MustCompile(`^edge_[A-Za-z0-9_-]{43}$`)
-	statePattern = regexp.MustCompile(`^state_[A-Za-z0-9_-]{43}$`)
-	codePattern  = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+	tokenPattern = lazyregexp.New(`^edge_[A-Za-z0-9_-]{43}$`)
+	statePattern = lazyregexp.New(`^state_[A-Za-z0-9_-]{43}$`)
+	codePattern  = lazyregexp.New(`^[A-Za-z0-9_-]{43}$`)
 )
 
 func newSecret(prefix string) string {

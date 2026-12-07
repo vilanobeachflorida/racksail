@@ -2,10 +2,10 @@ package backups
 
 import (
 	"path"
-	"regexp"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -59,7 +59,7 @@ const (
 	labelReplica  = "bkrepl_"
 )
 
-var labelPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+var labelPattern = lazyregexp.New(`^[a-z][a-z0-9_]{0,63}$`)
 
 // idPart is the part of an ID that tells it apart, lowercase and safe in
 // labels, unit names and paths.

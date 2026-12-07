@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/modules/mail/mailauth"
 	"github.com/vilanobeachflorida/racksail/modules/mail/render"
@@ -345,7 +346,7 @@ func (in PruneFilesInput) pruned(name string) bool {
 	return ok && label != "" && !strings.Contains(label, ".") && !slices.Contains(in.Keep, name)
 }
 
-var pruneNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._@+-]{0,250}$`)
+var pruneNamePattern = lazyregexp.New(`^[a-z0-9][a-z0-9._@+-]{0,250}$`)
 
 // Validate implements agent.Input.
 func (in PruneFilesInput) Validate() error {
@@ -730,7 +731,7 @@ type SyncSieveInput struct {
 	Remove  []string                 `json:"remove,omitempty" doc:"Scripts to remove"`
 }
 
-var scriptNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+var scriptNamePattern = lazyregexp.New(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 // Validate implements agent.Input.
 func (in SyncSieveInput) Validate() error {
@@ -1043,7 +1044,7 @@ func ParseQueue(data []byte) ([]QueuedMessage, error) {
 		if len(line) == 0 {
 			continue
 		}
-		var raw struct {
+		var raw *struct {
 			Queue      string `json:"queue_name"`
 			ID         string `json:"queue_id"`
 			Arrival    int64  `json:"arrival_time"`
@@ -1056,6 +1057,10 @@ func ParseQueue(data []byte) ([]QueuedMessage, error) {
 		}
 		if err := json.Unmarshal(line, &raw); err != nil {
 			return nil, fmt.Errorf("reading the queue: %w", err)
+		}
+		if raw == nil {
+			// null, which is no message.
+			continue
 		}
 		m := QueuedMessage{ID: raw.ID, Queue: raw.Queue, Arrived: time.Unix(raw.Arrival, 0).UTC(), Size: raw.Size, Sender: raw.Sender}
 		for _, r := range raw.Recipients {
@@ -1086,7 +1091,7 @@ var ListQueue = agent.Register(agent.Def[agent.Empty, Queue]{
 	},
 })
 
-var queueIDPattern = regexp.MustCompile(`^[0-9A-Za-z]{5,24}$`)
+var queueIDPattern = lazyregexp.New(`^[0-9A-Za-z]{5,24}$`)
 
 // QueueActionInput acts on messages of the queue.
 type QueueActionInput struct {
@@ -1110,7 +1115,7 @@ func (in QueueActionInput) Validate() error {
 	return nil
 }
 
-var postsuperCount = regexp.MustCompile(`(?i)(deleted|placed on hold|released from hold|requeued):\s*(\d+)`)
+var postsuperCount = lazyregexp.New(`(?i)(deleted|placed on hold|released from hold|requeued):\s*(\d+)`)
 
 // QueueAction holds, releases, deletes or requeues messages, or retries
 // the whole queue.
@@ -1271,7 +1276,7 @@ type SendMessageInput struct {
 	Hostname  string `json:"hostname" doc:"The mail hostname, for the text"`
 }
 
-var messageIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{8,64}@[a-z0-9.-]{1,253}$`)
+var messageIDPattern = lazyregexp.New(`^[A-Za-z0-9._-]{8,64}@[a-z0-9.-]{1,253}$`)
 
 // Validate implements agent.Input.
 func (in SendMessageInput) Validate() error {
@@ -1331,7 +1336,7 @@ func (in ReportsInput) Validate() error {
 	return nil
 }
 
-var reportNamePattern = regexp.MustCompile(`^[0-9]{1,20}-[0-9a-f]{16}\.eml$`)
+var reportNamePattern = lazyregexp.New(`^[0-9]{1,20}-[0-9a-f]{16}\.eml$`)
 
 // ReadReports reads the DMARC and TLS reports the mail service received.
 var ReadReports = agent.Register(agent.Def[ReportsInput, Reports]{

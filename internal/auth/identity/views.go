@@ -3,13 +3,13 @@ package identity
 import (
 	"context"
 	"encoding/json"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/go-webauthn/webauthn/webauthn"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -159,7 +159,7 @@ func passkeyView(p *Passkey) PasskeyView {
 }
 
 var (
-	versionPattern = regexp.MustCompile(`racksail/([0-9][0-9A-Za-z.+-]*)`)
+	versionPattern = lazyregexp.New(`racksail/([0-9][0-9A-Za-z.+-]*)`)
 	agentNames     = []struct{ needle, name string }{
 		{"Edg/", "Edge"}, {"OPR/", "Opera"}, {"Firefox/", "Firefox"}, {"Chrome/", "Chrome"}, {"Safari/", "Safari"},
 	}

@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -363,14 +363,14 @@ var (
 )
 
 var (
-	namePattern     = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	diskNamePattern = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}$`)
-	nicNamePattern  = regexp.MustCompile(`^[a-z][a-z0-9]{0,14}$`)
-	sshKeyPattern   = regexp.MustCompile(`^(ssh-(ed25519|rsa|dss)|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com) [A-Za-z0-9+/=]+( [^\n]*)?$`)
-	packagePattern  = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]{0,99}$`)
-	zonePattern     = regexp.MustCompile(`^(UTC|[A-Z][A-Za-z_-]+(/[A-Za-z0-9_+-]+){1,2})$`)
-	uplinkPattern   = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}$`)
-	isoNamePattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+ ()-]{0,120}\.(iso|ISO)$`)
+	namePattern     = lazyregexp.New(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	diskNamePattern = lazyregexp.New(`^[a-z][a-z0-9]{0,15}$`)
+	nicNamePattern  = lazyregexp.New(`^[a-z][a-z0-9]{0,14}$`)
+	sshKeyPattern   = lazyregexp.New(`^(ssh-(ed25519|rsa|dss)|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com) [A-Za-z0-9+/=]+( [^\n]*)?$`)
+	packagePattern  = lazyregexp.New(`^[a-z0-9][a-z0-9+.-]{0,99}$`)
+	zonePattern     = lazyregexp.New(`^(UTC|[A-Z][A-Za-z_-]+(/[A-Za-z0-9_+-]+){1,2})$`)
+	uplinkPattern   = lazyregexp.New(`^[A-Za-z0-9_.-]{1,15}$`)
+	isoNamePattern  = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._+ ()-]{0,120}\.(iso|ISO)$`)
 )
 
 // Machine is vms.machine.
@@ -701,7 +701,7 @@ func validateSource(s MachineSpec, create bool, scope store.Scope) []i18n.FieldE
 	return fields
 }
 
-var imageAliasPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*){0,3}$`)
+var imageAliasPattern = lazyregexp.New(`^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*){0,3}$`)
 
 func validMountPath(p string) bool {
 	return strings.HasPrefix(p, "/") && p != "/" && !strings.Contains(p, "..") && !strings.ContainsAny(p, " \n\x00") && len(p) < 256

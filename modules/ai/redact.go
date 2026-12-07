@@ -3,10 +3,11 @@ package ai
 import (
 	"cmp"
 	"encoding/json"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Secrets never reach a model: whatever looks like one is replaced with a
@@ -15,48 +16,48 @@ import (
 // turns up again, such as a join token a command repeats.
 
 // wholeSecrets are secrets matched whole.
-var wholeSecrets = []*regexp.Regexp{
+var wholeSecrets = []*lazyregexp.Regexp{
 	// Private keys of any kind.
-	regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----`),
+	lazyregexp.New(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----`),
 	// API keys with prefixes their issuers give them.
-	regexp.MustCompile(`\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}`),
-	regexp.MustCompile(`\b(sk|pk|rk)_(live|test)_[A-Za-z0-9]{16,}`),
-	regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{30,}`),
-	regexp.MustCompile(`\bgithub_pat_[A-Za-z0-9_]{30,}`),
-	regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9-]{10,}`),
-	regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`),
-	regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}\b`),
-	regexp.MustCompile(`\bglpat-[A-Za-z0-9_-]{20,}`),
-	regexp.MustCompile(`\brs_[A-Za-z0-9]{24,}`),
+	lazyregexp.New(`\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}`),
+	lazyregexp.New(`\b(sk|pk|rk)_(live|test)_[A-Za-z0-9]{16,}`),
+	lazyregexp.New(`\bgh[pousr]_[A-Za-z0-9]{30,}`),
+	lazyregexp.New(`\bgithub_pat_[A-Za-z0-9_]{30,}`),
+	lazyregexp.New(`\bxox[abprs]-[A-Za-z0-9-]{10,}`),
+	lazyregexp.New(`\bAKIA[0-9A-Z]{16}\b`),
+	lazyregexp.New(`\bAIza[0-9A-Za-z_-]{35}\b`),
+	lazyregexp.New(`\bglpat-[A-Za-z0-9_-]{20,}`),
+	lazyregexp.New(`\brs_[A-Za-z0-9]{24,}`),
 	// JSON web tokens.
-	regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`),
+	lazyregexp.New(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`),
 	// Files given inline, such as a QR code of a VPN's configuration with
 	// its keys, which a model can't read anyway.
-	regexp.MustCompile(`\bdata:[a-z]+/[a-z0-9.+-]+(;[a-z0-9=.-]+)*;base64,[A-Za-z0-9+/=]{16,}`),
+	lazyregexp.New(`\bdata:[a-z]+/[a-z0-9.+-]+(;[a-z0-9=.-]+)*;base64,[A-Za-z0-9+/=]{16,}`),
 }
 
 var (
 	// Passwords in URLs: the user stays.
-	urlPassword = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://[^\s:/@]+):[^\s@/]+@`)
+	urlPassword = lazyregexp.New(`(?i)\b([a-z][a-z0-9+.-]*://[^\s:/@]+):[^\s@/]+@`)
 	// Authorization headers and bearer tokens: the scheme stays.
-	authScheme = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{12,}`)
+	authScheme = lazyregexp.New(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{12,}`)
 	// Secrets commands are given, such as tailscale's --auth-key: the flag
 	// stays.
-	flagSecret = regexp.MustCompile(`(?i)(--?[a-z0-9-]*(?:auth-?key|token|password|passwd|secret|api-?key|private-?key|pre-?shared-?key)[a-z0-9-]*)(=|\s+)([^\s"'<>]{8,})`)
+	flagSecret = lazyregexp.New(`(?i)(--?[a-z0-9-]*(?:auth-?key|token|password|passwd|secret|api-?key|private-?key|pre-?shared-?key)[a-z0-9-]*)(=|\s+)([^\s"'<>]{8,})`)
 	// Secrets in links, such as a sign-in ticket: the parameter stays.
-	querySecret = regexp.MustCompile(`(?i)([?&][a-z0-9_.-]*(?:ticket|token|password|passwd|secret|signature|api_?key|auth)[a-z0-9_.-]*=)([^&#\s"'<>]+)`)
+	querySecret = lazyregexp.New(`(?i)([?&][a-z0-9_.-]*(?:ticket|token|password|passwd|secret|signature|api_?key|auth)[a-z0-9_.-]*=)([^&#\s"'<>]+)`)
 	// Assignments of secrets in configuration files and environments,
 	// WireGuard's PrivateKey and PresharedKey among them: the name stays.
-	assignment = regexp.MustCompile(`(?i)\b([A-Z0-9_]*(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY|PRESHARED_?KEY|AUTH_?KEY)[A-Z0-9_]*)\s*[=:]\s*("[^"\n]*"|'[^'\n]*'|[^\s"',;]+)`)
+	assignment = lazyregexp.New(`(?i)\b([A-Z0-9_]*(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY|PRESHARED_?KEY|AUTH_?KEY)[A-Z0-9_]*)\s*[=:]\s*("[^"\n]*"|'[^'\n]*'|[^\s"',;]+)`)
 )
 
 // secretFields are names of JSON fields whose values are secrets.
-var secretFields = regexp.MustCompile(`(?i)^(password|passwd|secret|token|apikey|api_key|privatekey|private_key|accesskey|secretaccesskey|clientsecret|passphrase|key)$|password|secret|token$|privatekey`)
+var secretFields = lazyregexp.New(`(?i)^(password|passwd|secret|token|apikey|api_key|privatekey|private_key|accesskey|secretaccesskey|clientsecret|passphrase|key)$|password|secret|token$|privatekey`)
 
 // knownSecret says which secrets found once are looked for wherever text
 // goes on: long enough, with a digit, and on one line, so the value of a
 // field that only shares a secret's name, such as a setting's key, isn't.
-var knownSecret = regexp.MustCompile(`^[^\s]{16,}$`)
+var knownSecret = lazyregexp.New(`^[^\s]{16,}$`)
 
 // redactor replaces secrets with numbered placeholders, the same secret
 // with the same placeholder for as long as the redactor is kept: the

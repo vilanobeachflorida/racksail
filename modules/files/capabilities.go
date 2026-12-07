@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -446,7 +446,7 @@ func cryptOf(value string) (string, bool) {
 	return hash, system.ValidCryptHash(hash)
 }
 
-var nameChars = regexp.MustCompile(`[^a-z0-9_-]+`)
+var nameChars = lazyregexp.New(`[^a-z0-9_-]+`)
 
 // ownName turns a user's name from another panel into an SFTP user's own
 // name: without the account's slug in front or the domain of an address,

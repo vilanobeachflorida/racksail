@@ -50,10 +50,10 @@ systemd-tmpfiles ${DPKG_ROOT:+--root="$DPKG_ROOT"} --create racksail.conf
 
 # Packages built before removal stopped masking the units left masks behind.
 # deb-systemd-helper only lifts masks it set itself, never an administrator's.
-deb-systemd-helper unmask racksail-agent.service racksail-panel.socket racksail-panel.service racksail-edge.socket racksail-edge.service >/dev/null || true
+deb-systemd-helper unmask racksail-agent.service racksail-panel.socket racksail-addons.socket racksail-panel.service racksail-edge.socket racksail-edge.service >/dev/null || true
 # Enable each unit on the first install, and any unit a new version adds,
 # but leave the ones an administrator disabled as they are.
-for unit in racksail-agent.service racksail-panel.socket racksail-panel.service racksail-edge.socket; do
+for unit in racksail-agent.service racksail-panel.socket racksail-addons.socket racksail-panel.service racksail-edge.socket; do
 	if deb-systemd-helper --quiet was-enabled "$unit"; then
 		deb-systemd-helper enable "$unit" >/dev/null || true
 	else
@@ -70,7 +70,7 @@ if [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
 	fi
 	# Then whatever is enabled and stopped starts, such as after the package
 	# was removed and is installed again; disabled units stay stopped.
-	deb-systemd-invoke start racksail-agent.service racksail-panel.socket racksail-panel.service racksail-edge.socket >/dev/null || true
+	deb-systemd-invoke start racksail-agent.service racksail-panel.socket racksail-addons.socket racksail-panel.service racksail-edge.socket >/dev/null || true
 	# The first console shows Racksail's status in place of its login prompt.
 	deb-systemd-invoke try-restart getty@tty1.service >/dev/null || true
 fi
@@ -87,8 +87,8 @@ if [ -z "${DPKG_ROOT:-}" ] && [ "$1" = remove ] && [ -d /run/systemd/system ]; t
 fi
 # On a purge, init-system-helpers may already be gone.
 if [ "$1" = purge ] && command -v deb-systemd-helper >/dev/null; then
-	deb-systemd-helper purge racksail-agent.service racksail-panel.socket racksail-panel.service racksail-edge.socket racksail-edge.service >/dev/null || true
-	deb-systemd-helper unmask racksail-agent.service racksail-panel.socket racksail-panel.service racksail-edge.socket racksail-edge.service >/dev/null || true
+	deb-systemd-helper purge racksail-agent.service racksail-panel.socket racksail-addons.socket racksail-panel.service racksail-edge.socket racksail-edge.service >/dev/null || true
+	deb-systemd-helper unmask racksail-agent.service racksail-panel.socket racksail-addons.socket racksail-panel.service racksail-edge.socket racksail-edge.service >/dev/null || true
 fi
 
 ### scripts/preinst -rwxr-xr-x
@@ -99,7 +99,7 @@ set -e
 if [ "$1" = install ]; then
 	converted=
 	[ ! -e "${DPKG_ROOT:-}/usr/local/bin/racksail" ] || converted=1
-	for unit in racksail.slice racksail-accounts.slice racksail-agent.service racksail-panel.socket racksail-panel.service racksail-edge.socket racksail-edge.service; do
+	for unit in racksail.slice racksail-accounts.slice racksail-agent.service racksail-panel.socket racksail-addons.socket racksail-panel.service racksail-edge.socket racksail-edge.service; do
 		if grep -qsF /usr/local/bin/racksail "${DPKG_ROOT:-}/etc/systemd/system/$unit"; then
 			converted=1
 		fi
@@ -125,7 +125,7 @@ fi
 set -e
 
 if [ -z "${DPKG_ROOT:-}" ] && [ "$1" = remove ] && [ -d /run/systemd/system ]; then
-	deb-systemd-invoke stop racksail-edge.service racksail-edge.socket racksail-panel.service racksail-panel.socket racksail-agent.service >/dev/null || true
+	deb-systemd-invoke stop racksail-edge.service racksail-edge.socket racksail-panel.service racksail-addons.socket racksail-panel.socket racksail-agent.service >/dev/null || true
 fi
 
 ### sysusers/racksail.conf -rw-r--r--
@@ -162,6 +162,21 @@ IOAccounting=yes
 TasksAccounting=yes
 CPUWeight=100
 IOWeight=100
+
+### units/racksail-addons.socket -rw-r--r--
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Racksail panel socket for add-ons
+Documentation=https://github.com/vilanobeachflorida/racksail
+
+[Socket]
+ListenStream=/run/racksail/addons.sock
+SocketMode=0666
+Service=racksail-panel.service
+
+[Install]
+WantedBy=sockets.target
 
 ### units/racksail-agent.service -rw-r--r--
 # Managed by Racksail. Changes made here are overwritten.
@@ -276,8 +291,8 @@ WantedBy=sockets.target
 [Unit]
 Description=Racksail panel
 Documentation=https://github.com/vilanobeachflorida/racksail
-Requires=racksail-panel.socket
-After=network-online.target racksail-agent.service racksail-panel.socket
+Requires=racksail-panel.socket racksail-addons.socket
+After=network-online.target racksail-agent.service racksail-panel.socket racksail-addons.socket
 Wants=network-online.target racksail-agent.service
 
 [Service]

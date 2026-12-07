@@ -3,8 +3,8 @@
 [Unit]
 Description=Racksail panel
 Documentation=https://github.com/vilanobeachflorida/racksail
-Requires=racksail-panel.socket
-After=network-online.target racksail-agent.service racksail-panel.socket
+Requires=racksail-panel.socket racksail-addons.socket
+After=network-online.target racksail-agent.service racksail-panel.socket racksail-addons.socket
 Wants=network-online.target racksail-agent.service
 
 [Service]

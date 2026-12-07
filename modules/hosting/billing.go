@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"path"
-	"regexp"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -66,7 +66,7 @@ var Billing = store.Define[BillingSpec, BillingStatus](store.KindInfo{
 	Backup: store.Backup{SettingsOnly: true},
 }).WithValidator(validateBilling)
 
-var eventPatternPattern = regexp.MustCompile(`^hosting(\.[a-z*][a-z0-9_*]*){1,2}$`)
+var eventPatternPattern = lazyregexp.New(`^hosting(\.[a-z*][a-z0-9_*]*){1,2}$`)
 
 func validateBilling(ctx context.Context, obj, old *store.Object[BillingSpec, BillingStatus]) error {
 	var fields []i18n.FieldError

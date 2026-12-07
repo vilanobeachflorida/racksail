@@ -6,7 +6,10 @@ import { type Screen, screens } from "../screens";
 // escaped it, such as absolutely positioned text for screen readers placed
 // against the page rather than the scroller, would make the page itself
 // taller than the window, so the wheel, the End key or scrolling over the
-// rail would move the whole shell away and leave a blank page.
+// rail would move the whole shell away and leave a blank page. An installed
+// server shows the suites the page that makes its first admin or signs
+// people in instead, which may scroll as any page does.
+test.skip(!process.env.RACKSAIL_E2E_DEV, "the shell needs a signed-in session, and only racksail dev signs everyone in");
 
 /** How far the page reaches past the window, down and across. */
 async function overflow(page: Page): Promise<{ down: number; across: number }> {

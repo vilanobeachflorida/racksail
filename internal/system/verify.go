@@ -5,10 +5,11 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"regexp"
 	"strings"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // ArchiveSignature verifies a vendor archive with the vendor's OpenPGP key:
@@ -56,8 +57,8 @@ func VerifySignature(publicKey []byte, signed io.Reader, signature []byte) error
 }
 
 var (
-	gnuSumLine = regexp.MustCompile(`^([0-9a-fA-F]{64})\s+\*?(.+)$`)
-	bsdSumLine = regexp.MustCompile(`^SHA256 \((.+)\) = ([0-9a-fA-F]{64})$`)
+	gnuSumLine = lazyregexp.New(`^([0-9a-fA-F]{64})\s+\*?(.+)$`)
+	bsdSumLine = lazyregexp.New(`^SHA256 \((.+)\) = ([0-9a-fA-F]{64})$`)
 )
 
 // ChecksumFor finds the SHA-256 of name in a checksums list in the GNU

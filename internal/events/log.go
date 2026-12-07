@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"regexp"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -281,7 +281,7 @@ func (l *Log) Run(ctx context.Context, interval time.Duration) {
 	}
 }
 
-var patternChars = regexp.MustCompile(`^[a-z0-9_.*?]+$`)
+var patternChars = lazyregexp.New(`^[a-z0-9_.*?]+$`)
 
 // ValidPattern reports whether p can be used to match event types or audit
 // actions: lowercase names, dots, underscores and the wildcards * and ?.

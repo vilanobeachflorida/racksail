@@ -62,8 +62,8 @@ done`,
 const runningSystemd = "/run/systemd/system"
 
 var (
-	enabledUnits = []string{installer.AgentUnit, installer.PanelUnit, installer.EdgeSocket}
-	allUnits     = []string{installer.AgentUnit, installer.PanelUnit, installer.EdgeSocket, installer.EdgeUnit}
+	enabledUnits = []string{installer.AgentUnit, installer.PanelSocket, installer.AddonsSocket, installer.PanelUnit, installer.EdgeSocket}
+	allUnits     = append(slices.Clone(enabledUnits), installer.EdgeUnit)
 )
 
 // machine is a server the maintainer scripts run on, as dpkg runs them.
@@ -214,6 +214,19 @@ func TestScriptsInstallAndUpgrade(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A unit a new version adds, such as the panel's socket for add-ons, is
+// enabled and started by the upgrade like those the server already has.
+func TestScriptsUpgradeStartsWhatANewVersionAdds(t *testing.T) {
+	m := newMachine(t, "sh", true)
+	m.dpkg("postinst", "configure")
+	// The version before had no socket for add-ons.
+	for _, what := range []string{"state", "enabled", "active"} {
+		m.clear(what, installer.AddonsSocket)
+	}
+	m.dpkg("postinst", "configure", "1.0.0")
+	m.mustRun("after upgrading from a version without " + installer.AddonsSocket)
 }
 
 // Removing the package and installing it again, without purging it in

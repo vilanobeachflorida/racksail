@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -181,7 +181,7 @@ var reservedNames = []string{shellLoginName}
 const shellLoginName = "shell"
 
 // sftpNamePattern is an SFTP user's own name.
-var sftpNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,14}$`)
+var sftpNamePattern = lazyregexp.New(`^[a-z0-9][a-z0-9_-]{0,14}$`)
 
 func defaultSFTPUser(ctx context.Context, obj *store.Object[SFTPUserSpec, SFTPUserStatus]) error {
 	obj.Spec.Name = strings.ToLower(strings.TrimSpace(obj.Spec.Name))

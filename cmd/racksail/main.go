@@ -10,6 +10,10 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+
+	// Racksail's services give memory back when idle, which takes running
+	// without transparent huge pages.
+	_ "github.com/vilanobeachflorida/racksail/internal/hugepages"
 )
 
 func main() {

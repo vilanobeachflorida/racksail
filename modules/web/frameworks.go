@@ -3,9 +3,10 @@ package web
 import (
 	"encoding/json"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Framework presets: the settings a site of each framework starts from,
@@ -410,8 +411,8 @@ func detect(f fileFacts) Detection {
 }
 
 var (
-	djangoSettings = regexp.MustCompile(`DJANGO_SETTINGS_MODULE['"]?\s*,\s*['"]([A-Za-z_][A-Za-z0-9_.]*)\.settings['"]`)
-	nodeMain       = regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`)
+	djangoSettings = lazyregexp.New(`DJANGO_SETTINGS_MODULE['"]?\s*,\s*['"]([A-Za-z_][A-Za-z0-9_.]*)\.settings['"]`)
+	nodeMain       = lazyregexp.New(`^[A-Za-z0-9_./-]{1,200}$`)
 )
 
 // hints finds the entry points the presets' commands name.

@@ -107,8 +107,10 @@ upgrade:
 uninstall:
   keepData: true
   notes: >-
-    Pi-hole's settings, block lists and query history are kept unless you choose otherwise. Point your router
-    and devices at another DNS server before removing it, or they stop resolving names.
+    Unless you choose to remove the data, Pi-hole itself is kept, still answering your network's DNS queries, with
+    its settings, block lists and query history. It stays on the Containers page, where you can stop it, or remove
+    it, which deletes its data after a snapshot; until then Pi-hole can't be installed again. Point your router
+    and devices at another DNS server before you stop or remove Pi-hole, or they stop resolving names.
 tests:
   inputs: {password: correct-horse-battery, domain: pihole.example.test}
   timeoutSeconds: 600

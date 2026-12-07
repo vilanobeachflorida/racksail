@@ -53,6 +53,9 @@ type Server struct {
 	version string
 	mux     *http.ServeMux
 	api     huma.API
+	// ops are the operations' handlers by name, each built when the
+	// operation is first called (serveOp).
+	ops map[string]*opHandler
 }
 
 // ServerOptions configure a Server.
@@ -72,7 +75,12 @@ func NewServer(backend *system.Backend, version string, log *slog.Logger) *Serve
 }
 
 // NewServerWith builds the agent's HTTP API from options.
-func NewServerWith(opts ServerOptions) *Server {
+func NewServerWith(opts ServerOptions) *Server { return newServer(opts, false) }
+
+// newServer builds the agent's HTTP API. The operations' handlers are built
+// as they're first called, unless document asks for a server that builds
+// them all to describe them.
+func newServer(opts ServerOptions, document bool) *Server {
 	if opts.Log == nil {
 		opts.Log = slog.Default()
 	}
@@ -102,8 +110,16 @@ func NewServerWith(opts ServerOptions) *Server {
 		}
 		return h, nil
 	})
-	for _, e := range Operations() {
-		e.register(s.api, s)
+	if document {
+		for _, e := range Operations() {
+			e.register(s.api, s)
+		}
+	} else {
+		s.ops = map[string]*opHandler{}
+		for _, e := range Operations() {
+			s.ops[e.Name()] = &opHandler{entry: e}
+		}
+		mux.HandleFunc("/v1/ops/{op}", s.serveOp)
 	}
 	s.registerStreams()
 	s.registerExecStream()
@@ -308,9 +324,48 @@ func refusal(op string, status int) error {
 	return ErrInvalidInput.New("op", op, "reason", http.StatusText(status))
 }
 
-// OpenAPI returns the agent protocol's OpenAPI document.
+// opHandler answers the calls of one operation.
+type opHandler struct {
+	entry Entry
+	once  sync.Once
+	h     http.Handler
+}
+
+// serveOp answers a call of an operation, as a router with every operation
+// registered would. Each operation's Huma handler, with the JSON Schemas of
+// its input and output, is built the first time it's called: the agent has
+// hundreds of operations, an idle server calls a few of them, and the
+// schemas of all of them held some 10 MiB (decision R5 in
+// docs/architecture/decisions.md). Every operation gets an API of its own,
+// so building one never touches the schemas another reads while it serves.
+func (s *Server) serveOp(w http.ResponseWriter, r *http.Request) {
+	o, ok := s.ops[r.PathValue("op")]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+	o.once.Do(func() {
+		mux := http.NewServeMux()
+		o.entry.register(humago.New(mux, httpapi.Config("Racksail agent protocol", ProtocolVersion)), s)
+		o.h = mux
+	})
+	o.h.ServeHTTP(w, r)
+}
+
+// OpenAPI returns the agent protocol's OpenAPI document. A server builds
+// its operations' handlers as they're called, so the document comes from
+// one that builds them all.
 func (s *Server) OpenAPI() ([]byte, error) {
-	return json.MarshalIndent(s.api.OpenAPI(), "", "  ")
+	doc := s.api.OpenAPI()
+	if s.ops != nil {
+		doc = newServer(ServerOptions{Version: s.version, Log: s.log}, true).api.OpenAPI()
+	}
+	return json.MarshalIndent(doc, "", "  ")
 }
 
 // Serve answers requests on ln until ctx is done. It tells systemd it is

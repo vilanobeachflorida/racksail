@@ -70,12 +70,17 @@ func (k *keyedLocks) release(key string, l *keyedLock, held bool) {
 }
 
 // pendingBuilds returns the build jobs queued or running, by the hash each
-// builds, and how many there are.
+// builds, a running one rather than one that is queued, and how many there
+// are.
 func (m *Module) pendingBuilds(ctx context.Context) (map[string]*jobs.Job, int, error) {
 	svc := m.services()
 	byHash := map[string]*jobs.Job{}
-	n := 0
-	for _, state := range []jobs.State{jobs.StateRunning, jobs.StateQueued} {
+	seen := map[store.ID]bool{}
+	// A job goes from queued to running and never back, so the queued ones
+	// are listed first: a job that starts between the two lists is in
+	// both, and counts once, where the other way round it would be in
+	// neither.
+	for _, state := range []jobs.State{jobs.StateQueued, jobs.StateRunning} {
 		cursor := ""
 		for {
 			list, next, err := svc.Jobs.List(ctx, jobs.Filter{Type: BuildJob, State: state, Limit: 100, Cursor: cursor})
@@ -87,8 +92,8 @@ func (m *Module) pendingBuilds(ctx context.Context) (map[string]*jobs.Job, int, 
 				if json.Unmarshal(j.Args, &args) != nil || !ValidHash(args.Hash) {
 					continue
 				}
-				n++
-				if _, ok := byHash[args.Hash]; !ok {
+				seen[j.ID] = true
+				if b, ok := byHash[args.Hash]; !ok || (j.State == jobs.StateRunning && b.State != jobs.StateRunning) {
 					byHash[args.Hash] = j
 				}
 			}
@@ -98,7 +103,7 @@ func (m *Module) pendingBuilds(ctx context.Context) (map[string]*jobs.Job, int, 
 			cursor = next
 		}
 	}
-	return byHash, n, nil
+	return byHash, len(seen), nil
 }
 
 // joined is the build of a recipe whose hash a job builds.

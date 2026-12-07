@@ -7,11 +7,12 @@ import (
 	"fmt"
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/packaging/motd"
 )
@@ -368,7 +369,16 @@ var PowerMachine = Register(Def[PowerInput, Result]{
 		if env.Check {
 			return Changed(effect), nil
 		}
-		if _, err := env.System.Exec.Run(ctx, system.Command{Path: progSystemctl, Args: []string{in.Action}}); err != nil {
+		_, err := env.System.Exec.Run(ctx, system.Command{Path: progSystemctl, Args: []string{in.Action}})
+		// The shutdown systemctl asks for stops every service, whichever
+		// runs systemctl among them, so systemd may terminate it before it
+		// exits: the machine is going down as asked. One that runs out of
+		// time is killed instead.
+		var exit *system.ExitError
+		if errors.As(err, &exit) && exit.Signal == syscall.SIGTERM {
+			err = nil
+		}
+		if err != nil {
 			return Result{}, err
 		}
 		return Changed(effect), nil
@@ -382,7 +392,7 @@ var PowerMachine = Register(Def[PowerInput, Result]{
 // only replaces its own, never removes them.
 const UplinkPrefix = "90-racksail-installer-"
 
-var uplinkFileName = regexp.MustCompile(`^90-racksail-installer-([a-z0-9][a-z0-9_.-]{0,62})\.(network|netdev)$`)
+var uplinkFileName = lazyregexp.New(`^90-racksail-installer-([a-z0-9][a-z0-9_.-]{0,62})\.(network|netdev)$`)
 
 // UplinkInput is the server's uplink configuration.
 type UplinkInput struct {

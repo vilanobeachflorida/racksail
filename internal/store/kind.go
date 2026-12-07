@@ -7,14 +7,16 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"testing"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Risk ranks how much harm an operation can do. It decides how changes are
@@ -371,9 +373,12 @@ type OwnersKind interface {
 
 // KindOf is a kind with spec type S and status type T. T must embed Status.
 type KindOf[S, T any] struct {
-	info      KindInfo
-	err       error
-	spec      *huma.Schema
+	info KindInfo
+	err  error
+	// spec is the JSON Schema of S, generated the first time a resource of
+	// the kind is checked: every process defines every kind, and most never
+	// check a resource of most kinds, the agent and the console none.
+	spec      func() (*huma.Schema, error)
 	defaults  func(ctx context.Context, obj *Object[S, T]) error
 	validator func(ctx context.Context, obj, old *Object[S, T]) error
 	owners    func(obj, old *Object[S, T]) ([]ID, bool)
@@ -389,7 +394,11 @@ type KindOf[S, T any] struct {
 //	})
 //
 // Problems with the definition are reported by Err and refuse registration,
-// so a broken kind stops the binary at startup and fails the tests.
+// so a broken kind stops the binary at startup and fails the tests. The
+// JSON Schemas of the spec and of the actions' inputs are generated when
+// they're first needed, and a spec Huma can't describe refuses the
+// resources then; test binaries generate them here, so such a kind fails
+// the tests too.
 func Define[S, T any](info KindInfo) *KindOf[S, T] {
 	k := &KindOf[S, T]{info: info}
 	if k.info.Risks.Create == "" {
@@ -402,10 +411,21 @@ func Define[S, T any](info KindInfo) *KindOf[S, T] {
 		k.info.Risks.Delete = RiskHigh
 	}
 	errs := []error{checkKind(&k.info, reflect.TypeFor[S](), reflect.TypeFor[T]())}
-	if spec, err := generateSchema(reflect.TypeFor[S](), k.info.Title+"Spec"); err != nil {
-		errs = append(errs, fmt.Errorf("kind %q: %w", info.Name, err))
-	} else {
-		k.spec = spec
+	k.spec = sync.OnceValues(func() (*huma.Schema, error) {
+		s, err := generateSchema(reflect.TypeFor[S](), k.info.Title+"Spec")
+		if err != nil {
+			return nil, fmt.Errorf("kind %q: %w", info.Name, err)
+		}
+		return s, nil
+	})
+	// The schemas are generated when they're first needed, but a test
+	// binary generates them here, so a kind whose types Huma can't describe
+	// fails the tests of every package that defines or imports it.
+	check := testing.Testing()
+	if check {
+		if _, err := k.spec(); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	for _, a := range k.info.Actions {
 		if a.Input == nil {
@@ -413,8 +433,10 @@ func Define[S, T any](info KindInfo) *KindOf[S, T] {
 		}
 		if t := reflect.TypeOf(a.Input); t.Kind() != reflect.Struct {
 			errs = append(errs, fmt.Errorf("kind %q: action %q: the input must be a struct, not %s", info.Name, a.Name, t))
-		} else if _, err := generateSchema(t, a.Name+"Input"); err != nil {
-			errs = append(errs, fmt.Errorf("kind %q: action %q: %w", info.Name, a.Name, err))
+		} else if check {
+			if _, err := generateSchema(t, a.Name+"Input"); err != nil {
+				errs = append(errs, fmt.Errorf("kind %q: action %q: %w", info.Name, a.Name, err))
+			}
 		}
 	}
 	k.err = errors.Join(errs...)
@@ -566,7 +588,11 @@ func (k *KindOf[S, T]) Default(ctx context.Context, r *Resource) error {
 	if err != nil {
 		// A spec whose fields have the wrong types can't be defaulted, so
 		// it is refused here, naming the fields, as Validate would.
-		if fields := validateDocument(k.spec, r.Spec, "spec"); len(fields) > 0 {
+		spec, err := k.spec()
+		if err != nil {
+			return err
+		}
+		if fields := validateDocument(spec, r.Spec, "spec"); len(fields) > 0 {
 			return i18n.Invalid(fields...)
 		}
 		return i18n.Invalid(i18n.Field("spec", i18n.ErrBadValue, "reason", "the spec doesn't match the kind's schema"))
@@ -598,7 +624,11 @@ func (k *KindOf[S, T]) Validate(ctx context.Context, r, old *Resource) error {
 	if len(fields) > 0 {
 		return i18n.Invalid(fields...)
 	}
-	if fields := validateDocument(k.spec, r.Spec, "spec"); len(fields) > 0 {
+	spec, err := k.spec()
+	if err != nil {
+		return err
+	}
+	if fields := validateDocument(spec, r.Spec, "spec"); len(fields) > 0 {
 		return i18n.Invalid(fields...)
 	}
 	obj, err := k.Decode(r)
@@ -634,11 +664,11 @@ func SensitiveFields(info *KindInfo) []string {
 const maxSensitivePath = 48
 
 var (
-	sensitivePathPattern = regexp.MustCompile(`^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*$`)
-	kindNamePattern      = regexp.MustCompile(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`)
-	pluralPattern        = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
-	actionNamePattern    = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
-	indexNamePattern     = regexp.MustCompile(`^[a-z][a-zA-Z0-9]*$`)
+	sensitivePathPattern = lazyregexp.New(`^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*$`)
+	kindNamePattern      = lazyregexp.New(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`)
+	pluralPattern        = lazyregexp.New(`^[a-z][a-z0-9-]*$`)
+	actionNamePattern    = lazyregexp.New(`^[a-z][a-z0-9_]*$`)
+	indexNamePattern     = lazyregexp.New(`^[a-z][a-zA-Z0-9]*$`)
 	// Actions named like the operations every kind has would be confused
 	// with them, in the API and in hook points.
 	reservedActions = map[string]bool{

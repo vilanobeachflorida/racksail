@@ -20,7 +20,9 @@ import (
 //go:embed manifest.yaml
 var manifest []byte
 
-// Module is the assistant module.
+// Module is the assistant module. It gives the assistant no hints about
+// its own kinds, as modules.HintProvider would: none of its operations is
+// a tool, so no model would ever read them.
 type Module struct {
 	modules.Base
 

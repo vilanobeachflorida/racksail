@@ -10,7 +10,6 @@ import (
 	"io"
 	"io/fs"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/spec"
 )
@@ -143,8 +143,8 @@ type ArchiveSource struct {
 const ProductRacksail = "racksail"
 
 var (
-	productPattern  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
-	hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9_.:\[\]-]{1,253}$`)
+	productPattern  = lazyregexp.New(`^[a-z][a-z0-9-]{0,62}$`)
+	hostnamePattern = lazyregexp.New(`^[A-Za-z0-9_.:\[\]-]{1,253}$`)
 )
 
 // Validate checks that a source names its product, and that its version
@@ -174,7 +174,7 @@ type ArchivedAccount struct {
 }
 
 // slugPattern is a Racksail account's slug (decision D3).
-var slugPattern = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}$`)
+var slugPattern = lazyregexp.New(`^[a-z][a-z0-9]{2,15}$`)
 
 // Validate checks the account of an archive Racksail reads: a slug of this
 // server's, and its display name, owner's address and plan.
@@ -319,7 +319,7 @@ type ArchiveContent struct {
 	Size   int64  `json:"size" doc:"The file's size, in bytes"`
 }
 
-var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var sha256Pattern = lazyregexp.New(`^[0-9a-f]{64}$`)
 
 // CleanArchivePath checks a path inside an archive: relative, clean, and
 // made of the characters the schema allows, so it can't leave the archive
@@ -338,7 +338,7 @@ func CleanArchivePath(name string) error {
 }
 
 // archivePathPattern is the schema's pattern for contents' paths.
-var archivePathPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$`)
+var archivePathPattern = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$`)
 
 // Validate checks a content on its own: its type, format, path and
 // checksum.
@@ -414,7 +414,7 @@ type ArchiveSecrets struct {
 	Recipients []string `json:"recipients,omitempty" doc:"The age recipients the secrets are encrypted to"`
 }
 
-var agePattern = regexp.MustCompile(`^(age1[02-9ac-hj-np-z]{20,}|ssh-ed25519 [A-Za-z0-9+/=]+|ssh-rsa [A-Za-z0-9+/=]+)( .*)?$`)
+var agePattern = lazyregexp.New(`^(age1[02-9ac-hj-np-z]{20,}|ssh-ed25519 [A-Za-z0-9+/=]+|ssh-rsa [A-Za-z0-9+/=]+)( .*)?$`)
 
 // File is the name of the secrets file the encryption keeps.
 func (s ArchiveSecrets) File() string {
@@ -468,7 +468,7 @@ type ArchiveSecret struct {
 	Value string `json:"value" doc:"The secret's value"`
 }
 
-var secretNamePattern = regexp.MustCompile(`^(passwordHash|key|spec(\.[A-Za-z][A-Za-z0-9_-]*)+)$`)
+var secretNamePattern = lazyregexp.New(`^(passwordHash|key|spec(\.[A-Za-z][A-Za-z0-9_-]*)+)$`)
 
 // maxSecretValue bounds a secret value, which a private key's PEM fits in
 // many times over.

@@ -211,7 +211,7 @@ func (s *networkScreen) view(m *Model) string {
 	case s.repair:
 		b.WriteString(wrap("The installed server's uplink gets this configuration in place of the installer's. The network module's own settings, if it has any, still win for the ports they configure.", 76))
 	case s.console:
-		b.WriteString(wrap(fmt.Sprintf("The server's uplink gets this configuration. If it cuts the server off, the old one comes back on its own unless you keep the new one within %s. The network module's settings still win for the ports they configure.", humanDuration(m.con.opts.Confirm)), 76))
+		b.WriteString(wrap(fmt.Sprintf("The server's uplink gets this configuration. If it cuts the server off, the old one comes back on its own unless you keep the new one within %s. The network module's settings still win for the ports they configure.", installer.HumanDuration(m.con.opts.Confirm)), 76))
 	default:
 		b.WriteString(wrap("How this server reaches the network. DHCP suits most networks; a server with a fixed public address takes a static one.", 76))
 	}

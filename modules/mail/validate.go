@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"net/netip"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/modules/mail/mailauth"
 )
@@ -41,11 +41,11 @@ var WebmailPlugins = []string{"managesieve", "markasjunk", "archive", "zipdownlo
 var defaultWebmailPlugins = []string{"managesieve", "markasjunk", "archive", "zipdownload"}
 
 var (
-	selectorPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
-	sizePattern     = regexp.MustCompile(`^[0-9]{1,9}$`)
+	selectorPattern = lazyregexp.New(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	sizePattern     = lazyregexp.New(`^[0-9]{1,9}$`)
 	// spfDomainPattern takes domains whose labels may start with an
 	// underscore, as _spf.provider.example does.
-	spfDomainPattern = regexp.MustCompile(`^(_?[a-z0-9]([a-z0-9_-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
+	spfDomainPattern = lazyregexp.New(`^(_?[a-z0-9]([a-z0-9_-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
 )
 
 func field(path string, reason string) i18n.FieldError {
@@ -445,8 +445,8 @@ func validateFilter(ctx context.Context, obj, old *store.Object[FilterSpec, Scri
 }
 
 var (
-	headerPattern = regexp.MustCompile(`^[A-Za-z0-9-]{1,100}$`)
-	folderPattern = regexp.MustCompile(`^[^\x00-\x1f"\\*%]{1,200}$`)
+	headerPattern = lazyregexp.New(`^[A-Za-z0-9-]{1,100}$`)
+	folderPattern = lazyregexp.New(`^[^\x00-\x1f"\\*%]{1,200}$`)
 )
 
 func checkRule(p string, r FilterRule) []i18n.FieldError {

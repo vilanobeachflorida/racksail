@@ -188,6 +188,38 @@ func TestKeyRotation(t *testing.T) {
 	}
 }
 
+// A key that counted the destinations before one's move to it was saved
+// counts it once the destination is reconciled again, which the key asks
+// for, rather than at the next resync.
+func TestKeyCountsAMoveItMissed(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	dest := te.destination(t, "offsite")
+	te.key(t)
+	counted := func() bool {
+		st, err := te.m.keyState(ctx, te.Services)
+		return err == nil && !st.Replacing && slices.Contains(st.Destinations, dest.ID)
+	}
+	eventually(t, "the destination's move to the new key", counted)
+	keys, _, err := Key.List(ctx, te.Store, store.Query{Limit: 1})
+	if err != nil || len(keys) == 0 {
+		t.Fatalf("keys = %v, %v", keys, err)
+	}
+	// What the key keeps when it looks while the destination's status
+	// still says the key before.
+	missed := keys[0].Status
+	missed.Destinations, missed.Pending = nil, []store.ID{dest.ID}
+	if err := te.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.UpdateStatus(ctx, keys[0].ID, modulestest.JSON(t, missed))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := te.Runner.Reconcile(ctx, dest.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the key's count of the destination", counted)
+}
+
 // The monthly check reads the repository's data back and restores a
 // sample of the newest backup; each result is kept with the destination.
 func TestCheckAndRestoreTest(t *testing.T) {

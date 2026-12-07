@@ -8,6 +8,7 @@ import (
 	"path"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -197,5 +198,54 @@ func TestSavedMachinesGetRuntimeDirectories(t *testing.T) {
 	}
 	if _, err := loaded.Backend().Containers.Ping(ctx, acmeEngine); err != nil {
 		t.Errorf("the account's Podman after loading: %v", err)
+	}
+}
+
+// An engine calls a container healthy at its first passing check, however
+// long its start period, so an app that takes a while to start is ready as
+// soon as it answers rather than once the period is over. A check that
+// fails afterwards makes it unhealthy until it starts again, and a
+// container without a check, or with its image's turned off, has no health.
+func TestContainersAreHealthyAtTheirFirstPassingCheck(t *testing.T) {
+	ctx := context.Background()
+	m, b := newMachine(t)
+	if err := b.Packages.Install(ctx, system.PackageRequest{Name: "docker.io"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Units.Start(ctx, "docker.service"); err != nil {
+		t.Fatal(err)
+	}
+	docker := system.EngineRef{Runtime: system.RuntimeDocker}
+	const image = "paperlessngx/paperless-ngx:2.14"
+	if _, err := b.Containers.PullImage(ctx, docker, image, nil); err != nil {
+		t.Fatal(err)
+	}
+	slow := &system.HealthCheck{Test: []string{"CMD-SHELL", "curl -f http://localhost:8000"}, Interval: 30 * time.Second, Timeout: 10 * time.Second, StartPeriod: 900 * time.Second, Retries: 3}
+	want := map[string]string{"slow": "healthy", "plain": "", "off": ""}
+	for name, check := range map[string]*system.HealthCheck{"slow": slow, "plain": nil, "off": {Test: []string{"NONE"}}} {
+		if _, err := b.Containers.CreateContainer(ctx, docker, system.ContainerSpec{Name: name, Image: image, Network: "none", Health: check}); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.Containers.StartContainer(ctx, docker, name); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := b.Containers.InspectContainer(ctx, docker, name); err != nil || info.Health != want[name] {
+			t.Errorf("%s just started: health %q, %v", name, info.Health, err)
+		}
+	}
+	if !m.FailHealthCheck(docker, "slow") {
+		t.Fatal("the slow container's check can't be failed")
+	}
+	if info, _ := b.Containers.InspectContainer(ctx, docker, "slow"); info.Health != "unhealthy" {
+		t.Errorf("once its check fails: %q", info.Health)
+	}
+	if err := b.Containers.StopContainer(ctx, docker, "slow", time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Containers.StartContainer(ctx, docker, "slow"); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := b.Containers.InspectContainer(ctx, docker, "slow"); info.Health != "healthy" {
+		t.Errorf("started again: %q", info.Health)
 	}
 }

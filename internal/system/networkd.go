@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"fmt"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // NetworkConfig is the systemd-networkd configuration Racksail manages:
@@ -86,7 +87,7 @@ type DHCPServer struct {
 
 // bridgeServerPattern is how the bridges that may run a DHCP server or
 // send router advertisements are named.
-var bridgeServerPattern = regexp.MustCompile(`^rsbr[0-9]{1,5}$`)
+var bridgeServerPattern = lazyregexp.New(`^rsbr[0-9]{1,5}$`)
 
 // NetworkRoute is a static route.
 type NetworkRoute struct {
@@ -118,11 +119,11 @@ type RoutingPolicy struct {
 }
 
 var (
-	ifaceNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}$`)
-	ifaceGlobPattern = regexp.MustCompile(`^[A-Za-z0-9_.*?-]{1,15}$`)
-	fileStemPattern  = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
-	macPattern       = regexp.MustCompile(`^([0-9a-f]{2}:){5}[0-9a-f]{2}$`)
-	domainPattern    = regexp.MustCompile(`^~?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.?$`)
+	ifaceNamePattern = lazyregexp.New(`^[A-Za-z0-9_.-]{1,15}$`)
+	ifaceGlobPattern = lazyregexp.New(`^[A-Za-z0-9_.*?-]{1,15}$`)
+	fileStemPattern  = lazyregexp.New(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
+	macPattern       = lazyregexp.New(`^([0-9a-f]{2}:){5}[0-9a-f]{2}$`)
+	domainPattern    = lazyregexp.New(`^~?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.?$`)
 	bondModes        = []string{"active-backup", "802.3ad", "balance-alb", "balance-tlb", "balance-rr", "balance-xor", "broadcast"}
 	hashPolicies     = []string{"layer2", "layer3+4", "layer2+3", "encap2+3", "encap3+4"}
 )
@@ -478,7 +479,7 @@ func (p RoutingPolicy) add(u *UnitFile) error {
 }
 
 // networkdFilePattern is how the networkd files Racksail writes are named.
-var networkdFilePattern = regexp.MustCompile(`^50-racksail-[a-z0-9][a-z0-9_.-]{0,62}\.(network|netdev)$`)
+var networkdFilePattern = lazyregexp.New(`^50-racksail-[a-z0-9][a-z0-9_.-]{0,62}\.(network|netdev)$`)
 
 // networkdKeys are the sections and directives NetworkConfig.Render
 // writes, by file type, with checks of their values.

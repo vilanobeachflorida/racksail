@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"regexp"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -19,7 +19,7 @@ import (
 
 const progSystemdCreds = "/usr/bin/systemd-creds"
 
-var credentialNamePattern = regexp.MustCompile(`^racksail-[a-z0-9][a-z0-9-]{0,62}$`)
+var credentialNamePattern = lazyregexp.New(`^racksail-[a-z0-9][a-z0-9-]{0,62}$`)
 
 func checkCredentialName(name string) error {
 	if !credentialNamePattern.MatchString(name) {

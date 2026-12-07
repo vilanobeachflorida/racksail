@@ -5,17 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"regexp"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // The hosting module's agent operations. Both work on an account's files
 // and slice, named by the account's slug, so neither takes a path.
 
-var slugPattern = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}$`)
+var slugPattern = lazyregexp.New(`^[a-z][a-z0-9]{2,15}$`)
 
 func checkSlug(slug string) error {
 	if !slugPattern.MatchString(slug) {

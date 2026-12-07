@@ -7,12 +7,12 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -92,7 +92,7 @@ func (u *units) RemoveUnit(ctx context.Context, name string) error {
 	return nil
 }
 
-var dropInPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+var dropInPattern = lazyregexp.New(`^[A-Za-z0-9_.-]{1,64}$`)
 
 func (u *units) WriteDropIn(ctx context.Context, unit, name string, content []byte) error {
 	if err := checkUnit(unit); err != nil {
@@ -195,8 +195,8 @@ func (u *units) List(ctx context.Context, patterns ...string) ([]system.UnitStat
 }
 
 var (
-	propertyNamePattern  = regexp.MustCompile(`^[A-Z][A-Za-z]{1,63}$`)
-	propertyValuePattern = regexp.MustCompile(`^[A-Za-z0-9.%:/_+-]{0,128}$`)
+	propertyNamePattern  = lazyregexp.New(`^[A-Z][A-Za-z]{1,63}$`)
+	propertyValuePattern = lazyregexp.New(`^[A-Za-z0-9.%:/_+-]{0,128}$`)
 )
 
 func (u *units) SetProperties(ctx context.Context, name string, runtime bool, props ...system.UnitProperty) error {

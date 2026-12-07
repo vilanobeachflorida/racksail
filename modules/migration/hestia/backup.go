@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 )
@@ -131,7 +131,7 @@ func (b *backup) has(name string) bool {
 }
 
 // databaseName is a database's name as the panels make them, user_name.
-var databaseName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_$-]{0,63}$`)
+var databaseName = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9_$-]{0,63}$`)
 
 // read reads the backup's settings; full adds what only a scan needs: the
 // first lines of the dumps, which say the engine they came from.
@@ -585,7 +585,7 @@ func (ex exclusions) mailKept(dir, account string) bool {
 }
 
 // backupName is how the panels name a backup: user.YYYY-MM-DD_HH-MM-SS.tar.
-var backupName = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_.-]{0,31})\.[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}\.tar`)
+var backupName = lazyregexp.New(`^([A-Za-z_][A-Za-z0-9_.-]{0,31})\.[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}\.tar`)
 
 // userFromName is the user a backup is of by its file's name, as the
 // panels name them.

@@ -3,11 +3,12 @@ package web
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Commands people write for builds, hooks, processes and scheduled jobs
@@ -196,9 +197,9 @@ func cronLike(fields []string) bool {
 var calendarShortcuts = []string{"minutely", "hourly", "daily", "weekly", "monthly", "quarterly", "semiannually", "yearly", "annually"}
 
 var (
-	weekdaysPattern = regexp.MustCompile(`^(?i)(mon|tue|wed|thu|fri|sat|sun)[a-z]*((\.\.|,)(mon|tue|wed|thu|fri|sat|sun)[a-z]*)*$`)
-	datePattern     = regexp.MustCompile(`^[0-9*][0-9*,./~-]*$`)
-	clockPattern    = regexp.MustCompile(`^[0-9*][0-9*,./]*(:[0-9*][0-9*,./]*){1,2}$`)
+	weekdaysPattern = lazyregexp.New(`^(?i)(mon|tue|wed|thu|fri|sat|sun)[a-z]*((\.\.|,)(mon|tue|wed|thu|fri|sat|sun)[a-z]*)*$`)
+	datePattern     = lazyregexp.New(`^[0-9*][0-9*,./~-]*$`)
+	clockPattern    = lazyregexp.New(`^[0-9*][0-9*,./]*(:[0-9*][0-9*,./]*){1,2}$`)
 )
 
 // calendarLike accepts the forms of systemd's OnCalendar: a shortcut, or

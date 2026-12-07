@@ -2,11 +2,12 @@ package builder
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Runtimes the builder builds.
@@ -168,7 +169,7 @@ type Flag struct {
 	Packages []string
 }
 
-var linePattern = regexp.MustCompile(`^[0-9]+\.[0-9]+`)
+var linePattern = lazyregexp.New(`^[0-9]+\.[0-9]+`)
 
 // versionLine returns the major and minor version of a version.
 func versionLine(v string) string { return linePattern.FindString(v) }
@@ -204,7 +205,7 @@ func compareVersions(a, b string) int {
 	return strings.Compare(sa, sb)
 }
 
-var numberPattern = regexp.MustCompile(`^[0-9]+`)
+var numberPattern = lazyregexp.New(`^[0-9]+`)
 
 func versionParts(v string) []int {
 	var out []int
@@ -308,7 +309,7 @@ func ResolveRelease(runtime, version string) (Release, bool) {
 	return LookupRelease(runtime, version)
 }
 
-var lineOnly = regexp.MustCompile(`^[0-9]+\.[0-9]+$`)
+var lineOnly = lazyregexp.New(`^[0-9]+\.[0-9]+$`)
 
 // IsLine reports whether a version names a line, such as 8.4, rather than
 // a release.

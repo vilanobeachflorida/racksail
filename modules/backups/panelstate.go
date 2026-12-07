@@ -12,11 +12,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -273,7 +273,7 @@ const panelUnit = "racksail-panel.service"
 // panelUser owns the panel's state.
 const panelUser = "racksail"
 
-var secretFilePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,200}(/[A-Za-z0-9_.-]{1,200}){0,4}$`)
+var secretFilePattern = lazyregexp.New(`^[A-Za-z0-9_.-]{1,200}(/[A-Za-z0-9_.-]{1,200}){0,4}$`)
 
 // RestorePanelState puts the panel's state from a backup of the server in
 // place of the running one: it checks the state, then stops the panel,

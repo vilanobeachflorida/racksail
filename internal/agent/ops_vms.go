@@ -11,12 +11,12 @@ import (
 	"io"
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -26,7 +26,7 @@ import (
 // the operations only ever pass it the config keys and devices that
 // system.InstanceSpec allows.
 
-var virtPoolPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+var virtPoolPattern = lazyregexp.New(`^[a-z][a-z0-9-]{0,62}$`)
 
 // checkVirtDir accepts a directory instances' disks or media may be kept
 // in: under the VMs module's own directory or on a data disk.
@@ -320,7 +320,7 @@ var EnsureInstance = Register(Def[InstanceInput, Result]{
 	},
 })
 
-var ownerPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}$`)
+var ownerPattern = lazyregexp.New(`^[A-Za-z0-9_.-]{1,100}$`)
 
 // InstanceName names one of the instances Racksail manages: its name, and
 // the resource it belongs to, which must match.
@@ -1026,7 +1026,7 @@ type DiskWriteInput struct {
 	SHA256 string           `json:"sha256,omitempty" doc:"The image's SHA-256, checked before it is written"`
 }
 
-var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var sha256Pattern = lazyregexp.New(`^[0-9a-f]{64}$`)
 
 // Validate implements Input.
 func (in DiskWriteInput) Validate() error {
@@ -1165,8 +1165,8 @@ type Checksum struct {
 }
 
 var (
-	hexPattern      = regexp.MustCompile(`^[0-9a-f]+$`)
-	listNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+~-]{0,200}$`)
+	hexPattern      = lazyregexp.New(`^[0-9a-f]+$`)
+	listNamePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._+~-]{0,200}$`)
 )
 
 // Validate checks the algorithm and where the checksum comes from.
@@ -1476,7 +1476,7 @@ func fetchSmall(ctx context.Context, fetch mediaFetcher, url string, max int64) 
 // UploadDir is where an upload's pieces wait until they are put together.
 func UploadDir(upload string) string { return path.Join(system.VirtDir, "uploads", upload) }
 
-var uploadPattern = regexp.MustCompile(`^[a-z0-9]{8,40}$`)
+var uploadPattern = lazyregexp.New(`^[a-z0-9]{8,40}$`)
 
 // ValidUpload reports whether id can name an upload.
 func ValidUpload(id string) bool { return uploadPattern.MatchString(id) }

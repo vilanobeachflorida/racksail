@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -25,7 +25,7 @@ type FilesystemInput struct {
 	Profiles system.BtrfsProfiles `json:"profiles,omitzero" doc:"Btrfs's data and metadata profiles"`
 }
 
-var fsLabelPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,12}$`)
+var fsLabelPattern = lazyregexp.New(`^[A-Za-z0-9_.-]{1,12}$`)
 
 // Validate implements Input.
 func (in FilesystemInput) Validate() error {

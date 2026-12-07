@@ -91,8 +91,9 @@ func TestKeepReferenced(t *testing.T) {
 }
 
 // A kept resource needs what its recipe says it depends on that holds no
-// data, such as the user a site connects to its database as; what holds
-// data is asked on its own whether it is worth keeping.
+// data worth keeping, whatever its kind, such as the user a site connects
+// to its database as or a worker whose volumes are all caches; what holds
+// data worth keeping is asked on its own whether it stays.
 func TestNeeds(t *testing.T) {
 	r, err := Parse([]byte(`format: 1
 kind: app
@@ -121,12 +122,19 @@ resources:
 		ids[res.Name] = store.NewID("res")
 		resources = append(resources, InstalledResource{Name: res.Name, Kind: res.Kind, ID: ids[res.Name]})
 	}
-	e := NewEngine(EngineOptions{DataKinds: func(kind string) bool { return kind != "test.user" }})
-	got := e.needs(r, resources)
-	if !slices.Equal(got[ids["site"]], []store.ID{ids["user"]}) || len(got[ids["user"]]) != 0 {
-		t.Errorf("the site needs %v, the user %v; want only the user, %s", got[ids["site"]], got[ids["user"]], ids["user"])
+	// The database and the site hold data worth keeping; the user is of a
+	// kind that holds none, and the worker of one that does but holds
+	// none now.
+	holds := map[store.ID]bool{ids["database"]: true, ids["site"]: true}
+	got := needs(r, resources, holds)
+	if want := []store.ID{ids["user"], ids["worker"]}; !slices.Equal(got[ids["site"]], want) || len(got[ids["user"]]) != 0 {
+		t.Errorf("the site needs %v, the user %v; want %v", got[ids["site"]], got[ids["user"]], want)
 	}
-	if e.needs(nil, resources) != nil {
+	holds[ids["worker"]] = true
+	if got := needs(r, resources, holds); !slices.Equal(got[ids["site"]], []store.ID{ids["user"]}) {
+		t.Errorf("the site needs %v though its worker holds data of its own; want only the user, %s", got[ids["site"]], ids["user"])
+	}
+	if needs(nil, resources, holds) != nil {
 		t.Error("an installation whose recipe can't be read needs something")
 	}
 }
@@ -197,23 +205,37 @@ func TestUpgradeKeepsPasswordsWithAPattern(t *testing.T) {
 }
 
 // Uninstalling with the data keeps what holds data worth keeping, and
-// what that refers to, and removes the rest, such as a resource of a kind
-// that holds data that holds none now.
+// what that refers to or its entry in the recipe depends on, and removes
+// the rest, such as a resource of a kind that holds data that holds none
+// now and that nothing kept needs.
 func TestUninstallKeepsWhatHoldsData(t *testing.T) {
 	ctx := context.Background()
-	c := newCatalogServer(t)
-	c.add(wordpress+"health:\n  - {type: resource, target: site}\n", nil)
+	recipe := wordpress + "health:\n  - {type: resource, target: site}\n"
 	for _, tc := range []struct {
 		name               string
 		holds              map[string]bool
 		keepSite, keepData bool
+		// byName installs a site that gives its database's name rather
+		// than its ID, as an app reaches its broker by its host name, so
+		// only the site's entry in the recipe ties them.
+		byName bool
 	}{
 		// The site refers to its database, which stays with it.
-		{"the site holds data", map[string]bool{"web.site": true, "databases.database": false}, true, true},
-		{"the database holds data", map[string]bool{"web.site": false, "databases.database": true}, false, true},
-		{"neither holds any", map[string]bool{"web.site": false, "databases.database": false}, false, false},
+		{"the site holds data", map[string]bool{"web.site": true, "databases.database": false}, true, true, false},
+		{"the database holds data", map[string]bool{"web.site": false, "databases.database": true}, false, true, false},
+		{"neither holds any", map[string]bool{"web.site": false, "databases.database": false}, false, false, false},
+		// The site depends on its database, which holds nothing worth
+		// keeping but which the site can't do without.
+		{"the site needs a database that holds none", map[string]bool{"web.site": true, "databases.database": false}, true, true, true},
+		{"the database holds data, the site none", map[string]bool{"web.site": false, "databases.database": true}, false, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			c := newCatalogServer(t)
+			if tc.byName {
+				c.add(strings.Replace(recipe, `database: "${resources.db.id}"`, "database: wordpress", 1), nil)
+			} else {
+				c.add(recipe, nil)
+			}
 			p := newPanel(t, func(o *EngineOptions) {
 				o.DataKinds = func(kind string) bool { return kind == "web.site" || kind == "databases.database" }
 				o.HoldsData = func(ctx context.Context, r *store.Resource) (bool, error) { return tc.holds[r.Kind], nil }
@@ -282,8 +304,11 @@ func TestUpgradeKeepsWhatItDropsThatHoldsData(t *testing.T) {
 		{"the database holds data", map[string]bool{"web.site": true, "databases.database": true}, map[string]bool{"databases.database": true}, false, true, false},
 		{"neither holds any now", map[string]bool{"web.site": true, "databases.database": true}, nil, false, false, false},
 		{"sites hold none of their own", map[string]bool{"databases.database": true}, map[string]bool{"web.site": true, "databases.database": true}, false, true, false},
-		// What the kept site's entry in 6.8.3 depends on stays with it.
+		// What the kept site's entry in 6.8.3 depends on stays with it,
+		// whether its kind holds no data or it holds none worth keeping.
 		{"the site needs a database that holds none", map[string]bool{"web.site": true}, map[string]bool{"web.site": true}, true, true, true},
+		{"the site needs a database that holds none now", map[string]bool{"web.site": true, "databases.database": true}, map[string]bool{"web.site": true}, true, true, true},
+		{"the database holds data of its own", map[string]bool{"web.site": true, "databases.database": true}, map[string]bool{"databases.database": true}, false, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newCatalogServer(t)

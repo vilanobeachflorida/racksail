@@ -382,9 +382,9 @@ var replaysNothingElsewhere = map[string]string{
 	"undoNetworkChange":             "the server's own network configuration from before a change still waiting to be kept",
 }
 
-// Every operation that applies, undoes, submits, imports, restores or
-// rolls back is left out of the tools, asks every time, or is checked to
-// bring back nothing that reaches an address: its arguments don't show
+// Every operation that applies, undoes, submits, imports, restores, rolls
+// back or retries is left out of the tools, asks every time, or is checked
+// to bring back nothing that reaches an address: its arguments don't show
 // what it changes, so the fields its call sets can't decide it.
 func TestReplayedChangesAreAccountedFor(t *testing.T) {
 	tools, _ := generatedTools(t)

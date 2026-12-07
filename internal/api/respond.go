@@ -36,6 +36,12 @@ type handler func(ctx huma.Context) (status int, body any, err error)
 func (s *Server) handle(op *huma.Operation, fn handler) {
 	s.withProblems(op)
 	s.api.OpenAPI().AddOperation(op)
+	s.route(op, fn)
+}
+
+// route serves an operation without adding it to the document, as handle
+// does otherwise.
+func (s *Server) route(op *huma.Operation, fn handler) {
 	s.api.Adapter().Handle(op, s.api.Middlewares().Handler(func(ctx huma.Context) {
 		status, body, err := fn(ctx)
 		if err != nil {

@@ -10,11 +10,12 @@ import (
 	"io"
 	"mime"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
 	nethtml "golang.org/x/net/html"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Template kinds: notification emails, and the pages visitors of hosted
@@ -53,7 +54,7 @@ func DefaultTemplate(kind string) (string, error) {
 	return string(data), err
 }
 
-var placeholder = regexp.MustCompile(`\{\{\s*([A-Za-z]+)\s*\}\}`)
+var placeholder = lazyregexp.New(`\{\{\s*([A-Za-z]+)\s*\}\}`)
 
 // The elements templates may use: text, structure, tables, links and
 // images. Nothing that runs code, embeds a document, takes input or brings

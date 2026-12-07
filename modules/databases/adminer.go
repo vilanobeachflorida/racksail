@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -38,7 +38,7 @@ const (
 	sessionLifetime = 30 * time.Minute
 )
 
-var hostPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
+var hostPattern = lazyregexp.New(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
 
 // adminerEntry is Adminer's front page as the edge reaches it: it turns a
 // fresh ticket into Adminer's own sign-in, refuses every other one, and
@@ -304,8 +304,8 @@ type TicketInput struct {
 }
 
 var (
-	ticketPattern        = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
-	adminerServerPattern = regexp.MustCompile(`^(localhost:/run/racksail-db/[a-z][a-z0-9-]{1,19}/mysqld\.sock|/run/racksail-db/[a-z][a-z0-9-]{1,19}:[0-9]{2,5}|127\.0\.0\.1:[0-9]{2,5})$`)
+	ticketPattern        = lazyregexp.New(`^[A-Za-z0-9_-]{43}$`)
+	adminerServerPattern = lazyregexp.New(`^(localhost:/run/racksail-db/[a-z][a-z0-9-]{1,19}/mysqld\.sock|/run/racksail-db/[a-z][a-z0-9-]{1,19}:[0-9]{2,5}|127\.0\.0\.1:[0-9]{2,5})$`)
 )
 
 // Validate implements agent.Input.

@@ -51,12 +51,13 @@ DOCS_DEPS   := docs/site/node_modules/.package-lock.json
 all: build
 
 help:
-	@echo "make build       build the UI and bin/racksail for this machine"
+	@echo "make build       build the UI and bin/racksail for this machine; make all, the default, does the same"
+	@echo "make ui          build the UI alone, into internal/webui/dist/app"
 	@echo "make cross       build release binaries for $(PLATFORMS)"
-	@echo "make check       what a pull request must pass: format, vet, staticcheck, builds, tests, UI;"
-	@echo "                 CI also runs make test-race and make docs"
+	@echo "make check       what a pull request must pass: every target in the next list"
 	@echo "make lint        format check, go vet, staticcheck and the UI linters"
 	@echo "make test        Go and UI tests"
+	@echo "make ui-test     UI tests"
 	@echo "make test-race   Go tests with the race detector (needs a C compiler)"
 	@echo "make gen         regenerate the OpenAPI documents in spec/ and the UI's generated files"
 	@echo "make fmt         format Go and UI code"
@@ -64,9 +65,24 @@ help:
 	@echo "                 DEV_ADDR, DEV_EDGE_HTTP, DEV_EDGE_HTTPS and DEV_DATA choose where"
 	@echo "make docs        build the documentation site"
 	@echo "make clean       remove build output"
+	@echo "make help        list the targets"
+	@echo ""
+	@echo "make check runs these, which also run one at a time:"
+	@echo "make fmt-check   fail when gofmt would change a Go file"
+	@echo "make vet         go vet, for this machine and for Linux"
+	@echo "make staticcheck staticcheck, for this machine and for Linux"
+	@echo "make build-check build for darwin, linux/amd64 and linux/arm64"
+	@echo "make go-test     Go tests"
+	@echo "make ui-check    the UI's tests, type check, lint, generated API types and build"
+	@echo "make sdk-check   test the add-on SDKs; PYTHON names a Python 3.11 or later"
+	@echo "make addons-check  vet, staticcheck and test the official add-ons in addons/"
+	@echo "make integrations-check  test the FOSSBilling server manager in integrations/; PHP names a PHP 8.1 or later"
+	@echo "make e2e-check   test the end-to-end suites' own tools and sources"
 	@echo ""
 	@echo "make release     build everything a release publishes into $(DIST)/, the official add-ons included; needs VERSION"
 	@echo "make deb         build the Debian packages into $(DIST)/"
+	@echo "make notices     write the third-party license notices the Debian packages carry into build/"
+	@echo "make sbom        write the software bills of materials of the UI and the Linux binaries into $(DIST)/; run make cross first"
 	@echo "make iso         build the installer ISO in a Debian container; ISO_ARCH, ISO_VARIANT"
 	@echo "make e2e         install the ISO on a QEMU machine and run the end-to-end suites; ISO, E2E_FLAGS"
 	@echo "make e2e-local   run the end-to-end suites against racksail dev on $(E2E_ADDR)"
@@ -76,13 +92,14 @@ help:
 	@echo "make e2e-screenshots  rewrite the browser suite's visual baselines; Linux only, as CI renders them"
 	@echo "make cloud-image download Debian's cloud image for the end-to-end tests; CLOUD_ARCH"
 	@echo "make catalog     check the catalog and build its index into $(CATALOG_OUT)"
+	@echo "make catalog-check  check every item of the official catalog"
+	@echo "make catalog-publish  build the catalog's index signed with CATALOG_SIGNING_KEY and verify it, as CI publishes it"
 	@echo "make licenses    check that every dependency's license is allowed"
 	@echo "make vulncheck   scan the Go code and every lockfile for known vulnerabilities"
 	@echo "make fuzz        run every fuzz target for FUZZ_TIME ($(FUZZ_TIME)) each, or FUZZ_TARGET=dir:FuzzName alone"
 	@echo "make fuzz-list   list the fuzz targets as dir:FuzzName, as CI's daily fuzzing runs them"
 	@echo "make gen-check   fail when the generated files differ from what make gen writes"
-	@echo "make sdk-check   test the add-on SDKs; PYTHON names a Python 3.11 or later"
-	@echo "make addons-check  vet, staticcheck and test the official add-ons in addons/"
+	@echo "make ci-lint     lint the workflows with actionlint and the shell scripts with ShellCheck"
 	@echo "make addons      build the official add-ons' release archives into $(DIST)/addons/"
 	@echo "make ai-eval     run the assistant's scripted scenarios for each size of model, as every release does"
 	@echo "make ai-eval-live  ask a real model the assistant's evaluation questions; AI_EVAL_URL, AI_EVAL_MODEL, AI_EVAL_SIZE"
@@ -366,9 +383,12 @@ e2e-screenshots: build $(E2E_DEPS)
 # desktop and a phone: text that skipped the message catalogs, layouts that
 # don't fit text a third longer, and right-to-left layouts that don't mirror.
 # Playwright's report, with a screenshot of every screen, goes to
-# build/e2e-pseudo.
+# build/e2e-pseudo. The panel behind the UI is built first, so compiling it
+# doesn't count against the time Playwright gives it to start.
 e2e-pseudo: $(UI_DEPS) $(E2E_DEPS)
-	cd test/e2e && RACKSAIL_E2E_REPORT=$(CURDIR)/build/e2e-pseudo/playwright-report \
+	$(GO) build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN)/racksail-pseudo ./cmd/racksail
+	cd test/e2e && RACKSAIL_E2E_BINARY=$(CURDIR)/$(BIN)/racksail-pseudo \
+		RACKSAIL_E2E_REPORT=$(CURDIR)/build/e2e-pseudo/playwright-report \
 		RACKSAIL_E2E_RESULTS=$(CURDIR)/build/e2e-pseudo/playwright-results npx playwright test --config pseudo.config.ts
 
 # The end-to-end suites' own tools and sources.

@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("a@example.com: /@0.a0, \"|@example.com\"\n*: /@example.com\n")

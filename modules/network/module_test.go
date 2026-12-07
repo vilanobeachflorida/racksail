@@ -30,6 +30,23 @@ func testModule() *Module {
 // server has recorded.
 func started(t *testing.T, opts modulestest.Options, extra ...modules.Module) (*modulestest.Env, *Module) {
 	t.Helper()
+	e, m := start(t, opts, extra...)
+	waitFor(t, "the firewall to be applied", func() bool {
+		fw, err := singleton(context.Background(), e.Store, Firewall)
+		return err == nil && fw != nil && fw.Status.Phase == store.PhaseReady
+	})
+	waitFor(t, "the server's names and addresses to be recorded", func() bool {
+		s, err := singleton(context.Background(), e.Store, Settings)
+		return err == nil && s != nil && s.Status.Phase == store.PhaseReady
+	})
+	e.Settle(t)
+	return e, m
+}
+
+// start builds the panel started does, with the reconcile queue running,
+// and leaves the module setting itself up.
+func start(t *testing.T, opts modulestest.Options, extra ...modules.Module) (*modulestest.Env, *Module) {
+	t.Helper()
 	m := testModule()
 	hasDNS := false
 	for _, x := range extra {
@@ -51,15 +68,6 @@ func started(t *testing.T, opts modulestest.Options, extra ...modules.Module) (*
 		cancel()
 		<-done
 	})
-	waitFor(t, "the firewall to be applied", func() bool {
-		fw, err := singleton(context.Background(), e.Store, Firewall)
-		return err == nil && fw != nil && fw.Status.Phase == store.PhaseReady
-	})
-	waitFor(t, "the server's names and addresses to be recorded", func() bool {
-		s, err := singleton(context.Background(), e.Store, Settings)
-		return err == nil && s != nil && s.Status.Phase == store.PhaseReady
-	})
-	e.Settle(t)
 	return e, m
 }
 

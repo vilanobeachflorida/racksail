@@ -97,8 +97,10 @@ resources:
       # The queue holds the work in hand and nothing worth keeping.
       volumes:
         - {name: data, path: /data, excludeFromBackups: true}
+      # An error reply, such as LOADING while the data set loads, still
+      # leaves the client with a zero exit status, so only PONG counts.
       healthCheck:
-        shell: valkey-cli ping || exit 1
+        shell: valkey-cli ping | grep -q PONG || exit 1
     dependsOn: [network]
   - name: app
     kind: containers.app
@@ -174,9 +176,11 @@ upgrade:
 uninstall:
   keepData: true
   notes: >-
-    The documents, their archived copies, the database and the search index are kept unless you choose
-    otherwise, with the network Paperless joins, while the broker, whose queue holds nothing worth keeping,
-    goes. The inbox share belongs to the Shares module and is kept either way.
+    Unless you choose to remove the data, Paperless itself is kept with the documents, their archived copies, the
+    database and the search index, still running and serving them, and so are the broker it hands its work to and
+    the network they join. They stay on the Containers page, where you can stop them, or remove them, which
+    deletes their data after a snapshot; until then Paperless-ngx can't be installed again. The inbox share
+    belongs to the Shares module and is kept either way.
 tests:
   inputs:
     consume: share_052d6xep82czfg5thpw6qzp4n0

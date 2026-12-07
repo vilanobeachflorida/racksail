@@ -498,6 +498,9 @@ func TestDispatcherResumes(t *testing.T) {
 		defer close(done)
 		first.dispatcher.Run(firstRun)
 	}()
+	// The first start begins after what the log already holds, so the
+	// event is published once the dispatcher knows where that is.
+	waitFor(t, "started the first dispatcher", func() bool { return first.dispatcher.Check(ctx) == nil })
 	first.createWebhook(t, recv.srv.URL, "k", "test.*")
 	if err := first.log.Publish(ctx, events.Event{Type: "test.thing.first"}); err != nil {
 		t.Fatal(err)

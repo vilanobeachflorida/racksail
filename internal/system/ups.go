@@ -5,10 +5,11 @@ import (
 	"bytes"
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // UPSStatus is what NUT's upsc reports about a UPS.
@@ -36,7 +37,7 @@ func (s UPSStatus) OnBattery() bool { return s.Has("OB") }
 // shuts the server down.
 func (s UPSStatus) LowBattery() bool { return s.Has("LB") }
 
-var upsVariable = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
+var upsVariable = lazyregexp.New(`^[a-z0-9][a-z0-9._-]{0,127}$`)
 
 // ParseUPSC reads the output of upsc for one UPS: one "name: value" line
 // per variable.

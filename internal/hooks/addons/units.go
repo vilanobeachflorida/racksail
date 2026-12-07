@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"net/netip"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -23,8 +23,9 @@ const (
 	// SocketDir holds the socket each add-on serves the panel on, which
 	// systemd creates for the panel's user only.
 	SocketDir = system.RunDir + "/addons"
-	// GatewaySocket is where add-ons reach the panel's API.
-	GatewaySocket = system.RunDir + "/addons.sock"
+	// GatewaySocket is where add-ons reach the panel's API: the socket
+	// systemd holds for the panel through racksail-addons.socket.
+	GatewaySocket = system.AddonsSocket
 	// TokenDir holds each add-on's token, which systemd hands the add-on as
 	// a credential when it starts.
 	TokenDir = system.StateDir + "/addons"
@@ -59,12 +60,12 @@ func TokenFile(id string) string { return TokenDir + "/" + id + ".token" }
 var (
 	// Instances are an add-on's id, with part of the account's for
 	// account add-ons.
-	instancePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,79}$`)
+	instancePattern = lazyregexp.New(`^[a-z0-9][a-z0-9-]{1,79}$`)
 	// Account slices are named by the account's slug, lowercase letters and
 	// digits starting with a letter.
-	slicePattern    = regexp.MustCompile(`^racksail-accounts-[a-z][a-z0-9]{2,15}\.slice$`)
-	versionPattern  = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$`)
-	hostNamePattern = regexp.MustCompile(`^(?i)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+	slicePattern    = lazyregexp.New(`^racksail-accounts-[a-z][a-z0-9]{2,15}\.slice$`)
+	versionPattern  = lazyregexp.New(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$`)
+	hostNamePattern = lazyregexp.New(`^(?i)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
 )
 
 // Host is a host an add-on may reach and the addresses it resolved to. A

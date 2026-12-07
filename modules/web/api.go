@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"path"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -32,6 +31,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -291,7 +291,7 @@ func priorityLevel(p int) string {
 	return "info"
 }
 
-var phpLine = regexp.MustCompile(`^\[(\d{2}-[A-Za-z]{3}-\d{4} \d{2}:\d{2}:\d{2}) ([A-Za-z/_+-]+)\] PHP ([A-Za-z ]+):`)
+var phpLine = lazyregexp.New(`^\[(\d{2}-[A-Za-z]{3}-\d{4} \d{2}:\d{2}:\d{2}) ([A-Za-z/_+-]+)\] PHP ([A-Za-z ]+):`)
 
 // parsePHPLine reads the time and level of a line of PHP's error log.
 func parsePHPLine(l string) (time.Time, string) {
@@ -414,7 +414,7 @@ func (m *Module) sitesUsage(ctx context.Context, svc *modules.Services, sites []
 }
 
 // uploadPattern names uploads.
-var uploadPattern = regexp.MustCompile(`^u[0-9a-f]{16}\.(zip|tar\.gz)$`)
+var uploadPattern = lazyregexp.New(`^u[0-9a-f]{16}\.(zip|tar\.gz)$`)
 
 type uploadInput struct {
 	api.KeyedParams

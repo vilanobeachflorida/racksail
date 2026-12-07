@@ -16,10 +16,11 @@ const (
 	// reachAsks: setting the field routes mail to an address the call
 	// names, has the server send data to, fetch from or connect to an
 	// address or host it names, rewords what the panel emails customers,
-	// changes the rules or settings other changes follow, or accepts terms
-	// for the person. Such a call waits for the person's approval whatever
-	// the conversation's mode, as a prompt injection could have chosen the
-	// address.
+	// changes the rules or settings other changes follow, or accepts for
+	// the person what the panel asks them to accept, such as a license.
+	// Such a call waits for the person's approval whatever the
+	// conversation's mode, as a prompt injection could have chosen the
+	// address or asked for the acceptance.
 	reachAsks reach = iota + 1
 	// reachDenied: the field says where the panel sends notifications,
 	// customer emails or billing events, so no tool takes it.
@@ -37,13 +38,15 @@ type reachRule struct {
 	reach  reach
 }
 
-// reachRules are the changes that reach addresses their input names, or
-// that make what their input doesn't show. A test reads every field of
-// the whole API document and fails on a field that names an address and
-// none of these, or its own list of fields checked to reach nothing,
-// account for; another fails on an operation that applies, undoes,
-// imports, restores or rolls back without being left out, asking, or
-// checked to bring back nothing that reaches an address.
+// reachRules are the changes that reach addresses their input names, that
+// make what their input doesn't show, or that accept something for the
+// person. A test reads every field of the whole API document and fails on
+// a field that names an address and none of these, or its own list of
+// fields checked to reach nothing, account for; another does the same for
+// fields that accept or approve something; and another fails on an
+// operation that applies, undoes, submits, imports, restores, rolls back
+// or retries without being left out, asking, or checked to bring back
+// nothing that reaches an address.
 var reachRules = []reachRule{
 	// Where the panel sends people's notifications and customers' emails.
 	{on: "core.user", fields: []string{"email"}, reach: reachDenied},
@@ -182,9 +185,23 @@ var reachRules = []reachRule{
 	{on: "core.reseller_policy", reach: reachAsks},
 	{on: "core.module", fields: []string{"settings"}, reach: reachAsks},
 
-	// Accepting a license that isn't open source is the person's to do.
+	// What the panel asks the person to accept is theirs to accept: a
+	// license that isn't open source, whether a catalog item's or an
+	// add-on's; the permissions an add-on asks for, which can let it read
+	// secrets, reach hosts or loosen what hooks may do; the risks of an app
+	// or a stack that runs privileged, controls the container engine or
+	// uses the server's own network, any of which can take the server
+	// over; and what a database server's compatibility check warns about
+	// before it switches engines.
 	{on: "installCatalogItem", fields: []string{"acceptLicense"}, reach: reachAsks},
 	{on: "upgradeInstallation", fields: []string{"acceptLicense"}, reach: reachAsks},
+	{on: "installMarketplaceAddon", fields: []string{"acceptLicense"}, reach: reachAsks},
+	{on: "upgradeMarketplaceAddon", fields: []string{"acceptLicense"}, reach: reachAsks},
+	{on: "core.addon", fields: []string{"approved"}, reach: reachAsks},
+	{on: "core.account_addon", fields: []string{"approved"}, reach: reachAsks},
+	{on: "containers.app", fields: []string{"acceptRisks"}, reach: reachAsks},
+	{on: "containers.stack", fields: []string{"acceptRisks"}, reach: reachAsks},
+	{on: "switchEngineDatabasesServer", fields: []string{"acceptWarnings"}, reach: reachAsks},
 
 	// An installation's record written by hand rather than through the
 	// catalog: upgrading and uninstalling it act on the recipe and the
@@ -245,30 +262,63 @@ func classify(kind, id string, paths []string) (denied, always bool, asksFor []s
 
 // asks reports whether a call of the tool waits for the person's
 // approval whatever the conversation's mode: every call of it does, or
-// the call sets a field that reaches an address it names. The call's
-// arguments are read whole, so a field the tool's schema left out of
-// what it describes still counts.
+// the call sets a field that reaches an address it names or accepts
+// something for the person. The call's arguments are read whole, so a
+// field the tool's schema left out of what it describes still counts.
 func (t Tool) asks(args map[string]json.RawMessage) bool {
+	fields, always := t.askedFor(args)
+	return always || len(fields) > 0
+}
+
+// askedFor says why a call of the tool waits for the person's approval
+// whatever the conversation's mode: every call of it does, or the call
+// sets the fields it returns. A field is named by its path when the tool's
+// schema has it, and by the rule's field otherwise, as the keys around it
+// are the caller's own words.
+func (t Tool) askedFor(args map[string]json.RawMessage) (fields []string, always bool) {
 	if !t.Mutating {
-		return false
+		return nil, false
 	}
 	if t.Approval {
-		return true
+		return nil, true
 	}
 	set := setPaths(args)
 	for _, r := range rulesFor(t.Kind, t.Name) {
 		if len(r.fields) == 0 {
-			return true
+			return nil, true
 		}
 		for _, f := range r.fields {
 			for _, p := range set {
-				if endsWith(p, f) {
-					return true
+				if !endsWith(p, f) {
+					continue
+				}
+				name := p
+				if !slices.ContainsFunc(t.AsksFor, func(a string) bool { return strings.ReplaceAll(a, "[]", "") == p }) {
+					name = f
+				}
+				if !slices.Contains(fields, name) {
+					fields = append(fields, name)
 				}
 			}
 		}
 	}
-	return false
+	slices.Sort(fields)
+	return fields, false
+}
+
+// approvalReason says why a call waits for the person's approval whatever
+// the conversation's mode, as the MCP server tells the app: the fields the
+// call sets that make it wait, or that every call of the tool does. It is
+// empty for a call that doesn't wait.
+func (t Tool) approvalReason(args map[string]json.RawMessage) string {
+	fields, always := t.askedFor(args)
+	switch {
+	case always:
+		return "Every change " + t.Name + " makes needs your approval"
+	case len(fields) > 0:
+		return "This change sets " + strings.Join(fields, ", ") + ", which needs your approval"
+	}
+	return ""
 }
 
 // planReaches finds a change of a planned change set that the reach rules

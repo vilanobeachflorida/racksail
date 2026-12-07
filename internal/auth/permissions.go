@@ -4,13 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"unicode"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -41,7 +41,7 @@ var permissions = struct {
 	errs   []error
 }{byName: map[Permission]PermissionInfo{}}
 
-var permissionPattern = regexp.MustCompile(`^[a-z][a-z0-9]*(\.[a-z][a-z0-9_]*)+$`)
+var permissionPattern = lazyregexp.New(`^[a-z][a-z0-9]*(\.[a-z][a-z0-9_]*)+$`)
 
 func init() {
 	for _, p := range []PermissionInfo{

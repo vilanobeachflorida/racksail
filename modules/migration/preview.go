@@ -6,12 +6,12 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -21,7 +21,7 @@ import (
 // answer example.com, and rewrites the links in what it answers to the
 // preview's names, so visitors stay on this server.
 
-var labelChars = regexp.MustCompile(`[^a-z0-9-]+`)
+var labelChars = lazyregexp.New(`[^a-z0-9-]+`)
 
 // previewHost is the preview name of one of a site's names: its labels
 // joined by dashes, the migration's ID after them, under the server's own

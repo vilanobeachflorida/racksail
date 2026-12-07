@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/installer/browser"
 	"github.com/vilanobeachflorida/racksail/internal/installer/tui"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
@@ -44,8 +46,8 @@ func lookForAnswers(cmd *cobra.Command, b *system.Backend) ([]byte, error) {
 	data, source, err := installer.FindAnswersAtBoot(ctx, b, string(cmdline), installer.BootWait{
 		Every:   time.Second,
 		Network: installer.AnswersNetworkWait,
-		Retrying: func(err error) {
-			fmt.Fprintf(cmd.OutOrStdout(), "%v. Trying again for two minutes while the network comes up.\n", err)
+		Retrying: func(err error, left time.Duration) {
+			fmt.Fprintln(cmd.OutOrStdout(), installer.RetryingAnswers(err, left))
 		},
 	})
 	if err != nil {
@@ -59,16 +61,21 @@ func lookForAnswers(cmd *cobra.Command, b *system.Backend) ([]byte, error) {
 }
 
 // interactive reports whether someone can answer the terminal installer:
-// standard input and output are a terminal.
-func interactive(cmd *cobra.Command) bool {
+// standard input and output are a terminal. Tests stand in for one here.
+var interactive = func(cmd *cobra.Command) bool {
 	in, ok := cmd.InOrStdin().(*os.File)
 	out, ok2 := cmd.OutOrStdout().(*os.File)
 	return ok && ok2 && term.IsTerminal(int(in.Fd())) && term.IsTerminal(int(out.Fd()))
 }
 
-// installerLock is held by the installer that changes the disks. The image
-// runs the installer on its screen and on every serial console, and only
-// one of them may install or rescue at a time.
+// thisConsole is the console the image runs this installer on, such as
+// tty1 or ttyS0.
+func thisConsole() string { return os.Getenv("RACKSAIL_CONSOLE") }
+
+// installerLock is held by the installer that changes the disks, and names
+// the console it runs on. The image runs the installer on its screen and on
+// every serial console, and only one of them may install or rescue at a
+// time.
 const installerLock = "/run/racksail/installer.lock"
 
 // installerOutput is a copy of what the console that installs from answers
@@ -78,27 +85,43 @@ const installerLock = "/run/racksail/installer.lock"
 // included, and the other way round.
 const installerOutput = "/run/racksail/installer.out"
 
-// lockInstaller takes the lock, waiting for another console's installer to
-// finish when wait is true, and showing what it says meanwhile, and failing
-// at once otherwise.
-func lockInstaller(out io.Writer, wait bool) (unlock func(), err error) {
-	if err := os.MkdirAll(filepath.Dir(installerLock), 0o755); err != nil {
+// consoleLock is a lock the image's consoles take turns with, and the copy
+// of what the console that has it says.
+type consoleLock struct {
+	lock, output string
+	// every is how often a console waiting for the lock looks for more of
+	// what the one that has it says.
+	every time.Duration
+}
+
+// lockInstaller takes the installer image's lock for console.
+func lockInstaller(out io.Writer, wait bool, console string) (unlock func(), err error) {
+	return consoleLock{lock: installerLock, output: installerOutput, every: time.Second}.take(out, wait, console)
+}
+
+// take takes the lock for console, waiting for another console's installer
+// to finish when wait is true, and showing what it says meanwhile, and
+// failing at once otherwise. Either way it says which console has it: that
+// one alone takes the keys its installer asks for.
+func (l consoleLock) take(out io.Writer, wait bool, console string) (unlock func(), err error) {
+	if err := os.MkdirAll(filepath.Dir(l.lock), 0o755); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(installerLock, os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := os.OpenFile(l.lock, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		holder := lockHolder(f)
 		if !wait {
 			f.Close()
-			return nil, errors.New("the installer is busy on another console; finish or leave it there first")
+			return nil, fmt.Errorf("the installer is busy on %s; finish or leave it there first", holder)
 		}
-		fmt.Fprintln(out, "The installer is running on another console. This one follows it.")
+		fmt.Fprintf(out, "The installer is running on %s, which takes the keys it asks for. This console follows it.\n", holder)
 		stop, followed := make(chan struct{}), make(chan struct{})
 		go func() {
 			defer close(followed)
-			followOutput(installerOutput, out, time.Second, stop)
+			followOutput(l.output, out, l.every, stop)
 		}()
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
 		close(stop)
@@ -108,31 +131,95 @@ func lockInstaller(out io.Writer, wait bool) (unlock func(), err error) {
 			return nil, err
 		}
 	}
+	if err := f.Truncate(0); err == nil {
+		_, _ = f.WriteAt([]byte(console), 0)
+	}
 	return func() { f.Close() }, nil
 }
 
-// mirrorOutput starts the copy of what this console says at file, and
-// returns where to write it: out and the copy.
-func mirrorOutput(out io.Writer, file string) (io.Writer, func(), error) {
+// consoleName is a console as the image names it, such as tty1 or ttyS0.
+var consoleName = lazyregexp.New(`^[a-zA-Z0-9]{1,16}$`)
+
+// lockHolder names the console that has the lock, or says another console
+// before it has written its name, or where it has none.
+func lockHolder(f *os.File) string {
+	buf := make([]byte, 32)
+	n, _ := f.ReadAt(buf, 0)
+	if name := string(buf[:n]); consoleName.MatchString(name) {
+		return name
+	}
+	return "another console"
+}
+
+// mirrored is what an install from answers says: on its console, and in
+// the copy the other consoles follow.
+type mirrored struct {
+	console, copy io.Writer
+	// name is the console it runs on, which alone takes the keys it asks
+	// for.
+	name string
+}
+
+func (m *mirrored) Write(p []byte) (int, error) {
+	n, err := m.console.Write(p)
+	// What the copy can't take, the other consoles only miss.
+	_, _ = m.copy.Write(p)
+	return n, err
+}
+
+// keyElsewhere tells the consoles following this one, which show its
+// prompts too, where the key a prompt asks for is pressed.
+func (m *mirrored) keyElsewhere() {
+	if consoleName.MatchString(m.name) {
+		fmt.Fprintf(m.copy, "Press it on %s, where the installer runs: this console only follows it.\n", m.name)
+		return
+	}
+	fmt.Fprintln(m.copy, "Press it on the console the installer runs on: this one only follows it.")
+}
+
+// mirrorOutput starts the copy of what console says at file, and returns
+// where to write it: out and the copy. The copy is made anew, so a console
+// that followed an earlier install shows this one from its start.
+func mirrorOutput(out io.Writer, file, console string) (io.Writer, func(), error) {
+	if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return out, func() {}, err
+	}
 	f, err := os.OpenFile(file, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return out, func() {}, err
 	}
-	return io.MultiWriter(out, f), func() { f.Close() }, nil
+	return &mirrored{console: out, copy: f, name: console}, func() { f.Close() }, nil
 }
 
 // followOutput shows what file holds, and what is added to it, on out, until
-// stop is closed. A file that shrank was started again by a new install, and
-// is shown from its start.
+// stop is closed. A file made anew, or one that shrank, was started again by
+// a new install, and is shown from its start. The copy it shows stays open
+// between looks, as Linux gives a new file the inode number of a removed one
+// that nothing holds open, and the copy made anew would pass for it.
 func followOutput(file string, out io.Writer, every time.Duration, stop <-chan struct{}) {
+	var f *os.File
 	var shown int64
+	defer func() {
+		if f != nil {
+			f.Close()
+		}
+	}()
 	showNew := func() {
-		f, err := os.Open(file)
+		info, err := os.Stat(file)
 		if err != nil {
 			return
 		}
-		defer f.Close()
-		if info, err := f.Stat(); err != nil || info.Size() < shown {
+		if f != nil {
+			held, err := f.Stat()
+			if err != nil || !os.SameFile(held, info) || info.Size() < shown {
+				f.Close()
+				f = nil
+			}
+		}
+		if f == nil {
+			if f, err = os.Open(file); err != nil {
+				return
+			}
 			shown = 0
 		}
 		if _, err := f.Seek(shown, io.SeekStart); err != nil {
@@ -156,10 +243,17 @@ func followOutput(file string, out io.Writer, every time.Duration, stop <-chan s
 
 // waitForEnter asks the person at the console to press Enter, and reports
 // whether they did: false when nobody can, as when the installer runs
-// without a terminal.
+// without a terminal. Keys pressed before it asks don't answer it, such as
+// those pressed while this console followed another one's install, whose
+// prompts it showed but couldn't take.
 func waitForEnter(cmd *cobra.Command, out io.Writer, prompt string) bool {
 	fmt.Fprintln(out, prompt)
-	_, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+	if m, ok := out.(*mirrored); ok {
+		m.keyElsewhere()
+	}
+	in := cmd.InOrStdin()
+	discardTyped(in)
+	_, err := bufio.NewReader(in).ReadString('\n')
 	return err == nil
 }
 
@@ -170,7 +264,7 @@ func newSession(cmd *cobra.Command, b *system.Backend, source string, simulated 
 	if err != nil {
 		return nil, err
 	}
-	s.Console = os.Getenv("RACKSAIL_CONSOLE")
+	s.Console = thisConsole()
 	if !simulated {
 		s.Shell = func() *exec.Cmd {
 			c := exec.Command("/usr/sbin/chroot", system.InstallTarget, "/bin/bash", "--login")
@@ -209,7 +303,7 @@ func imageInstall(cmd *cobra.Command, b *system.Backend, a *installer.Answers, s
 	ctx := cmd.Context()
 	out := cmd.OutOrStdout()
 	if !simulated && !dryRun {
-		unlock, err := lockInstaller(out, true)
+		unlock, err := lockInstaller(out, true, thisConsole())
 		if err != nil {
 			return err
 		}
@@ -227,9 +321,9 @@ func imageInstall(cmd *cobra.Command, b *system.Backend, a *installer.Answers, s
 	}
 	if !simulated {
 		// Without the copy, the other consoles only miss what this one says.
-		if mirrored, done, err := mirrorOutput(out, installerOutput); err == nil {
+		if copied, done, err := mirrorOutput(out, installerOutput, s.Console); err == nil {
 			defer done()
-			out = mirrored
+			out = copied
 		}
 	}
 	machine, err := s.Survey(ctx)
@@ -328,7 +422,7 @@ func (e *consoleEnv) lock() error {
 	if e.unlock != nil {
 		return nil
 	}
-	unlock, err := lockInstaller(io.Discard, false)
+	unlock, err := lockInstaller(io.Discard, false, e.Console)
 	if err != nil {
 		return err
 	}

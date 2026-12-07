@@ -107,20 +107,3 @@ func (m *Module) hasModel(ctx context.Context, rd store.Reader) (bool, error) {
 	local, err := singleLocal(ctx, rd)
 	return err == nil && local != nil && local.Spec.Model != "", err
 }
-
-// Hints implements modules.HintProvider.
-func (m *Module) Hints() []modules.Hint {
-	return []modules.Hint{
-		{Kind: Provider.Name(), Description: "An API the assistant asks: type openai for any OpenAI-compatible API (OpenAI, OpenRouter, Mistral, Groq, " +
-			"Ollama, LM Studio, vLLM) with its baseUrl, anthropic or gemini, and the models it offers. The API key goes in the change's secrets, never in the spec.",
-			Examples: []string{"Connect OpenRouter with the model meta-llama/llama-3.3-70b-instruct", "Add the Ollama running on this server"}},
-		{Kind: Model.Name(), Description: "A local model file from the catalog, downloaded in the background and verified. The local model service " +
-			"answers with the one ai.local names.", Examples: []string{"Download the small Qwen model", "Which local model answers fastest here?"}},
-		{Kind: Model.Name(), Action: "speed_test", Description: "Measures how many tokens a second a downloaded model reads and writes on this server.",
-			Examples: []string{"Test how fast the local model is"}},
-		{Kind: Local.Name(), Description: "The local model service: which downloaded model it answers with, and its memory and CPU caps. It starts " +
-			"when asked something, stops when idle and runs at the lowest priority.", Examples: []string{"Switch the local model to Qwen3 8B", "Cap the local model at 6 GB of memory"}},
-		{Kind: Access.Name(), Description: "What one account's people may do with the assistant: the providers they may use, local models only, " +
-			"and a monthly token budget beside their hosting plan's.", Examples: []string{"Let the account acme use only local models", "Give acme a budget of 2 million tokens a month"}},
-	}
-}

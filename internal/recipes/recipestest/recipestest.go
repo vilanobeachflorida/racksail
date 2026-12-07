@@ -192,9 +192,12 @@ type Versions struct {
 // upstream/main, whichever of them the checkout has: an item then gets the
 // same revision however often the items are written and however many
 // commits the branch has, and one new on the branch has none. A checkout
-// with none of them, such as a shallow one in CI, counts from HEAD, and a
-// directory outside git, as a source archive is, from the items as they
-// are.
+// with none of them, such as a shallow one, counts from HEAD, except in
+// GitHub Actions, where CI checks pull requests and the merge queue: there
+// it is an error, since counting from HEAD would pass new content at a
+// revision main already published, which panels that installed it are
+// then never offered. A directory outside git, as a source archive is,
+// counts from the items as they are.
 func FromGit(dir string) (func(id string) (Versions, error), error) {
 	out, err := git(dir, "rev-parse", "--verify", "HEAD")
 	if err != nil {
@@ -208,12 +211,19 @@ func FromGit(dir string) (func(id string) (Versions, error), error) {
 			args = append(args, ref)
 		}
 	}
+	inCI := os.Getenv("GITHUB_ACTIONS") == "true"
 	// Given several refs, merge-base gives the newest commit HEAD shares
 	// with any of them.
 	if len(args) > 2 {
-		if out, err := git(dir, args...); err == nil {
+		out, err := git(dir, args...)
+		switch {
+		case err == nil:
 			base = strings.TrimSpace(string(out))
+		case inCI:
+			return nil, fmt.Errorf("finding where HEAD left main, which revisions count from: %w; check out the whole history, as actions/checkout's fetch-depth: 0 does", err)
 		}
+	} else if inCI {
+		return nil, errors.New("the checkout has none of main, origin/main and upstream/main, which revisions count from; check out the whole history, as actions/checkout's fetch-depth: 0 does")
 	}
 	published, err := objects(dir, base)
 	if err != nil {

@@ -35,18 +35,19 @@ var (
 )
 
 func init() {
-	if src, _, err := remote.LoadSimSource(demoCWP(), cwp.Queries); err == nil {
-		remote.SimulateSource(DemoCWP, src)
+	remote.SimulateSourceFunc(DemoCWP, func() *remote.SimSource { return loaded(remote.LoadSimSource(demoCWP(), cwp.Queries)) })
+	remote.SimulateSourceFunc(DemoSSH, func() *remote.SimSource { return loaded(remote.LoadSimSource(demoSSH(), generic.Queries)) })
+	remote.SimulateSourceFunc(DemoPlesk, func() *remote.SimSource { return loaded(plesk.LoadSim(demoPlesk())) })
+	remote.SimulateSourceFunc(DemoUnraid, func() *remote.SimSource { return loaded(remote.LoadSimSource(demoUnraid(), nil)) })
+}
+
+// loaded is a simulated server that loaded, or nil, which simulated
+// machines can't reach.
+func loaded(src *remote.SimSource, _ remote.SimFixture, err error) *remote.SimSource {
+	if err != nil {
+		return nil
 	}
-	if src, _, err := remote.LoadSimSource(demoSSH(), generic.Queries); err == nil {
-		remote.SimulateSource(DemoSSH, src)
-	}
-	if src, _, err := plesk.LoadSim(demoPlesk()); err == nil {
-		remote.SimulateSource(DemoPlesk, src)
-	}
-	if src, _, err := remote.LoadSimSource(demoUnraid(), nil); err == nil {
-		remote.SimulateSource(DemoUnraid, src)
-	}
+	return src
 }
 
 // demoTree lays a simulated source out as remote.LoadSimSource reads one.

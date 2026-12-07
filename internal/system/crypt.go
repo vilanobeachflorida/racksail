@@ -3,8 +3,9 @@ package system
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Crypt opens and makes the LUKS containers a pool's disks keep their
@@ -43,7 +44,7 @@ type CryptContainer struct {
 // FSTypeLUKS is what blkid calls a device that holds a LUKS container.
 const FSTypeLUKS = "crypto_LUKS"
 
-var cryptNamePattern = regexp.MustCompile(`^racksail-[a-z0-9][a-z0-9_.-]{0,100}$`)
+var cryptNamePattern = lazyregexp.New(`^racksail-[a-z0-9][a-z0-9_.-]{0,100}$`)
 
 // ValidCryptName reports whether a container may be opened under a name:
 // the agent's own containers' names start with racksail-, so it never

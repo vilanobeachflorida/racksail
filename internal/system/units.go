@@ -2,9 +2,10 @@ package system
 
 import (
 	"context"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Units manages systemd units: services, slices, sockets, timers, mounts and
@@ -101,7 +102,7 @@ type UnitProperty struct {
 	Value string `json:"value"`
 }
 
-var unitNamePattern = regexp.MustCompile(`^[A-Za-z0-9:_.@-]{1,250}\.(service|socket|slice|timer|mount|automount|path|target|scope|swap)$`)
+var unitNamePattern = lazyregexp.New(`^[A-Za-z0-9:_.@-]{1,250}\.(service|socket|slice|timer|mount|automount|path|target|scope|swap)$`)
 
 // ValidUnitName reports whether name is a well-formed systemd unit name.
 func ValidUnitName(name string) bool { return unitNamePattern.MatchString(name) }

@@ -43,8 +43,10 @@ type Module struct {
 	// keeper writes again what checks and outcomes wrote that a reconcile
 	// took back.
 	keeper statusKeeper
-	// fwMu keeps firewall applies from overlapping.
-	fwMu sync.Mutex
+	// fwMu keeps firewall applies from overlapping, and netMu networkd
+	// applies.
+	fwMu  sync.Mutex
+	netMu sync.Mutex
 	// removed are the resources removed since what was kept for them was
 	// last released, and removedSignal says there are some.
 	removedMu     sync.Mutex

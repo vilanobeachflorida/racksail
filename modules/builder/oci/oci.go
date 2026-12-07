@@ -17,9 +17,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Media types of the artifacts the builder publishes.
@@ -78,7 +79,7 @@ func Digest(content []byte) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+var digestPattern = lazyregexp.New(`^sha256:[0-9a-f]{64}$`)
 
 // ValidDigest reports whether d is a SHA-256 digest.
 func ValidDigest(d string) bool { return digestPattern.MatchString(d) }
@@ -94,9 +95,9 @@ type Repository struct {
 }
 
 var (
-	registryPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$`)
-	namePattern     = regexp.MustCompile(`^[a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)*$`)
-	tagPattern      = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
+	registryPattern = lazyregexp.New(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$`)
+	namePattern     = lazyregexp.New(`^[a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)*$`)
+	tagPattern      = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
 )
 
 // ParseRepository reads a repository written as registry/name.
@@ -281,7 +282,7 @@ func (c *Client) authorize(ctx context.Context, challenge, scope string) error {
 	return nil
 }
 
-var challengeParam = regexp.MustCompile(`([a-zA-Z]+)="([^"]*)"`)
+var challengeParam = lazyregexp.New(`([a-zA-Z]+)="([^"]*)"`)
 
 // parseChallenge reads the parameters of a Bearer challenge.
 func parseChallenge(h string) (map[string]string, bool) {

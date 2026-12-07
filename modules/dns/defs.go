@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"net/mail"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -237,7 +237,7 @@ func defaultRecord(ctx context.Context, r *store.Object[RecordSpec, RecordStatus
 }
 
 var (
-	keyNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]{0,62})$`)
+	keyNamePattern = lazyregexp.New(`^[a-z0-9]([a-z0-9._-]{0,62})$`)
 	algorithms     = []string{"hmac-sha256", "hmac-sha384", "hmac-sha512", "hmac-sha224", "hmac-sha1", "hmac-md5"}
 )
 

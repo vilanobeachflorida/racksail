@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -57,7 +57,7 @@ func init() {
 	}
 }
 
-var linuxUserPattern = regexp.MustCompile(`^` + unixUserPrefix + `[a-z][a-z0-9._-]{0,16}$`)
+var linuxUserPattern = lazyregexp.New(`^` + unixUserPrefix + `[a-z][a-z0-9._-]{0,16}$`)
 
 // exportFile is where a share's NFS export goes.
 func exportFile(share store.ID) string { return exportsDir + "/racksail-" + string(share) + ".exports" }
@@ -798,7 +798,7 @@ type GroupName struct {
 	Group string `json:"group" doc:"The share group's Linux group, racksail-group- and its name"`
 }
 
-var linuxGroupPattern = regexp.MustCompile(`^` + unixGroupPrefix + `[a-z][a-z0-9._-]{0,16}$`)
+var linuxGroupPattern = lazyregexp.New(`^` + unixGroupPrefix + `[a-z][a-z0-9._-]{0,16}$`)
 
 // Validate implements agent.Input.
 func (in GroupName) Validate() error {

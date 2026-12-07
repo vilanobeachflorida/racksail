@@ -39,7 +39,7 @@ func newOpenAPICommand() *cobra.Command {
 			// Modules must not use their services while registering
 			// operations, so empty services are enough here.
 			panel := func() *api.Server {
-				return api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}})
+				return api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}, Documented: true})
 			}
 			switch {
 			case chosen > 1:

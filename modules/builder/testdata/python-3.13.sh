@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds Python 3.13.16 for linux/amd64; recipe a67de7b03e38701d1a9ff69698d62236209fa99cf4cec1f5e7173ff38d5daf66.
+# Builds Python 3.13.16 for linux/amd64; recipe 5b245d434cfb479344bb4042a7bd7e7e18536e070bd8697d5f51208cfbdf6d5c.
 # Written by Racksail's builder; it runs in a Debian trixie build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/builds/a67de7b03e38701d1a9ff69698d62236209fa99cf4cec1f5e7173ff38d5daf66
+PREFIX=/opt/racksail/runtimes/builds/5b245d434cfb479344bb4042a7bd7e7e18536e070bd8697d5f51208cfbdf6d5c
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -13,7 +13,7 @@ step() { printf '==> %s\n' "$*"; }
 
 step 'Unpacking Python 3.13.16'
 mkdir -p "$WORK/python"
-cp -R "$SRC/python/." "$WORK/python"/
+cp -R --preserve=timestamps "$SRC/python/." "$WORK/python"/
 cd "$WORK/python"
 step 'Configuring Python 3.13.16'
 ./configure --prefix="$PREFIX" --with-ensurepip=install --with-lto --enable-optimizations
@@ -52,7 +52,7 @@ is_glibc() {
 }
 find "$PREFIX" -type f ! -path "$LIBS/*" > "$WORK/files"
 while read -r f; do
-	file -b "$f" | grep -q '^ELF' || continue
+	file -b "$f" | grep -qE '^ELF [^,]*(executable|shared object), .*dynamically linked' || continue
 	ldd "$f" 2>/dev/null | awk '$2 == "=>" && $3 ~ /^\// { print $3 }' | while read -r lib; do
 		name="$(basename "$lib")"
 		is_glibc "$name" && continue

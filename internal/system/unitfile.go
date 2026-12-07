@@ -4,8 +4,9 @@ import (
 	"bytes"
 	"fmt"
 	"path"
-	"regexp"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // GeneratedHeader starts every configuration file Racksail renders.
@@ -54,8 +55,8 @@ func (s *UnitSection) AddEntries(entries ...UnitEntry) *UnitSection {
 }
 
 var (
-	unitKeyPattern     = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*$`)
-	unitSectionPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*$`)
+	unitKeyPattern     = lazyregexp.New(`^[A-Za-z][A-Za-z0-9]*$`)
+	unitSectionPattern = lazyregexp.New(`^[A-Za-z][A-Za-z0-9-]*$`)
 )
 
 // Render returns the text of the unit file. It refuses keys and values that
@@ -87,8 +88,8 @@ var (
 	// bindRulePattern is systemd's SocketBindAllow syntax: an optional
 	// address family and protocol, then a port, a port range or "any". It
 	// only covers IP sockets; Unix sockets are guarded by file permissions.
-	bindRulePattern = regexp.MustCompile(`^((ipv4|ipv6):)?((tcp|udp):)?(any|[0-9]{1,5}(-[0-9]{1,5})?)$`)
-	ipDenyPattern   = regexp.MustCompile(`^(any|localhost|link-local|multicast|[0-9a-fA-F.:]+(/[0-9]{1,3})?)$`)
+	bindRulePattern = lazyregexp.New(`^((ipv4|ipv6):)?((tcp|udp):)?(any|[0-9]{1,5}(-[0-9]{1,5})?)$`)
+	ipDenyPattern   = lazyregexp.New(`^(any|localhost|link-local|multicast|[0-9a-fA-F.:]+(/[0-9]{1,3})?)$`)
 )
 
 // Sandbox describes the confinement of an account workload such as a site or
@@ -164,7 +165,8 @@ func (s Sandbox) Entries() ([]UnitEntry, error) {
 		UnitEntry{"CapabilityBoundingSet", ""},
 		UnitEntry{"SystemCallArchitectures", "native"},
 		UnitEntry{"SystemCallFilter", "@system-service"},
-		// The agent's socket and the edge's admin socket live here.
+		// The agent's socket, the edge's admin socket and the panel's
+		// sockets live here.
 		UnitEntry{"InaccessiblePaths", "-" + RunDir},
 	)
 	if !s.AllowWriteExecute || s.Legacy {

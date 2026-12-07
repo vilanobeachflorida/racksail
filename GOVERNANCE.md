@@ -34,7 +34,7 @@ Maintainers cut releases from the main branch. Releases are built in CI, signed 
 
 ## Licensing
 
-The code is licensed under AGPL-3.0-or-later, catalog recipes under MIT and documentation under CC BY 4.0. Contributions are certified with the Developer Certificate of Origin rather than assigned to anyone, so no single person or company, maintainers included, can relicense the project.
+The code is licensed under [AGPL-3.0-or-later](LICENSE), catalog recipes under [MIT](catalog/LICENSE) and documentation under [CC BY 4.0](docs/LICENSE). Contributions are certified with the Developer Certificate of Origin rather than assigned to anyone, so no single person or company, maintainers included, can relicense the project.
 
 ## Name and logo
 

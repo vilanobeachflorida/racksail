@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -211,7 +211,7 @@ var (
 	_ capabilities.DatabaseCopies       = (*provisioning)(nil)
 )
 
-var provisionNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,23}$`)
+var provisionNamePattern = lazyregexp.New(`^[a-z][a-z0-9_]{0,23}$`)
 
 // Engines implements capabilities.DatabaseProvisioning.
 func (p *provisioning) Engines(ctx context.Context, rd store.Reader) ([]capabilities.DatabaseEngine, error) {

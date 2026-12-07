@@ -4,10 +4,11 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Migration is one change to the panel database schema. The core and each
@@ -21,7 +22,7 @@ type Migration struct {
 	SQL     string
 }
 
-var migrationName = regexp.MustCompile(`^(\d{4})_([a-z0-9_]+)\.sql$`)
+var migrationName = lazyregexp.New(`^(\d{4})_([a-z0-9_]+)\.sql$`)
 
 // LoadMigrations reads the migrations in the root of fsys. Versions must
 // start at 1 and have no gaps, so a missing file is caught before anything

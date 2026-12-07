@@ -5,12 +5,12 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -33,9 +33,9 @@ const (
 var (
 	// Pool names and slots carry no dash, which the names of their mount
 	// units would escape.
-	poolNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
-	slotPattern     = regexp.MustCompile(`^[a-z][a-z0-9_]{0,15}$`)
-	volumeNameRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
+	poolNamePattern = lazyregexp.New(`^[a-z][a-z0-9_]{0,31}$`)
+	slotPattern     = lazyregexp.New(`^[a-z][a-z0-9_]{0,15}$`)
+	volumeNameRe    = lazyregexp.New(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
 )
 
 // layouts lists the layouts each type of pool takes, with the fewest disks
@@ -207,7 +207,7 @@ func memberMountName(pool, slot string) string { return pool + "." + slot }
 // the mover puts what the cache held.
 func arrayMountName(pool string) string { return pool + ".array" }
 
-var cryptChars = regexp.MustCompile(`[^a-z0-9_.-]`)
+var cryptChars = lazyregexp.New(`[^a-z0-9_.-]`)
 
 // cryptName is the name an encrypted disk of a pool opens as under
 // /dev/mapper: the pool's name and the disk's serial, so a disk replacing

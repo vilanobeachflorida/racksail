@@ -3,9 +3,9 @@ package addons
 import (
 	"context"
 	"fmt"
-	"regexp"
 
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -38,7 +38,7 @@ type Accounts interface {
 
 // slugPattern is what account slugs look like: lowercase letters and
 // digits, starting with a letter.
-var slugPattern = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}$`)
+var slugPattern = lazyregexp.New(`^[a-z][a-z0-9]{2,15}$`)
 
 // placement returns where an account's add-on runs.
 func (r *Runtime) placement(ctx context.Context, rd store.Reader, account store.ID, name string) (Placement, error) {

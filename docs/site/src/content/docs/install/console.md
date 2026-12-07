@@ -31,7 +31,7 @@ Press <kbd>Enter</kbd> on the status screen to open the menu. It asks for the Li
 
 The agent, not the screen, keeps the minute a network change has: the old network comes back when it runs out whatever happens at the console, even when the console restarts or stops. Until then the status screen says whose change is waiting and until when, and the next admin to sign in goes straight to keeping it or putting the old network back.
 
-The menu closes by itself after five minutes without a key pressed. What an admin does in it is recorded in the panel's audit log under their Linux login, because whoever stands at the console shouldn't be able to change the server unseen.
+The menu closes by itself after five minutes without a key pressed. What an admin does in it is recorded in the panel's audit log under their Linux login, because whoever stands at the console shouldn't be able to change the server unseen. Sign-in links and those records come from the panel, so the panel's health report says when it stops answering the console (`console_requests`), and when the status screen itself stopped and systemd no longer starts it (`console`). The panel also reports `racksail_console_requests_serving`, `racksail_console_requests_answered_total`, `racksail_console_requests_dropped_total` for requests found after the console stopped waiting, and `racksail_console_running`.
 
 Safe mode also comes on from the `racksail.safe_mode` boot option, for an add-on that keeps the panel from starting, and by itself when an add-on keeps crashing as it starts. Turn it off again in the panel, or with `sudo racksail safe-mode off`.
 

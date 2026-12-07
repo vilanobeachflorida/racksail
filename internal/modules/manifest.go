@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"slices"
+	"testing"
 
 	"go.yaml.in/yaml/v3"
 
@@ -150,6 +151,12 @@ func ParseManifest(data []byte) (*Manifest, error) {
 	if err := spec.ValidateYAML(spec.Module, data); err != nil {
 		return nil, err
 	}
+	return decodeManifest(data)
+}
+
+// decodeManifest reads a manifest without the schema, though strictly: a
+// field the manifest type doesn't have is an error.
+func decodeManifest(data []byte) (*Manifest, error) {
 	var m Manifest
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
@@ -167,8 +174,16 @@ type Base struct {
 
 // NewBase parses an embedded manifest. A broken manifest is reported when
 // the module is registered.
+//
+// The manifests are built into the binary, so test binaries check them
+// against the schema and the binary only decodes them: compiling the schema
+// for each one was half of what every process allocated before main ran.
 func NewBase(manifest []byte) Base {
-	m, err := ParseManifest(manifest)
+	parse := decodeManifest
+	if testing.Testing() {
+		parse = ParseManifest
+	}
+	m, err := parse(manifest)
 	return Base{manifest: m, err: err}
 }
 

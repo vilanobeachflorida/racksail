@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -302,9 +302,9 @@ type WebDAVConfigInput struct {
 }
 
 var (
-	webdavAliasLine = regexp.MustCompile(`^Alias "/([A-Za-z0-9][A-Za-z0-9._-]{0,63})" "([^"]+)"$`)
-	webdavDirLine   = regexp.MustCompile(`^<Directory "([^"]+)">$`)
-	webdavRequire   = regexp.MustCompile(`^Require (all granted|all denied|(user|group)( [a-z][a-z0-9._-]{0,16})+)$`)
+	webdavAliasLine = lazyregexp.New(`^Alias "/([A-Za-z0-9][A-Za-z0-9._-]{0,63})" "([^"]+)"$`)
+	webdavDirLine   = lazyregexp.New(`^<Directory "([^"]+)">$`)
+	webdavRequire   = lazyregexp.New(`^Require (all granted|all denied|(user|group)( [a-z][a-z0-9._-]{0,16})+)$`)
 )
 
 // webdavFixed are the lines of Apache's configuration that don't depend
@@ -881,7 +881,7 @@ var signInsMu sync.Mutex
 // signIns are the lines of the WebDAV server's password file.
 type signIns [][2]string
 
-var signInLine = regexp.MustCompile(`^([a-z][a-z0-9._-]{0,16}):(\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53})$`)
+var signInLine = lazyregexp.New(`^([a-z][a-z0-9._-]{0,16}):(\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53})$`)
 
 func (s signIns) get(user string) (string, bool) {
 	for _, e := range s {
@@ -922,7 +922,7 @@ type lockedSignIn struct {
 // lockedSignIns are the lines of the file of locked sign-ins.
 type lockedSignIns []lockedSignIn
 
-var lockedLine = regexp.MustCompile(`^([a-z][a-z0-9._-]{0,16}):([0-9]{1,12}):(\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53})$`)
+var lockedLine = lazyregexp.New(`^([a-z][a-z0-9._-]{0,16}):([0-9]{1,12}):(\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53})$`)
 
 func (l lockedSignIns) get(user string) (lockedSignIn, bool) {
 	i := slices.IndexFunc(l, func(e lockedSignIn) bool { return e.User == user })
@@ -962,7 +962,7 @@ type signInState struct {
 
 // readSignInFile reads the lines of a sign-in file that a pattern takes,
 // leaving out those Racksail didn't write; none when there is no file.
-func readSignInFile(ctx context.Context, files system.Files, file string, line *regexp.Regexp) ([][]string, error) {
+func readSignInFile(ctx context.Context, files system.Files, file string, line *lazyregexp.Regexp) ([][]string, error) {
 	data, err := files.ReadFile(ctx, file, maxConfig)
 	if errors.Is(err, system.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 		return nil, nil

@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -20,6 +19,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -260,7 +260,7 @@ func (u *Updater) binary() (string, error) {
 	return filepath.EvalSymlinks(p)
 }
 
-var labelChars = regexp.MustCompile(`[^a-z0-9]+`)
+var labelChars = lazyregexp.New(`[^a-z0-9]+`)
 
 // snapshotLabel names the snapshots taken before an update to version.
 func snapshotLabelFor(prefix, version string) string {

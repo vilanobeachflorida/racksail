@@ -15,8 +15,8 @@
 // partition on amd64, an EFI system partition and the root) and one Btrfs
 // filesystem with the subvolume layout of system.SystemSubvolumes;
 // InstallSteps plans the rest: bootstrapping Debian with mmdebstrap from the
-// first mirror that answers, writing the new system's files, users and
-// units, and installing GRUB. The steps are the agent's local operations,
+// first mirror that answers, or the next when one fails partway, writing the
+// new system's files, users and units, and installing GRUB. The steps are the agent's local operations,
 // which only reach below system.InstallTarget, and RunSteps carries them out
 // in the installer's own process. A reinstall that keeps data reuses the
 // partitions and keeps the data subvolumes; Existing says what the disks

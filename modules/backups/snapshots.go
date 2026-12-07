@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 	"path"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -23,6 +22,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -56,7 +56,7 @@ type TakeSnapshotInput struct {
 	Point PointFile `json:"point" doc:"What the restore point holds"`
 }
 
-var requestLabelPattern = regexp.MustCompile(`^bkreq_[a-z0-9_]{1,57}$`)
+var requestLabelPattern = lazyregexp.New(`^bkreq_[a-z0-9_]{1,57}$`)
 
 // Validate implements agent.Input.
 func (in TakeSnapshotInput) Validate() error {

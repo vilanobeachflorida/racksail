@@ -4,10 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"regexp"
 	"slices"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -306,7 +306,7 @@ type PoolDisk struct {
 	Encrypted bool `json:"encrypted,omitempty" doc:"Whether this disk's file system is encrypted, when only some of the pool's disks are"`
 }
 
-var poolNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+var poolNamePattern = lazyregexp.New(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
 // PoolTypes are the types of pools a source keeps.
 var PoolTypes = []string{"parity", "btrfs", "zfs", "xfs"}

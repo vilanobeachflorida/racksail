@@ -11,10 +11,11 @@ import (
 	"maps"
 	"math/bits"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Country blocking reads the statistics files the five regional internet
@@ -62,8 +63,8 @@ type Delegations struct {
 }
 
 var (
-	md5Pattern     = regexp.MustCompile(`\b[0-9a-fA-F]{32}\b`)
-	countryCode    = regexp.MustCompile(`^[A-Z]{2}$`)
+	md5Pattern     = lazyregexp.New(`\b[0-9a-fA-F]{32}\b`)
+	countryCode    = lazyregexp.New(`^[A-Z]{2}$`)
 	errNoChecksum  = errors.New("the checksum file has no MD5 checksum")
 	errNotVersion2 = errors.New("the file isn't a version 2 statistics file")
 )

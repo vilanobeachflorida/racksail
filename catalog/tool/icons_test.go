@@ -145,8 +145,9 @@ func FuzzCheckSVG(f *testing.F) {
 	f.Add([]byte(`<svg><text>attributeName="href"</text></svg>`))
 	f.Add([]byte(`<svg><style>.a{fill:u<!-- -->rl(https://x/)}</style></svg>`))
 	f.Add([]byte(`<svg><rect style="fill:\75 rl(https://x/)"/></svg>`))
-	// An attribute in a tag; text that reads like one is harmless.
-	animatesLink := regexp.MustCompile(`<[^<>]*[\s:]attributename\s*=\s*["']\s*([^"':]*:)?href\s*["']`)
+	// An attribute in a tag, its value in a matching pair of quotes; text
+	// that reads like one is harmless, and so is a value such as "href'0".
+	animatesLink := regexp.MustCompile(`<[^<>]*[\s:]attributename\s*=\s*("\s*([^"':]*:)?href\s*"|'\s*([^"':]*:)?href\s*')`)
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if checkSVG(data) != nil {
 			return

@@ -6,7 +6,6 @@ import (
 	"maps"
 	"net/url"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 )
@@ -216,7 +216,7 @@ type Field struct {
 	Reaches []Reach `json:"reaches,omitempty" doc:"The reaches it applies to; all of the source's when left out"`
 }
 
-var fieldName = regexp.MustCompile(`^[a-z][A-Za-z0-9]{0,31}$`)
+var fieldName = lazyregexp.New(`^[a-z][A-Za-z0-9]{0,31}$`)
 
 // Limits of a source's options.
 const (
@@ -228,13 +228,13 @@ const (
 const MaxUploadBytes = 1 << 40
 
 // sha256Pattern is a SHA-256 in hex, as sha256sum prints it.
-var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var sha256Pattern = lazyregexp.New(`^[0-9a-f]{64}$`)
 
 // headerName is a header's name as HTTP allows it.
-var headerName = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$")
+var headerName = lazyregexp.New("^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$")
 
 // uploadName is an uploaded archive's file name.
-var uploadName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._ ()+-]{0,254}$`)
+var uploadName = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._ ()+-]{0,254}$`)
 
 // MountedPlace is the name mounted transfers' paths start with for the
 // path a mounted source's settings give, as a pool's name starts them for

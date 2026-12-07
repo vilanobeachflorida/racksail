@@ -2,6 +2,7 @@ package iso
 
 import (
 	"bufio"
+	"encoding/binary"
 	"flag"
 	"fmt"
 	"maps"
@@ -298,6 +299,58 @@ func TestLiveSystemFiles(t *testing.T) {
 	for _, m := range regexp.MustCompile(`Image\("([a-z-]+\.png)"\)`).FindAllStringSubmatch(string(script), -1) {
 		if !strings.Contains(string(build), m[1]) {
 			t.Errorf("the splash uses %s, which build.sh doesn't render", m[1])
+		}
+	}
+}
+
+// build.sh checks what it was given before it needs root: an option at the
+// end without its value, and a binary that isn't a Linux one or isn't for
+// the arch. A stand-in for id says it doesn't run as root, so a run that
+// passes the checks stops there, before it builds anything.
+func TestBuildChecksWhatItIsGiven(t *testing.T) {
+	// Reading the script ties go test's cache to it, since bash reads it
+	// outside the test process.
+	if _, err := os.ReadFile("build.sh"); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "id"), []byte("#!/bin/sh\necho 1000\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// elf writes a binary's ELF header, which names its machine.
+	elf := func(name string, machine uint16) string {
+		header := make([]byte, 64)
+		copy(header, "\x7fELF\x02\x01\x01")
+		binary.LittleEndian.PutUint16(header[18:], machine)
+		file := filepath.Join(bin, name)
+		if err := os.WriteFile(file, header, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	amd64, arm64 := elf("racksail-linux-amd64", 62), elf("racksail-linux-arm64", 183)
+	script := filepath.Join(bin, "racksail.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho racksail\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		args []string
+		want string
+	}{
+		"arch without a value":    {[]string{"--version", "1.2.3", "--arch"}, "--arch needs a value"},
+		"binary without a value":  {[]string{"--arch", "amd64", "--binary"}, "--binary needs a value"},
+		"version without a value": {[]string{"--arch", "amd64", "--binary", amd64, "--version"}, "--version needs a value"},
+		"no binary":               {[]string{"--arch", "amd64", "--version", "1.2.3"}, "--binary must name the racksail binary for amd64"},
+		"not a Linux binary":      {[]string{"--arch", "amd64", "--binary", script, "--version", "1.2.3"}, script + " isn't a Linux binary"},
+		"another arch's binary":   {[]string{"--arch", "amd64", "--binary", arm64, "--version", "1.2.3"}, arm64 + " isn't the racksail binary for amd64"},
+		"amd64":                   {[]string{"--arch", "amd64", "--binary", amd64, "--version", "1.2.3"}, "live-build needs root"},
+		"arm64":                   {[]string{"--arch", "arm64", "--variant", "firmware", "--binary", arm64, "--version", "1.2.3-rc.1"}, "live-build needs root"},
+	} {
+		cmd := exec.Command("bash", append([]string{"build.sh"}, c.args...)...)
+		cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin"}
+		out, err := cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "iso/build.sh: "+c.want) {
+			t.Errorf("%s: %v\n%s", name, err, out)
 		}
 	}
 }

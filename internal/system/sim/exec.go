@@ -119,6 +119,9 @@ func (f simFacts) Facts(ctx context.Context) (system.MachineFacts, error) {
 	facts.CPU.Flags = slices.Clone(m.facts.CPU.Flags)
 	facts.PCI, facts.USB = slices.Clone(m.facts.PCI), slices.Clone(m.facts.USB)
 	facts.Hostname = m.hostname
+	if fqdn := m.hostsName(); fqdn != "" {
+		facts.FQDN = fqdn
+	}
 	for _, d := range m.disks {
 		facts.Disks = append(facts.Disks, system.DiskFact{
 			Name: d.Name, Model: d.Model, Serial: d.Serial, SizeBytes: d.SizeBytes,

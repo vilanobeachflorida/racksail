@@ -3,7 +3,6 @@ package directadmin
 import (
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/modules/migration/htaccess"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
@@ -212,7 +212,7 @@ func andList(names []string) string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
-var nonCode = regexp.MustCompile(`[^a-z0-9]+`)
+var nonCode = lazyregexp.New(`[^a-z0-9]+`)
 
 // planCode is the code of a package's plan: its name in lowercase letters,
 // digits and hyphens.
@@ -940,7 +940,7 @@ func siteFolders(items []capabilities.ArchiveItem) map[string]string {
 	return out
 }
 
-var nonName = regexp.MustCompile(`[^a-z0-9-]+`)
+var nonName = lazyregexp.New(`[^a-z0-9-]+`)
 
 // siteName is the name the web module gives a site it imports for a
 // domain: the domain's first label but www, made unique among those taken.
@@ -966,7 +966,7 @@ func siteName(domain string, taken map[string]bool) string {
 	return name
 }
 
-var nonLogin = regexp.MustCompile(`[^a-z0-9_-]+`)
+var nonLogin = lazyregexp.New(`[^a-z0-9_-]+`)
 
 // sftpName is the name the files module gives an SFTP user it imports for
 // an FTP login into the account of a slug, which signs in after the slug

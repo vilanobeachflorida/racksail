@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net/http"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +19,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -308,7 +308,7 @@ func checkDirectives(content string) error {
 	return nil
 }
 
-var serialPattern = regexp.MustCompile(`serial: ([0-9]+|none)`)
+var serialPattern = lazyregexp.New(`serial: ([0-9]+|none)`)
 
 // zoneSerial asks Knot DNS which serial it serves for a zone: none when it
 // couldn't load the zone, and known false when it isn't configured.
@@ -691,7 +691,7 @@ type ChallengeInput struct {
 	Remove bool   `json:"remove,omitempty" doc:"Take the record away again"`
 }
 
-var challengeValue = regexp.MustCompile(`^[A-Za-z0-9_+/=-]{1,255}$`)
+var challengeValue = lazyregexp.New(`^[A-Za-z0-9_+/=-]{1,255}$`)
 
 // Validate implements agent.Input.
 func (in ChallengeInput) Validate() error {

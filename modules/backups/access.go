@@ -26,6 +26,9 @@ type backupKey struct {
 	Previous    string
 	Fingerprint string
 	Recipient   string
+	// Counted are the destinations the key's status counts as opening
+	// with it, once the key was reconciled since it last changed.
+	Counted []store.ID
 }
 
 // currentKey reads the backup key, answering backups.no_key until the key
@@ -47,6 +50,9 @@ func currentKey(ctx context.Context, rd store.Reader, sec secrets.Reader) (backu
 		return backupKey{}, fmt.Errorf("reading the backup key: %w", err)
 	}
 	out := backupKey{ID: k.ID, Key: string(value), Fingerprint: k.Spec.Fingerprint, Recipient: k.Spec.Recipient}
+	if k.Status.ObservedGeneration == k.Generation {
+		out.Counted = k.Status.Destinations
+	}
 	if k.Spec.Previous != "" {
 		if prev, err := sec.Get(ctx, secrets.Ref(k.Spec.Previous)); err == nil {
 			out.Previous = string(prev)

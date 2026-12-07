@@ -208,7 +208,7 @@ func (m *Module) runBuildJob(ctx context.Context, job *jobs.Job, raw json.RawMes
 	}, BuildEvent{Hash: args.Hash, Job: job.ID, Seconds: result.Seconds})
 
 	r.Progress(3, 4, "Switching to the new build")
-	if err := m.activateHash(ctx, obj.ID, args, r); err != nil {
+	if err := m.activateHash(ctx, job.ID, obj.ID, args, r); err != nil {
 		return nil, err
 	}
 	r.Progress(4, 4, "Done")
@@ -333,7 +333,7 @@ func (m *Module) followEvery() time.Duration {
 // activateHash switches every recipe that asks for the hash to its new
 // build. What happens to the recipe the job was started for is the job's
 // outcome, in its log; the others are recorded in their own statuses.
-func (m *Module) activateHash(ctx context.Context, own store.ID, args buildArgs, r jobs.Reporter) error {
+func (m *Module) activateHash(ctx context.Context, job, own store.ID, args buildArgs, r jobs.Reporter) error {
 	svc := m.services()
 	var ids []store.ID
 	if err := eachRecipe(ctx, svc.Store, func(o *store.Object[RecipeSpec, RecipeStatus]) {
@@ -343,7 +343,7 @@ func (m *Module) activateHash(ctx context.Context, own store.ID, args buildArgs,
 	}); err != nil {
 		return err
 	}
-	err := m.activate(ctx, own, args.Hash, args.Replace, func(level slog.Level, msg string) { r.Log(level, msg) })
+	err := m.activate(ctx, job, own, args.Hash, args.Replace, func(level slog.Level, msg string) { r.Log(level, msg) })
 	bg := auth.WithActor(context.WithoutCancel(ctx), auth.System("builder"))
 	for _, id := range ids {
 		quiet := func(level slog.Level, msg string) {
@@ -351,7 +351,7 @@ func (m *Module) activateHash(ctx context.Context, own store.ID, args buildArgs,
 				svc.Log.Warn(msg, "recipe", id)
 			}
 		}
-		if err := m.activate(bg, id, args.Hash, args.Replace, quiet); err != nil && svc.Log != nil {
+		if err := m.activate(bg, job, id, args.Hash, args.Replace, quiet); err != nil && svc.Log != nil {
 			svc.Log.Warn("switching a recipe to the build it shares", "recipe", id, "error", err)
 		}
 	}
@@ -362,7 +362,7 @@ func (m *Module) activateHash(ctx context.Context, own store.ID, args buildArgs,
 // the reconcile its build job stands in for. A rebuild restarts what runs
 // on the recipe although its link stays, since its bundle was replaced in
 // place; the agent restarts only what may run on the recipe.
-func (m *Module) activate(ctx context.Context, id store.ID, hash string, replaced bool, log func(slog.Level, string)) error {
+func (m *Module) activate(ctx context.Context, job, id store.ID, hash string, replaced bool, log func(slog.Level, string)) error {
 	svc := m.services()
 	unlock, err := m.recipeLocks.lock(ctx, string(id))
 	if err != nil {
@@ -379,6 +379,13 @@ func (m *Module) activate(ctx context.Context, id store.ID, hash string, replace
 	if obj.Deleted() || obj.Spec.Hash() != hash {
 		log(slog.LevelInfo, "the recipe changed while it was built; its next reconcile switches to what it asks for now")
 		return nil
+	}
+	if b := obj.Status.Build; b != nil && b.Job == job && b.pending() {
+		// The recipe recorded that it shares the build after the job
+		// recorded that the build succeeded. The job runs until it has
+		// switched every recipe of the hash, so working the status out
+		// would take the build to be running still.
+		b.State, b.Finished, b.Message, b.Code, b.Params = BuildSucceeded, time.Now().UTC(), "", "", nil
 	}
 	facts, err := agent.GetFacts.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{Owner: id})
 	if err != nil {

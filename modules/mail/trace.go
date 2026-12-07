@@ -1,12 +1,12 @@
 package mail
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -62,15 +62,15 @@ type TraceEvent struct {
 var traceUnits = []string{"postfix@-.service", "postfix.service", "rspamd.service", "cyrus-imapd.service"}
 
 var (
-	queueLine   = regexp.MustCompile(`^([0-9A-Za-z]{6,20}): (.+)$`)
-	rspamdQueue = regexp.MustCompile(`qid: <([0-9A-Za-z]{6,20})>`)
-	rspamdMID   = regexp.MustCompile(`id: <([^>]{1,500})>`)
-	rspamdScore = regexp.MustCompile(`\(default: [TF] \(([^)]+)\): \[(-?[0-9.]+)/(-?[0-9.]+)\] \[([^\]]*)\]`)
-	logField    = regexp.MustCompile(`([a-z_]+)=(<[^>]*>|[^,\s]+)`)
-	statusLine  = regexp.MustCompile(`status=([a-z]+)(?: \((.*)\))?$`)
-	noQueue     = regexp.MustCompile(`^NOQUEUE: reject: \S+ from (\S+): (.*?); from=<([^>]*)> to=<([^>]*)>`)
-	toField     = regexp.MustCompile(`\bto=<([^>]*)>`)
-	rspamdRcpts = regexp.MustCompile(`\b(mime_rcpts|rcpts): <[^>]*>`)
+	queueLine   = lazyregexp.New(`^([0-9A-Za-z]{6,20}): (.+)$`)
+	rspamdQueue = lazyregexp.New(`qid: <([0-9A-Za-z]{6,20})>`)
+	rspamdMID   = lazyregexp.New(`id: <([^>]{1,500})>`)
+	rspamdScore = lazyregexp.New(`\(default: [TF] \(([^)]+)\): \[(-?[0-9.]+)/(-?[0-9.]+)\] \[([^\]]*)\]`)
+	logField    = lazyregexp.New(`([a-z_]+)=(<[^>]*>|[^,\s]+)`)
+	statusLine  = lazyregexp.New(`status=([a-z]+)(?: \((.*)\))?$`)
+	noQueue     = lazyregexp.New(`^NOQUEUE: reject: \S+ from (\S+): (.*?); from=<([^>]*)> to=<([^>]*)>`)
+	toField     = lazyregexp.New(`\bto=<([^>]*)>`)
+	rspamdRcpts = lazyregexp.New(`\b(mime_rcpts|rcpts): <[^>]*>`)
 )
 
 // ParseTrace groups log lines into messages, newest first.

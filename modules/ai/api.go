@@ -711,7 +711,7 @@ func (m *Module) decide(ctx context.Context, svc *modules.Services, actor *auth.
 	case call.Name == toolShell:
 		result = m.runShell(assistant, svc, c.ID, call, result)
 	default:
-		tool, ok := m.chat.cat.Tool(m.chat.apiDoc(), call.Name)
+		tool, ok := m.chat.tool(call.Name)
 		if !ok {
 			result.Tool.State, result.Text = CallFailed, "The tool isn't there any more."
 			break

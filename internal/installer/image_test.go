@@ -2,9 +2,18 @@ package installer
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"os"
+	"path"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -282,7 +291,12 @@ func TestFindAnswersAtBootWaitsForTheNetwork(t *testing.T) {
 		time.Sleep(30 * time.Millisecond)
 		m.SetDownload(url, []byte(answersYAML))
 	}()
-	w := BootWait{Every: 5 * time.Millisecond, Network: 10 * time.Second, Retrying: func(err error) { told = append(told, err.Error()) }}
+	w := BootWait{Every: 5 * time.Millisecond, Network: 10 * time.Second, Retrying: func(err error, left time.Duration) {
+		told = append(told, err.Error())
+		if left <= 0 || left > 10*time.Second {
+			t.Errorf("tried for %s more", left)
+		}
+	}}
 	data, source, err := FindAnswersAtBoot(ctx, m.Backend(), cmdline, w)
 	<-answered
 	if err != nil || string(data) != answersYAML || source != url {
@@ -292,9 +306,26 @@ func TestFindAnswersAtBootWaitsForTheNetwork(t *testing.T) {
 		t.Errorf("the console was told %q", told)
 	}
 
+	// The console is told again when the reason turns from a network
+	// that isn't up to a server that answered, but not for every try.
+	told = nil
+	other := installerMachine(t)
+	other.SetDownload(url, []byte(answersYAML))
+	unreachable := &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ENETUNREACH)}
+	other.FailNext("packages.fetch", url, fmt.Errorf("downloading %s: %w", url, unreachable))
+	other.FailNext("packages.fetch", url, fmt.Errorf("downloading %s: %w", url, unreachable))
+	other.FailNext("packages.fetch", url, fmt.Errorf("downloading %s: 404 Not Found", url))
+	other.FailNext("packages.fetch", url, fmt.Errorf("downloading %s: 404 Not Found", url))
+	if data, _, err := FindAnswersAtBoot(ctx, other.Backend(), cmdline, w); err != nil || string(data) != answersYAML {
+		t.Fatalf("answers after the network and the server came round: %q, %v", data, err)
+	}
+	if len(told) != 2 || !strings.Contains(told[0], "network is unreachable") || !strings.Contains(told[1], "404 Not Found") {
+		t.Errorf("the console was told %q", told)
+	}
+
 	// A URL that never answers is an error once the wait is over, and one
 	// that isn't https is refused at once.
-	other := installerMachine(t)
+	other = installerMachine(t)
 	start := time.Now()
 	if _, _, err := FindAnswersAtBoot(ctx, other.Backend(), cmdline, BootWait{Every: time.Millisecond, Network: 20 * time.Millisecond}); err == nil {
 		t.Error("a URL that never answers")
@@ -304,6 +335,104 @@ func TestFindAnswersAtBootWaitsForTheNetwork(t *testing.T) {
 	}
 	if _, _, err := FindAnswersAtBoot(ctx, other.Backend(), "racksail.answers=http://deploy.example.test/a.yaml", BootWait{Every: time.Hour, Network: time.Hour}); err == nil {
 		t.Error("a plain http URL")
+	}
+}
+
+// A volume that can't be read right after the machine starts, as when the
+// mount fails that moment, is read again until the machine has been up for
+// AnswersSettle; past it, why it couldn't be read is returned. Each
+// installer mounts it at a directory of its own, which it removes after.
+func TestFindAnswersAtBootReadsAVolumeAgain(t *testing.T) {
+	ctx := context.Background()
+	if path.Dir(answersMount) != "/run/racksail/answers" || path.Base(answersMount) != strconv.Itoa(os.Getpid()) {
+		t.Errorf("the answers volume is mounted at %s", answersMount)
+	}
+	stick := system.Disk{
+		Name: "sdu", Path: "/dev/sdu", Model: "SIM USB", Serial: "SIMUSB4", SizeBytes: 8 * 1000 * 1000 * 1000, Transport: "usb", Removable: true,
+		FSType: "vfat", Label: "RACKSAIL", UUID: "5555-ABCD",
+	}
+	m := installerMachine(t)
+	b := m.Backend()
+	if err := simWrite(ctx, b.Files, "/proc/uptime", []byte("4.25 3.10\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.AddDisk(stick); err != nil {
+		t.Fatal(err)
+	}
+	if err := simWrite(ctx, b.Files, answersMount+"/"+AnswersFile, []byte(answersYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	busy := fmt.Errorf("mounting %s: mount: %s: /dev/sdu already mounted: %w", answersMount, answersMount, system.ErrExists)
+	m.FailNext("mounts.mount", answersMount, busy)
+	m.FailNext("mounts.mount", answersMount, busy)
+	data, source, err := FindAnswersAtBoot(ctx, b, "", BootWait{Every: 5 * time.Millisecond})
+	if err != nil || string(data) != answersYAML || source != "/dev/sdu" {
+		t.Fatalf("a mount that failed at first: %q, %q, %v", data, source, err)
+	}
+
+	other := installerMachine(t)
+	if err := simWrite(ctx, other.Backend().Files, "/proc/uptime", []byte("19.99 3.10\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.AddDisk(stick); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	data, source, err = FindAnswersAtBoot(ctx, other.Backend(), "", BootWait{Every: time.Millisecond})
+	if err == nil || !strings.Contains(err.Error(), "has no answers.yaml") || source != "/dev/sdu" || data != nil {
+		t.Errorf("a stick without the file: %q, %q, %v", data, source, err)
+	}
+	if waited := time.Since(start); waited > 5*time.Second {
+		t.Errorf("waited %s past the settle time", waited)
+	}
+	if _, err := other.Backend().Files.Stat(ctx, answersMount); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the mount point was left behind: %v", err)
+	}
+	mounts, _ := other.Backend().Mounts.List(ctx)
+	for _, mt := range mounts {
+		if mt.Source == "/dev/sdu" {
+			t.Errorf("the stick is still mounted at %s", mt.Target)
+		}
+	}
+}
+
+// Waiting for the network is only said to be what the installer does when
+// no server answered.
+func TestNetworkDown(t *testing.T) {
+	dial := func(err error) error {
+		return &url.Error{Op: "Get", URL: "https://deploy.example.test/web1.yaml", Err: &net.OpError{Op: "dial", Net: "tcp", Err: err}}
+	}
+	for name, c := range map[string]struct {
+		err  error
+		down bool
+	}{
+		"no route":         {dial(os.NewSyscallError("connect", syscall.ENETUNREACH)), true},
+		"no host route":    {dial(os.NewSyscallError("connect", syscall.EHOSTUNREACH)), true},
+		"no address yet":   {dial(os.NewSyscallError("connect", syscall.EADDRNOTAVAIL)), true},
+		"no name server":   {dial(&net.DNSError{Err: "server misbehaving", Name: "deploy.example.test", IsTemporary: true}), true},
+		"slow":             {dial(os.ErrDeadlineExceeded), true},
+		"unknown name":     {dial(&net.DNSError{Err: "no such host", Name: "deploy.example.test", IsNotFound: true}), false},
+		"refused":          {dial(os.NewSyscallError("connect", syscall.ECONNREFUSED)), false},
+		"not found":        {errors.New("downloading https://deploy.example.test/web1.yaml: 404 Not Found"), false},
+		"untrusted":        {&url.Error{Op: "Get", URL: "https://deploy.example.test/web1.yaml", Err: &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}}, false},
+		"handshake failed": {&url.Error{Op: "Get", URL: "https://deploy.example.test/web1.yaml", Err: &net.OpError{Op: "remote error", Err: errors.New("tls: handshake failure")}}, false},
+		"simulated":        {fmt.Errorf("downloading https://deploy.example.test/web1.yaml: %w", system.ErrNotFound), false},
+	} {
+		if got := NetworkDown(fmt.Errorf("fetching the answers: %w", c.err)); got != c.down {
+			t.Errorf("%s: NetworkDown(%v) = %v", name, c.err, got)
+		}
+	}
+	unreachable := dial(os.NewSyscallError("connect", syscall.ENETUNREACH))
+	if got := RetryingAnswers(unreachable, 2*time.Minute-3*time.Millisecond); !strings.Contains(got, "network is unreachable. The network may still be coming up, so the installer tries again for 2 minutes.") {
+		t.Errorf("a network that isn't up: %q", got)
+	}
+	if got := RetryingAnswers(errors.New("downloading https://deploy.example.test/web1.yaml: 404 Not Found"), 95*time.Second); !strings.Contains(got, "404 Not Found. The server answered, so the network is up; the installer tries again for 95 seconds") {
+		t.Errorf("a server that answered: %q", got)
+	}
+	for d, want := range map[time.Duration]string{time.Minute: "a minute", 2 * time.Minute: "2 minutes", time.Second: "a second", 90 * time.Second: "90 seconds", 1500 * time.Millisecond: "2 seconds"} {
+		if got := HumanDuration(d); got != want {
+			t.Errorf("HumanDuration(%s) = %q, want %q", d, got, want)
+		}
 	}
 }
 

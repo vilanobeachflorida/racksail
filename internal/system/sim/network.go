@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"context"
 	"path"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -241,7 +241,7 @@ func (n simNetwork) Routes(ctx context.Context) ([]system.Route, error) {
 	return slices.Clone(m.routes), nil
 }
 
-var networkdFilePattern = regexp.MustCompile(`^50-racksail[A-Za-z0-9._-]*\.(network|netdev|link)$`)
+var networkdFilePattern = lazyregexp.New(`^50-racksail[A-Za-z0-9._-]*\.(network|netdev|link)$`)
 
 func (n simNetwork) ApplyConfig(ctx context.Context, files map[string][]byte) error {
 	n.m.delay(ctx, opNetwork, 0)
@@ -298,7 +298,7 @@ func (n simNetwork) Hostname(ctx context.Context) (string, error) {
 	return m.hostname, nil
 }
 
-var hostnamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+var hostnamePattern = lazyregexp.New(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 func (n simNetwork) SetHostname(ctx context.Context, name string) error {
 	if !hostnamePattern.MatchString(name) {
@@ -316,6 +316,25 @@ func (n simNetwork) SetHostname(ctx context.Context, name string) error {
 	m.facts.Hostname = name
 	m.sysctl["kernel.hostname"] = name
 	return m.writeFile("/etc/hostname", []byte(name+"\n"), 0o644, system.Owner{})
+}
+
+// hostsName is the fully qualified name /etc/hosts gives the hostname, as
+// hostname --fqdn finds it there: the first name of the first line that
+// has the hostname among its names. It is empty when no line does, and the
+// name the machine was made with stands. The caller holds m.mu.
+func (m *Machine) hostsName() string {
+	n, ok := m.files[system.HostsFile]
+	if !ok || !n.mode.IsRegular() {
+		return ""
+	}
+	for line := range strings.Lines(string(n.data)) {
+		line, _, _ = strings.Cut(line, "#")
+		fields := strings.Fields(line)
+		if len(fields) > 1 && slices.ContainsFunc(fields[1:], func(name string) bool { return strings.EqualFold(name, m.hostname) }) {
+			return fields[1]
+		}
+	}
+	return ""
 }
 
 type simSysctl struct{ m *Machine }

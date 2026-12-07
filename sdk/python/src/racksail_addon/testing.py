@@ -420,8 +420,10 @@ class FakePanel:
         if out["op"] in ("create", "update") and "diff" not in out:
             before = None if out["op"] == "create" else out.get("before")
             out["diff"] = diff(before, out.get("after"))
-        if state and "state" not in out:
-            out["state"] = state
+        # A change's state is how far carrying it out got, which only an
+        # applied change set's changes have: all of them are in place.
+        if state == "applied" and "state" not in out:
+            out["state"] = "done"
         return out
 
     def change_set(self, *changes, effects=(), title="", state="planned", actor=None):

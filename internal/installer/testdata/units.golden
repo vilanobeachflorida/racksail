@@ -79,14 +79,29 @@ SocketMode=0660
 [Install]
 WantedBy=sockets.target
 
+### racksail-addons.socket
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Racksail panel socket for add-ons
+Documentation=https://github.com/vilanobeachflorida/racksail
+
+[Socket]
+ListenStream=/run/racksail/addons.sock
+SocketMode=0666
+Service=racksail-panel.service
+
+[Install]
+WantedBy=sockets.target
+
 ### racksail-panel.service
 # Managed by Racksail. Changes made here are overwritten.
 
 [Unit]
 Description=Racksail panel
 Documentation=https://github.com/vilanobeachflorida/racksail
-Requires=racksail-panel.socket
-After=network-online.target racksail-agent.service racksail-panel.socket
+Requires=racksail-panel.socket racksail-addons.socket
+After=network-online.target racksail-agent.service racksail-panel.socket racksail-addons.socket
 Wants=network-online.target racksail-agent.service
 
 [Service]

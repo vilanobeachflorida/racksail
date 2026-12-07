@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -53,7 +53,7 @@ func configServices() []hooks.ConfigService {
 }
 
 var (
-	poolKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_.]*(\[[A-Za-z0-9_.]{1,64}\])?$`)
+	poolKeyPattern = lazyregexp.New(`^[a-z][a-z0-9_.]*(\[[A-Za-z0-9_.]{1,64}\])?$`)
 	// poolOrder is the order the pool's own settings are written in;
 	// settings hooks add follow, sorted.
 	poolOrder = []string{

@@ -12,13 +12,17 @@ import (
 // takes, and returns what it answers with.
 type Method func(ctx context.Context, settings, input json.RawMessage) (any, error)
 
-// Capability names, as the manifest lists them under provides.
+// Capability names, as the manifest lists them under provides, of the
+// capabilities with typed helpers. Others, such as importer, take Provide
+// and the bodies spec/addon-protocol.json describes.
 const (
 	CapabilityDNS          = "dns"
 	CapabilityAuthProvider = "auth-provider"
 	CapabilityMFA          = "mfa"
 	CapabilityNotifier     = "notifier"
+	CapabilityAI           = "ai"
 	CapabilityBilling      = "billing"
+	CapabilityFailoverIP   = "failover-ip"
 )
 
 // DNSRecord is a record as a DNS provider holds it.

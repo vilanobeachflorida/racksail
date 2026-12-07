@@ -10,7 +10,7 @@ Thanks for helping. Bug reports, documentation, translations, recipes and code a
 
 ## Setting up
 
-You need Go 1.27, Node.js 22.22.2 or later with npm (24.15 or later on Node.js 24), Python 3.11 or later for the Python add-on SDK's tests, PHP 8.1 or later for the FOSSBilling server manager's tests, git and make, on macOS or Linux. macOS's own `python3` is 3.9, which is too old: install a newer one, with Homebrew, uv or pyenv, or name it with `make check PYTHON=/path/to/python3`.
+You need Go 1.27, Node.js 22.23.4 or later with npm (24.15 or later on Node.js 24), Python 3.11 or later for the Python add-on SDK's tests, PHP 8.1 or later for the FOSSBilling server manager's tests, git and make, on macOS or Linux. macOS's own `python3` is 3.9, which is too old: install a newer one, with Homebrew, uv or pyenv, or name it with `make check PYTHON=/path/to/python3`.
 
 ```sh
 git clone https://github.com/vilanobeachflorida/racksail.git
@@ -28,7 +28,7 @@ make dev
 make check
 ```
 
-It runs gofmt, go vet and staticcheck (for darwin and Linux), builds for darwin, linux/amd64 and linux/arm64, the Go tests, and the UI's type check, lint, tests and build. A pull request needs it to pass on Linux and macOS. CI also runs `make test-race` and `make docs`.
+It runs gofmt, go vet and staticcheck (for darwin and Linux), builds for darwin, linux/amd64 and linux/arm64, the Go tests, the UI's type check, lint, tests and build, the add-on SDKs' tests, the official add-ons' vet, staticcheck and tests, the FOSSBilling server manager's tests and the end-to-end suites' own tools. A pull request needs it to pass on Linux and macOS. CI also runs more, such as `make test-race`, the end-to-end suites, the budgets and `make docs`; [Developing Racksail](https://vilanobeachflorida.github.io/racksail/architecture/development/#check-your-work) lists all of it, and `make help` lists every target.
 
 Other useful targets:
 
@@ -56,7 +56,7 @@ The full list is in [conventions.md](docs/architecture/conventions.md). The shor
 
 ## Licenses
 
-Code is licensed under the [GNU Affero General Public License v3.0 or later](LICENSE). Recipes in the official catalog are licensed under MIT, and the documentation under CC BY 4.0. By contributing, you agree that your contribution is licensed the same way. New dependencies need an OSI-approved license compatible with AGPL-3.0, and a reason.
+Code is licensed under the [GNU Affero General Public License v3.0 or later](LICENSE). Recipes in the official catalog are licensed under [MIT](catalog/LICENSE), and the documentation under [CC BY 4.0](docs/LICENSE). By contributing, you agree that your contribution is licensed the same way. New dependencies need an OSI-approved license compatible with AGPL-3.0, and a reason.
 
 ## Conduct
 

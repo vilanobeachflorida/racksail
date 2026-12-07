@@ -68,7 +68,7 @@ The installer runs on the screen and on the serial console at the same time, so 
 4. **Account**: the admin's login and password, with a strength meter, and their SSH keys, typed in or imported from a GitHub login. The password can stay empty when the admin signs in with keys alone. Also the server's name.
 5. **Review**: everything you chose, and the disks that will be erased. Nothing is changed before you confirm.
 
-The installer then installs Debian 13 from the first mirror that answers, sets up Racksail and its services, and installs the bootloader. When it's done, remove the USB stick and restart.
+The installer then installs Debian 13 from the first mirror that answers, moving on to the next one that answers when a mirror fails partway, sets up Racksail and its services, and installs the bootloader. When it's done, remove the USB stick and restart.
 
 ### When something fails
 

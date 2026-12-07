@@ -179,7 +179,7 @@ func TestEveryOperationHasHookPoints(t *testing.T) {
 		}
 	}
 
-	srv := api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}})
+	srv := api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}, Documented: true})
 	checked := 0
 	for _, op := range srv.Catalog() {
 		if !op.Mutating || op.Risk == store.RiskRead || op.Stream {

@@ -7,11 +7,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Where the service and the tool find what they need on a server.
@@ -223,9 +224,9 @@ type Account struct {
 }
 
 var (
-	localPattern  = regexp.MustCompile(`^[a-z0-9!#$%&'*+/=?^_{|}~-]+(\.[a-z0-9!#$%&'*+/=?^_{|}~-]+)*$`)
-	domainPattern = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	idPattern     = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}_[0-9a-z]{26}$`)
+	localPattern  = lazyregexp.New(`^[a-z0-9!#$%&'*+/=?^_{|}~-]+(\.[a-z0-9!#$%&'*+/=?^_{|}~-]+)*$`)
+	domainPattern = lazyregexp.New(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	idPattern     = lazyregexp.New(`^[a-z][a-z0-9]{0,15}_[0-9a-z]{26}$`)
 )
 
 // SplitAddress lowercases an address and splits it at its last @. ok is

@@ -17,7 +17,12 @@ export async function waitForQuota(request: APIRequestContext, wanted = 80): Pro
     if (Number.isNaN(remaining) || remaining >= enough) {
       return;
     }
-    // The bucket fills at a steady rate; a second or two is usually enough.
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    // The bucket fills at a steady rate, and RateLimit-Reset says in how
+    // many seconds it is full. Asking sooner spends what it gains: browsers
+    // that aren't signed in share their address's bucket, which refills by
+    // two a second, so two of them asking every second kept it short of
+    // half full for good.
+    const reset = Number(response.headers()["ratelimit-reset"]);
+    await new Promise((resolve) => setTimeout(resolve, 1_000 * (Number.isNaN(reset) ? 1 : Math.max(1, reset))));
   }
 }

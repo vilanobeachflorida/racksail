@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/addons/internal/catalogtest"
 	addon "github.com/vilanobeachflorida/racksail/sdk/go"
@@ -227,8 +228,117 @@ func TestValues(t *testing.T) {
 	if _, err := toCloudflare(addon.DNSRecordSet{Name: "example.com", Type: "MX"}, "mail.example.com"); err == nil {
 		t.Error("an MX record without its preference was taken")
 	}
-	if got := unquoteTXT(`"a\"b" "c\\d" "\065"`); got != `a"bc\dA` {
-		t.Errorf("unquoted %q", got)
+	if _, err := toCloudflare(addon.DNSRecordSet{Name: "example.com", Type: "CAA"}, `0 issue "\300"`); err == nil {
+		t.Error("a CAA value with an escape of no byte was taken")
+	}
+	if got, ok := unquoteTXT(`"a\"b" "c\\d" "\065"`); !ok || got != `a"bc\dA` {
+		t.Errorf("unquoted %q, %v", got, ok)
+	}
+}
+
+// TXT text goes to Cloudflare in strings of 255 bytes at most, cut between
+// characters, and comes back as it was, through the JSON the API speaks.
+func TestTXTText(t *testing.T) {
+	for _, text := range []string{
+		strings.Repeat("é", 200),
+		"x" + strings.Repeat("日本", 100),
+		strings.Repeat("ab", 127) + "🙂" + strings.Repeat("c", 300),
+		"v=DKIM1; k=rsa; " + strings.Repeat("p", 600),
+		"tab\there and a \x7f",
+		`a "quoted" \ text`,
+	} {
+		content := quoteTXT(text)
+		raw, err := json.Marshal(record{Type: "TXT", Content: content})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sent record
+		if err := json.Unmarshal(raw, &sent); err != nil || sent.Content != content {
+			t.Errorf("%q didn't survive JSON: %q", text, sent.Content)
+		}
+		got, ok := unquoteTXT(sent.Content)
+		if !ok || got != text {
+			t.Errorf("%q came back as %q, %v", text, got, ok)
+		}
+		for _, part := range txtStrings(t, content) {
+			if len(part) > 255 || !utf8.ValidString(part) {
+				t.Errorf("%q has a string of %d bytes, valid UTF-8 %v: %q", text, len(part), utf8.ValidString(part), part)
+			}
+		}
+	}
+	if got := quoteTXT("a\tb\"c"); got != `"a\009b\"c"` {
+		t.Errorf("quoted %q", got)
+	}
+	if got, ok := unquoteTXT("v=spf1 -all"); !ok || got != "v=spf1 -all" {
+		t.Errorf("unquoted content came back as %q, %v", got, ok)
+	}
+	for _, content := range []string{
+		`"line\010break"`, `"a\013b"`, `"nul\000"`, `"\300"`, `"\200"`, `"not closed`, `"a" b`, `" "`, `""`,
+	} {
+		if got, ok := unquoteTXT(content); ok {
+			t.Errorf("%s was read as %q, which isn't a value Racksail holds", content, got)
+		}
+	}
+}
+
+// txtStrings returns the bytes of each quoted string of a TXT record's
+// content.
+func txtStrings(t *testing.T, content string) []string {
+	t.Helper()
+	var out []string
+	for rest := content; rest != ""; rest = strings.TrimLeft(rest, " ") {
+		end := 1
+		for end < len(rest) && rest[end] != '"' {
+			if rest[end] == '\\' {
+				end++
+			}
+			end++
+		}
+		if end >= len(rest) {
+			t.Fatalf("%s isn't quoted strings", content)
+		}
+		text, ok := unquote(rest[:end+1])
+		if !ok {
+			t.Fatalf("%s isn't quoted strings", content)
+		}
+		out = append(out, text)
+		rest = rest[end+1:]
+	}
+	return out
+}
+
+// A record whose value Racksail can't hold is left out of the zone's
+// records, which the panel would otherwise refuse whole.
+func TestRecordsLeaveOutWhatCantBeHeld(t *testing.T) {
+	dns, fake := newFake(t)
+	fake.records["z1"] = append(fake.records["z1"],
+		record{ID: "t1", Name: "lines.example.com", Type: "TXT", Content: `"one\010two"`, TTL: 1},
+		record{ID: "t2", Name: "nul.example.com", Type: "TXT", Content: `"a\000b"`, TTL: 1},
+		record{ID: "t3", Name: "wide.example.com", Type: "TXT", Content: `"\300"`, TTL: 1},
+		record{ID: "t4", Name: "blank.example.com", Type: "TXT", Content: `" "`, TTL: 1},
+		record{ID: "t5", Name: "kept.example.com", Type: "TXT", Content: `"caf\195\169"`, TTL: 1},
+	)
+	recs, err := dns.Records("example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var txt []addon.DNSRecord
+	for _, r := range recs {
+		if r.Type == "TXT" && r.Name != "example.com" {
+			txt = append(txt, r)
+		}
+	}
+	if want := []addon.DNSRecord{{Name: "kept.example.com", Type: "TXT", Value: "café"}}; !slices.Equal(txt, want) {
+		t.Errorf("the TXT records are %v, want %v", txt, want)
+	}
+	// Setting the name's records replaces one left out.
+	if err := dns.SetRecords("example.com", addon.DNSRecordSet{Name: "lines.example.com", Type: "TXT", Values: []string{"one two"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range fake.records["z1"] {
+		if r.Name == "lines.example.com" && r.Content != `"one two"` {
+			t.Errorf("%+v is left beside the set's record", r)
+		}
 	}
 }
 

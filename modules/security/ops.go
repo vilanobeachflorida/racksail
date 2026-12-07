@@ -17,13 +17,13 @@ import (
 	"io"
 	"io/fs"
 	"path"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -53,9 +53,9 @@ func init() {
 }
 
 var (
-	slugPattern       = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}$`)
-	quarantinePattern = regexp.MustCompile(`^q[0-9a-f]{24}$`)
-	shaPattern        = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	slugPattern       = lazyregexp.New(`^[a-z][a-z0-9]{2,15}$`)
+	quarantinePattern = lazyregexp.New(`^q[0-9a-f]{24}$`)
+	shaPattern        = lazyregexp.New(`^[0-9a-f]{64}$`)
 )
 
 // checkRelative checks a path within an account's files.
