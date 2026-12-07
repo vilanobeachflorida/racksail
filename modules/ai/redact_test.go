@@ -158,11 +158,14 @@ func TestRedactorKeepsWhereSecretsAre(t *testing.T) {
 	r := newRedactor()
 	for _, text := range []string{
 		"racksail join --token-file /etc/racksail/join-token.txt",
+		"kube-apiserver --token-auth-file /etc/kubernetes/known-tokens-2026.csv",
+		"sync-tool --passwordfile /root/sync-password-2026.txt",
 		"mariadb --password-file /root/db-password-2026.txt",
 		"docker login --password-stdin registry.example.com",
 		"restic --password-env RESTIC_PASSWORD_2026_BACKUPS",
 		"https://example.com/posts?author=jane-doe-2026-writer&page=2",
 		"https://example.com/docs?authority=ca-2026-example-root",
+		"https://example.com/posts?authorName=jane-doe-2026-writer",
 	} {
 		if out := r.Text(text); out != text {
 			t.Errorf("%q became %q", text, out)
@@ -172,12 +175,14 @@ func TestRedactorKeepsWhereSecretsAre(t *testing.T) {
 		t.Errorf("what a flag or a parameter named went from later text: %s", out)
 	}
 	for text, secret := range map[string]string{
-		"tailscale up --auth-key hskey-auth-0123456789abcdef":        "hskey-auth-0123456789abcdef",
-		"racksail join --token=0123456789abcdef0123":                 "0123456789abcdef0123",
-		"https://example.com/feed?auth=0123456789abcdef0123":         "0123456789abcdef0123",
-		"https://example.com/feed?x-auth-key=fedcba9876543210fedc":   "fedcba9876543210fedc",
-		"https://example.com/feed?authKey=a1b2c3d4e5f6a7b8c9d0":      "a1b2c3d4e5f6a7b8c9d0",
-		"https://example.com/feed?access_token=z9y8x7w6v5u4t3s2r1q0": "z9y8x7w6v5u4t3s2r1q0",
+		"tailscale up --auth-key hskey-auth-0123456789abcdef":         "hskey-auth-0123456789abcdef",
+		"racksail join --token=0123456789abcdef0123":                  "0123456789abcdef0123",
+		"https://example.com/feed?auth=0123456789abcdef0123":          "0123456789abcdef0123",
+		"https://example.com/feed?x-auth-key=fedcba9876543210fedc":    "fedcba9876543210fedc",
+		"https://example.com/feed?authKey=a1b2c3d4e5f6a7b8c9d0":       "a1b2c3d4e5f6a7b8c9d0",
+		"https://example.com/feed?authcode=0f1e2d3c4b5a69788796":      "0f1e2d3c4b5a69788796",
+		"https://example.com/feed?authorization=QmFzaWMgYWxpY2UyMDI2": "QmFzaWMgYWxpY2UyMDI2",
+		"https://example.com/feed?access_token=z9y8x7w6v5u4t3s2r1q0":  "z9y8x7w6v5u4t3s2r1q0",
 	} {
 		if out := r.Text(text); strings.Contains(out, secret) || !strings.Contains(out, "[secret-") {
 			t.Errorf("%q became %q", text, out)

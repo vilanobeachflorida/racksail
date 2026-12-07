@@ -188,20 +188,23 @@ func (r *redactor) shapes(s string) string {
 }
 
 // flagNamesWhere says whether a flag names where a secret is, such as
-// --token-file or --password-stdin, rather than giving it.
+// --token-file, --passwordfile or --password-stdin, rather than giving
+// it.
 func flagNamesWhere(flag string) bool {
 	parts := strings.Split(strings.ToLower(flag), "-")
-	switch parts[len(parts)-1] {
-	case "file", "path", "dir", "fd", "env", "stdin":
+	last := parts[len(parts)-1]
+	switch last {
+	case "dir", "fd", "env", "stdin":
 		return true
 	}
-	return false
+	return strings.HasSuffix(last, "file") || strings.HasSuffix(last, "path")
 }
 
 // secretParam says whether a link's parameter holds a secret: one named
 // for a ticket, a token, a password, a secret, a signature or an API key,
-// or with auth as a word of its own, as auth, x-auth-key and authKey have
-// and author doesn't.
+// or with a word that starts with auth, as auth, x-auth-key, authKey and
+// authcode have, but for author and authority, which name a writer and a
+// certificate's issuer.
 func secretParam(name string) bool {
 	lower := strings.ToLower(name)
 	for _, w := range []string{"ticket", "token", "password", "passwd", "secret", "signature", "apikey", "api_key", "api-key"} {
@@ -210,7 +213,7 @@ func secretParam(name string) bool {
 		}
 	}
 	for _, w := range words(name) {
-		if w == "auth" || w == "authkey" || w == "authorization" {
+		if strings.HasPrefix(w, "auth") && (!strings.HasPrefix(w, "author") || strings.HasPrefix(w, "authoriz")) {
 			return true
 		}
 	}
