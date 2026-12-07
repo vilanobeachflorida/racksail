@@ -31,15 +31,8 @@ import { useApi } from "@/lib/api/context";
 import { AccountSelect } from "../account-select";
 import { filesKey, kindNames, type ShellSpec, type ShellStatus, useKeys } from "../api";
 import { useChange } from "../change";
-import {
-  FilesPage,
-  FilesScreen,
-  ListSkeleton,
-  m,
-  NoAccounts,
-  Section,
-  useAccountChoice,
-} from "../parts";
+import { NoAccounts } from "../no-accounts";
+import { FilesPage, FilesScreen, ListSkeleton, m, Section, useAccountChoice } from "../parts";
 import { keysFromText, keysToText } from "./sftp-users";
 import { useShellOf } from "./terminal";
 

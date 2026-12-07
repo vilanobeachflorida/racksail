@@ -14,19 +14,13 @@ import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { baseName, downloadUrl, parentOf, paths, saveText, useRefreshFiles, useText } from "../api";
-import {
-  FilesPage,
-  FilesScreen,
-  ListSkeleton,
-  m,
-  NoAccounts,
-  useAccountChoice,
-  useFailure,
-} from "../parts";
+import { FilesPage, FilesScreen, ListSkeleton, m, useAccountChoice, useFailure } from "../parts";
 
 // How the file differs from a snapshot loads when the person asks to
 // compare, with the snapshot picker's select.
 const ComparePanel = lazy(() => import("./compare"));
+// What it shows before there's an account loads only then.
+const NoAccounts = lazy(() => import("../no-accounts").then((m) => ({ default: m.NoAccounts })));
 
 /** /files/edit: a file in the code editor, and how it differs from a snapshot. */
 function Editor() {
@@ -157,7 +151,9 @@ function Editor() {
           onRetry={choice.refetch}
         />
       ) : !choice.account && !choice.isPending ? (
-        <NoAccounts />
+        <Suspense fallback={<ListSkeleton rows={4} />}>
+          <NoAccounts />
+        </Suspense>
       ) : path === "" ? (
         // An address without a file's path, which nothing would load.
         <EmptyState

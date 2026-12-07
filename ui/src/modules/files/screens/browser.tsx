@@ -100,15 +100,8 @@ import {
   useRefreshFiles,
   useTrash,
 } from "../api";
-import {
-  FilesPage,
-  FilesScreen,
-  ListSkeleton,
-  m,
-  NoAccounts,
-  useAccountChoice,
-  useFailure,
-} from "../parts";
+import { NoAccounts } from "../no-accounts";
+import { FilesPage, FilesScreen, ListSkeleton, m, useAccountChoice, useFailure } from "../parts";
 import { Preview } from "./preview";
 
 /** What a dialog of the file manager asks for. */
