@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
@@ -21,6 +23,11 @@ const themeLogo = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><
 
 // themePackage zips a theme with a logo, an icon and an error page.
 func themePackage(t *testing.T, id, name string) []byte {
+	t.Helper()
+	return themePackageWithLogo(t, id, name, themeLogo)
+}
+
+func themePackageWithLogo(t *testing.T, id, name, logo string) []byte {
 	t.Helper()
 	th := theme.Default()
 	th.ID, th.Name = id, name
@@ -34,7 +41,7 @@ func themePackage(t *testing.T, id, name string) []byte {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	for p, data := range map[string][]byte{
-		theme.ThemeFile: doc, "logo.svg": []byte(themeLogo), "icon.png": []byte("\x89PNG\r\n\x1a\nrest"), "error.html": []byte(page),
+		theme.ThemeFile: doc, "logo.svg": []byte(logo), "icon.png": []byte("\x89PNG\r\n\x1a\nrest"), "error.html": []byte(page),
 	} {
 		w, _ := zw.Create(p)
 		w.Write(data)
@@ -263,4 +270,136 @@ func (s *stack) atHost(host, method, path string) *http.Response {
 	data, _ := io.ReadAll(resp.Body)
 	resp.Body = io.NopCloser(bytes.NewReader(data))
 	return resp
+}
+
+// Anyone signed in lays out a theme as a catalog item. The files it refers
+// to are those named by hash, or else those of the themes in effect for
+// the person, the reseller's over the server's: their images and fonts,
+// and their templates only for who may read the theme.
+func TestThemeCatalogItemOverTheAPI(t *testing.T) {
+	ctx := context.Background()
+	s := newStack(t, RateLimit{})
+	server, err := s.themes.Upload(ctx, themePackage(t, "acme", "Acme"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resellerLogo := strings.Replace(themeLogo, "#01214F", "#7A1F1F", 1)
+	reseller, err := s.themes.Upload(ctx, themePackageWithLogo(t, "shop", "Shop", resellerLogo), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cara := store.NewID(identity.PrefixUser)
+	user, _ := json.Marshal(identity.UserSpec{Username: "cara", Name: "Cara"})
+	if err := s.store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		for scope, up := range map[store.Scope]*themes.ThemeUpload{store.ServerScope(): server, store.ResellerScope(s.reseller): reseller} {
+			raw, _ := json.Marshal(themes.ThemeSpec{Theme: up.Theme, Files: up.Files})
+			if err := tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: store.NewID("theme"), Kind: themes.Kind.Name(), Scope: scope}, Spec: raw}); err != nil {
+				return err
+			}
+		}
+		// A customer of the reseller's, who sees the reseller's theme.
+		return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: cara, Kind: identity.KindUser, Scope: store.AccountScope(s.account)}, Spec: user})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.actors["customer"] = &auth.Actor{Type: auth.ActorUser, ID: cara, Name: "cara", Source: auth.SourceUI}
+
+	request := func(files map[string]string) map[string]any {
+		return map[string]any{
+			"theme": server.Theme, "files": files, "summary": "Acme's colors", "categories": []string{"blue"}, "licenseClass": "open-source",
+			"maintainers": []map[string]string{{"name": "Ada", "github": "ada"}},
+		}
+	}
+	makeItem := func(actor string, body map[string]any) *http.Response {
+		t.Helper()
+		data, _ := json.Marshal(body)
+		return s.raw(actor, "POST", "/api/v1/themes/catalog-items", "application/json", data)
+	}
+	unpack := func(resp *http.Response) map[string]string {
+		t.Helper()
+		if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "application/zip" ||
+			resp.Header.Get("Content-Disposition") != `attachment; filename="acme-1.0.0.zip"` {
+			t.Fatalf("the item = %d %s %s %s", resp.StatusCode, resp.Header.Get("Content-Type"), resp.Header.Get("Content-Disposition"), bodyOf(resp))
+		}
+		data := []byte(bodyOf(resp))
+		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, f := range zr.File {
+			rc, err := f.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			content, _ := io.ReadAll(rc)
+			rc.Close()
+			out[strings.TrimPrefix(f.Name, "themes/acme/")] = string(content)
+		}
+		return out
+	}
+
+	// Whoever may read the server's theme gets all of its files.
+	item := unpack(makeItem("admin", request(nil)))
+	var names []string
+	for p := range item {
+		names = append(names, p)
+	}
+	slices.Sort(names)
+	if want := []string{"error.html", "icon.png", "icon.svg", "logo.svg", "recipe.yaml", "theme.yaml"}; !slices.Equal(names, want) {
+		t.Fatalf("the item holds %v, want %v", names, want)
+	}
+	if item["logo.svg"] != themeLogo || !strings.Contains(item["recipe.yaml"], "kind: theme") || !strings.Contains(item["recipe.yaml"], "summary: Acme's colors") {
+		t.Errorf("the item's logo is %q and its recipe\n%s", item["logo.svg"], item["recipe.yaml"])
+	}
+
+	// Everyone else gets the images and fonts the panel shows them, and
+	// names the template by its hash.
+	if resp := makeItem("nobody", request(nil)); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(bodyOf(resp), `"body.theme"`) ||
+		!strings.Contains(bodyOf(resp), "error.html") {
+		t.Errorf("a template they may not read = %d %s", resp.StatusCode, bodyOf(resp))
+	}
+	if item := unpack(makeItem("nobody", request(map[string]string{"error.html": server.Files["error.html"]}))); item["logo.svg"] != themeLogo {
+		t.Errorf("the logo of the server's theme = %q", item["logo.svg"])
+	}
+	// The reseller's customers get the reseller's files over the server's.
+	if item := unpack(makeItem("customer", request(map[string]string{"error.html": server.Files["error.html"]}))); item["logo.svg"] != resellerLogo {
+		t.Errorf("a customer's logo = %q, want the reseller's", item["logo.svg"])
+	}
+
+	for name, c := range map[string]struct {
+		body   map[string]any
+		status int
+		want   []string
+	}{
+		"a file the theme doesn't refer to": {
+			body: request(map[string]string{"other.svg": server.Files["logo.svg"]}), status: http.StatusUnprocessableEntity, want: []string{`"body.files"`, "other.svg"},
+		},
+		"a file the panel doesn't keep": {
+			body: request(map[string]string{"error.html": strings.Repeat("0", 64)}), status: http.StatusConflict, want: []string{string(themes.ErrFileMissing.Code)},
+		},
+		"what isn't a theme": {
+			body: func() map[string]any { b := request(nil); b["theme"] = map[string]any{"format": 1}; return b }(), status: http.StatusUnprocessableEntity,
+			want: []string{`"body.theme"`},
+		},
+		"an item a catalog refuses": {
+			body: func() map[string]any {
+				b := request(nil)
+				b["summary"], b["maintainers"] = " ", []map[string]string{{"name": "Ada"}}
+				return b
+			}(),
+			status: http.StatusUnprocessableEntity, want: []string{`"body.summary"`, `"body.maintainers"`, "GitHub"},
+		},
+	} {
+		resp := makeItem("admin", c.body)
+		if resp.StatusCode != c.status {
+			t.Errorf("%s = %d %s", name, resp.StatusCode, bodyOf(resp))
+			continue
+		}
+		for _, w := range c.want {
+			if !strings.Contains(bodyOf(resp), w) {
+				t.Errorf("%s: the answer doesn't say %s: %s", name, w, bodyOf(resp))
+			}
+		}
+	}
 }

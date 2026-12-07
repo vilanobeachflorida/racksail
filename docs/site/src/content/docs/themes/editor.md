@@ -1,9 +1,9 @@
 ---
 title: "The theme editor"
-description: "Edit a theme with a live preview on real screens and a contrast checker."
+description: "Edit a theme with a live preview on real screens and a contrast checker, export it and publish it in a catalog."
 ---
 
-The theme editor is in **Settings → Appearance → Theme editor**. It changes every token of a theme with a preview on real components in light and dark mode, shows what the panel would refuse before you save anything, and exports the result as a `theme.yaml`.
+The theme editor is in **Settings → Appearance → Theme editor**. It changes every token of a theme with a preview on real components in light and dark mode, shows what the panel would refuse before you save anything, exports the result as a `theme.yaml` and lays it out as a catalog item to publish.
 
 ## Start
 
@@ -35,7 +35,7 @@ Above the tabs, the editor lists everything the panel would refuse: fields that 
 
 The **contrast checker** below the preview lists every pair the panel checks, for each mode and for the console: the two colors, what the pair is used for, the ratio, the minimum and whether it passes. **Only failing checks** narrows the list to what needs fixing.
 
-Exporting stays off until every check passes.
+Exporting and making a catalog item stay off until every check passes.
 
 ## Export
 
@@ -49,3 +49,27 @@ racksail theme validate ./acme-theme
 ```
 
 Then zip the folder to install or share it. See [Theme format](../format/) for the files a package can hold and the rules they follow.
+
+## Publish to a catalog
+
+**Make catalog item** lays the theme out as an item of a catalog's themes and saves it as a zip archive named after the theme's ID and version. It asks for what every catalog item says besides the theme:
+
+- **Summary:** the one line the catalog lists the theme with, up to 160 characters, and a longer **Description** if you like.
+- **Categories:** up to 5, separated by commas, such as `dark, high-contrast`.
+- **Maintainers:** who looks after the item, at least one of them with a GitHub login, so problems reach someone.
+- **License class:** open source only for a license the Open Source Initiative approved; otherwise free to use or proprietary.
+- **Homepage** and **Source code:** web addresses, if there are any.
+
+The archive holds `themes/<id>/`: the `theme.yaml`, the files it refers to, the item's `recipe.yaml` and an `icon.svg` drawn in the theme's colors. The logos, fonts and templates come from the themes in effect for you, your reseller's and then the server's: their images and fonts, and their templates if you may read that theme's settings. The panel checks the theme as it checks every theme and the item as the catalog tool checks every item, and lists everything that keeps it out of a catalog at once. Nothing changes on the panel.
+
+Unpack the archive at the root of a catalog's directory: a fork of Racksail's [catalog](https://github.com/vilanobeachflorida/racksail/tree/main/catalog), to propose the theme in a pull request, or a catalog of your own, which the catalog tool checks, indexes and signs (see [Catalogs](../../recipes/catalogs/#catalogs-of-your-own)).
+
+A theme package with files of its own is laid out from its folder or zip archive, here into the catalog in `./my-catalog`:
+
+```sh
+racksail theme catalog-item ./acme-theme --out ./my-catalog \
+  --summary "Acme's blues, in both modes" --category blue \
+  --maintainer "Ada Lovelace <ada>" --license-class open-source
+```
+
+Over the API, `POST /api/v1/themes/catalog-items` (`racksail panel-theme catalog-item`) takes the theme as the JSON of its `theme.yaml`, the item's fields, and any of its files by the hashes [uploading its package](../overview/) answered with, and answers with the archive.

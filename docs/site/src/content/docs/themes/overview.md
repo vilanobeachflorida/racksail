@@ -80,4 +80,4 @@ The panel then puts it in a cascade layer above themes and below personal prefer
 
 ## Themes in catalogs
 
-Themes are one of the kinds of items catalogs distribute, alongside recipes and add-ons. A theme from a catalog goes through the same checks as one you import.
+Themes are one of the kinds of items catalogs distribute, alongside recipes and add-ons. A theme from a catalog goes through the same checks as one you import. To publish one, the theme editor's **Make catalog item**, or `racksail theme catalog-item` for a package folder, lays it out as an item ready to add to a catalog: see [Publish to a catalog](../editor/#publish-to-a-catalog).

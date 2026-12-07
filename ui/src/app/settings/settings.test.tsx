@@ -12,16 +12,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const api = fakeApi({
+const routes: Parameters<typeof fakeApi>[0] = {
   "GET /api/v1/jobs": () => json({ jobs: [] }),
   "GET /api/v1/events": () => json({ events: [] }),
-});
+};
 
-async function editor() {
+async function editor(more: Parameters<typeof fakeApi>[0] = {}) {
   const result = renderShell({
     modules: [],
     messages: shellMessages,
-    api,
+    api: fakeApi({ ...routes, ...more }),
     path: "/settings/appearance/theme",
   });
   await screen.findByRole("heading", { level: 1, name: "Theme editor" });
@@ -160,6 +160,102 @@ describe("the theme editor", () => {
     await waitFor(() => expect(click).toHaveBeenCalledTimes(2));
     expect((click.mock.contexts[1] as HTMLAnchorElement).download).toBe("racksail.yaml");
     expect(await (files[1] as Blob).text()).toMatch(/^id: racksail$/m);
+  });
+
+  it("makes the theme's catalog item, and says what keeps it out of a catalog", {
+    timeout: axeTimeout(1),
+  }, async () => {
+    const user = userEvent.setup();
+    const sent: Record<string, unknown>[] = [];
+    let refuse = false;
+    const files: Blob[] = [];
+    vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+      files.push(blob as Blob);
+      return "blob:item";
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const problem = (location: string, reason: string) => ({
+      location,
+      code: "core.bad_value",
+      message: `This value isn't valid: ${reason}.`,
+      params: { reason },
+    });
+    await editor({
+      "POST /api/v1/themes/catalog-items": async (request) => {
+        sent.push(await request.json());
+        if (refuse) {
+          return json(
+            {
+              type: "about:blank",
+              status: 422,
+              code: "core.invalid",
+              errors: [
+                problem(
+                  "body.theme",
+                  "assets.logoLight refers to logo.svg, which isn't in the package",
+                ),
+                problem("body.maintainers", "needs at least one maintainer with a GitHub account"),
+              ],
+            },
+            422,
+          );
+        }
+        return new Response(new Uint8Array([0x50, 0x4b, 3, 4]), {
+          headers: { "Content-Type": "application/zip" },
+        });
+      },
+    });
+
+    await user.click(screen.getByRole("button", { name: "Make catalog item" }));
+    let dialog = await screen.findByRole("dialog", { name: "Make a catalog item of Racksail" });
+    expect(await axeViolations(dialog)).toEqual([]);
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Summary" }),
+      "Racksail's own colors",
+    );
+    await user.type(within(dialog).getByRole("textbox", { name: "Categories" }), "blue, light");
+    expect(within(dialog).getByRole("textbox", { name: "Name of maintainer 1" })).toHaveValue(
+      "Racksail",
+    );
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "GitHub login of maintainer 1" }),
+      "@racksail",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Add a maintainer" }));
+    await user.type(within(dialog).getByRole("textbox", { name: "Name of maintainer 2" }), "Ada");
+    await user.click(within(dialog).getByRole("button", { name: "Make item" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(sent[0]).toMatchObject({
+      summary: "Racksail's own colors",
+      categories: ["blue", "light"],
+      licenseClass: "open-source",
+      maintainers: [{ name: "Racksail", github: "racksail" }, { name: "Ada" }],
+      theme: { id: "racksail", name: "Racksail" },
+    });
+    expect(sent[0]).not.toHaveProperty("files");
+    expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe(
+      `racksail-${builtinTheme("racksail").version}.zip`,
+    );
+    expect(files[0]?.size).toBe(4);
+    expect(await screen.findByText(/^Saved the catalog item of Racksail\./)).toBeInTheDocument();
+
+    refuse = true;
+    await user.click(screen.getByRole("button", { name: "Make catalog item" }));
+    dialog = await screen.findByRole("dialog", { name: "Make a catalog item of Racksail" });
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Summary" }),
+      "Racksail's own colors",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Make item" }));
+    const refused = await within(dialog).findByText("The theme can't be a catalog item yet");
+    expect(refused.closest('[role="alert"]')).toHaveTextContent(
+      /logo\.svg, which isn't in the package/,
+    );
+    expect(
+      within(dialog).getByText(/needs at least one maintainer with a GitHub account/),
+    ).toBeInTheDocument();
+    expect(click).toHaveBeenCalledTimes(1);
   });
 
   it("tries the theme on the whole panel until stopped or left", async () => {

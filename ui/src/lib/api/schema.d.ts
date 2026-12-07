@@ -17076,6 +17076,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/themes/catalog-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a theme's catalog item
+         * @description Lays out a theme as an item of a catalog's themes, ready to publish in a catalog: a zip archive of themes/<id>/ with the theme.yaml, the files it refers to, the item's recipe.yaml and an icon drawn in the theme's colors. Unpacked at the root of a catalog's directory, such as a copy of Racksail's own catalog, the item is in place for the catalog tool to check, index and sign. The theme is checked as the panel checks every theme and the item as the catalog tool checks every item, and the answer names every problem at once. Nothing changes on the panel.
+         */
+        post: operations["makeThemeCatalogItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/themes/packages": {
         parameters: {
             query?: never;
@@ -38454,6 +38474,12 @@ export interface components {
              */
             usedBytes?: number;
         };
+        Maintainer: {
+            /** @description The maintainer's GitHub login, such as octocat */
+            github?: string;
+            /** @description The maintainer's name */
+            name: string;
+        };
         Manifest: {
             /** @description What it offers to other modules and needs from them */
             capabilities?: components["schemas"]["Capabilities"];
@@ -50182,6 +50208,31 @@ export interface components {
             next?: string;
             /** @description The checks and restore tests, newest first */
             tests: components["schemas"]["BackupsTestRecord"][] | null;
+        };
+        ThemeCatalogItemRequest: {
+            /** @description Up to 5 categories the catalog files the theme under, in lowercase letters, digits and hyphens, such as dark or high-contrast */
+            categories?: string[] | null;
+            /** @description What the catalog says about the theme besides its summary */
+            description?: string;
+            /** @description Files the theme refers to, by their paths, each named by the hash the panel keeps it by, as uploading a theme package answers. Any other file the theme refers to is taken from the themes in effect for you, your reseller's and then the server's: their images and fonts, and their templates when you may read that theme. */
+            files?: {
+                [key: string]: string;
+            };
+            /** @description The theme's web page, an http or https address */
+            homepage?: string;
+            /**
+             * @description What the theme's license allows, as every item of a catalog says: open-source for a license the Open Source Initiative approved, free-to-use or proprietary
+             * @enum {string}
+             */
+            licenseClass: "open-source" | "free-to-use" | "proprietary";
+            /** @description Who looks after the item; at least one of them has a GitHub account, so problems reach someone */
+            maintainers: components["schemas"]["Maintainer"][] | null;
+            /** @description Where the theme's sources are, an http or https address */
+            source?: string;
+            /** @description The one line the catalog lists the theme with */
+            summary: string;
+            /** @description The theme, as the JSON of its theme.yaml */
+            theme: unknown;
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         ThemeSpec: {
@@ -102630,6 +102681,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnrollOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    makeThemeCatalogItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThemeCatalogItemRequest"];
+            };
+        };
+        responses: {
+            /** @description The item, as a zip archive */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
                 };
             };
             /** @description Error */

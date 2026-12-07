@@ -49,6 +49,8 @@ go run ./catalog/tool verify -dir public/ -public catalog.pub
 
 Serve `public/` from any web server. Keep `catalog.key` offline or in your CI's secrets; anyone who has it can publish items your panels will trust.
 
+There's no need to write a theme's item by hand: the [theme editor](../../themes/editor/#publish-to-a-catalog) and `racksail theme catalog-item` lay a theme out under `themes/<id>/` with its recipe and icon, checked as the catalog tool checks it.
+
 To add it to a panel, a server admin creates a catalog with its URL and the contents of `catalog.pub`:
 
 ```sh

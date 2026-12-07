@@ -102,7 +102,11 @@ export function useRefreshAt(at: number | null, queryKeys: readonly QueryKey[]) 
 
 /** Hands the person a JSON document to save, as a download. */
 export function saveJSON(name: string, data: unknown) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  saveBlob(name, new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+}
+
+/** Hands the person a file to save, as a download. */
+export function saveBlob(name: string, blob: Blob) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

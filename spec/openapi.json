@@ -41711,6 +41711,23 @@
         },
         "type": "object"
       },
+      "Maintainer": {
+        "additionalProperties": false,
+        "properties": {
+          "github": {
+            "description": "The maintainer's GitHub login, such as octocat",
+            "type": "string"
+          },
+          "name": {
+            "description": "The maintainer's name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "Manifest": {
         "additionalProperties": false,
         "properties": {
@@ -66786,6 +66803,76 @@
         },
         "required": [
           "tests"
+        ],
+        "type": "object"
+      },
+      "ThemeCatalogItemRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "categories": {
+            "description": "Up to 5 categories the catalog files the theme under, in lowercase letters, digits and hyphens, such as dark or high-contrast",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "description": {
+            "description": "What the catalog says about the theme besides its summary",
+            "type": "string"
+          },
+          "files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Files the theme refers to, by their paths, each named by the hash the panel keeps it by, as uploading a theme package answers. Any other file the theme refers to is taken from the themes in effect for you, your reseller's and then the server's: their images and fonts, and their templates when you may read that theme.",
+            "type": "object"
+          },
+          "homepage": {
+            "description": "The theme's web page, an http or https address",
+            "type": "string"
+          },
+          "licenseClass": {
+            "description": "What the theme's license allows, as every item of a catalog says: open-source for a license the Open Source Initiative approved, free-to-use or proprietary",
+            "enum": [
+              "open-source",
+              "free-to-use",
+              "proprietary"
+            ],
+            "type": "string"
+          },
+          "maintainers": {
+            "description": "Who looks after the item; at least one of them has a GitHub account, so problems reach someone",
+            "items": {
+              "$ref": "#/components/schemas/Maintainer"
+            },
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "source": {
+            "description": "Where the theme's sources are, an http or https address",
+            "type": "string"
+          },
+          "summary": {
+            "description": "The one line the catalog lists the theme with",
+            "maxLength": 160,
+            "type": "string"
+          },
+          "theme": {
+            "description": "The theme, as the JSON of its theme.yaml"
+          }
+        },
+        "required": [
+          "theme",
+          "summary",
+          "maintainers",
+          "licenseClass"
         ],
         "type": "object"
       },
@@ -169343,6 +169430,59 @@
         "x-racksail-permission": "storage.pool.create",
         "x-racksail-risk": "high",
         "x-racksail-step-up": true
+      }
+    },
+    "/api/v1/themes/catalog-items": {
+      "post": {
+        "description": "Lays out a theme as an item of a catalog's themes, ready to publish in a catalog: a zip archive of themes/\u003cid\u003e/ with the theme.yaml, the files it refers to, the item's recipe.yaml and an icon drawn in the theme's colors. Unpacked at the root of a catalog's directory, such as a copy of Racksail's own catalog, the item is in place for the catalog tool to check, index and sign. The theme is checked as the panel checks every theme and the item as the catalog tool checks every item, and the answer names every problem at once. Nothing changes on the panel.",
+        "operationId": "makeThemeCatalogItem",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThemeCatalogItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The item, as a zip archive"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Make a theme's catalog item",
+        "tags": [
+          "Themes"
+        ],
+        "x-racksail-risk": "read"
       }
     },
     "/api/v1/themes/packages": {

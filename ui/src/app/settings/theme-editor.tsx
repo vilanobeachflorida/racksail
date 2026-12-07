@@ -1,4 +1,15 @@
-import { Check, Download, Eye, EyeOff, Plus, RotateCcw, Trash2, Upload, X } from "lucide-react";
+import {
+  Check,
+  Download,
+  Eye,
+  EyeOff,
+  PackagePlus,
+  Plus,
+  RotateCcw,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
 import { type ChangeEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { type IntlShape, type MessageDescriptor, useIntl } from "react-intl";
 import { issueMessage } from "@/design/components/schema-form";
@@ -51,6 +62,7 @@ import {
 import type { SchemaIssue } from "@/lib/schema";
 import { messages } from "../messages";
 import { panelMessages, themeMessages as tm } from "../screens/messages";
+import { ThemeCatalogItemDialog } from "./theme-catalog-item";
 import { ThemePreview } from "./theme-preview";
 
 type Mode = "light" | "dark";
@@ -557,8 +569,8 @@ function issueLine(intl: IntlShape, issue: SchemaIssue): string {
 /**
  * The theme editor: change every token of a theme with a live preview on
  * real components in both modes and a contrast checker, start from a
- * built-in theme or an imported file, try it on the whole panel, and
- * export it as a theme.yaml for a theme package.
+ * built-in theme or an imported file, try it on the whole panel, export
+ * it as a theme.yaml for a theme package, and make its catalog item.
  */
 export default function ThemeEditor() {
   const intl = useIntl();
@@ -578,6 +590,7 @@ export default function ThemeEditor() {
   // leaves out (renderScopedCSS).
   const blocked = problems.length > 0 || schemaIssues.length > 0;
   const [stoppedTrying, setStoppedTrying] = useState(false);
+  const [makingItem, setMakingItem] = useState(false);
 
   useEffect(() => {
     if (!trying) {
@@ -711,6 +724,10 @@ export default function ThemeEditor() {
             <Download aria-hidden="true" />
             {t(tm.themeExportJSON)}
           </Button>
+          <Button variant="outline" disabled={blocked} onClick={() => setMakingItem(true)}>
+            <PackagePlus aria-hidden="true" />
+            {t(tm.themeMakeItem)}
+          </Button>
           <Button
             variant={trying ? "secondary" : "default"}
             disabled={!trying && blocked}
@@ -726,6 +743,7 @@ export default function ThemeEditor() {
         </div>
       </div>
 
+      <ThemeCatalogItemDialog theme={theme} open={makingItem} onOpenChange={setMakingItem} />
       {importErrors.length > 0 ? (
         <Alert tone="danger" title={t(tm.themeImportFailed)}>
           <ul className="list-disc ps-5">
