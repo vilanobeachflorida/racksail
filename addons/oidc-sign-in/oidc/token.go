@@ -177,8 +177,8 @@ func (c Claims) True(name string) bool {
 	return false
 }
 
-// time reads a NumericDate claim.
-func (c Claims) time(name string) (time.Time, bool) {
+// Time reads a NumericDate claim, such as exp or auth_time.
+func (c Claims) Time(name string) (time.Time, bool) {
 	var f float64
 	switch v := c[name].(type) {
 	case json.Number:
@@ -194,7 +194,7 @@ func (c Claims) time(name string) (time.Time, bool) {
 	if math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > 1<<40 {
 		return time.Time{}, false
 	}
-	return time.Unix(int64(f), 0), true
+	return time.Unix(int64(f), 0).UTC(), true
 }
 
 // Check validates an ID token's claims (OpenID Connect Core 1.0, section
@@ -211,14 +211,14 @@ func (c Claims) Check(issuer, clientID, nonce string, now time.Time) error {
 	if azp, ok := c["azp"]; (ok && azp != clientID) || (!ok && len(aud) > 1) {
 		return errors.New("oidc: the ID token was issued to another party")
 	}
-	exp, ok := c.time("exp")
+	exp, ok := c.Time("exp")
 	if !ok {
 		return errors.New("oidc: the ID token has no expiry")
 	}
 	if !now.Before(exp.Add(Leeway)) {
 		return errors.New("oidc: the ID token has expired")
 	}
-	if iat, ok := c.time("iat"); !ok || iat.After(now.Add(Leeway)) {
+	if iat, ok := c.Time("iat"); !ok || iat.After(now.Add(Leeway)) {
 		return errors.New("oidc: the ID token's issue time is missing or in the future")
 	}
 	if nonce == "" || c.String("nonce") != nonce {

@@ -110,6 +110,10 @@ type challenge struct {
 	// session is the session confirming it's the person through a
 	// provider's page steps up, which the way back doesn't carry either.
 	session store.ID
+	// started is when the browser left for a provider's page, and fresh
+	// says the provider was asked to have the person sign in again there.
+	started time.Time
+	fresh   bool
 	// failures counts wrong codes, so one challenge can't be used to guess
 	// forever.
 	failures int

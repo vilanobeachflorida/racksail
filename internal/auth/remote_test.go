@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 // caller answers like an add-on would, through JSON.
@@ -57,6 +58,72 @@ func TestRemoteRedirectProviders(t *testing.T) {
 	silent, _ := RemoteIdentityProvider(ctx, caller{MethodDescribe: `{"method":"redirect"}`, MethodComplete: `{}`})
 	if _, err := silent.(RedirectProvider).Complete(ctx, nil, "", nil); err == nil {
 		t.Error("an answer with neither identity nor refusal was taken")
+	}
+}
+
+// sent records what an add-on was sent, by method, and answers as caller
+// does.
+type sent struct {
+	caller
+	calls map[string]string
+}
+
+func (s *sent) Call(ctx context.Context, method string, in, out any) error {
+	raw, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	s.calls[method] = string(raw)
+	return s.caller.Call(ctx, method, in, out)
+}
+
+// Only a provider that says it takes fresh is asked for a new sign-in, as
+// add-ons built before it refuse what they don't know, and its identity
+// says when the person signed in.
+func TestRemoteFreshSignIns(t *testing.T) {
+	ctx := context.Background()
+	answers := caller{
+		MethodBegin:    `{"redirect":"https://id.example.com/authorize","state":"c2F2ZWQ="}`,
+		MethodComplete: `{"identity":{"subject":"sub-1","signedInAt":"2026-12-06T10:00:00Z"}}`,
+	}
+	plain := &sent{caller: caller{MethodDescribe: `{"method":"redirect"}`}, calls: map[string]string{}}
+	for k, v := range answers {
+		plain.caller[k] = v
+	}
+	ip, err := RemoteIdentityProvider(ctx, plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ip.(FreshRedirectProvider); ok {
+		t.Fatal("a provider that didn't say it takes fresh can be asked for a new sign-in")
+	}
+	if _, _, err := ip.(RedirectProvider).Begin(ctx, "https://panel.example.com/callback"); err != nil || plain.calls[MethodBegin] != `{"callback":"https://panel.example.com/callback"}` {
+		t.Errorf("begin sent %s, %v", plain.calls[MethodBegin], err)
+	}
+
+	fresh := &sent{caller: caller{MethodDescribe: `{"method":"redirect","fresh":true}`}, calls: map[string]string{}}
+	for k, v := range answers {
+		fresh.caller[k] = v
+	}
+	ip, err = RemoteIdentityProvider(ctx, fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp, ok := ip.(FreshRedirectProvider)
+	if !ok {
+		t.Fatalf("a provider that takes fresh came back as %T", ip)
+	}
+	to, state, err := fp.BeginFresh(ctx, "https://panel.example.com/callback")
+	if err != nil || to != "https://id.example.com/authorize" || string(state) != "saved" ||
+		fresh.calls[MethodBegin] != `{"callback":"https://panel.example.com/callback","fresh":true}` {
+		t.Errorf("a fresh begin = %q %q %v, sent %s", to, state, err, fresh.calls[MethodBegin])
+	}
+	if _, _, err := fp.Begin(ctx, "https://panel.example.com/callback"); err != nil || fresh.calls[MethodBegin] != `{"callback":"https://panel.example.com/callback"}` {
+		t.Errorf("an ordinary begin sent %s, %v", fresh.calls[MethodBegin], err)
+	}
+	id, err := fp.Complete(ctx, state, "https://panel.example.com/callback", nil)
+	if err != nil || !id.SignedInAt.Equal(time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)) {
+		t.Errorf("complete = %+v, %v", id, err)
 	}
 }
 

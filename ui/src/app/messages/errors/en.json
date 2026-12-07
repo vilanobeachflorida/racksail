@@ -63,6 +63,7 @@
   "error.auth.locked": "Too many failed sign-ins for this user. Try again in {minutes, plural, one {# minute} other {# minutes}}, or sign in with a passkey.",
   "error.auth.no_password": "You have no password on this panel. Confirm it's you another way, such as with the outside provider you sign in with.",
   "error.auth.not_impersonating": "You aren't viewing the panel as someone else.",
+  "error.auth.not_signed_in_again": "{provider} didn't say you signed in again, so it can't confirm it's you. Sign out there and try again, or confirm it another way.",
   "error.auth.own_password": "Change your own password in your security settings, where your current one is asked for.",
   "error.auth.panel_only": "Only you, signed in to the panel, can do this: API tokens can't change how you sign in. Do it in the panel instead.",
   "error.auth.passkey_failed": "The passkey couldn't be checked: {reason}.",

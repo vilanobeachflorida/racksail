@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/events"
@@ -81,10 +82,10 @@ func (s *Service) BeginStepUpMFA(ctx context.Context, actor *auth.Actor, id stor
 }
 
 // BeginStepUpRedirect starts confirming it's the person by signing in again
-// on the page of an outside provider they sign in with. It returns where to
-// send the browser, and the state its cookie keeps until the browser comes
-// back to callback, where CompleteProviderSignIn confirms the session it
-// left from.
+// on the page of an outside provider they sign in with, which a provider
+// that can is asked to make a new sign-in. It returns where to send the
+// browser, and the state its cookie keeps until the browser comes back to
+// callback, where CompleteProviderSignIn confirms the session it left from.
 func (s *Service) BeginStepUpRedirect(ctx context.Context, actor *auth.Actor, id store.ID, callback string, client auth.Client) (redirect, state string, err error) {
 	if err := s.limiter.take(client.IP); err != nil {
 		return "", "", err
@@ -251,10 +252,25 @@ func (s *Service) checkDirectory(ctx context.Context, u *User, id store.ID, pass
 	return how, true, nil
 }
 
+// freshLeeway is how far apart a provider's clock and the panel's may be
+// when it says when someone signed in.
+const freshLeeway = 2 * time.Minute
+
+// signedInSince reports whether a provider signed the person in since the
+// browser left for its page, as far as clocks agree, when it says when it
+// did. Saying nothing passes only when it wasn't asked for a new sign-in.
+func (s *Service) signedInSince(c challenge, at time.Time) bool {
+	if at.IsZero() {
+		return !c.fresh
+	}
+	return !at.Before(c.started.Add(-freshLeeway)) && !at.After(s.now().Add(freshLeeway))
+}
+
 // stepUpThrough finishes confirming it's the person on a provider's page,
-// which BeginStepUpRedirect started: the provider must have signed in the
-// identity linked to whoever started, and the session they started from,
-// which the way back doesn't carry, gets the confirmation.
+// which BeginStepUpRedirect started. The provider must have signed in the
+// identity linked to whoever started, since they left for its page, and
+// the session they started from, which the way back doesn't carry, gets
+// the confirmation.
 func (s *Service) stepUpThrough(ctx context.Context, c challenge, p *store.Object[ProviderSpec, ProviderStatus], identity *auth.ExternalIdentity, client auth.Client) (*ProviderReturn, error) {
 	u, err := s.User(ctx, c.user)
 	if err != nil {
@@ -275,6 +291,13 @@ func (s *Service) stepUpThrough(ctx context.Context, c challenge, p *store.Objec
 		s.audit(ctx, actor, "auth.step_up", u.ID, u.Home, events.OutcomeFailed, "signed in at "+p.Spec.Title+" as someone else", "Confirm it's them")
 		s.failed(ctx, u, client)
 		return nil, auth.ErrSomeoneElse.New("provider", p.Spec.Title)
+	}
+	// A sign-in from before, as in a browser left open, isn't the person
+	// confirming it now. Nothing was guessed, so it doesn't count towards a
+	// lockout.
+	if !s.signedInSince(c, identity.SignedInAt) {
+		s.audit(ctx, actor, "auth.step_up", u.ID, u.Home, events.OutcomeFailed, "didn't sign in again at "+p.Spec.Title, "Confirm it's them")
+		return nil, auth.ErrNotSignedInAgain.New("provider", p.Spec.Title)
 	}
 	issued, err := s.stepUpSession(ctx, c.session, u)
 	if err != nil {

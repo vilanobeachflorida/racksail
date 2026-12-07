@@ -34,6 +34,44 @@ func (signsInAs) Complete(ctx context.Context, state []byte, callback string, q 
 	return &auth.ExternalIdentity{Subject: q.Get("sub"), Email: q.Get("sub") + "@example.test"}, nil
 }
 
+// freshSignsInAs is signsInAs that can ask for a new sign-in, as the
+// OpenID Connect add-on does with prompt=login, and says when the person
+// signed in: as the query's at says, the moment they come back after a new
+// sign-in it asked for, or nothing when the query says it's silent.
+type freshSignsInAs struct{ now func() time.Time }
+
+func (freshSignsInAs) Method() auth.ProviderMethod { return auth.MethodRedirect }
+
+func (freshSignsInAs) Begin(ctx context.Context, callback string) (string, []byte, error) {
+	return signsInAs{}.Begin(ctx, callback)
+}
+
+func (freshSignsInAs) BeginFresh(ctx context.Context, callback string) (string, []byte, error) {
+	return "https://idp.example/authorize?prompt=login&redirect_uri=" + url.QueryEscape(callback), []byte("fresh"), nil
+}
+
+func (p freshSignsInAs) Complete(ctx context.Context, state []byte, callback string, q url.Values) (*auth.ExternalIdentity, error) {
+	if string(state) != "nonce" && string(state) != "fresh" {
+		return nil, auth.ErrBadCredentials.New()
+	}
+	id, err := signsInAs{}.Complete(ctx, []byte("nonce"), callback, q)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case q.Get("silent") != "":
+	case q.Get("at") != "":
+		at, err := time.Parse(time.RFC3339, q.Get("at"))
+		if err != nil {
+			return nil, err
+		}
+		id.SignedInAt = at
+	case string(state) == "fresh":
+		id.SignedInAt = p.now()
+	}
+	return id, nil
+}
+
 // People who sign in through an outside directory have no password here.
 // They confirm it's them with their password there, and a password sent
 // for here, which nothing could match, isn't held against them.
@@ -179,6 +217,117 @@ func TestRedirectPeopleConfirmOnTheProvidersPage(t *testing.T) {
 	if _, _, err := h.svc.BeginStepUpRedirect(ctx, ada, other, callback, client); !store.ErrNotFound.Is(err) {
 		t.Errorf("a provider she isn't linked to = %v", err)
 	}
+}
+
+// Confirming it's the person on a provider's page asks a provider that can
+// for a new sign-in, so a session they still have there, as in a browser
+// left open, doesn't confirm it for them. A provider that says when they
+// signed in must say it was since they left for its page.
+func TestConfirmingOnAProvidersPageTakesANewSignIn(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	h.provide(hooks.AuthProvider, "oidc", func(json.RawMessage) (any, error) { return freshSignsInAs{now: h.clock.now}, nil })
+	sso := h.connect(ProviderSpec{Capability: "identity", Provider: "oidc", Title: "Single sign-on", Match: "email"})
+	shop := h.createAccount("shop", "")
+	if _, err := h.create(root(), store.AccountScope(shop), UserSpec{Username: "ada", Email: "ada@example.test",
+		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(shop)}}}); err != nil {
+		t.Fatal(err)
+	}
+	callback := "https://panel.example.test/api/v1/auth/providers/" + string(sso) + "/callback"
+
+	// Signing in asks for nothing more than usual.
+	to, state, err := h.svc.BeginProviderSignIn(ctx, sso, callback, false, "", client)
+	if err != nil || strings.Contains(to, "prompt=login") {
+		t.Fatalf("begin signing in = %q, %v", to, err)
+	}
+	res, err := h.svc.CompleteProviderSignIn(ctx, state, callback, url.Values{"sub": {"ada"}}, "", client)
+	if err != nil || res.Issued == nil {
+		t.Fatalf("signing in = %+v, %v", res, err)
+	}
+	ada, secret := h.actor(res.Issued.Secret), res.Issued.Secret
+	startedAt := h.clock.now()
+	h.clock.add(time.Hour)
+
+	for _, tc := range []struct {
+		name  string
+		query url.Values
+	}{
+		{"a sign-in from before", url.Values{"at": {startedAt.Format(time.RFC3339)}}},
+		{"a sign-in from the future", url.Values{"at": {h.clock.now().Add(time.Hour).Format(time.RFC3339)}}},
+		{"not saying when", url.Values{"silent": {"1"}}},
+	} {
+		to, state, err := h.svc.BeginStepUpRedirect(ctx, ada, sso, callback, client)
+		if err != nil || !strings.Contains(to, "prompt=login") {
+			t.Fatalf("%s: begin = %q, %v", tc.name, to, err)
+		}
+		tc.query.Set("sub", "ada")
+		if _, err := h.svc.CompleteProviderSignIn(ctx, state, callback, tc.query, "", client); !auth.ErrNotSignedInAgain.Is(err) {
+			t.Errorf("%s = %v", tc.name, err)
+		}
+	}
+	if h.svc.SteppedUp(h.actor(secret)) {
+		t.Fatal("a sign-in from before confirmed the session")
+	}
+	if u := h.get(ada.ID); u.FailedSignIns != 0 {
+		t.Errorf("providers' answers counted %d failures against her", u.FailedSignIns)
+	}
+	// The log keeps the same failure once, with how often it repeated.
+	if failed := h.audit("auth.step_up"); len(failed) != 1 || failed[0].Outcome != events.OutcomeFailed || failed[0].Repeats != 2 {
+		t.Errorf("audited = %+v", failed)
+	}
+
+	// Signed in again since she left, within how far clocks may be apart,
+	// it's her.
+	_, state, err = h.svc.BeginStepUpRedirect(ctx, ada, sso, callback, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	early := url.Values{"sub": {"ada"}, "at": {h.clock.now().Add(-time.Minute).Format(time.RFC3339)}}
+	ret, err := h.svc.CompleteProviderSignIn(ctx, state, callback, early, "", client)
+	if err != nil || !ret.SteppedUp || !h.svc.SteppedUp(h.actor(ret.Reissued.Secret)) {
+		t.Fatalf("a new sign-in = %+v, %v", ret, err)
+	}
+
+	// A provider that can't ask for a new sign-in confirms it as before,
+	// but not with a sign-in it says is from before.
+	h.provide(hooks.AuthProvider, "plain", func(json.RawMessage) (any, error) { return plainSignsInAs{freshSignsInAs{now: h.clock.now}}, nil })
+	plain := h.connect(ProviderSpec{Capability: "identity", Provider: "plain", Title: "Plain sign-on", Match: "email"})
+	_, state, err = h.svc.BeginProviderSignIn(ctx, plain, callback, false, "", client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.CompleteProviderSignIn(ctx, state, callback, url.Values{"sub": {"ada"}}, "", client); err != nil {
+		t.Fatalf("signing in at the plain provider = %v", err)
+	}
+	h.clock.add(time.Hour)
+	to, state, err = h.svc.BeginStepUpRedirect(ctx, ada, plain, callback, client)
+	if err != nil || strings.Contains(to, "prompt=login") {
+		t.Fatalf("begin at the plain provider = %q, %v", to, err)
+	}
+	old := url.Values{"sub": {"ada"}, "at": {startedAt.Format(time.RFC3339)}}
+	if _, err := h.svc.CompleteProviderSignIn(ctx, state, callback, old, "", client); !auth.ErrNotSignedInAgain.Is(err) {
+		t.Errorf("a sign-in it says is from before = %v", err)
+	}
+	_, state, err = h.svc.BeginStepUpRedirect(ctx, ada, plain, callback, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ret, err := h.svc.CompleteProviderSignIn(ctx, state, callback, url.Values{"sub": {"ada"}}, "", client); err != nil || !ret.SteppedUp {
+		t.Errorf("a provider that doesn't say when = %+v, %v", ret, err)
+	}
+}
+
+// plainSignsInAs can't ask for a new sign-in.
+type plainSignsInAs struct{ p freshSignsInAs }
+
+func (plainSignsInAs) Method() auth.ProviderMethod { return auth.MethodRedirect }
+
+func (p plainSignsInAs) Begin(ctx context.Context, callback string) (string, []byte, error) {
+	return p.p.Begin(ctx, callback)
+}
+
+func (p plainSignsInAs) Complete(ctx context.Context, state []byte, callback string, q url.Values) (*auth.ExternalIdentity, error) {
+	return p.p.Complete(ctx, state, callback, q)
 }
 
 // A second step from an add-on confirms it's the person too, and waiting

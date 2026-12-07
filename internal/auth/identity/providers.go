@@ -549,7 +549,15 @@ func (s *Service) beginRedirect(ctx context.Context, id store.ID, callback strin
 	if !ok || ip.Method() != auth.MethodRedirect {
 		return "", "", i18n.ErrBadRequest.New("reason", p.Spec.Title+" signs people in on this panel's own screen")
 	}
-	to, data, err := rp.Begin(ctx, callback)
+	begin := rp.Begin
+	// Confirming it's the person asks a provider that can for a new
+	// sign-in, so a session they still have there, as in a browser left
+	// open, doesn't answer for them.
+	if fp, ok := rp.(auth.FreshRedirectProvider); ok && c.purpose == "provider-step-up" {
+		begin, c.fresh = fp.BeginFresh, true
+	}
+	now := s.now()
+	to, data, err := begin(ctx, callback)
 	if err != nil {
 		return "", "", auth.ErrProviderFailed.Wrap(err, "provider", p.Spec.Title, "reason", "it couldn't start the sign-in")
 	}
@@ -557,7 +565,7 @@ func (s *Service) beginRedirect(ctx context.Context, id store.ID, callback strin
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
 		return "", "", auth.ErrProviderFailed.New("provider", p.Spec.Title, "reason", "it gave an address the browser can't go to")
 	}
-	c.method, c.data, c.expires = string(p.ID), data, s.now().Add(10*time.Minute)
+	c.method, c.data, c.started, c.expires = string(p.ID), data, now, now.Add(10*time.Minute)
 	return to, s.challenges.put(c), nil
 }
 

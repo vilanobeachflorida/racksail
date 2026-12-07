@@ -77,9 +77,11 @@ The person confirms it the ways they sign in:
 | Passkey | One of their passkeys, as when signing in |
 | Second step from an add-on | The add-on's check, such as a code it sends or an approval on their phone |
 | Outside directory | Their password at a directory they sign in with, such as LDAP; the directory checks it |
-| Outside provider's page | Signing in again on the page of a provider they sign in with, such as OpenID Connect; the browser then comes back where it was, and the person tries what they were doing once more |
+| Outside provider's page | Signing in again on the page of a provider they sign in with, such as OpenID Connect, which asks for a new sign-in, so a session they still have there doesn't count; the browser then comes back where it was, and the person tries what they were doing once more |
 
 Nobody is asked for a password they don't have: someone who signs in only through outside providers confirms it with them. That includes setting up a second step their role needs before the panel opens. A wrong answer counts towards a [lockout](#lockouts-and-rate-limits) as a failed sign-in does, and so does signing in on a provider's page as someone else. During a lockout, only a passkey or a provider's page confirms it.
+
+A provider's page confirms it only with a sign-in made after the browser left for it: a session the person still has at the provider, as in a browser left open, isn't them confirming it now. The OpenID Connect add-on asks the provider for a new sign-in, and the panel checks when the provider says it happened. A provider that says nothing of when, after being asked, or says it was before, doesn't confirm it, and that doesn't count towards a lockout. A provider from an add-on that can't ask for a new sign-in confirms it with whatever session the person has there, unless it says that session is from before.
 
 A preview never asks: only an operation that answers `dryRun=true` with a preview counts as one, and asking any other operation for a dry run changes nothing about what it needs.
 

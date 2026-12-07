@@ -227,6 +227,8 @@ export interface Identity {
   name?: string;
   email?: string;
   groups?: string[];
+  /** When the person last signed in at the provider, as an OpenID Connect ID token's auth_time says, for providers that know. The panel checks it when someone confirms it's them there. */
+  signedInAt?: Date;
 }
 
 /** What a sign-in provider answers: who the person is, or a refusal with the reason the person is shown. */
@@ -254,6 +256,14 @@ export interface SignInStart {
  */
 export interface RedirectSignIn {
   begin(callback: string): Promise<SignInStart> | SignInStart;
+  /**
+   * begin, having the person sign in again rather than let a session they
+   * still have at the provider answer for them, which the panel asks for
+   * when someone confirms it's them there. complete then says when they
+   * signed in, in identity.signedInAt; the panel refuses an identity that
+   * doesn't. Providers that can't leave it out.
+   */
+  beginFresh?(callback: string): Promise<SignInStart> | SignInStart;
   complete(state: Uint8Array, callback: string, query: Record<string, string[]>): Promise<SignIn> | SignIn;
 }
 
@@ -267,6 +277,7 @@ export function signIn(subject: string, more: Omit<Identity, "subject"> = {}): S
   if (more.name) identity.name = more.name;
   if (more.email) identity.email = more.email;
   if (more.groups?.length) identity.groups = [...more.groups];
+  if (more.signedInAt) identity.signedInAt = more.signedInAt;
   return { identity };
 }
 
@@ -499,8 +510,9 @@ export class Addon {
    * Provides auth-provider with a provider open returns: one with
    * checkPassword, for people who type a username and password on the
    * panel's own sign-in screen, or with begin and complete, for providers
-   * that sign people in on their own page. Checks answer signIn(...) or
-   * refuse(reason); errors are for a provider that couldn't answer.
+   * that sign people in on their own page, and beginFresh when they can
+   * have people sign in again. Checks answer signIn(...) or refuse(reason);
+   * errors are for a provider that couldn't answer.
    */
   provideSignIn(open: Opener<SignInProvider>): void {
     const opened = async (settings: JSONObject, method: "checkPassword" | "begin" | "complete") => {
@@ -515,7 +527,9 @@ export class Addon {
     this.provide("auth-provider", "describe", async (s) => {
       const p = await open(s);
       if ("checkPassword" in p && typeof p.checkPassword === "function") return { method: "password" };
-      if ("begin" in p && typeof p.begin === "function" && typeof p.complete === "function") return { method: "redirect" };
+      if ("begin" in p && typeof p.begin === "function" && typeof p.complete === "function") {
+        return typeof p.beginFresh === "function" ? { method: "redirect", fresh: true } : { method: "redirect" };
+      }
       throw invalid("the provider signs in neither with a password nor on its own page");
     });
     this.provide("auth-provider", "check-password", async (s, i) => {
@@ -524,9 +538,13 @@ export class Addon {
       return p.checkPassword(str(call, "username", "the check-password call"), str(call, "password", "the check-password call"));
     });
     this.provide("auth-provider", "begin", async (s, i) => {
-      const call = strict(i, ["callback"], "the begin call");
+      const call = strict(i, ["callback", "fresh"], "the begin call");
+      const fresh = call["fresh"] ?? false;
+      if (typeof fresh !== "boolean") throw invalid("the begin call can't be read: fresh isn't true or false");
       const p = (await opened(s, "begin")) as RedirectSignIn;
-      const { redirect, state } = await p.begin(str(call, "callback", "the begin call"));
+      const callback = str(call, "callback", "the begin call");
+      if (fresh && typeof p.beginFresh !== "function") throw invalid("the provider can't ask people to sign in again");
+      const { redirect, state } = await (fresh && p.beginFresh ? p.beginFresh(callback) : p.begin(callback));
       return { redirect, state: Buffer.from(state).toString("base64") };
     });
     this.provide("auth-provider", "complete", async (s, i) => {

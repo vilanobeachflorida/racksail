@@ -250,6 +250,19 @@ type pending struct {
 // Begin sends the browser to the provider's authorization endpoint with a
 // new state, nonce and PKCE challenge.
 func (si *signIn) Begin(ctx context.Context, callback string) (string, []byte, error) {
+	return si.begin(ctx, callback, false)
+}
+
+// BeginFresh is Begin asking the provider to have the person sign in again,
+// with prompt=login and max_age=0, which also makes it say when they did in
+// the ID token's auth_time (OpenID Connect Core 1.0, section 3.1.2.1). The
+// panel asks for it when someone confirms it's them, so a session they still
+// have at the provider doesn't answer for them.
+func (si *signIn) BeginFresh(ctx context.Context, callback string) (string, []byte, error) {
+	return si.begin(ctx, callback, true)
+}
+
+func (si *signIn) begin(ctx context.Context, callback string, fresh bool) (string, []byte, error) {
 	p, s := si.p, si.s
 	cb, err := url.Parse(callback)
 	if err != nil || (cb.Scheme != "https" && cb.Scheme != "http") || cb.Host == "" || cb.Fragment != "" {
@@ -277,8 +290,16 @@ func (si *signIn) Begin(ctx context.Context, callback string) (string, []byte, e
 	q.Set("nonce", pd.Nonce)
 	q.Set("code_challenge", oidc.Challenge(pd.Verifier))
 	q.Set("code_challenge_method", "S256")
-	if s.Prompt != "" {
+	switch {
+	case fresh && (s.Prompt == "consent" || s.Prompt == "select_account"):
+		q.Set("prompt", "login "+s.Prompt)
+	case fresh:
+		q.Set("prompt", "login")
+	case s.Prompt != "":
 		q.Set("prompt", s.Prompt)
+	}
+	if fresh {
+		q.Set("max_age", "0")
 	}
 	to.RawQuery = q.Encode()
 	state, err := json.Marshal(pd)
@@ -408,11 +429,15 @@ func (s *Settings) answer(c oidc.Claims) addon.SignIn {
 	if name == "" {
 		name = strings.TrimSpace(c.String("given_name") + " " + c.String("family_name"))
 	}
+	// The panel checks when they signed in after a fresh begin, and refuses
+	// an identity that doesn't say.
+	at, _ := c.Time("auth_time")
 	return addon.SignIn{Identity: &addon.Identity{
-		Subject:  c.String("sub"),
-		Username: c.String(s.UsernameClaim),
-		Name:     name,
-		Email:    email,
-		Groups:   groups,
+		Subject:    c.String("sub"),
+		Username:   c.String(s.UsernameClaim),
+		Name:       name,
+		Email:      email,
+		Groups:     groups,
+		SignedInAt: at,
 	}}
 }

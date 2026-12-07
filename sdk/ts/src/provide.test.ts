@@ -60,6 +60,38 @@ test("signs people in on the provider's own page", async () => {
   });
 });
 
+test("has people sign in again when the provider can", async () => {
+  const addon = bare();
+  const at = new Date("2026-12-06T10:00:00Z");
+  addon.provideSignIn(() => ({
+    begin: (callback) => ({ redirect: "https://idp.test/authorize?redirect_uri=" + callback, state: Buffer.from("usual") }),
+    beginFresh: (callback) => ({ redirect: "https://idp.test/authorize?prompt=login&redirect_uri=" + callback, state: Buffer.from("fresh") }),
+    complete: () => signIn("sub-1", { signedInAt: at }),
+  }));
+  await withPanel(addon, async (panel) => {
+    assert.deepEqual(await panel.provide("auth-provider", "describe"), { method: "redirect", fresh: true });
+    const fresh = await panel.provide<{ redirect: string; state: string }>("auth-provider", "begin", {}, { callback: "https://panel.test/cb", fresh: true });
+    assert.match(fresh.redirect, /prompt=login/);
+    assert.equal(Buffer.from(fresh.state, "base64").toString(), "fresh");
+    const usual = await panel.provide<{ redirect: string; state: string }>("auth-provider", "begin", {}, { callback: "https://panel.test/cb" });
+    assert.doesNotMatch(usual.redirect, /prompt/);
+    assert.equal(Buffer.from(usual.state, "base64").toString(), "usual");
+    await assert.rejects(panel.provide("auth-provider", "begin", {}, { callback: "https://panel.test/cb", fresh: "yes" }), /fresh isn't true or false/);
+    const done = await panel.provide("auth-provider", "complete", {}, { state: fresh.state, callback: "https://panel.test/cb", query: {} });
+    assert.deepEqual(done, { identity: { subject: "sub-1", signedInAt: "2026-12-06T10:00:00.000Z" } });
+  });
+
+  const plain = bare();
+  plain.provideSignIn(() => ({
+    begin: (callback) => ({ redirect: "https://idp.test/authorize?redirect_uri=" + callback, state: Buffer.from("usual") }),
+    complete: () => signIn("sub-1"),
+  }));
+  await withPanel(plain, async (panel) => {
+    assert.deepEqual(await panel.provide("auth-provider", "describe"), { method: "redirect" });
+    await assert.rejects(panel.provide("auth-provider", "begin", {}, { callback: "https://panel.test/cb", fresh: true }), /can't ask people to sign in again/);
+  });
+});
+
 test("asks for a second step", async () => {
   const addon = bare();
   addon.provideSecondStep(() => ({

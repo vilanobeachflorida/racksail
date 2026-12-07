@@ -1,5 +1,6 @@
 import base64
 import copy
+import datetime
 import json
 import os
 import pathlib
@@ -616,6 +617,62 @@ class ProvideTest(unittest.TestCase):
             self.assertEqual(done, {"identity": {"subject": "sub-1", "email": "ada@example.com"}})
             with self.assertRaisesRegex(Failure, "base64"):
                 panel.provide("auth-provider", "complete", {}, {"state": "%%%", "callback": "x", "query": {}})
+
+    def test_sign_in_again(self):
+        addon = racksail_addon.Addon(MANIFEST)
+
+        class Provider:
+            def __init__(self, settings):
+                pass
+
+            def begin(self, callback):
+                return "https://idp.test/authorize?redirect_uri=" + callback, b"usual"
+
+            def begin_fresh(self, callback):
+                return "https://idp.test/authorize?prompt=login&redirect_uri=" + callback, b"fresh"
+
+            def complete(self, state, callback, query):
+                return racksail_addon.sign_in("sub-1", signed_in_at=1796551200)
+
+        addon.provide_sign_in(Provider)
+        with FakePanel(addon) as panel:
+            self.assertEqual(panel.provide("auth-provider", "describe"), {"method": "redirect", "fresh": True})
+            fresh = panel.provide("auth-provider", "begin", {}, {"callback": "https://panel.test/cb", "fresh": True})
+            self.assertIn("prompt=login", fresh["redirect"])
+            self.assertEqual(base64.b64decode(fresh["state"]), b"fresh")
+            usual = panel.provide("auth-provider", "begin", {}, {"callback": "https://panel.test/cb"})
+            self.assertNotIn("prompt", usual["redirect"])
+            self.assertEqual(base64.b64decode(usual["state"]), b"usual")
+            with self.assertRaisesRegex(Failure, "fresh isn't true or false"):
+                panel.provide("auth-provider", "begin", {}, {"callback": "https://panel.test/cb", "fresh": "yes"})
+            done = panel.provide("auth-provider", "complete", {}, {"state": fresh["state"], "callback": "https://panel.test/cb",
+                                                                   "query": {}})
+            self.assertEqual(done, {"identity": {"subject": "sub-1", "signedInAt": "2026-12-06T10:00:00Z"}})
+
+        plain = racksail_addon.Addon(MANIFEST)
+
+        class Plain:
+            def __init__(self, settings):
+                pass
+
+            def begin(self, callback):
+                return "https://idp.test/authorize", b"usual"
+
+            def complete(self, state, callback, query):
+                return racksail_addon.sign_in("sub-1")
+
+        plain.provide_sign_in(Plain)
+        with FakePanel(plain) as panel:
+            self.assertEqual(panel.provide("auth-provider", "describe"), {"method": "redirect"})
+            with self.assertRaisesRegex(Failure, "can't ask people to sign in again"):
+                panel.provide("auth-provider", "begin", {}, {"callback": "https://panel.test/cb", "fresh": True})
+
+    def test_signed_in_at(self):
+        at = datetime.datetime(2026, 12, 6, 10, 0, tzinfo=datetime.timezone.utc)
+        for when in (at, at.replace(tzinfo=None), at.astimezone(datetime.timezone(datetime.timedelta(hours=-3))), 1796551200):
+            self.assertEqual(racksail_addon.sign_in("sub-1", signed_in_at=when)["identity"]["signedInAt"], "2026-12-06T10:00:00Z")
+        with self.assertRaises(TypeError):
+            racksail_addon.sign_in("sub-1", signed_in_at="yesterday")
 
     def test_second_step(self):
         addon = racksail_addon.Addon(MANIFEST)

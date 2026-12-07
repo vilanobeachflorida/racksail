@@ -37,6 +37,10 @@ const (
 // ProviderDescription says how an identity provider signs people in.
 type ProviderDescription struct {
 	Method ProviderMethod `json:"method" enum:"password,redirect" doc:"password for a username and password typed on the panel's screen, redirect for the provider's own page"`
+	// Fresh says a redirect provider takes RedirectStart.Fresh. Providers
+	// built before it refuse what they don't know, so the panel only sends
+	// it to those that say so.
+	Fresh bool `json:"fresh,omitempty"`
 }
 
 // PasswordCheck asks a password provider whose credentials these are.
@@ -59,6 +63,9 @@ type IdentityAnswer struct {
 type RedirectStart struct {
 	// Callback is where the provider sends the browser back to.
 	Callback string `json:"callback"`
+	// Fresh asks the provider to have the person sign in again, and to say
+	// when they did in the identity it completes with.
+	Fresh bool `json:"fresh,omitempty"`
 }
 
 // RedirectBegun is where to send the browser, and what the panel keeps
@@ -120,6 +127,9 @@ func RemoteIdentityProvider(ctx context.Context, c Caller) (IdentityProvider, er
 	case MethodPassword:
 		return remotePassword{c}, nil
 	case MethodRedirect:
+		if d.Fresh {
+			return remoteFreshRedirect{remoteRedirect{c}}, nil
+		}
 		return remoteRedirect{c}, nil
 	}
 	return nil, fmt.Errorf("auth: the provider signs people in with %q, neither password nor redirect", d.Method)
@@ -150,6 +160,18 @@ func (remoteRedirect) Method() ProviderMethod { return MethodRedirect }
 func (p remoteRedirect) Begin(ctx context.Context, callback string) (string, []byte, error) {
 	var b RedirectBegun
 	if err := p.c.Call(ctx, MethodBegin, RedirectStart{Callback: callback}, &b); err != nil {
+		return "", nil, err
+	}
+	return b.Redirect, b.State, nil
+}
+
+// remoteFreshRedirect is a redirect provider that said it can ask people
+// to sign in again.
+type remoteFreshRedirect struct{ remoteRedirect }
+
+func (p remoteFreshRedirect) BeginFresh(ctx context.Context, callback string) (string, []byte, error) {
+	var b RedirectBegun
+	if err := p.c.Call(ctx, MethodBegin, RedirectStart{Callback: callback, Fresh: true}, &b); err != nil {
 		return "", nil, err
 	}
 	return b.Redirect, b.State, nil
