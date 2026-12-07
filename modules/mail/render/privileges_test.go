@@ -103,6 +103,55 @@ func TestPostfixRootStaysPostfixs(t *testing.T) {
 	}
 }
 
+// verify(8), postscreen(8) and tlsmgr(8) open their caches, making them if
+// need be, and tlsmgr(8) writes its random state, as root, so those stay
+// files of Postfix's data directory: anywhere else a .db or .lmdb file, or
+// any file, would be made or overwritten as root.
+func TestPostfixCachesStayInItsDataDirectory(t *testing.T) {
+	for name, value := range map[string]string{
+		"address_verify_map":               "btree:/etc/cron.d/racksail",
+		"postscreen_cache_map":             "lmdb:/root/.ssh/authorized_keys",
+		"smtpd_tls_session_cache_database": "btree:$data_directory/../../../etc/racksail",
+		"smtp_tls_session_cache_database":  "btree:$queue_directory/smtp_scache",
+		"lmtp_tls_session_cache_database":  "hash:${config_directory}/lmtp_scache",
+		"smtp_sasl_auth_cache_name":        "proxy:btree:/etc/sasl_auth_cache",
+		"address_verify_cache_map":         "btree:$data_directory/$evil",
+		"postscreen_dnsbl_cache_map":       "pipemap:{btree:$data_directory/a,btree:/etc/b}",
+		"tls_random_exchange_name":         "/etc/racksail/prng_exch",
+	} {
+		doc := MainDoc(server())
+		doc[name] = value
+		if err := CheckMain(doc); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("main.cf takes %s = %s: %v", name, value, err)
+		}
+		master := MasterDoc(server())
+		services := master["services"].(Patched)
+		smtp := services["smtp/unix"].(Patched)
+		opts := maps.Clone(smtp["options"].(Patched))
+		opts[name] = value
+		smtp["options"] = opts
+		if err := CheckMaster(master); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("master.cf takes -o %s=%s: %v", name, value, err)
+		}
+	}
+	// Postfix's own defaults, and the caches turned off, pass.
+	doc := MainDoc(server())
+	for name, value := range map[string]string{
+		"address_verify_map":               "btree:$data_directory/verify_cache",
+		"postscreen_cache_map":             "$default_cache_db_type:$data_directory/postscreen_cache",
+		"smtpd_tls_session_cache_database": "btree:${data_directory}/smtpd_scache",
+		"smtp_tls_session_cache_database":  "lmdb:$(data_directory)/smtp_scache",
+		"smtp_sasl_auth_cache_name":        "proxy:btree:$data_directory/smtp_sasl_auth_cache",
+		"lmtp_tls_session_cache_database":  "",
+		"tls_random_exchange_name":         "${data_directory}/prng_exch",
+	} {
+		doc[name] = value
+	}
+	if err := CheckMain(doc); err != nil {
+		t.Errorf("main.cf refuses Postfix's own caches: %v", err)
+	}
+}
+
 // The agent writes Postfix's files from the settings and services the
 // documents hold, byte for byte as from the documents.
 func TestPostfixSettingsWriteTheSame(t *testing.T) {

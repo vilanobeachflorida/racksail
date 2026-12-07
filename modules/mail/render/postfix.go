@@ -228,7 +228,26 @@ var (
 	// The SASL settings a service reads, which name an application whose
 	// settings are in cyrus_sasl_config_path.
 	saslPaths = []string{"smtpd_sasl_path", "smtp_sasl_path", "lmtp_sasl_path"}
+	// The caches verify(8), postscreen(8) and tlsmgr(8) open, making them
+	// if need be, before they drop root's privileges, and the random
+	// state tlsmgr(8) writes as root: a .db or .lmdb file, or any file,
+	// elsewhere would be made or overwritten as root, so they stay in
+	// Postfix's data directory, under a name of their own.
+	rootCaches       = []string{"address_verify_map"}
+	rootCacheSuffix  = []string{"_cache_map", "_cache_database", "_cache_name"}
+	cacheValue       = lazyregexp.New(`^(proxy:)?(btree|lmdb|hash|sdbm|` + postfixVariable("default_cache_db_type") + `):` + dataFile + `$`)
+	randomState      = "tls_random_exchange_name"
+	randomStateValue = lazyregexp.New(`^` + dataFile + `$`)
 )
+
+// dataFile is a file of Postfix's data directory, by a name of its own.
+var dataFile = postfixVariable("data_directory") + `/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}`
+
+// postfixVariable matches a setting's value named as Postfix expands it:
+// $name, ${name} or $(name).
+func postfixVariable(name string) string {
+	return `\$(` + name + `|\{` + name + `\}|\(` + name + `\))`
+}
 
 // postfixDaemons are the programs master.cf may start, which Postfix ships
 // in its daemon_directory: never pipe or spawn, which run any command, and
@@ -258,6 +277,18 @@ func checkRootSetting(name, value string) error {
 			return nil
 		}
 		return fmt.Errorf("%s names a SASL application, such as smtpd, not %q", name, value)
+	}
+	if name == randomState {
+		if value == "" || randomStateValue.MatchString(value) {
+			return nil
+		}
+		return fmt.Errorf("%s is a file tlsmgr writes as root, so it stays in Postfix's data directory, such as $data_directory/prng_exch, not %q", name, value)
+	}
+	if slices.Contains(rootCaches, name) || slices.ContainsFunc(rootCacheSuffix, func(s string) bool { return strings.HasSuffix(name, s) }) {
+		if value == "" || cacheValue.MatchString(value) {
+			return nil
+		}
+		return fmt.Errorf("%s is a cache Postfix opens as root, so it stays in Postfix's data directory, such as btree:$data_directory/verify_cache, not %q", name, value)
 	}
 	refused := slices.Contains(rootSettings, name) ||
 		slices.ContainsFunc(rootSuffixes, func(s string) bool { return strings.HasSuffix(name, s) }) ||
