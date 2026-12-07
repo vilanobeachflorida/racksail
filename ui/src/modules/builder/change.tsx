@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useIntl } from "react-intl";
 import { useChangeTracker } from "@/app/changes/tracker";
+import { useKindLabels } from "@/app/screens/resources/labels";
 import { ChangePreview } from "@/design/components/change-preview";
 import {
   Dialog,
@@ -79,6 +80,7 @@ export type Change = ReturnType<typeof useChange>;
 /** Shows a change's preview, with its apply and cancel buttons. */
 export function ChangeDialog({ change }: { change: Change }) {
   const intl = useIntl();
+  const labels = useKindLabels();
   const cs = change.pending?.preview;
   return (
     <Dialog open={cs !== undefined} onOpenChange={(open) => (open ? undefined : change.cancel())}>
@@ -92,6 +94,10 @@ export function ChangeDialog({ change }: { change: Change }) {
         {cs ? (
           <ChangePreview
             changeSet={cs}
+            kindLabel={labels.kind}
+            actionLabel={labels.action}
+            resourceName={labels.resourceName}
+            resourceLabel={labels.resourceLabel}
             applying={change.busy}
             onApply={change.apply}
             onCancel={change.cancel}

@@ -640,11 +640,8 @@ func checkAddresses(ctx context.Context, rd store.Reader, ch *changeset.Resource
 		if err != nil {
 			continue
 		}
-		refuse := func(why string) error {
-			return ErrAddressTaken.New("address", pfx.Addr().String(), "card", n.Name, "reason", why)
-		}
-		if why := reservedOn(pfx, pfx.Addr()); why != "" {
-			return refuse(why)
+		if why := reservedOn(pfx, pfx.Addr()); why != nil {
+			return refuseAddress(pfx.Addr(), n.Name, why)
 		}
 		for _, o := range others {
 			if o.ID == ch.ID || o.Deleted() || o.Server != ch.Server || bridgeScope(o.Scope) != bridgeScope(ch.Scope) {
@@ -652,7 +649,7 @@ func checkAddresses(ctx context.Context, rd store.Reader, ch *changeset.Resource
 			}
 			for _, on := range o.Spec.Networks {
 				if op, err := netip.ParsePrefix(on.Address); err == nil && on.Mode == n.Mode && op.Addr() == pfx.Addr() {
-					return refuse("another machine's card has it")
+					return refuseAddress(pfx.Addr(), n.Name, refusal{"why", "taken"})
 				}
 			}
 		}
@@ -669,24 +666,35 @@ func bridgeScope(scope store.Scope) store.Scope {
 	return scope
 }
 
-// reservedOn says why addr can't be a machine's own on sub, or "" when it
+// refusal is why an address can't be a card's, as the params of
+// vms.address_taken's message: why picks the words it says it with in
+// each language, and the rest fill them. It is nil when the address can
+// be the card's.
+type refusal []any
+
+// refuseAddress refuses addr as the address of a card, for why.
+func refuseAddress(addr netip.Addr, card string, why refusal) error {
+	return ErrAddressTaken.New(append([]any{"address", addr.String(), "card", card}, why...)...)
+}
+
+// reservedOn says why addr can't be a machine's own on sub, or nil when it
 // can. The network and broadcast addresses are no host's, and the first
 // host is the bridge's: the gateway and resolver every guest is given, so
 // a guest holding it would take the other machines' traffic.
-func reservedOn(sub netip.Prefix, addr netip.Addr) string {
+func reservedOn(sub netip.Prefix, addr netip.Addr) refusal {
 	sub = sub.Masked()
 	if (addr.Is4() && sub.Bits() > 30) || sub.Bits() > 126 {
-		return ""
+		return nil
 	}
 	switch {
 	case addr == sub.Addr():
-		return fmt.Sprintf("it's the address of the %s network itself", sub)
+		return refusal{"why", "network", "network", sub.String()}
 	case addr == sub.Addr().Next():
-		return fmt.Sprintf("it's the gateway of %s", sub)
+		return refusal{"why", "gateway", "network", sub.String()}
 	case addr.Is4() && addr == broadcastOf(sub):
-		return fmt.Sprintf("it's the broadcast address of %s", sub)
+		return refusal{"why", "broadcast", "network", sub.String()}
 	}
-	return ""
+	return nil
 }
 
 // broadcastOf is an IPv4 network's last address.
@@ -845,32 +853,29 @@ func onTheirNetworks(s MachineSpec, bridges map[string]capabilities.NetworkBridg
 		if err != nil || !ok || len(b.Subnets) == 0 {
 			continue
 		}
-		refuse := func(why string) error {
-			return ErrAddressTaken.New("address", pfx.Addr().String(), "card", n.Name, "reason", why)
-		}
 		i := slices.IndexFunc(b.Subnets, func(sub netip.Prefix) bool { return sub.Contains(pfx.Addr()) })
 		if i < 0 || b.Subnets[i].Bits() != pfx.Bits() {
-			return refuse(fmt.Sprintf("the %s network it is on is %s", n.Mode, b.Subnets[0].Masked()))
+			return refuseAddress(pfx.Addr(), n.Name, refusal{"why", "outside", "mode", n.Mode, "network", b.Subnets[0].Masked().String()})
 		}
-		if why := reservedOn(b.Subnets[i], pfx.Addr()); why != "" {
-			return refuse(why)
+		if why := reservedOn(b.Subnets[i], pfx.Addr()); why != nil {
+			return refuseAddress(pfx.Addr(), n.Name, why)
 		}
-		if why := leasedOn(b, pfx.Addr()); why != "" {
-			return refuse(why)
+		if why := leasedOn(b, pfx.Addr()); why != nil {
+			return refuseAddress(pfx.Addr(), n.Name, why)
 		}
 	}
 	return nil
 }
 
 // leasedOn says why addr can't be a fixed address on a bridge whose DHCP
-// server hands it out, or "" when it can.
-func leasedOn(b capabilities.NetworkBridge, addr netip.Addr) string {
+// server hands it out, or nil when it can.
+func leasedOn(b capabilities.NetworkBridge, addr netip.Addr) refusal {
 	for _, r := range b.Leases {
 		if r.Contains(addr) {
-			return fmt.Sprintf("the DHCP server of %s hands out %s to %s to machines without a fixed address", b.Name, r.First, r.Last)
+			return refusal{"why", "leased", "bridge", b.Name, "first", r.First.String(), "last", r.Last.String()}
 		}
 	}
-	return ""
+	return nil
 }
 
 // leaveBridges takes a machine off the bridges its cards are no longer on:
@@ -1010,7 +1015,7 @@ func freeAddress(b capabilities.NetworkBridge, sub netip.Prefix, taken map[netip
 // fixable reports whether addr can be a card's fixed address on the bridge
 // b's network sub: a guest's, and not one its DHCP server hands out.
 func fixable(b capabilities.NetworkBridge, sub netip.Prefix, addr netip.Addr) bool {
-	return reservedOn(sub, addr) == "" && leasedOn(b, addr) == ""
+	return reservedOn(sub, addr) == nil && leasedOn(b, addr) == nil
 }
 
 // setAddresses writes the addresses chosen for some cards, by their index,

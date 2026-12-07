@@ -159,10 +159,13 @@ describe("the change preview", () => {
       screen.getByText("A snapshot is taken first, so what's removed can be restored."),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Apply" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Apply Delete the site?" });
-    expect(dialog).toHaveTextContent("A snapshot is taken first, so it can be restored.");
+    // The question is the change, and its button repeats it.
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete the site?" });
+    expect(dialog).toHaveTextContent(
+      "This change removes data in 1 place. A snapshot is taken first, so it can be restored.",
+    );
     expect(dialog).toHaveTextContent("Type example.com to confirm");
-    const confirm = within(dialog).getByRole("button", { name: "Apply" });
+    const confirm = within(dialog).getByRole("button", { name: "Delete the site" });
     expect(confirm).toBeDisabled();
     // The change set's title isn't the resource's name.
     await userEvent.type(within(dialog).getByRole("textbox"), "Delete the site");
@@ -189,10 +192,146 @@ describe("the change preview", () => {
     );
   });
 
+  it("says what a risky change does when it removes no data", async () => {
+    const user = userEvent.setup();
+    const key: ChangeSet = {
+      ...base,
+      title: "Keep the backup key b02a-a0e2",
+      risk: "high",
+      effects: [],
+      changes: [
+        {
+          op: "update",
+          kind: "backups.key",
+          id: "bkey_1",
+          scope: { level: "server" },
+          source: { type: "request" },
+        },
+      ],
+    };
+    const { unmount } = renderWithProviders(<ChangePreview changeSet={key} onApply={() => {}} />);
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    let dialog = await screen.findByRole("alertdialog", {
+      name: "Keep the backup key b02a-a0e2?",
+    });
+    expect(dialog).toHaveTextContent("This is a high-risk change. It removes no data.");
+    expect(dialog).not.toHaveTextContent("restored");
+    expect(
+      within(dialog).getByRole("button", { name: "Keep the backup key b02a-a0e2" }),
+    ).toBeEnabled();
+    unmount();
+
+    // Deleting resources that hold no data on the server says so.
+    renderWithProviders(
+      <ChangePreview
+        changeSet={{
+          ...deletion,
+          title: "Delete the zone example.com",
+          snapshot: false,
+          effects: [{ type: "file", action: "write", target: "/etc/racksail/zones" }],
+        }}
+        confirmText="example.com"
+        onApply={() => {}}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    dialog = await screen.findByRole("alertdialog", { name: "Delete the zone example.com?" });
+    expect(dialog).toHaveTextContent(
+      "This change deletes 1 resource but removes no data on the server.",
+    );
+  });
+
+  it("names actions, kinds and resources as people know them, and effects in words", () => {
+    renderWithProviders(
+      <ChangePreview
+        changeSet={{
+          ...base,
+          title: "Turn on the All-in-one profile",
+          changes: [
+            {
+              op: "action",
+              action: "turn_on",
+              kind: "core.module",
+              id: "mod_01m8t9hfwgfw5bc1azqcx0xybq",
+              scope: { level: "server" },
+              source: { type: "request" },
+              before: { module: "web", enabled: false },
+              after: { module: "web", enabled: true },
+            },
+            {
+              op: "action",
+              action: "rotate_dkim",
+              kind: "mail.domain",
+              id: "mdom_1",
+              scope: { level: "server" },
+              source: { type: "request" },
+            },
+          ],
+          effects: [
+            { type: "service", action: "enable", target: "racksail-web.service" },
+            { type: "package", action: "update-index", target: "apt" },
+          ],
+        }}
+        kindLabel={(kind) => (kind === "core.module" ? "Module" : kind)}
+        actionLabel={(change) => (change.action === "turn_on" ? "Turn on" : "?")}
+        resourceLabel={(change) => (change.kind === "core.module" ? "Web hosting" : change.id)}
+        onApply={() => {}}
+      />,
+    );
+    const resources = screen.getByRole("heading", { name: "Resources" })
+      .parentElement as HTMLElement;
+    const [module, domain] = within(resources).getAllByRole("listitem");
+    expect(module).toHaveTextContent(/^Turn onModuleWeb hosting$/);
+    expect(module).not.toHaveTextContent("mod_01");
+    // Without a name the resource shows by its id.
+    expect(within(domain as HTMLElement).getByText("mdom_1").tagName).toBe("CODE");
+    // Turning a service on says so in the panel's words, and an action the
+    // catalogs don't name reads as words rather than as its code.
+    const server = screen.getByRole("heading", { name: "On the server" })
+      .parentElement as HTMLElement;
+    expect(within(server).getByText("Turn on")).toBeInTheDocument();
+    expect(within(server).getByText("Update index")).toBeInTheDocument();
+    expect(screen.queryByText(/Enable|update-index|turn_on/)).not.toBeInTheDocument();
+  });
+
+  it("puts an action without a label in words", () => {
+    renderWithProviders(
+      <ChangePreview
+        changeSet={{
+          ...base,
+          changes: [
+            {
+              op: "action",
+              action: "upgrade_os",
+              kind: "core.update_settings",
+              id: "upd_1",
+              scope: { level: "server" },
+              source: { type: "request" },
+            },
+          ],
+          effects: [],
+        }}
+        onApply={() => {}}
+      />,
+    );
+    expect(screen.getByText("Upgrade os")).toBeInTheDocument();
+  });
+
   it("asks for the id of a resource without a name", async () => {
     renderWithProviders(<ChangePreview changeSet={deletion} onApply={() => {}} />);
     await userEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(await screen.findByRole("alertdialog")).toHaveTextContent("Type site_01 to confirm");
+  });
+
+  it("says on its Apply button whether applying asks to confirm first", () => {
+    const { unmount } = renderWithProviders(<ChangePreview changeSet={base} onApply={() => {}} />);
+    expect(screen.getByRole("button", { name: "Apply" })).not.toHaveAttribute("aria-haspopup");
+    unmount();
+    renderWithProviders(<ChangePreview changeSet={deletion} onApply={() => {}} />);
+    expect(screen.getByRole("button", { name: "Apply" })).toHaveAttribute(
+      "aria-haspopup",
+      "dialog",
+    );
   });
 
   it("names the resource a change set is about", () => {

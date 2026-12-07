@@ -33,6 +33,7 @@
   "error.network.owner_port_taken": "The opening {opening} would open port {port} on the server's shared addresses, which {by} uses. Open it on an address dedicated to its account, or ask a server admin.",
   "error.network.provider": "{provider} answered: {reason}",
   "error.network.rolled_back": "The network change wasn't kept in time, so the server went back to its previous configuration. Undo the change, or apply it again from the network settings.",
+  "error.network.route_elsewhere": "What the opening is for runs on another server of the cluster, and only the panel's own server routes traffic for what runs on it, so the opening's routes can't be applied. Run it on the panel's own server to route its traffic.",
   "error.network.subnet_in_use": "{subnet} overlaps {network}, a network the server is on. Pick another network for the bridge.",
   "error.network.subnet_taken": "{subnet} overlaps the network of the bridge {bridge}.",
   "error.network.uplink_missing": "The server has no interface called {interface} to build on.",

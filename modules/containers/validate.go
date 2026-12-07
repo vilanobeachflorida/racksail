@@ -43,9 +43,12 @@ const (
 
 // The ports accounts' apps and stacks publish on the server. An account's
 // engine binds them as the account's user, outside the sandbox that holds
-// sites to their own ports, so accounts get a range nothing else on the
-// server hands out: they can't take over a port that a site, a service, a
-// database server or another account's app is reached at.
+// sites to their own ports, so accounts get a range the panel hands out to
+// nothing else: an account's app is never given a port that a site, a
+// service, a database server or another account's app is reached at. It
+// holds what the panel allocates; a program an account runs outside the
+// panel can still listen on a port of the range that is free at the time,
+// as on any free port.
 const (
 	firstAccountPort = 57000
 	lastAccountPort  = 61999

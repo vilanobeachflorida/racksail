@@ -9,7 +9,9 @@ import {
   useSyncExternalStore,
 } from "react";
 import { IntlProvider, type IntlShape, type MessageDescriptor, useIntl } from "react-intl";
+import { toast } from "@/design/components/ui/toaster";
 import type { ModuleState } from "@/lib/api/session";
+import { errorMessage } from "@/lib/errors";
 import { loadRestMessages, useShownLocale } from "@/lib/i18n";
 import type { Messages } from "@/lib/messages";
 import type { ModuleId } from "@/modules/registry";
@@ -248,19 +250,39 @@ function byOrderThenLabel<T extends { order?: number }>(
 
 type Allowed = (permission: string | undefined) => boolean;
 
-/** The icon-rail entries of all modules, sorted by order, then label. */
+export interface NavGroup {
+  readonly module: ShellModule;
+  /** At least one. */
+  readonly entries: readonly ResolvedNavEntry[];
+}
+
+/**
+ * The icon-rail entries of all modules, by module: each module's together,
+ * sorted by order, then label, and the modules in the order they come,
+ * which is the panel's. Orders only compare within a module, so one
+ * module's numbering never scatters another's entries.
+ */
+export function navGroups(
+  modules: readonly ShellModule[],
+  intl: IntlShape,
+  allowed: Allowed = () => true,
+): NavGroup[] {
+  return modules.flatMap((module) => {
+    const entries = (module.nav ?? [])
+      .filter((entry) => allowed(entry.permission))
+      .map((entry) => ({ ...entry, module, href: modulePath(module, entry.to) }))
+      .sort(byOrderThenLabel<ResolvedNavEntry>(intl, (e) => e.label));
+    return entries.length > 0 ? [{ module, entries }] : [];
+  });
+}
+
+/** The icon-rail entries of all modules, in the rail's order. */
 export function navEntries(
   modules: readonly ShellModule[],
   intl: IntlShape,
   allowed: Allowed = () => true,
 ): ResolvedNavEntry[] {
-  return modules
-    .flatMap((module) =>
-      (module.nav ?? [])
-        .filter((entry) => allowed(entry.permission))
-        .map((entry) => ({ ...entry, module, href: modulePath(module, entry.to) })),
-    )
-    .sort(byOrderThenLabel<ResolvedNavEntry>(intl, (e) => e.label));
+  return navGroups(modules, intl, allowed).flatMap((group) => group.entries);
 }
 
 export interface ResolvedHomeCard extends HomeCard {
@@ -299,6 +321,28 @@ export function moduleCommands(
       .filter((c) => allowed(c.permission))
       .map((c) => ({ ...c, module, key: `${module.id}.${c.id}` })),
   );
+}
+
+/**
+ * Up to count of the commands that start something new, for the home
+ * screen: each module's first, in the modules' order, then each one's
+ * second, and so on, so that no one module fills the card.
+ */
+export function startCommands(
+  modules: readonly ShellModule[],
+  allowed: Allowed,
+  count: number,
+): ResolvedCommand[] {
+  const starts = modules.map((module) => moduleCommands([module], allowed).filter((c) => c.start));
+  const picked: ResolvedCommand[] = [];
+  for (let round = 0; picked.length < count; round++) {
+    const next = starts.flatMap((commands) => commands.slice(round, round + 1));
+    if (next.length === 0) {
+      break;
+    }
+    picked.push(...next.slice(0, count - picked.length));
+  }
+  return picked;
 }
 
 /** Whether what is added to some kinds' resources, or "*" for every kind's, is added to a kind's. */
@@ -394,6 +438,17 @@ export function resourceCommands(
       .filter((c) => forKind(c.kinds, kind) && allowed(c.permission))
       .map((c) => ({ ...c, module, key: `${module.id}.${c.id}` })),
   );
+}
+
+/**
+ * Runs a command or an action a module adds, saying in a toast why it
+ * failed, as opening a database in Adminer that isn't ready does: what it
+ * does comes after the click, where its error would reach only the console.
+ */
+export function runContributed(intl: IntlShape, run: () => void | Promise<void>): void {
+  Promise.resolve()
+    .then(run)
+    .catch((error: unknown) => toast.error(errorMessage(intl, error)));
 }
 
 /** What hints are wanted for: the kinds on screen, and the modules whose screens it is. */

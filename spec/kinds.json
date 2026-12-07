@@ -2958,7 +2958,7 @@
       "module": "backups",
       "title": "Backup key",
       "plural": "keys",
-      "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.",
+      "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.",
       "prefix": "bkkey",
       "scope": "server",
       "path": "/api/v1/backups/keys",
@@ -14426,6 +14426,13 @@
             "description": "The permission on what it belongs to that people need when the panel signs them in",
             "type": "string"
           },
+          "signIns": {
+            "description": "The sign-ins the upstream asks for, whose failures the edge logs so the addresses that keep failing are banned",
+            "enum": [
+              "webdav"
+            ],
+            "type": "string"
+          },
           "stripPath": {
             "description": "Whether the path prefix is removed before requests go upstream",
             "type": "boolean"
@@ -19374,9 +19381,6 @@
           "password": {
             "sensitive": true
           },
-          "replica": {
-            "advanced": true
-          },
           "version": {
             "createOnly": true
           }
@@ -19524,7 +19528,8 @@
           },
           "replica": {
             "$ref": "#/$defs/DatabasesReplicaPlace",
-            "description": "Where it keeps a replica of itself on another server of the cluster, which a standby pair of the server it runs on sets; MariaDB and PostgreSQL servers on a port keep one"
+            "description": "Where it keeps a replica of itself on another server of the cluster, which only a standby pair of the server it runs on sets; MariaDB and PostgreSQL servers on a port keep one",
+            "readOnly": true
           },
           "settings": {
             "additionalProperties": {
@@ -38298,7 +38303,7 @@
       "module": "network",
       "title": "Firewall",
       "plural": "firewall",
-      "description": "The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress.",
+      "description": "The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail, WordPress or file shares over SMB and WebDAV.",
       "prefix": "netfw",
       "scope": "server",
       "path": "/api/v1/network/firewall",
@@ -38537,7 +38542,9 @@
                   "sftp",
                   "panel",
                   "mail",
-                  "wordpress"
+                  "wordpress",
+                  "smb",
+                  "webdav"
                 ],
                 "type": "string"
               }
@@ -38962,7 +38969,9 @@
                   "sftp",
                   "panel",
                   "mail",
-                  "wordpress"
+                  "wordpress",
+                  "smb",
+                  "webdav"
                 ],
                 "type": "string"
               }
@@ -44198,6 +44207,14 @@
               "nas:/mnt/racksail/tank/shares/share_01k7/data"
             ],
             "type": "string"
+          },
+          "nfsGroupId": {
+            "description": "The ID of the group the share's files belong to, which the users of an NFS client who keep their own IDs need among their groups to open the share; set while the share is exported over NFS",
+            "examples": [
+              996
+            ],
+            "format": "int64",
+            "type": "integer"
           },
           "observedGeneration": {
             "description": "The generation the reconciler last acted on",

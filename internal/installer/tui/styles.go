@@ -36,6 +36,27 @@ func (s styles) sgr(on, off, text string) string {
 func (s styles) bold(text string) string { return s.sgr("1", "22", text) }
 func (s styles) dim(text string) string  { return s.sgr("2", "22", text) }
 
+// canvas lays a screen on the palette's background where the terminal has
+// a color near it: each line starts in the background and the text color,
+// takes them up again after every reset inside it, and is filled to width
+// columns, so the screen is the background wherever nothing is drawn.
+// Elsewhere the screen stays on the terminal's own background, which on the
+// Linux console is the palette's while the installer runs (see
+// theme.Console.LinuxPalette).
+func (s styles) canvas(screen string, width int) string {
+	bg := s.pal.BackgroundSGR(s.depth)
+	if bg == "" {
+		return screen
+	}
+	on := bg + s.pal.SGR(theme.ConsoleForeground, s.depth)
+	lines := strings.Split(screen, "\n")
+	for i, l := range lines {
+		l = strings.ReplaceAll(l, "\x1b[0m", "\x1b[0m"+on)
+		lines[i] = on + l + strings.Repeat(" ", max(0, width-visibleLen(l))) + "\x1b[0m"
+	}
+	return strings.Join(lines, "\n")
+}
+
 // header is the line at the top of every screen of the installer and of
 // the server's console, which name is.
 func (s styles) header(name, title, version string, width int) string {

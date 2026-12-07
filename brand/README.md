@@ -54,7 +54,7 @@ The mark drawn with Unicode half blocks for the installer, the console status sc
 | `racksail-mark.ans` | 32 columns by 13 lines, in 24-bit color. |
 | `racksail-mark-256.ans`, `racksail-mark-16.ans` | The same for terminals with 256 or 16 colors. |
 | `racksail-mark.txt` | Without color codes. |
-| `racksail-mark-small.ans`, `racksail-mark-small.txt` | 16 columns by 8 lines, with and without color. |
+| `racksail-mark-small.ans`, `racksail-mark-small.txt` | 16 columns by 7 lines, with and without color. |
 
 `cat` shows them in a terminal, and `racksail theme mark` draws them in the colors your terminal supports.
 

@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -215,5 +217,90 @@ func TestPodmansMultiArchImagesAreCurrent(t *testing.T) {
 	}
 	if check, err := m.checkApp(ctx, svc, app); err != nil || !check.Available {
 		t.Errorf("a new version isn't an update: %+v, %v", check, err)
+	}
+}
+
+// A check asked for by hand reaches the status of what it checked, which
+// the app's and the stack's pages read, as soon as the reconcile queue
+// gets to them, not at the next resync.
+func TestACheckByHandReachesTheStatus(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := auth.WithActor(context.Background(), e.Admin)
+	app := create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{Name: "web", Image: "nginx:1.27"}, nil)
+	stack := create(t, e, StackKind.Name(), store.ServerScope(), StackSpec{Name: "pair", Compose: "services:\n  db:\n    image: redis:7\n  app:\n    image: nginx:1.27\n"}, nil)
+	if _, err := e.Machine.PublishImage("nginx:1.27"); err != nil {
+		t.Fatal(err)
+	}
+	// The queue runs as in the panel. Its first pass reconciles everything
+	// before the check, and its resync doesn't come again in the test.
+	run, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.Runner.Run(run, time.Hour)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	queueIdle(t, e)
+	statuses := func() (*store.Object[AppSpec, AppStatus], *store.Object[StackSpec, StackStatus]) {
+		a, err := AppKind.Get(ctx, e.Store, app)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, err := StackKind.Get(ctx, e.Store, stack)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a, st
+	}
+	if a, st := statuses(); a.Status.Update.CheckedAt != nil || len(st.Status.Services) != 2 || st.Status.Services[0].Update.CheckedAt != nil {
+		t.Fatalf("a check is in the status before any: %+v, %+v", a.Status.Update, st.Status.Services)
+	}
+	m := moduleOf(t, e)
+	if got, err := m.workloadUpdates(ctx, e.Services, AppKind.Name(), app, true); err != nil || len(got) != 1 || !got[0].Available {
+		t.Fatalf("the app's check %+v: %v", got, err)
+	}
+	if got, err := m.workloadUpdates(ctx, e.Services, StackKind.Name(), stack, true); err != nil || len(got) != 2 {
+		t.Fatalf("the stack's checks %+v: %v", got, err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		a, st := statuses()
+		checked := a.Status.Update.CheckedAt != nil && a.Status.Update.Available && len(st.Status.Services) == 2
+		for _, s := range st.Status.Services {
+			checked = checked && s.Update.CheckedAt != nil && s.Update.Available == (s.Name == "app")
+		}
+		if checked {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the app's status says %+v, the stack's services %+v", a.Status.Update, st.Status.Services)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// queueIdle waits until the reconcile queue made its first pass and has
+// nothing left to do for a while.
+func queueIdle(t *testing.T, e *modulestest.Env) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	var last int64 = -1
+	quiet := 0
+	for quiet < 5 {
+		if time.Now().After(deadline) {
+			t.Fatalf("the reconcile queue is still busy: %+v", e.Runner.Stats())
+		}
+		time.Sleep(20 * time.Millisecond)
+		s := e.Runner.Stats()
+		if s.Resyncs > 0 && s.Queued == 0 && s.Running == 0 && s.Reconciles == last {
+			quiet++
+		} else {
+			quiet = 0
+		}
+		last = s.Reconciles
 	}
 }

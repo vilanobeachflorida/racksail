@@ -5,7 +5,7 @@ description: "What the first visit to the panel asks: profile, names, network ch
 
 The first time you sign in to the panel after installing, the setup wizard walks you through what a new server needs. It has seven steps, shown down its side. Every change previews what it does before it's made, and you can change any of it later in **Settings** and on the modules' own screens.
 
-The wizard keeps its progress on the server, so you can leave it with **Continue later** and pick it up on another computer. **Skip this step** moves on without changing anything. Until the wizard is finished, the home screen offers it with how many steps are done. It's for the server's admins: people without the `core.setup.read` permission don't see it.
+The wizard keeps its progress on the server, so you can leave it with **Continue later** and pick it up on another computer, and a server restored from a backup of itself keeps it too. **Skip this step** moves on without changing anything. Until the wizard is finished, the home screen offers it with how many steps are done. It's for the server's admins: people without the `core.setup.read` permission don't see it.
 
 Each step marked done or skipped, and finishing the wizard, is kept in the audit log with who did it. Skipping a step and finishing the wizard also show on the **Events** screen, as `core.setup.step_skipped` and `core.setup.finished`, so a notification channel or an automation can follow them: a skipped backups step, say.
 
@@ -29,7 +29,9 @@ The assistant, migration, multi-server, builder and security scanning are in no 
 
 Give the server its fully qualified name, such as `panel.example.com`. The mail it sends and its own certificate use it. As you type, the wizard looks the name up and says whether it points at this server, partly elsewhere, somewhere else or nowhere yet, with the record to create where the domain's DNS is hosted: such as an `A` record for `panel.example.com` with the server's address.
 
-When the DNS module is on, the wizard also sets the name servers the server's domains delegate to, `ns1` and `ns2` of the domain to begin with, and looks each one up the same way. Each should point at this server: at your registrar, give them host records, also called glue records, with its address.
+When the DNS module is on, the wizard also sets the name servers the server's domains delegate to, and looks each one up the same way: the ones saved before, or `ns1` and `ns2` of the domain to begin with, which follow the name as you type it until you change one. Each should point at this server: at your registrar, give them host records, also called glue records, with its address.
+
+**Preview and save** saves what you changed, the name first and then the name servers, each with its own preview, and moves on once the last is applied. With nothing changed, **Keep this name**, or **Keep these names** with the DNS module on, moves on.
 
 ## Network
 
@@ -44,9 +46,9 @@ How the internet sees the server:
 
 ## Assistant
 
-The assistant is a module of its own: turn it on here, or skip the step. The wizard lists the local models the catalogs offer, with how much memory each needs, and picks to begin with the largest one that needs at most half the server's memory. Models that need more memory than the server has can't be chosen. Accept the model's license, and the wizard downloads it.
+The assistant is a module of its own: turn it on here, or skip the step. The wizard says which size of local model the server's memory suits, as the assistant's [model picker](../../modules/ai/#the-model-picker) recommends it, and lists the local models the catalogs offer, with how much memory each needs, and picks to begin with the largest one that needs at most half the server's memory. Models that need more memory than the server has can't be chosen. Accept the model's license, and the wizard downloads it.
 
-A server with too little memory for any local model can connect a provider in the assistant's settings instead.
+A server with too little memory for any local model can connect a provider in the assistant's settings instead, and when no catalog that is on offers local models, the wizard leads to those settings and to the catalogs. Once a provider is connected, **Continue** goes on without a local model.
 
 ## Backups
 

@@ -14,8 +14,12 @@ import { crc32 } from "node:zlib";
  * published recipes rewritten to match them.
  */
 
-/** The items the journeys install: a site and a container app. */
-export const catalogItems = ["apps/static-site", "apps/uptime-kuma"];
+/**
+ * The items the journeys install: a static site. A container app's install
+ * would wait out its health check, since racksail dev runs no container's
+ * process to answer it.
+ */
+export const catalogItems = ["apps/static-site"];
 
 /** What the journeys' catalog is made of, once published. */
 export interface PublishedCatalog {

@@ -204,10 +204,15 @@ type testEnv struct {
 	disk    *diskUsage
 	cluster *capabilitiestest.Cluster
 	archive *capabilitiestest.Archive
+	// lan is the network of the panel's own server, which the servers
+	// that join the cluster join too.
+	lan *sim.LAN
 
 	mu   sync.Mutex
 	now  time.Time
 	uids int
+	// joined counts the servers that joined the cluster.
+	joined int
 }
 
 func newEnv(t *testing.T) *testEnv { return newEnvWith(t, nil) }
@@ -224,6 +229,8 @@ func newEnvWith(t *testing.T, storage *capabilitiestest.Storage) *testEnv {
 	web := fakeWeb{Base: modules.NewBase([]byte(fakeWebManifest)), archive: te.archive, st: read}
 	dbs := fakeDatabases{Base: modules.NewBase([]byte(fakeDatabasesManifest)), st: read}
 	machine := newMachine()
+	te.lan = sim.NewLAN()
+	te.lan.Join("10.0.0.1", machine)
 	te.cluster = capabilitiestest.NewCluster(capabilities.ClusterServer{Name: "panel", Online: true}, agent.NewLocal(machine.Backend(), quiet))
 	pools := modulestest.StandIn("storage")
 	if storage != nil {
@@ -536,16 +543,28 @@ func owner(scope store.Scope) *auth.Actor {
 func (te *testEnv) standby(t *testing.T, name string) (store.ID, *agent.Local) {
 	t.Helper()
 	m := newMachine()
-	// It reaches the same remote destinations as the panel's own server.
-	simShareRemotes(m, te.Machine)
+	addr := te.nextAddress()
+	// On the panel's network it reaches the same remote destinations as
+	// the panel's own server.
+	te.lan.Join(addr.String(), m)
 	client := agent.NewLocal(m.Backend(), quiet)
-	return te.join(name, client), client
+	return te.join(name, addr, client), client
 }
 
-// join joins a server to the cluster with the agent that answers for it.
-func (te *testEnv) join(name string, client agent.Client) store.ID {
+// nextAddress is where the next server to join the cluster is reached:
+// the panel's own server is at 10.0.0.1, and the others follow it.
+func (te *testEnv) nextAddress() netip.Addr {
+	te.mu.Lock()
+	defer te.mu.Unlock()
+	te.joined++
+	return netip.AddrFrom4([4]byte{10, 0, 0, byte(1 + te.joined)})
+}
+
+// join joins a server at an address to the cluster with the agent that
+// answers for it.
+func (te *testEnv) join(name string, addr netip.Addr, client agent.Client) store.ID {
 	id := store.NewID("srv")
-	te.cluster.Join(capabilities.ClusterServer{ID: id, Name: name, Address: netip.MustParseAddr("10.0.0.2"), Online: true}, client)
+	te.cluster.Join(capabilities.ClusterServer{ID: id, Name: name, Address: addr, Online: true}, client)
 	return id
 }
 

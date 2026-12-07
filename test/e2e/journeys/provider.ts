@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 
 /*
- * A model provider that follows a script: it speaks the OpenAI-compatible
+ * A model provider that follows a script: it speaks the chat completions
  * API the assistant connects to, streaming each answer as such providers
  * do, and answers each round of a conversation with the next step of its
  * script, so a journey knows what the model asks for.
@@ -53,9 +53,9 @@ export function offered(request: ChatRequest): string[] {
 }
 
 /**
- * The chunks a reply streams as, in the server-sent events of the OpenAI
- * API. Its tool calls are numbered from first, as a provider numbers each
- * call of a conversation apart from the others.
+ * The chunks a reply streams as, in the server-sent events of the chat
+ * completions API. Its tool calls are numbered from first, as a provider
+ * numbers each call of a conversation apart from the others.
  */
 export function chunks(model: string, reply: Reply, first = 1, id = "chatcmpl-scripted"): string[] {
   const base = { id, object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model };

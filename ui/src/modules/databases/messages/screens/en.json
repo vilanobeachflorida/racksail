@@ -48,6 +48,7 @@
   "databases.settings.loadFailed": "The settings couldn't load",
   "databases.settings.save": "Preview the change",
   "databases.settings.change": "Change the databases' settings",
+  "databases.settings.readOnly": "Only someone who may change modules can change these.",
   "databases.settings.fields.quotaWarningPercent": "Warn at this much of a quota, in percent",
   "databases.settings.fields.measureMinutes": "Measure databases every so many minutes",
   "databases.settings.fields.slowQueryMinutes": "Collect slow queries every so many minutes",

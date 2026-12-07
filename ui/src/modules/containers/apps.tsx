@@ -8,7 +8,6 @@ import {
   type Kind,
   kindPath,
   phaseOf,
-  type Resource,
   resourcePath,
   resourceTitle,
   useKinds,
@@ -30,7 +29,7 @@ import {
   TableRow,
 } from "@/design/components/ui/table";
 import type { ResourceContext } from "../types";
-import { StateBadge } from "./components";
+import { OwnerText, StateBadge } from "./components";
 import { ContainersScreen } from "./i18n";
 import { messages as m } from "./messages";
 import {
@@ -43,18 +42,6 @@ import {
   type StackStatus,
   stackKind,
 } from "./model";
-
-/** Who a resource belongs to, in words. */
-function OwnerText({ resource }: { resource: Resource }) {
-  const intl = useIntl();
-  return (
-    <span className="text-muted-foreground text-sm">
-      {resource.scope.level === "server"
-        ? intl.formatMessage(m.ownerServer)
-        : intl.formatMessage(m.ownerAccount, { name: resource.scope.id ?? "" })}
-    </span>
-  );
-}
 
 /** A link to a published web interface, which opens apart from the panel. */
 function WebLink({ url }: { url: string | undefined }) {

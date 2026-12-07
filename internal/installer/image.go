@@ -42,6 +42,30 @@ var answersMount = path.Join("/run/racksail/answers", strconv.Itoa(os.Getpid()))
 // maxAnswersBytes bounds an answers file; real ones are a few hundred bytes.
 const maxAnswersBytes = 1 << 20
 
+// What the installer image says on its consoles before it waits for someone
+// there, each on a line of its own, so that the log of a serial console, as
+// the end-to-end harness reads one, holds it as it is.
+const (
+	// NoAnswersNotice comes before the terminal installer asks its
+	// questions, when the image found no answers file.
+	NoAnswersNotice = "No answers file was found, so the installer asks its questions on this console."
+	// AnswersAgainPrompt follows answers the image found that didn't pass
+	// the checks, or an install from them that failed before it began.
+	AnswersAgainPrompt = "Fix the answers or what they need, then press Enter to look for them again."
+	// RetryPrompt follows a step of the install that failed. The install
+	// says it in its answers' language, as installer.unattended.press_enter,
+	// and this is its English, which the harness's answers keep.
+	RetryPrompt = "Press Enter to try again."
+	// RestartPrompt follows an install whose answers leave restarting the
+	// server to someone at the console, in their language as
+	// installer.unattended.press_enter_restart.
+	RestartPrompt = "Press Enter to restart the server."
+)
+
+// ConsoleWaits are the lines after which the installer image waits for
+// someone at the console.
+var ConsoleWaits = []string{NoAnswersNotice, AnswersAgainPrompt, RetryPrompt, RestartPrompt}
+
 // OnImage reports whether this system is the installer image.
 func OnImage(ctx context.Context, f system.Files) bool {
 	_, err := f.Stat(ctx, ReleaseFile)

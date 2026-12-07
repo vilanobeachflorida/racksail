@@ -1,8 +1,10 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Globe } from "lucide-react";
 import { describe, expect, it, vi } from "vitest";
 import type { ChangeSet } from "@/lib/changes";
 import { shellMessages } from "@/lib/i18n";
+import type { ModuleUI } from "@/modules/types";
 import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import {
@@ -1190,5 +1192,80 @@ describe("kinds add-ons add", () => {
       expect(sent.some((s) => s.path === "/api/v1/changesets/chg_rule/apply")).toBe(true),
     );
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("a module that is off", () => {
+  const webModule: ModuleUI = {
+    id: "web",
+    name: { id: "web.name" },
+    description: { id: "web.description" },
+    icon: Globe,
+  };
+  const turnedOn = changeSet({
+    id: "chg_on",
+    title: "Turn on module",
+    risk: "low",
+    changes: [
+      {
+        op: "action",
+        action: "turn_on",
+        kind: "core.module",
+        id: "mod_01m8t9hfwgfw5bc1azqcx0xybq",
+        scope: { level: "server" },
+        source: { type: "request" },
+        before: { module: "web", enabled: false },
+        after: { module: "web", enabled: true },
+      },
+    ] as never,
+  });
+  const show = (can?: (permission: string) => boolean) => {
+    const { api, sent } = panel({
+      "GET /api/v1/kinds": () => json({ kinds: [webhookKind, siteKind] }),
+      "POST /api/v1/modules/web/actions/turn_on": () => json(turnedOn),
+      "POST /api/v1/changesets/chg_on/apply": () => json(appliedOf(turnedOn)),
+      "GET /api/v1/changesets/chg_on": () => json(appliedOf(turnedOn)),
+    });
+    renderShell({
+      modules: [webModule],
+      messages: { ...shellMessages, "web.name": "Web hosting", "web.description": "Sites." },
+      path: "/web/sites",
+      api,
+      states: { web: "off" },
+      ...(can ? { can } : {}),
+    });
+    return sent;
+  };
+
+  it("names itself in the page's heading and turns on through its preview", async () => {
+    const user = userEvent.setup();
+    const sent = show();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Web hosting is off" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Sites.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Read about it" })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/modules\/web\/$/),
+    );
+    await user.click(screen.getByRole("button", { name: "Turn on Web hosting" }));
+    const dialog = await screen.findByRole("dialog", { name: "Turn on Web hosting" });
+    expect(await within(dialog).findByText("Turn on module")).toBeInTheDocument();
+    expect(sent.find((s) => s.path === "/api/v1/modules/web/actions/turn_on")?.search).toBe(
+      "?dryRun=true",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Apply" }));
+    await waitFor(() =>
+      expect(sent.some((s) => s.path === "/api/v1/changesets/chg_on/apply")).toBe(true),
+    );
+  });
+
+  it("offers turning it on only to those who may", async () => {
+    show((permission) => permission !== "core.module.turn_on");
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Web hosting is off" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Read about it" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Turn on/ })).not.toBeInTheDocument();
   });
 });

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -21,11 +22,35 @@ const (
 )
 
 // lastNetwork is how the last change waiting for confirmation ended, so a
-// confirmation sent twice is told apart from one that came too late.
+// confirmation sent twice is told apart from one that came too late, and
+// the files a change put on probation, by the caller's fingerprint, aren't
+// put on probation again unasked once they went back.
 type lastNetwork struct {
-	Token   string    `json:"token"`
-	Outcome string    `json:"outcome" enum:"confirmed,rolled_back"`
-	Time    time.Time `json:"time"`
+	Token       string    `json:"token"`
+	Outcome     string    `json:"outcome" enum:"confirmed,rolled_back"`
+	Fingerprint string    `json:"fingerprint,omitempty"`
+	Undone      bool      `json:"undone,omitempty"`
+	Time        time.Time `json:"time"`
+	// MovedOn is set once files of another fingerprint were in place for
+	// good since, as when the caller undid the change: the caller asking
+	// for the files that went back after that asks for them anew.
+	MovedOn bool `json:"movedOn,omitempty"`
+}
+
+// NetworkOutcome is how the last network change waiting for confirmation
+// ended.
+type NetworkOutcome struct {
+	Outcome     string    `json:"outcome" enum:"confirmed,rolled_back" doc:"Whether the change was confirmed or rolled back"`
+	Fingerprint string    `json:"fingerprint,omitempty" doc:"The fingerprint ApplyNetworkConfig was given for the files the change put on probation"`
+	Undone      bool      `json:"undone,omitempty" doc:"Whether someone rolled it back before its time ran out"`
+	Time        time.Time `json:"time" doc:"When it ended"`
+}
+
+func (l *lastNetwork) outcome() *NetworkOutcome {
+	if l == nil {
+		return nil
+	}
+	return &NetworkOutcome{Outcome: l.Outcome, Fingerprint: l.Fingerprint, Undone: l.Undone, Time: l.Time}
 }
 
 // Outcomes of a change waiting for confirmation.
@@ -33,6 +58,17 @@ const (
 	networkConfirmed  = "confirmed"
 	networkRolledBack = "rolled_back"
 )
+
+// networkWentBack begins the reason ApplyNetworkConfig refuses the files
+// whose change on probation was the last to go back.
+const networkWentBack = "these files went back at"
+
+// IsNetworkWentBack reports whether ApplyNetworkConfig refused files because
+// their change on probation was the last to go back and the caller didn't
+// ask again.
+func IsNetworkWentBack(err error) bool {
+	return ErrConflict.Is(err) && strings.Contains(err.Error(), networkWentBack)
+}
 
 func (rt *Runtime) loadLast(ctx context.Context) (*lastNetwork, error) {
 	data, err := rt.readState(ctx, networkLastFile)
@@ -46,12 +82,45 @@ func (rt *Runtime) loadLast(ctx context.Context) (*lastNetwork, error) {
 	return &l, nil
 }
 
-func (rt *Runtime) saveLast(ctx context.Context, token, outcome string) error {
-	data, err := json.Marshal(lastNetwork{Token: token, Outcome: outcome, Time: rt.now().UTC()})
+func (rt *Runtime) saveLast(ctx context.Context, p *pendingNetwork, outcome string, undone bool) error {
+	return rt.writeLast(ctx, &lastNetwork{Token: p.Token, Outcome: outcome, Fingerprint: p.Fingerprint, Undone: undone, Time: rt.now().UTC()})
+}
+
+func (rt *Runtime) writeLast(ctx context.Context, l *lastNetwork) error {
+	data, err := json.Marshal(l)
 	if err != nil {
 		return err
 	}
 	return rt.writeState(ctx, networkLastFile, data)
+}
+
+// wentBack reports the change that went back last when the input would put
+// its files on probation again unasked.
+func (rt *Runtime) wentBack(ctx context.Context, in NetworkConfigInput) (*lastNetwork, error) {
+	if in.Fingerprint == "" || in.Again {
+		return nil, nil
+	}
+	last, err := rt.loadLast(ctx)
+	if err != nil || last == nil || last.Outcome != networkRolledBack || last.MovedOn || last.Fingerprint != in.Fingerprint {
+		return nil, err
+	}
+	return last, nil
+}
+
+// movedOn records that the files the input names are in place for good
+// while no change waits, when they aren't the files that went back last:
+// the caller has moved on from those, so asking for them later asks anew.
+// Standalone files alone say nothing of what the caller holds.
+func (rt *Runtime) movedOn(ctx context.Context, in NetworkConfigInput, pending *pendingNetwork) error {
+	if pending != nil || in.StandaloneOnly || in.Fingerprint == "" {
+		return nil
+	}
+	last, err := rt.loadLast(ctx)
+	if err != nil || last == nil || last.Outcome != networkRolledBack || last.MovedOn || last.Fingerprint == in.Fingerprint {
+		return err
+	}
+	last.MovedOn = true
+	return rt.writeLast(ctx, last)
 }
 
 // pendingNetwork is a network change waiting for confirmation.
@@ -99,7 +168,11 @@ func (rt *Runtime) loadPending(ctx context.Context) (*pendingNetwork, error) {
 // once, and a change waiting meanwhile keeps them when it goes back. Any
 // other change waits for confirmation when within isn't zero, and is
 // refused while an earlier change still waits, since that change's rollback
-// would otherwise undo it later.
+// would otherwise undo it later. Files whose change on probation was the
+// last to go back, by the caller's fingerprint, are refused too unless the
+// caller asks again or other files were in place for good since: a caller
+// that hasn't heard yet that they went back would otherwise put them on
+// probation once more, cutting the server off again for as long.
 func (rt *Runtime) applyNetwork(ctx context.Context, in NetworkConfigInput, within time.Duration) (*NetworkChange, bool, error) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
@@ -115,7 +188,7 @@ func (rt *Runtime) applyNetwork(ctx context.Context, in NetworkConfigInput, with
 	diff := differing(previous, files)
 	switch {
 	case len(diff) == 0:
-		return pending.change(), false, nil
+		return pending.change(), false, rt.movedOn(ctx, in, pending)
 	case !slices.ContainsFunc(diff, func(name string) bool { return !slices.Contains(in.Standalone, name) }):
 		if err := rt.backend.Network.ApplyConfig(ctx, files); err != nil {
 			if rerr := rt.backend.Network.ApplyConfig(ctx, previous); rerr != nil {
@@ -135,11 +208,21 @@ func (rt *Runtime) applyNetwork(ctx context.Context, in NetworkConfigInput, with
 				return nil, false, err
 			}
 		}
-		return pending.change(), true, nil
+		return pending.change(), true, rt.movedOn(ctx, in, pending)
 	case pending != nil:
 		return nil, false, ErrConflict.New("op", "ApplyNetworkConfig", "reason", "a network change is waiting to be confirmed until "+pending.Deadline.Format(time.RFC3339))
 	case within == 0:
-		return nil, true, rt.backend.Network.ApplyConfig(ctx, files)
+		if err := rt.backend.Network.ApplyConfig(ctx, files); err != nil {
+			return nil, true, err
+		}
+		return nil, true, rt.movedOn(ctx, in, nil)
+	}
+	if last, err := rt.wentBack(ctx, in); err != nil || last != nil {
+		if err == nil {
+			err = ErrConflict.New("op", "ApplyNetworkConfig", "reason",
+				networkWentBack+" "+last.Time.Format(time.RFC3339)+", so it is put on probation again only when asked to")
+		}
+		return nil, false, err
 	}
 	p := &pendingNetwork{Token: newToken(), Deadline: rt.now().Add(within).UTC(), Previous: map[string]string{}, Fingerprint: in.Fingerprint}
 	for name, data := range previous {
@@ -258,7 +341,7 @@ func (rt *Runtime) confirmNetwork(ctx context.Context, token string, check bool)
 		rt.rollback.Stop()
 		rt.rollback = nil
 	}
-	if err := rt.saveLast(ctx, token, networkConfirmed); err != nil {
+	if err := rt.saveLast(ctx, pending, networkConfirmed, false); err != nil {
 		return false, err
 	}
 	if err := rt.removeState(ctx, networkPendingFile); err != nil {
@@ -284,7 +367,7 @@ func (rt *Runtime) rollbackNetwork(ctx context.Context) error {
 		return err
 	}
 	rt.rollback = nil
-	if err := rt.saveLast(ctx, pending.Token, networkRolledBack); err != nil {
+	if err := rt.saveLast(ctx, pending, networkRolledBack, false); err != nil {
 		return err
 	}
 	if err := rt.removeState(ctx, networkPendingFile); err != nil {
@@ -323,15 +406,20 @@ func (rt *Runtime) recoverNetwork(ctx context.Context) error {
 	return nil
 }
 
-// networkStatus reports the pending change, if any.
-func (rt *Runtime) networkStatus(ctx context.Context) (*NetworkChange, error) {
+// networkStatus reports the pending change, if any, and how the last one
+// ended.
+func (rt *Runtime) networkStatus(ctx context.Context) (NetworkStatus, error) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	pending, err := rt.loadPending(ctx)
 	if err != nil {
-		return nil, err
+		return NetworkStatus{}, err
 	}
-	return pending.change(), nil
+	last, err := rt.loadLast(ctx)
+	if err != nil {
+		return NetworkStatus{}, err
+	}
+	return NetworkStatus{Pending: pending.change(), Last: last.outcome()}, nil
 }
 
 // networkFiles converts the input files to what the adapter takes.

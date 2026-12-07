@@ -35,6 +35,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["scan", "malware", "antivirus", "web shell", "clamav", "schedule"],
       permission: "security.scan.create",
+      start: true,
       run: go("/security/scans/new"),
     },
     {

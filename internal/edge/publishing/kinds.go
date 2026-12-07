@@ -35,6 +35,8 @@ type PublicationSpec struct {
 	// Permission is what panel access asks of the person on the owner.
 	Permission string `json:"permission,omitempty" doc:"The permission on what it belongs to that people need when the panel signs them in"`
 	HealthPath string `json:"healthPath,omitempty" doc:"A path the edge checks the upstream on"`
+	// SignIns has the edge log the upstream's sign-ins that fail.
+	SignIns capabilities.EdgeSignIns `json:"signIns,omitempty" enum:"webdav" doc:"The sign-ins the upstream asks for, whose failures the edge logs so the addresses that keep failing are banned"`
 }
 
 // PublicationStatus is how a publication stands.
@@ -203,6 +205,9 @@ func checkPublication(prefix string, s PublicationSpec, runDir string) []i18n.Fi
 	if s.HealthPath != "" && !cleanPath(s.HealthPath) {
 		bad("healthPath", "use a clean path such as /health")
 	}
+	if s.SignIns != "" && s.SignIns != capabilities.EdgeWebDAVSignIns {
+		bad("signIns", "use webdav, or leave it out")
+	}
 	return fields
 }
 
@@ -267,9 +272,9 @@ var ErrManaged = i18n.Define("edge.managed", http.StatusForbidden,
 
 // ManagedHooks are the core's validate hooks that keep publications and
 // service certificates to what Publish and Request make of them: people,
-// API tokens, add-ons and rules can read them, never write them, so nobody
-// points a publication of theirs at another upstream or puts the panel's
-// sign-in check out of the way.
+// API tokens, add-ons, workflows and rules can read them, never write
+// them, so nobody points a publication of theirs at another upstream or
+// puts the panel's sign-in check out of the way.
 func ManagedHooks() []hooks.Registration {
 	var out []hooks.Registration
 	for _, kind := range []store.Kind{PublicationKind, CertificateKind} {

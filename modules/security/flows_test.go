@@ -93,6 +93,18 @@ func TestMalwareScanInstallsClamAV(t *testing.T) {
 	if err != nil || !strings.Contains(string(conf), "FollowDirectorySymlinks false") {
 		t.Fatalf("clamd.conf = %q, %v", conf, err)
 	}
+	// ClamAV's files are in the agent's drift ledger, so a hand edit is
+	// reported.
+	if err := backend.Files.WriteFile(ctx, clamdConf, append(slices.Clip(conf), "VirusEvent /bin/true\n"...), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	report, err := agent.CheckDrift.Call(ctx, e.Agent, agent.Empty{}, agent.CallOptions{})
+	if err != nil || !slices.ContainsFunc(report.Drift, func(d agent.Drift) bool { return d.Target == clamdConf && d.Reason == "changed" }) {
+		t.Fatalf("a hand edit of clamd.conf isn't drift: %+v, %v", report.Drift, err)
+	}
+	if err := backend.Files.WriteFile(ctx, clamdConf, conf, 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
 	if st, err := backend.Units.Status(ctx, freshclamUnit); err != nil || st.ActiveState != "active" {
 		t.Fatalf("the signature updater = %+v, %v", st, err)
 	}
@@ -169,7 +181,7 @@ func TestMalwareScanInstallsClamAV(t *testing.T) {
 	// Settings as they are restart nothing.
 	e.Settle(t)
 	e.Machine.ResetCalls()
-	if _, err := WriteClamConfig.Call(ctx, e.Agent, ClamConfigInput{Clamd: renderClamd(settingsFrom(ctx, e.Store)), Freshclam: renderFreshclam(settingsFrom(ctx, e.Store)), RestartScanner: true}, agent.CallOptions{}); err != nil {
+	if _, err := WriteClamConfig.Call(ctx, e.Agent, clamConfig(settingsFrom(ctx, e.Store), true), agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if restarted(freshclamUnit) || restarted(clamdUnit) {

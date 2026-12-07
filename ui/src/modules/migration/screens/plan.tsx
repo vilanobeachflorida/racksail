@@ -146,6 +146,14 @@ export function PlanPanel({ mig, kind, change, editable }: PanelProps) {
   const serverItems = list(inventory?.items).filter((it) => it.type !== "plan");
   const names = sourceDomains(mig);
   const htaccess = Object.entries(mig.status?.htaccess ?? {});
+  // A home server's plan has only the server's own items, and no accounts
+  // to list: what comes over says its size instead.
+  const withAccounts = list(plan.accounts).length > 0 || serverItems.length === 0;
+  const size = plan.sizeBytes ? (
+    <p className="text-muted-foreground text-sm">
+      {intl.formatMessage(m("migration.plan.size"), { size: format.bytes(plan.sizeBytes) })}
+    </p>
+  ) : null;
   const setSkip = (key: string, comes: boolean) => {
     const next = new Set(skip);
     if (comes) {
@@ -179,82 +187,79 @@ export function PlanPanel({ mig, kind, change, editable }: PanelProps) {
         </CardContent>
       </Card>
       <form onSubmit={save} className="flex flex-col gap-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>{intl.formatMessage(m("migration.plan.accounts"))}</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            {plan.sizeBytes ? (
-              <p className="text-muted-foreground text-sm">
-                {intl.formatMessage(m("migration.plan.size"), {
-                  size: format.bytes(plan.sizeBytes),
-                })}
-              </p>
-            ) : null}
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{intl.formatMessage(m("migration.plan.column.comes"))}</TableHead>
-                  <TableHead>{intl.formatMessage(m("migration.plan.column.source"))}</TableHead>
-                  <TableHead>{intl.formatMessage(m("migration.plan.column.slug"))}</TableHead>
-                  <TableHead>{intl.formatMessage(m("migration.plan.column.owner"))}</TableHead>
-                  <TableHead>{intl.formatMessage(m("migration.plan.column.items"))}</TableHead>
-                  <TableHead>{intl.formatMessage(m("migration.plan.column.size"))}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {list(plan.accounts).map((a) => {
-                  const choice = merged[a.source] ?? { source: a.source };
-                  const set = (next: Partial<AccountChoice>) =>
-                    setChoices((c) => ({ ...c, [a.source]: { ...choice, ...next } }));
-                  return (
-                    <TableRow key={a.source}>
-                      <TableCell>
-                        <Checkbox
-                          checked={!choice.skip}
-                          disabled={!editable || Boolean(a.account)}
-                          aria-label={intl.formatMessage(m("migration.plan.comesOver"), {
-                            account: a.source,
-                          })}
-                          onCheckedChange={(v) => set({ skip: v !== true })}
-                        />
-                      </TableCell>
-                      <TableCell className="font-medium">{a.source}</TableCell>
-                      <TableCell>
-                        {a.account ? (
-                          <Badge variant="success">
-                            {intl.formatMessage(m("migration.plan.imported"))}
-                          </Badge>
-                        ) : (
-                          <Input
-                            value={choice.slug ?? a.slug ?? ""}
-                            disabled={!editable || choice.skip === true}
-                            aria-label={intl.formatMessage(m("migration.plan.nameHere"), {
+        {withAccounts ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>{intl.formatMessage(m("migration.plan.accounts"))}</CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+              {size}
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{intl.formatMessage(m("migration.plan.column.comes"))}</TableHead>
+                    <TableHead>{intl.formatMessage(m("migration.plan.column.source"))}</TableHead>
+                    <TableHead>{intl.formatMessage(m("migration.plan.column.slug"))}</TableHead>
+                    <TableHead>{intl.formatMessage(m("migration.plan.column.owner"))}</TableHead>
+                    <TableHead>{intl.formatMessage(m("migration.plan.column.items"))}</TableHead>
+                    <TableHead>{intl.formatMessage(m("migration.plan.column.size"))}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {list(plan.accounts).map((a) => {
+                    const choice = merged[a.source] ?? { source: a.source };
+                    const set = (next: Partial<AccountChoice>) =>
+                      setChoices((c) => ({ ...c, [a.source]: { ...choice, ...next } }));
+                    return (
+                      <TableRow key={a.source}>
+                        <TableCell>
+                          <Checkbox
+                            checked={!choice.skip}
+                            disabled={!editable || Boolean(a.account)}
+                            aria-label={intl.formatMessage(m("migration.plan.comesOver"), {
                               account: a.source,
                             })}
-                            onChange={(e) => set({ slug: e.target.value.toLowerCase() })}
-                            className="max-w-48"
+                            onCheckedChange={(v) => set({ skip: v !== true })}
                           />
-                        )}
-                      </TableCell>
-                      <TableCell className="text-muted-foreground text-sm">
-                        {a.owner ?? ""}
-                      </TableCell>
-                      <TableCell>{intl.formatNumber(a.items)}</TableCell>
-                      <TableCell>{a.sizeBytes ? format.bytes(a.sizeBytes) : ""}</TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
+                        </TableCell>
+                        <TableCell className="font-medium">{a.source}</TableCell>
+                        <TableCell>
+                          {a.account ? (
+                            <Badge variant="success">
+                              {intl.formatMessage(m("migration.plan.imported"))}
+                            </Badge>
+                          ) : (
+                            <Input
+                              value={choice.slug ?? a.slug ?? ""}
+                              disabled={!editable || choice.skip === true}
+                              aria-label={intl.formatMessage(m("migration.plan.nameHere"), {
+                                account: a.source,
+                              })}
+                              onChange={(e) => set({ slug: e.target.value.toLowerCase() })}
+                              className="max-w-48"
+                            />
+                          )}
+                        </TableCell>
+                        <TableCell className="text-muted-foreground text-sm">
+                          {a.owner ?? ""}
+                        </TableCell>
+                        <TableCell>{intl.formatNumber(a.items)}</TableCell>
+                        <TableCell>{a.sizeBytes ? format.bytes(a.sizeBytes) : ""}</TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        ) : null}
         {list(inventory?.accounts).length > 0 || serverItems.length > 0 ? (
           <Card>
             <CardHeader>
               <CardTitle>{intl.formatMessage(m("migration.plan.items"))}</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
+              {withAccounts ? null : size}
               <p className="text-muted-foreground text-sm">
                 {intl.formatMessage(m("migration.plan.itemsDescription"))}
               </p>

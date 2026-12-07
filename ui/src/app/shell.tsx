@@ -22,6 +22,7 @@ import { useJobs } from "./jobs";
 import { messages } from "./messages";
 import {
   moduleCommands,
+  runContributed,
   useActiveModules,
   useModules,
   usePermission,
@@ -192,10 +193,11 @@ function Frame() {
         .filter((c) => c.shortcut)
         .map((c) => ({
           keys: c.shortcut ?? "",
-          run: () => void c.run({ navigate: (to: string) => void navigate({ to }) }),
+          run: () =>
+            runContributed(intl, () => c.run({ navigate: (to: string) => void navigate({ to }) })),
         })),
     ],
-    [shell, navigate, modules, allowed],
+    [shell, navigate, modules, allowed, intl],
   );
   useShortcuts(bindings);
 

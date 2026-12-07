@@ -46,4 +46,5 @@ var (
 	ErrOwnerAddress       = i18n.Define("network.owner_address", http.StatusForbidden, "The opening {opening} would open port {port} on {address}, which isn't one of the addresses its account is reached at. Open it on the account's own or the shared addresses, or ask a server admin.")
 	ErrOwnerBridge        = i18n.Define("network.owner_bridge", http.StatusForbidden, "The bridge {bridge} is for what another account or the server has, so {owner} can't join it. Leave it to Racksail to make a bridge of its own, or ask a server admin.")
 	ErrForwardTaken       = i18n.Define("network.forward_taken", http.StatusConflict, "The forward {forward} takes traffic the forward {other} already takes. Give it other ports or another of the server's addresses.")
+	ErrRouteElsewhere     = i18n.Define("network.route_elsewhere", http.StatusConflict, "What the opening is for runs on another server of the cluster, and only the panel's own server routes traffic for what runs on it, so the opening's routes can't be applied. Run it on the panel's own server to route its traffic.")
 )

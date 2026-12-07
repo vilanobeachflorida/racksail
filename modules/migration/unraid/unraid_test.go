@@ -435,6 +435,21 @@ func TestTransfers(t *testing.T) {
 		if !slices.Contains(secrets, capabilities.ArchiveSecret{Item: "app:pihole", Name: "spec.secretEnv", Value: "WEBPASSWORD=synthetic-admin-password\n"}) {
 			t.Errorf("%s: secrets %+v", c.disks, secrets)
 		}
+		// Only the apps' data keeps its owners: the Shares module gives a
+		// share's files to root and the shares' group as it takes them,
+		// and a VM's disk is the server's.
+		kept := map[capabilities.ItemType]bool{}
+		for _, tr := range ts {
+			kind, _, _ := strings.Cut(tr.Item, ":")
+			if im.KeepsOwners(tr) {
+				kept[capabilities.ItemType(kind)] = true
+			} else if kind == string(capabilities.ItemApp) {
+				t.Errorf("%s: %s's data doesn't keep its owners", c.disks, tr.Item)
+			}
+		}
+		if !kept[capabilities.ItemApp] || len(kept) != 1 {
+			t.Errorf("%s: the copies that keep their owners are those of %v", c.disks, kept)
+		}
 	}
 }
 

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { Kind } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
 import type { LiveClient } from "@/lib/live";
+import { createQueryClient } from "@/lib/query";
 import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import { accountKind, changeSet } from "@/test/resources";
 import web from "./index";
@@ -293,6 +294,41 @@ describe("the web module's screens", () => {
     );
     const request = sent.find((r) => r.path.endsWith("/actions/rollback"));
     expect(request?.body).toEqual({ release: "r1" });
+  });
+
+  it("show the release a rollback made live while a tab's page opened its stream again", async () => {
+    const { live, sources } = fakeLive();
+    let current = shop;
+    // The app keeps what it loaded for a while rather than load it again
+    // for every page that shows it.
+    renderShell({
+      modules: [web],
+      messages: { ...shellMessages, ...messages },
+      path: `/web/sites/${shop.id}/deploys`,
+      api: panel({ [`GET /api/v1/web/sites/${shop.id}`]: () => json(current) }).api,
+      live,
+      queryClient: createQueryClient(),
+    });
+    expect(await screen.findByText("Second")).toBeInTheDocument();
+    const streams = () => sources.filter((s) => s.url === "/api/v1/resources/stream");
+    await waitFor(() => expect(streams()).toHaveLength(1));
+    act(() => streams()[0]?.open());
+    // The rollback is applied; its notice is sent while the overview's own
+    // page takes the deploys page's place and opens the stream again.
+    current = {
+      ...shop,
+      status: {
+        ...shop.status,
+        release: "r1",
+        releases: shop.status.releases.map((r) => ({ ...r, live: r.id === "r1" })),
+      },
+    };
+    await userEvent.click(screen.getByRole("tab", { name: "Overview" }));
+    const release = (await screen.findByText("Live release")).nextElementSibling;
+    expect(release).toHaveTextContent("r2");
+    await waitFor(() => expect(streams()).toHaveLength(2));
+    act(() => streams()[1]?.open());
+    await waitFor(() => expect(release).toHaveTextContent("r1"));
   });
 
   it("add a site from a repository, previewing the change", async () => {

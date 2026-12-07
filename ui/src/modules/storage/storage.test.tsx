@@ -4,12 +4,13 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
-import { fakeApi, json, renderShell } from "@/test/render";
+import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import { redundancy, usableBytes } from "./data";
 import storage from "./index";
 import catalogEntry from "./messages/en.json";
 import catalogRest from "./messages/rest/en.json";
+import OwnerVolumesTab from "./owner-tab";
 import storageRest from "./rest";
 import screenCatalog from "./screens/messages/en.json";
 
@@ -295,8 +296,8 @@ describe("the storage screens", () => {
     await user.click(
       await within(await screen.findByRole("dialog")).findByRole("button", { name: "Apply" }),
     );
-    const confirm = await screen.findByRole("alertdialog");
-    const apply = within(confirm).getByRole("button", { name: "Apply" });
+    const confirm = await screen.findByRole("alertdialog", { name: "Replace H0002 in media?" });
+    const apply = within(confirm).getByRole("button", { name: "Replace H0002 in media" });
     expect(apply).toBeDisabled();
     await user.type(within(confirm).getByRole("textbox"), "N0001");
     expect(apply).toBeEnabled();
@@ -373,8 +374,8 @@ describe("the storage screens", () => {
     await user.click(
       await within(await screen.findByRole("dialog")).findByRole("button", { name: "Apply" }),
     );
-    const confirm = await screen.findByRole("alertdialog");
-    const apply = within(confirm).getByRole("button", { name: "Apply" });
+    const confirm = await screen.findByRole("alertdialog", { name: "Take H0002 out of media?" });
+    const apply = within(confirm).getByRole("button", { name: "Take H0002 out of media" });
     expect(apply).toBeDisabled();
     await user.type(within(confirm).getByRole("textbox"), "media");
     expect(apply).toBeEnabled();
@@ -524,10 +525,11 @@ describe("the storage screens", () => {
     await user.click(
       await within(await screen.findByRole("dialog")).findByRole("button", { name: "Apply" }),
     );
-    const confirm = await screen.findByRole("alertdialog");
-    expect(within(confirm).getByRole("button", { name: "Apply" })).toBeDisabled();
+    const confirm = await screen.findByRole("alertdialog", { name: "Create the pool vault?" });
+    const create = within(confirm).getByRole("button", { name: "Create the pool vault" });
+    expect(create).toBeDisabled();
     await user.type(within(confirm).getByRole("textbox"), "vault");
-    expect(within(confirm).getByRole("button", { name: "Apply" })).toBeEnabled();
+    expect(create).toBeEnabled();
   });
 
   it("take in encrypted disks only with their key, which goes as the pool's secret", async () => {
@@ -697,6 +699,30 @@ describe("the storage screens", () => {
     expect(await screen.findByText(/there is nothing to enroll/)).toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(calls).toEqual([true]);
+  });
+});
+
+describe("the storage tab of a share, an app or a machine", () => {
+  it("says, when no volume was made for it, what shows there once one is", async () => {
+    const other = resource(
+      "vol_1",
+      "storage.volume",
+      { name: "photos", pool: "pool_1" },
+      { path: "/mnt/racksail/media/photos" },
+    );
+    other.labels = { "racksail.com/owner": "share_2" };
+    const share = resource("share_1", "shares.share", { name: "family" }, {});
+    renderWithProviders(<OwnerVolumesTab kind="shares.share" resource={share} />, {
+      messages,
+      api: api({ "GET /api/v1/storage/volumes": () => json({ items: [other] }) }),
+    });
+    expect(await screen.findByText("No volumes of its own")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The volumes made for it on the pools show here, with the space they use and their snapshots.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("photos")).not.toBeInTheDocument();
   });
 });
 

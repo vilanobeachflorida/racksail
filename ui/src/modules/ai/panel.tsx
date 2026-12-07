@@ -376,7 +376,7 @@ function HistoryView({
   );
 }
 
-function Panel({ question, questionId, excerpt, onClose, hints }: AssistantPanelProps) {
+function Panel({ question, questionId, job, excerpt, onClose, hints }: AssistantPanelProps) {
   const intl = useIntl();
   const api = useApi();
   const queryClient = useQueryClient();
@@ -664,16 +664,17 @@ function Panel({ question, questionId, excerpt, onClose, hints }: AssistantPanel
     }
   };
 
-  // Questions from the command bar are answered first, each once.
+  // Questions from the command bar and the rest of the panel are answered
+  // first, each once, as the job they ask for, a command unless they say.
   const latest = useRef(handle);
   latest.current = handle;
   useEffect(() => {
     if (question && questionId !== undefined && questionId !== handledQuestion) {
       handledQuestion = questionId;
       setView("chat");
-      latest.current(question, "command", [], excerpt);
+      latest.current(question, job ?? "command", [], excerpt);
     }
-  }, [question, questionId, excerpt]);
+  }, [question, questionId, job, excerpt]);
 
   const decideCall = async (call: string, approve: boolean, shell: boolean) => {
     if (!conversationId) {

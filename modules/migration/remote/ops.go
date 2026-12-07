@@ -133,6 +133,12 @@ func missing(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, system.ErrNotFound)
 }
 
+// exists reports an error that says something is there already, as the
+// system adapters say it.
+func exists(err error) bool {
+	return errors.Is(err, fs.ErrExist) || errors.Is(err, system.ErrExists)
+}
+
 // call is a call's private directory: the files ssh, sshpass and mbsync
 // read, which only User reaches and which go when the call ends.
 type call struct {
@@ -150,7 +156,7 @@ func (cl *call) write(ctx context.Context, name string, data []byte) error {
 func openCall(ctx context.Context, env *agent.Env, c *Conn, extra map[string][]byte) (*call, error) {
 	files := env.System.Files.Beneath(system.RunDir)
 	if _, err := files.Stat(ctx, callRoot); missing(err) {
-		if err := files.Mkdir(ctx, callRoot, 0o711, system.Owner{}); err != nil && !errors.Is(err, fs.ErrExist) {
+		if err := files.Mkdir(ctx, callRoot, 0o711, system.Owner{}); err != nil && !exists(err) {
 			return nil, fmt.Errorf("making %s: %w", callRoot, err)
 		}
 	} else if err != nil {
@@ -510,16 +516,22 @@ func stagingParents(ctx context.Context, files system.Files, dest string) error 
 	for part := range strings.SplitSeq(rel, "/") {
 		dir += "/" + part
 		info, err := files.Stat(ctx, dir)
-		switch {
-		case err == nil && info.IsDir() && !info.IsSymlink():
-			continue
-		case err == nil:
-			return fmt.Errorf("%s isn't a directory", dir)
-		case !missing(err):
-			return err
+		if missing(err) {
+			err = files.Mkdir(ctx, dir, 0o700, system.Owner{User: User})
+			if err == nil {
+				continue
+			}
+			// A call beside this one made it first, as the copies of a
+			// scan run side by side; it has to be a directory all the same.
+			if exists(err) {
+				info, err = files.Stat(ctx, dir)
+			}
 		}
-		if err := files.Mkdir(ctx, dir, 0o700, system.Owner{User: User}); err != nil && !errors.Is(err, fs.ErrExist) {
+		switch {
+		case err != nil:
 			return err
+		case !info.IsDir() || info.IsSymlink():
+			return fmt.Errorf("%s isn't a directory", dir)
 		}
 	}
 	return nil

@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -17,37 +16,30 @@ import (
 )
 
 // A simulated replica follows its server as a real one does, over a
-// network of simulated machines: a machine is on it at an address once put
-// there (simNetwork), and a replica on one reaches a database server of
-// another by that address and the server's port. The replica catches up
-// whenever it is used, from what its server last saved, signing in as real
-// replicas do, with their user, password and TLS, through what the
-// server's configuration, host rules and grants let in. A machine that
-// isn't on the network reaches no other.
+// network of simulated machines: a machine is on one at an address once
+// put there (sim.LAN), and a replica on one reaches a database server of
+// another on the same network by that address and the server's port. The
+// replica catches up whenever it is used, from what its server last saved,
+// signing in as real replicas do, with their user, password and TLS,
+// through what the server's configuration, host rules and grants let in.
+// A machine that isn't on a network reaches no other.
 
-// simNetwork holds the simulated machines on the network, by address.
-var simNetwork sync.Map
-
-// simMachineAt returns the simulated machine at an address, or nil.
-func simMachineAt(host string) *sim.Machine {
-	if v, ok := simNetwork.Load(host); ok {
-		return v.(*sim.Machine)
+// simMachineAt returns the simulated machine at an address on the network
+// m is on, or nil.
+func simMachineAt(m *sim.Machine, host string) *sim.Machine {
+	if lan := m.LAN(); lan != nil {
+		return lan.At(host)
 	}
 	return nil
 }
 
-// simAddressOf returns the address of a simulated machine on the network,
-// or "" when it isn't on it.
+// simAddressOf returns the address of a simulated machine on its network,
+// or "" when it isn't on one.
 func simAddressOf(m *sim.Machine) string {
-	addr := ""
-	simNetwork.Range(func(k, v any) bool {
-		if v.(*sim.Machine) == m {
-			addr = k.(string)
-			return false
-		}
-		return true
-	})
-	return addr
+	if lan := m.LAN(); lan != nil {
+		return lan.AddressOf(m)
+	}
+	return ""
 }
 
 // simSource is where a simulated replica follows its server, and how it
@@ -191,7 +183,7 @@ func simReach(ctx context.Context, m *sim.Machine, src simSource, pg bool) (*sim
 	if pg {
 		refused = fmt.Sprintf("connection to server at \"%s\", port %d failed: Connection refused", src.Host, src.Port)
 	}
-	from, there := simAddressOf(m), simMachineAt(src.Host)
+	from, there := simAddressOf(m), simMachineAt(m, src.Host)
 	if from == "" || there == nil {
 		return nil, refused
 	}

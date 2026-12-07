@@ -139,8 +139,11 @@ describe("users", () => {
       body: { scope: { level: "server" }, spec: { username: "Bea" } },
     });
     await userEvent.click(within(preview).getByRole("button", { name: "Apply" }));
-    const confirm = await screen.findByRole("alertdialog");
-    await userEvent.click(within(confirm).getByRole("button", { name: "Apply" }));
+    // A risky change asks once more, with the change as the question and
+    // its button.
+    const confirm = await screen.findByRole("alertdialog", { name: "Create user?" });
+    expect(confirm).toHaveTextContent("This is a high-risk change. It removes no data.");
+    await userEvent.click(within(confirm).getByRole("button", { name: "Create user" }));
 
     // Applying adds the user the preview showed, who then gets a link.
     const link = await screen.findByRole("dialog", { name: "A sign-in link for Bea" });

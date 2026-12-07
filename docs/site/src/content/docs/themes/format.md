@@ -216,7 +216,7 @@ Every template also has `lang` and `dir` for the reader's language and direction
 
 ## Console colors
 
-`console` colors the installer, the console status screen, the SSH login message and the CLI: `background`, `foreground`, `accent`, `success`, `warning` and `danger`, each `#RRGGBB`. A color the theme leaves out is Racksail's. Every color is text on the background, so each needs 4.5:1 against it, and the status colors keep their meaning as the panel's do. Terminals that can't show 24-bit color get the nearest of their 256 or 16 colors, and with `NO_COLOR` set there's no color at all. `racksail theme mark ./my-theme` shows the mark in a theme's console colors.
+`console` colors the installer, the console status screen, the SSH login message and the CLI: `background`, `foreground`, `accent`, `success`, `warning` and `danger`, each `#RRGGBB`. A color the theme leaves out is Racksail's. Every color is text on the background, so each needs 4.5:1 against it, and the status colors keep their meaning as the panel's do. Terminals that can't show 24-bit color get the nearest of their 256 or 16 colors, and with `NO_COLOR` set there's no color at all. On the Linux console the installer loads the colors into the console's own 16 while it runs, so its screens have the background there too. `racksail theme mark ./my-theme` shows the mark in a theme's console colors.
 
 ## Protected colors
 

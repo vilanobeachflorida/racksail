@@ -57,6 +57,7 @@ const rest: ModuleRest = {
       id: "upload",
       label: { id: "files.upload" },
       icon: Upload,
+      start: true,
       run: ({ navigate }) => navigate("/files"),
     },
   ],

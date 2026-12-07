@@ -200,7 +200,7 @@ var Firewall = store.Define[FirewallSpec, FirewallStatus](store.KindInfo{
 	Description: "The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of " +
 		"modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the " +
 		"regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans " +
-		"addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress.",
+		"addresses that keep failing to sign in to SSH, SFTP, the panel, mail, WordPress or file shares over SMB and WebDAV.",
 	Actions: []store.Action{
 		{
 			Name: ActionBan, Title: "Ban an address", Summary: "Ban an address for a while",
@@ -816,6 +816,15 @@ func validateOpening(ctx context.Context, obj, old *store.Object[OpeningSpec, Op
 	}
 	for i, err := range checkRoutes(s.Routes) {
 		fields = append(fields, i18n.Field(fmt.Sprintf("spec.routes[%d]", i), i18n.ErrBadValue, "reason", err))
+	}
+	if rd, ok := store.ReaderFrom(ctx); ok {
+		elsewhere, err := routesElsewhere(ctx, rd, s)
+		if err != nil {
+			return err
+		}
+		if elsewhere {
+			fields = append(fields, ErrRouteElsewhere.New().At("spec.routes"))
+		}
 	}
 	return invalid(fields)
 }

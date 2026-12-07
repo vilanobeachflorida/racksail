@@ -8,6 +8,7 @@ The Migration module brings accounts, sites, databases, mail and DNS over from a
 Racksail reads these servers so far:
 
 - **CentOS Web Panel**, read over SSH as root: see [From CentOS Web Panel](../../migration/cwp/).
+- **cPanel**, from the archives it makes of accounts, uploaded or fetched over HTTPS, or a whole server's accounts live through WHM's API and SSH: see [From cPanel](../../migration/cpanel/).
 - **DirectAdmin**, from the backup it makes of a user or a reseller, uploaded or fetched over HTTPS: see [From DirectAdmin](../../migration/directadmin/).
 - **HestiaCP and VestaCP**, from the backup the panel makes of a user, uploaded or fetched over HTTPS: see [From HestiaCP and VestaCP](../../migration/hestiacp/).
 - **Plesk**, read over SSH as root: see [From Plesk](../../migration/plesk/).
@@ -40,7 +41,7 @@ The plan's screen chooses what comes over: tick the accounts, give them other na
 
 The **Copies** tab has a **bandwidth cap**, in KiB a second, for each copy of files and each database dump, so the old server keeps serving while it is read. Mail copied over IMAP isn't capped, since `mbsync` has no such setting.
 
-Sites' files are read on the old server as the user they belong to rather than as root: a panel account's own user, or on any other server the owner of the site's directory, unless you choose another on the mapping screen. A link someone makes on the old server while the migration runs then leads nowhere that user couldn't read already. The **Copies** tab says who each copy was read as, and how many files that user couldn't read, which stayed behind. Copies of an Unraid server's apps' data and shares keep the owners their files have on the old server, by number, and the tab says how many did and names the owners this server keeps for itself, whose files are the migration user's.
+Sites' files are read on the old server as the user they belong to rather than as root: a panel account's own user, or on any other server the owner of the site's directory, unless you choose another on the mapping screen. A link someone makes on the old server while the migration runs then leads nowhere that user couldn't read already. The **Copies** tab says who each copy was read as, and how many files that user couldn't read, which stayed behind. Copies of an Unraid server's apps' data keep the owners their files have on the old server, by number, and the tab says how many did and names the owners this server keeps for itself, whose files are the migration user's. A share's files are put in root's name and the shares' group, as every share's are, whoever had them there.
 
 ## What comes over, and where it goes
 
@@ -70,4 +71,4 @@ The module reports `racksail_migration_migrations` by stage, `racksail_migration
 
 ## Trying it in development
 
-`racksail dev` runs against a simulated server, which reaches four simulated servers to migrate from: a CWP server at `192.0.2.10`, whose root signs in with `demo-cwp-password`; a plain Debian web server at `192.0.2.20`, whose root signs in with `demo-ssh-password` and whose IMAP server has `sam@example.org` with `demo-mail-password`; a Plesk server at `192.0.2.30`, whose root signs in with `demo-plesk-password`, with a subscription that has a WordPress site, MySQL and PostgreSQL databases, a mailbox, a zone and an FTP user; and an Unraid server at `192.0.2.40`, read over SSH, whose root signs in with `demo-unraid-password`. None of them exists outside development.
+`racksail dev` runs against a simulated server, which reaches four simulated servers to migrate from: a CWP server at `192.0.2.10`, whose root signs in with `demo-cwp-password`; a plain Debian web server at `192.0.2.20`, whose root signs in with `demo-ssh-password` and whose IMAP server has `sam@example.org` with `demo-mail-password`; a Plesk server at `192.0.2.30`, whose root signs in with `demo-plesk-password`, with a subscription that has a WordPress site, MySQL and PostgreSQL databases, a mailbox, a zone and an FTP user; and an Unraid server at `192.0.2.40`, read over SSH, whose root signs in with `demo-unraid-password`, with shares on its array and a cache pool, two share users, an app, a plugin, and three VMs: a Debian one and Home Assistant, with a USB stick passed through, bridged to its network, and Windows 11, with a TPM, a graphics card passed through and an installer mounted, behind libvirt's NAT. None of them exists outside development.

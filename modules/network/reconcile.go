@@ -139,6 +139,8 @@ func standaloneFiles(ctx context.Context, rd store.Reader) ([]string, error) {
 // when the resync puts back files someone edited, or only bridges nothing
 // is bridged into changed. A configuration that was rolled back plans
 // nothing more than those bridges and saying so, unless again asks for it.
+// The agent holds to that too, for a configuration that went back before
+// the panel heard of it.
 func (m *Module) planNetworkd(ctx context.Context, rd store.Reader, again bool) (netPlan, error) {
 	r, err := m.renderNetworkd(ctx, rd)
 	if err != nil {
@@ -167,7 +169,7 @@ func (m *Module) planNetworkd(ctx context.Context, rd store.Reader, again bool) 
 	}
 	// The fingerprint goes with the files, so how a change on probation
 	// ends is recorded against what was applied.
-	input := agent.NetworkConfigInput{Files: map[string]string{}, ConfirmWithin: within, Fingerprint: r.hash, Standalone: r.standalone}
+	input := agent.NetworkConfigInput{Files: map[string]string{}, ConfirmWithin: within, Fingerprint: r.hash, Standalone: r.standalone, Again: again}
 	for name, data := range r.files {
 		input.Files[name] = string(data)
 	}
@@ -241,7 +243,11 @@ func (m *Module) applyNetworkd(ctx context.Context, ex reconcile.Executor, gener
 	now := time.Now()
 	status.ObservedGeneration = generation
 	waits := err != nil && agent.ErrConflict.Is(err) && strings.Contains(err.Error(), "waiting to be confirmed")
-	if waits {
+	// The agent refuses to put on probation again the configuration whose
+	// change went back last, when the panel hasn't heard it went back: the
+	// reconcile ran first, or the agent's report never arrived.
+	wentBack := err != nil && agent.IsNetworkWentBack(err)
+	if waits || wentBack {
 		err = nil
 		if steps := standaloneSteps(p.steps); len(steps) > 0 {
 			_, err = ex.Run(ctx, steps)
@@ -259,7 +265,10 @@ func (m *Module) applyNetworkd(ctx context.Context, ex reconcile.Executor, gener
 		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ChangeWaiting", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: generation}, now)
 		return nil, false, false, nil
 	}
-	if p.held() {
+	if wentBack {
+		m.heardWentBack(ctx, planFingerprint(p.steps))
+	}
+	if wentBack || p.held() {
 		e := ErrRolledBack.New()
 		if st, ok := m.settingsStatus(ctx); ok && st.Undone {
 			e = ErrWentBack.New()
@@ -291,6 +300,47 @@ func (m *Module) applyNetworkd(ctx context.Context, ex reconcile.Executor, gener
 	status.Phase, status.Message, status.Code, status.Params = store.PhaseReady, "", "", nil
 	status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: generation}, now)
 	return state, true, false, nil
+}
+
+// planFingerprint is the fingerprint the networkd configuration of a
+// plan's steps is applied with; empty when they apply none on probation.
+func planFingerprint(steps []agent.Step) string {
+	for _, s := range steps {
+		if s.Op != agent.ApplyNetworkConfig.Name() {
+			continue
+		}
+		raw, err := json.Marshal(s.Input)
+		if err != nil {
+			return ""
+		}
+		var in agent.NetworkConfigInput
+		if json.Unmarshal(raw, &in) != nil {
+			return ""
+		}
+		return in.Fingerprint
+	}
+	return ""
+}
+
+// heardWentBack records that the configuration with the fingerprint hash
+// went back, as the agent keeps it, when the agent refused to put it on
+// probation again because the panel hadn't heard: from then on it is held
+// until someone applies it again or changes it. What the agent says is
+// recorded whatever the panel recorded before, which can only be older.
+func (m *Module) heardWentBack(ctx context.Context, hash string) {
+	svc := m.services()
+	if svc == nil || hash == "" {
+		return
+	}
+	at, undone := time.Now().UTC(), false
+	if st, err := agent.GetNetworkChange.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{}); err == nil && st.Last != nil && st.Last.Fingerprint == hash {
+		at, undone = st.Last.Time.UTC(), st.Last.Undone
+	}
+	if err := m.setSettingsStatus(ctx, "outcome", func(st *SettingsStatus) {
+		st.RolledBack, st.RolledBackAt, st.Undone = hash, &at, undone
+	}); err != nil && svc.Log != nil {
+		svc.Log.Warn("recording a network change that went back", "error", err)
+	}
 }
 
 // standaloneSteps are the steps of a networkd plan that apply only its
@@ -907,10 +957,24 @@ func (r openingReconciler) Apply(ctx context.Context, obj *store.Object[OpeningS
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: obj.Generation}, time.Now())
 	st.ObservedGeneration = obj.Generation
 	err := r.m.applyFirewall(ctx, ex, obj.Generation, &st.Status)
-	if err == nil {
-		r.m.refreshFirewall("an opening changed")
+	if err != nil {
+		return st, err
 	}
-	return st, err
+	r.m.refreshFirewall("an opening changed")
+	// Routes kept for an owner that has moved to another server since are
+	// in no firewall, which the opening says rather than standing ready.
+	if svc := r.m.services(); svc != nil && !obj.Deleted() {
+		elsewhere, err := routesElsewhere(ctx, svc.Store, obj.Spec)
+		if err != nil {
+			return st, err
+		}
+		if elsewhere {
+			e := ErrRouteElsewhere.New()
+			st.Phase, st.Message, st.Code = store.PhaseDegraded, e.Message, e.Code
+			st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "Degraded", Message: e.Message, Code: e.Code, ObservedGeneration: obj.Generation}, time.Now())
+		}
+	}
+	return st, nil
 }
 
 // settingsReconciler applies network.settings: the host name, and the

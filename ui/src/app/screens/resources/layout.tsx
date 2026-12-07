@@ -1,14 +1,20 @@
 import { Link, Outlet, useParams } from "@tanstack/react-router";
-import { BookOpen, PowerOff } from "lucide-react";
+import { BookOpen, Power, PowerOff } from "lucide-react";
+import { useState } from "react";
 import { useIntl } from "react-intl";
 import { NotFound } from "@/app/errors";
-import { isOn, useModuleStates, useModules } from "@/app/modules";
+import { isOn, useModuleStates, useModules, usePermission } from "@/app/modules";
 import { usePageTitle } from "@/app/page-title";
 import { docsURL } from "@/app/topbar";
 import { Button } from "@/design/components/ui/button";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
+import { unwrap } from "@/lib/api/client";
+import { useApi } from "@/lib/api/context";
+import type { ChangeSet } from "@/lib/changes";
 import { isModuleId } from "@/modules/registry";
 import { ScreenSkeleton } from "../catalog";
+import { ChangeDialog } from "../changes/dialog";
+import { type ChangeRequest, useChangeFlow } from "../changes/flow";
 import { resourceMessages as m, panelMessages } from "../messages";
 import {
   type Kind,
@@ -53,28 +59,65 @@ function knownModule(id: string, kinds: readonly Kind[]): boolean {
   return isModuleId(id) || kinds.some((k) => k.module === id);
 }
 
-/** What shows for a module that is off: what it would do, and where to read about it. */
+/**
+ * What shows for a module that is off, in place of its screens: what it
+ * would do, turning it on for people who may, through its preview, and
+ * where to read about it.
+ */
 export function ModuleOff({ module }: { module: string }) {
   const intl = useIntl();
+  const api = useApi();
   const modules = useModules();
+  const allowed = usePermission();
+  const flow = useChangeFlow();
+  const [open, setOpen] = useState(false);
   const ui = modules.find((m) => m.id === module);
+  const name = moduleName(intl, modules, module, panelMessages.resourcesPanel);
+  const turnOnTitle = intl.formatMessage(m.moduleOffTurnOn, { module: name });
+  // Turning a module on turns on the modules it needs with it.
+  const turnOn: ChangeRequest = {
+    send: async ({ dryRun, idempotencyKey }) =>
+      (await unwrap(
+        api.POST("/api/v1/modules/{id}/actions/turn_on", {
+          params: {
+            path: { id: module },
+            ...(dryRun ? { query: { dryRun } } : {}),
+            ...(idempotencyKey ? { header: { "Idempotency-Key": idempotencyKey } } : {}),
+          },
+        }),
+      )) as unknown as ChangeSet,
+  };
   return (
     <div className="mx-auto max-w-3xl">
       <EmptyState
         icon={PowerOff}
-        title={intl.formatMessage(m.moduleOff, {
-          module: moduleName(intl, modules, module, panelMessages.resourcesPanel),
-        })}
+        headingLevel={1}
+        title={intl.formatMessage(m.moduleOff, { module: name })}
         description={ui?.description ? intl.formatMessage(ui.description) : undefined}
         action={
-          <Button asChild variant="outline">
-            <a href={`${docsURL}modules/${module}/`} target="_blank" rel="noreferrer">
-              <BookOpen aria-hidden="true" />
-              {intl.formatMessage(m.moduleOffDocs)}
-            </a>
-          </Button>
+          <>
+            {allowed("core.module.turn_on") ? (
+              <Button
+                onClick={() => {
+                  setOpen(true);
+                  // What kept it from planning shows in the dialog.
+                  flow.preview(turnOn).catch(() => {});
+                }}
+              >
+                <Power aria-hidden="true" />
+                {turnOnTitle}
+              </Button>
+            ) : null}
+            <Button asChild variant="outline">
+              <a href={`${docsURL}modules/${module}/`} target="_blank" rel="noreferrer">
+                <BookOpen aria-hidden="true" />
+                {intl.formatMessage(m.moduleOffDocs)}
+              </a>
+            </Button>
+          </>
         }
       />
+      <ChangeDialog open={open} onOpenChange={setOpen} title={turnOnTitle} flow={flow} />
     </div>
   );
 }

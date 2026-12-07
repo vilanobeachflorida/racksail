@@ -6162,7 +6162,7 @@
             "description": "The change that makes the archive's resources"
           },
           "job": {
-            "description": "The job that puts the archive's data in place once the change applied",
+            "description": "The job that puts the archive's data in place once the change applied; a preview's starts once it is applied",
             "type": "string"
           },
           "skipped": {
@@ -6183,7 +6183,7 @@
       },
       "BackupsKey": {
         "additionalProperties": false,
-        "description": "Backup key: The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.",
+        "description": "Backup key: The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -21143,7 +21143,8 @@
           },
           "replica": {
             "$ref": "#/components/schemas/DatabasesReplicaPlace",
-            "description": "Where it keeps a replica of itself on another server of the cluster, which a standby pair of the server it runs on sets; MariaDB and PostgreSQL servers on a port keep one"
+            "description": "Where it keeps a replica of itself on another server of the cluster, which only a standby pair of the server it runs on sets; MariaDB and PostgreSQL servers on a port keep one",
+            "readOnly": true
           },
           "settings": {
             "additionalProperties": {
@@ -49660,6 +49661,8 @@
               "panel",
               "mail",
               "wordpress",
+              "smb",
+              "webdav",
               "manual"
             ],
             "type": "string"
@@ -50509,7 +50512,7 @@
       },
       "NetworkFirewall": {
         "additionalProperties": false,
-        "description": "Firewall: The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress.",
+        "description": "Firewall: The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail, WordPress or file shares over SMB and WebDAV.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -51483,7 +51486,9 @@
               "sftp",
               "panel",
               "mail",
-              "wordpress"
+              "wordpress",
+              "smb",
+              "webdav"
             ],
             "type": "string"
           }
@@ -57718,6 +57723,13 @@
             "description": "The permission on what it belongs to that people need when the panel signs them in",
             "type": "string"
           },
+          "signIns": {
+            "description": "The sign-ins the upstream asks for, whose failures the edge logs so the addresses that keep failing are banned",
+            "enum": [
+              "webdav"
+            ],
+            "type": "string"
+          },
           "stripPath": {
             "description": "Whether the path prefix is removed before requests go upstream",
             "type": "boolean"
@@ -61877,7 +61889,7 @@
             "type": "integer"
           },
           "modelSize": {
-            "description": "The size class of local model the server's memory suits: small from about 4 GB, medium from 8 GB and large from 16 GB; empty below, where a provider suits better",
+            "description": "The size class of local model the server's memory suits, as the assistant's model picker recommends it: small from 4 GB, medium from 16 GB and large from 32 GB; empty below, where a provider suits better",
             "enum": [
               "small",
               "medium",
@@ -62848,6 +62860,14 @@
               "nas:/mnt/racksail/tank/shares/share_01k7/data"
             ],
             "type": "string"
+          },
+          "nfsGroupId": {
+            "description": "The ID of the group the share's files belong to, which the users of an NFS client who keep their own IDs need among their groups to open the share; set while the share is exported over NFS",
+            "examples": [
+              996
+            ],
+            "format": "int64",
+            "type": "integer"
           },
           "observedGeneration": {
             "description": "The generation the reconciler last acted on",
@@ -82588,7 +82608,7 @@
     },
     "/api/v1/backups/imports": {
       "post": {
-        "description": "Imports an account archive, from Racksail or a migration, that is on the server, such as one uploaded into the account's files: its manifest and every file are checked, each module makes again the things it keeps, as one change, and a job then puts their data in place. Secrets encrypted to a key other than the backup key open with the age identity given, which isn't kept.",
+        "description": "Imports an account archive, from Racksail or a migration, that is on the server, such as one uploaded into the account's files: its manifest and every file are checked, each module makes again the things it keeps, as one change, and a job then puts their data in place. Secrets encrypted to a key other than the backup key open with the age identity given, which isn't kept. A preview applied later by its ID starts the job then, and a retry with the same Idempotency-Key answers with the same change, job and skipped items.",
         "operationId": "importBackupsArchive",
         "parameters": [
           {
@@ -82875,7 +82895,7 @@
     },
     "/api/v1/backups/keys": {
       "get": {
-        "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Lists the keys you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Lists the keys you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listBackupsKeys",
         "parameters": [
           {
@@ -83009,7 +83029,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createBackupsKey",
         "parameters": [
           {
@@ -83187,7 +83207,7 @@
         "x-racksail-step-up": true
       },
       "get": {
-        "description": "Returns one backup key: its settings (spec), and what Racksail last saw of it (status). The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.",
+        "description": "Returns one backup key: its settings (spec), and what Racksail last saw of it (status). The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.",
         "operationId": "getBackupsKey",
         "parameters": [
           {
@@ -151219,7 +151239,7 @@
     },
     "/api/v1/network/bans": {
       "get": {
-        "description": "Lists the addresses the firewall bans now, by what banned them: SSH, SFTP, the panel, mail or WordPress sign-ins that kept failing, or a ban made by hand, with how long each lasts and why, when the panel knows. The list comes in pages, by address, IPv4 first; pass a page's next as cursor for the one after it.",
+        "description": "Lists the addresses the firewall bans now, by what banned them: SSH, SFTP, the panel, mail, WordPress, SMB or WebDAV sign-ins that kept failing, or a ban made by hand, with how long each lasts and why, when the panel knows. The list comes in pages, by address, IPv4 first; pass a page's next as cursor for the one after it.",
         "operationId": "listNetworkBans",
         "parameters": [
           {
@@ -152645,7 +152665,7 @@
     },
     "/api/v1/network/firewall": {
       "get": {
-        "description": "The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress. Lists the firewall you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail, WordPress or file shares over SMB and WebDAV. Lists the firewall you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listNetworkFirewall",
         "parameters": [
           {
@@ -152779,7 +152799,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail, WordPress or file shares over SMB and WebDAV. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createNetworkFirewall",
         "parameters": [
           {
@@ -152955,7 +152975,7 @@
         "x-racksail-risk": "critical"
       },
       "get": {
-        "description": "Returns one firewall: its settings (spec), and what Racksail last saw of it (status). The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress.",
+        "description": "Returns one firewall: its settings (spec), and what Racksail last saw of it (status). The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail, WordPress or file shares over SMB and WebDAV.",
         "operationId": "getNetworkFirewall",
         "parameters": [
           {

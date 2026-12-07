@@ -259,4 +259,33 @@ func TestConsoleStatusFitsTheScreen(t *testing.T) {
 	if view := m.View(); !strings.Contains(view, "web1") || !strings.Contains(view, "not running (failed)") {
 		t.Errorf("status:\n%s", view)
 	}
+	// Without an address there is no code to scan, and the small mark
+	// stands in its place with the text beside it in one column, the
+	// warning wrapped to the width beside it, as in any language.
+	s.PanelURLs = nil
+	m.Update(consoleStatusMsg{status: s})
+	view := m.View()
+	beside := theme.MarkWidth(theme.MarkSmall) + 3
+	texts := append(strings.Split(wrap(installer.Words{}.T("installer.console.no_address"), 80-beside), "\n"), "Agent")
+	if len(texts) < 3 {
+		t.Fatalf("the warning fits on one line beside the mark, so its lines can't be seen to line up: %q", texts)
+	}
+	for _, text := range texts {
+		found := false
+		for _, l := range strings.Split(view, "\n") {
+			// What needs attention follows below, at the screen's edge.
+			if strings.Contains(l, "! ") {
+				continue
+			}
+			if i := strings.Index(l, text); i >= 0 {
+				found = true
+				if col := visibleWidth(l[:i]); col != beside {
+					t.Errorf("%q starts in column %d beside the mark: %q", text, col, l)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("the status lacks %q:\n%s", text, view)
+		}
+	}
 }

@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 	"github.com/vilanobeachflorida/racksail/modules/migration/cwp"
 	"github.com/vilanobeachflorida/racksail/modules/migration/generic"
 	"github.com/vilanobeachflorida/racksail/modules/migration/plesk"
@@ -282,7 +283,7 @@ func demoUnraid() remote.MemFS {
 			"DOCKER_APP_CONFIG_PATH=\"/mnt/user/appdata/\"\n",
 		"boot/config/domain.cfg": "SERVICE=\"enable\"\nDOMAINDIR=\"/mnt/user/domains/\"\nBRNAME=\"br0\"\n",
 		"boot/config/passwd": "root:x:0:0:Console and webGui login account:/root:/bin/bash\n" +
-			"nobody:x:99:100:nobody:/:/bin/false\nsam:x:1000:100:Sam Example:/:/bin/false\n",
+			"nobody:x:99:100:nobody:/:/bin/false\nsam:x:1000:100:Sam Example:/:/bin/false\njo:x:1001:100:Jo Example:/:/bin/false\n",
 		"boot/config/disk.cfg":        "startArray=\"yes\"\ndiskFsType.1=\"xfs\"\ndiskFsType.2=\"xfs\"\n",
 		"boot/config/share.cfg":       "shareUser=\"e\"\nshareSMBEnabled=\"yes\"\nshareNFSEnabled=\"no\"\nshareCacheEnabled=\"yes\"\n",
 		"boot/config/pools/cache.cfg": "diskFsType=\"btrfs\"\ndiskSlots=\"1\"\n",
@@ -291,7 +292,10 @@ func demoUnraid() remote.MemFS {
 		"boot/config/shares/domains.cfg": "shareComment=\"VMs' disks\"\nshareUseCache=\"only\"\nshareCachePool=\"cache\"\n" +
 			"shareExport=\"-\"\nshareSecurity=\"public\"\n",
 		"boot/config/shares/photos.cfg": "shareComment=\"Family photos\"\nshareUseCache=\"no\"\nshareExport=\"e\"\n" +
-			"shareSecurity=\"secure\"\nshareWriteList=\"sam\"\n",
+			"shareSecurity=\"secure\"\nshareReadList=\"jo\"\nshareWriteList=\"sam\"\n",
+		// A plugin, which changes Unraid itself and so stays behind.
+		"boot/config/plugins/unassigned.devices.plg": "<?xml version='1.0' standalone='yes'?>\n" +
+			"<PLUGIN name=\"unassigned.devices\" author=\"dlandon\" version=\"2026.01.01\">\n</PLUGIN>\n",
 		"boot/config/plugins/dockerMan/templates-user/my-uptime-kuma.xml": "<?xml version=\"1.0\"?>\n<Container version=\"2\">\n" +
 			"  <Name>uptime-kuma</Name>\n  <Repository>louislam/uptime-kuma:1</Repository>\n  <Network>bridge</Network>\n" +
 			"  <Privileged>false</Privileged>\n  <WebUI>http://[IP]:[PORT:3001]</WebUI>\n" +
@@ -323,9 +327,41 @@ func demoUnraid() remote.MemFS {
 			"      <source file='/mnt/user/domains/Debian/vdisk1.img'/>\n      <target dev='hdc' bus='virtio'/>\n    </disk>\n" +
 			"    <interface type='bridge'>\n      <source bridge='br0'/>\n      <model type='virtio-net'/>\n    </interface>\n" +
 			"  </devices>\n</domain>\n",
-		"mnt/user/appdata/uptime-kuma/kuma.db": "the demo monitors\n",
-		"mnt/user/domains/Debian/vdisk1.img":   "the demo VM's disk\n",
-		"mnt/user/isos/debian-13.iso":          "a demo installer image\n",
-		"mnt/user/photos/2026/beach.jpg":       "a demo photo\n",
+		// Windows 11 has a TPM, UEFI, a graphics card passed through and an
+		// installer mounted, behind libvirt's own network; Home Assistant a
+		// USB stick passed through and a qcow2 disk on the cache pool,
+		// bridged to the old server's network, as the Debian VM is.
+		"etc/libvirt/qemu/Windows 11.xml": "<domain type='kvm'>\n  <name>Windows 11</name>\n  <uuid>5f0f1d2e-0000-4000-8000-000000000031</uuid>\n" +
+			"  <metadata>\n    <vmtemplate xmlns=\"unraid\" name=\"Windows 11\" icon=\"windows11.png\" os=\"windowstpm\"/>\n  </metadata>\n" +
+			"  <memory unit='KiB'>4194304</memory>\n  <vcpu placement='static'>2</vcpu>\n" +
+			"  <os>\n    <type arch='x86_64' machine='pc-q35-7.2'>hvm</type>\n" +
+			"    <loader readonly='yes' type='pflash'>/usr/share/qemu/ovmf-x64/OVMF_CODE-pure-efi-tpm.fd</loader>\n" +
+			"    <nvram>/etc/libvirt/qemu/nvram/5f0f1d2e-0000-4000-8000-000000000031_VARS-pure-efi-tpm.fd</nvram>\n  </os>\n  <devices>\n" +
+			"    <disk type='file' device='disk'>\n      <driver name='qemu' type='raw' cache='writeback'/>\n" +
+			"      <source file='/mnt/user/domains/Windows 11/vdisk1.img'/>\n      <target dev='hdc' bus='virtio'/>\n    </disk>\n" +
+			"    <disk type='file' device='cdrom'>\n      <driver name='qemu' type='raw'/>\n" +
+			"      <source file='/mnt/user/isos/Win11_24H2_English_x64.iso'/>\n      <target dev='hda' bus='sata'/>\n      <readonly/>\n    </disk>\n" +
+			"    <interface type='bridge'>\n      <source bridge='virbr0'/>\n      <model type='virtio-net'/>\n    </interface>\n" +
+			"    <graphics type='vnc' port='-1' autoport='yes' websocket='-1' listen='0.0.0.0' keymap='en-us' passwd='demo-vnc-password'/>\n" +
+			"    <tpm model='tpm-tis'>\n      <backend type='emulator' version='2.0' persistent_state='yes'/>\n    </tpm>\n" +
+			"    <hostdev mode='subsystem' type='pci' managed='yes'>\n      <source>\n" +
+			"        <address domain='0x0000' bus='0x01' slot='0x00' function='0x0'/>\n      </source>\n    </hostdev>\n" +
+			"  </devices>\n</domain>\n",
+		"etc/libvirt/qemu/HomeAssistant.xml": "<domain type='kvm'>\n  <name>HomeAssistant</name>\n  <uuid>5f0f1d2e-0000-4000-8000-000000000032</uuid>\n" +
+			"  <memory unit='GiB'>2</memory>\n  <vcpu placement='static'>2</vcpu>\n" +
+			"  <os>\n    <type arch='x86_64' machine='pc-q35-7.2'>hvm</type>\n" +
+			"    <loader readonly='yes' type='pflash'>/usr/share/qemu/ovmf-x64/OVMF_CODE-pure-efi.fd</loader>\n  </os>\n  <devices>\n" +
+			"    <disk type='file' device='disk'>\n      <driver name='qemu' type='qcow2' cache='writeback'/>\n" +
+			"      <source file='/mnt/cache/domains/haos/haos_ova.qcow2'/>\n      <target dev='hdc' bus='sata'/>\n    </disk>\n" +
+			"    <interface type='bridge'>\n      <source bridge='br0'/>\n      <model type='virtio-net'/>\n    </interface>\n" +
+			"    <hostdev mode='subsystem' type='usb' managed='no'>\n      <source>\n        <vendor id='0x10c4'/>\n        <product id='0xea60'/>\n" +
+			"      </source>\n    </hostdev>\n  </devices>\n</domain>\n",
+		"mnt/user/appdata/uptime-kuma/kuma.db":     "the demo monitors\n",
+		"mnt/user/domains/Debian/vdisk1.img":       "the demo VM's disk\n",
+		"mnt/user/domains/Windows 11/vdisk1.img":   "the demo Windows disk\n",
+		"mnt/cache/domains/haos/haos_ova.qcow2":    string(sim.SimDiskImage("qcow2", 32<<30, []byte("the demo Home Assistant disk\n"))),
+		"mnt/user/isos/debian-13.iso":              "a demo installer image\n",
+		"mnt/user/isos/Win11_24H2_English_x64.iso": "a demo Windows installer image\n",
+		"mnt/user/photos/2026/beach.jpg":           "a demo photo\n",
 	}, nil, nil)
 }

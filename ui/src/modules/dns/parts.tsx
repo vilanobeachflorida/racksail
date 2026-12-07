@@ -54,6 +54,25 @@ export function SigningBadge({ zone }: { zone: Zone }) {
   return <Badge variant="outline">{intl.formatMessage(m("dns.dnssec.badgeOff"))}</Badge>;
 }
 
+/**
+ * A DNS name that may wrap after each of its dots, so a narrow column
+ * breaks it between labels rather than inside one, as in "www.review-examp"
+ * and "le.net". What holds it should wrap anywhere, for a label too long
+ * for the line by itself.
+ */
+export function DnsName({ name }: { name: string }) {
+  const labels = name.split(".");
+  const last = labels.pop();
+  const parts: ReactNode[] = [];
+  let at = 0;
+  for (const label of labels) {
+    at += label.length + 1;
+    parts.push(`${label}.`, <wbr key={at} />);
+  }
+  parts.push(last);
+  return parts;
+}
+
 /** Copies a value, saying so, for DS records, name servers and the like. */
 export function CopyButton({ value, label }: { value: string; label: string }) {
   const intl = useIntl();

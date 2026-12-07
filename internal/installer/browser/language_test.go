@@ -54,11 +54,11 @@ func TestThePageSpeaksTheBrowsersLanguage(t *testing.T) {
 	alice := &client{t: t, h: h, addr: "192.0.2.50", lang: "en-US,en;q=0.9"}
 	bob := &client{t: t, h: h, addr: "192.0.2.51", lang: "fr;q=0.2, de-CH, de;q=0.9"}
 
-	page := alice.do("GET", "/", "", "").Body.String()
+	page := alice.open("/").Body.String()
 	if !strings.Contains(page, `<html lang="en" dir="ltr">`) || !strings.Contains(html.UnescapeString(page), "Type the code the server's console shows") {
 		t.Errorf("the English page:\n%s", page)
 	}
-	page = bob.do("GET", "/", "", "").Body.String()
+	page = bob.open("/").Body.String()
 	if !strings.Contains(page, `<html lang="de" dir="ltr">`) || !strings.Contains(page, german["installer.page.code_intro"]) {
 		t.Errorf("the German page:\n%s", page)
 	}
@@ -80,7 +80,7 @@ func TestThePageSpeaksTheBrowsersLanguage(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the console wasn't told of the sign-in")
 	}
-	page = bob.do("GET", "/", "", "").Body.String()
+	page = bob.open("/").Body.String()
 	if w := pageWords(t, page); w["installer.page.row_language"] != "Sprache" || w["installer.page.row_admin"] != "Admin" {
 		t.Errorf("the German page's script has %q and %q", w["installer.page.row_language"], w["installer.page.row_admin"])
 	}
@@ -90,7 +90,7 @@ func TestThePageSpeaksTheBrowsersLanguage(t *testing.T) {
 		t.Errorf("the German page's choices:\n%s", page)
 	}
 	// An English browser gets the page's words in English.
-	if w := pageWords(t, (&client{t: t, h: h, addr: "192.0.2.51", lang: "en", cookie: bob.cookie}).do("GET", "/", "", "").Body.String()); w["installer.page.row_language"] != "Language" {
+	if w := pageWords(t, (&client{t: t, h: h, addr: "192.0.2.51", lang: "en", cookie: bob.cookie}).open("/").Body.String()); w["installer.page.row_language"] != "Language" {
 		t.Errorf("the English page's script has %q", w["installer.page.row_language"])
 	}
 	var strength map[string]any

@@ -683,6 +683,9 @@ var StartContainers = agent.Register(agent.Def[StartInput, agent.Result]{
 			if info.State == "paused" {
 				err = c.UnpauseContainer(ctx, e, name)
 			} else {
+				if err := repin(ctx, env, e, name); err != nil {
+					return agent.Result{}, err
+				}
 				err = c.StartContainer(ctx, e, name)
 			}
 			if err != nil {
@@ -741,8 +744,14 @@ var RemoveEngine = agent.Register(agent.Def[EngineInput, agent.Result]{
 			return agent.Changed(effect), nil
 		}
 		changed, err := env.System.Containers.RemoveEngineData(ctx, in.Engine)
-		if err != nil || !changed {
+		if err != nil {
 			return agent.Unchanged(), err
+		}
+		if err := unpinEngine(ctx, env, in.Engine); err != nil {
+			return agent.Unchanged(), err
+		}
+		if !changed {
+			return agent.Unchanged(), nil
 		}
 		return agent.Changed(effect), nil
 	},
@@ -1178,6 +1187,9 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 		if spec.Labels == nil {
 			spec.Labels = map[string]string{}
 		}
+		if _, held := pinPlan(e, spec.Name, spec.Mounts); len(held) > 0 {
+			spec.Labels[system.LabelPins] = pinsLabel(held)
+		}
 		spec.Labels[system.LabelConfig] = spec.Hash() + "-" + shortID(img.ID)
 		current, err := c.InspectContainer(ctx, e, spec.Name)
 		exists := err == nil
@@ -1230,9 +1242,23 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 						return ContainerResult{}, engineErr(e, err)
 					}
 				}
-				if _, err := c.CreateContainer(ctx, e, spec); err != nil {
+				created := spec
+				if created.Mounts, err = pin(ctx, env, e, spec.Name, spec.Mounts, true); err != nil {
+					return ContainerResult{}, err
+				}
+				if _, err := c.CreateContainer(ctx, e, created); err != nil {
 					return ContainerResult{}, engineErr(e, err)
 				}
+			}
+		} else if !env.Check && (in.Running || missingBind(ctx, env, e, spec.Mounts) == nil) {
+			// What the pins hold is checked again, so a directory put in the
+			// place of one since is what the container mounts from its next
+			// start, whoever starts it. A container being stopped whose
+			// directory went missing is stopped all the same: nothing starts
+			// it again on its own, and a start pins it again first, which
+			// waits for the directory to be back.
+			if _, err := pin(ctx, env, e, spec.Name, spec.Mounts, false); err != nil {
+				return ContainerResult{}, err
 			}
 		}
 		running := same && current.Running()
@@ -1358,8 +1384,16 @@ var RemoveContainer = agent.Register(agent.Def[ContainerInput, agent.Result]{
 		}
 		c := env.System.Containers
 		if _, err := c.InspectContainer(ctx, e, in.Name); err != nil {
-			if errors.Is(err, system.ErrNotFound) || errors.Is(err, system.ErrEngineStopped) {
+			if errors.Is(err, system.ErrEngineStopped) {
 				return agent.Unchanged(), nil
+			}
+			if errors.Is(err, system.ErrNotFound) {
+				// Pins a container removed some other way left behind go
+				// with it.
+				if env.Check {
+					return agent.Unchanged(), nil
+				}
+				return agent.Unchanged(), unpin(ctx, env, e, in.Name, true)
 			}
 			return agent.Result{}, engineErr(e, err)
 		}
@@ -1369,6 +1403,9 @@ var RemoveContainer = agent.Register(agent.Def[ContainerInput, agent.Result]{
 		}
 		if err := c.RemoveContainer(ctx, e, in.Name); err != nil && !errors.Is(err, system.ErrNotFound) {
 			return agent.Result{}, engineErr(e, err)
+		}
+		if err := unpin(ctx, env, e, in.Name, true); err != nil {
+			return agent.Result{}, err
 		}
 		return agent.Changed(effect), nil
 	},
@@ -1432,6 +1469,11 @@ var ControlContainer = agent.Register(agent.Def[ControlInput, agent.Result]{
 			return agent.Changed(effect), nil
 		}
 		timeout := time.Duration(in.TimeoutSeconds) * time.Second
+		if in.Verb == "start" || in.Verb == "restart" {
+			if err := repin(ctx, env, e, in.Name); err != nil {
+				return agent.Result{}, err
+			}
+		}
 		switch in.Verb {
 		case "start":
 			err = c.StartContainer(ctx, e, in.Name)

@@ -7,7 +7,7 @@ Every screen in the panel is built from the same parts, so something learned onc
 
 ## The frame
 
-- **Icon rail** on the start side: Home, each module's entries and Settings. On phones it moves into a menu sheet opened from the top bar.
+- **Icon rail** on the start side: Home, each module's entries and Settings. A module's entries stay together, in the panel's order of modules, and a module with several is a list named for it between rules; every label is unique and wraps rather than being cut off. On phones it moves into a menu sheet opened from the top bar, which shows those names.
 - **Top bar:** where you are as a breadcrumb, the command bar, jobs with a count of running ones, the assistant, appearance and help.
 - **Content** in the middle, with one page title (`h1`) per screen.
 - **Assistant dock** on the end side when the assistant module is on: a third of the window by default, resizable from a fifth to a half by dragging or with the arrow keys, and closable. On phones it opens as a sheet from the bottom, only when asked for.
@@ -36,13 +36,13 @@ Shortcuts without ⌘ don't fire while you type in a field. Modules add their ow
 
 Every change, from a form, a recipe, an automation, an add-on or the assistant, is shown before it's applied, in one component:
 
-- what happens to each resource, field by field, with old values struck through and secrets hidden
+- what happens to each resource, field by field, with old values struck through and secrets hidden; resources show by their names, by their IDs only when they have none, and kinds and actions in words rather than codes
 - what happens on the server: packages, services, ports, files, and downloads with their sizes
 - how much it costs: download, disk and memory
 - what hooks and add-ons added, and any conflicts between them, which block applying until resolved
 - how risky it is, and whether a snapshot is taken first
 
-Changes that remove data say where, in the protected colors, and ask for confirmation. Critical ones also ask for the resource's name to be typed. After applying, the preview offers undo.
+Changes that remove data say where, in the protected colors, and ask for confirmation, as high-risk and critical ones do. The confirmation asks the change itself as its question, says whether data is removed and whether it can be restored, and its button repeats the change. Critical ones also ask for the resource's name to be typed. After applying, the preview offers undo.
 
 ## Confirmations
 
@@ -70,6 +70,7 @@ Every table has a name: the heading above it, a label or a caption. A short tabl
 ## Empty and loading states
 
 - An empty list says what will appear there and offers one first step.
+- A screen of a module that is off says so in its title, with what the module does, and offers to turn it on, through its preview, to people who may.
 - Loading shows skeletons in the shape of what's coming, not spinners.
 - Data stays live: lists and statuses update as things change on the server, without reloading. After the connection drops, or when the server says the panel fell behind, they load again, so nothing missed stays out of date.
 - Where it's safe, the screen shows the result of an action at once and corrects itself if the server disagrees.
@@ -88,7 +89,7 @@ Status is never color alone. A status dot has a label, a badge has words, a tren
 
 ## Charts
 
-One y-axis per chart. A legend whenever there's more than one series, and each series keeps its color when others are filtered out. Events such as deploys and restarts are marked on the time axis. Every chart can show its data as a table.
+One y-axis per chart, starting at zero, or below it when values go there, and marked at round numbers far enough apart that no two read the same. A legend whenever there's more than one series, and each series keeps its color when others are filtered out. Events such as deploys and restarts are marked on the time axis. Every chart can show its data as a table.
 
 ## Code and terminals
 

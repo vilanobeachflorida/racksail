@@ -243,10 +243,19 @@ export function chartEvents(intl: IntlShape, events: readonly TimelineEvent[]): 
   }));
 }
 
+/** A series of a chart, on the times the chart's series share. */
+export interface AlignedSeries {
+  name: string;
+  target?: string;
+  labels?: Record<string, string>;
+  unit: string;
+  values: (number | null)[];
+}
+
 /** The series of a chart, put on the times they share. */
 export function alignChart(chart: Chart | undefined): {
   times: number[];
-  series: { name: string; target?: string; unit: string; values: (number | null)[] }[];
+  series: AlignedSeries[];
 } {
   const all = chart?.series ?? [];
   const times = [...new Set(all.flatMap((s) => (s.points ?? []).map((p) => p.t)))].sort(
@@ -263,7 +272,13 @@ export function alignChart(chart: Chart | undefined): {
           values[i] = p.avg;
         }
       }
-      return { name: s.name, ...(s.target ? { target: s.target } : {}), unit: s.unit, values };
+      return {
+        name: s.name,
+        ...(s.target ? { target: s.target } : {}),
+        ...(s.labels && Object.keys(s.labels).length > 0 ? { labels: s.labels } : {}),
+        unit: s.unit,
+        values,
+      };
     }),
   };
 }
@@ -297,8 +312,8 @@ export function MetricChart({
 }: {
   title: string;
   chart: Chart | undefined;
-  /** The series' names for people, by metric and target. */
-  labels: (name: string, target?: string) => string;
+  /** The series' names for people, by metric, target and the labels that tell a metric's series apart. */
+  labels: (name: string, target?: string, labels?: Record<string, string>) => string;
   events?: readonly ChartEvent[];
   height?: number;
 }) {
@@ -307,7 +322,8 @@ export function MetricChart({
   const aligned = useMemo(() => alignChart(chart), [chart]);
   const unit = aligned.series[0]?.unit ?? "count";
   const series = useMemo(
-    () => aligned.series.map((s) => ({ label: labels(s.name, s.target), values: s.values })),
+    () =>
+      aligned.series.map((s) => ({ label: labels(s.name, s.target, s.labels), values: s.values })),
     [aligned, labels],
   );
   return (

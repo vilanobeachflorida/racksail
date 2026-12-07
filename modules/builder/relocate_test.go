@@ -100,6 +100,38 @@ func TestPHPBundlesRunFromAnyDirectory(t *testing.T) {
 	}
 }
 
+// A PHP build's ini files name its extensions through the variable its
+// commands set to the bundle's directory, written as it is for PHP to
+// expand, and load the Zend ones by their full path through it.
+func TestPHPFindsItsExtensionsThroughTheBundle(t *testing.T) {
+	c := content(RecipeSpec{Runtime: PHP, Version: "8.4", Extensions: []RecipeExtension{{Name: "opcache"}, {Name: "redis"}}})
+	p, err := planBuild(c, AMD64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	built, work := filepath.Join(dir, "built"), filepath.Join(dir, "work")
+	writeExecutable(t, filepath.Join(built, "bin", "php-config"), "#!/bin/sh\necho \""+built+"/lib/php/extensions/no-debug-non-zts-20240924\"\n")
+	for _, d := range []string{work, filepath.Join(built, "etc", "conf.d")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runStep(t, stepOf(t, RenderScript(p), "Writing the ini files"), built, work, "/nonexistent")
+	ini, err := os.ReadFile(filepath.Join(built, "etc", "conf.d", "10-extensions.ini"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `; The extensions this build loads, from wherever the bundle is.
+extension_dir = "${RACKSAIL_PHP_ROOT}/lib/php/extensions/no-debug-non-zts-20240924"
+zend_extension = "${RACKSAIL_PHP_ROOT}/lib/php/extensions/no-debug-non-zts-20240924/opcache.so"
+extension = redis.so
+`
+	if string(ini) != want {
+		t.Errorf("10-extensions.ini is\n%s\nnot\n%s", ini, want)
+	}
+}
+
 // Python's scripts run the python beside them wherever the bundle is.
 func TestPythonScriptsRunFromAnyDirectory(t *testing.T) {
 	if _, err := exec.LookPath("readlink"); err != nil {

@@ -84,7 +84,7 @@ func (rt *Runtime) rollBackNow(ctx context.Context, token string, check bool) (b
 		rt.rollback.Stop()
 		rt.rollback = nil
 	}
-	if err := rt.saveLast(ctx, pending.Token, networkRolledBack); err != nil {
+	if err := rt.saveLast(ctx, pending, networkRolledBack, true); err != nil {
 		return false, err
 	}
 	if err := rt.removeState(ctx, networkPendingFile); err != nil {

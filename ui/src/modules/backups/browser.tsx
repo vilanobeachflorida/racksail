@@ -148,8 +148,19 @@ function Files({
   const intl = useIntl();
   const f = useFormat();
   const files = usePointFiles(point.id, dir);
+  // A dump's directory is named by its resource's ID, so it shows as the
+  // dump of what it holds.
+  const dumps = new Map(
+    list(point.resources)
+      .filter((r) => r.dumps)
+      .map((r) => [
+        r.dumps as string,
+        intl.formatMessage(m("backups.browser.dumpOf"), { name: r.title || r.id }),
+      ]),
+  );
   const roots = list(point.paths)
     .concat(list(point.resources).flatMap((r) => list(r.paths)))
+    .concat([...dumps.keys()])
     .sort();
   // The breadcrumb starts at the restore point's own directory the listed
   // one is in, since what is above it isn't in the point.
@@ -176,16 +187,19 @@ function Files({
                 aria-hidden="true"
               />
               {c === dir ? (
-                <span className="font-mono" aria-current="page">
-                  {c.slice(c.lastIndexOf("/") + 1) || c}
+                <span className={cn(!dumps.has(c) && "font-mono")} aria-current="page">
+                  {dumps.get(c) ?? (c.slice(c.lastIndexOf("/") + 1) || c)}
                 </span>
               ) : (
                 <button
                   type="button"
-                  className="font-mono text-primary hover:underline focus-visible:focus-ring"
+                  className={cn(
+                    "text-primary hover:underline focus-visible:focus-ring",
+                    !dumps.has(c) && "font-mono",
+                  )}
                   onClick={() => onOpen(c)}
                 >
-                  {c === root ? c : c.slice(c.lastIndexOf("/") + 1)}
+                  {dumps.get(c) ?? (c === root ? c : c.slice(c.lastIndexOf("/") + 1))}
                 </button>
               )}
             </li>
@@ -209,24 +223,29 @@ function Files({
           {entries.map((e: FileEntry) => {
             const dirLike = e.type === "dir";
             const Icon = dirLike ? Folder : e.type === "symlink" ? Link2 : File;
+            const name = dumps.get(e.path) ?? e.name;
+            const mono = !dumps.has(e.path) && "font-mono";
             return (
               <li key={e.path} className="flex items-center gap-3 px-3 py-2">
                 <Checkbox
                   checked={chosen.has(e.path)}
                   onCheckedChange={(on) => onChoose(e.path, on === true)}
-                  aria-label={intl.formatMessage(m("backups.browser.choose"), { name: e.name })}
+                  aria-label={intl.formatMessage(m("backups.browser.choose"), { name })}
                 />
                 <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 {dirLike ? (
                   <button
                     type="button"
-                    className="min-w-0 flex-1 truncate text-start font-mono text-sm hover:underline focus-visible:focus-ring"
+                    className={cn(
+                      "min-w-0 flex-1 truncate text-start text-sm hover:underline focus-visible:focus-ring",
+                      mono,
+                    )}
                     onClick={() => onOpen(e.path)}
                   >
-                    {e.name}
+                    {name}
                   </button>
                 ) : (
-                  <span className="min-w-0 flex-1 truncate font-mono text-sm">{e.name}</span>
+                  <span className={cn("min-w-0 flex-1 truncate text-sm", mono)}>{name}</span>
                 )}
                 <span className="text-muted-foreground text-xs tabular-nums">
                   {dirLike ? "" : f.bytes(e.size ?? 0)}

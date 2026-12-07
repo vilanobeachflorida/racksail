@@ -5,9 +5,10 @@ import (
 	"strings"
 )
 
-// ClamAV's configuration is rendered whole from the module's settings, so
-// Debian's own defaults never decide what the scanner follows or how
-// large a file it reads.
+// ClamAV's configuration is rendered whole, by the agent, from the
+// module's settings, so neither Debian's own defaults nor anything the
+// panel sends decides what the scanner follows, how large a file it reads
+// or what it runs.
 
 // clamdConf is where the scanner reads its settings.
 const clamdConf = clamavConfDir + "/clamd.conf"
@@ -21,7 +22,7 @@ const header = "# Written by Racksail from the security module's settings. Chang
 // renderClamd renders clamd.conf. The scanner follows no symbolic link,
 // so a link in an account's folder can't make it read another's, and it
 // listens only on its local socket, which root's clamdscan reaches.
-func renderClamd(s settings) []byte {
+func renderClamd(in ClamConfigInput) []byte {
 	var b strings.Builder
 	b.WriteString(header)
 	line := func(k string, v any) { fmt.Fprintf(&b, "%s %v\n", k, v) }
@@ -57,15 +58,15 @@ func renderClamd(s settings) []byte {
 	line("MaxDirectoryRecursion", 20)
 	line("MaxRecursion", 16)
 	line("MaxFiles", 10000)
-	line("MaxFileSize", fmt.Sprintf("%dM", s.MaxFileMB))
-	line("MaxScanSize", fmt.Sprintf("%dM", min(4*s.MaxFileMB, 4095)))
-	line("StreamMaxLength", fmt.Sprintf("%dM", s.MaxFileMB))
+	line("MaxFileSize", fmt.Sprintf("%dM", in.MaxFileMB))
+	line("MaxScanSize", fmt.Sprintf("%dM", min(4*in.MaxFileMB, 4095)))
+	line("StreamMaxLength", fmt.Sprintf("%dM", in.MaxFileMB))
 	return []byte(b.String())
 }
 
 // renderFreshclam renders freshclam.conf: how often the signatures are
 // checked for, and telling the scanner when new ones arrive.
-func renderFreshclam(s settings) []byte {
+func renderFreshclam(in ClamConfigInput) []byte {
 	var b strings.Builder
 	b.WriteString(header)
 	line := func(k string, v any) { fmt.Fprintf(&b, "%s %v\n", k, v) }
@@ -84,6 +85,6 @@ func renderFreshclam(s settings) []byte {
 	line("ConnectTimeout", 30)
 	line("ReceiveTimeout", 0)
 	line("NotifyClamd", clamdConf)
-	line("Checks", s.SignatureChecks)
+	line("Checks", in.SignatureChecks)
 	return []byte(b.String())
 }

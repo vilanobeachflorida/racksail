@@ -24,7 +24,7 @@
   "error.vms.import_definition": "The definition can't be read: {reason}.",
   "error.vms.console": "{machine} has no {console} console now: {reason}.",
   "error.vms.port_taken": "Port {port} of the server can't be forwarded to {machine}: {reason}.",
-  "error.vms.address_taken": "{address} can't be the address of the card {card}: {reason}.",
+  "error.vms.address_taken": "{address} can't be the address of the card {card}: {why, select, network {it's the address of the {network} network itself} gateway {it's the gateway of {network}} broadcast {it's the broadcast address of {network}} taken {another machine's card has it} outside {the {mode, select, nat {nat} isolated {isolated} other {{mode}}} network it is on is {network}} leased {the DHCP server of {bridge} hands out {first} to {last} to machines without a fixed address} other {it's taken}}.",
   "error.vms.account_limit": "The account's machines would have {total} of {what}, and its limit is {limit}.",
   "error.vms.network_full": "The network {network} has no free address left for the card {card}.",
   "error.vms.no_space": "{what} need {need}, and the server has only {room} to spare beyond what it keeps free for itself.",

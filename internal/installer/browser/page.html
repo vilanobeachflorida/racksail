@@ -49,6 +49,7 @@
   dd { margin: 0; }
   [hidden] { display: none !important; }
   .code { font-family: var(--rs-font-mono); letter-spacing: 0.15em; text-transform: uppercase; font-size: 1.3rem; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 </style>
 </head>
 <body>
@@ -73,7 +74,7 @@
   </section>
 {{else}}
   <section id="step-network">
-    <h1>{{.W.T "installer.network.title"}}</h1>
+    <h1 tabindex="-1">{{.W.T "installer.network.title"}}</h1>
     <p class="muted">{{.W.T "installer.page.network_intro"}}</p>
     <div class="row">
       <div><label for="port">{{.W.T "installer.network.port"}}</label><select id="port"><option value="">{{.W.T "installer.network.first_port"}}</option></select></div>
@@ -97,7 +98,7 @@
   </section>
 
   <section id="step-disks">
-    <h2>{{.W.T "installer.disks.title"}}</h2>
+    <h2 tabindex="-1">{{.W.T "installer.disks.title"}}</h2>
     <p class="muted">{{.W.T "installer.page.disks_intro"}}</p>
     <div id="disks"></div>
     <div class="row">
@@ -108,7 +109,7 @@
   </section>
 
   <section id="step-account">
-    <h2>{{.W.T "installer.page.account"}}</h2>
+    <h2 tabindex="-1">{{.W.T "installer.page.account"}}</h2>
     <p class="muted">{{.W.T "installer.page.account_intro"}}</p>
     <div class="row">
       <div><label for="username">{{.W.T "installer.account.login"}}</label><input id="username" type="text" value="admin" autocomplete="username"></div>
@@ -124,14 +125,14 @@
       <div><label for="locale">{{.W.T "installer.welcome.language"}}</label>
         <select id="locale">{{range .Languages}}<option value="{{.Tag}}"{{if eq .Tag $.Locale}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
       <div><label for="keyboard">{{.W.T "installer.review.keyboard"}}</label>
-        <select id="keyboard">{{range .Keyboards}}<option value="{{.Layout}}"{{if eq .Layout "us"}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
+        <select id="keyboard">{{range .Keyboards}}<option value="{{.Layout}}">{{.Name}}</option>{{end}}</select></div>
     </div>
     <p class="error" id="form-error" role="alert" hidden></p>
     <div class="actions"><button class="primary" id="review">{{.W.T "installer.page.review"}}</button></div>
   </section>
 
   <section id="step-review" hidden>
-    <h2>{{.W.T "installer.review.title"}}</h2>
+    <h2 tabindex="-1">{{.W.T "installer.review.title"}}</h2>
     <dl id="summary"></dl>
     <div id="erases"></div>
     <p class="error" id="review-error" role="alert" hidden></p>
@@ -139,8 +140,9 @@
   </section>
 
   <section id="step-progress" hidden>
-    <h2 id="progress-title">{{.W.T "installer.page.installing"}}</h2>
-    <div class="bar"><span id="bar"></span></div>
+    <h2 id="progress-title" tabindex="-1">{{.W.T "installer.page.installing"}}</h2>
+    <div class="bar" id="progress" role="progressbar" aria-labelledby="progress-title" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0"><span id="bar"></span></div>
+    <p class="sr-only" id="announce" role="status" aria-live="polite"></p>
     <ul class="steps" id="steps"></ul>
     <div id="failure" hidden>
       <p class="error" id="explain"></p>
@@ -245,6 +247,20 @@ for (const id of ["v4", "v6", "layout"]) $(id).addEventListener("change", showFi
 function fail(id, msg) { $(id).textContent = msg; $(id).hidden = !msg; }
 const chosenName = (id) => $(id).selectedOptions[0]?.textContent ?? $(id).value;
 
+// show shows the steps given and hides the others, and puts the focus on
+// the first one's heading: the button that was pressed may have been in a
+// step that is now hidden, and a keyboard or screen reader would be left
+// at the top of the page.
+const answerSteps = ["step-network", "step-disks", "step-account"];
+function show(...ids) {
+  for (const s of document.querySelectorAll("main > section[id^=step-]")) s.hidden = !ids.includes(s.id);
+  $(ids[0]).querySelector("h1, h2").focus();
+}
+
+// announce says what the install is doing to screen readers, once each
+// time it changes.
+function announce(text) { if ($("announce").textContent !== text) $("announce").textContent = text; }
+
 $("review").addEventListener("click", async () => {
   fail("form-error", "");
   if ($("password").value !== $("confirm").value) return fail("form-error", t("installer.page.passwords_differ"));
@@ -268,30 +284,41 @@ $("review").addEventListener("click", async () => {
     } else {
       $("install").textContent = t("installer.page.install");
     }
-    for (const id of ["step-network", "step-disks", "step-account"]) $(id).hidden = true;
-    $("step-review").hidden = false;
+    show("step-review");
   } catch (e) { fail("form-error", e.message); }
 });
-function editAnswers() {
-  for (const id of ["step-review", "step-progress"]) $(id).hidden = true;
-  for (const id of ["step-network", "step-disks", "step-account"]) $(id).hidden = false;
-}
+function editAnswers() { show(...answerSteps); }
 $("edit").addEventListener("click", editAnswers);
 $("back").addEventListener("click", editAnswers);
 $("install").addEventListener("click", async () => {
   fail("review-error", "");
-  try { await post("/api/install", request()); $("step-review").hidden = true; $("step-progress").hidden = false; poll(); }
+  try { await post("/api/install", request()); show("step-progress"); poll(); }
   catch (e) { fail("review-error", e.message); }
 });
-$("retry").addEventListener("click", async () => { await post("/api/retry"); poll(); });
+// Trying again hides the failure the button is in.
+$("retry").addEventListener("click", async () => { await post("/api/retry"); $("progress-title").focus(); poll(); });
 $("export").addEventListener("click", async () => { const r = await post("/api/export-log"); $("exported").textContent = r.exported; $("exported").hidden = false; $("export").disabled = true; });
-for (const action of ["reboot", "poweroff"]) $(action).addEventListener("click", async () => { await post("/api/power", { action }); $("done").textContent = t(action === "reboot" ? "installer.page.restarting" : "installer.page.shutting_down"); });
+for (const action of ["reboot", "poweroff"]) $(action).addEventListener("click", async () => {
+  await post("/api/power", { action });
+  const said = t(action === "reboot" ? "installer.page.restarting" : "installer.page.shutting_down");
+  // The buttons go with the words they were beside.
+  $("done").textContent = said;
+  announce(said);
+  $("progress-title").focus();
+});
 
 async function poll() {
   const res = await fetch("/api/status");
   const s = await res.json();
   const total = s.total || 1;
-  $("bar").style.width = ((s.state === "installed" ? total : s.step) / total) * 100 + "%";
+  const done = s.state === "installed" ? total : s.step;
+  $("bar").style.width = (done / total) * 100 + "%";
+  const at = { step: s.step + 1, total, title: s.title };
+  const now = { running: t("installer.page.step_running", at), failed: t("installer.page.step_failed", at), installed: t("installer.page.installed_title") }[s.state] || "";
+  $("progress").setAttribute("aria-valuemax", total);
+  $("progress").setAttribute("aria-valuenow", done);
+  $("progress").setAttribute("aria-valuetext", now);
+  announce({ failed: t("installer.page.failed_announce", { explain: s.explain || "" }).trim(), installed: t("installer.page.installed") }[s.state] || now);
   const items = s.done.map((title) => { const li = document.createElement("li"); li.textContent = title; return li; });
   if (s.title && s.state !== "installed") { const li = document.createElement("li"); li.textContent = s.title; li.className = s.state === "failed" ? "failed" : "now"; items.push(li); }
   $("steps").replaceChildren(...items);
@@ -303,7 +330,7 @@ async function poll() {
 }
 load().then(async () => {
   const s = await (await fetch("/api/status")).json();
-  if (s.state !== "idle") { for (const id of ["step-network", "step-disks", "step-account"]) $(id).hidden = true; $("step-progress").hidden = false; poll(); }
+  if (s.state !== "idle") { show("step-progress"); poll(); }
 });
 </script>
 {{end}}

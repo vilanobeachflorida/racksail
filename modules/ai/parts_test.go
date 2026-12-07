@@ -13,6 +13,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -69,6 +70,25 @@ func TestSQLRecords(t *testing.T) {
 			rows, _ := rec.Usage(ctx, monthStart(now), nil)
 			if len(rows) != 1 || rows[0].Answers != 2 || rows[0].Input != 30 {
 				t.Errorf("usage = %+v", rows)
+			}
+			// The server's people talk outside any account: the tokens
+			// they used are their own, apart from an account's and from
+			// anyone else's.
+			for _, u := range []UsageRecord{
+				{At: now, User: "usr_admin", Provider: "local", Model: "tiny-1b", Job: JobChat, Usage: Usage{Input: 7, Output: 3}},
+				{At: now, User: "usr_other", Provider: "local", Model: "tiny-1b", Job: JobChat, Usage: Usage{Input: 100}},
+				{At: now, User: "usr_admin", Account: "acct_2", Provider: "local", Model: "tiny-1b", Job: JobChat, Usage: Usage{Input: 100}},
+				{At: now.AddDate(0, -1, 0), User: "usr_admin", Provider: "local", Model: "tiny-1b", Job: JobChat, Usage: Usage{Input: 100}},
+			} {
+				if err := rec.AddUsage(ctx, u); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if n, err := rec.PersonTokens(ctx, "usr_admin", monthStart(now)); err != nil || n != 10 {
+				t.Errorf("a person's own tokens this month = %d, %v", n, err)
+			}
+			if n, _ := rec.Tokens(ctx, "acct_1", monthStart(now)); n != 40 {
+				t.Errorf("an account's tokens took in a person's own: %d", n)
 			}
 			if n, err := rec.Expire(ctx, now.AddDate(0, -1, 0)); err != nil || n != 1 {
 				t.Errorf("expired %d, %v", n, err)
@@ -279,13 +299,14 @@ func TestConversationStream(t *testing.T) {
 }
 
 // The status says what models there are, the default first, and how the
-// server's memory fits local models; diagnoses and the documentation are
-// there without a model.
+// server's memory fits local models: the simulated server's 8 GiB suits a
+// small one, from 4 GB until 16, as the setup wizard says too. Diagnoses
+// and the documentation are there without a model.
 func TestStatusDiagnosesAndDocs(t *testing.T) {
 	te := newTestEnv(t)
 	c, body := te.do("admin", http.MethodGet, "/api/v1/ai/status", nil)
 	var st Status
-	if err := json.Unmarshal(body, &st); c != http.StatusOK || err != nil || len(st.Models) != 2 || !st.Models[0].Default || st.Mode != ModeAsk || st.MemoryMB == 0 || st.Recommended == "" {
+	if err := json.Unmarshal(body, &st); c != http.StatusOK || err != nil || len(st.Models) != 2 || !st.Models[0].Default || st.Mode != ModeAsk || st.MemoryMB != 8<<10 || st.Recommended != recipes.ModelSmall {
 		t.Fatalf("status = %d %s", c, body)
 	}
 	c, body = te.do("admin", http.MethodGet, "/api/v1/ai/diagnostics/disk", nil)

@@ -28,7 +28,7 @@ type PendingData struct {
 // BanData is what network.ban.added and network.ban.lifted carry.
 type BanData struct {
 	Address string `json:"address" doc:"The banned address or network"`
-	Jail    string `json:"jail" doc:"What banned it: ssh, sftp, panel, mail, wordpress or manual"`
+	Jail    string `json:"jail" doc:"What banned it: ssh, sftp, panel, mail, wordpress, smb, webdav or manual"`
 	// Failures is how many failed sign-ins led to the ban.
 	Failures int    `json:"failures,omitempty" doc:"How many failures led to the ban"`
 	Reason   string `json:"reason,omitempty" doc:"Why it was banned"`

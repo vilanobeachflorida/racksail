@@ -182,8 +182,8 @@ func newMotdCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "motd",
 		Short: "Show the server's status the way SSH logins do",
-		Long: "Writes the panel's address, whether Racksail's services run and anything that needs attention. " +
-			"Debian's pam_motd runs it at every SSH login, through /etc/update-motd.d/50-racksail.",
+		Long: "Writes the panel's address and whether Racksail's services run beside the Racksail mark, and anything that needs attention. " +
+			"Debian's pam_motd runs it at every SSH login, through /etc/update-motd.d/50-racksail, where the mark has no color.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			b, err := statusBackend(cmd, simulated)
@@ -194,7 +194,9 @@ func newMotdCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			_, err = io.WriteString(cmd.OutOrStdout(), "\n"+s.Render(s.Words)+"\n")
+			// pam_motd runs it without a terminal, so the login message
+			// draws the mark without color.
+			_, err = io.WriteString(cmd.OutOrStdout(), "\n"+s.Motd(s.Words, theme.Default().Console, theme.DetectColorDepth(os.Getenv))+"\n")
 			return err
 		},
 	}

@@ -549,7 +549,7 @@ function Models() {
           description={
             memoryMB > 0
               ? intl.formatMessage(m("ai.catalog.memory"), {
-                  memory: formatBytes(intl, memoryMB * 1024 * 1024),
+                  memory: formatBytes(intl, memoryMB * 1024 * 1024, { binary: true }),
                   size: status.data?.recommended ?? "none",
                 })
               : intl.formatMessage(m("ai.catalog.description"))
@@ -604,7 +604,7 @@ function Models() {
                   {need > 0 ? (
                     <p className="text-muted-foreground text-xs">
                       {intl.formatMessage(m("ai.catalog.needs"), {
-                        memory: formatBytes(intl, need * 1024 * 1024),
+                        memory: formatBytes(intl, need * 1024 * 1024, { binary: true }),
                       })}
                     </p>
                   ) : null}

@@ -8,6 +8,7 @@ import { useChangeTracker } from "@/app/changes/tracker";
 import {
   inboxActions,
   type ResolvedInboxAction,
+  runContributed,
   useActiveModules,
   useModules,
   usePermission,
@@ -338,7 +339,11 @@ function ItemRow({
                 key={action.key}
                 size="sm"
                 variant={own.length === 0 && i === 0 ? "outline" : "ghost"}
-                onClick={() => void action.run({ item, navigate: (to) => void navigate({ to }) })}
+                onClick={() =>
+                  runContributed(intl, () =>
+                    action.run({ item, navigate: (to) => void navigate({ to }) }),
+                  )
+                }
               >
                 {action.icon ? <action.icon aria-hidden="true" /> : null}
                 {intl.formatMessage(action.label, action.values)}

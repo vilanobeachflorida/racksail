@@ -158,24 +158,6 @@ func LanguageName(tag string) string {
 	return tag
 }
 
-// Keyboards are the layouts the installer offers, as console-setup names
-// them. Their names are the catalog's installer.keyboard.<layout>.
-var Keyboards = []string{
-	"us", "gb", "de", "fr", "es", "it", "pt", "br", "nl", "be", "ch", "at",
-	"se", "no", "dk", "fi", "pl", "cz", "hu", "ru", "ua", "tr", "jp", "kr",
-}
-
-// KeyboardName is a layout's name in the words' language, or the layout
-// itself when the installer doesn't offer it.
-func (w Words) KeyboardName(layout string) string {
-	for _, k := range Keyboards {
-		if k == layout {
-			return w.T("installer.keyboard." + layout)
-		}
-	}
-	return layout
-}
-
 // Tag is the words' locale as a page's lang attribute names it.
 func (w Words) Tag() string {
 	if w.Locale == "" {

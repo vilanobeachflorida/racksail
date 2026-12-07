@@ -23,6 +23,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["workflow", "schedule", "cron", "webhook", "trigger"],
       permission: `${kindNames.workflow}.create`,
+      start: true,
       run: ({ navigate }) => navigate(paths.newWorkflow),
     },
     {
@@ -31,6 +32,7 @@ export default defineRest({
       icon: FileUp,
       keywords: ["workflow", "yaml"],
       permission: `${kindNames.workflow}.create`,
+      start: true,
       run: ({ navigate }) => navigate(paths.importWorkflow),
     },
     {

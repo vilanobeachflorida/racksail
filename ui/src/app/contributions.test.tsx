@@ -4,6 +4,7 @@ import { FolderOpen, Globe, RotateCcw, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 import { createIntl, IntlProvider } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api/client";
 import { shellMessages } from "@/lib/i18n";
 import type {
   AssistantPanelProps,
@@ -21,6 +22,7 @@ import {
   ModulesProvider,
   resourceCommands,
   settingsSections,
+  startCommands,
   usePermission,
 } from "./modules";
 import { dockQuery } from "./shell-state";
@@ -244,6 +246,49 @@ describe("resolving what modules add", () => {
     expect(inboxActions([files], own)).toEqual([]);
   });
 
+  it("finds what modules start, each module's first in turn, up to a count", () => {
+    const command = (id: string, start: boolean, permission?: string) => ({
+      id,
+      label: { id },
+      start,
+      ...(permission ? { permission } : {}),
+      run: () => {},
+    });
+    const module = (id: ModuleUI["id"], commands: ReturnType<typeof command>[]): ModuleUI => ({
+      id,
+      name: { id },
+      description: { id: `${id}.description` },
+      icon: Globe,
+      commands,
+    });
+    const modules = [
+      module("network", [command("addresses", false), command("keep", false)]),
+      module("web", [command("new-site", true), command("sites", false)]),
+      module("mail", [
+        command("new-domain", true, "mail.domain.create"),
+        command("new-mailbox", true),
+        command("new-alias", true),
+      ]),
+      module("dns", [command("new-zone", true)]),
+    ];
+    const keys = (count: number, allowed: (p?: string) => boolean = () => true) =>
+      startCommands(modules, allowed, count).map((c) => c.key);
+    expect(keys(6)).toEqual([
+      "web.new-site",
+      "mail.new-domain",
+      "dns.new-zone",
+      "mail.new-mailbox",
+      "mail.new-alias",
+    ]);
+    expect(keys(2)).toEqual(["web.new-site", "mail.new-domain"]);
+    expect(keys(6, (p) => p !== "mail.domain.create")).toEqual([
+      "web.new-site",
+      "mail.new-mailbox",
+      "dns.new-zone",
+      "mail.new-alias",
+    ]);
+  });
+
   it("finds settings sections by page and resource commands by kind", () => {
     expect(settingsSections([files], "general", intl).map((s) => s.key)).toEqual([
       "files.broken",
@@ -362,6 +407,37 @@ describe("what modules add to other screens", () => {
       kind: "core.webhook",
       resource: { id: "whk_01jq0000000000000000000001" },
     });
+  });
+
+  it("says why a command for the resource on screen failed, once the bar is closed", async () => {
+    const user = userEvent.setup();
+    runCommand.mockClear();
+    const why = "Adminer isn't ready yet. Set it up, or wait for it to finish starting.";
+    runCommand.mockRejectedValueOnce(
+      new ApiError(409, {
+        type: "about:blank",
+        code: "databases.adminer_not_ready",
+        status: 409,
+        title: "Conflict",
+        detail: why,
+      }),
+    );
+    renderShell({
+      modules: [files],
+      messages,
+      api: detailPanel(),
+      path: "/core/webhooks/whk_01jq0000000000000000000001",
+    });
+    await screen.findByRole("tab", { name: "Deliveries" });
+    await user.keyboard("{Control>}k{/Control}");
+    const bar = await screen.findByRole("dialog", { name: "Command bar" });
+    await user.click(
+      await within(bar).findByRole("option", {
+        name: "Show the deliveries of https://hooks.example.com/racksail",
+      }),
+    );
+    expect(await screen.findByText(why)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Command bar" })).not.toBeInTheDocument();
   });
 
   it("adds sections to settings pages, each failing on its own", async () => {

@@ -158,10 +158,10 @@ func (rt *Runtime) Audit() Auditor { return rt.audit }
 
 // Start recovers what an earlier run left: a network change that wasn't
 // confirmed in time is rolled back now, one still waiting gets its timer
-// back. Then it checks for drift periodically until ctx is done, publishing
-// what it finds, and puts back a change to the uplink that the console
-// which made it left waiting well past its time. Starting again does
-// nothing.
+// back, and the modules' start hooks put back what a boot took away. Then
+// it checks for drift periodically until ctx is done, publishing what it
+// finds, and puts back a change to the uplink that the console which made
+// it left waiting well past its time. Starting again does nothing.
 func (rt *Runtime) Start(ctx context.Context) error {
 	rt.mu.Lock()
 	if rt.started {
@@ -174,6 +174,7 @@ func (rt *Runtime) Start(ctx context.Context) error {
 		rt.log.Error("recovering a network change", "error", err)
 	}
 	rt.checkUplink(ctx)
+	rt.runStartHooks(ctx)
 	go func() {
 		t := time.NewTicker(rt.driftEvery)
 		defer t.Stop()

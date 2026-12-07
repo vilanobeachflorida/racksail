@@ -18,7 +18,7 @@ import (
 // words, for the tests.
 var german = map[string]string{
 	"installer.header.installer":        "Racksail-Installationsprogramm",
-	"installer.welcome.heading":         "Willkommen bei Racksail.",
+	"installer.welcome.tagline":         "Ihr Server, Ihre Regeln.",
 	"installer.welcome.install":         "Racksail installieren",
 	"installer.welcome.language":        "Sprache",
 	"installer.welcome.keyboard":        "Tastaturbelegung",
@@ -45,14 +45,14 @@ func TestTheInstallerSpeaksTheChosenLanguage(t *testing.T) {
 	installer.Messages().Add("de", german)
 	img := newImage(t)
 	tm := start(t, img.session, Options{})
-	waitFor(t, tm, "Welcome to Racksail.")
+	waitFor(t, tm, "Your server, your rules.")
 	// The language is fourth from the menu's end, which the cursor wraps
 	// around to.
 	press(tm, tea.KeyUp, tea.KeyUp, tea.KeyUp, tea.KeyUp, tea.KeyEnter)
 	waitFor(t, tm, "Choose the installer's language.")
 	// English (US), English (UK), then Deutsch.
 	press(tm, tea.KeyDown, tea.KeyDown, tea.KeyEnter)
-	waitFor(t, tm, "Willkommen bei Racksail.")
+	waitFor(t, tm, "Ihr Server, Ihre Regeln.")
 	press(tm, tea.KeyCtrlC)
 	m := finish(t, tm)
 	if m.answers.Locale != "de-DE" {

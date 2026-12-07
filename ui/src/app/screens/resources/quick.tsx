@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { useIntl } from "react-intl";
+import { quickActionClass } from "@/app/activity";
 import { messages } from "@/app/messages";
 import { moduleCommands, useActiveModules, usePermission } from "@/app/modules";
 import { Button } from "@/design/components/ui/button";
@@ -28,7 +29,7 @@ function NewResources({ count }: { count: number }) {
         <Button
           key={kind.name}
           variant="outline"
-          className="justify-start"
+          className={quickActionClass}
           onClick={() => void navigate({ to: `${kindPath(kind)}/new` })}
         >
           <Plus aria-hidden="true" />

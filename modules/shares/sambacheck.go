@@ -146,19 +146,27 @@ var sambaSharePatches = map[string]sambaRule{
 	"store dos attributes":    yesOrNo,
 }
 
-var sambaGlobalRules = withPatches(map[string]sambaRule{
+var sambaGlobalRules = audited(withPatches(map[string]sambaRule{
 	"workgroup":     sambaWorkgroup.MatchString,
 	"server string": freeText,
 	"server role":   fixed("standalone server"), "security": fixed("user"), "passdb backend": fixed("tdbsam"),
 	"username map": fixed(sambaUserMap), "server min protocol": fixed("SMB2_10"), "smb encrypt": fixed("desired"),
 	"disable netbios": fixed("yes"), "multicast dns register": fixed("no"), "smb ports": fixed("445"), "load printers": fixed("no"),
 	"printing": fixed("bsd"), "printcap name": fixed("/dev/null"), "disable spoolss": fixed("yes"),
-	"logging": fixed("systemd"), "log level": fixed("1"), "unix extensions": fixed("no"), "wide links": fixed("no"),
+	"logging": fixed("systemd"), "log level": auditedLogLevel, "unix extensions": fixed("no"), "wide links": fixed("no"),
 	"ea support": fixed("yes"), "map to guest": oneOf("Bad User", "Never"), "guest account": fixed("nobody"),
 	"vfs objects": vfsObjects, "fruit:metadata": fixed("stream"), "fruit:model": fixed(deviceModel),
 	"fruit:posix_rename": fixed("yes"), "fruit:veto_appledouble": fixed("no"), "fruit:nfs_aces": fixed("no"),
 	"fruit:wipe_intentionally_left_blank_rfork": fixed("yes"), "fruit:delete_empty_adfiles": fixed("yes"),
-}, sambaGlobalPatches)
+}, sambaGlobalPatches))
+
+// audited holds the log level to the ones renderSamba writes: it adds the
+// audit of refused sign-ins to whatever level a patch asked for, so a level
+// without it, which a patch's rule alone would take, never passes.
+func audited(rules map[string]sambaRule) map[string]sambaRule {
+	rules["log level"] = auditedLogLevel
+	return rules
+}
 
 var sambaShareRules = withPatches(map[string]sambaRule{
 	"path": sharePath, "comment": freeText,
@@ -191,6 +199,14 @@ func withPatches(own, patches map[string]sambaRule) map[string]sambaRule {
 		out[k] = r
 	}
 	return out
+}
+
+// auditedLogLevel is the log level renderSamba writes: Racksail's own or
+// one a patch asked for, with the sign-ins Samba refuses logged, and the
+// sessions it sets up too where guests are let in.
+func auditedLogLevel(v string) bool {
+	level, audit, ok := strings.Cut(v, " ")
+	return ok && (audit == sambaAuthAudit || audit == sambaGuestAudit) && intRange(0, 3)(level)
 }
 
 var sambaSection = lazyregexp.New(`^\[([^\]]*)\]$`)
@@ -232,6 +248,25 @@ func checkShadow(section string, values map[string]string) error {
 	return nil
 }
 
+// checkSection checks what a section says as a whole once it ends: a
+// share's section names the directory it shares, as every one Racksail
+// writes does, and its snapshots are its own; [global] logs the sessions
+// Samba sets up only where guests are let in.
+func checkSection(section string, values map[string]string) error {
+	if section == "global" {
+		switch _, audit, _ := strings.Cut(values["log level"], " "); {
+		case audit == sambaGuestAudit && values["map to guest"] != "Bad User":
+			return fmt.Errorf("[global] logs the sessions Samba sets up without letting guests in")
+		case audit != sambaAuthAudit && audit != sambaGuestAudit:
+			return fmt.Errorf("[global] doesn't log the sign-ins Samba refuses")
+		}
+	}
+	if section != "" && section != "global" && values["path"] == "" {
+		return fmt.Errorf("[%s] shares no path", section)
+	}
+	return checkShadow(section, values)
+}
+
 // checkSambaConfig reports the first thing in an smb.conf that renderSamba
 // wouldn't have written.
 func checkSambaConfig(conf []byte) error {
@@ -257,7 +292,7 @@ func checkSambaConfig(conf []byte) error {
 			case seen[name]:
 				return fmt.Errorf("line %d: [%s] appears twice", n+1, m[1])
 			}
-			if err := checkShadow(section, values); err != nil {
+			if err := checkSection(section, values); err != nil {
 				return err
 			}
 			seen[name] = true
@@ -291,7 +326,7 @@ func checkSambaConfig(conf []byte) error {
 	if !seen["global"] {
 		return fmt.Errorf("the configuration has no [global] section")
 	}
-	return checkShadow(section, values)
+	return checkSection(section, values)
 }
 
 var sambaMapLine = lazyregexp.New(`^(\S+) = ([a-z][a-z0-9._-]{0,16})$`)

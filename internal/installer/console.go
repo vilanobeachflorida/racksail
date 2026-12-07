@@ -11,7 +11,9 @@ import (
 
 	"github.com/boombuler/barcode/qr"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
 // ServiceStatus is one of Racksail's services as the console shows it.
@@ -156,44 +158,88 @@ func (s ConsoleStatus) Attention(w Words) []string {
 	return out
 }
 
-// Render writes the status as text in the words' language, the way the
-// SSH login message shows it.
+// Render writes the status as text in the words' language: the server,
+// the panel's addresses and the services, then what needs attention.
 func (s ConsoleStatus) Render(w Words) string {
+	return strings.Join(s.summary(w), "\n") + "\n" + s.attention(w)
+}
+
+// Motd writes the status in the words' language the way the SSH login
+// message shows it: the small mark, in the palette's colors at depth,
+// beside the server, the panel's addresses and the services, and what
+// needs attention below them, where its long lines have the width to
+// themselves.
+func (s ConsoleStatus) Motd(w Words, pal theme.Console, depth theme.ColorDepth) string {
+	mark := strings.Split(strings.TrimRight(pal.Mark(theme.MarkSmall, depth), "\n"), "\n")
+	width := theme.MarkWidth(theme.MarkSmall)
+	text := s.summary(w)
 	var b strings.Builder
-	if s.Hostname == "" {
-		b.WriteString(w.T("installer.status.runs_unnamed", "version", s.Version) + "\n\n")
-	} else {
-		b.WriteString(w.T("installer.status.runs", "name", s.Hostname, "version", s.Version) + "\n\n")
-	}
-	if len(s.PanelURLs) > 0 {
-		b.WriteString(w.T("installer.status.panel_urls") + "\n")
-		for _, u := range s.PanelURLs {
-			fmt.Fprintf(&b, "  %s\n", u)
+	for i := 0; i < len(mark) || i < len(text); i++ {
+		left := strings.Repeat(" ", width)
+		if i < len(mark) {
+			// The mark's lines end where its shapes do.
+			drawn := utf8.RuneCountInString(sgrCodes.ReplaceAllString(mark[i], ""))
+			left = mark[i] + strings.Repeat(" ", max(0, width-drawn))
 		}
-		b.WriteString("\n")
+		right := ""
+		if i < len(text) {
+			right = text[i]
+		}
+		b.WriteString(strings.TrimRight(left+"   "+right, " ") + "\n")
 	}
-	b.WriteString(w.T("installer.status.services") + "\n")
+	b.WriteString(s.attention(w))
+	return b.String()
+}
+
+// sgrCodes are the escape codes that color the mark.
+var sgrCodes = lazyregexp.New("\x1b\\[[0-9;]*m")
+
+// summary is the server, the panel's addresses and the services, a line
+// each, in the words' language.
+func (s ConsoleStatus) summary(w Words) []string {
+	runs := w.T("installer.status.runs", "name", s.Hostname, "version", s.Version)
+	if s.Hostname == "" {
+		runs = w.T("installer.status.runs_unnamed", "version", s.Version)
+	}
+	lines := []string{runs, ""}
+	if len(s.PanelURLs) > 0 {
+		lines = append(lines, w.T("installer.status.panel_urls"))
+		for _, u := range s.PanelURLs {
+			lines = append(lines, "  "+u)
+		}
+		lines = append(lines, "")
+	}
+	lines = append(lines, w.T("installer.status.services"))
 	// The names line up however long a language's are.
 	width := 6
 	for _, svc := range s.Services {
 		width = max(width, utf8.RuneCountInString(svc.Title(w)))
 	}
 	for _, svc := range s.Services {
-		mark := w.T("installer.status.running")
+		state := w.T("installer.status.running")
 		if svc.State == "listening" {
-			mark = w.T("installer.status.listening")
+			state = w.T("installer.status.listening")
 		}
 		if !svc.Running() {
-			mark = w.T("installer.status.stopped", "state", svc.State)
+			state = w.T("installer.status.stopped", "state", svc.State)
 		}
 		name := svc.Title(w)
-		fmt.Fprintf(&b, "  %s%s %s\n", name, strings.Repeat(" ", width-utf8.RuneCountInString(name)), mark)
+		lines = append(lines, "  "+name+strings.Repeat(" ", width-utf8.RuneCountInString(name))+" "+state)
 	}
-	if att := s.Attention(w); len(att) > 0 {
-		b.WriteString("\n" + w.T("installer.status.attention") + "\n")
-		for _, a := range att {
-			fmt.Fprintf(&b, "  - %s\n", a)
-		}
+	return lines
+}
+
+// attention is what needs looking at under its heading, with a blank line
+// before it, or nothing when all is well.
+func (s ConsoleStatus) attention(w Words) string {
+	att := s.Attention(w)
+	if len(att) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n" + w.T("installer.status.attention") + "\n")
+	for _, a := range att {
+		fmt.Fprintf(&b, "  - %s\n", a)
 	}
 	return b.String()
 }

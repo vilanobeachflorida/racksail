@@ -34,8 +34,8 @@ Terminals use the theme's console palette:
 | Warning | `#D29922` |
 | Danger | `#F85149` |
 
-- **Installer:** the welcome screen shows the large terminal mark, 32 columns by 13 lines, above the name and the tagline. Screens keep to the palette: navy behind, light text, blue for the selected option and for focus.
-- **Console status screen and SSH login message:** the small mark, 16 columns by 8 lines, beside the panel address and service status.
+- **Installer:** the welcome screen shows the large terminal mark, 32 columns by 13 lines, above the name and the tagline, where the screen has the lines for it, as a console on a framebuffer has; on fewer, such as a VGA console's 25 or a serial console's 24, the small mark stands beside them. Screens keep to the palette: navy behind, across the whole screen, light text, blue for the selected option and for focus. The Linux console has 16 colors and no navy, so the installer loads the palette into the console's own colors while it runs, and puts them back when it ends.
+- **Console status screen and SSH login message:** the small mark, 16 columns by 7 lines, beside the panel address and service status. The status screen shows the QR code of the panel's address in the mark's place while there is one to scan.
 - **CLI:** color marks status and emphasis only; output reads the same without it. `racksail theme mark` draws the mark in your terminal.
 
 Terminals with fewer colors get the nearest ones: 24-bit color, then 256 colors, then the 16 colors of the Linux console. With `NO_COLOR` set, or a terminal that has no colors, there are none, and the mark is drawn in plain half blocks.

@@ -9,6 +9,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/displ
 import { Tooltip } from "../ui/overlay";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { readChartColors, useUPlot, useWidth, withAlpha } from "./uplot";
+import { valueAxis } from "./value-axis";
 
 export interface Series {
   /** The series' name, translated: "Requests". */
@@ -68,6 +69,13 @@ function flagSpacing(): number {
 }
 
 const severityRank = { info: 0, warning: 1, error: 2 } as const;
+
+// The time axis's height and the room above the plot, as uPlot sets them,
+// leave the rest of the chart's height to the value axis, whose marks are
+// at least as far apart as uPlot's own.
+const timeAxisSize = 50;
+const plotTop = 17;
+const markSpace = 30;
 
 /** One flag over the chart: where it goes, and the events it stands for. */
 interface EventFlag {
@@ -140,20 +148,42 @@ export function TimeSeries({
       ticks: { stroke: colors.axis, width: 1, size: 4 },
     };
     const severityColor = { info: colors.info, warning: colors.warning, error: colors.danger };
+    // The value axis runs from zero and marks values that read differently,
+    // rather than fitting itself to the data, where a nearly flat line's
+    // marks would all read the same. uPlot asks for the range with the
+    // lowest and highest values, and then for the marks with that range,
+    // which gives the same axis again.
+    const most = Math.floor((height - timeAxisSize - plotTop) / markSpace) + 1;
+    const axisFor = (min: number, max: number) =>
+      valueAxis(min, max, (v) => formatRef.current(v), most);
     return {
       width,
       height,
+      padding: [plotTop, null, null, null],
       legend: { show: false },
       cursor: { points: { size: 8, width: 2 }, drag: { x: false, y: false } },
-      scales: { x: { time: true } },
+      scales: {
+        x: { time: true },
+        y: {
+          range: (_u: uPlot, min: number | null, max: number | null): uPlot.Range.MinMax => {
+            if (min === null || max === null) {
+              return [null, null];
+            }
+            const shown = axisFor(min, max);
+            return [shown.min, shown.max];
+          },
+        },
+      },
       axes: [
         {
           ...axis,
+          size: timeAxisSize,
           values: (_u: uPlot, ticks: number[]) => ticks.map((t) => f.time(t * 1000)),
         },
         {
           ...axis,
           size: 56,
+          splits: (_u: uPlot, _axis: number, min: number, max: number) => axisFor(min, max).marks,
           values: (_u: uPlot, ticks: number[]) => ticks.map((t) => formatRef.current(t)),
         },
       ],

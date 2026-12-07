@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createIntl } from "react-intl";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Kind } from "@/app/screens/resources/kinds";
 import { dockQuery } from "@/app/shell-state";
@@ -18,6 +19,7 @@ import catalog from "./messages/en.json";
 import restCatalog from "./messages/rest/en.json";
 import { recommendedItem } from "./models";
 import { applyEvent } from "./panel";
+import { formatBytes } from "./parts";
 import { parseSettings, providerSpec } from "./providers";
 import screenCatalog from "./screens/messages/en.json";
 import { parseBlock, readEvents } from "./stream";
@@ -301,6 +303,14 @@ describe("the assistant's parts", () => {
     // Without the recipes, the largest that fits the class's memory.
     expect(recommendedItem(items, "small")?.id).toBe("qwen3-4b");
     expect(recommendedItem(items, undefined, sizeOf)).toBeUndefined();
+  });
+
+  it("count a download's bytes in the units of its size", () => {
+    const intl = createIntl({ locale: "en", messages: shellMessages });
+    expect(formatBytes(intl, 0)).toBe("0 B");
+    expect(formatBytes(intl, 54)).toBe("54 B");
+    expect(formatBytes(intl, 1500)).toBe("1.5 kB");
+    expect(formatBytes(intl, 4_700_000_000)).toBe("4.7 GB");
   });
 
   it("keep every message the screens use in the catalogs", () => {
@@ -1077,6 +1087,9 @@ describe("the models screen", () => {
       await within(qwen).findByText("Medium, 4B parameters, Q4_K_M, 32,768 tokens of context."),
     ).toBeInTheDocument();
     expect(within(qwen).getByText("Recommended")).toBeInTheDocument();
+    // Memory reads in binary units, as the panel counts it everywhere.
+    expect(within(qwen).getByText("Needs 5 GiB of memory.")).toBeInTheDocument();
+    expect(screen.getByText(/^This server has 16 GiB of memory/)).toBeInTheDocument();
     const llama = screen.getByText("Llama 3.2 3B").closest("li") as HTMLElement;
     expect(within(llama).getByRole("button", { name: "Download" })).toBeDisabled();
     await user.click(within(llama).getByRole("checkbox", { name: "I accept the model's license" }));

@@ -140,6 +140,30 @@ func TestParseLibvirtRefuses(t *testing.T) {
 	}
 }
 
+// A card on libvirt's default network stays behind NAT however the
+// definition names it, as Unraid's VM manager names it by its bridge,
+// virbr0; libvirt's other networks are isolated, and the server's own
+// bridges and devices are on the LAN.
+func TestParseLibvirtNetworks(t *testing.T) {
+	for card, want := range map[string]string{
+		"<interface type='bridge'><source bridge='virbr0'/></interface>":    "nat",
+		"<interface type='network'><source network='default'/></interface>": "nat",
+		"<interface type='user'/>":                                                "nat",
+		"<interface type='bridge'><source bridge='virbr1'/></interface>":          "isolated",
+		"<interface type='network'><source network='dmz'/></interface>":           "isolated",
+		"<interface type='bridge'><source bridge='br0'/></interface>":             "lan",
+		"<interface type='direct'><source dev='eth0' mode='bridge'/></interface>": "lan",
+	} {
+		imp, err := parseLibvirt([]byte("<domain><name>a</name><memory unit='MiB'>512</memory><vcpu>1</vcpu><devices>"+card+"</devices></domain>"), nil)
+		if err != nil {
+			t.Fatalf("%s: %v", card, err)
+		}
+		if len(imp.Spec.Networks) != 1 || imp.Spec.Networks[0].Mode != want {
+			t.Errorf("%s: networks = %+v, want one %s", card, imp.Spec.Networks, want)
+		}
+	}
+}
+
 // Whatever the definition, reading it doesn't panic, and the machine it
 // makes has a name and disks a machine may have.
 func FuzzParseLibvirt(f *testing.F) {

@@ -186,8 +186,27 @@ func (m *Machine) FailHealthCheck(e system.EngineRef, name string) bool {
 }
 
 // ContainerSpecOf returns what a simulated container was created with, for
-// tests that check its variables and mounts.
+// tests that check its variables and mounts, as the container sees them: a
+// pin it mounts gives the path of what the pin holds.
 func (m *Machine) ContainerSpecOf(e system.EngineRef, name string) (system.ContainerSpec, bool) {
+	spec, ok := m.CreatedContainerSpec(e, name)
+	if !ok {
+		return spec, false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	spec.Mounts = slices.Clone(spec.Mounts)
+	for i, mnt := range spec.Mounts {
+		if src, pinned := m.pinnedSource(mnt.Source); pinned && mnt.Type == "bind" {
+			spec.Mounts[i].Source = src
+		}
+	}
+	return spec, true
+}
+
+// CreatedContainerSpec returns what a simulated container was created with,
+// its pins as they are.
+func (m *Machine) CreatedContainerSpec(e system.EngineRef, name string) (system.ContainerSpec, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	eng := m.engines[e.String()]
@@ -317,12 +336,48 @@ func (m *Machine) engine(e system.EngineRef) (*simEngine, error) {
 		eng.Boot = since
 		for _, name := range sortedContainers(eng) {
 			c := eng.Containers[name]
-			if c.State == "exited" && restartsWithEngine(e, c) {
-				m.startContainer(eng, c)
+			if c.State != "exited" || !restartsWithEngine(e, c) {
+				continue
 			}
+			if err := m.bindSources(e, c.Spec); err != nil {
+				unit, ident := "docker.service", "dockerd"
+				if e.Runtime == system.RuntimePodman {
+					unit, ident = "podman-restart.service", "podman"
+				}
+				if e.Rootless() {
+					unit = ""
+				}
+				m.logLocked(unit, ident, 0, system.PriorityError, fmt.Sprintf("failed to start container %s: %v", name, err))
+				continue
+			}
+			m.startContainer(eng, c)
 		}
 	}
 	return eng, nil
+}
+
+// bindSources checks that what a container's bind mounts name is there, as
+// an engine does each time it starts the container: a pin taken away since,
+// as at boot before the agent pins it again, stops the start. The caller
+// holds m.mu.
+func (m *Machine) bindSources(e system.EngineRef, spec system.ContainerSpec) error {
+	for _, mnt := range spec.Mounts {
+		if mnt.Type != "bind" {
+			continue
+		}
+		n, ok := m.files[mnt.Source]
+		if !ok && m.socketUp(mnt.Source) {
+			// An engine's socket is there while the engine runs.
+			continue
+		}
+		if !ok {
+			return fmt.Errorf("bind source path %s doesn't exist: %w", mnt.Source, system.ErrInvalid)
+		}
+		if e.Rootless() && !n.mode.IsDir() && !n.mode.IsRegular() {
+			return invalid("%s can't be mounted", mnt.Source)
+		}
+	}
+	return nil
 }
 
 // restartsWithEngine reports whether an engine starts a container that
@@ -983,21 +1038,8 @@ func (s simContainers) CreateContainer(ctx context.Context, e system.EngineRef, 
 	if !ok {
 		return "", fmt.Errorf("image %s: %w", spec.Image, system.ErrNotFound)
 	}
-	for _, mnt := range spec.Mounts {
-		if mnt.Type != "bind" {
-			continue
-		}
-		n, ok := m.files[mnt.Source]
-		if !ok && m.socketUp(mnt.Source) {
-			// An engine's socket is there while the engine runs.
-			continue
-		}
-		if !ok {
-			return "", fmt.Errorf("bind source path %s doesn't exist: %w", mnt.Source, system.ErrInvalid)
-		}
-		if e.Rootless() && !n.mode.IsDir() && !n.mode.IsRegular() {
-			return "", invalid("%s can't be mounted", mnt.Source)
-		}
+	if err := m.bindSources(e, spec); err != nil {
+		return "", err
 	}
 	if spec.Privileged && e.Rootless() {
 		// Rootless Podman takes it, but it only has the user's privileges.
@@ -1095,6 +1137,9 @@ func (s simContainers) StartContainer(ctx context.Context, e system.EngineRef, n
 				return fmt.Errorf("cannot join the network of %s, which isn't running: %w", other, system.ErrInvalid)
 			}
 		}
+		if err := m.bindSources(e, c.Spec); err != nil {
+			return err
+		}
 		c.Stopped = false
 		m.startContainer(eng, c)
 		return nil
@@ -1162,6 +1207,10 @@ func (s simContainers) RestartContainer(ctx context.Context, e system.EngineRef,
 		if p, taken := eng.portTaken(c); taken {
 			c.State = "exited"
 			return fmt.Errorf("the port %s is already allocated: %w", p, system.ErrExists)
+		}
+		if err := m.bindSources(e, c.Spec); err != nil {
+			c.State = "exited"
+			return err
 		}
 		c.Stopped = false
 		c.Restarts++

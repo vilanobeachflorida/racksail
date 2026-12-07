@@ -9,7 +9,7 @@ The panel is one page with the same frame around every screen.
 
 ## The frame
 
-- **The icon rail** on the left has a button for each module that's on: sites, mail, DNS, apps, storage and the rest. Modules that are off don't appear.
+- **The icon rail** on the left has the screens of each module that's on: sites, mail, DNS, apps, storage and the rest. A module's screens stay together, set apart from the next module's when it has more than one, and the modules come in the order the modules page lists them, with the accounts, users and audit log after them. Modules that are off don't appear.
 - **The top bar** holds the command bar, the jobs that are running, the appearance menu and help, and a breadcrumb of where you are.
 - **The content area** shows the screen you're on.
 - **The assistant dock** takes the right third of the window when the assistant module is on. You can resize it, collapse it, or on a phone pull it up from the bottom.
@@ -31,13 +31,15 @@ Press <kbd>⌘K</kbd>, or <kbd>Ctrl+K</kbd> on Windows and Linux, from anywhere.
 
 The command bar only offers what your role allows.
 
+![The command bar open over the home screen, with northwind typed in it: no page or command matches, and it finds a customer's account, DNS zone, mail domain, mailboxes and site, with a link to every result](../../../assets/screenshots/command-bar.png)
+
 ## Home
 
 The home screen starts with the **attention inbox**: what needs you, most urgent first. A job that failed, a site that stopped working, an alert, package updates waiting, a restart that would finish installing them, a certificate that couldn't be renewed or expires soon, and a module that would help, such as storage for disks nothing uses yet. Each item says what happened, with buttons that do something about it: retry the job, undo the change that failed, open the resource, show the log or the events, or read about it.
 
 Items stay until what they're about is fixed. You can dismiss one from its menu, and it stays away until it changes, as the same job failing again does, or snooze it for a day or a week. **Show dismissed** lists them again to bring one back. The inbox keeps itself current while you look at it.
 
-Below are the panel's status, quick actions, which include starting a new resource of the kinds you may create, and recent activity across the server, a line for each change. The **Events** screen also lists what each change did to each resource.
+Below are the panel's status, which names the health checks that fail and counts those that pass, quick actions, the things to start in the modules that are on, such as a site, a mail domain or a DNS zone, and a new resource of the kinds you may create, and recent activity across the server, a line for each change. The **Events** screen also lists what each change did to each resource.
 
 ## Resources
 

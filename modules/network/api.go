@@ -275,7 +275,7 @@ func (m *Module) registerAPI(a huma.API, svc *modules.Services) {
 	op = huma.Operation{
 		OperationID: "listNetworkBans", Method: http.MethodGet, Path: prefix + "/bans",
 		Summary:     "List the banned addresses",
-		Description: "Lists the addresses the firewall bans now, by what banned them: SSH, SFTP, the panel, mail or WordPress sign-ins that kept failing, or a ban made by hand, with how long each lasts and why, when the panel knows. The list comes in pages, by address, IPv4 first; pass a page's next as cursor for the one after it.",
+		Description: "Lists the addresses the firewall bans now, by what banned them: SSH, SFTP, the panel, mail, WordPress, SMB or WebDAV sign-ins that kept failing, or a ban made by hand, with how long each lasts and why, when the panel knows. The list comes in pages, by address, IPv4 first; pass a page's next as cursor for the one after it.",
 		Tags:        tags, Security: api.Protected,
 	}
 	api.Describe(&op, api.Info{Kind: Firewall.Name(), Operation: "bans", Permission: "network.firewall.read", Risk: store.RiskRead})

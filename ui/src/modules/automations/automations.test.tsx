@@ -12,6 +12,8 @@ import type { PanelSession } from "@/lib/api/session";
 import { shellMessages } from "@/lib/i18n";
 import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
 import { changeSet } from "@/test/resources";
+import ai from "../ai/index";
+import aiCatalog from "../ai/messages/en.json";
 import type { Overview, Run, RunSummary, StepRecord } from "./api";
 import AutomationsCard from "./card";
 import automations from "./index";
@@ -276,6 +278,70 @@ describe("the step editor's model", () => {
 });
 
 describe("the automations screens", () => {
+  it("ask the assistant to draft a workflow as an automations job", async () => {
+    let sent: { text?: string; job?: string } | undefined;
+    const at = "2026-11-09T10:00:00Z";
+    const conversation = {
+      id: "aiconv_1",
+      title: "A workflow",
+      mode: "ask",
+      user: "usr_1",
+      created: at,
+      updated: at,
+      messages: [],
+      running: false,
+      lastEvent: 0,
+    };
+    const user = userEvent.setup();
+    renderShell({
+      modules: [automations, ai],
+      messages: { ...messages, ...aiCatalog },
+      path: "/automations",
+      api: api({
+        "GET /api/v1/ai/status": () =>
+          json({
+            models: [
+              { ref: "local", provider: "local", model: "qwen3-4b", local: true, default: true },
+            ],
+            mode: "ask",
+            configured: true,
+            usedTokens: 0,
+            budget: 0,
+            memoryMB: 16384,
+            recommended: "medium",
+            retentionDays: 90,
+          }),
+        "GET /api/v1/ai/conversations": () => json({ items: [] }),
+        "POST /api/v1/ai/conversations": () => json(conversation),
+        "POST /api/v1/ai/conversations/aiconv_1/messages": async (request) => {
+          sent = (await request.json()) as typeof sent;
+          return json({
+            message: { seq: 1, role: "user", created: at, text: sent?.text ?? "" },
+            model: "local",
+            after: 0,
+          });
+        },
+        "GET /api/v1/ai/conversations/aiconv_1/stream": () =>
+          new Response(
+            ': connected\n\nid: 1\nevent: update\ndata: {"type":"state","state":"done"}\n\n',
+            {
+              headers: { "Content-Type": "text/event-stream" },
+            },
+          ),
+        "GET /api/v1/ai/conversations/aiconv_1": () => json(conversation),
+      }),
+    });
+    await user.type(
+      await screen.findByRole("textbox", { name: /What should happen, and when/ }),
+      "Every night at 2, optimise the shop's database",
+    );
+    await user.click(screen.getByRole("button", { name: "Draft it" }));
+    // The assistant's routing gives drafting workflows a model of its own.
+    await waitFor(() => expect(sent).toBeDefined());
+    expect(sent?.job).toBe("automations");
+    expect(sent?.text).toContain("Every night at 2, optimise the shop's database");
+  });
+
   it("list workflows with what starts them and the runs that wait for someone", async () => {
     renderShell({ modules: [automations], messages, path: "/automations", api: api() });
     expect(await screen.findByText("Deploy the shop")).toBeInTheDocument();

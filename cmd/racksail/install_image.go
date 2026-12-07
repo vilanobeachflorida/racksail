@@ -467,15 +467,31 @@ func (e *consoleEnv) Release(ctx context.Context) error {
 
 func (e *consoleEnv) Power(ctx context.Context, action string) error {
 	if e.simulated {
-		fmt.Fprintf(e.out, "The machine would %s now.\n", map[string]string{"reboot": "restart", "poweroff": "shut down"}[action])
+		fmt.Fprintf(e.out, "The server would %s now.\n", map[string]string{"reboot": "restart", "poweroff": "shut down"}[action])
 		return nil
 	}
 	return e.Session.Power(ctx, action)
 }
 
+// consolePalette returns what loads the console palette into the Linux
+// console's colors while the installer runs, and what puts the console's
+// own back after, or nothing on another terminal. The Linux console has
+// 16 colors and none of them navy, so the installer's screens are navy
+// behind only once its palette is the theme's; a serial console, as
+// vt220, keeps its own.
+func consolePalette(getenv func(string) string, pal theme.Console, depth theme.ColorDepth) (load, reset string) {
+	if getenv("TERM") != "linux" || depth != theme.Color16 {
+		return "", ""
+	}
+	return pal.Effective().LinuxPalette(), theme.LinuxPaletteReset
+}
+
 // terminalInstall runs the terminal installer on the image's console, or on
-// the simulated image with --sim.
+// the simulated image with --sim, when the image found no answers. It says
+// so first, on a line of its own: the log of a serial console holds it as it
+// is, where what the installer draws after it is hard to read.
 func terminalInstall(cmd *cobra.Command, b *system.Backend, source string, simulated bool) error {
+	fmt.Fprintln(cmd.OutOrStdout(), installer.NoAnswersNotice)
 	s, err := newSession(cmd, b, source, simulated)
 	if err != nil {
 		return err
@@ -488,6 +504,10 @@ func terminalInstall(cmd *cobra.Command, b *system.Backend, source string, simul
 		Depth:   theme.DetectColorDepth(os.Getenv),
 		Shell:   s.Shell,
 		Browser: browserMode(env, simulated),
+	}
+	if load, reset := consolePalette(os.Getenv, opts.Palette, opts.Depth); load != "" {
+		_, _ = io.WriteString(cmd.OutOrStdout(), load)
+		defer func() { _, _ = io.WriteString(cmd.OutOrStdout(), reset) }()
 	}
 	outcome, err := tui.Run(cmd.Context(), env, opts, tea.WithInput(cmd.InOrStdin()), tea.WithOutput(cmd.OutOrStdout()))
 	if err != nil {

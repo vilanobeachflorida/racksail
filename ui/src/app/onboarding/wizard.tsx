@@ -1,7 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Check, Circle, CircleDot, SkipForward } from "lucide-react";
-import { type ComponentType, type LazyExoticComponent, lazy, Suspense, useState } from "react";
+import {
+  type ComponentType,
+  type LazyExoticComponent,
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import {
@@ -112,6 +120,22 @@ function WizardScreen() {
     onSuccess: (saved) => queryClient.setQueryData(wizardKey, saved),
     onError: (error) => toast.error(errorMessage(intl, error)),
   });
+  const showing = wizard.data ? (opened ?? nextStep(wizard.data)) : null;
+  const title = useRef<HTMLHeadingElement>(null);
+  const shown = useRef<StepId | null>(null);
+  useEffect(() => {
+    if (showing === null || shown.current === showing) {
+      return;
+    }
+    const first = shown.current === null;
+    shown.current = showing;
+    // The step the wizard opens on keeps the page's own focus. Each one
+    // after it takes focus to its title, as a new page does, since the
+    // button that led there may have gone with the step before.
+    if (!first) {
+      title.current?.focus();
+    }
+  }, [showing]);
   if (wizard.isPending) {
     return (
       <div className="mx-auto flex max-w-5xl flex-col gap-4" aria-busy="true">
@@ -167,7 +191,9 @@ function WizardScreen() {
         <Steps wizard={data} current={current} onOpen={setOpened} />
         <Card>
           <CardHeader>
-            <CardTitle>{intl.formatMessage(m.stepTitle, { step: current })}</CardTitle>
+            <CardTitle ref={title} tabIndex={-1}>
+              {intl.formatMessage(m.stepTitle, { step: current })}
+            </CardTitle>
             <CardDescription>
               {intl.formatMessage(m.stepDescription, { step: current })}
             </CardDescription>

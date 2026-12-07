@@ -39,19 +39,21 @@ Safe mode also comes on from the `racksail.safe_mode` boot option, for an add-on
 
 ## Over SSH
 
-When you sign in over SSH, the login message shows the same status as text: the server's name and Racksail's version, the panel's addresses, the services, and anything that needs attention, such as a service that isn't running with the command that says why.
+When you sign in over SSH, the login message shows the same status as text, beside the small Racksail mark: the server's name and Racksail's version, the panel's addresses and the services, with anything that needs attention below them, such as a service that isn't running with the command that says why.
 
 ```text
-web1 runs Racksail 1.2.3.
-
-The panel:
-  https://203.0.113.10:8443
-  https://[2001:db8::10]:8443
-
-Services:
-  Agent  running
-  Panel  ready, starts on the first connection
-  Edge   ready, starts on the first connection
+        █▄         web1 runs Racksail 1.2.3.
+      ▄ ███▄
+     ██ ████▄      The panel:
+   ▄██▀ █████▄       https://203.0.113.10:8443
+      ▄▄▄▄▄▄▄▄▄      https://[2001:db8::10]:8443
+  ▀▀▀▀▀▀▀▀▀███▀
+ ▄▀▀▀▀▀▀█▄▄▄▄▄     Services:
+                     Agent  running
+                     Panel  ready, starts on the first connection
+                     Edge   ready, starts on the first connection
 ```
 
-`racksail motd` shows the same message at any time.
+The login message is written without a terminal, so the mark has no color in it.
+
+`racksail motd` shows the same message at any time, with the mark in color in a terminal that has it.

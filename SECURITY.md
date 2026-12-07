@@ -43,7 +43,7 @@ Out of scope:
 
 ## Supported versions
 
-There is no release yet. Once there is, security fixes go to the latest stable release and to the beta and nightly channels.
+There is no stable release yet, only nightly builds of `main`, which get security fixes with everything else that lands there. Once there is, security fixes go to the latest stable release and to the beta and nightly channels.
 
 ## Safe harbor
 

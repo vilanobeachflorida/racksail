@@ -39,6 +39,7 @@ export function PanelBody({
               question: shell.question.text,
               questionId: shell.question.id,
               ...(shell.question.excerpt ? { excerpt: shell.question.excerpt } : {}),
+              ...(shell.question.job ? { job: shell.question.job } : {}),
             }
           : {})}
       />

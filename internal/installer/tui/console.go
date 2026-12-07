@@ -252,7 +252,9 @@ func (s *statusScreen) view(m *Model) string {
 	for i := 0; i < len(left) || i < len(wrapped); i++ {
 		l := strings.Repeat(" ", leftWidth)
 		if i < len(left) {
-			l = left[i]
+			// The mark's lines end where its shapes do, so the text beside
+			// them starts in one column only once they are filled out.
+			l = left[i] + strings.Repeat(" ", max(0, leftWidth-visibleLen(left[i])))
 		}
 		r := ""
 		if i < len(wrapped) {

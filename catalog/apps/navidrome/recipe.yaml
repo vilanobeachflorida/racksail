@@ -50,6 +50,7 @@ resources:
       # renovate: datasource=docker depName=deluan/navidrome
       image: deluan/navidrome:0.64.2
       digest: sha256:38dc2727bfcfd5ede290f8ada114fc90368146f265ae4701ddddbcbe2a44ee52
+      updates: {policy: manual}
       # Requests reach Navidrome from the engine's gateway, the edge's and
       # any other process's on the server alike, so its login limit would
       # count everyone as one client. The gateway, read from the routes as

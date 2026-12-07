@@ -52,7 +52,8 @@ type outsideKey struct{}
 
 // WithOutsideChanges marks ctx as the context of a request whose changes
 // come from outside the panel's own code, as the API's operations that take
-// changes in their body receive them from people, API tokens and add-ons.
+// changes in their body receive them from people, API tokens and add-ons,
+// and as workflows' action steps make the changes their authors wrote.
 // Validation holds the changes such a request asks for to what those may
 // set: never a reserved label, nor resources only modules make. What
 // modules' hooks add to the request is the panel's own, and isn't held to

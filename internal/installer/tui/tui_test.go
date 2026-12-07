@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/exp/teatest"
@@ -61,6 +62,9 @@ func start(t *testing.T, env Env, opts Options) *teatest.TestModel {
 	opts.Version, opts.Palette, opts.Depth = "1.2.3", theme.Default().Console, theme.NoColor
 	return teatest.NewTestModel(t, New(context.Background(), env, opts), teatest.WithInitialTermSize(80, 25))
 }
+
+// tagline is the welcome screen's tagline, in English.
+var tagline = installer.Words{}.T("installer.welcome.tagline")
 
 func waitFor(t *testing.T, tm *teatest.TestModel, text string) {
 	t.Helper()
@@ -123,7 +127,7 @@ func answerAccount(t *testing.T, tm *teatest.TestModel) {
 func TestInstallsFromTheWelcomeScreenToTheRestart(t *testing.T) {
 	img := newImage(t)
 	tm := start(t, img.session, Options{})
-	waitFor(t, tm, "Welcome to Racksail.")
+	waitFor(t, tm, tagline)
 	press(tm, tea.KeyEnter)
 
 	waitFor(t, tm, "How this server reaches the network")
@@ -200,7 +204,7 @@ func TestAFailedInstallWaitsExportsTheLogOnceAndTriesAgain(t *testing.T) {
 	img := newImage(t)
 	env := &flaky{Session: img.session, fails: 1}
 	tm := start(t, env, Options{})
-	waitFor(t, tm, "Welcome to Racksail.")
+	waitFor(t, tm, tagline)
 	press(tm, tea.KeyEnter)
 	waitFor(t, tm, "How this server reaches the network")
 	press(tm, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter)
@@ -314,7 +318,7 @@ func TestRescueGivesAnAdminANewPassword(t *testing.T) {
 
 	// Unmount it and go back.
 	press(tm, tea.KeyDown, tea.KeyDown, tea.KeyEnter)
-	waitFor(t, tm, "Welcome to Racksail.")
+	waitFor(t, tm, tagline)
 	if err := tm.Quit(); err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +328,7 @@ func TestRescueGivesAnAdminANewPassword(t *testing.T) {
 func TestRestoreAsksForTheDestinationBeforeTheInstall(t *testing.T) {
 	img := newImage(t)
 	tm := start(t, img.session, Options{})
-	waitFor(t, tm, "Welcome to Racksail.")
+	waitFor(t, tm, tagline)
 	press(tm, tea.KeyDown, tea.KeyEnter)
 	waitFor(t, tm, "S3-compatible storage")
 	press(tm, tea.KeyDown)
@@ -392,6 +396,133 @@ func TestScreensFitTheConsole(t *testing.T) {
 				t.Errorf("%s has a line %d wide: %q", s.title(m), w, l)
 			}
 		}
+	}
+}
+
+// A mistake too long for one line keeps under the field's value on every
+// line it wraps onto, as a note does.
+func TestFormMistakesWrapUnderTheirField(t *testing.T) {
+	f := &form{fields: []*field{text("host", "Hostname", "", 64), text("gw", "Gateway", "", 64)}}
+	f.fields[1].note = func() string { return "the router's address\nin the same network" }
+	f.fail("host", "A hostname is letters, digits and hyphens, at most 63 to a label and 253 in all, with a dot between its labels, such as web1.example.com.")
+	indent := strings.Repeat(" ", len("Hostname")+4)
+	lines := strings.Split(strings.TrimRight(f.view(styles{pal: theme.Default().Console, depth: theme.Color16}), "\n"), "\n")
+	gateway := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "Gateway") })
+	if gateway < 3 {
+		t.Fatalf("the mistake doesn't wrap onto lines of its own:\n%s", strings.Join(lines, "\n"))
+	}
+	// The mistake's lines are those between the two fields, the note's
+	// those after the second.
+	mistake, note := lines[1:gateway], lines[gateway+1:]
+	for _, l := range append(mistake, note...) {
+		if !strings.HasPrefix(l, indent) || strings.HasPrefix(l, indent+" ") {
+			t.Errorf("%q isn't under the value", l)
+		}
+		if w := visibleWidth(l); w > 76 {
+			t.Errorf("%q is %d wide", l, w)
+		}
+	}
+	if len(note) != 2 {
+		t.Errorf("the note's lines = %q", note)
+	}
+}
+
+// markLines are a mark's lines as the installer draws them without color.
+func markLines(size theme.MarkSize) []string {
+	return strings.Split(strings.TrimRight(theme.Default().Console.Mark(size, theme.NoColor), "\n"), "\n")
+}
+
+// welcomeModel is the installer on its welcome screen.
+func welcomeModel(t *testing.T, depth theme.ColorDepth) *Model {
+	t.Helper()
+	img := newImage(t)
+	machine, err := img.session.Survey(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(context.Background(), img.session, Options{Version: "1.2.3", Palette: theme.Default().Console, Depth: depth})
+	m.machine = machine
+	m.cur = newWelcome(m)
+	return m
+}
+
+func TestWelcomeShowsTheLargeMarkWhereItFits(t *testing.T) {
+	m := welcomeModel(t, theme.NoColor)
+	large, small := markLines(theme.MarkLarge), markLines(theme.MarkSmall)
+	// A framebuffer console has room for the large mark above the name and
+	// the tagline, and for what installing does and the menu below them.
+	m.width, m.height = 128, 48
+	view := m.View()
+	at := 0
+	for _, line := range large {
+		i := strings.Index(view[at:], "\n  "+line+"\n")
+		if i < 0 {
+			t.Fatalf("the large mark lacks %q after its line before:\n%s", line, view)
+		}
+		at += i + 1
+	}
+	rest := view[at:]
+	name := strings.Index(rest, "\n\n  Racksail\n  "+tagline+"\n\n  This installs Debian 13 and Racksail on this server's disks")
+	menu := strings.Index(rest, "› Install Racksail")
+	if name < 0 || menu < name {
+		t.Errorf("the name, the tagline, what installing does and the menu aren't below the mark in turn:\n%s", view)
+	}
+	if lines := strings.Count(view, "\n") + 1; lines != 48 {
+		t.Errorf("the welcome takes %d lines of 48", lines)
+	}
+	// A VGA console's 25 lines take the small mark beside them instead.
+	m.width, m.height = 80, 25
+	view = m.View()
+	pad := func(s string) string { return s + strings.Repeat(" ", 16-utf8.RuneCountInString(s)) }
+	for i, right := range []string{"Racksail", tagline, "", "This installs Debian 13 and Racksail on this server's"} {
+		if want := strings.TrimRight("  "+pad(small[i])+"   "+right, " ") + "\n"; !strings.Contains(view, want) {
+			t.Errorf("the small mark's line %d isn't beside %q:\n%s", i, right, view)
+		}
+	}
+	if strings.Contains(view, large[len(large)-2]) {
+		t.Errorf("the large mark is on a screen too short for it:\n%s", view)
+	}
+	// So does a screen of a size not known yet.
+	m.width, m.height = 0, 0
+	if view := m.View(); !strings.Contains(view, small[0]) || strings.Contains(view, large[len(large)-2]) {
+		t.Errorf("before its size is known:\n%s", view)
+	}
+}
+
+func TestInstallerScreensAreOnThePalettesBackground(t *testing.T) {
+	m := welcomeModel(t, theme.TrueColor)
+	m.width, m.height = 100, 30
+	on := "\x1b[48;2;1;33;79m\x1b[38;2;230;237;245m"
+	lines := strings.Split(m.View(), "\n")
+	if len(lines) != 30 {
+		t.Errorf("%d lines fill a screen of 30", len(lines))
+	}
+	for i, l := range lines {
+		if !strings.HasPrefix(l, on) || !strings.HasSuffix(l, "\x1b[0m") {
+			t.Errorf("line %d doesn't start on the background and end with a reset: %q", i, l)
+		}
+		if w := visibleWidth(l); w != 100 {
+			t.Errorf("line %d is %d wide, not the screen's 100: %q", i, w, l)
+		}
+		// Whatever resets the colors inside a line puts the background
+		// back at once.
+		if n := strings.Count(l, "\x1b[0m") - 1; strings.Count(l, "\x1b[0m"+on) != n {
+			t.Errorf("line %d leaves the background after a reset: %q", i, l)
+		}
+	}
+	// Sixteen colors have no navy: the screen stays on the terminal's own
+	// background, which is the palette's on the Linux console.
+	m.st.depth = theme.Color16
+	for i, l := range strings.Split(m.View(), "\n") {
+		if strings.Contains(l, "\x1b[48") || strings.HasSuffix(l, " ") {
+			t.Errorf("line %d is painted on 16 colors: %q", i, l)
+		}
+	}
+	// The server's console keeps the terminal's background.
+	c := NewConsole(context.Background(), &fakeConsole{}, ConsoleOptions{Version: "1.2.3", Palette: theme.Default().Console, Depth: theme.TrueColor})
+	c.width, c.height = 100, 30
+	if strings.Contains(c.View(), "\x1b[48;2;1;33;79m") {
+		t.Error("the console's status screen is painted")
 	}
 }
 

@@ -253,12 +253,16 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 
 var _ source.OwnerKeeper = (*Importer)(nil)
 
-// KeepsOwners implements source.OwnerKeeper: copied, the apps' data and
-// the shares' files keep the numeric owners they have on the server, such
-// as nobody and users (99 and 100), which its containers run as.
+// KeepsOwners implements source.OwnerKeeper: copied, the apps' data keeps
+// the numeric owners it has on the server, such as nobody and users (99
+// and 100), which its containers run as. A share's files don't: the
+// Shares module puts every file it takes in root's name and the shares'
+// group, as it keeps every share's (shares.ImportShareFiles), so owners
+// kept in the staging copy would only cost a pass over every file before
+// and after each copy, and refusals for files that end up root's anyway.
 func (im *Importer) KeepsOwners(t hooks.ImportTransfer) bool {
 	kind, _, _ := strings.Cut(t.Item, ":")
-	return kind == string(capabilities.ItemApp) || kind == string(capabilities.ItemShare)
+	return kind == string(capabilities.ItemApp)
 }
 
 // ownedData is data of an app or a VM that comes over on its own: where

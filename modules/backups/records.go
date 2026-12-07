@@ -21,7 +21,8 @@ import (
 var migrations embed.FS
 
 // Migrations implements modules.MigrationProvider: the tables of backups
-// that ran, restore points and restore tests.
+// that ran, restore points, restore tests, what jobs found about
+// resources, and archive imports with the jobs that unpack them.
 func (m *Module) Migrations() fs.FS {
 	sub, err := fs.Sub(migrations, "migrations")
 	if err != nil {
@@ -197,6 +198,17 @@ type records interface {
 	Facts(ctx context.Context, id store.ID) (json.RawMessage, error)
 	UpdateFacts(ctx context.Context, id store.ID, fn func(json.RawMessage) (json.RawMessage, error)) error
 	DeleteFacts(ctx context.Context, id store.ID) error
+	// PutImport keeps an archive's import.
+	PutImport(ctx context.Context, imp importRecord) error
+	// UpdateImport changes a kept import with fn in one write, which the
+	// writes fn makes with the context it is given join, such as the job
+	// it queues, so the import's job is queued once.
+	UpdateImport(ctx context.Context, id store.ID, fn func(ctx context.Context, imp *importRecord) error) (importRecord, error)
+	// Imports lists the imports kept, newest first.
+	Imports(ctx context.Context) ([]importRecord, error)
+	DropImport(ctx context.Context, id store.ID) error
+	// PruneImports forgets the imports asked for before a time.
+	PruneImports(ctx context.Context, before time.Time) error
 }
 
 // How long runs and tests are kept.
@@ -603,17 +615,193 @@ func (s *sqlRecords) DeleteFacts(ctx context.Context, id store.ID) error {
 	return err
 }
 
+const importColumns = `id, change_set, job, created, detail`
+
+func scanImport(sc interface{ Scan(...any) error }) (importRecord, error) {
+	var imp importRecord
+	var id, cs, job, created, detail string
+	if err := sc.Scan(&id, &cs, &job, &created, &detail); err != nil {
+		return imp, err
+	}
+	imp.ID, imp.ChangeSet, imp.Job = store.ID(id), store.ID(cs), store.ID(job)
+	var err error
+	if imp.Created, err = store.ParseTime(created); err != nil {
+		return imp, err
+	}
+	return imp, json.Unmarshal([]byte(detail), &imp.importDetail)
+}
+
+func (s *sqlRecords) PutImport(ctx context.Context, imp importRecord) error {
+	detail, err := json.Marshal(imp.importDetail)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(ctx, `INSERT INTO backups_imports (`+importColumns+`) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET change_set = excluded.change_set, job = excluded.job, detail = excluded.detail`,
+		string(imp.ID), string(imp.ChangeSet), string(imp.Job), store.FormatTime(imp.Created), string(detail))
+	return err
+}
+
+// UpdateImport reads and writes the import in one transaction, which the
+// job queue joins when fn queues the import's job with its context, so
+// the job and the import that names it are written together or not at
+// all.
+func (s *sqlRecords) UpdateImport(ctx context.Context, id store.ID, fn func(context.Context, *importRecord) error) (importRecord, error) {
+	var imp importRecord
+	err := s.db.Atomic(ctx, func(ctx context.Context) error {
+		return s.db.Write(ctx, func(tx *sql.Tx) error {
+			var err error
+			imp, err = scanImport(tx.QueryRowContext(ctx, `SELECT `+importColumns+` FROM backups_imports WHERE id = ?`, string(id)))
+			if errors.Is(err, sql.ErrNoRows) {
+				return store.ErrNotFound.New("what", string(id))
+			}
+			if err != nil {
+				return err
+			}
+			if err := fn(ctx, &imp); err != nil {
+				return err
+			}
+			detail, err := json.Marshal(imp.importDetail)
+			if err != nil {
+				return err
+			}
+			_, err = tx.ExecContext(ctx, `UPDATE backups_imports SET change_set = ?, job = ?, detail = ? WHERE id = ?`,
+				string(imp.ChangeSet), string(imp.Job), string(detail), string(id))
+			return err
+		})
+	})
+	return imp, err
+}
+
+func (s *sqlRecords) Imports(ctx context.Context) ([]importRecord, error) {
+	rows, err := s.db.Reader().QueryContext(ctx, `SELECT `+importColumns+` FROM backups_imports ORDER BY created DESC, id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []importRecord
+	for rows.Next() {
+		imp, err := scanImport(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, imp)
+	}
+	return out, rows.Err()
+}
+
+func (s *sqlRecords) DropImport(ctx context.Context, id store.ID) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM backups_imports WHERE id = ?`, string(id))
+	return err
+}
+
+func (s *sqlRecords) PruneImports(ctx context.Context, before time.Time) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM backups_imports WHERE created < ?`, store.FormatTime(before))
+	return err
+}
+
 // memoryRecords is sqlRecords' twin in memory, for tests.
 type memoryRecords struct {
-	mu     sync.Mutex
-	runs   map[store.ID]RunRecord
-	points map[string]Point
-	tests  map[store.ID]TestRecord
-	facts  map[store.ID]json.RawMessage
+	mu      sync.Mutex
+	runs    map[store.ID]RunRecord
+	points  map[string]Point
+	tests   map[store.ID]TestRecord
+	facts   map[store.ID]json.RawMessage
+	imports map[store.ID]importRecord
 }
 
 func newMemoryRecords() *memoryRecords {
-	return &memoryRecords{runs: map[store.ID]RunRecord{}, points: map[string]Point{}, tests: map[store.ID]TestRecord{}, facts: map[store.ID]json.RawMessage{}}
+	return &memoryRecords{
+		runs: map[store.ID]RunRecord{}, points: map[string]Point{}, tests: map[store.ID]TestRecord{}, facts: map[store.ID]json.RawMessage{},
+		imports: map[store.ID]importRecord{},
+	}
+}
+
+// copyImport is a copy of an import that shares nothing with it, as one
+// read back from the panel database would be.
+func copyImport(imp importRecord) (importRecord, error) {
+	raw, err := json.Marshal(imp.importDetail)
+	if err != nil {
+		return imp, err
+	}
+	out := imp
+	out.importDetail = importDetail{}
+	return out, json.Unmarshal(raw, &out.importDetail)
+}
+
+func (m *memoryRecords) PutImport(_ context.Context, imp importRecord) error {
+	kept, err := copyImport(imp)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if was, ok := m.imports[imp.ID]; ok {
+		kept.Created = was.Created
+	}
+	m.imports[imp.ID] = kept
+	return nil
+}
+
+func (m *memoryRecords) UpdateImport(ctx context.Context, id store.ID, fn func(context.Context, *importRecord) error) (importRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	was, ok := m.imports[id]
+	if !ok {
+		return importRecord{}, store.ErrNotFound.New("what", string(id))
+	}
+	imp, err := copyImport(was)
+	if err != nil {
+		return imp, err
+	}
+	if err := fn(ctx, &imp); err != nil {
+		return was, err
+	}
+	kept, err := copyImport(imp)
+	if err != nil {
+		return was, err
+	}
+	kept.ID, kept.Created = was.ID, was.Created
+	m.imports[id] = kept
+	return imp, nil
+}
+
+func (m *memoryRecords) Imports(context.Context) ([]importRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]importRecord, 0, len(m.imports))
+	for _, imp := range m.imports {
+		c, err := copyImport(imp)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].Created.Equal(out[j].Created) {
+			return out[i].Created.After(out[j].Created)
+		}
+		return out[i].ID > out[j].ID
+	})
+	return out, nil
+}
+
+func (m *memoryRecords) DropImport(_ context.Context, id store.ID) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.imports, id)
+	return nil
+}
+
+func (m *memoryRecords) PruneImports(_ context.Context, before time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, imp := range m.imports {
+		if imp.Created.Before(before) {
+			delete(m.imports, id)
+		}
+	}
+	return nil
 }
 
 func (m *memoryRecords) Facts(_ context.Context, id store.ID) (json.RawMessage, error) {

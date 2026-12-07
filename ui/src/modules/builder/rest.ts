@@ -21,6 +21,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["build", "compile", "php", "extension", "pecl", "runtime"],
       permission: "builder.recipe.create",
+      start: true,
       run: ({ navigate }) => navigate("/builder/new"),
     },
     {

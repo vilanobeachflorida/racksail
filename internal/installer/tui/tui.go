@@ -267,7 +267,16 @@ func (m *Model) View() string {
 		}
 	}
 	b.WriteString(m.st.dim(m.cur.help(m)))
-	return b.String()
+	if m.con != nil {
+		return b.String()
+	}
+	// The installer's screens are on the palette's background, navy by
+	// default, across the whole screen.
+	full := m.width
+	if full <= 0 {
+		full = width
+	}
+	return m.st.canvas(b.String(), full)
 }
 
 // surveyScreen waits for the survey of the machine.

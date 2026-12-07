@@ -18,6 +18,8 @@ When it finds answers, it checks them before touching anything, says on the scre
 
 When a step of the install fails, the installer explains what happened, writes its log as `racksail-install.log` to a FAT or exFAT USB stick if one is plugged in, and tries again when you press <kbd>Enter</kbd>.
 
+When it finds no answers, the installer says so before it asks its questions, on the screen and the serial console alike: "No answers file was found, so the installer asks its questions on this console."
+
 To make the USB stick on Linux:
 
 ```sh

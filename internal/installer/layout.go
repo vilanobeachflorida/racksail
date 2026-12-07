@@ -77,7 +77,7 @@ func partitionPath(disk string, n int) string {
 
 // Errors the disk plan explains.
 var (
-	ErrDiskNotFound  = errors.New("the disk isn't on this machine")
+	ErrDiskNotFound  = errors.New("the disk isn't on this server")
 	ErrDiskTooSmall  = errors.New("the disk is smaller than the 20 GB Racksail needs")
 	ErrDiskInUse     = errors.New("the disk is in use")
 	ErrNothingToKeep = errors.New("the disks hold no Racksail system whose data could be kept")
