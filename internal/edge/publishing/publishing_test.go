@@ -750,13 +750,20 @@ func TestOwnersFollowTheirCertificates(t *testing.T) {
 		cancel()
 		<-done
 	})
-	// The queue's first pass reconciles everything, the app included.
+	// The queue's first pass reconciles everything, the app included, and
+	// is over once the queue has stayed quiet for a moment.
 	idle := func() bool {
 		st := te.Runner.Stats()
 		return st.Resyncs > 0 && st.Queued == 0 && st.Running == 0
 	}
 	deadline := time.Now().Add(30 * time.Second)
-	for !idle() || func() bool { time.Sleep(50 * time.Millisecond); return !idle() }() {
+	for quiet := 0; quiet < 3; {
+		time.Sleep(20 * time.Millisecond)
+		if idle() {
+			quiet++
+		} else {
+			quiet = 0
+		}
 		if time.Now().After(deadline) {
 			t.Fatal("the reconcile queue never went quiet")
 		}
