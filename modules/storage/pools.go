@@ -555,6 +555,22 @@ func (r *poolReconciler) Apply(ctx context.Context, obj *store.Object[PoolSpec, 
 	return st, runErr
 }
 
+// Notify has a Btrfs pool reconciled again once its filesystem's UUID is
+// first known, as after the reconcile that made the filesystem: the pool
+// then mounts by the UUID, whichever of its disks are there, rather than
+// by its first disk, and the next resync would take that change for drift.
+func (r *poolReconciler) Notify(_ context.Context, before *store.Resource, applied json.RawMessage) []reconcile.Dependent {
+	obj, err := Pool.Decode(before)
+	if err != nil || obj.Deleted() || obj.Spec.Type != TypeBtrfs || obj.Status.FSUUID != "" {
+		return nil
+	}
+	var st PoolStatus
+	if err := json.Unmarshal(applied, &st); err != nil || st.FSUUID == "" {
+		return nil
+	}
+	return []reconcile.Dependent{{ID: obj.ID, Reason: "its filesystem's UUID is known"}}
+}
+
 func (r *poolReconciler) thresholds(ctx context.Context) SettingsSpec {
 	if svc := r.m.services(); svc != nil {
 		if s, err := settings(ctx, svc.Store); err == nil {

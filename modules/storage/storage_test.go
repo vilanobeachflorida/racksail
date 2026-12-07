@@ -145,6 +145,60 @@ func TestLifecycle(t *testing.T) {
 	})
 }
 
+// A Btrfs pool is mounted by its first disk while its filesystem is new,
+// and by the filesystem's UUID once that is known, which the reconcile
+// that learns it has carried out at once, so the next resync finds nothing
+// to put back.
+func TestBtrfsPoolMountsByItsUUID(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, modulestest.Options{})
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.Runner.Run(runCtx, time.Hour)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	pool := createPool(t, PoolSpec{Name: "tank", Type: TypeBtrfs, Disks: []PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}}})
+	e.MustApply(t, changeset.Request{Title: "Create tank", Changes: []changeset.Change{pool}})
+	p := getPool(t, e, pool.ID)
+	if p.Status.FSUUID == "" {
+		t.Fatalf("the pool's filesystem has no UUID: %+v", p.Status)
+	}
+	unit := system.MountUnit{Where: poolMount("tank")}.Name()
+	what := "What=" + system.DiskByUUIDDir + "/" + p.Status.FSUUID + "\n"
+	idle := func() bool {
+		st := e.Runner.Stats()
+		return st.Resyncs > 0 && st.Queued == 0 && st.Running == 0
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		content, err := e.Machine.Backend().Units.ReadUnit(ctx, unit)
+		if err == nil && strings.Contains(string(content), what) && idle() {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the pool isn't mounted by its filesystem's UUID: %v\n%s", err, content)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if mt, ok := mounted(t, e.Machine, poolMount("tank")); !ok || mt.FSType != "btrfs" {
+		t.Fatalf("the pool isn't mounted: %+v", mt)
+	}
+	if err := e.Runner.Resync(ctx, pool.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.Runner.Stats().Drift; n != 0 {
+		t.Errorf("%d reconciles were taken for drift", n)
+	}
+	if c, ok := getPool(t, e, pool.ID).Status.Condition("Drifted"); ok {
+		t.Errorf("the pool is marked as drifted: %+v", c)
+	}
+}
+
 func TestBtrfsPoolFlow(t *testing.T) {
 	e := newEnv(t, modulestest.Options{})
 	addDisks(t, e.Machine, hdd("sdc", "H0003", 4), hdd("sdd", "H0004", 4))
