@@ -16,6 +16,14 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 )
 
+// TestMain has the command speak English in the tests, which compare what
+// it prints, whatever the language of the terminal they run in; speak has
+// a test speak another.
+func TestMain(m *testing.M) {
+	words = func() i18n.Words { return i18n.Words{Catalog: Messages(), Locale: i18n.English} }
+	os.Exit(m.Run())
+}
+
 // TestTheCatalogHasEveryMessageSaidAndNoOther checks the catalog against
 // the code that says its messages: every key the client commands and the
 // racksail command's own say is in messages/en.json, and each message
