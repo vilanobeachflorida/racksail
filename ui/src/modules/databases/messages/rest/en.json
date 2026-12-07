@@ -236,7 +236,6 @@
   "databases.kinds.server.help.persistence": "What Valkey keeps on disk: nothing, snapshots, or a log of every write",
   "databases.kinds.server.help.port": "The TCP port it listens on; the next free one from the engine's usual port when left out, or for a server of an account's own from 20000 up to 29999, such as 23306 for MySQL, and none for a cache reached on its socket alone",
   "databases.kinds.server.help.remoteAccess": "Whether it listens on every address, so users allowed to connect from other machines can; the firewall still only lets their networks in",
-  "databases.kinds.server.help.replica": "Where it keeps a replica of itself on another server of the cluster, which a standby pair of the server it runs on sets; MariaDB and PostgreSQL servers on a port keep one",
   "databases.kinds.server.help.replica.on": "The server of the cluster the replica runs on; the panel's own when left out",
   "databases.kinds.server.help.settings": "Further engine settings, by the engine's name for them, such as max_allowed_packet or work_mem",
   "databases.kinds.server.help.slowQueries": "Which queries are recorded as slow",
