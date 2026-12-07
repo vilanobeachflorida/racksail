@@ -41,7 +41,7 @@ import {
 import { ErrorState } from "@/design/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
 import { codedText } from "@/lib/coded";
-import { OwnerText } from "./components";
+import { OwnerText } from "./owner";
 
 /** A tab of an app's or a stack's screen. */
 export interface WorkloadTab {

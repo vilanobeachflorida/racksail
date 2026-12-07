@@ -29,7 +29,7 @@ import {
   TableRow,
 } from "@/design/components/ui/table";
 import type { ResourceContext } from "../types";
-import { OwnerText, StateBadge } from "./components";
+import { StateBadge } from "./components";
 import { ContainersScreen } from "./i18n";
 import { messages as m } from "./messages";
 import {
@@ -42,6 +42,7 @@ import {
   type StackStatus,
   stackKind,
 } from "./model";
+import { OwnerText } from "./owner";
 
 /** A link to a published web interface, which opens apart from the panel. */
 function WebLink({ url }: { url: string | undefined }) {
