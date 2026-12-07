@@ -167,7 +167,7 @@ describe("the theme editor", () => {
   }, async () => {
     const user = userEvent.setup();
     const sent: Record<string, unknown>[] = [];
-    let refuse = false;
+    let refuse: "" | "fields" | "files" = "";
     const files: Blob[] = [];
     vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
       files.push(blob as Blob);
@@ -183,7 +183,20 @@ describe("the theme editor", () => {
     await editor({
       "POST /api/v1/themes/catalog-items": async (request) => {
         sent.push(await request.json());
-        if (refuse) {
+        if (refuse === "files") {
+          return json(
+            {
+              type: "about:blank",
+              status: 409,
+              code: "themes.file_missing",
+              detail:
+                "The theme's file logo.svg isn't kept any more. Upload the theme's package again.",
+              params: { path: "logo.svg" },
+            },
+            409,
+          );
+        }
+        if (refuse === "fields") {
           return json(
             {
               type: "about:blank",
@@ -240,7 +253,7 @@ describe("the theme editor", () => {
     expect(files[0]?.size).toBe(4);
     expect(await screen.findByText(/^Saved the catalog item of Racksail\./)).toBeInTheDocument();
 
-    refuse = true;
+    refuse = "fields";
     await user.click(screen.getByRole("button", { name: "Make catalog item" }));
     dialog = await screen.findByRole("dialog", { name: "Make a catalog item of Racksail" });
     await user.type(
@@ -255,6 +268,11 @@ describe("the theme editor", () => {
     expect(
       within(dialog).getByText(/needs at least one maintainer with a GitHub account/),
     ).toBeInTheDocument();
+
+    // What isn't about a field is said as a whole.
+    refuse = "files";
+    await user.click(within(dialog).getByRole("button", { name: "Make item" }));
+    expect(await within(dialog).findByText(/logo\.svg isn't kept any more/)).toBeInTheDocument();
     expect(click).toHaveBeenCalledTimes(1);
   });
 

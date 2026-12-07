@@ -40,6 +40,18 @@ interface Maintainer {
   github: string;
 }
 
+/** The fields of the request the form shows problems with, the theme's included. */
+const shownFields = [
+  "theme",
+  "summary",
+  "description",
+  "categories",
+  "maintainers",
+  "licenseClass",
+  "homepage",
+  "source",
+];
+
 const licenseClasses: readonly [LicenseClass, MessageDescriptor][] = [
   ["open-source", tm.themeItemOpenSource],
   ["free-to-use", tm.themeItemFreeToUse],
@@ -76,7 +88,7 @@ export function itemProblems(intl: IntlShape, error: unknown): Record<string, st
     }
     const top = location.slice("body.".length).split(/[.[]/)[0] ?? "";
     const field = top === "files" ? "theme" : top;
-    (out[field] ??= []).push(problemText(intl, p));
+    out[field] = [...(out[field] ?? []), problemText(intl, p)];
   }
   return out;
 }
@@ -172,7 +184,9 @@ function ItemForm({ theme, onDone }: { theme: Theme; onDone: () => void }) {
     } catch (error) {
       const found = itemProblems(intl, error);
       setProblems(found);
-      if (Object.keys(found).length === 0) {
+      // What isn't about a field the form shows is said as a whole.
+      const fields = Object.keys(found);
+      if (fields.length === 0 || fields.some((f) => !shownFields.includes(f))) {
         setFailure(errorMessage(intl, error));
       }
       setBusy(false);
