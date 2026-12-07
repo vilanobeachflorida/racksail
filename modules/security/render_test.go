@@ -30,14 +30,14 @@ func golden(t *testing.T, name string, got []byte) {
 }
 
 func TestRenderClamd(t *testing.T) {
-	golden(t, "clamd.conf", renderClamd(defaultSettings()))
+	golden(t, "clamd.conf", renderClamd(clamConfig(defaultSettings(), false)))
 	s := defaultSettings()
 	s.MaxFileMB = 2048
-	golden(t, "clamd-large.conf", renderClamd(s))
+	golden(t, "clamd-large.conf", renderClamd(clamConfig(s, false)))
 }
 
 func TestRenderFreshclam(t *testing.T) {
 	s := defaultSettings()
 	s.SignatureChecks = 24
-	golden(t, "freshclam.conf", renderFreshclam(s))
+	golden(t, "freshclam.conf", renderFreshclam(clamConfig(s, false)))
 }

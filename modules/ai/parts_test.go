@@ -13,6 +13,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -279,13 +280,14 @@ func TestConversationStream(t *testing.T) {
 }
 
 // The status says what models there are, the default first, and how the
-// server's memory fits local models; diagnoses and the documentation are
-// there without a model.
+// server's memory fits local models: the simulated server's 8 GiB suits a
+// small one, from 4 GB until 16, as the setup wizard says too. Diagnoses
+// and the documentation are there without a model.
 func TestStatusDiagnosesAndDocs(t *testing.T) {
 	te := newTestEnv(t)
 	c, body := te.do("admin", http.MethodGet, "/api/v1/ai/status", nil)
 	var st Status
-	if err := json.Unmarshal(body, &st); c != http.StatusOK || err != nil || len(st.Models) != 2 || !st.Models[0].Default || st.Mode != ModeAsk || st.MemoryMB == 0 || st.Recommended == "" {
+	if err := json.Unmarshal(body, &st); c != http.StatusOK || err != nil || len(st.Models) != 2 || !st.Models[0].Default || st.Mode != ModeAsk || st.MemoryMB != 8<<10 || st.Recommended != recipes.ModelSmall {
 		t.Fatalf("status = %d %s", c, body)
 	}
 	c, body = te.do("admin", http.MethodGet, "/api/v1/ai/diagnostics/disk", nil)

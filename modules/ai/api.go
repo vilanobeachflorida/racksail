@@ -16,6 +16,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -121,7 +122,8 @@ func (m *Module) registerStatus(a huma.API, svc *modules.Services, base string) 
 		}
 		if facts, err := machineFacts(ctx, svc); err == nil && facts.MemoryBytes > 0 {
 			out.MemoryMB = facts.MemoryBytes >> 20
-			out.Recommended = recommendedSize(out.MemoryMB)
+			// The setup wizard suggests the same size.
+			out.Recommended = recipes.ModelSizeFor(facts.MemoryBytes)
 		}
 		out.Shell = (&engine{}).shellAllowed(&turn{svc: svc, party: p, person: mustActor(ctx), conv: Conversation{Mode: s.PermissionMode}}, s)
 		return &statusOutput{Body: out}, nil

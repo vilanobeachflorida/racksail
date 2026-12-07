@@ -17,6 +17,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["migrate", "import", "cwp", "cpanel", "plesk", "move", "transfer", "ssh"],
       permission: "migration.migration.create",
+      start: true,
       run: go("/migration/new"),
     },
     {

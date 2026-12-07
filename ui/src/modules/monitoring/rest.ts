@@ -14,6 +14,35 @@ import { m } from "./ids";
 
 const lazy = () => import("./lazy");
 
+/**
+ * The kinds whose resources monitoring records metrics about, as modules
+ * name them to it: what runs for an account, a site, an app, a VM or
+ * another service, with its requests and health checks, and the checks
+ * people add.
+ */
+export const metricKinds: readonly string[] = [
+  "ai.local",
+  "builder.recipe",
+  "cluster.server",
+  "containers.app",
+  "containers.stack",
+  "core.account",
+  "databases.adminer",
+  "databases.server",
+  "files.shell",
+  "home.mesh",
+  "home.ups",
+  "home.vpn",
+  "hosting.customer",
+  "mail.webmail",
+  "monitoring.check",
+  "shares.share",
+  "storage.pool",
+  "vms.machine",
+  "web.preview",
+  "web.site",
+];
+
 const go =
   (to: string) =>
   ({ navigate }: { navigate: (to: string) => void }) =>
@@ -62,6 +91,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["uptime", "ping", "certificate", "http", "tcp", "dns"],
       permission: "monitoring.check.create",
+      start: true,
       run: go("/monitoring/checks/new"),
     },
     {
@@ -70,6 +100,7 @@ export default defineRest({
       icon: BellPlus,
       keywords: ["notify", "threshold", "page", "warning"],
       permission: "monitoring.alert_rule.create",
+      start: true,
       run: go("/monitoring/alert-rules/new"),
     },
     {
@@ -82,6 +113,13 @@ export default defineRest({
     },
   ],
   tabs: [
+    {
+      id: "metrics",
+      kinds: metricKinds,
+      title: m("monitoring.tabs.metrics"),
+      tab: () => lazy().then((l) => l.resourceMetrics()),
+      order: 19,
+    },
     {
       id: "analytics",
       kinds: ["web.site"],

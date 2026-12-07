@@ -5,9 +5,19 @@ import { renderWithProviders } from "@/test/render";
 import { Sparkline } from "./sparkline";
 import { TimeSeries } from "./time-series";
 import { readChartColors, withAlpha } from "./uplot";
+import { valueAxis } from "./value-axis";
 
 const start = Date.UTC(2026, 9, 15, 12, 0);
 const times = [0, 1, 2, 3].map((i) => start + i * 60_000);
+
+// Percentages from 0 to 100, as the monitoring charts show them.
+const percent = (digits: number) => {
+  const format = new Intl.NumberFormat("en-US", {
+    style: "percent",
+    maximumFractionDigits: digits,
+  });
+  return (value: number) => format.format(value / 100);
+};
 
 describe("chart colors", () => {
   it("come from the theme's tokens", () => {
@@ -77,6 +87,47 @@ describe("the time series chart", () => {
         .slice(1)
         .map((c) => c.textContent),
     ).toEqual(["No data", "40 req"]);
+  });
+
+  it("marks a nearly flat line's values from zero, each reading differently", async () => {
+    // The canvas draws the axes' words; this one keeps them.
+    const drawn: string[] = [];
+    const context = new Proxy(
+      {},
+      {
+        get: (_target, key) => {
+          if (key === "fillText") {
+            return (text: string) => drawn.push(text);
+          }
+          if (key === "measureText") {
+            return () => ({ width: 10 });
+          }
+          if (key === "canvas") {
+            return document.createElement("canvas");
+          }
+          return () => {};
+        },
+        set: () => true,
+      },
+    );
+    const canvas = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockImplementation(
+        (() => context) as unknown as typeof HTMLCanvasElement.prototype.getContext,
+      );
+    renderWithProviders(
+      <TimeSeries
+        title="CPU"
+        times={times}
+        series={[{ label: "CPU", values: [1.41, 1.42, 1.4, 1.43] }]}
+        format={percent(1)}
+      />,
+    );
+    const marks = () => [...new Set(drawn.filter((text) => text.endsWith("%")))];
+    await waitFor(() => expect(marks()).not.toEqual([]));
+    // Fitted to the values, the marks were 0.01 apart and all read 1.4%.
+    expect(marks()).toEqual(["0%", "0.5%", "1%", "1.5%"]);
+    canvas.mockRestore();
   });
 
   it("leaves the legend out for a single series, which the title names", () => {
@@ -182,6 +233,83 @@ describe("the time series chart", () => {
     expect(swatch("web3")).toBe("rgb(19, 154, 107)");
     palette.forEach((_, i) => {
       root.style.removeProperty(`--rs-chart${i + 1}`);
+    });
+  });
+});
+
+describe("the value axis", () => {
+  it("runs from zero to a round number above a nearly flat line", () => {
+    const axis = valueAxis(1.4, 1.43, percent(1), 6);
+    expect(axis).toEqual({ min: 0, max: 1.5, marks: [0, 0.5, 1, 1.5] });
+    expect(axis.marks.map(percent(1))).toEqual(["0%", "0.5%", "1%", "1.5%"]);
+  });
+
+  it("puts marks further apart when closer ones would read the same", () => {
+    // Whole percentages read 0.5% and 1% both as 1%.
+    expect(valueAxis(1.4, 1.43, percent(0), 6)).toEqual({ min: 0, max: 2, marks: [0, 1, 2] });
+    // Compact numbers with one decimal read 0.02 and 0.04 as 0.
+    const compact = new Intl.NumberFormat("en-US", {
+      notation: "compact",
+      maximumFractionDigits: 1,
+    });
+    const axis = valueAxis(0.01, 0.09, (v) => compact.format(v), 6);
+    expect(new Set(axis.marks.map((v) => compact.format(v))).size).toBe(axis.marks.length);
+    expect(axis.max).toBeGreaterThanOrEqual(0.09);
+  });
+
+  it("marks as many values as there's room for, and no more", () => {
+    expect(valueAxis(0, 97, String, 6).marks).toEqual([0, 20, 40, 60, 80, 100]);
+    expect(valueAxis(0, 97, String, 3).marks).toEqual([0, 50, 100]);
+    expect(valueAxis(0, 97, String, 11).marks).toEqual([
+      0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100,
+    ]);
+  });
+
+  it("goes below zero for values that do, and marks zero", () => {
+    expect(valueAxis(-30, 70, String, 6)).toEqual({
+      min: -50,
+      max: 75,
+      marks: [-50, -25, 0, 25, 50, 75],
+    });
+    expect(valueAxis(-8, -2, String, 6)).toEqual({ min: -8, max: 0, marks: [-8, -6, -4, -2, 0] });
+  });
+
+  it("marks exact decimals", () => {
+    expect(valueAxis(0.05, 0.7, String, 8).marks).toEqual([0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]);
+    expect(valueAxis(0, 3e-7, String, 4).marks).toEqual([0, 1e-7, 2e-7, 3e-7]);
+  });
+
+  it("gives a line at zero an axis", () => {
+    expect(valueAxis(0, 0, String, 6)).toEqual({
+      min: 0,
+      max: 1,
+      marks: [0, 0.2, 0.4, 0.6, 0.8, 1],
+    });
+  });
+
+  it("gives the same axis again for the range it gave", () => {
+    const formats = [percent(0), percent(1), String];
+    const ranges = [
+      [1.4, 1.43],
+      [0, 97],
+      [-30, 70],
+      [0.05, 0.7],
+      [12_345, 67_890],
+      [3e-7, 4e-7],
+    ] as const;
+    for (const format of formats) {
+      for (const [low, high] of ranges) {
+        const axis = valueAxis(low, high, format, 6);
+        expect(valueAxis(axis.min, axis.max, format, 6)).toEqual(axis);
+      }
+    }
+  });
+
+  it("keeps the marks it can when every value reads the same", () => {
+    expect(valueAxis(0, 10, () => "-", 6)).toEqual({
+      min: 0,
+      max: 10,
+      marks: [0, 2, 4, 6, 8, 10],
     });
   });
 });

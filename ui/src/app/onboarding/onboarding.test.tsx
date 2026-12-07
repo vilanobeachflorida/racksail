@@ -1,11 +1,20 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Globe } from "lucide-react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Kind } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
+import type { ModuleUI } from "@/modules/types";
 import { fakeApi, json, renderApp, renderShell } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import { type StepId, splitName, stepIds, suggestModel } from "./api";
+
+const webModule: ModuleUI = {
+  id: "web",
+  name: { id: "web.name" },
+  description: { id: "web.description" },
+  icon: Globe,
+};
 
 function wizard(states: Partial<Record<StepId, string>> = {}, finished = false) {
   return {
@@ -114,6 +123,8 @@ describe("the setup wizard", () => {
     renderShell({ modules: [], messages: shellMessages, api, path: "/welcome", states: {} });
     await screen.findByRole("heading", { level: 1, name: "Set up your server" });
     expect(await screen.findByRole("heading", { name: "Names" })).toBeInTheDocument();
+    // The step the wizard opens on leaves focus where the page put it.
+    expect(screen.getByRole("heading", { name: "Names" })).not.toHaveFocus();
     const steps = screen.getByRole("navigation", { name: "Setup steps" });
     expect(within(steps).getByRole("button", { name: /^Names/ })).toHaveAttribute(
       "aria-current",
@@ -137,7 +148,180 @@ describe("the setup wizard", () => {
 
     await user.click(screen.getByRole("button", { name: "Skip this step" }));
     expect(await screen.findByRole("heading", { name: "Network" })).toBeInTheDocument();
+    // The next step's title takes focus, as a new page's does.
+    expect(screen.getByRole("heading", { name: "Network" })).toHaveFocus();
     expect(saved).toEqual([{ steps: [{ id: "name", state: "skipped" }] }]);
+  });
+
+  it("saves the name, then the name servers that follow its domain, before moving on", async () => {
+    const user = userEvent.setup();
+    const saved: unknown[] = [];
+    const sent: { request: string; body?: unknown }[] = [];
+    let state = wizard({ profile: "done" });
+    const send = async (request: Request, cs: Parameters<typeof changeSet>[0]) => {
+      const url = new URL(request.url);
+      sent.push({
+        request: `${request.method} ${url.pathname}${url.search}`,
+        body: await request.json(),
+      });
+      return json(changeSet({ changes: [], ...cs }));
+    };
+    const apply = (request: Request) => {
+      sent.push({ request: `${request.method} ${new URL(request.url).pathname}` });
+      return json({ ...changeSet({ changes: [] }), dryRun: false, state: "applying" }, 202);
+    };
+    const api = fakeApi({
+      "GET /api/v1/setup": () => json(state),
+      "PUT /api/v1/setup": async (request) => {
+        const body = (await request.json()) as { steps: { id: StepId; state: string }[] };
+        saved.push(body);
+        state = wizard({ profile: "done", name: body.steps[0]?.state });
+        return json(state);
+      },
+      "GET /api/v1/network/settings": () => json(settings),
+      "GET /api/v1/dns/nameservers": () => json({ items: [] }),
+      "POST /api/v1/setup/checks": () =>
+        json({ addresses: publicAddresses, checkedAt: "2026-11-16T00:00:00Z" }),
+      "PUT /api/v1/network/settings/netset_1": (request) =>
+        send(request, { id: "chg_name", title: "Update network settings" }),
+      "POST /api/v1/changesets/chg_name/apply": apply,
+      "POST /api/v1/dns/nameservers": (request) =>
+        send(request, { id: "chg_ns", title: "Create name servers" }),
+      "POST /api/v1/changesets/chg_ns/apply": apply,
+    });
+    renderShell({
+      modules: [],
+      messages: shellMessages,
+      api,
+      path: "/welcome",
+      states: { dns: "on" },
+    });
+    const first = await screen.findByRole("textbox", { name: "Name server 1" });
+    const second = screen.getByRole("textbox", { name: "Name server 2" });
+    await waitFor(() => expect(first).toBeEnabled());
+    expect(first).toHaveValue("ns1.example.com");
+
+    const field = screen.getByRole("textbox", { name: "Fully qualified name" });
+    await user.clear(field);
+    await user.type(field, "shop.example.org");
+    // Until they're edited, the name servers follow the domain typed.
+    expect(first).toHaveValue("ns1.example.org");
+    expect(second).toHaveValue("ns2.example.org");
+    await user.clear(second);
+    await user.type(second, "ns2.example.net");
+    await user.clear(field);
+    await user.type(field, "shop.example.net");
+    expect(first).toHaveValue("ns1.example.org");
+
+    await user.click(screen.getByRole("button", { name: "Preview and save" }));
+    await screen.findByRole("heading", { name: "Update network settings" });
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    // The step waits for the name servers' preview, which follows the name's.
+    await screen.findByRole("heading", { name: "Create name servers" });
+    expect(saved).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    expect(await screen.findByRole("heading", { name: "Network" })).toBeInTheDocument();
+    expect(saved).toEqual([{ steps: [{ id: "name", state: "done" }] }]);
+    expect(sent).toEqual([
+      {
+        request: "PUT /api/v1/network/settings/netset_1?dryRun=true",
+        body: { spec: { hostname: "shop", domain: "example.net" }, revision: 3 },
+      },
+      { request: "POST /api/v1/changesets/chg_name/apply" },
+      {
+        request: "POST /api/v1/dns/nameservers?dryRun=true",
+        body: { spec: { hosts: [{ name: "ns1.example.org" }, { name: "ns2.example.net" }] } },
+      },
+      { request: "POST /api/v1/changesets/chg_ns/apply" },
+    ]);
+  });
+
+  it("keeps the name servers saved before until they're changed, and never empties them", async () => {
+    const user = userEvent.setup();
+    const saved: unknown[] = [];
+    const previewed: unknown[] = [];
+    let state = wizard({ profile: "done" });
+    const nameservers = {
+      id: "nsset_1",
+      kind: "dns.nameservers",
+      revision: 2,
+      generation: 2,
+      createdAt: "2026-11-16T00:00:00Z",
+      updatedAt: "2026-11-16T00:00:00Z",
+      scope: { level: "server" },
+      spec: {
+        contact: "hostmaster@example.com",
+        hosts: [
+          { name: "ns1.example.com", addresses: ["203.0.113.10"] },
+          { name: "ns2.example.com" },
+        ],
+      },
+    };
+    const api = fakeApi({
+      "GET /api/v1/setup": () => json(state),
+      "PUT /api/v1/setup": async (request) => {
+        const body = (await request.json()) as { steps: { id: StepId; state: string }[] };
+        saved.push(body);
+        state = wizard({ profile: "done", name: body.steps[0]?.state });
+        return json(state);
+      },
+      "GET /api/v1/network/settings": () => json(settings),
+      "GET /api/v1/dns/nameservers": () => json({ items: [nameservers] }),
+      "POST /api/v1/setup/checks": () =>
+        json({ addresses: publicAddresses, checkedAt: "2026-11-16T00:00:00Z" }),
+      "PUT /api/v1/dns/nameservers/nsset_1": async (request) => {
+        previewed.push(await request.json());
+        return json(changeSet({ id: "chg_ns", title: "Update name servers", changes: [] }));
+      },
+    });
+    renderShell({
+      modules: [],
+      messages: shellMessages,
+      api,
+      path: "/welcome",
+      states: { dns: "on" },
+    });
+    const second = await screen.findByRole("textbox", { name: "Name server 2" });
+    await waitFor(() => expect(second).toHaveValue("ns2.example.com"));
+    expect(await screen.findByRole("button", { name: "Keep these names" })).toBeEnabled();
+
+    await user.clear(second);
+    await user.type(second, "ns2.example.net");
+    await user.click(screen.getByRole("button", { name: "Preview and save" }));
+    await screen.findByRole("heading", { name: "Update name servers" });
+    // A name server that keeps its name keeps its addresses.
+    expect(previewed).toEqual([
+      {
+        spec: {
+          contact: "hostmaster@example.com",
+          hosts: [
+            { name: "ns1.example.com", addresses: ["203.0.113.10"] },
+            { name: "ns2.example.net" },
+          ],
+        },
+        revision: 2,
+      },
+    ]);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("heading", { name: "Names" })).toBeInTheDocument();
+
+    const first = screen.getByRole("textbox", { name: "Name server 1" });
+    await user.clear(first);
+    await user.clear(second);
+    expect(screen.getByText("Give at least one name server.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Preview and save" })).toBeDisabled();
+    await user.type(first, "ns1");
+    expect(
+      screen.getByText("Give the name server's full name, such as ns1.example.com."),
+    ).toBeInTheDocument();
+
+    await user.type(first, ".example.com");
+    await user.type(second, "ns2.example.com");
+    await user.click(screen.getByRole("button", { name: "Keep these names" }));
+    expect(await screen.findByRole("heading", { name: "Network" })).toBeInTheDocument();
+    expect(saved).toEqual([{ steps: [{ id: "name", state: "done" }] }]);
+    expect(previewed).toHaveLength(1);
   });
 
   it("finishes the profile step when the chosen profile's modules are on already", async () => {
@@ -185,6 +369,67 @@ describe("the setup wizard", () => {
     expect(await screen.findByRole("heading", { name: "Names" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(saved).toEqual([{ steps: [{ id: "profile", state: "done" }] }]);
+  });
+
+  it("previews a profile with the modules it turns on by name, in the panel's words", async () => {
+    const user = userEvent.setup();
+    const api = fakeApi({
+      "GET /api/v1/setup": () => json(wizard()),
+      "GET /api/v1/modules/profiles": () =>
+        json({
+          profiles: [
+            {
+              id: "web-hosting",
+              name: "Web hosting",
+              description: "Sites with their mail and DNS.",
+              modules: ["network", "web"],
+            },
+          ],
+        }),
+      "POST /api/v1/modules/profiles/web-hosting": () =>
+        json({
+          skipped: [],
+          changeSet: changeSet({
+            title: "Turn on the Web hosting profile",
+            risk: "low",
+            changes: [
+              {
+                op: "action",
+                action: "turn_on",
+                kind: "core.module",
+                id: "mod_01m8t9hfwgfw5bc1azqcx0xybq",
+                scope: { level: "server" },
+                source: { type: "request" },
+                before: { module: "web", enabled: false },
+                after: { module: "web", enabled: true },
+                diff: [{ path: "enabled", op: "replace", before: false, after: true }],
+              },
+            ],
+            effects: [{ type: "service", action: "enable", target: "racksail-edge.service" }],
+          }),
+        }),
+    });
+    renderShell({
+      modules: [webModule],
+      messages: { ...shellMessages, "web.name": "Web hosting", "web.description": "Sites." },
+      api,
+      path: "/welcome",
+      states: {},
+    });
+    await user.click(await screen.findByRole("radio", { name: /^Web hosting/ }));
+    await user.click(screen.getByRole("button", { name: "Preview and apply" }));
+    const preview = await screen.findByRole("dialog");
+    expect(
+      await within(preview).findByRole("heading", { name: "Turn on the Web hosting profile" }),
+    ).toBeInTheDocument();
+    // The module by its name, the action and kind in words, and turning a
+    // service on as the words table says it.
+    expect(within(preview).getByText("Web hosting")).toBeInTheDocument();
+    expect(within(preview).getByText("Module")).toBeInTheDocument();
+    expect(within(preview).getAllByText("Turn on")).toHaveLength(2);
+    expect(
+      within(preview).queryByText(/mod_01m8|core\.module|turn_on|Enable/),
+    ).not.toBeInTheDocument();
   });
 
   it("makes the backup key before it asks where backups go", async () => {
@@ -357,6 +602,131 @@ describe("the setup wizard", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await waitFor(() => expect(saved).toEqual([{ steps: [{ id: "network", state: "done" }] }]));
     expect(await screen.findByRole("heading", { name: "Assistant" })).toBeInTheDocument();
+    // The button that was pressed went with the step; focus didn't.
+    expect(screen.getByRole("heading", { name: "Assistant" })).toHaveFocus();
+  });
+
+  describe("the assistant step", () => {
+    const model = (id: string, memoryMB: number) => ({
+      catalog: "official",
+      catalogName: "official",
+      catalogTitle: "Official",
+      id,
+      kind: "model",
+      name: id,
+      summary: `The ${id}.`,
+      licenseClass: "Apache-2.0",
+      official: true,
+      path: `models/${id}`,
+      version: "1",
+      requires: { memoryMB },
+    });
+    const provider = (name: string, disabled = false) => ({
+      id: `aiprov_${name}`,
+      kind: "ai.provider",
+      revision: 1,
+      generation: 1,
+      createdAt: "2026-11-16T00:00:00Z",
+      updatedAt: "2026-11-16T00:00:00Z",
+      scope: { level: "server" },
+      spec: { name, type: "openai", models: ["gpt-4o-mini"], disabled },
+    });
+    const at = (routes: Parameters<typeof fakeApi>[0]) => {
+      let state = wizard({ profile: "done", name: "done", network: "done" });
+      const saved: unknown[] = [];
+      const api = fakeApi({
+        "GET /api/v1/setup": () => json(state),
+        "PUT /api/v1/setup": async (request) => {
+          const body = (await request.json()) as { steps: { id: StepId; state: string }[] };
+          saved.push(body);
+          state = wizard({
+            profile: "done",
+            name: "done",
+            network: "done",
+            assistant: body.steps[0]?.state,
+          });
+          return json(state);
+        },
+        ...routes,
+      });
+      renderShell({
+        modules: [],
+        messages: shellMessages,
+        api,
+        path: "/welcome",
+        states: { ai: "on", marketplace: "on" },
+      });
+      return saved;
+    };
+
+    it("gives memory in GiB, as the rest of the panel does", async () => {
+      at({
+        "GET /api/v1/catalog/items": () =>
+          json({ items: [model("small", 4096), model("large", 16384)] }),
+        "GET /api/v1/ai/providers": () => json({ items: [] }),
+      });
+      expect(await screen.findByRole("heading", { name: "Assistant" })).toBeInTheDocument();
+      expect(
+        await screen.findByText(
+          "The server has 8 GiB of memory, which suits a medium local model.",
+        ),
+      ).toBeInTheDocument();
+      expect(await screen.findByText("Needs 4 GiB · Apache-2.0")).toBeInTheDocument();
+      expect(screen.getByText("Needs 16 GiB, more than the server has")).toBeInTheDocument();
+    });
+
+    it("leads to the providers and the catalogs when no catalog offers local models", async () => {
+      at({
+        "GET /api/v1/catalog/items": () => json({ items: [] }),
+        "GET /api/v1/ai/providers": () => json({ items: [] }),
+      });
+      expect(
+        await screen.findByText("No catalog that is on offers local models"),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Connect a provider" })).toHaveAttribute(
+        "href",
+        "/ai/providers",
+      );
+      expect(screen.getByRole("link", { name: "Turn on a catalog" })).toHaveAttribute(
+        "href",
+        "/marketplace/catalogs",
+      );
+      expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+    });
+
+    it("goes on without a local model once a provider is connected", async () => {
+      const user = userEvent.setup();
+      const saved = at({
+        "GET /api/v1/catalog/items": () => json({ items: [] }),
+        "GET /api/v1/ai/providers": () =>
+          json({ items: [provider("openrouter"), provider("spare", true)] }),
+      });
+      expect(
+        await screen.findByText("The assistant answers through openrouter"),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Continue" }));
+      expect(await screen.findByRole("heading", { name: "Backups" })).toBeInTheDocument();
+      expect(saved).toEqual([{ steps: [{ id: "assistant", state: "done" }] }]);
+    });
+
+    it("says when the local models couldn't load, and tries again", async () => {
+      const user = userEvent.setup();
+      let fail = true;
+      at({
+        "GET /api/v1/catalog/items": () =>
+          fail
+            ? json({ code: "internal", message: "The catalogs are unreachable." }, 500)
+            : json({ items: [model("small", 4096)] }),
+        "GET /api/v1/ai/providers": () => json({ items: [] }),
+      });
+      expect(await screen.findByText("The local models couldn't load")).toBeInTheDocument();
+      expect(
+        screen.queryByText("No catalog that is on offers local models"),
+      ).not.toBeInTheDocument();
+      fail = false;
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByRole("radio", { name: /small/ })).toBeInTheDocument();
+    });
   });
 
   it("sends a test through the alert channel before going on", async () => {

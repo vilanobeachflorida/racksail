@@ -108,7 +108,10 @@ Scans' runs are kept for 90 days, and at most the newest 500 of each scan. Resol
 | `security.finding.manage` | Quarantine, ignore or resolve findings. |
 | `security.quarantine.read` | See quarantined files. |
 | `security.quarantine.manage` | Put quarantined files back or delete them. |
-| `security.integrity.read` | See which system files changed. |
+| `security.integrity.read` | See which system files changed, and what integrity monitoring watches. |
+| `security.integrity.create`, `security.integrity.update`, `security.integrity.delete` | Turn integrity monitoring on, change which folders it watches and how often, or turn it off. |
+| `security.integrity.check` | Check the system files against the baseline now. |
+| `security.integrity.accept` | Accept the changes found into a new baseline. |
 | `security.signatures.update` | Have ClamAV check for new signatures now. |
 | `core.module.update` | Allow ClamAV and change the module's settings. |
 
@@ -124,4 +127,4 @@ Monitoring records `racksail_security_findings_open` by severity, `racksail_secu
 
 Besides the operations of scans and integrity monitoring, the API has `GET /api/v1/security/summary`, `GET /api/v1/security/findings`, `POST /api/v1/security/findings/{id}/state`, `POST /api/v1/security/findings/{id}/quarantine`, `GET /api/v1/security/quarantine`, `POST /api/v1/security/quarantine/{id}/restore`, `DELETE /api/v1/security/quarantine/{id}`, `GET /api/v1/security/runs`, `GET /api/v1/security/integrity/report`, `GET /api/v1/security/engines` and `POST /api/v1/security/clamav/signatures`. Each that changes something takes `dryRun` and an `Idempotency-Key`, and is recorded in the audit log. A dry run changes nothing: a quarantine's checks with the agent that the file is still there to move, and a restore's that nothing is in the way.
 
-`GET /api/v1/security/summary` counts the open findings the caller may see, whole and by severity, and the files in quarantine when the caller may see those; the home card and the overview show it. The lists answer a page at a time, newest first, with only what the caller may see. `limit` sets how many rows a page holds (100 by default, at most 500), and the answer's `next`, empty on the last page, is the `cursor` that gets the next one. `GET /api/v1/security/findings` takes `account`, and with it `folder`, such as `sites/blog`, for the findings of one site; a site's and an account's **Security** tab list theirs this way.
+`GET /api/v1/security/summary` counts the open findings the caller may see, whole and by severity, and the files in quarantine when the caller may see those; the home card and the overview show it. The lists answer a page at a time, newest first, with only what the caller may see. `limit` sets how many rows a page holds (100 by default, 50 for scans' runs, at most 500), and the answer's `next`, empty on the last page, is the `cursor` that gets the next one. `GET /api/v1/security/findings` takes `account`, and with it `folder`, such as `sites/blog`, for the findings of one site; a site's and an account's **Security** tab list theirs this way.

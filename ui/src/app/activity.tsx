@@ -21,7 +21,7 @@ import { useFormat } from "@/lib/format";
 import { useLiveQuery } from "@/lib/live";
 import { cn } from "@/lib/utils";
 import { messages } from "./messages";
-import { moduleCommands, useActiveModules, usePermission, useRestsReady } from "./modules";
+import { startCommands, useActiveModules, usePermission, useRestsReady } from "./modules";
 import { useShell } from "./shell-state";
 import { ariaKeyShortcuts } from "./shortcuts";
 
@@ -29,6 +29,13 @@ const shown = 8;
 
 /** How many quick actions the card offers before the command bar. */
 const quickActions = 6;
+
+/**
+ * A quick action's button, whose label wraps rather than running out of
+ * it in a narrow card, as beside the assistant's dock.
+ */
+export const quickActionClass =
+  "h-auto min-h-control-md justify-start whitespace-normal py-2 text-start";
 
 // New resources of kinds no module starts itself fill the card, with code
 // and words that load apart from the shell.
@@ -134,10 +141,10 @@ export function RecentActivity() {
 }
 
 /**
- * The actions modules offer to the person, then new resources of the kinds
- * they may create. Modules' actions come with their rests, so they show
- * once those have loaded, as the new resources do once their code has,
- * which starts loading meanwhile.
+ * The things modules offer to start, a module's first ones first, then new
+ * resources of the kinds the person may create. Modules' actions come with
+ * their rests, so they show once those have loaded, as the new resources
+ * do once their code has, which starts loading meanwhile.
  */
 function StartActions() {
   const intl = useIntl();
@@ -151,14 +158,14 @@ function StartActions() {
   if (!ready) {
     return null;
   }
-  const actions = moduleCommands(modules, allowed).slice(0, quickActions);
+  const actions = startCommands(modules, allowed, quickActions);
   return (
     <>
       {actions.map((action) => (
         <Button
           key={action.key}
           variant="outline"
-          className="justify-start"
+          className={quickActionClass}
           aria-keyshortcuts={action.shortcut ? ariaKeyShortcuts(action.shortcut) : undefined}
           onClick={() => void action.run({ navigate: (to) => void navigate({ to }) })}
         >
@@ -191,7 +198,7 @@ export function QuickActions() {
         <StartActions />
         <Button
           variant="ghost"
-          className="justify-start text-muted-foreground"
+          className={cn(quickActionClass, "text-muted-foreground")}
           aria-keyshortcuts={ariaKeyShortcuts("mod+k")}
           onClick={() => shell.setCommandOpen(true)}
         >

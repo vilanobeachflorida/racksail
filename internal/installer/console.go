@@ -12,7 +12,9 @@ import (
 	"github.com/boombuler/barcode/qr"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
 // ServiceStatus is one of Racksail's services as the console shows it.
@@ -144,26 +146,65 @@ func (s ConsoleStatus) AttentionIn(w i18n.Words) []string {
 	return out
 }
 
-// Render writes the status as text, the way the SSH login message shows
-// it, in English.
+// Render writes the status as text: the server, the panel's addresses and
+// the services, then what needs attention, in English.
 func (s ConsoleStatus) Render() string { return s.RenderIn(English()) }
 
 // RenderIn writes the status as Render does, in the language of w.
 func (s ConsoleStatus) RenderIn(w i18n.Words) string {
+	return strings.Join(s.summary(w), "\n") + "\n" + s.attention(w)
+}
+
+// Motd writes the status the way the SSH login message shows it, in
+// English: the small mark, in the palette's colors at depth, beside the
+// server, the panel's addresses and the services, and what needs attention
+// below them, where its long lines have the width to themselves.
+func (s ConsoleStatus) Motd(pal theme.Console, depth theme.ColorDepth) string {
+	return s.MotdIn(English(), pal, depth)
+}
+
+// MotdIn writes the status as Motd does, in the language of w.
+func (s ConsoleStatus) MotdIn(w i18n.Words, pal theme.Console, depth theme.ColorDepth) string {
+	mark := strings.Split(strings.TrimRight(pal.Mark(theme.MarkSmall, depth), "\n"), "\n")
+	width := theme.MarkWidth(theme.MarkSmall)
+	text := s.summary(w)
 	var b strings.Builder
-	if s.Hostname == "" {
-		b.WriteString(w.Say("installer.status.this_server_runs", "version", s.Version) + "\n\n")
-	} else {
-		b.WriteString(w.Say("installer.status.runs", "name", s.Hostname, "version", s.Version) + "\n\n")
-	}
-	if len(s.PanelURLs) > 0 {
-		b.WriteString(w.Say("installer.status.panel") + "\n")
-		for _, u := range s.PanelURLs {
-			fmt.Fprintf(&b, "  %s\n", u)
+	for i := 0; i < len(mark) || i < len(text); i++ {
+		left := strings.Repeat(" ", width)
+		if i < len(mark) {
+			// The mark's lines end where its shapes do.
+			drawn := utf8.RuneCountInString(sgrCodes.ReplaceAllString(mark[i], ""))
+			left = mark[i] + strings.Repeat(" ", max(0, width-drawn))
 		}
-		b.WriteString("\n")
+		right := ""
+		if i < len(text) {
+			right = text[i]
+		}
+		b.WriteString(strings.TrimRight(left+"   "+right, " ") + "\n")
 	}
-	b.WriteString(w.Say("installer.status.services") + "\n")
+	b.WriteString(s.attention(w))
+	return b.String()
+}
+
+// sgrCodes are the escape codes that color the mark.
+var sgrCodes = lazyregexp.New("\x1b\\[[0-9;]*m")
+
+// summary is the server, the panel's addresses and the services, a line
+// each.
+func (s ConsoleStatus) summary(w i18n.Words) []string {
+	runs := w.Say("installer.status.runs", "name", s.Hostname, "version", s.Version)
+	if s.Hostname == "" {
+		runs = w.Say("installer.status.this_server_runs", "version", s.Version)
+	}
+	lines := []string{runs, ""}
+	if len(s.PanelURLs) > 0 {
+		lines = append(lines, w.Say("installer.status.panel"))
+		for _, u := range s.PanelURLs {
+			lines = append(lines, "  "+u)
+		}
+		lines = append(lines, "")
+	}
+	lines = append(lines, w.Say("installer.status.services"))
 	names := make([]string, len(s.Services))
 	width := 6
 	for i, svc := range s.Services {
@@ -171,20 +212,29 @@ func (s ConsoleStatus) RenderIn(w i18n.Words) string {
 		width = max(width, utf8.RuneCountInString(names[i]))
 	}
 	for i, svc := range s.Services {
-		mark := w.Say("installer.status.running")
+		state := w.Say("installer.status.running")
 		if svc.State == "listening" {
-			mark = w.Say("installer.status.on_demand")
+			state = w.Say("installer.status.on_demand")
 		}
 		if !svc.Running() {
-			mark = w.Say("installer.status.stopped", "state", svc.State)
+			state = w.Say("installer.status.stopped", "state", svc.State)
 		}
-		fmt.Fprintf(&b, "  %s %s\n", names[i]+strings.Repeat(" ", width-utf8.RuneCountInString(names[i])), mark)
+		lines = append(lines, "  "+names[i]+strings.Repeat(" ", width-utf8.RuneCountInString(names[i]))+" "+state)
 	}
-	if att := s.AttentionIn(w); len(att) > 0 {
-		b.WriteString("\n" + w.Say("installer.status.attention") + "\n")
-		for _, a := range att {
-			fmt.Fprintf(&b, "  - %s\n", a)
-		}
+	return lines
+}
+
+// attention is what needs looking at under its heading, with a blank line
+// before it, or nothing when all is well.
+func (s ConsoleStatus) attention(w i18n.Words) string {
+	att := s.AttentionIn(w)
+	if len(att) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n" + w.Say("installer.status.attention") + "\n")
+	for _, a := range att {
+		fmt.Fprintf(&b, "  - %s\n", a)
 	}
 	return b.String()
 }

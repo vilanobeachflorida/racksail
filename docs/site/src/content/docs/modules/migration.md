@@ -8,6 +8,7 @@ The Migration module brings accounts, sites, databases, mail and DNS over from a
 Racksail reads these servers so far:
 
 - **CentOS Web Panel**, read over SSH as root: see [From CentOS Web Panel](../../migration/cwp/).
+- **cPanel**, from the archives it makes of accounts, uploaded or fetched over HTTPS, or a whole server's accounts live through WHM's API and SSH: see [From cPanel](../../migration/cpanel/).
 - **DirectAdmin**, from the backup it makes of a user or a reseller, uploaded or fetched over HTTPS: see [From DirectAdmin](../../migration/directadmin/).
 - **HestiaCP and VestaCP**, from the backup the panel makes of a user, uploaded or fetched over HTTPS: see [From HestiaCP and VestaCP](../../migration/hestiacp/).
 - **Plesk**, read over SSH as root: see [From Plesk](../../migration/plesk/).

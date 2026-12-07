@@ -27,6 +27,7 @@ const testModules: ModuleUI[] = [
         label: { id: "web.description" },
         icon: Plus,
         permission: "web.site.create",
+        start: true,
         run: () => {},
       },
     ],

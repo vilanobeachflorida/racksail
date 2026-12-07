@@ -22,6 +22,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["smb", "samba", "nfs", "webdav", "folder", "nas", "time machine"],
       permission: `${kindNames.share}.create`,
+      start: true,
       run: ({ navigate }) => navigate(paths.newShare),
     },
     {
@@ -30,6 +31,7 @@ export default defineRest({
       icon: UserPlus,
       keywords: ["share user", "samba user", "password"],
       permission: `${kindNames.user}.create`,
+      start: true,
       run: ({ navigate }) => navigate(paths.users),
     },
     {

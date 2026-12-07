@@ -68942,7 +68942,7 @@
     },
     "/v1/ops/security.WriteClamConfig": {
       "post": {
-        "description": "Renders clamd.conf and freshclam.conf from the module's settings, then restarts the signature updater when its file changed and it runs, so it checks for signatures as often as asked, and the scanner when its file changed, it runs and it may be restarted. Nothing happens when both files are as asked.",
+        "description": "Renders clamd.conf and freshclam.conf from the largest file to scan and how often to check for signatures, writes them, then restarts the signature updater when its file changed and it runs, so it checks for signatures as often as asked, and the scanner when its file changed, it runs and it may be restarted. Nothing happens when both files are as asked.",
         "operationId": "security.WriteClamConfig",
         "parameters": [
           {

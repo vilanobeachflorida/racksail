@@ -17,6 +17,7 @@ import { useLiveEvents } from "@/lib/live";
 export type Overview = Schemas["MonitoringOverview"];
 export type Chart = Schemas["MonitoringChart"];
 export type ChartSeries = Schemas["MonitoringChartSeries"];
+export type SeriesInfo = Schemas["MonitoringSeriesInfo"];
 export type Service = Schemas["MonitoringService"];
 export type ServiceUnit = Schemas["MonitoringServiceUnit"];
 export type ServiceCheck = Schemas["MonitoringServiceCheck"];
@@ -115,6 +116,61 @@ export function useChart(names: readonly string[], range: Range, target?: string
       ),
     placeholderData: keepPreviousData,
     enabled: enabled && names.length > 0,
+  });
+}
+
+/** What a list of series asks for; every series the person may see when it asks nothing. */
+export interface SeriesFilter {
+  /** Only the series about this: a resource's ID, a disk, a mount point, an interface or a check's ID. */
+  target?: string;
+  /** Only the series about this resource. */
+  resource?: string;
+  /** Only metrics whose names start with this, such as "system.". */
+  prefix?: string;
+}
+
+/** How many pages of series a list reads at most, of the most a page holds. */
+const seriesPages = 4;
+const seriesPageSize = 5000;
+
+/** The series the person may see that a filter selects, by metric, then target. */
+export function useSeries(filter: SeriesFilter, enabled = true) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [
+      ...monitoringKey,
+      "series",
+      filter.target ?? "",
+      filter.resource ?? "",
+      filter.prefix ?? "",
+    ],
+    queryFn: async (): Promise<SeriesInfo[]> => {
+      const out: SeriesInfo[] = [];
+      let cursor = "";
+      for (let page = 0; page < seriesPages; page++) {
+        const list = await unwrap(
+          api.GET("/api/v1/monitoring/series", {
+            params: {
+              query: {
+                limit: seriesPageSize,
+                ...(filter.target ? { target: filter.target } : {}),
+                ...(filter.resource ? { resource: filter.resource } : {}),
+                ...(filter.prefix ? { prefix: filter.prefix } : {}),
+                ...(cursor ? { cursor } : {}),
+              },
+            },
+          }),
+        );
+        out.push(...(list.series ?? []));
+        if (!list.next) {
+          break;
+        }
+        cursor = list.next;
+      }
+      return out;
+    },
+    placeholderData: keepPreviousData,
+    enabled,
   });
 }
 

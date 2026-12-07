@@ -295,8 +295,8 @@ describe("the storage screens", () => {
     await user.click(
       await within(await screen.findByRole("dialog")).findByRole("button", { name: "Apply" }),
     );
-    const confirm = await screen.findByRole("alertdialog");
-    const apply = within(confirm).getByRole("button", { name: "Apply" });
+    const confirm = await screen.findByRole("alertdialog", { name: "Replace H0002 in media?" });
+    const apply = within(confirm).getByRole("button", { name: "Replace H0002 in media" });
     expect(apply).toBeDisabled();
     await user.type(within(confirm).getByRole("textbox"), "N0001");
     expect(apply).toBeEnabled();
@@ -373,8 +373,8 @@ describe("the storage screens", () => {
     await user.click(
       await within(await screen.findByRole("dialog")).findByRole("button", { name: "Apply" }),
     );
-    const confirm = await screen.findByRole("alertdialog");
-    const apply = within(confirm).getByRole("button", { name: "Apply" });
+    const confirm = await screen.findByRole("alertdialog", { name: "Take H0002 out of media?" });
+    const apply = within(confirm).getByRole("button", { name: "Take H0002 out of media" });
     expect(apply).toBeDisabled();
     await user.type(within(confirm).getByRole("textbox"), "media");
     expect(apply).toBeEnabled();
@@ -523,10 +523,11 @@ describe("the storage screens", () => {
     await user.click(
       await within(await screen.findByRole("dialog")).findByRole("button", { name: "Apply" }),
     );
-    const confirm = await screen.findByRole("alertdialog");
-    expect(within(confirm).getByRole("button", { name: "Apply" })).toBeDisabled();
+    const confirm = await screen.findByRole("alertdialog", { name: "Create the pool vault?" });
+    const create = within(confirm).getByRole("button", { name: "Create the pool vault" });
+    expect(create).toBeDisabled();
     await user.type(within(confirm).getByRole("textbox"), "vault");
-    expect(within(confirm).getByRole("button", { name: "Apply" })).toBeEnabled();
+    expect(create).toBeEnabled();
   });
 
   it("take in encrypted disks only with their key, which goes as the pool's secret", async () => {

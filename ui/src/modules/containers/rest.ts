@@ -40,6 +40,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["docker", "podman", "image", "container"],
       permission: `${app}.create`,
+      start: true,
       run: ({ navigate }) => navigate("/containers/install"),
     },
     {
@@ -48,6 +49,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["docker-compose", "compose", "stack", "yaml"],
       permission: `${stack}.create`,
+      start: true,
       run: ({ navigate }) => navigate("/containers/install?source=compose"),
     },
     {
@@ -56,6 +58,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["unraid", "template", "xml", "community apps"],
       permission: `${app}.create`,
+      start: true,
       run: ({ navigate }) => navigate("/containers/install?source=template"),
     },
   ],

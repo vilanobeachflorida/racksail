@@ -24,11 +24,13 @@ Every minute, monitoring records:
 
 On a [cluster](../cluster/), what the edge of every server serves is counted: a site that runs on another server has its requests, bandwidth and analytics read from that server's edge and its access log. The server's own metrics, what runs, and the journals are those of the panel's own server; the Cluster module records whether each other server answers and how much room it has.
 
+Every account, site, app, VM and other service that runs has a **Metrics** tab that charts what is recorded about it over the range you pick: its CPU, memory, disk reads and writes, tasks and pressure, the edge's requests, bandwidth, server errors and response times for it, the modules' own figures about it, and whether each of its health checks passed and how long it took.
+
 Values are kept per minute for 2 days, rolled up per hour for 90 days and per day after that. Charts of a longer range use the coarser values, each point with its average, lowest and highest value. The settings change how long each is kept.
 
 ## The timeline
 
-**Monitoring → Timeline** charts one of the server's metrics, CPU, memory, load, swap or pressure, with every event of the range drawn over it, and lists those events, newest first. Choose which events show, from every event to errors only. What a module does, a change applied, a backup that failed, a check that went down, is an event, so the timeline is where you see what happened around a moment. **Search every event** opens the panel's full event log.
+**Monitoring → Timeline** charts what you choose with every event of the range drawn over it, and lists those events, newest first. Chart the server's CPU, memory, load, swap or pressure, what one of its disks reads and writes, how full one of its filesystems is, what one of its network interfaces receives and sends, anything that runs, with its requests and the modules' own figures about it, or a check. **Chart it** beside a service in **Services** opens the timeline on that service. Choose which events show, from every event to errors only. What a module does, a change applied, a backup that failed, a check that went down, is an event, so the timeline is where you see what happened around a moment. **Search every event** opens the panel's full event log.
 
 ## Services and checks
 
@@ -46,7 +48,7 @@ Each module says how to check what it runs, such as a site answering on its doma
 | A DNS name | `example.com` | it resolves, to the address you expect when you give one |
 | A systemd unit | `nginx.service` | it is active, or in the state you expect |
 
-A check is down after the failures in a row it allows, two unless you say otherwise, so one lost packet doesn't count. HTTPS checks also fail when the site's certificate expires within seven days. **Run now** runs a check once and shows what it found. Each check's state, its last run, its answer time and how much of the last day, week and month it was up are on its page. An account's checks may only reach public addresses, and only the server's checks watch units.
+A check is down after the failures in a row it allows, two unless you say otherwise, so one lost packet doesn't count. HTTPS checks also fail when the site's certificate expires within seven days. **Run now** runs a check once and shows what it found. Each check's state, its last run, its answer time and how much of the last day, week and month it was up are on its page, and its **Metrics** tab charts whether it passed and how long its answers took. An account's checks may only reach public addresses, and only the server's checks watch units.
 
 ## Logs
 
@@ -156,4 +158,4 @@ Besides the events of its kinds, monitoring publishes `monitoring.alert.fired` a
 
 ## From the command line and the API
 
-Every screen works through the panel's API, so the same is done with `racksail monitoring` commands, such as `racksail monitoring check list` and `racksail monitoring read-monitoring-logs`, with a site's `racksail web site analytics`, `bots`, `set-bots` and `access-log`, and through `/api/v1/monitoring/...`: `overview`, `query` for charts, `services`, `logs` and `logs/stream`, `sites/{id}/analytics`, `sites/{id}/bots` and `sites/{id}/access`, `alerts`, `warnings` and `security`. `GET /api/v1/monitoring/stream` sends a pulse whenever monitoring records something new. Changes go through the [change pipeline](../../architecture/change-pipeline/), with their preview and undo.
+Every screen works through the panel's API, so the same is done with `racksail monitoring` commands, such as `racksail monitoring check list` and `racksail monitoring read-monitoring-logs`, with a site's `racksail web site analytics`, `bots`, `set-bots` and `access-log`, and through `/api/v1/monitoring/...`: `overview`, `metrics` and `series` for what is recorded, `query` for charts, `services`, `logs` and `logs/stream`, `sites/{id}/analytics`, `sites/{id}/bots` and `sites/{id}/access`, `alerts`, `warnings` and `security`. `GET /api/v1/monitoring/stream` sends a pulse whenever monitoring records something new. Changes go through the [change pipeline](../../architecture/change-pipeline/), with their preview and undo.

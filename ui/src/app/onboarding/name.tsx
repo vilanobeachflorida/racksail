@@ -4,7 +4,8 @@ import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import { Field } from "@/design/components/ui/field";
 import { Input } from "@/design/components/ui/input";
-import { unwrap } from "@/lib/api/client";
+import { ErrorState } from "@/design/components/ui/states";
+import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { isOn, useModuleStates } from "../modules";
 import { ChangeDialog, useChangeFlow } from "../settings/change-flow";
@@ -13,13 +14,24 @@ import { NameOutcome, Outcome, useChecks } from "./checks";
 import { onboardingMessages as m } from "./messages";
 import type { StepProps } from "./step";
 
+type Nameservers = Schemas["DnsNameservers"];
+
 /** Whether a name looks fully qualified enough to be worth looking up. */
 const lookupable = (name: string) => /^[a-z0-9-]+(\.[a-z0-9-]+)+\.?$/i.test(name.trim());
+
+/** A name as the name servers keep it, without the dot a fully qualified one may end in. */
+const bare = (name: string) => name.trim().replace(/\.$/, "");
+
+/** The name servers a domain starts with, ns1 and ns2 of it. */
+const defaultNameservers = (domain: string) =>
+  domain ? [`ns1.${domain}`, `ns2.${domain}`] : ["", ""];
 
 /**
  * The server's fully qualified name and, for a server that answers for its
  * domains, its name servers' names, each looked up as it is typed. The name
- * goes in the network settings; the name servers in the DNS module's.
+ * goes in the network settings; the name servers in the DNS module's. The
+ * step's one button saves whichever of them changed, the name first, each
+ * previewed in turn, so nothing typed here is left behind when it ends.
  */
 export default function NameStep({ wizard, onDone }: StepProps) {
   const intl = useIntl();
@@ -29,50 +41,110 @@ export default function NameStep({ wizard, onDone }: StepProps) {
   const current = wizard.server.fqdn || wizard.server.hostname || "";
   const [fqdn, setFqdn] = useState(current);
   const { hostname, domain } = splitName(fqdn);
-  const [nameservers, setNameservers] = useState(() => {
-    const d = splitName(current).domain;
-    return d ? [`ns1.${d}`, `ns2.${d}`] : ["", ""];
+  const settings = useQuery({
+    queryKey: ["setup", "network-settings"],
+    queryFn: () => unwrap(api.GET("/api/v1/network/settings")),
   });
+  const saved = useQuery({
+    queryKey: ["setup", "dns-nameservers"],
+    enabled: dnsOn,
+    queryFn: async (): Promise<Nameservers | null> => {
+      // One being removed may still be listed beside the one after it.
+      const page = await unwrap(
+        api.GET("/api/v1/dns/nameservers", { params: { query: { limit: 10 } } }),
+      );
+      return page.items.find((s) => !s.deletedAt) ?? null;
+    },
+  });
+  const savedHosts = saved.data?.spec.hosts ?? [];
+  // Until they're edited, the fields show the name servers saved before,
+  // or ns1 and ns2 of the domain typed above, following it as it changes.
+  const [edited, setEdited] = useState<string[] | null>(null);
+  const shown =
+    savedHosts.length > 0
+      ? savedHosts.map((h) => h.name).concat(["", ""].slice(savedHosts.length))
+      : defaultNameservers(domain);
+  const nameservers = edited ?? shown;
+  const hosts = nameservers.map(bare).filter((n) => n !== "");
   const named = nameservers.map((n) => n.trim()).filter(lookupable);
   const checks = useChecks(
     { name: lookupable(fqdn) ? fqdn.trim() : undefined, nameservers: dnsOn ? named : undefined },
     lookupable(fqdn) || named.length > 0,
   );
-  const settings = useQuery({
-    queryKey: ["setup", "network-settings"],
-    queryFn: () => unwrap(api.GET("/api/v1/network/settings")),
-  });
-  const nameFlow = useChangeFlow({ onApplied: onDone });
-  const nsFlow = useChangeFlow();
+
   const existing = settings.data?.items?.[0];
-  const unchanged =
-    splitName(current).hostname === hostname && splitName(current).domain === domain;
+  const nameChanged =
+    splitName(current).hostname !== hostname || splitName(current).domain !== domain;
   const valid = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(hostname) && domain.includes(".");
-  const saveName = () =>
-    nameFlow.preview((dryRun) =>
-      existing
-        ? unwrap(
-            api.PUT("/api/v1/network/settings/{id}", {
-              params: { path: { id: existing.id }, query: { dryRun } },
-              body: { spec: { ...existing.spec, hostname, domain }, revision: existing.revision },
-            }),
-          )
-        : unwrap(
-            api.POST("/api/v1/network/settings", {
-              params: { query: { dryRun } },
-              body: { spec: { hostname, domain } },
-            }),
-          ),
-    );
-  const saveNameservers = () =>
-    nsFlow.preview((dryRun) =>
-      unwrap(
-        api.POST("/api/v1/dns/nameservers", {
-          params: { query: { dryRun } },
-          body: { spec: { hosts: named.map((name) => ({ name: name.replace(/\.$/, "") })) } },
-        }),
-      ),
-    );
+  const nameserverInvalid = nameservers.map((n) => n.trim() !== "" && !lookupable(n));
+  // Saved name servers can be changed but not emptied here; with none
+  // saved, empty fields leave the zones naming ns1 and ns2 of the domain.
+  const nameserversMissing = saved.data != null && hosts.length === 0;
+  const nameserversChanged =
+    dnsOn &&
+    (saved.data
+      ? hosts.join(" ") !== savedHosts.map((h) => bare(h.name)).join(" ")
+      : hosts.length > 0);
+  const nameserversValid = !dnsOn || (!nameserverInvalid.includes(true) && !nameserversMissing);
+  const ready = settings.isSuccess && (!dnsOn || saved.isSuccess);
+  const changed = nameChanged || nameserversChanged;
+
+  const saveNameRequest = (dryRun: boolean) =>
+    existing
+      ? unwrap(
+          api.PUT("/api/v1/network/settings/{id}", {
+            params: { path: { id: existing.id }, query: { dryRun } },
+            body: { spec: { ...existing.spec, hostname, domain }, revision: existing.revision },
+          }),
+        )
+      : unwrap(
+          api.POST("/api/v1/network/settings", {
+            params: { query: { dryRun } },
+            body: { spec: { hostname, domain } },
+          }),
+        );
+  // A name server that keeps its name keeps the addresses given for it.
+  const nameserversSpec = {
+    ...saved.data?.spec,
+    hosts: hosts.map((name) => {
+      const before = savedHosts.find((h) => bare(h.name) === name);
+      return before?.addresses ? { name, addresses: before.addresses } : { name };
+    }),
+  };
+  const saveNameserversRequest = (dryRun: boolean) =>
+    saved.data
+      ? unwrap(
+          api.PUT("/api/v1/dns/nameservers/{id}", {
+            params: { path: { id: saved.data.id }, query: { dryRun } },
+            body: { spec: nameserversSpec, revision: saved.data.revision },
+          }),
+        )
+      : unwrap(
+          api.POST("/api/v1/dns/nameservers", {
+            params: { query: { dryRun } },
+            body: { spec: nameserversSpec },
+          }),
+        );
+
+  // Each save goes on to the next once it's applied, or at once when its
+  // preview finds nothing to change; the step is done after the last.
+  const nameserversFlow = useChangeFlow({ onApplied: onDone });
+  const saveNameservers = async () => {
+    if (!nameserversChanged) {
+      onDone();
+    } else if ((await nameserversFlow.preview(saveNameserversRequest)) === "unchanged") {
+      onDone();
+    }
+  };
+  const nameFlow = useChangeFlow({ onApplied: () => void saveNameservers() });
+  const save = async () => {
+    if (!nameChanged) {
+      await saveNameservers();
+    } else if ((await nameFlow.preview(saveNameRequest)) === "unchanged") {
+      await saveNameservers();
+    }
+  };
+
   const ipv4 = checks.data?.addresses.ipv4;
   return (
     <div className="flex flex-col gap-6">
@@ -100,15 +172,13 @@ export default function NameStep({ wizard, onDone }: StepProps) {
           ) : null}
           {checks.data?.name ? <NameOutcome check={checks.data.name} ipv4={ipv4} /> : null}
         </ul>
-        <div className="flex flex-wrap gap-2">
-          {unchanged ? (
-            <Button onClick={onDone}>{intl.formatMessage(m.nameKeep)}</Button>
-          ) : (
-            <Button disabled={!valid} busy={nameFlow.busy} onClick={() => void saveName()}>
-              {intl.formatMessage(m.nameSave)}
-            </Button>
-          )}
-        </div>
+        {settings.isError ? (
+          <ErrorState
+            title={intl.formatMessage(m.nameSettingsError)}
+            error={settings.error}
+            onRetry={() => void settings.refetch()}
+          />
+        ) : null}
       </section>
       {dnsOn ? (
         <section className="flex flex-col gap-3" aria-labelledby="setup-nameservers">
@@ -116,45 +186,68 @@ export default function NameStep({ wizard, onDone }: StepProps) {
             {intl.formatMessage(m.nameserversTitle)}
           </h3>
           <p className="text-muted-foreground text-sm">{intl.formatMessage(m.nameserversHelp)}</p>
-          <div className="grid gap-3 md:grid-cols-2">
-            {nameservers.map((ns, i) => (
-              <Field
-                // biome-ignore lint/suspicious/noArrayIndexKey: the fields are fixed, in order
-                key={i}
-                label={intl.formatMessage(m.nameserverLabel, { number: i + 1 })}
-              >
-                <Input
-                  value={ns}
-                  onChange={(e) =>
-                    setNameservers(nameservers.map((v, j) => (j === i ? e.target.value : v)))
+          {saved.isError ? (
+            <ErrorState
+              title={intl.formatMessage(m.nameserversError)}
+              error={saved.error}
+              onRetry={() => void saved.refetch()}
+            />
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {nameservers.map((ns, i) => (
+                <Field
+                  // biome-ignore lint/suspicious/noArrayIndexKey: the fields are fixed, in order
+                  key={i}
+                  label={intl.formatMessage(m.nameserverLabel, { number: i + 1 })}
+                  error={
+                    nameserverInvalid[i]
+                      ? intl.formatMessage(m.nameserverInvalid)
+                      : i === 0 && nameserversMissing
+                        ? intl.formatMessage(m.nameserversMissing)
+                        : undefined
                   }
-                  placeholder={`ns${i + 1}.example.com`}
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  translate="no"
-                />
-              </Field>
-            ))}
-          </div>
+                >
+                  <Input
+                    value={ns}
+                    disabled={saved.isPending}
+                    onChange={(e) =>
+                      setEdited(nameservers.map((v, j) => (j === i ? e.target.value : v)))
+                    }
+                    placeholder={`ns${i + 1}.example.com`}
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    translate="no"
+                  />
+                </Field>
+              ))}
+            </div>
+          )}
           <ul className="flex flex-col gap-2" aria-live="polite">
             {(checks.data?.nameservers ?? []).map((check) => (
               <NameOutcome key={check.name} check={check} ipv4={ipv4} />
             ))}
           </ul>
-          <div>
-            <Button
-              variant="outline"
-              disabled={named.length === 0}
-              busy={nsFlow.busy}
-              onClick={() => void saveNameservers()}
-            >
-              {intl.formatMessage(m.nameserversSave)}
-            </Button>
-          </div>
         </section>
       ) : null}
+      <div className="flex flex-wrap gap-2">
+        {changed ? (
+          <Button
+            disabled={
+              !ready || (nameChanged && !valid) || (nameserversChanged && !nameserversValid)
+            }
+            busy={nameFlow.busy || nameserversFlow.busy}
+            onClick={() => void save()}
+          >
+            {intl.formatMessage(m.nameSave)}
+          </Button>
+        ) : (
+          <Button disabled={!nameserversValid} onClick={onDone}>
+            {intl.formatMessage(dnsOn ? m.namesKeep : m.nameKeep)}
+          </Button>
+        )}
+      </div>
       <ChangeDialog flow={nameFlow} />
-      <ChangeDialog flow={nsFlow} />
+      <ChangeDialog flow={nameserversFlow} />
     </div>
   );
 }

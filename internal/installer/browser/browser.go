@@ -73,6 +73,10 @@ type Server struct {
 	// catalog has the words the browser's language is chosen from.
 	console i18n.Words
 	catalog *i18n.Catalog
+	// crossOrigin refuses what another site's page sends, from the
+	// Sec-Fetch-Site or Origin header browsers add to every request that
+	// changes something.
+	crossOrigin *http.CrossOriginProtection
 
 	// updates carries what the browser does to the console. sayMu guards
 	// it with closed, so a line said after the mode stopped, as by an
@@ -159,7 +163,8 @@ func New(env Env, version string, names []string, addrs []netip.Addr) (*Server, 
 		return nil, err
 	}
 	return &Server{
-		env: env, version: version, code: code, cert: cert, Fingerprint: fp, page: page, console: installer.English(), catalog: installer.Messages(),
+		env: env, version: version, code: code, cert: cert, Fingerprint: fp, page: page,
+		console: installer.English(), catalog: installer.Messages(), crossOrigin: http.NewCrossOriginProtection(),
 		updates: make(chan string, 32), wrong: map[string]int{}, now: time.Now,
 	}, nil
 }
@@ -315,7 +320,10 @@ func securityHeaders(next http.Handler) http.Handler {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Referrer-Policy", "no-referrer")
+		// same-origin rather than no-referrer: under no-referrer a browser
+		// sends "Origin: null" with the sign-in form, which then can't be
+		// told from another site's.
+		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
 		h.Set("Strict-Transport-Security", "max-age=0")
 		next.ServeHTTP(w, r)
@@ -344,13 +352,11 @@ func (s *Server) signedIn(r *http.Request) bool {
 }
 
 // sameOrigin refuses state-changing requests another site's page sent,
-// beside the session cookie's SameSite=Strict.
-func sameOrigin(r *http.Request) bool {
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return r.Header.Get("Sec-Fetch-Site") == "" || r.Header.Get("Sec-Fetch-Site") == "same-origin"
-	}
-	return strings.TrimPrefix(strings.TrimPrefix(origin, "https://"), "http://") == r.Host
+// beside the session cookie's SameSite=Strict. Browsers say where a
+// request comes from in Sec-Fetch-Site, or in Origin when they are too old
+// for it; programs send neither.
+func (s *Server) sameOrigin(r *http.Request) bool {
+	return s.crossOrigin.Check(r) == nil
 }
 
 // rtlLanguages are written right to left.
@@ -376,7 +382,7 @@ func (s *Server) authed(h http.HandlerFunc) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, s.words(r).Say("installer.page.error.sign_in"))
 			return
 		}
-		if r.Method != http.MethodGet && (!sameOrigin(r) || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json")) {
+		if r.Method != http.MethodGet && (!s.sameOrigin(r) || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json")) {
 			writeError(w, http.StatusForbidden, s.words(r).Say("installer.page.error.origin"))
 			return
 		}
@@ -412,6 +418,7 @@ var scriptMessages = []string{
 	"installer.page.erases", "installer.page.erase_install", "installer.page.install",
 	"installer.page.restarting", "installer.page.shutting_down",
 	"installer.progress.title", "installer.page.progress.failed", "installer.page.progress.installed",
+	"installer.page.progress.step", "installer.page.progress.stopped", "installer.page.announce.failed", "installer.page.announce.installed",
 }
 
 func (s *Server) servePage(w http.ResponseWriter, r *http.Request) {
@@ -427,7 +434,7 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.page.Execute(w, map[string]any{
 		"SignedIn": s.signedIn(r), "Locked": locked, "Taken": taken, "Version": s.version,
-		"Error": r.URL.Query().Get("wrong") != "", "CSS": template.CSS(themeCSS()),
+		"Error": r.URL.Query().Get("wrong") != "", "CSS": template.CSS(themeCSS()), "Keyboards": installer.Keyboards,
 		"Lang": string(say.Locale), "Dir": direction(say), "T": say.Say, "Script": script,
 	})
 }
@@ -439,7 +446,7 @@ func themeCSS() string {
 
 func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	say := s.words(r)
-	if !sameOrigin(r) {
+	if !s.sameOrigin(r) {
 		http.Error(w, say.Say("installer.page.error.origin"), http.StatusForbidden)
 		return
 	}

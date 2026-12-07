@@ -37,6 +37,7 @@ export default defineRest({
       icon: Cpu,
       keywords: ["llama", "llama.cpp", "gguf", "qwen", "local model", "offline", "download"],
       permission: "ai.model.create",
+      start: true,
       run: go("/ai/models"),
     },
     {
@@ -45,6 +46,7 @@ export default defineRest({
       icon: Sparkles,
       keywords: ["openai", "anthropic", "gemini", "api key", "llm", "provider", "ollama"],
       permission: "ai.provider.create",
+      start: true,
       run: go("/ai/providers"),
     },
     {

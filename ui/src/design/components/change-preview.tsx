@@ -28,7 +28,7 @@ import {
   sourceName,
 } from "@/lib/changes";
 import { useFormat } from "@/lib/format";
-import { cn, withKeys } from "@/lib/utils";
+import { cn, sentence, withKeys } from "@/lib/utils";
 import { words as m, useDesignIntl } from "../words";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "./ui/card";
@@ -158,12 +158,16 @@ export function DiffRow({ diff }: { diff: FieldDiff }) {
 function ChangeItem({
   change,
   kindLabel,
+  actionLabel,
+  resourceLabel,
 }: {
   change: ResourceChange;
   kindLabel: (kind: string) => string;
+  actionLabel: (change: ResourceChange) => string;
+  resourceLabel: (change: ResourceChange) => string;
 }) {
   const intl = useDesignIntl();
-  const op = change.op === "action" ? (change.action ?? "action") : change.op;
+  const name = resourceLabel(change);
   return (
     <li className="flex flex-col gap-2 rounded-md border border-border p-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -172,10 +176,21 @@ function ChangeItem({
             change.op === "delete" ? "danger" : change.op === "create" ? "success" : "neutral"
           }
         >
-          {intl.formatMessage(m.previewOp, { op: change.op, action: op })}
+          {change.op === "action"
+            ? actionLabel(change)
+            : intl.formatMessage(m.previewOp, { op: change.op, text: sentence(change.op) })}
         </Badge>
         <span className="font-medium text-sm">{kindLabel(change.kind)}</span>
-        <code className="text-muted-foreground text-xs">{change.id}</code>
+        {/* The resource by its name, or by its id while it has none. */}
+        {name !== change.id ? (
+          <span className="min-w-0 break-words text-sm" translate="no">
+            {name}
+          </span>
+        ) : (
+          <code className="text-muted-foreground text-xs" translate="no">
+            {change.id}
+          </code>
+        )}
         {change.source.type !== "request" ? (
           <Badge variant="outline">
             {intl.formatMessage(m.previewAddedBy, { source: sourceName(change.source) })}
@@ -228,7 +243,10 @@ function EffectItem({ effect }: { effect: Effect }) {
           {intl.formatMessage(m.previewEffectLine, {
             action: (
               <span key="action" className="font-medium">
-                {intl.formatMessage(m.previewEffect, { action: effect.action })}
+                {intl.formatMessage(m.previewEffect, {
+                  action: effect.action,
+                  text: sentence(effect.action),
+                })}
               </span>
             ),
             target: (
@@ -276,11 +294,18 @@ export interface ChangePreviewProps {
   /** A kind's name for people, such as "Site" for web.site; the kind itself by default. */
   kindLabel?: (kind: string) => string;
   /**
+   * An action's name for people, such as "Turn on" for turn_on; the
+   * action's name in words by default.
+   */
+  actionLabel?: (change: ResourceChange) => string;
+  /**
    * A resource's name for people, such as a site's domain, which critical
    * changes ask to be typed; resourceTitle reads it from the kind's title
    * field. The resource's id by default.
    */
   resourceName?: (change: ResourceChange) => string;
+  /** The name the preview shows for a resource; resourceName by default. */
+  resourceLabel?: (change: ResourceChange) => string;
   /**
    * Makes the person type this before applying, as destructive actions and
    * deletes of what matters ask, whatever the change set's risk.
@@ -303,7 +328,9 @@ export interface ChangePreviewProps {
 export function ChangePreview({
   changeSet: cs,
   kindLabel = (kind) => kind,
+  actionLabel = (change) => sentence(change.action ?? "action"),
   resourceName = (change) => change.id,
+  resourceLabel = resourceName,
   confirmText,
   onApply,
   onCancel,
@@ -332,6 +359,16 @@ export function ChangePreview({
   const apply = async () => {
     await onApply?.();
   };
+  // The confirmation says what happens, whatever made it ask: data removed,
+  // resources deleted, or neither, in a change rated risky.
+  const deletes = changes.filter((c) => c.op === "delete").length;
+  const snapshot = cs.snapshot ? "yes" : "no";
+  const consequence =
+    destructive.length > 0
+      ? intl.formatMessage(m.previewConfirmBody, { count: destructive.length, snapshot })
+      : deletes > 0
+        ? intl.formatMessage(m.previewConfirmDeletes, { count: deletes, snapshot })
+        : intl.formatMessage(m.previewConfirmRisky, { risk: cs.risk, snapshot });
 
   return (
     <Card
@@ -431,7 +468,13 @@ export function ChangePreview({
           <h3 className="font-semibold text-sm">{intl.formatMessage(m.previewResources)}</h3>
           <ul className="flex flex-col gap-2">
             {withKeys(changes, (c) => `${c.op}:${c.id}:${c.action ?? ""}`).map(([key, c]) => (
-              <ChangeItem key={key} change={c} kindLabel={kindLabel} />
+              <ChangeItem
+                key={key}
+                change={c}
+                kindLabel={kindLabel}
+                actionLabel={actionLabel}
+                resourceLabel={resourceLabel}
+              />
             ))}
           </ul>
         </section>
@@ -509,11 +552,9 @@ export function ChangePreview({
         open={confirming}
         onOpenChange={setConfirming}
         title={intl.formatMessage(m.previewConfirmTitle, { title: cs.title })}
-        description={intl.formatMessage(m.previewConfirmBody, {
-          count: destructive.length,
-          snapshot: cs.snapshot ? "yes" : "no",
-        })}
-        confirmLabel={intl.formatMessage(m.previewApply)}
+        description={consequence}
+        // The button repeats the change the question names.
+        confirmLabel={cs.title}
         typedConfirmation={typedName}
         busy={applying}
         onConfirm={apply}
@@ -523,7 +564,10 @@ export function ChangePreview({
             {withKeys(destructive, (e) => `${e.action}:${e.target}`).map(([key, e]) => (
               <li key={key}>
                 {intl.formatMessage(m.previewEffectLine, {
-                  action: intl.formatMessage(m.previewEffect, { action: e.action }),
+                  action: intl.formatMessage(m.previewEffect, {
+                    action: e.action,
+                    text: sentence(e.action),
+                  }),
                   target: (
                     <code key="target" className="font-mono text-xs">
                       {e.target}

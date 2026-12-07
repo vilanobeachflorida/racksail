@@ -34,6 +34,7 @@ export default defineRest({
       icon: Activity,
       keywords: ["load test", "benchmark", "visitors"],
       permission: "performance.capacity_test.create",
+      start: true,
       run: ({ navigate }) => navigate(paths.newCapacityTest),
     },
     {

@@ -374,14 +374,18 @@ function Debian({ settings }: { settings: Settings }) {
   const params = (dryRun: boolean) => ({
     params: { path: { id: settings.id }, query: { dryRun } },
   });
+  // The upgrade is critical, and the release it goes to is what the person
+  // types to confirm, rather than the update settings' channel.
   const upgrade = () =>
-    flow.preview((dryRun) =>
-      unwrap(
-        api.POST("/api/v1/core/update-settings/{id}/actions/upgrade_os", {
-          ...params(dryRun),
-          body: { to: os.next ?? "" },
-        }),
-      ),
+    flow.preview(
+      (dryRun) =>
+        unwrap(
+          api.POST("/api/v1/core/update-settings/{id}/actions/upgrade_os", {
+            ...params(dryRun),
+            body: { to: os.next ?? "" },
+          }),
+        ),
+      os.next ? { confirmText: os.next } : {},
     );
   const upgradePackages = () =>
     flow.preview((dryRun) =>

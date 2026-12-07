@@ -341,6 +341,35 @@ func TestScheduleClockChanges(t *testing.T) {
 	}
 }
 
+// TestScheduleFallBack looks for schedules across the night a clock goes
+// back, when the hour from 1 to 2 comes twice: at 1:00 EDT, 05:00 UTC, and
+// again at 1:00 EST, 06:00 UTC. A time a schedule fixes fires the first
+// time round only, and a schedule whose minute or hour starts with * fires
+// in both hours, which are different hours.
+func TestScheduleFallBack(t *testing.T) {
+	for _, c := range []struct{ schedule, from, want string }{
+		{"30 1 * * *", "2026-11-01T04:00:00Z", "2026-11-01T05:30:00Z"},
+		{"30 1 * * *", "2026-11-01T05:30:00Z", "2026-11-02T06:30:00Z"},
+		{"0,30 1 * * *", "2026-11-01T05:30:00Z", "2026-11-02T06:00:00Z"},
+		{"0 2 * * *", "2026-11-01T05:00:00Z", "2026-11-01T07:00:00Z"},
+		{"0 * * * *", "2026-11-01T05:00:00Z", "2026-11-01T06:00:00Z"},
+		{"@hourly", "2026-11-01T05:00:00Z", "2026-11-01T06:00:00Z"},
+		{"0 ? * * *", "2026-11-01T05:00:00Z", "2026-11-01T06:00:00Z"},
+		{"*/30 * * * *", "2026-11-01T05:30:00Z", "2026-11-01T06:00:00Z"},
+		{"15 * * * *", "2026-11-01T05:15:00Z", "2026-11-01T06:15:00Z"},
+	} {
+		got, err := scheduleNext(Trigger{Type: TriggerSchedule, Schedule: c.schedule, Timezone: "America/New_York"}, at(c.from))
+		if err != nil || got.Format(time.RFC3339) != c.want {
+			t.Errorf("%s from %s next fires at %v (%v), want %s", c.schedule, c.from, got, err, c.want)
+		}
+	}
+	// Half an hour back, as Lord Howe Island goes, repeats half an hour.
+	got, err := scheduleNext(Trigger{Type: TriggerSchedule, Schedule: "45 1 * * *", Timezone: "Australia/Lord_Howe"}, at("2026-04-04T14:45:00Z"))
+	if err != nil || got.Format(time.RFC3339) != "2026-04-05T15:15:00Z" {
+		t.Errorf("Lord Howe's 1:45 next fires at %v (%v)", got, err)
+	}
+}
+
 // Notification channels are the server's, and a reseller's workflow tells
 // people rather than addresses.
 func TestRecipientRules(t *testing.T) {

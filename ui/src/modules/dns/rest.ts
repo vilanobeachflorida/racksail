@@ -44,12 +44,14 @@ export default defineRest({
       label: m("dns.command.newZone"),
       icon: Plus,
       permission: "dns.zone.create",
+      start: true,
       run: ({ navigate }) => navigate("/dns/zones/new"),
     },
     {
       id: "import-zone",
       label: m("dns.command.import"),
       permission: "dns.zone.create",
+      start: true,
       run: ({ navigate }) => navigate("/dns/import"),
     },
     {
@@ -58,6 +60,7 @@ export default defineRest({
       id: "reverse-zone",
       label: m("dns.command.reverse"),
       permission: "dns.zone.create",
+      start: true,
       run: ({ navigate }) => navigate("/dns/zones/reverse"),
     },
   ],

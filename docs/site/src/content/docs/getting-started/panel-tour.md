@@ -9,7 +9,7 @@ The panel is one page with the same frame around every screen.
 
 ## The frame
 
-- **The icon rail** on the left has a button for each module that's on: sites, mail, DNS, apps, storage and the rest. Modules that are off don't appear.
+- **The icon rail** on the left has the screens of each module that's on: sites, mail, DNS, apps, storage and the rest. A module's screens stay together, set apart from the next module's when it has more than one, and the modules come in the order the modules page lists them, with the accounts, users and audit log after them. Modules that are off don't appear.
 - **The top bar** holds the command bar, the jobs that are running, the appearance menu and help, and a breadcrumb of where you are.
 - **The content area** shows the screen you're on.
 - **The assistant dock** takes the right third of the window when the assistant module is on. You can resize it, collapse it, or on a phone pull it up from the bottom.
@@ -37,7 +37,7 @@ The home screen starts with the **attention inbox**: what needs you, most urgent
 
 Items stay until what they're about is fixed. You can dismiss one from its menu, and it stays away until it changes, as the same job failing again does, or snooze it for a day or a week. **Show dismissed** lists them again to bring one back. The inbox keeps itself current while you look at it.
 
-Below are the panel's status, quick actions, which include starting a new resource of the kinds you may create, and recent activity across the server.
+Below are the panel's status, which names the health checks that fail and counts those that pass, quick actions, the things to start in the modules that are on, such as a site, a mail domain or a DNS zone, and a new resource of the kinds you may create, and recent activity across the server.
 
 ## Resources
 

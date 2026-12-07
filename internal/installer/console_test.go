@@ -2,11 +2,13 @@ package installer
 
 import (
 	"context"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
 func TestConsoleStatusGolden(t *testing.T) {
@@ -17,6 +19,13 @@ func TestConsoleStatusGolden(t *testing.T) {
 		Services:  []ServiceStatus{{Name: "Agent", Unit: AgentUnit, State: "active"}, {Name: "Panel", Unit: PanelUnit, State: "failed"}, {Name: "Edge", Unit: EdgeUnit, State: "active"}},
 	}
 	golden(t, "console-status", []byte(s.Render()))
+	// SSH logins show the small mark beside it, without color where the
+	// login message has none.
+	golden(t, "motd", []byte(s.Motd(theme.Default().Console, theme.NoColor)))
+	colored := s.Motd(theme.Default().Console, theme.TrueColor)
+	if plain := regexp.MustCompile("\x1b\\[[0-9;]*m").ReplaceAllString(colored, ""); !strings.Contains(colored, "\x1b[38;2;") || plain != s.Motd(theme.Default().Console, theme.NoColor) {
+		t.Errorf("in color, the login message is laid out apart from it:\n%s", colored)
+	}
 
 	s.Services[1].State = "active"
 	if att := s.Attention(); len(att) != 0 {

@@ -74,12 +74,3 @@ func TestLlamaUnits(t *testing.T) {
 		t.Errorf("the proxy doesn't reach the service's socket:\n%s", proxy)
 	}
 }
-
-// The recommendation goes by the server's memory.
-func TestRecommendedSize(t *testing.T) {
-	for mb, want := range map[int64]string{2048: "", 8192: "small", 16384: "medium", 65536: "large"} {
-		if got := recommendedSize(mb); got != want {
-			t.Errorf("%d MB: %q, want %q", mb, got, want)
-		}
-	}
-}

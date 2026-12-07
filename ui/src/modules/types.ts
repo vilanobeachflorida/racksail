@@ -15,7 +15,10 @@ export interface NavEntry {
   readonly icon: LucideIcon;
   /** A path under the module's base path, such as "/" or "/sites". */
   readonly to: string;
-  /** Entries are sorted by order, then by label. */
+  /**
+   * A module's entries are sorted by order, then by label, and stay
+   * together in the rail, where modules keep the panel's order.
+   */
   readonly order?: number;
   /** A permission the user needs to see the entry. */
   readonly permission?: string;
@@ -73,6 +76,12 @@ export interface CommandAction {
   /** A keyboard shortcut, such as "mod+shift+s". */
   readonly shortcut?: string;
   readonly permission?: string;
+  /**
+   * Whether it starts something new, such as a site, a mailbox or a
+   * migration, rather than going to a screen or changing a setting. The
+   * home screen's quick actions offer these, a module's first ones first.
+   */
+  readonly start?: boolean;
   readonly run: (context: CommandContext) => void | Promise<void>;
 }
 
@@ -217,11 +226,20 @@ export interface AssistantHintView extends AssistantHint {
 }
 
 /** What the assistant panel gets from the shell. */
+/**
+ * What a question asks the assistant to do, which decides the model the
+ * assistant's routing picks for it, such as automations for drafting a
+ * workflow.
+ */
+export type AssistantJob = NonNullable<Schemas["AiNewMessage"]["job"]>;
+
 export interface AssistantPanelProps {
   /** A question asked in the command bar, to answer first. */
   readonly question?: string;
   /** Changes whenever a new question is asked, even the same one again. */
   readonly questionId?: number;
+  /** What the question asks the assistant to do; a command when left out. */
+  readonly job?: AssistantJob;
   /**
    * What the question is about, copied from the panel rather than written by
    * the person, such as log lines, which the assistant reads as data.

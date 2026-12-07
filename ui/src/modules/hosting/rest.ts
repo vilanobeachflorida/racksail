@@ -47,6 +47,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["provision"],
       permission: "core.account.create",
+      start: true,
       run: ({ navigate }) => navigate("/hosting/open"),
     },
     {
@@ -55,6 +56,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["package"],
       permission: "hosting.plan.create",
+      start: true,
       run: ({ navigate }) => navigate("/hosting/plans/new"),
     },
     {
