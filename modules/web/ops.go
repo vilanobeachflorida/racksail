@@ -1157,6 +1157,67 @@ var PruneReleases = agent.Register(agent.Def[PruneInput, agent.Result]{
 	},
 })
 
+// ClearReleaseInput names a release a plan is about to build.
+type ClearReleaseInput struct {
+	Site    SiteDir `json:"site" doc:"The site"`
+	Release string  `json:"release" doc:"The release about to be built"`
+}
+
+// Validate checks the input.
+func (in ClearReleaseInput) Validate() error {
+	if err := in.Site.Validate(); err != nil {
+		return err
+	}
+	if !releasePattern.MatchString(in.Release) {
+		return fmt.Errorf("release %q", in.Release)
+	}
+	return nil
+}
+
+// ClearRelease removes what a plan that stopped left of a release before
+// the release is built again. A new release is numbered past those the
+// site's status lists, which a plan that stopped part way doesn't update,
+// so the next plan gets the same number, and the folder left unfinished,
+// as by a build that failed or a release a check refused, would stop it.
+var ClearRelease = agent.Register(agent.Def[ClearReleaseInput, agent.Result]{
+	Name:    "web.ClearRelease",
+	Summary: "Clear what a stopped build left of a release",
+	Description: "Removes the folder of a release about to be built when a build that stopped, or a check that refused the release, " +
+		"left it unfinished, so the release is built again from nothing. A complete release and the live one are left as they are.",
+	Run: func(ctx context.Context, env *agent.Env, in ClearReleaseInput) (agent.Result, error) {
+		files := in.Site.files(env)
+		dir := path.Join(in.Site.Path(), "releases", in.Release)
+		info, err := files.Stat(ctx, dir)
+		if errors.Is(err, system.ErrNotFound) {
+			return agent.Unchanged(), nil
+		}
+		if err != nil {
+			return agent.Result{}, err
+		}
+		if !info.IsDir() {
+			// Not what a build leaves; the step that builds the release
+			// says what is in its way.
+			return agent.Unchanged(), nil
+		}
+		if _, err := files.Stat(ctx, path.Join(dir, ".racksail-release.json")); err == nil {
+			return agent.Unchanged(), nil
+		} else if !errors.Is(err, system.ErrNotFound) {
+			return agent.Result{}, err
+		}
+		if cur, err := files.Stat(ctx, path.Join(in.Site.Path(), "current")); err == nil && cur.IsSymlink() && path.Base(cur.Target) == in.Release {
+			return agent.Unchanged(), nil
+		}
+		effect := system.Effect{Type: system.EffectFile, Action: "delete", Target: dir}
+		if env.Check {
+			return agent.Changed(effect), nil
+		}
+		if err := files.RemoveAll(ctx, dir); err != nil && !errors.Is(err, system.ErrNotFound) {
+			return agent.Result{}, err
+		}
+		return agent.Changed(effect), nil
+	},
+})
+
 // RestartInput restarts a site's units.
 type RestartInput struct {
 	Units []string `json:"units" doc:"The site's units to restart"`

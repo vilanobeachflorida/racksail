@@ -532,8 +532,8 @@ func TestMigrationFromUnraidOverSSH(t *testing.T) {
 
 // Over SSH, a du that can't finish has its paths measured one by one, so
 // a share that takes too long to measure leaves only itself unsized, and
-// the plan names it alone; once two paths alone couldn't be measured
-// either, the scan waits on no more of them.
+// the plan names it alone. While the scan has the time, every path of such
+// a batch is measured again, however many of them du can't finish alone.
 func TestUnraidSharesMeasuredAlone(t *testing.T) {
 	storage := newUnraidStorage()
 	f := newFlowWith(t, "192.0.2.177", fixtures.Unraid(), nil, modulestest.StandIn("storage", capabilities.Storage.Provide(storage)))
@@ -568,7 +568,7 @@ func TestUnraidSharesMeasuredAlone(t *testing.T) {
 			t.Fatal("the scan has no inventory")
 		}
 		for _, w := range inv.Warnings {
-			if strings.Contains(w.Message, "couldn't be measured on the old server, so the plan can't say") {
+			if strings.Contains(w.Message, "couldn't be measured on the old server, so the copies can't check") {
 				return w.Message
 			}
 		}
@@ -585,10 +585,11 @@ func TestUnraidSharesMeasuredAlone(t *testing.T) {
 		t.Errorf("the shares weren't measured together first: %q", measured)
 	}
 
-	// With every share too slow, the scan gives up on them after two.
+	// With every share but backups too slow, each is measured alone, and
+	// the plan names them but not backups.
 	measured = nil
 	slow = []string{"/mnt/user/appdata", "/mnt/user/domains", "/mnt/user/media", "/mnt/user/system"}
-	if msg := unsized(); !strings.Contains(msg, "the share media") || !strings.Contains(msg, "the share system") {
+	if msg := unsized(); !strings.Contains(msg, "the share media") || !strings.Contains(msg, "the share system") || strings.Contains(msg, "backups") {
 		t.Errorf("the plan says %q of what wasn't measured", msg)
 	}
 	alone := 0
@@ -597,8 +598,8 @@ func TestUnraidSharesMeasuredAlone(t *testing.T) {
 			alone++
 		}
 	}
-	if alone != 2 {
-		t.Errorf("%d slow shares were measured alone, want 2: %q", alone, measured)
+	if alone != len(slow) {
+		t.Errorf("%d slow shares were measured alone, want %d: %q", alone, len(slow), measured)
 	}
 }
 
@@ -759,4 +760,70 @@ func TestMigrationFromUnraidFindsSharesOnTheDisks(t *testing.T) {
 		t.Errorf("the shares module imported %v", got)
 	}
 	f.act(t, id, ActionFinish, nil)
+}
+
+// Once the first sync mounted the old disks, a place whose disk didn't
+// mount, which leaves its mount point empty, or that can't be read at all
+// says nothing of the shares: scans and syncs go on, the shares come over
+// where their settings keep them rather than without their files, and the
+// plan says which places weren't listed and why.
+func TestMigrationFromUnraidWithPlacesThatCantBeListed(t *testing.T) {
+	ctx := context.Background()
+	storage := newUnraidStorage()
+	shares := shareImporter{&importer{types: []capabilities.ItemType{capabilities.ItemShareUser, capabilities.ItemShare}}}
+	f := newFlowWith(t, "192.0.2.154", fixtures.CWP(), nil,
+		modulestest.StandIn("storage", capabilities.Storage.Provide(storage)), modulestest.StandIn("shares", capabilities.Archive.Provide(shares)))
+	f.TurnOn(t, "storage")
+	f.TurnOn(t, "shares")
+	seedUnraid(t, f)
+	putFile(t, f, "/mnt/racksail/array-disk3/backups/old.tar", []byte("a backup"))
+	id := createUnraidMigration(t, f, source.Settings{
+		Mounted: &source.MountedSettings{Path: "/mnt/flash"}, Options: map[string]string{unraid.OptionParity: "NEWPAR01"},
+	}, nil)
+	warned := func(words ...string) bool {
+		return slices.ContainsFunc(f.get(t, id).Status.Plan.Warnings, func(w Warning) bool {
+			for _, s := range words {
+				if !strings.Contains(w.Message, s) {
+					return false
+				}
+			}
+			return true
+		})
+	}
+	f.act(t, id, ActionScan, nil)
+	f.act(t, id, ActionSync, nil)
+
+	files := f.Machine.Backend().Files
+	for _, dir := range []string{"/mnt/racksail/cache", "/mnt/racksail/array-disk3"} {
+		if err := files.RemoveAll(ctx, dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := files.Mkdir(ctx, "/mnt/racksail/cache", 0o755, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	f.act(t, id, ActionScan, nil)
+	if !warned("The pool cache mounted here wasn't listed", "its disk didn't mount") || !warned("The array's disk3 mounted here wasn't listed", "couldn't be read") ||
+		warned("has no folder on the old disks") {
+		t.Fatalf("warned as %+v", f.get(t, id).Status.Plan.Warnings)
+	}
+	appdata := slices.IndexFunc(f.get(t, id).Status.Inventory.Items, func(it capabilities.ArchiveItem) bool { return it.Key == "share:appdata" })
+	if appdata < 0 || len(f.get(t, id).Status.Inventory.Items[appdata].Data) == 0 {
+		t.Errorf("appdata comes over without its files: %+v", f.get(t, id).Status.Inventory.Items)
+	}
+	// A sync then copies what it can reach and says which copies failed,
+	// and once the disks are back, scanning and syncing again brings
+	// everything.
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: KindMigration, ID: id, Action: ActionSync}}})
+	f.Settle(t)
+	if failed := f.get(t, id).Status.Failed; !strings.Contains(failed, "copies failed") {
+		t.Errorf("the sync failed with %q", failed)
+	}
+	seedUnraid(t, f)
+	putFile(t, f, "/mnt/racksail/array-disk3/backups/old.tar", []byte("a backup"))
+	f.act(t, id, ActionScan, nil)
+	if warned("The pool cache mounted here wasn't listed") || warned("The array's disk3 mounted here wasn't listed") {
+		t.Errorf("warned as %+v", f.get(t, id).Status.Plan.Warnings)
+	}
+	f.act(t, id, ActionSync, nil)
 }

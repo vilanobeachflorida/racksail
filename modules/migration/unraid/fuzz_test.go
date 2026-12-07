@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/xml"
+	"maps"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -40,6 +42,41 @@ func FuzzParseCfg(f *testing.F) {
 		kernelArgs(data)
 		parseUsers(data)
 		parseSizes(data)
+	})
+}
+
+// What find prints of the top of /mnt/user lists only names an entry
+// there could have, lists the shares only beside a folder, and reads the
+// same once printed again as find prints it.
+func FuzzParseTop(f *testing.F) {
+	f.Add([]byte("d /mnt/user/media\x00f /mnt/user/notes.txt\x00d /mnt/user/TV Shows\x00l /mnt/user/link\x00d /mnt/user/media/deeper\x00"))
+	f.Add([]byte("d /mnt/user/..\x00d /mnt/user/\x00f /mnt/user/.\x00d /mnt//user/x\x00d /mnt/./user/y\x00d\x00 /mnt/user/z\x00d /mnt/user/a\nb"))
+	f.Fuzz(func(t *testing.T, out []byte) {
+		folders, loose := parseTop(out)
+		if folders == nil || loose == nil {
+			if folders != nil || loose != nil {
+				t.Fatalf("listed %q and %q", folders, loose)
+			}
+			return
+		}
+		if len(folders) != 1 || len(loose) != 1 || len(folders[userPlace]) == 0 {
+			t.Fatalf("listed %q and %q", folders, loose)
+		}
+		var again []byte
+		for kind, names := range map[string][]string{"d": folders[userPlace], "f": loose[userPlace]} {
+			if !slices.IsSorted(names) {
+				t.Fatalf("listed %q out of order", names)
+			}
+			for _, name := range names {
+				if !folderName(name) {
+					t.Fatalf("listed %q, which no entry of /mnt/user is called", name)
+				}
+				again = append(again, kind+" "+userDir+"/"+name+"\x00"...)
+			}
+		}
+		if f, l := parseTop(again); !maps.EqualFunc(f, folders, slices.Equal) || !maps.EqualFunc(l, loose, slices.Equal) {
+			t.Fatalf("listed %q and %q, then %q and %q", folders, loose, f, l)
+		}
 	})
 }
 

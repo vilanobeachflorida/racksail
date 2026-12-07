@@ -38,7 +38,7 @@ Slow requests are those slower than a second, or what the module's settings or t
 
 A database server is measured with its engine's own status: `mariadb-admin` or `mysqladmin` for the MySQL family, the statistics views for PostgreSQL, `INFO` for Valkey and the statistics of Memcached. That gives its connections against its limit, its queries a second, its buffer's hit rate, how much it writes temporary tables to disk, and for caches their hit rate, memory and evictions. The slow queries the databases module collects from each server's slow log, with the indexes that would help them, are what the rules read for slow queries.
 
-Measurements are kept for 14 days unless the settings say otherwise. **Measure now** on a site's or server's **Performance** tab measures it at once rather than at the next round, and says what went wrong when it couldn't be measured.
+Measurements are kept for 14 days unless the settings say otherwise. **Measure now** on a site's or server's **Performance** tab measures it at once rather than at the next round, and says what went wrong when it couldn't be measured. Anyone who may see a site's or server's performance can press it, and since measuring runs programs in the site's PHP pool or on the server, each is measured this way at most once a minute: pressing it again sooner says how long to wait.
 
 ## Suggestions
 

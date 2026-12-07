@@ -326,10 +326,14 @@ func TestParseTop(t *testing.T) {
 	if !slices.Equal(folders[userPlace], []string{"TV Shows", "media"}) || !slices.Equal(loose[userPlace], []string{"link", "notes.txt"}) {
 		t.Errorf("listed %q and %q", folders, loose)
 	}
-	for _, out := range []string{"", "f /mnt/user/notes.txt\x00"} {
+	// What find never prints of an entry of /mnt/user is none.
+	for _, out := range []string{"", "f /mnt/user/notes.txt\x00", "d /mnt/user/..\x00d /mnt/user/.\x00d /mnt/user/\x00d /mnt//user/x\x00d /mnt/user/x/\x00"} {
 		if folders, loose := parseTop([]byte(out)); folders != nil || loose != nil {
 			t.Errorf("%q lists %q and %q", out, folders, loose)
 		}
+	}
+	if _, loose := parseTop([]byte("d /mnt/user/media\x00f /mnt/user/..\x00l /mnt/user/\x00")); len(loose[userPlace]) != 0 {
+		t.Errorf("listed %q at the top", loose)
 	}
 	// A server read that way is told its shares weren't all found.
 	f := fixtureFiles(t)

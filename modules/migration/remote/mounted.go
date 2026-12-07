@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -90,19 +91,33 @@ func (in ListMountedInput) Validate() error {
 	return checkRel(in.Path)
 }
 
+// ListMountedOutput is what a mounted directory holds.
+type ListMountedOutput struct {
+	ListArchiveOutput
+	// MountPoint says a filesystem is mounted at the directory listed.
+	// Where a disk should be mounted and isn't, the directory is an empty
+	// folder of the filesystem above it, which says nothing of the disk.
+	MountPoint bool `json:"mountPoint,omitempty" doc:"Whether a filesystem is mounted at the directory listed"`
+}
+
 // ListMounted lists a directory mounted on this server.
-var ListMounted = agent.Register(agent.Def[ListMountedInput, ListArchiveOutput]{
-	Name:        "migration.ListMounted",
-	Summary:     "List a mounted source's directory",
-	Description: "Lists a directory of a source mounted on this server, such as the old server's disk, without following links.",
-	Effects:     func(ListMountedInput) []system.Effect { return nil },
-	Run: func(ctx context.Context, env *agent.Env, in ListMountedInput) (ListArchiveOutput, error) {
-		var out ListArchiveOutput
+var ListMounted = agent.Register(agent.Def[ListMountedInput, ListMountedOutput]{
+	Name:    "migration.ListMounted",
+	Summary: "List a mounted source's directory",
+	Description: "Lists a directory of a source mounted on this server, such as the old server's disk, without following links, " +
+		"and says whether a filesystem is mounted at it.",
+	Effects: func(ListMountedInput) []system.Effect { return nil },
+	Run: func(ctx context.Context, env *agent.Env, in ListMountedInput) (ListMountedOutput, error) {
+		var out ListMountedOutput
 		tree, err := openMounted(ctx, env, in.Root)
 		if err != nil {
 			return out, err
 		}
 		defer tree.Close()
+		if mounts, err := env.System.Mounts.List(ctx); err == nil {
+			dir := path.Join(in.Root, in.Path)
+			out.MountPoint = slices.ContainsFunc(mounts, func(mt system.Mount) bool { return mt.Target == dir })
+		}
 		start := in.Path
 		if start == "" {
 			start = "."
@@ -233,9 +248,10 @@ type CopyMountedInput struct {
 	// the source no longer has.
 	Directory bool     `json:"directory,omitempty" doc:"Whether a directory's contents are mirrored"`
 	Exclude   []string `json:"exclude,omitempty" doc:"Patterns of what is left out"`
-	// MaxBytes stops a copy that would take more than the room the
-	// migration has.
-	MaxBytes int64 `json:"maxBytes" minimum:"1" doc:"The most the copy writes, in bytes"`
+	// MaxBytes is the room the copy has on the disk it writes to. What
+	// the copies it replaces and the files it removes give back counts,
+	// so a copy again may write more than this.
+	MaxBytes int64 `json:"maxBytes" minimum:"1" doc:"The most the copy may add to the disk it writes to, in bytes"`
 }
 
 // Validate implements agent.Input.
@@ -246,8 +262,8 @@ func (in CopyMountedInput) Validate() error {
 	if err := checkRel(in.Path); err != nil {
 		return err
 	}
-	if in.MaxBytes <= 0 || in.MaxBytes > MaxExtractBytes {
-		return fmt.Errorf("a copy writes 1 to %d bytes", int64(MaxExtractBytes))
+	if in.MaxBytes <= 0 || in.MaxBytes > MaxCopyBytes {
+		return fmt.Errorf("a copy has 1 to %d bytes of room", int64(MaxCopyBytes))
 	}
 	if err := checkExcludes(in.Exclude); err != nil {
 		return err
@@ -270,7 +286,10 @@ var CopyMounted = agent.Register(agent.Def[CopyMountedInput, CopyStats]{
 	Summary: "Copy files from a mounted source",
 	Description: "Copies a directory or file of a source mounted on this server, such as the old server's disk, into a migration's staging " +
 		"directory as the migration's own user, never following a link: links that stay inside are kept as links, the rest left out with " +
-		"devices and pipes, and set-ID bits dropped. Copying again only copies what changed, and removes what the source no longer has.",
+		"devices and pipes. Files and directories keep their permissions, as rsync's copies do, without set-ID and sticky bits and always " +
+		"open to their owner. Copying again only copies what changed, brings the permissions of the rest up to date, and removes what " +
+		"the source no longer has. A copy that would add more to the disk than the room it is given, with what the copies it replaced " +
+		"and the files it removed gave back, stops before the file that would take it past.",
 	Effects: func(in CopyMountedInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "copy", Target: in.Dest, Source: path.Join(in.Root, in.Path)}}
 	},
@@ -302,8 +321,12 @@ var CopyMounted = agent.Register(agent.Def[CopyMountedInput, CopyStats]{
 			return st, err
 		}
 		defer dst.Close()
-		c := &mountedCopy{ctx: ctx, src: src, dst: dst, owner: system.Owner{User: User}, exclude: in.Exclude, left: in.MaxBytes, st: &st}
+		c := &mountedCopy{
+			ctx: ctx, src: src, dst: dst, owner: system.Owner{User: User}, exclude: in.Exclude, st: &st,
+			room: &copyRoom{room: in.MaxBytes, measure: diskUse(ctx, env, in.Dest)},
+		}
 		c.times, _ = dst.(system.TreeTimes)
+		c.modes, _ = dst.(system.TreeModes)
 		if !in.Directory {
 			if info.Mode.Type() != 0 {
 				return st, fmt.Errorf("%s isn't a file", path.Join(in.Root, in.Path))
@@ -313,7 +336,7 @@ var CopyMounted = agent.Register(agent.Def[CopyMountedInput, CopyStats]{
 		if !info.IsDir() {
 			return st, fmt.Errorf("%s isn't a directory", path.Join(in.Root, in.Path))
 		}
-		if err := c.ensureDir(destName); err != nil {
+		if err := c.ensureDir(destName, dirMode(info)); err != nil {
 			return st, err
 		}
 		if err := c.dir(from, destName, ""); err != nil {
@@ -329,11 +352,32 @@ type mountedCopy struct {
 	src, dst system.Tree
 	owner    system.Owner
 	exclude  []string
-	left     int64
+	room     *copyRoom
 	st       *CopyStats
 	// times keeps files' and directories' modification times, as rsync -a
 	// does, when the staging tree can.
 	times system.TreeTimes
+	// modes brings the permissions of what an earlier copy made up to the
+	// source's, when the staging tree can.
+	modes system.TreeModes
+}
+
+// dirMode and fileMode are the permissions a copy gives what it makes:
+// the source's, as rsync's --perms with --chmod=ug-s,a-t keeps them, and
+// the owner's to read and write, which the migration's user is until the
+// owners are kept and needs to be to copy again. A directory made 0700
+// would keep out an app whose user isn't its owner, as one Docker made
+// root's holding files of 99:100.
+func dirMode(src system.FileInfo) fs.FileMode  { return src.Perm() | 0o700 }
+func fileMode(src system.FileInfo) fs.FileMode { return src.Perm() | 0o600 }
+
+// keepMode gives what is there the permissions the source's has now.
+func (c *mountedCopy) keepMode(name string, cur system.FileInfo, perm fs.FileMode) error {
+	const bits = fs.ModePerm | fs.ModeSticky | fs.ModeSetuid | fs.ModeSetgid
+	if c.modes == nil || cur.Mode&bits == perm {
+		return nil
+	}
+	return c.modes.SetMode(name, perm)
 }
 
 func (c *mountedCopy) keepTime(name string, t time.Time) error {
@@ -356,17 +400,17 @@ func (c *mountedCopy) same(cur, src system.FileInfo) bool {
 	return !cur.ModTime.Before(src.ModTime)
 }
 
-func (c *mountedCopy) ensureDir(name string) error {
+func (c *mountedCopy) ensureDir(name string, perm fs.FileMode) error {
 	info, err := c.dst.Lstat(name)
 	if err == nil && info.IsDir() {
-		return nil
+		return c.keepMode(name, info, perm)
 	}
 	if err == nil {
 		if err := c.dst.Remove(name); err != nil {
 			return err
 		}
 	}
-	if err := c.dst.Mkdir(name, 0o700, c.owner); err != nil && !errors.Is(err, system.ErrExists) {
+	if err := c.dst.Mkdir(name, perm, c.owner); err != nil && !errors.Is(err, system.ErrExists) {
 		return err
 	}
 	return nil
@@ -393,7 +437,7 @@ func (c *mountedCopy) dir(from, to, rel string) error {
 		switch {
 		case f.IsDir():
 			keep[base] = true
-			if err := c.ensureDir(d); err != nil {
+			if err := c.ensureDir(d, dirMode(f)); err != nil {
 				return err
 			}
 			if err := c.dir(s, d, r); err != nil {
@@ -443,20 +487,26 @@ func (c *mountedCopy) dir(from, to, rel string) error {
 func (c *mountedCopy) file(from, to string, info system.FileInfo, alone bool) error {
 	c.st.Files++
 	c.st.Bytes += info.Size
-	if cur, err := c.dst.Lstat(to); err == nil && c.same(cur, info) {
-		return nil
+	cur, err := c.dst.Lstat(to)
+	if err == nil && c.same(cur, info) {
+		return c.keepMode(to, cur, fileMode(info))
 	}
-	if cur, err := c.dst.Lstat(to); err == nil && cur.Mode.Type() != 0 {
+	// The copy there goes once the new one takes its place; anything else
+	// goes first.
+	var replaced int64
+	if err == nil && cur.Mode.Type() == 0 {
+		replaced = cur.Size
+	} else if err == nil {
 		if err := c.removeAll(to); err != nil {
 			return err
 		}
 	}
-	c.left -= info.Size
-	if c.left < 0 {
-		return fmt.Errorf("the copy takes more than the room the migration has: %w", errExpands)
+	if !c.room.take(info.Size) {
+		return fmt.Errorf("copying %s: %w", from, errPastRoom)
 	}
 	r, err := c.src.Open(from)
 	if err != nil {
+		c.room.give(info.Size)
 		if alone {
 			return err
 		}
@@ -468,9 +518,12 @@ func (c *mountedCopy) file(from, to string, info system.FileInfo, alone bool) er
 		return nil
 	}
 	defer r.Close()
-	if _, err := c.dst.Create(to, r, fs.FileMode(info.Perm())|0o600, c.owner); err != nil {
+	n, err := c.dst.Create(to, r, fileMode(info), c.owner)
+	if err != nil {
 		return fmt.Errorf("copying %s: %w", from, err)
 	}
+	// A file that grew while it was read takes what it wrote.
+	c.room.give(info.Size - n + replaced)
 	if err := c.keepTime(to, info.ModTime); err != nil {
 		return fmt.Errorf("copying %s: %w", from, err)
 	}
@@ -478,7 +531,8 @@ func (c *mountedCopy) file(from, to string, info system.FileInfo, alone bool) er
 	return nil
 }
 
-// removeAll removes a name of the staging tree and what is below it.
+// removeAll removes a name of the staging tree and what is below it, and
+// gives the room its files took back.
 func (c *mountedCopy) removeAll(name string) error {
 	info, err := c.dst.Lstat(name)
 	if err != nil {
@@ -495,7 +549,13 @@ func (c *mountedCopy) removeAll(name string) error {
 			}
 		}
 	}
-	return c.dst.Remove(name)
+	if err := c.dst.Remove(name); err != nil {
+		return err
+	}
+	if info.Mode.Type() == 0 {
+		c.room.give(info.Size)
+	}
+	return nil
 }
 
 // Mounted is a source's directory mounted on this server.
@@ -527,6 +587,14 @@ func (m *Mounted) opts() agent.CallOptions { return agent.CallOptions{Owner: m.o
 func (m *Mounted) List(ctx context.Context, dir string, depth int) ([]ArchiveEntry, bool, error) {
 	out, err := ListMounted.Call(ctx, m.client, ListMountedInput{Root: m.root, Path: dir, Depth: depth}, m.opts())
 	return out.Entries, out.Truncated, err
+}
+
+// ListTop returns what is at the top of the root, whether there is more
+// than it lists, and whether a filesystem is mounted at the root, as it
+// isn't where a disk didn't mount.
+func (m *Mounted) ListTop(ctx context.Context) (entries []ArchiveEntry, truncated, mountPoint bool, err error) {
+	out, err := ListMounted.Call(ctx, m.client, ListMountedInput{Root: m.root}, m.opts())
+	return out.Entries, out.Truncated, out.MountPoint, err
 }
 
 // ReadFiles reads files below the root, each up to max bytes (8 MiB when

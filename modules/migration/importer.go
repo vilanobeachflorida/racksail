@@ -240,17 +240,19 @@ func (r reacher) Mount(ctx context.Context, p string) (*remote.Mounted, error) {
 }
 
 // places opens where the storage module mounted the places of the
-// source's pools for the migration.
-func (o *opened) places(ctx context.Context) (map[string]*remote.Mounted, error) {
-	out := map[string]*remote.Mounted{}
+// source's pools for the migration, and says why it couldn't open those it
+// leaves out.
+func (o *opened) places(ctx context.Context) (map[string]*remote.Mounted, map[string]error) {
+	out, failed := map[string]*remote.Mounted{}, map[string]error{}
 	for place, dir := range o.mig.Status.Mounts {
 		m, err := remote.OpenMounted(ctx, o.m.services().Agent, o.mig.ID, dir)
 		if err != nil {
-			return nil, err
+			failed[place] = err
+			continue
 		}
 		out[place] = m
 	}
-	return out, nil
+	return out, failed
 }
 
 // dialer connects to sources' hosts at an address that isn't this

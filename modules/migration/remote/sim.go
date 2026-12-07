@@ -6,6 +6,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/netip"
@@ -1045,17 +1046,32 @@ func (s *SimSource) du(args []string) SimOutput {
 }
 
 // simRsync copies from a simulated source into the machine, as rsync over
-// ssh would, and prints its statistics.
+// ssh would, and prints its statistics. With --out-format, it prints a
+// line of rsyncItems before each file it writes and each directory it
+// makes, on the output the agent reads as it is written, and stops when
+// the agent stops reading it, as rsync stops when it is killed.
 func simRsync(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
 	var rsh, as string
 	var excludes []string
-	dry := false
+	var items strings.Builder
+	var emit func(item string, size int64) error
 	i := 0
 	for ; i < len(cmd.Args) && cmd.Args[i] != "--"; i++ {
 		a := cmd.Args[i]
 		switch {
-		case a == "--dry-run":
-			dry = true
+		case strings.HasPrefix(a, "--out-format="):
+			if f := strings.TrimPrefix(a, "--out-format="); f != rsyncItems {
+				return fail(1, "rsync: unexpected output format %q", f), nil
+			}
+			emit = func(item string, size int64) error {
+				line := item + " " + strconv.FormatInt(size, 10) + "\n"
+				if cmd.Stdout == nil {
+					items.WriteString(line)
+					return nil
+				}
+				_, err := io.WriteString(cmd.Stdout, line)
+				return err
+			}
 		case strings.HasPrefix(a, "--rsh="):
 			rsh = strings.TrimPrefix(a, "--rsh=")
 		case strings.HasPrefix(a, "--exclude="):
@@ -1101,16 +1117,23 @@ func simRsync(ctx context.Context, m *sim.Machine, cmd system.Command) (system.O
 		return fail(12, "runuser: may not be used by non-root users"), nil
 	}
 	// What the user rsync reads as can't read stays behind, as on a real
-	// server: a file asked for alone fails the copy, though not its dry
-	// run, which doesn't open it.
-	if !strings.HasSuffix(src, "/") && !dry && !source.readable(as, src) {
+	// server: a file asked for alone fails the copy.
+	if !strings.HasSuffix(src, "/") && !source.readable(as, src) {
 		return fail(23, "rsync: [sender] send_files failed to open \"%s\": Permission denied (13)", src), nil
 	}
-	stats, denied, err := source.copyTo(ctx, m.Backend().Files, as, src, dest, excludes, dry)
+	if emit == nil {
+		emit = func(string, int64) error { return nil }
+	}
+	stats, denied, err := source.copyTo(ctx, m.Backend().Files, as, src, dest, excludes, emit)
+	var stopped *stoppedError
+	if errors.As(err, &stopped) {
+		return system.Output{}, stopped.err
+	}
 	if err != nil {
 		return fail(23, "rsync: %v", err), nil
 	}
 	var b strings.Builder
+	b.WriteString(items.String())
 	fmt.Fprintf(&b, "\nNumber of files: %d (reg: %d, dir: %d)\n", stats.Files, stats.Files-stats.dirs, stats.dirs)
 	fmt.Fprintf(&b, "Number of regular files transferred: %d\n", stats.Transferred)
 	fmt.Fprintf(&b, "Total file size: %d bytes\n", stats.Bytes)
@@ -1131,6 +1154,12 @@ type copyStats struct {
 	dirs int64
 }
 
+// stoppedError is a simulated copy whose output was no longer read, which
+// kills rsync.
+type stoppedError struct{ err error }
+
+func (e *stoppedError) Error() string { return "stopped: " + e.err.Error() }
+
 func excluded(rel string, patterns []string) bool {
 	for _, p := range patterns {
 		p = strings.TrimSuffix(strings.TrimPrefix(p, "/"), "/")
@@ -1147,9 +1176,15 @@ func excluded(rel string, patterns []string) bool {
 // copyTo mirrors src, a directory's contents when it ends with a slash,
 // into dest on the machine, owned by User, read on the source as as: what
 // that user can't read stays behind, and denied says what rsync would
-// have said of each. A dry run writes nothing and says what a copy would
-// bring.
-func (s *SimSource) copyTo(ctx context.Context, files system.Files, as, src, dest string, excludes []string, dry bool) (st copyStats, denied []string, err error) {
+// have said of each. emit is told of each file before it is written and
+// each directory made, and stops the copy when it fails.
+func (s *SimSource) copyTo(ctx context.Context, files system.Files, as, src, dest string, excludes []string, emit func(item string, size int64) error) (st copyStats, denied []string, err error) {
+	announce := func(item string, size int64) error {
+		if err := emit(item, size); err != nil {
+			return &stoppedError{err}
+		}
+		return nil
+	}
 	owner := system.Owner{User: User}
 	directory := strings.HasSuffix(src, "/")
 	given := strings.TrimSuffix(src, "/")
@@ -1165,10 +1200,15 @@ func (s *SimSource) copyTo(ctx context.Context, files system.Files, as, src, des
 		st.Files, st.Bytes = 1, int64(len(data))
 		old, err := files.ReadFile(ctx, dest, int64(len(data))+1)
 		if err != nil || !bytes.Equal(old, data) {
-			if !dry {
-				if err := files.WriteFile(ctx, dest, data, 0o600, owner); err != nil {
-					return st, nil, err
-				}
+			item := ">f.st......"
+			if err != nil {
+				item = ">f+++++++++"
+			}
+			if err := announce(item, int64(len(data))); err != nil {
+				return st, nil, err
+			}
+			if err := files.WriteFile(ctx, dest, data, 0o600, owner); err != nil {
+				return st, nil, err
 			}
 			st.Transferred, st.Sent = 1, int64(len(data))
 		}
@@ -1176,9 +1216,8 @@ func (s *SimSource) copyTo(ctx context.Context, files system.Files, as, src, des
 	}
 	// rsync runs as User, which writes in no directory of the copy that
 	// another owns, such as one given the owners it has on the source.
-	// A dry run writes nowhere.
 	writable := func(dir string) error {
-		if dry || dir != dest && !strings.HasPrefix(dir, dest+"/") {
+		if dir != dest && !strings.HasPrefix(dir, dest+"/") {
 			return nil
 		}
 		if info, err := files.Stat(ctx, dir); err == nil && info.Owner != User {
@@ -1187,10 +1226,13 @@ func (s *SimSource) copyTo(ctx context.Context, files system.Files, as, src, des
 		return nil
 	}
 	ensureDir := func(p string) error {
-		if info, err := files.Stat(ctx, p); dry || err == nil && info.IsDir() {
+		if info, err := files.Stat(ctx, p); err == nil && info.IsDir() {
 			return nil
 		}
 		if err := writable(path.Dir(p)); err != nil {
+			return err
+		}
+		if err := announce("cd+++++++++", 4096); err != nil {
 			return err
 		}
 		return files.Mkdir(ctx, p, 0o755, owner)
@@ -1210,9 +1252,7 @@ func (s *SimSource) copyTo(ctx context.Context, files system.Files, as, src, des
 			}
 			return nil
 		}
-		// A dry run lists a file without opening it, so only a directory
-		// it can't read is denied.
-		if !s.readable(as, p) && (d.IsDir() || !dry) {
+		if !s.readable(as, p) {
 			if d.IsDir() {
 				denied = append(denied, "rsync: [sender] opendir \""+given+"/"+rel+"\" failed: Permission denied (13)")
 				return fs.SkipDir
@@ -1240,22 +1280,25 @@ func (s *SimSource) copyTo(ctx context.Context, files system.Files, as, src, des
 		if err == nil && bytes.Equal(old, data) {
 			return nil
 		}
-		st.Transferred++
-		st.Sent += int64(len(data))
-		if dry {
-			return nil
+		item := ">f.st......"
+		if err != nil {
+			item = ">f+++++++++"
 		}
 		if err := writable(path.Dir(target)); err != nil {
 			return err
 		}
+		if err := announce(item, int64(len(data))); err != nil {
+			return err
+		}
+		st.Transferred++
+		st.Sent += int64(len(data))
 		return files.WriteFile(ctx, target, data, info.Mode().Perm()&0o777, owner)
 	})
 	if err != nil {
 		return st, nil, err
 	}
-	// rsync deletes nothing after a file it couldn't read, nor in a dry
-	// run.
-	if len(denied) > 0 || dry {
+	// rsync deletes nothing after a file it couldn't read.
+	if len(denied) > 0 {
 		return st, denied, nil
 	}
 	// What the source no longer has goes, as --delete does.

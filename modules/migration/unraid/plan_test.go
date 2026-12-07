@@ -4,17 +4,20 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/docs/site"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 )
 
@@ -219,6 +222,189 @@ func TestDuBatches(t *testing.T) {
 	slices.Sort(all)
 	if want := []string{"/mnt/cache/appdata/pihole/etc", "/mnt/user/appdata", "/mnt/user/appdata/plex", "/mnt/user/appdata/plex/db", "/mnt/user/media", "/mnt/user/media2"}; !slices.Equal(all, want) {
 		t.Errorf("measured %q, want %q", all, want)
+	}
+}
+
+// A share du can't finish in the time a command has, as one of millions
+// of files, leaves only itself unsized: once every batch is measured, the
+// others of its batch are measured each on its own, while the scan has
+// the time, so the copies can still check the room they need. Without
+// that time, the batch stays unsized rather than the scan running out of
+// it.
+func TestMeasureLeavesUnsizedOnlyWhatDuCantFinish(t *testing.T) {
+	var paths []string
+	for i := range 2*duBatch + 3 {
+		paths = append(paths, fmt.Sprintf("/mnt/user/share%02d", i))
+	}
+	slow := map[string]bool{"/mnt/user/share03": true, "/mnt/user/share07": true, "/mnt/user/share41": true}
+	var calls [][]string
+	du := func(_ context.Context, batch []string) (map[string]int64, error) {
+		calls = append(calls, batch)
+		out := map[string]int64{}
+		for _, p := range batch {
+			if slow[p] {
+				return nil, context.DeadlineExceeded
+			}
+			out[p] = int64(len(p))
+		}
+		return out, nil
+	}
+	sizes, err := measurePaths(context.Background(), [][]string{paths}, du)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range paths {
+		if _, ok := sizes[p]; ok == slow[p] {
+			t.Errorf("%s sized %v", p, ok)
+		}
+	}
+	if len(calls) != 3+duBatch+3 {
+		t.Errorf("du ran %d times", len(calls))
+	}
+	for i, c := range calls {
+		if (i < 3) != (len(c) > 1) {
+			t.Errorf("du %d measured %d paths: every batch is measured before a path again", i, len(c))
+		}
+	}
+
+	calls = nil
+	ctx, cancel := context.WithTimeout(context.Background(), duRetryRoom+remote.RunTimeout-time.Minute)
+	defer cancel()
+	if sizes, err = measurePaths(ctx, [][]string{paths}, du); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 3 || len(sizes) != duBatch {
+		t.Errorf("short of time, du ran %d times and sized %d", len(calls), len(sizes))
+	}
+}
+
+// clockContext has its deadline on the clock tests set rather than the
+// wall's.
+type clockContext struct {
+	context.Context
+	deadline time.Time
+}
+
+func (c clockContext) Deadline() (time.Time, bool) { return c.deadline, true }
+
+func (c clockContext) Err() error {
+	if now().Before(c.deadline) {
+		return nil
+	}
+	return context.DeadlineExceeded
+}
+
+// Measuring paths again never takes the time the batches still to come
+// need: with every batch of a large server holding a share du can't
+// finish, each batch takes as long as a command may, and the scan still
+// measures them all and keeps the time it needs after them, measuring
+// again only what fits in the rest.
+func TestMeasureKeepsTheTimeOfTheBatchesToCome(t *testing.T) {
+	start := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	clock := start
+	defer func(old func() time.Time) { now = old }(now)
+	now = func() time.Time { return clock }
+
+	var paths []string
+	slow := map[string]bool{}
+	for i := range 8 * duBatch {
+		paths = append(paths, fmt.Sprintf("/mnt/user/share%03d", i))
+		if i%duBatch == 3 {
+			slow[paths[i]] = true
+		}
+	}
+	batches, again := 0, 0
+	du := func(ctx context.Context, batch []string) (map[string]int64, error) {
+		if len(batch) > 1 {
+			batches++
+		} else {
+			again++
+		}
+		took := time.Minute
+		if slices.ContainsFunc(batch, func(p string) bool { return slow[p] }) {
+			took = remote.RunTimeout
+		}
+		clock = clock.Add(took)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if took == remote.RunTimeout {
+			return nil, context.DeadlineExceeded
+		}
+		out := map[string]int64{}
+		for _, p := range batch {
+			out[p] = 1
+		}
+		return out, nil
+	}
+	ctx := clockContext{Context: context.Background(), deadline: start.Add(2 * time.Hour)}
+	sizes, err := measurePaths(ctx, [][]string{paths}, du)
+	if err != nil {
+		t.Fatalf("the scan ran out of time measuring: %v", err)
+	}
+	if batches != 8 {
+		t.Errorf("du measured %d batches of 8", batches)
+	}
+	if left := ctx.deadline.Sub(clock); left < duRetryRoom {
+		t.Errorf("measuring left the scan %s", left)
+	}
+	// The batches took 80 minutes of the 120, which leaves one path the
+	// time to be measured again.
+	if again != 1 || len(sizes) != 1 {
+		t.Errorf("du measured %d paths again and sized %d", again, len(sizes))
+	}
+
+	// With the time, the paths of every batch are measured again, but for
+	// those du can't finish alone.
+	clock, batches, again = start, 0, 0
+	ctx.deadline = start.Add(6 * time.Hour)
+	if sizes, err = measurePaths(ctx, [][]string{paths}, du); err != nil {
+		t.Fatal(err)
+	}
+	if again != len(paths) || len(sizes) != len(paths)-len(slow) {
+		t.Errorf("with six hours, du measured %d paths again and sized %d", again, len(sizes))
+	}
+
+	// The apps' folders and the VMs' disk images are measured before the
+	// shares, each in batches of their own, but none of them again before
+	// every share's batch had its du: here measuring them again would have
+	// left the shares' batches less time than they take.
+	var others, shares []string
+	for i := range 2 * duBatch {
+		others = append(others, fmt.Sprintf("/mnt/cache/appdata/app%03d", i))
+		if i%duBatch == 3 {
+			slow[others[i]] = true
+		}
+	}
+	shares = paths[:5*duBatch]
+	var order []string
+	clock, batches, again = start, 0, 0
+	ctx.deadline = start.Add(2 * time.Hour)
+	traced := func(ctx context.Context, batch []string) (map[string]int64, error) {
+		kind := "share"
+		if strings.HasPrefix(batch[0], "/mnt/cache/") {
+			kind = "app"
+		}
+		if len(batch) == 1 {
+			kind += " again"
+		}
+		order = append(order, kind)
+		return du(ctx, batch)
+	}
+	if sizes, err = measurePaths(ctx, [][]string{others, shares}, traced); err != nil {
+		t.Fatalf("the scan ran out of time measuring the shares: %v", err)
+	}
+	if want := []string{"app", "app", "share", "share", "share", "share", "share"}; len(order) < len(want) || !slices.Equal(order[:len(want)], want) {
+		t.Errorf("du measured %q", order)
+	}
+	if left := ctx.deadline.Sub(clock); left < duRetryRoom {
+		t.Errorf("measuring left the scan %s", left)
+	}
+	// The time left measures the first apps' paths again, up to the slow
+	// one, and no share's.
+	sized := slices.Sorted(maps.Keys(sizes))
+	if again != 4 || order[len(order)-1] != "app again" || !slices.Equal(sized, others[:3]) {
+		t.Errorf("du measured %q and sized %q", order, sized)
 	}
 }
 

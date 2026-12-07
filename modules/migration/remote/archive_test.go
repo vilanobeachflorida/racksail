@@ -179,11 +179,12 @@ func TestExtract(t *testing.T) {
 	}
 
 	// Again, into a directory holding what an earlier copy left: it is
-	// what the archive has, and nothing else.
+	// what the archive has, and nothing else. The room a copy is given
+	// on a disk of many TiB holds an extraction to the most one writes.
 	if err := files.WriteFile(ctx, site+"/stale.html", []byte("old"), 0o600, system.Owner{User: remote.User}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Extract(ctx, []remote.ExtractMember{{Path: "home/acme/public_html", Dest: site, Directory: true}}, 1<<20); err != nil {
+	if _, err := a.Extract(ctx, []remote.ExtractMember{{Path: "home/acme/public_html", Dest: site, Directory: true}}, 12<<40); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := files.Stat(ctx, site+"/stale.html"); err == nil {

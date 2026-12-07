@@ -58,6 +58,10 @@ const (
 	keyscanDeadline = 30 * time.Second
 )
 
+// RunTimeout is the most a command run on a source takes before it is
+// stopped, which a caller budgeting its own time counts each command as.
+const RunTimeout = runTimeout
+
 var userPattern = lazyregexp.New(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
 
 // Conn is how an operation reaches a source over SSH: an address the panel
@@ -718,6 +722,11 @@ type PullInput struct {
 	Exclude   []string `json:"exclude,omitempty" doc:"Patterns of what is left out"`
 	// BandwidthKiB caps the copy, in KiB a second.
 	BandwidthKiB int `json:"bandwidthKiB,omitempty" minimum:"0" doc:"The most the copy takes, in KiB a second; no cap when left out"`
+	// MaxBytes is the room the copy has on the disk it writes to, which
+	// stops a copy of files that grew since they were measured before it
+	// fills the disk. What the copies it replaces and the files it
+	// removes give back counts, so a copy again may write more than this.
+	MaxBytes int64 `json:"maxBytes" minimum:"1" doc:"The most the copy may add to the disk it writes to, in bytes"`
 	// As has rsync read on the source as another user, with runuser, so
 	// the copy brings nothing that user couldn't read there, whatever
 	// links it made on the way: an account's site, or its own file named
@@ -725,11 +734,6 @@ type PullInput struct {
 	// runs it. A directory's files that user can't read stay behind, and
 	// the copy says how many.
 	As string `json:"as,omitempty" doc:"The user on the source the copy reads as; the user signed in as when left out" example:"acme"`
-	// MaxBytes stops a copy that would write more than the room the
-	// migration has before it writes anything: a dry run first says what
-	// the copy would bring, measured as the source has it then rather
-	// than when it was scanned.
-	MaxBytes int64 `json:"maxBytes,omitempty" minimum:"0" doc:"The most the copy may write, in bytes, as a dry run measures it first; no cap when left out"`
 }
 
 // Validate implements agent.Input.
@@ -743,8 +747,8 @@ func (in PullInput) Validate() error {
 	if in.BandwidthKiB < 0 {
 		return errors.New("the bandwidth cap is negative")
 	}
-	if in.MaxBytes < 0 {
-		return errors.New("the most a copy writes is negative")
+	if in.MaxBytes <= 0 || in.MaxBytes > MaxCopyBytes {
+		return fmt.Errorf("a copy has 1 to %d bytes of room", int64(MaxCopyBytes))
 	}
 	if in.As != "" && (!userPattern.MatchString(in.As) || in.Conn.User != "root") {
 		return fmt.Errorf("a copy reads as %q only on a source signed in to as root", in.As)
@@ -767,8 +771,9 @@ var Pull = agent.Register(agent.Def[PullInput, PullStats]{
 	Description: "Copies a directory or file from a server a migration imports from into the migration's staging directory with " +
 		"rsync over SSH, as the migration's own user, keeping links that stay inside and leaving out devices and set-ID bits. " +
 		"On a source signed in to as root, it can read there as another user, such as the account whose files they are, " +
-		"so the copy brings nothing that user couldn't read. Copying again only brings what changed. " +
-		"Given the room the migration has, it has a dry run say first what the copy would write, and copies nothing when that doesn't fit.",
+		"so the copy brings nothing that user couldn't read. Copying again only brings what changed. rsync names each file before " +
+		"it writes it, so a copy that would add more to the disk than the room it is given, with what the copies it replaced and " +
+		"the files it removed gave back, is stopped before the file that would take it past.",
 	Sensitive: true,
 	Effects: func(in PullInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "copy", Target: in.Dest, Source: in.Source}}
@@ -793,53 +798,42 @@ var Pull = agent.Register(agent.Def[PullInput, PullStats]{
 			Dir: cl.dir, Port: in.Conn.Port, Password: in.Conn.Password != "", User: in.Conn.User, Addr: in.Conn.Addr,
 			Source: in.Source, Dest: in.Dest, Directory: in.Directory, Exclude: in.Exclude, BandwidthKiB: in.BandwidthKiB, As: in.As,
 		})
-		rsync := func(extra ...string) (PullStats, error) {
-			out, err := env.System.Exec.Run(ctx, system.Command{
-				Path: programRsync, Args: append(extra, args...), User: User, Env: []string{"HOME=" + cl.dir}, Timeout: copyTimeout, MaxOutput: 1 << 20,
-			})
-			code, err := exitOf(out, err)
-			stats := ParseRsyncStats(out.Stdout)
-			switch {
-			case err != nil:
-				return PullStats{}, err
-			case code == unreachable:
-				return PullStats{}, reachError(out.Stderr)
-			// 23 is files rsync couldn't read: a directory read as another
-			// user leaves behind those that user can't read, and the rest
-			// came over, unless the directory itself couldn't be read.
-			case code == partialCopy && in.As != "" && in.Directory:
-				unreadable, skipped := ParseUnreadable(out.Stderr, in.Source)
-				if unreadable == 0 {
-					return PullStats{}, fmt.Errorf("copying %s as %s failed (rsync %d): %s", in.Source, in.As, code, trimStderr(out.Stderr))
-				}
-				stats.Unreadable, stats.Skipped = unreadable, skipped
-			// 24 is files that went away while they were copied, which a
-			// live server has.
-			case code != 0 && code != 24:
-				return PullStats{}, fmt.Errorf("copying %s failed (rsync %d): %s", in.Source, code, trimStderr(out.Stderr))
-			}
-			return stats, nil
+		// The files rsync names are held to the room as it goes, and the
+		// copy stopped, rsync with it, at one that doesn't fit: a share
+		// that grew since it was measured doesn't fill the disk.
+		copyCtx, stop := context.WithCancelCause(ctx)
+		defer stop(nil)
+		log := &rsyncLog{room: &copyRoom{room: in.MaxBytes, measure: diskUse(ctx, env, in.Dest)}, stop: stop}
+		out, err := env.System.Exec.Run(copyCtx, system.Command{
+			Path: programRsync, Args: args, User: User, Env: []string{"HOME=" + cl.dir}, Timeout: copyTimeout, MaxOutput: 1 << 20, Stdout: log,
+		})
+		if errors.Is(context.Cause(copyCtx), errPastRoom) {
+			return PullStats{}, fmt.Errorf("copying %s: %w", in.Source, errPastRoom)
 		}
-		if in.MaxBytes > 0 {
-			// rsync has no cap of its own, so a dry run says first what the
-			// copy would write: every file it would bring whole, as rsync
-			// writes a changed file anew beside the old one.
-			planned, err := rsync("--dry-run")
-			if err != nil {
-				return PullStats{}, err
+		code, err := exitOf(out, err)
+		stats := ParseRsyncStats(log.kept)
+		switch {
+		case err != nil:
+			return PullStats{}, err
+		case code == unreachable:
+			return PullStats{}, reachError(out.Stderr)
+		// 23 is files rsync couldn't read: a directory read as another
+		// user leaves behind those that user can't read, and the rest
+		// came over, unless the directory itself couldn't be read.
+		case code == partialCopy && in.As != "" && in.Directory:
+			unreadable, skipped := ParseUnreadable(out.Stderr, in.Source)
+			if unreadable == 0 {
+				return PullStats{}, fmt.Errorf("copying %s as %s failed (rsync %d): %s", in.Source, in.As, code, trimStderr(out.Stderr))
 			}
-			if planned.Sent > in.MaxBytes {
-				return PullStats{}, fmt.Errorf("copying %s would write %d bytes, more than the %d bytes the migration has room for: %w",
-					in.Source, planned.Sent, in.MaxBytes, ErrNoRoom)
-			}
+			stats.Unreadable, stats.Skipped = unreadable, skipped
+		// 24 is files that went away while they were copied, which a
+		// live server has.
+		case code != 0 && code != 24:
+			return PullStats{}, fmt.Errorf("copying %s failed (rsync %d): %s", in.Source, code, trimStderr(out.Stderr))
 		}
-		return rsync()
+		return stats, nil
 	},
 })
-
-// ErrNoRoom is a copy that would write more than the room the migration
-// has, which stops before writing anything.
-var ErrNoRoom = errors.New("there isn't room for the copy; free some space on this server, then copy again")
 
 // partialCopy is the status rsync exits with when it couldn't read some
 // of what it copies.

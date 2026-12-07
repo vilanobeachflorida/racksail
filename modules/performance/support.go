@@ -121,30 +121,41 @@ func (m *Module) HealthChecks() []modules.HealthCheck {
 	}}
 }
 
-// Hints implements modules.HintProvider.
+// Hints implements modules.HintProvider. The assistant's brief holds the
+// hints of the kinds of the tools it offers, so each names the operations
+// of its kind, the one-click page cache's under the sites it is for.
 func (m *Module) Hints() []modules.Hint {
 	return []modules.Hint{
-		{Description: "Performance measures every site and database server every few minutes: PHP-FPM's pool, the OPcache, what the edge answered and how fast, " +
+		{Kind: Profile.Name(), Description: "Performance measures every site and database server every few minutes: PHP-FPM's pool, the OPcache, what the edge answered and how fast, " +
 			"database statistics and cache hit rates. Rules turn the measurements into suggestions with their evidence and expected impact; " +
 			"listPerformanceSuggestions lists them and applyPerformanceSuggestion applies one as a change set with a before-and-after comparison. " +
-			"getPerformanceTarget shows a site's or a server's measurements and slow requests, and getPerformanceDefaults the measured defaults.",
-			Examples: []string{"Why is example.com slow?", "What does performance suggest for the main database server?", "Apply the suggestion to raise PHP workers"}},
+			"getPerformanceTarget shows a site's or a server's measurements and slow requests, measurePerformanceTarget measures one now rather than " +
+			"at the next round, at most once a minute each, and getPerformanceDefaults shows the measured defaults new sites and servers get.",
+			Examples: []string{"Why is example.com slow?", "What does performance suggest for the main database server?", "Measure the shop again now"}},
 		{Kind: Profile.Name(), Description: "How one site or database server is treated: rules to leave out, when a request counts as slow, auto-tune with its bounds, and whether a change that measures worse is rolled back on its own or left to you.",
 			Examples: []string{"Let auto-tune raise PHP workers of example.com up to 20", "Stop suggesting the page cache for the shop", "Ask me before rolling back changes to the main server"}},
-		{Kind: Preset.Name(), Description: "Measured settings for WordPress, WooCommerce, Laravel or Magento applied to a site, within its account's plan. Install the module's presets through installCatalogItem with module performance; removing a preset puts back what it replaced.",
-			Examples: []string{"Apply the WooCommerce preset to the shop", "Remove the preset from example.com"}},
-		{Kind: Comparison.Name(), Description: "A change measured before and after. Once its window ends it is better, unchanged, worse or inconclusive; a worse one is rolled back on its own unless its rollback is left to you.",
-			Examples: []string{"Did raising PHP workers help?", "What changed on the main server this week?"}},
+		{Kind: Preset.Name(), Description: "Measured settings for WordPress, WooCommerce, Laravel or Magento applied to a site, within its account's plan. listPerformanceAppPresets lists the presets " +
+			"the module ships with the settings each gives; install one through installCatalogItem with module performance, and removing a preset puts back what it replaced.",
+			Examples: []string{"Apply the WooCommerce preset to the shop", "Which settings does the Laravel preset give?", "Remove the preset from example.com"}},
+		{Kind: Comparison.Name(), Description: "A change measured before and after, which applyPerformanceSuggestion makes with each suggestion it applies. Once its window ends it is better, " +
+			"unchanged, worse or inconclusive; a worse one is rolled back on its own unless its rollback is left to you.",
+			Examples: []string{"Apply the suggestion to raise PHP workers", "Did raising PHP workers help?", "What changed on the main server this week?"}},
 		{Kind: Comparison.Name(), Action: "roll_back", Description: "Puts back the settings a change replaced, those that still hold its values, and removes what it made, such as an object cache.",
 			Examples: []string{"Roll back the last change to example.com"}},
 		{Kind: Comparison.Name(), Action: "keep", Description: "Keeps a change that measured worse, when its rollback is left to you.",
 			Examples: []string{"Keep the change to the OPcache"}},
 		{Kind: CapacityTest.Name(), Action: "run", Description: "Loads one of the account's own sites through the edge on this server, step by step, and reports the most requests a second it answers within the response time and error thresholds. Visitors share the site with the test.",
 			Examples: []string{"How many visitors can example.com take?", "Run a capacity test of /shop with up to 100 requests at once"}},
-		{Kind: ObjectCache.Name(), Description: "A Valkey or Memcached server of a site's own, which its app reaches on a socket. The account's plan must include the object cache.",
+		{Kind: ObjectCache.Name(), Description: "A Valkey or Memcached server of a site's own, which its app reaches on a socket; addPerformanceObjectCache gives a site one in a single step. " +
+			"The account's plan must include the object cache.",
 			Examples: []string{"Give example.com an object cache", "How well does the shop's object cache work?"}},
-		{Kind: ImageOptimization.Name(), Action: "run", Description: "Makes a site's JPEG and PNG images smaller without changing them, unless lossy recompression is on, and can write WebP copies.",
+		{Kind: ImageOptimization.Name(), Action: "run", Description: "Makes a site's JPEG and PNG images smaller without changing them, unless lossy recompression is on, and can write WebP copies. " +
+			"optimizePerformanceImages sets it up for a site, or changes how it runs, and runs it now.",
 			Examples: []string{"Optimize the images of example.com", "Optimize the shop's images every week"}},
+		{Kind: kindSite, Description: "While performance is on, turnOnPerformancePageCache turns on the edge's page cache for a PHP site with the settings its app wants: " +
+			"the cookies of visitors who are signed in or have a cart, who always reach the site, and the pages never cached. The account's plan must " +
+			"include the page cache, and the change is measured before and after like any other.",
+			Examples: []string{"Turn on the page cache for example.com", "Cache the shop's pages for visitors who aren't signed in"}},
 	}
 }
 

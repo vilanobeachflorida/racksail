@@ -197,11 +197,15 @@ type fakeHooks struct {
 	// during, when set, runs at every validate point, as something else
 	// going on while a change is planned.
 	during func(ctx context.Context, point string)
+	// previews are whether each validate and modify hook was told it
+	// decides on a preview.
+	previews []bool
 }
 
 func (f *fakeHooks) Validate(ctx context.Context, point string, cs *ChangeSet, change *ResourceChange) error {
 	f.mu.Lock()
 	f.validate = append(f.validate, point)
+	f.previews = append(f.previews, cs.DryRun)
 	deny, during := f.deny, f.during
 	f.mu.Unlock()
 	if during != nil {
@@ -220,6 +224,7 @@ func (f *fakeHooks) Modify(ctx context.Context, point string, cs *ChangeSet, cha
 		f.modify = map[string][]int{}
 	}
 	f.modify[point] = changes
+	f.previews = append(f.previews, cs.DryRun)
 	if f.rewrite != nil {
 		f.rewrite(cs, changes)
 		return nil
@@ -780,6 +785,25 @@ func TestIdempotency(t *testing.T) {
 	other.ID = store.NewID("user")
 	if third, err := e.engine.Submit(ctx, Request{Actor: &other, Changes: []Change{e.createPage(pageSpec{Path: "b.html", Content: "b"})}, IdempotencyKey: "retry-1"}); err != nil || third.ID == first.ID {
 		t.Errorf("keys belong to their actor: %v, %v", third, err)
+	}
+}
+
+// Hooks can tell a preview from a change being made while they decide on
+// it, so a hook that records what it refused records nothing of a preview.
+func TestHooksKnowAPreview(t *testing.T) {
+	e := newEnv(t, Retention{}, nil)
+	page := e.createPage(pageSpec{Path: "home.html", Content: "home"})
+	for _, dryRun := range []bool{true, false} {
+		e.hooks.mu.Lock()
+		e.hooks.previews = nil
+		e.hooks.mu.Unlock()
+		e.submit(t, dryRun, page)
+		e.hooks.mu.Lock()
+		got := e.hooks.previews
+		e.hooks.mu.Unlock()
+		if len(got) < 2 || slices.Contains(got, !dryRun) {
+			t.Errorf("hooks of a change with dryRun %v were told %v", dryRun, got)
+		}
 	}
 }
 

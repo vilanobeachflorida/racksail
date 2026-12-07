@@ -316,6 +316,75 @@ func ownOpen(fd int, full string, uid, gid int) error {
 	return nil
 }
 
+var _ system.TreeModes = (*tree)(nil)
+
+// SetMode implements system.TreeModes the way SetOwnerIDs gives owners: the
+// directories on the way are opened one at a time without following a
+// link, and a file or directory is then opened itself, and what the open
+// file is checked and changed, so nothing swapped in meanwhile is.
+func (t *tree) SetMode(name string, perm fs.FileMode) error {
+	parts, err := nameParts(name)
+	if err != nil {
+		return err
+	}
+	if len(parts) == 0 {
+		return modeOpen(t.d.fd, t.d.path, perm)
+	}
+	dir, last, err := t.d.parent(parts)
+	if err != nil {
+		return err
+	}
+	defer dir.close()
+	full := dir.full(last)
+	var st unix.Stat_t
+	if err := unix.Fstatat(dir.fd, last, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return mapErr("chmod", full, err)
+	}
+	flags := readFlags
+	switch uint32(st.Mode) & unix.S_IFMT {
+	case unix.S_IFDIR:
+		flags |= unix.O_DIRECTORY
+	case unix.S_IFREG:
+	default:
+		return fmt.Errorf("%s isn't a file or a directory: %w", full, system.ErrInvalid)
+	}
+	fd, err := unix.Openat(dir.fd, last, flags, 0)
+	if err != nil {
+		if errors.Is(err, unix.ELOOP) || errors.Is(err, unix.EMLINK) || errors.Is(err, unix.ENOTDIR) {
+			return fmt.Errorf("%s changed while it was given its mode: %w", full, system.ErrInvalid)
+		}
+		return mapErr("chmod", full, err)
+	}
+	defer unix.Close(fd)
+	return modeOpen(fd, full, perm)
+}
+
+// modeOpen gives an open file or directory perm's permission bits and
+// sticky bit, refusing a file with more than one name and anything else.
+func modeOpen(fd int, full string, perm fs.FileMode) error {
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		return mapErr("chmod", full, err)
+	}
+	switch uint32(st.Mode) & unix.S_IFMT {
+	case unix.S_IFDIR:
+	case unix.S_IFREG:
+		if st.Nlink > 1 {
+			return fmt.Errorf("%s has other names, which may be outside the tree: %w", full, system.ErrInvalid)
+		}
+	default:
+		return fmt.Errorf("%s isn't a file or a directory: %w", full, system.ErrInvalid)
+	}
+	mode := uint32(perm.Perm())
+	if perm&fs.ModeSticky != 0 {
+		mode |= unix.S_ISVTX
+	}
+	if uint32(st.Mode)&0o7777 == mode {
+		return nil
+	}
+	return mapErr("chmod", full, unix.Fchmod(fd, mode))
+}
+
 func (t *tree) Remove(name string) error {
 	dir, last, err := t.at(name)
 	if err != nil {

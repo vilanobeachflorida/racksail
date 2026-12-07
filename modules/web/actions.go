@@ -270,10 +270,11 @@ func (r *siteReconciler) deploySteps(ctx context.Context, obj *store.Object[Site
 	site := c.siteDir()
 	id := nextRelease(obj.Status, spec)
 	rel := releaseDir(c.Dir, id)
-	steps, source, ref, err := r.releaseSource(ctx, req, obj, c, site, id, rel, in)
+	fetch, source, ref, err := r.releaseSource(ctx, req, obj, c, site, id, rel, in)
 	if err != nil {
 		return nil, "", err
 	}
+	steps := append([]agent.Step{ClearRelease.Step(ClearReleaseInput{Site: site, Release: id})}, fetch...)
 	message := in.Message
 	if source == "archive" && message == "" && spec.Source.Archive != nil {
 		message = path.Base(spec.Source.Archive.URL)
@@ -310,6 +311,16 @@ func (r *siteReconciler) deploySteps(ctx context.Context, obj *store.Object[Site
 			Run: run, Release: id, Commands: cmds, Programs: programs, Root: root, Log: log, What: "before",
 		}))
 	}
+	// Whatever the release's files came from, and whatever its build and
+	// hooks added, they are read before the release is marked complete,
+	// so one holding a known web shell never goes live.
+	checks, err := r.m.releaseChecks(ctx, req.Read, capabilities.ReleaseCheckRequest{
+		Resource: obj.ID, Name: spec.Name, Account: obj.Scope.ID, Dir: accountRelative(c.Account, rel), Release: id,
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	steps = append(steps, checks...)
 	steps = append(steps,
 		FinishRelease.Step(FinishReleaseInput{Site: site, Release: id, Source: source, Ref: ref, Message: message, Framework: c.Framework}),
 		SwitchRelease.Titled("Make release "+id+" live", SwitchInput{Site: site, Release: id}),
@@ -427,7 +438,11 @@ func (r *siteReconciler) planTransfer(ctx context.Context, obj *store.Object[Sit
 		}
 	}
 	if in.Files {
-		steps = append(steps, r.copyFiles(from, to, toObj)...)
+		files, err := r.copyFiles(ctx, req.Read, from, to, toObj)
+		if err != nil {
+			return reconcile.ActionPlan{}, err
+		}
+		steps = append(steps, files...)
 	}
 	if in.Database {
 		db, err := r.copyDatabase(ctx, req, fromObj, toObj, from, to, push)
@@ -449,8 +464,9 @@ func (r *siteReconciler) planTransfer(ctx context.Context, obj *store.Object[Sit
 	return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: steps}}, nil
 }
 
-// copyFiles makes one site's live files a new live release of another.
-func (r *siteReconciler) copyFiles(from, to *siteConfig, toObj *store.Object[SiteSpec, SiteStatus]) []agent.Step {
+// copyFiles makes one site's live files a new live release of another,
+// read before the release is marked complete.
+func (r *siteReconciler) copyFiles(ctx context.Context, rd store.Reader, from, to *siteConfig, toObj *store.Object[SiteSpec, SiteStatus]) ([]agent.Step, error) {
 	var steps []agent.Step
 	if to.Source == SourceDirect {
 		// A site edited in place has no releases; its files are replaced.
@@ -458,8 +474,19 @@ func (r *siteReconciler) copyFiles(from, to *siteConfig, toObj *store.Object[Sit
 	} else {
 		id := nextRelease(toObj.Status, toObj.Spec)
 		site := SiteDir{Account: to.Account, Name: to.Name}
+		rel := releaseDir(to.Dir, id)
+		checks, err := r.m.releaseChecks(ctx, rd, capabilities.ReleaseCheckRequest{
+			Resource: toObj.ID, Name: to.Name, Account: toObj.Scope.ID, Dir: accountRelative(to.Account, rel), Release: id,
+		})
+		if err != nil {
+			return nil, err
+		}
 		steps = append(steps,
-			CopyTree.Titled("Copy the files of "+from.Name, CopyTreeInput{Account: to.Account, From: from.Live, To: releaseDir(to.Dir, id)}),
+			ClearRelease.Step(ClearReleaseInput{Site: site, Release: id}),
+			CopyTree.Titled("Copy the files of "+from.Name, CopyTreeInput{Account: to.Account, From: from.Live, To: rel}),
+		)
+		steps = append(steps, checks...)
+		steps = append(steps,
 			FinishRelease.Step(FinishReleaseInput{Site: site, Release: id, Source: "site", Ref: from.Name, Framework: to.Framework}),
 			SwitchRelease.Titled("Make release "+id+" of "+to.Name+" live", SwitchInput{Site: site, Release: id}),
 		)
@@ -468,7 +495,7 @@ func (r *siteReconciler) copyFiles(from, to *siteConfig, toObj *store.Object[Sit
 	if len(restart)+len(reload) > 0 {
 		steps = append(steps, RestartRolling.Step(RestartInput{Units: restart, Reload: reload}))
 	}
-	return steps
+	return steps, nil
 }
 
 // transferDir is where database dumps wait between two sites.
@@ -538,7 +565,11 @@ func (r *siteReconciler) planClone(ctx context.Context, obj *store.Object[SiteSp
 	}
 	var steps []agent.Step
 	if obj.Spec.Source.Type != SourceDirect {
-		steps = append(steps, r.copyFiles(pc, c, obj)...)
+		files, err := r.copyFiles(ctx, req.Read, pc, c, obj)
+		if err != nil {
+			return nil, err
+		}
+		steps = append(steps, files...)
 	} else {
 		steps = append(steps, CopyTree.Titled("Copy the files of "+pc.Name, CopyTreeInput{Account: c.Account, From: pc.Live, To: c.Live, Merge: true}))
 	}

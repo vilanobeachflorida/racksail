@@ -14,9 +14,7 @@ import { m } from "./ids";
 function Tab({ kind, resource }: ResourceContext) {
   const intl = useIntl();
   const account = kind === "core.account" ? resource.id : resource.scope.id;
-  const site =
-    kind === "web.site" ? (resource.spec as { name?: string } | undefined)?.name : undefined;
-  const findings = useAccountFindings(account, site ? `sites/${site}` : undefined);
+  const findings = useAccountFindings(account, kind === "web.site" ? resource.id : undefined);
   useSecurityUpdates();
   if (findings.isPending) {
     return <Skeleton className="h-32 w-full" />;

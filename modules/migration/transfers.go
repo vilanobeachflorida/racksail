@@ -743,27 +743,9 @@ type copyDest struct {
 	decompress bool
 }
 
-// room is the most a copy may write: what the staging directory's disk
-// has free beyond what the server keeps, or the most any copy writes when
-// the server can't tell.
+// room is the most a copy may add to the staging directory's disk.
 func (o *opened) room(ctx context.Context) int64 {
-	if r := o.m.stagingRoom(ctx); r.ok {
-		return max(min(r.free, remote.MaxExtractBytes), 1)
-	}
-	return remote.MaxExtractBytes
-}
-
-// pullRoom is the most an rsync copy may write: what the staging
-// directory's disk has free beyond what the server keeps, measured as the
-// copy starts, so a share that grew since the scan, or that the scan
-// couldn't measure, stops before it fills the disk. A copy of a large
-// share isn't held to the most one archive or mounted copy writes, and
-// one the server can't tell the room for has no cap (0).
-func (m *Module) pullRoom(ctx context.Context) int64 {
-	if r := m.stagingRoom(ctx); r.ok {
-		return max(r.free, 1)
-	}
-	return 0
+	return o.m.stagingRoom(ctx).forCopies()
 }
 
 // copyMounted copies a mounted transfer's data from where its place is
