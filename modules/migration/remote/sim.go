@@ -61,6 +61,10 @@ type SimSource struct {
 	// path alone: 755 for a directory and 644 for a file with none. A
 	// user other than root reads what they allow it, as runuser does.
 	Modes map[string]string
+	// Failing are directories that can't be read, by their absolute
+	// paths, as on a failing disk or a mount gone stale: find and du say
+	// so of each, go on past what is in it and exit with 1.
+	Failing []string
 	// Exec answers the programs the simulation doesn't know itself, such
 	// as database clients and dumps; handled is false for others.
 	Exec func(argv []string, stdin []byte) (out SimOutput, handled bool)
@@ -798,6 +802,13 @@ func (s *SimSource) find(args []string) SimOutput {
 			if f.prune && d.IsDir() {
 				return fs.SkipDir
 			}
+			// find reads a directory it goes into, which it doesn't below
+			// -maxdepth.
+			if d.IsDir() && depth < f.maxDepth && slices.Contains(s.Failing, p) {
+				out.Stderr = append(out.Stderr, "find: '"+p+"': Input/output error\n"...)
+				out.Code = 1
+				return fs.SkipDir
+			}
 			return nil
 		})
 		if err != nil {
@@ -1010,7 +1021,12 @@ func (s *SimSource) du(args []string) SimOutput {
 			continue
 		}
 		var total int64
-		err := s.walk(p, func(_ string, d fs.DirEntry, _ int) error {
+		err := s.walk(p, func(q string, d fs.DirEntry, _ int) error {
+			if d.IsDir() && slices.Contains(s.Failing, q) {
+				out.Stderr = append(out.Stderr, "du: cannot read directory '"+q+"': Input/output error\n"...)
+				out.Code = 1
+				return fs.SkipDir
+			}
 			if !d.IsDir() {
 				if info, err := d.Info(); err == nil {
 					total += info.Size()

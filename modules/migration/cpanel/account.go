@@ -351,10 +351,15 @@ func (a *account) readMailUnlisted(ctx context.Context, files map[string][]byte)
 	return nil
 }
 
+// bundleExt ends the name of the CA bundle cPanel keeps in sslcerts/
+// beside the certificate of the same name, its chain.
+const bundleExt = ".cabundle"
+
 // readCerts pairs the certificates of sslcerts/ with the keys of
-// sslkeys/ by their public keys, and keeps the one that lasts longest
-// of those with the same first name: a renewal leaves the certificate it
-// replaces beside it.
+// sslkeys/ by their public keys, each with the CA bundle of its name
+// after it in its chain, and keeps the one that lasts longest of those
+// with the same first name: a renewal leaves the certificate it replaces
+// beside it.
 func (a *account) readCerts(files map[string][]byte, certs, keys []string) {
 	type key struct{ pem, public []byte }
 	var found []key
@@ -365,7 +370,16 @@ func (a *account) readCerts(files map[string][]byte, certs, keys []string) {
 	}
 	byHost := map[string]int{}
 	for _, c := range certs {
+		// A bundle holds the authorities that signed a certificate, whose
+		// keys no account has.
+		if strings.HasSuffix(c, bundleExt) {
+			continue
+		}
 		for _, cert := range ParseCertificates(files["sslcerts/"+c]) {
+			base := strings.TrimSuffix(c, path.Ext(c))
+			if bundle, ok := files["sslcerts/"+base+bundleExt]; ok {
+				cert.Chain = WithBundle(cert.Chain, bundle)
+			}
 			for _, k := range found {
 				if string(k.public) == string(cert.public) {
 					cert.Key = k.pem

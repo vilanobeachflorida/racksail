@@ -68,3 +68,27 @@ func TestSessionKeepsTheImagesConsoles(t *testing.T) {
 		t.Errorf("without a kernel command line: %q, %v", s.Options.Consoles, err)
 	}
 }
+
+// The session keeps the consoles and the basic graphics the image was
+// started with, and which of its serial ports the machine lacks, which
+// the new system's GRUB isn't set up on.
+func TestNewSessionReadsTheConsoles(t *testing.T) {
+	ctx := context.Background()
+	for typ, absent := range map[string][]string{"4\n": nil, "0\n": {"ttyS0"}} {
+		m := sim.New(sim.Options{})
+		files := m.Backend().Files
+		if err := simWrite(ctx, files, "/proc/cmdline", []byte("BOOT_IMAGE=/live/vmlinuz boot=live nomodeset console=ttyS0,115200n8 console=tty0\n"), 0o444); err != nil {
+			t.Fatal(err)
+		}
+		if err := simWrite(ctx, files, "/sys/class/tty/ttyS0/type", []byte(typ), 0o444); err != nil {
+			t.Fatal(err)
+		}
+		s, err := NewSession(ctx, m.Backend(), ImageSource)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if o := s.Options; !slices.Equal(o.Consoles, []string{"ttyS0,115200n8", "tty0"}) || !o.BasicGraphics || !slices.Equal(o.AbsentPorts, absent) {
+			t.Errorf("ttyS0 of type %q: %+v", strings.TrimSpace(typ), o)
+		}
+	}
+}

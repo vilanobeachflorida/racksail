@@ -15,6 +15,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // Endpoint is a source as a migration's settings describe it, with the
@@ -162,6 +163,32 @@ func (s *Session) Addr() netip.Addr { return s.conn.Addr }
 // such as a backup pulled from the source, as an archive to read.
 func (s *Session) Archive(p string) (*Archive, error) {
 	return OpenArchive(context.Background(), s.client, s.owner, p)
+}
+
+// Staged lists dir, a directory of the migration's staging directory,
+// such as one a source keeps what it copied in from one job to the next,
+// with when each entry was last written; nothing when dir isn't there.
+func (s *Session) Staged(ctx context.Context, dir string) ([]system.FileInfo, error) {
+	if err := checkStaging(dir); err != nil {
+		return nil, err
+	}
+	st, err := agent.StatPath.Call(ctx, s.client, agent.PathInput{Path: dir}, s.opts())
+	if err != nil || !st.Exists {
+		return nil, err
+	}
+	list, err := agent.ListDir.Call(ctx, s.client, agent.PathInput{Path: dir}, s.opts())
+	return list.Entries, err
+}
+
+// Unstage removes p, a file of the migration's staging directory, such
+// as one a source keeps what it copied in from one job to the next and
+// shouldn't keep after all; nothing when it isn't there.
+func (s *Session) Unstage(ctx context.Context, p string) error {
+	if err := checkStaging(p); err != nil {
+		return err
+	}
+	_, err := agent.RemovePath.Call(ctx, s.client, agent.RemovePathInput{Path: p}, s.opts())
+	return err
 }
 
 func (s *Session) opts() agent.CallOptions { return agent.CallOptions{Owner: s.owner} }

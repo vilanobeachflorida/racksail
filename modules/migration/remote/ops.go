@@ -667,10 +667,14 @@ var Run = agent.Register(agent.Def[RunInput, RunOutput]{
 	},
 })
 
+// MaxStderr is how much of what a command prints as errors Run keeps: the
+// first so many bytes.
+const MaxStderr = 4096
+
 func trimStderr(b []byte) string {
 	s := strings.ToValidUTF8(strings.TrimSpace(string(b)), "?")
-	if len(s) > 4096 {
-		s = s[:4096]
+	if len(s) > MaxStderr {
+		s = s[:MaxStderr]
 	}
 	return s
 }

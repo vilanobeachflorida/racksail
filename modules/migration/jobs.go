@@ -312,6 +312,9 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 			Open: func(ctx context.Context, p string) (*remote.Archive, error) {
 				return remote.OpenArchive(ctx, m.services().Agent, mig.ID, p)
 			},
+			Write: func(ctx context.Context, data []byte) error {
+				return remote.WriteFile(ctx, m.services().Agent, mig.ID, dests[i].path, data)
+			},
 		}
 	}
 	// The archives downloads keep, and those the source copies itself,
