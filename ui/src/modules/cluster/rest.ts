@@ -31,6 +31,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["cluster", "join", "token", "node", "server", "agent"],
       permission: "cluster.server.join",
+      start: true,
       run: ({ navigate }) => navigate("/cluster/servers/new"),
     },
     {
@@ -63,6 +64,7 @@ export default defineRest({
       icon: Truck,
       keywords: ["cluster", "move", "migrate", "rebalance", "account"],
       permission: "cluster.move.create",
+      start: true,
       run: ({ navigate }) => navigate("/cluster/moves"),
     },
     {

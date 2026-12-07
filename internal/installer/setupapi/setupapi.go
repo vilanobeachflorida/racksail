@@ -25,6 +25,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -61,7 +62,7 @@ type SetupServer struct {
 	MemoryBytes int64  `json:"memoryBytes,omitempty" doc:"Its memory"`
 	Arch        string `json:"arch,omitempty" doc:"Its architecture: amd64 or arm64"`
 	// ModelSize is the size class of local model its memory suits.
-	ModelSize string `json:"modelSize,omitempty" enum:"small,medium,large" doc:"The size class of local model the server's memory suits: small from about 4 GB, medium from 8 GB and large from 16 GB; empty below, where a provider suits better"`
+	ModelSize string `json:"modelSize,omitempty" enum:"small,medium,large" doc:"The size class of local model the server's memory suits, as the assistant's model picker recommends it: small from 4 GB, medium from 16 GB and large from 32 GB; empty below, where a provider suits better"`
 	Error     string `json:"error,omitempty" doc:"Why the server couldn't be described"`
 }
 
@@ -72,28 +73,10 @@ type SetupRestore struct {
 	Error string `json:"error,omitempty" doc:"Why the restore didn't start; empty while it waits for the backups module to start it"`
 }
 
-// modelSizes are the size classes of local models by the memory they
-// need, a little under 16, 8 and 4 GiB since the kernel keeps some
-// memory for itself.
-var modelSizes = []struct {
-	size string
-	min  int64
-}{
-	{"large", 15 << 30},
-	{"medium", 7 << 30},
-	{"small", 3 << 30},
-}
-
 // ModelSize returns the size class of local model a server with this much
-// memory suits, or "" when none does.
-func ModelSize(memory int64) string {
-	for _, s := range modelSizes {
-		if memory >= s.min {
-			return s.size
-		}
-	}
-	return ""
-}
+// memory suits, or "" when none does: the one the assistant's model picker
+// recommends.
+func ModelSize(memory int64) string { return recipes.ModelSizeFor(memory) }
 
 type wizardOutput struct{ Body SetupWizard }
 

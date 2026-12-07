@@ -105,6 +105,7 @@
   "app.resource.kindsFailed": "The kinds of resources couldn't load",
   "app.resource.moduleOff": "{module} is off",
   "app.resource.moduleOffDocs": "Read about it",
+  "app.resource.moduleOffTurnOn": "Turn on {module}",
   "app.resource.indexDescription": "Everything Racksail manages, by kind.",
   "app.resource.indexEmpty": "Nothing to manage yet",
   "app.resource.indexEmptyHelp": "Turn on modules to manage sites, mail, databases and more.",

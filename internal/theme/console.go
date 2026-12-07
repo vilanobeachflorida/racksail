@@ -92,6 +92,58 @@ func (c Console) Paint(role ConsoleRole, depth ColorDepth, text string) string {
 	return code + text + "\x1b[0m"
 }
 
+// BackgroundSGR returns the escape sequence that sets the background to the
+// palette's, or "" where a terminal has no color near it: without color,
+// and with 16 colors, whose blue is far brighter than navy and would hide
+// the accent drawn on it. The Linux console takes the palette into its own
+// colors instead; see LinuxPalette.
+func (c Console) BackgroundSGR(depth ColorDepth) string {
+	if depth != TrueColor && depth != Color256 {
+		return ""
+	}
+	return sgr(c.Background, 0, depth, true)
+}
+
+// LinuxPaletteReset puts the Linux console's own colors back after
+// LinuxPalette.
+const LinuxPaletteReset = "\x1b]R"
+
+// dimShare is how much of the text color the Linux console's dim text gets
+// with LinuxPalette, the rest being the background's.
+const dimShare = 0.65
+
+// LinuxPalette returns the escape sequences that load the palette into the
+// Linux console's 16 colors, which it shows in place of its own until
+// LinuxPaletteReset, so a screen drawn with 16 colors keeps to the palette.
+// Black, the console's background, becomes the background, and white the
+// text. Red, green, yellow and blue, and their bright versions, which a
+// 16-color terminal draws the roles with and bold text switches between,
+// become the danger, success, warning and accent colors. Dark gray, which
+// the console draws dim text in, becomes a mix of the text and the
+// background. A color that doesn't parse is left as the console has it.
+func (c Console) LinuxPalette() string {
+	var b strings.Builder
+	set := func(index int, col Color) {
+		r, g, bl, err := rgb(col)
+		if err != nil {
+			return
+		}
+		fmt.Fprintf(&b, "\x1b]P%X%02X%02X%02X", index, r, g, bl)
+	}
+	set(0, c.Background)
+	for _, p := range []struct {
+		index int
+		col   Color
+	}{{1, c.Danger}, {2, c.Success}, {3, c.Warning}, {4, c.Accent}, {7, c.Foreground}} {
+		set(p.index, p.col)
+		set(p.index+8, p.col)
+	}
+	if dim, err := Mix(c.Foreground, c.Background, dimShare); err == nil {
+		set(8, dim)
+	}
+	return b.String()
+}
+
 func sgr(col Color, basic int, depth ColorDepth, background bool) string {
 	r, g, b, err := rgb(col)
 	if err != nil || depth == NoColor {
@@ -172,10 +224,12 @@ type MarkSize int
 
 // Terminal mark sizes.
 const (
-	// MarkSmall is 16 columns by 8 lines, for the console status screen and
-	// the CLI.
+	// MarkSmall is 16 columns by 7 lines, for the console status screen,
+	// the SSH login message, and the installer's welcome on a screen too
+	// short for the large one.
 	MarkSmall MarkSize = iota
-	// MarkLarge is 32 columns by 13 lines, for the installer's welcome.
+	// MarkLarge is 32 columns by 13 lines, for the installer's welcome,
+	// above the name and the tagline.
 	MarkLarge
 )
 

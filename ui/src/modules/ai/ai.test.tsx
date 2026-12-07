@@ -1077,6 +1077,9 @@ describe("the models screen", () => {
       await within(qwen).findByText("Medium, 4B parameters, Q4_K_M, 32,768 tokens of context."),
     ).toBeInTheDocument();
     expect(within(qwen).getByText("Recommended")).toBeInTheDocument();
+    // Memory reads in binary units, as the panel counts it everywhere.
+    expect(within(qwen).getByText("Needs 5 GiB of memory.")).toBeInTheDocument();
+    expect(screen.getByText(/^This server has 16 GiB of memory/)).toBeInTheDocument();
     const llama = screen.getByText("Llama 3.2 3B").closest("li") as HTMLElement;
     expect(within(llama).getByRole("button", { name: "Download" })).toBeDisabled();
     await user.click(within(llama).getByRole("checkbox", { name: "I accept the model's license" }));

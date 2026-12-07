@@ -33,6 +33,45 @@ export async function fetchHealth(api: ApiClient): Promise<HealthReport> {
   throw new ApiError(response.status, toProblem(response.status, error));
 }
 
+/**
+ * The checks that fail, each by its name with why, and how many pass:
+ * a list of every check that works would fill the home screen with names
+ * that say nothing more.
+ */
+function HealthChecks({ checks }: { checks: readonly Schemas["Check"][] }) {
+  const intl = useIntl();
+  const failing = checks.filter((check) => check.status !== "ok");
+  const passing = checks.length - failing.length;
+  if (checks.length === 0) {
+    return null;
+  }
+  return (
+    <>
+      {failing.length > 0 ? (
+        <ul
+          aria-label={intl.formatMessage(messages.statusChecks)}
+          className="flex flex-col gap-1 text-danger"
+        >
+          {failing.map((check) => (
+            <li key={check.name}>
+              {intl.formatMessage(messages.statusCheckFailing, {
+                name: check.name,
+                message: check.message ?? "",
+              })}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="text-muted-foreground text-sm">
+        {intl.formatMessage(
+          failing.length > 0 ? messages.statusOthersPass : messages.statusAllPass,
+          { count: passing },
+        )}
+      </p>
+    </>
+  );
+}
+
 /** The home card that says whether the panel is working, and its version. */
 export function PanelStatus() {
   const intl = useIntl();
@@ -69,26 +108,7 @@ export function PanelStatus() {
                 health.data.status === "ok" ? messages.statusOk : messages.statusDegraded,
               )}
             </p>
-            {health.data.checks?.length ? (
-              <ul
-                aria-label={intl.formatMessage(messages.statusChecks)}
-                className="flex flex-col gap-1"
-              >
-                {health.data.checks.map((check) => (
-                  <li
-                    key={check.name}
-                    className={check.status === "ok" ? "text-muted-foreground" : "text-danger"}
-                  >
-                    {check.status === "ok"
-                      ? intl.formatMessage(messages.statusCheckOk, { name: check.name })
-                      : intl.formatMessage(messages.statusCheckFailing, {
-                          name: check.name,
-                          message: check.message ?? "",
-                        })}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
+            <HealthChecks checks={health.data.checks ?? []} />
           </>
         )}
         {version.isPending ? (

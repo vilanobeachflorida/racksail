@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -74,35 +73,65 @@ func (w *welcomeScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	return nil, nil
 }
 
+// tagline is Racksail's, as the brand gives it.
+const tagline = "Your server, your rules."
+
+// welcomeIntro says what installing does.
+const welcomeIntro = "This installs Debian 13 and Racksail on this server's disks, and gives you the panel's address to open in a browser once it restarts."
+
+// view draws the large mark above the name and the tagline where the
+// screen has room for it below the header and above the menu, as a
+// framebuffer console has, and the small mark beside them where it
+// hasn't, as on the 25 lines of a VGA console or a serial one's 24.
 func (w *welcomeScreen) view(m *Model) string {
 	var b strings.Builder
-	mark := m.opts.Palette.Mark(theme.MarkSmall, m.st.depth)
-	lines := strings.Split(strings.TrimRight(mark, "\n"), "\n")
-	intro := []string{
-		"",
-		m.st.bold("Welcome to Racksail."),
-		"",
-		"This installs Debian 13 and Racksail on this",
-		"machine's disks, and gives you the panel's",
-		"address to open in a browser once it restarts.",
-	}
-	for i := 0; i < len(lines) || i < len(intro); i++ {
-		left := strings.Repeat(" ", 16)
-		if i < len(lines) {
-			left = lines[i]
+	large := w.large(m)
+	if m.height > 0 && 2+strings.Count(large, "\n")+1 <= m.height {
+		b.WriteString(large)
+	} else {
+		mark := strings.Split(strings.TrimRight(m.st.pal.Mark(theme.MarkSmall, m.st.depth), "\n"), "\n")
+		width := theme.MarkWidth(theme.MarkSmall)
+		text := append([]string{m.st.bold("Racksail"), tagline, ""}, strings.Split(wrap(welcomeIntro, 76-width-3), "\n")...)
+		for i := 0; i < len(mark) || i < len(text); i++ {
+			left := strings.Repeat(" ", width)
+			if i < len(mark) {
+				left = mark[i] + strings.Repeat(" ", max(0, width-visibleLen(mark[i])))
+			}
+			right := ""
+			if i < len(text) {
+				right = text[i]
+			}
+			b.WriteString(strings.TrimRight("  "+left+"   "+right, " ") + "\n")
 		}
-		right := ""
-		if i < len(intro) {
-			right = intro[i]
-		}
-		fmt.Fprintf(&b, "  %s   %s\n", left, right)
-	}
-	b.WriteString("\n")
-	b.WriteString(w.menu.view(m.st))
-	if m.status != "" {
-		b.WriteString("\n" + m.st.danger(wrap(m.status, 76)) + "\n")
+		b.WriteString("\n")
+		b.WriteString(w.foot(m))
 	}
 	return b.String()
+}
+
+// large is the welcome with the large mark above the name, the tagline and
+// what installing does.
+func (w *welcomeScreen) large(m *Model) string {
+	var b strings.Builder
+	for _, line := range strings.Split(strings.TrimRight(m.st.pal.Mark(theme.MarkLarge, m.st.depth), "\n"), "\n") {
+		b.WriteString("  " + line + "\n")
+	}
+	b.WriteString("\n  " + m.st.bold("Racksail") + "\n  " + tagline + "\n\n")
+	for _, line := range strings.Split(wrap(welcomeIntro, 76), "\n") {
+		b.WriteString("  " + line + "\n")
+	}
+	b.WriteString("\n")
+	b.WriteString(w.foot(m))
+	return b.String()
+}
+
+// foot is the menu, and what went wrong when something did.
+func (w *welcomeScreen) foot(m *Model) string {
+	s := w.menu.view(m.st)
+	if m.status != "" {
+		s += "\n" + m.st.danger(wrap(m.status, 76)) + "\n"
+	}
+	return s
 }
 
 type poweredMsg struct{ err error }
@@ -114,27 +143,17 @@ func power(m *Model, action string) tea.Cmd {
 	}
 }
 
-// keyboards are the layouts the keyboard screen offers, as console-setup
-// names them, with the languages they are for.
-var keyboards = [][2]string{
-	{"us", "English (US)"}, {"gb", "English (UK)"}, {"de", "German"}, {"fr", "French"}, {"es", "Spanish"},
-	{"it", "Italian"}, {"pt", "Portuguese"}, {"br", "Portuguese (Brazil)"},
-	{"nl", "Dutch"}, {"be", "Belgian"}, {"ch", "Swiss"}, {"at", "Austrian"}, {"se", "Swedish"}, {"no", "Norwegian"},
-	{"dk", "Danish"}, {"fi", "Finnish"}, {"pl", "Polish"}, {"cz", "Czech"}, {"hu", "Hungarian"}, {"ru", "Russian"},
-	{"ua", "Ukrainian"}, {"tr", "Turkish"}, {"jp", "Japanese"}, {"kr", "Korean"},
-}
-
 // keyboardScreen picks the keyboard layout, for this console and the
-// installed system's.
+// installed system's, from those the browser mode offers too.
 type keyboardScreen struct {
 	menu menu
 }
 
 func newKeyboardScreen(m *Model) *keyboardScreen {
 	k := &keyboardScreen{}
-	for i, kb := range keyboards {
-		k.menu.items = append(k.menu.items, menuItem{key: kb[0], label: kb[1], note: kb[0]})
-		if kb[0] == m.answers.Keyboard {
+	for i, kb := range installer.Keyboards {
+		k.menu.items = append(k.menu.items, menuItem{key: kb.Layout, label: kb.Name, note: kb.Layout})
+		if kb.Layout == m.answers.Keyboard {
 			k.menu.cursor = i
 		}
 	}

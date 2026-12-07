@@ -35,6 +35,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["raid", "btrfs", "zfs", "mdadm", "snapraid", "array"],
       permission: "storage.pool.create",
+      start: true,
       run: go("/storage/pools/new"),
     },
     {
@@ -43,6 +44,7 @@ export default defineRest({
       icon: Download,
       keywords: ["unraid", "migrate", "existing", "array"],
       permission: "storage.pool.create",
+      start: true,
       run: go("/storage/import"),
     },
   ],

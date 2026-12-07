@@ -1,9 +1,9 @@
 {
   "databases.name": "Databases",
-  "databases.nav.overview": "Overview",
-  "databases.nav.servers": "Servers",
-  "databases.nav.databases": "Databases",
-  "databases.nav.users": "Users",
+  "databases.nav.overview": "Databases",
+  "databases.nav.servers": "Database servers",
+  "databases.nav.databases": "All databases",
+  "databases.nav.users": "Database users",
   "databases.overview.title": "Databases",
   "databases.home.title": "Databases",
   "databases.new.title": "New database"

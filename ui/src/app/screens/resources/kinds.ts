@@ -3,6 +3,7 @@ import type { IntlShape, MessageDescriptor } from "react-intl";
 import { type ApiClient, ApiError, type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import type { FieldHint, UIHints } from "@/lib/forms/model";
+import { sentence } from "@/lib/utils";
 import type { ShellModule } from "@/modules/types";
 
 /** A kind of resource, as the panel describes it for screens built from it. */
@@ -215,12 +216,6 @@ export function kindMessageId(kind: string, part: string): string {
 export function kindText(intl: IntlShape, kind: string, part: string, english: string): string {
   const id = kindMessageId(kind, part);
   return Object.hasOwn(intl.messages, id) ? intl.formatMessage({ id }) : english;
-}
-
-/** Text written for people from a path segment: mail-domains becomes "Mail domains". */
-export function sentence(text: string): string {
-  const words = text.replace(/[-_]+/g, " ").trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** A kind's name for one resource: "Webhook". */

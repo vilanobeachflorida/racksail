@@ -21,6 +21,7 @@ import {
   ModulesProvider,
   resourceCommands,
   settingsSections,
+  startCommands,
   usePermission,
 } from "./modules";
 import { dockQuery } from "./shell-state";
@@ -242,6 +243,49 @@ describe("resolving what modules add", () => {
     expect(inboxActions([files, ai], other).map((a) => a.key)).toEqual(["ai.explain"]);
     const own = { source: "files", code: "backup_failed" } as InboxItemView;
     expect(inboxActions([files], own)).toEqual([]);
+  });
+
+  it("finds what modules start, each module's first in turn, up to a count", () => {
+    const command = (id: string, start: boolean, permission?: string) => ({
+      id,
+      label: { id },
+      start,
+      ...(permission ? { permission } : {}),
+      run: () => {},
+    });
+    const module = (id: ModuleUI["id"], commands: ReturnType<typeof command>[]): ModuleUI => ({
+      id,
+      name: { id },
+      description: { id: `${id}.description` },
+      icon: Globe,
+      commands,
+    });
+    const modules = [
+      module("network", [command("addresses", false), command("keep", false)]),
+      module("web", [command("new-site", true), command("sites", false)]),
+      module("mail", [
+        command("new-domain", true, "mail.domain.create"),
+        command("new-mailbox", true),
+        command("new-alias", true),
+      ]),
+      module("dns", [command("new-zone", true)]),
+    ];
+    const keys = (count: number, allowed: (p?: string) => boolean = () => true) =>
+      startCommands(modules, allowed, count).map((c) => c.key);
+    expect(keys(6)).toEqual([
+      "web.new-site",
+      "mail.new-domain",
+      "dns.new-zone",
+      "mail.new-mailbox",
+      "mail.new-alias",
+    ]);
+    expect(keys(2)).toEqual(["web.new-site", "mail.new-domain"]);
+    expect(keys(6, (p) => p !== "mail.domain.create")).toEqual([
+      "web.new-site",
+      "mail.new-mailbox",
+      "dns.new-zone",
+      "mail.new-alias",
+    ]);
   });
 
   it("finds settings sections by page and resource commands by kind", () => {

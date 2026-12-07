@@ -65,6 +65,8 @@ The **Local models** screen lists the models of the [catalogs](../marketplace/#c
 | 16 GB or more | Medium |
 | 32 GB or more | Large |
 
+A medium or a large model needs at most half that memory, which leaves the rest to the server's sites and services. A server reports a little less memory than it has, since the firmware and the kernel keep some, and more when room is kept for a crash dump, so each figure counts from seven eighths of it: a server with 16 GB that reports 15.2 GB is recommended a medium model. The [setup wizard](../../getting-started/setup-wizard/#assistant) suggests the same size.
+
 Of the models of that size, it recommends the largest, those under a license the Open Source Initiative approved first. Models that need more memory than the server has say so. Racksail's own catalog offers:
 
 | Model | Size | Download | Memory | Context |

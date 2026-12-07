@@ -49,6 +49,7 @@
   dd { margin: 0; }
   [hidden] { display: none !important; }
   .code { font-family: var(--rs-font-mono); letter-spacing: 0.15em; text-transform: uppercase; font-size: 1.3rem; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 </style>
 </head>
 <body>
@@ -73,7 +74,7 @@
   </section>
 {{else}}
   <section id="step-network">
-    <h1>Network</h1>
+    <h1 tabindex="-1">Network</h1>
     <p class="muted">How the server reaches the network. DHCP suits most networks; a server with a fixed public address takes a static one.</p>
     <div class="row">
       <div><label for="port">Port</label><select id="port"><option value="">The first with a link</option></select></div>
@@ -97,7 +98,7 @@
   </section>
 
   <section id="step-disks">
-    <h2>Disks</h2>
+    <h2 tabindex="-1">Disks</h2>
     <p class="muted">Installing erases the disks you choose, unless you keep the data of a Racksail system already there.</p>
     <div id="disks"></div>
     <div class="row">
@@ -108,7 +109,7 @@
   </section>
 
   <section id="step-account">
-    <h2>Admin and server</h2>
+    <h2 tabindex="-1">Admin and server</h2>
     <p class="muted">The admin signs in to the server over SSH and becomes the panel's first admin, with the same password and keys.</p>
     <div class="row">
       <div><label for="username">Admin's login</label><input id="username" type="text" value="admin" autocomplete="username"></div>
@@ -122,18 +123,16 @@
     <label for="github">GitHub keys of</label><input id="github" type="text" placeholder="a GitHub login (optional)">
     <label for="keyboard">Keyboard</label>
     <select id="keyboard">
-      <option value="us">English (US)</option><option value="gb">English (UK)</option><option value="de">German</option><option value="fr">French</option>
-      <option value="es">Spanish</option><option value="it">Italian</option><option value="pt">Portuguese</option><option value="br">Portuguese (Brazil)</option>
-      <option value="nl">Dutch</option><option value="be">Belgian</option><option value="ch">Swiss</option><option value="se">Swedish</option>
-      <option value="no">Norwegian</option><option value="dk">Danish</option><option value="fi">Finnish</option><option value="pl">Polish</option>
-      <option value="cz">Czech</option><option value="jp">Japanese</option>
+      {{- range .Keyboards}}
+      <option value="{{.Layout}}">{{.Name}}</option>
+      {{- end}}
     </select>
     <p class="error" id="form-error" role="alert" hidden></p>
     <div class="actions"><button class="primary" id="review">Review</button></div>
   </section>
 
   <section id="step-review" hidden>
-    <h2>Review</h2>
+    <h2 tabindex="-1">Review</h2>
     <dl id="summary"></dl>
     <div id="erases"></div>
     <p class="error" id="review-error" role="alert" hidden></p>
@@ -141,8 +140,9 @@
   </section>
 
   <section id="step-progress" hidden>
-    <h2 id="progress-title">Installing</h2>
-    <div class="bar"><span id="bar"></span></div>
+    <h2 id="progress-title" tabindex="-1">Installing</h2>
+    <div class="bar" id="progress" role="progressbar" aria-labelledby="progress-title" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0"><span id="bar"></span></div>
+    <p class="sr-only" id="announce" role="status" aria-live="polite"></p>
     <ul class="steps" id="steps"></ul>
     <div id="failure" hidden>
       <p class="error" id="explain"></p>
@@ -241,6 +241,20 @@ for (const id of ["v4", "v6", "layout"]) $(id).addEventListener("change", showFi
 
 function fail(id, msg) { $(id).textContent = msg; $(id).hidden = !msg; }
 
+// show shows the steps given and hides the others, and puts the focus on
+// the first one's heading: the button that was pressed may have been in a
+// step that is now hidden, and a keyboard or screen reader would be left
+// at the top of the page.
+const answerSteps = ["step-network", "step-disks", "step-account"];
+function show(...ids) {
+  for (const s of document.querySelectorAll("main > section[id^=step-]")) s.hidden = !ids.includes(s.id);
+  $(ids[0]).querySelector("h1, h2").focus();
+}
+
+// announce says what the install is doing to screen readers, once each
+// time it changes.
+function announce(text) { if ($("announce").textContent !== text) $("announce").textContent = text; }
+
 $("review").addEventListener("click", async () => {
   fail("form-error", "");
   if ($("password").value !== $("confirm").value) return fail("form-error", "The two passwords differ.");
@@ -260,30 +274,40 @@ $("review").addEventListener("click", async () => {
     } else {
       $("install").textContent = "Install";
     }
-    for (const id of ["step-network", "step-disks", "step-account"]) $(id).hidden = true;
-    $("step-review").hidden = false;
+    show("step-review");
   } catch (e) { fail("form-error", e.message); }
 });
-function editAnswers() {
-  for (const id of ["step-review", "step-progress"]) $(id).hidden = true;
-  for (const id of ["step-network", "step-disks", "step-account"]) $(id).hidden = false;
-}
+function editAnswers() { show(...answerSteps); }
 $("edit").addEventListener("click", editAnswers);
 $("back").addEventListener("click", editAnswers);
 $("install").addEventListener("click", async () => {
   fail("review-error", "");
-  try { await post("/api/install", request()); $("step-review").hidden = true; $("step-progress").hidden = false; poll(); }
+  try { await post("/api/install", request()); show("step-progress"); poll(); }
   catch (e) { fail("review-error", e.message); }
 });
-$("retry").addEventListener("click", async () => { await post("/api/retry"); poll(); });
+// Trying again hides the failure the button is in.
+$("retry").addEventListener("click", async () => { await post("/api/retry"); $("progress-title").focus(); poll(); });
 $("export").addEventListener("click", async () => { const r = await post("/api/export-log"); $("exported").textContent = r.exported; $("exported").hidden = false; $("export").disabled = true; });
-for (const action of ["reboot", "poweroff"]) $(action).addEventListener("click", async () => { await post("/api/power", { action }); $("done").textContent = action === "reboot" ? "The server is restarting." : "The server is shutting down."; });
+for (const action of ["reboot", "poweroff"]) $(action).addEventListener("click", async () => {
+  await post("/api/power", { action });
+  const said = action === "reboot" ? "The server is restarting." : "The server is shutting down.";
+  // The buttons go with the words they were beside.
+  $("done").textContent = said;
+  announce(said);
+  $("progress-title").focus();
+});
 
 async function poll() {
   const res = await fetch("/api/status");
   const s = await res.json();
   const total = s.total || 1;
-  $("bar").style.width = ((s.state === "installed" ? total : s.step) / total) * 100 + "%";
+  const done = s.state === "installed" ? total : s.step;
+  $("bar").style.width = (done / total) * 100 + "%";
+  const now = { running: "Step " + (s.step + 1) + " of " + total + ": " + s.title, failed: "The install stopped at step " + (s.step + 1) + " of " + total + ": " + s.title, installed: "Installed" }[s.state] || "";
+  $("progress").setAttribute("aria-valuemax", total);
+  $("progress").setAttribute("aria-valuenow", done);
+  $("progress").setAttribute("aria-valuetext", now);
+  announce({ failed: "The install didn't finish. " + (s.explain || ""), installed: "Racksail is installed. Remove the installer's USB stick or disc, then restart." }[s.state] || now);
   const items = s.done.map((t) => { const li = document.createElement("li"); li.textContent = t; return li; });
   if (s.title && s.state !== "installed") { const li = document.createElement("li"); li.textContent = s.title; li.className = s.state === "failed" ? "failed" : "now"; items.push(li); }
   $("steps").replaceChildren(...items);
@@ -295,7 +319,7 @@ async function poll() {
 }
 load().then(async () => {
   const s = await (await fetch("/api/status")).json();
-  if (s.state !== "idle") { for (const id of ["step-network", "step-disks", "step-account"]) $(id).hidden = true; $("step-progress").hidden = false; poll(); }
+  if (s.state !== "idle") { show("step-progress"); poll(); }
 });
 </script>
 {{end}}

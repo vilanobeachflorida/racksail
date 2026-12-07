@@ -123,6 +123,7 @@ export const resourceMessages = {
   kindsFailed: m("app.resource.kindsFailed"),
   moduleOff: m("app.resource.moduleOff"),
   moduleOffDocs: m("app.resource.moduleOffDocs"),
+  moduleOffTurnOn: m("app.resource.moduleOffTurnOn"),
   indexDescription: m("app.resource.indexDescription"),
   indexEmpty: m("app.resource.indexEmpty"),
   indexEmptyHelp: m("app.resource.indexEmptyHelp"),

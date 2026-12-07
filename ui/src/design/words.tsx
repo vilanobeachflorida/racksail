@@ -112,6 +112,8 @@ export const designWords = {
   previewUndo: w("design.preview.undo"),
   previewConfirmTitle: w("design.preview.confirmTitle"),
   previewConfirmBody: w("design.preview.confirmBody"),
+  previewConfirmDeletes: w("design.preview.confirmDeletes"),
+  previewConfirmRisky: w("design.preview.confirmRisky"),
 
   jobsFollow: w("design.jobs.follow"),
   jobsNoLog: w("design.jobs.noLog"),

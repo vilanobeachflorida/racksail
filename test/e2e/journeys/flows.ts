@@ -22,7 +22,9 @@ export async function applyPreview(page: Page, title?: string | RegExp): Promise
   const dialog = preview(page, title).last();
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Apply", exact: true }).click();
-  const confirm = page.getByRole("alertdialog", { name: /^Apply / });
+  // The confirmation asks the change's title as a question, and its last
+  // button repeats it.
+  const confirm = page.getByRole("alertdialog");
   const asked = await confirm
     .waitFor({ timeout: 1_500 })
     .then(() => true)
@@ -32,7 +34,7 @@ export async function applyPreview(page: Page, title?: string | RegExp): Promise
     if ((await typed.count()) > 0) {
       await confirm.getByRole("textbox").fill((await typed.first().innerText()).trim());
     }
-    await confirm.getByRole("button", { name: "Apply", exact: true }).click();
+    await confirm.getByRole("button").last().click();
   }
   await expect(dialog).toBeHidden({ timeout: 60_000 });
 }

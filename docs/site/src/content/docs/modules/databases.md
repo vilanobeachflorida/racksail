@@ -3,7 +3,7 @@ title: "Databases"
 description: "Database servers by engine and version, databases, users, grants, remote access, slow queries and Adminer."
 ---
 
-The Databases module runs database servers and keeps the databases and users on them: MariaDB, MySQL, Percona Server and PostgreSQL for data, Valkey and Memcached for caches. Every server runs one engine at one version, so a server can stay on MySQL 8.0 for an old app while another runs PostgreSQL 18. Find it under **Databases** in the rail: the overview shows the servers, what needs attention, the engines and Adminer, and **Servers**, **Databases** and **Users** list each.
+The Databases module runs database servers and keeps the databases and users on them: MariaDB, MySQL, Percona Server and PostgreSQL for data, Valkey and Memcached for caches. Every server runs one engine at one version, so a server can stay on MySQL 8.0 for an old app while another runs PostgreSQL 18. Find it under **Databases** in the rail: the overview shows the servers, what needs attention, the engines and Adminer, and **Database servers**, **All databases** and **Database users** list each.
 
 Nothing is installed until it's needed. The first server of an engine and version installs its software; a site whose app asks for a database gets one on the right server, made first if there is none.
 

@@ -19,6 +19,11 @@ type schedule struct {
 	// The cron fields, as sets of allowed values.
 	minute, hour, dom, month, dow [64]bool
 	domAny, dowAny                bool
+	// wild is a minute or an hour field that starts with *, as */15 or the
+	// hour of @hourly: such a schedule fires through an hour the clock goes
+	// back over as through any other, and one at fixed times doesn't fire
+	// again in it, as cron has it.
+	wild bool
 }
 
 var shortcuts = map[string]string{
@@ -52,7 +57,12 @@ func parseSchedule(s string) (*schedule, error) {
 	if len(f) != 5 {
 		return nil, fmt.Errorf("%q isn't five cron fields, a shortcut such as @daily, or @every 15m", s)
 	}
-	sc := &schedule{domAny: f[2] == "*" || f[2] == "?", dowAny: f[4] == "*" || f[4] == "?"}
+	// ? stands for * in any field, as parseField reads it.
+	starred := func(field string) bool { return strings.HasPrefix(field, "*") || strings.HasPrefix(field, "?") }
+	sc := &schedule{
+		domAny: f[2] == "*" || f[2] == "?", dowAny: f[4] == "*" || f[4] == "?",
+		wild: starred(f[0]) || starred(f[1]),
+	}
 	for i, spec := range []struct {
 		field  *[64]bool
 		lo, hi int
@@ -160,9 +170,28 @@ func (s *schedule) next(from time.Time, loc *time.Location) time.Time {
 			t = t.Add(time.Minute)
 			continue
 		}
+		// On the night the clock goes back, the times it goes back over
+		// come twice; a fixed time fires the first time round only.
+		if !s.wild && repeated(t) {
+			t = t.Add(time.Minute)
+			continue
+		}
 		return t.UTC()
 	}
 	return time.Time{}
+}
+
+// repeated reports whether the clock showed t's time already, before it
+// went back over it: t falls within as long after a change of offset as
+// the clock went back by.
+func repeated(t time.Time) bool {
+	start, _ := t.ZoneBounds()
+	if start.IsZero() {
+		return false
+	}
+	_, now := t.Zone()
+	_, before := start.Add(-time.Second).Zone()
+	return before > now && t.Sub(start) < time.Duration(before-now)*time.Second
 }
 
 // forward moves the search on to want, or to the next whole hour when a

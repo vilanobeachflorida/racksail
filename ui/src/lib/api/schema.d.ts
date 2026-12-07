@@ -47882,7 +47882,7 @@ export interface components {
              */
             memoryBytes?: number;
             /**
-             * @description The size class of local model the server's memory suits: small from about 4 GB, medium from 8 GB and large from 16 GB; empty below, where a provider suits better
+             * @description The size class of local model the server's memory suits, as the assistant's model picker recommends it: small from 4 GB, medium from 16 GB and large from 32 GB; empty below, where a provider suits better
              * @enum {string}
              */
             modelSize?: "small" | "medium" | "large";

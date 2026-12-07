@@ -149,7 +149,9 @@ function Change({ id: changeSetId }: { id: string }) {
       <ChangePreview
         changeSet={cs}
         kindLabel={labels.kind}
+        actionLabel={labels.action}
         resourceName={labels.resourceName}
+        resourceLabel={labels.resourceLabel}
         applying={flow.state.step === "applying" && !fresh}
         {...(cs.state === "planned" && cs.dryRun ? { onApply: apply } : {})}
         {...(mayUndo(cs, allowed) ? { onUndo: () => tracker.undo(cs.id) } : {})}

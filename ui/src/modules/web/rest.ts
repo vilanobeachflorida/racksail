@@ -21,6 +21,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["website", "domain", "deploy", "wordpress", "git"],
       permission: "web.site.create",
+      start: true,
       run: ({ navigate }) => navigate("/web/sites/new"),
     },
     {
