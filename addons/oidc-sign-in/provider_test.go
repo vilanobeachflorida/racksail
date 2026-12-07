@@ -88,8 +88,51 @@ func (p *panel) signIn(sub string) (int, map[string]any) {
 
 func TestDescribe(t *testing.T) {
 	p := newPanel(t, oidctest.New(t), nil)
-	if code, out := p.call("describe", map[string]any{}); code != http.StatusOK || out["method"] != "redirect" {
+	if code, out := p.call("describe", map[string]any{}); code != http.StatusOK || out["method"] != "redirect" || out["fresh"] != true {
 		t.Errorf("describe: %d %v", code, out)
+	}
+}
+
+// signedInAt reads when an identity says the person signed in.
+func signedInAt(t *testing.T, out map[string]any) time.Time {
+	t.Helper()
+	id, _ := out["identity"].(map[string]any)
+	raw, _ := id["signedInAt"].(string)
+	at, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		t.Fatalf("the identity says it signed in at %q: %v", raw, err)
+	}
+	return at
+}
+
+// Confirming it's someone asks the provider to have them sign in again,
+// whatever the settings ask of every sign-in, and passes on when they did,
+// which the panel checks.
+func TestSignInAgain(t *testing.T) {
+	idp := oidctest.New(t)
+	idp.SignedInAt = time.Now().Add(-time.Hour).Truncate(time.Second)
+	p := newPanel(t, idp, nil)
+	if code, out := p.signIn("user-1"); code != http.StatusOK || !signedInAt(t, out).Equal(idp.SignedInAt) {
+		t.Errorf("an ordinary sign-in: %d %v", code, out)
+	}
+	for prompt, want := range map[string]string{"": "login", "none": "login", "login": "login", "consent": "login consent", "select_account": "login select_account"} {
+		p.extra = map[string]any{"prompt": prompt}
+		code, began := p.call("begin", map[string]any{"callback": callback, "fresh": true})
+		if code != http.StatusOK {
+			t.Fatalf("a fresh begin: %d %v", code, began)
+		}
+		redirect := began["redirect"].(string)
+		u, err := url.Parse(redirect)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if q := u.Query(); q.Get("prompt") != want || q.Get("max_age") != "0" {
+			t.Errorf("with prompt %q, a fresh begin asks for prompt %q and max_age %q", prompt, q.Get("prompt"), q.Get("max_age"))
+		}
+		code, out := p.complete(began["state"].(string), idp.SignIn(t, redirect, "user-1"))
+		if at := signedInAt(t, out); code != http.StatusOK || time.Since(at) > time.Minute {
+			t.Errorf("with prompt %q, back from signing in again: %d %v", prompt, code, out)
+		}
 	}
 }
 
@@ -125,9 +168,16 @@ func TestSignIn(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("%d %v", code, out)
 	}
+	if at := signedInAt(t, out); time.Since(at) > time.Minute {
+		t.Errorf("signed in at %v", at)
+	}
+	delete(out["identity"].(map[string]any), "signedInAt")
 	want := map[string]any{"subject": "user-1", "username": "ada", "name": "Ada Lovelace", "email": "ada@example.com", "groups": []any{"staff", "engines"}}
 	if !reflect.DeepEqual(out["identity"], want) {
 		t.Errorf("identity %v, want %v", out["identity"], want)
+	}
+	if q.Get("max_age") != "" {
+		t.Errorf("an ordinary sign-in asks for max_age %q", q.Get("max_age"))
 	}
 
 	// A code is only good once, and a state only for its own sign-in.
@@ -199,6 +249,8 @@ func TestUserInfo(t *testing.T) {
 	idp := oidctest.New(t)
 	idp.UserInfo = map[string]any{"preferred_username": "grace", "given_name": "Grace", "family_name": "Hopper", "email": "grace@example.com", "email_verified": "true"}
 	_, out := newPanel(t, idp, nil).signIn("user-2")
+	signedInAt(t, out)
+	delete(out["identity"].(map[string]any), "signedInAt")
 	want := map[string]any{"subject": "user-2", "username": "grace", "name": "Grace Hopper", "email": "grace@example.com"}
 	if !reflect.DeepEqual(out["identity"], want) {
 		t.Errorf("identity %v, want %v", out["identity"], want)

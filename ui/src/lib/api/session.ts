@@ -55,8 +55,15 @@ export interface PanelSession {
   pending?: "two-factor" | "password";
   /** Until when sensitive actions go ahead without confirming it's them again. */
   steppedUpUntil?: string;
-  /** How the person can confirm it's them: password, totp or passkey. */
+  /**
+   * How the person can confirm it's them: password, totp, passkey,
+   * mfa:<id> for a second step from an add-on, directory:<id> for their
+   * password at an outside directory, or redirect:<id> for signing in
+   * again on an outside provider's page.
+   */
   stepUpMethods?: string[];
+  /** What the methods providers give are called, by method. */
+  stepUpTitles?: Record<string, string>;
   /** When the session ends at the latest. */
   expiresAt?: string;
   /** The accounts the person's grants name. */
@@ -80,9 +87,13 @@ type SessionTheme = NonNullable<PanelSession["theme"]>;
  * The session as the panel sends it: lists it leaves empty may come as
  * null, and its themes as any JSON, as the panel keeps them.
  */
-type SessionAnswer = Omit<PanelSession, "permissions" | "stepUpMethods" | "accounts" | "theme"> & {
+type SessionAnswer = Omit<
+  PanelSession,
+  "permissions" | "stepUpMethods" | "stepUpTitles" | "accounts" | "theme"
+> & {
   permissions: string[] | null;
   stepUpMethods?: string[] | null;
+  stepUpTitles?: Record<string, string> | null;
   accounts?: { id: string; name: string; slug: string }[] | null;
   theme?: Omit<SessionTheme, "server" | "reseller"> & { server?: unknown; reseller?: unknown };
 };
@@ -112,6 +123,7 @@ export function normalizeSession(answer: SessionAnswer): PanelSession {
     ...rest,
     permissions: answer.permissions ?? [],
     stepUpMethods: answer.stepUpMethods ?? [],
+    stepUpTitles: answer.stepUpTitles ?? {},
     accounts: answer.accounts ?? [],
     ...(theme ? { theme: normalizeTheme(theme) } : {}),
   };

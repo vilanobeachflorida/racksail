@@ -63,7 +63,7 @@ curl -X POST https://panel.example.com/api/v1/themes/packages \
   --data-binary @acme.zip
 ```
 
-The answer has the theme and the hashes of its files, `{"theme": {...}, "files": {"logo.svg": "7d9d…"}}`, which go in the `spec` of `POST /api/v1/core/themes`, with `brandName` and, for the server's theme, `customCSS`. `racksail panel-theme upload` and `racksail panel-theme create` do the same. The panel keeps the files of uploaded packages while a theme uses them, and for 30 days after, so an undo in that time still finds them.
+The answer has the theme and the hashes of its files, `{"theme": {...}, "files": {"logo.svg": "7d9d…"}}`, which go in the `spec` of `POST /api/v1/core/themes`, with `brandName` and, for the server's theme, `customCSS`. `racksail panel-theme upload --file acme.zip` and `racksail panel-theme create` do the same, and `--check` has the panel check a package without keeping it. The panel keeps the files of uploaded packages while a theme uses them, and for 30 days after, so an undo in that time still finds them.
 
 ## Custom CSS
 

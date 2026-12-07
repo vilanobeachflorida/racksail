@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -208,10 +209,11 @@ type opCommand struct {
 	opts  *Options
 	flags *flagSet
 	in    struct {
-		file    flagValue
-		sets    flagValue
-		replace bool
-		all     bool
+		file     flagValue
+		sets     flagValue
+		setFiles flagValue
+		replace  bool
+		all      bool
 		// yes goes ahead with an operation that removes data or is
 		// critical without asking.
 		yes bool
@@ -219,12 +221,16 @@ type opCommand struct {
 	// current is the operation that reads what an update replaces.
 	current *Operation
 	kind    *store.KindInfo
+	// opened is the file --file names for a body that is a file, which
+	// the command closes once it's sent.
+	opened *os.File
 }
 
 func (b *builder) command(op *Operation, name string) *cobra.Command {
 	oc := &opCommand{doc: b.doc, op: op, opts: b.cfg.Options, flags: newFlagSet(b.doc)}
 	oc.in.file.typ = "file"
 	oc.in.sets.typ, oc.in.sets.repeat = "path=value", true
+	oc.in.setFiles.typ, oc.in.setFiles.repeat = "path=file", true
 	oc.kind, _ = b.kind(op.Kind)
 	if op.Method == http.MethodPut {
 		oc.current = b.doc.At(http.MethodGet, op.Path)
@@ -237,7 +243,6 @@ func (b *builder) command(op *Operation, name string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:               use,
 		Short:             op.Summary,
-		Long:              oc.long(),
 		Args:              cobra.ExactArgs(len(params)),
 		ValidArgsFunction: oc.completeArgs,
 		RunE:              oc.run,
@@ -246,20 +251,28 @@ func (b *builder) command(op *Operation, name string) *cobra.Command {
 		Mutating(cmd)
 	}
 	AddFlags(cmd, oc.opts)
+	if f := cmd.Flags().Lookup("dry-run"); f != nil && !op.DryRun {
+		// The panel has no change set to show for it, so the command
+		// only says what it would send; --check asks the panel.
+		f.Usage = "show the request it would send, without sending it"
+	}
 	oc.flags.addParams(op)
 	if op.Body != nil {
 		oc.flags.addBody(op.Body)
 		if oc.kind != nil {
-			oc.flags.markSecrets(store.SensitiveFields(oc.kind))
+			oc.flags.markKind(oc.kind)
 		}
 		f := cmd.Flags()
 		f.VarP(&oc.in.file, "file", "f", "read the request body from a JSON or YAML file, or - for standard input; flags change it further")
 		f.Var(&oc.in.sets, "set", "set a field of the request body, as path=value, such as spec.limits.cpu=200; values are JSON when they parse as JSON")
+		f.Var(&oc.in.setFiles, "set-file", "set a field of the request body to what a file holds, as path=file, such as yaml=workflow.yaml; path=- reads standard input")
 		if oc.current != nil {
 			f.BoolVar(&oc.in.replace, "replace", false, "send only what the flags and --file say, instead of starting from the current settings")
 		}
+	} else if op.FileType != "" {
+		cmd.Flags().VarP(&oc.in.file, "file", "f", "the file to send, as "+op.FileType+", or - for standard input (required)")
 	}
-	cmd.Example = oc.example()
+	cmd.Long, cmd.Example = oc.long(), oc.example()
 	if paged(oc.doc, op) {
 		cmd.Flags().BoolVar(&oc.in.all, "all", false, "read every page, not just the first")
 	}
@@ -283,7 +296,7 @@ func (oc *opCommand) confirms() bool {
 // removes data or does something critical: its first argument, such as
 // the ID of what it deletes. Without a terminal to ask on, it takes --yes.
 func (oc *opCommand) confirm(cmd *cobra.Command, args []string) error {
-	if !oc.confirms() || oc.in.yes || oc.opts.DryRun {
+	if !oc.confirms() || oc.in.yes || oc.opts.DryRun || oc.checking(cmd) {
 		return nil
 	}
 	words := "racksail " + strings.Join(CommandPath(oc.op), " ")
@@ -304,6 +317,22 @@ func (oc *opCommand) confirm(cmd *cobra.Command, args []string) error {
 		return errors.New("nothing was changed")
 	}
 	return nil
+}
+
+// checking reports whether --check has the panel only check the request,
+// which changes nothing.
+func (oc *opCommand) checking(cmd *cobra.Command) bool {
+	f := cmd.Flags().Lookup(checkFlag)
+	if f == nil || !f.Changed || !oc.hasCheck() {
+		return false
+	}
+	on, err := strconv.ParseBool(f.Value.String())
+	return err == nil && on
+}
+
+// hasCheck reports whether the command takes --check.
+func (oc *opCommand) hasCheck() bool {
+	return slices.ContainsFunc(oc.flags.fields, func(f *field) bool { return f.flag == checkFlag && f.in == "query" })
 }
 
 // consequence says why an operation is confirmed first.
@@ -347,6 +376,12 @@ func (oc *opCommand) long() string {
 	case op.Mutating() && !op.Stream:
 		notes = append(notes, "--dry-run shows the request it would send without sending it.")
 	}
+	if oc.hasCheck() {
+		notes = append(notes, "--check has the panel check the request, who may make it included, without doing it.")
+	}
+	if op.FileType != "" {
+		notes = append(notes, "It sends a file as it is, as "+op.FileType+": --file names it, and --file - reads standard input.")
+	}
 	if op.Risk == "high" || op.Risk == "critical" {
 		notes = append(notes, "Its risk is "+op.Risk+".")
 	}
@@ -387,6 +422,9 @@ func (oc *opCommand) example() string {
 			break
 		}
 	}
+	if oc.op.FileType != "" {
+		line += " --file FILE"
+	}
 	return line
 }
 
@@ -396,6 +434,10 @@ func placeholder(p *Param) string {
 
 func exampleValue(doc *Document, f *field) string {
 	s := f.schema
+	if f.password {
+		// Typed when asked, never on the command line.
+		return "-"
+	}
 	if f.shape == shapeList {
 		if item := doc.Resolve(s.Items); item != nil && len(item.Examples) > 0 {
 			return quoteArg(fmt.Sprint(item.Examples[0]))
@@ -443,6 +485,9 @@ func (oc *opCommand) run(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
 	out := cmd.OutOrStdout()
 	req, err := oc.request(ctx, c, cmd, args)
+	if oc.opened != nil {
+		defer oc.opened.Close()
+	}
 	if err != nil {
 		return err
 	}
@@ -559,11 +604,22 @@ func (oc *opCommand) answer(ctx context.Context, c *Client, cmd *cobra.Command, 
 	case isWrapped(v):
 		cs, _ = json.Marshal(v.(*object).get("changeSet"))
 	}
-	if format != "table" {
+	text, isFile := fileOf(v)
+	switch {
+	case format != "table":
 		if err := Write(out, raw, format); err != nil {
 			return err
 		}
-	} else if cs != nil {
+	case isFile:
+		// The file itself, such as an exported workflow, so that > saves
+		// it as it is.
+		if _, err := io.WriteString(out, text); err != nil {
+			return err
+		}
+		if !strings.HasSuffix(text, "\n") {
+			fmt.Fprintln(out)
+		}
+	case cs != nil:
 		if err := printChangeSet(out, cs); err != nil {
 			return err
 		}
@@ -580,10 +636,13 @@ func (oc *opCommand) answer(ctx context.Context, c *Client, cmd *cobra.Command, 
 				detailTable(out, others, nil)
 			}
 		}
-	} else if err := printTable(out, v, oc.listKind()); err != nil {
-		return err
+	default:
+		if err := printTable(out, v, oc.listKind()); err != nil {
+			return err
+		}
 	}
-	if oc.opts.Detach {
+	// A check started nothing to follow.
+	if oc.opts.Detach || oc.checking(cmd) {
 		return nil
 	}
 	if cs != nil {
@@ -596,6 +655,32 @@ func (oc *opCommand) answer(ctx context.Context, c *Client, cmd *cobra.Command, 
 		}
 	}
 	return nil
+}
+
+// fileOf recognises an answer that is a file: its name, and what it holds
+// as text, as an exported workflow or a VPN peer's configuration is.
+func fileOf(v any) (string, bool) {
+	o, ok := v.(*object)
+	if !ok || len(o.keys) != 2 {
+		return "", false
+	}
+	named := false
+	text, found := "", false
+	for _, k := range o.keys {
+		s, ok := o.values[k].(string)
+		switch {
+		case !ok:
+			return "", false
+		case k == "filename" || k == "fileName":
+			named = true
+		default:
+			text, found = s, true
+		}
+	}
+	if !named || !found {
+		return "", false
+	}
+	return text, true
 }
 
 // isWrapped recognises an answer that carries a change set with other

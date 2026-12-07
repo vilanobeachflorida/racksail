@@ -3,12 +3,16 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -48,6 +52,10 @@ func TestEveryOperationHasACommand(t *testing.T) {
 			t.Errorf("%s has no command: racksail %s", op.ID, strings.Join(words, " "))
 		case !op.Session && op.Mutating() && !op.Stream && cmd.Flags().Lookup("dry-run") == nil:
 			t.Errorf("racksail %s changes something but has no --dry-run", strings.Join(words, " "))
+		case !op.Session && op.FileType != "" && cmd.Flags().Lookup("file") == nil:
+			t.Errorf("racksail %s sends a file, as %s, but has no --file", strings.Join(words, " "), op.FileType)
+		case !op.Session && !op.DryRun && op.Param("query", "dryRun") != nil && cmd.Flags().Lookup("check") == nil:
+			t.Errorf("the panel can check what racksail %s asks without doing it, but it has no --check", strings.Join(words, " "))
 		}
 	}
 }
@@ -243,5 +251,149 @@ func TestCommandsAgainstAPanel(t *testing.T) {
 	out, err = cmdIn("", "logout")
 	if err != nil || !strings.Contains(out, "Removed the profile dev") {
 		t.Errorf("logout = %s, %v", out, err)
+	}
+}
+
+// standIn stands in for a panel: it answers the routes it's given with
+// their JSON, anything else with not found, and keeps the last request to
+// each route.
+type standIn struct {
+	*httptest.Server
+	mu  sync.Mutex
+	got map[string]standInRequest
+}
+
+type standInRequest struct {
+	header http.Header
+	query  url.Values
+	body   []byte
+}
+
+func newStandIn(t *testing.T, routes map[string]string) *standIn {
+	t.Helper()
+	t.Setenv(cli.ConfigEnv, filepath.Join(t.TempDir(), "cli.json"))
+	for _, env := range []string{cli.ServerEnv, cli.TokenEnv, cli.ProfileEnv} {
+		t.Setenv(env, "")
+		os.Unsetenv(env)
+	}
+	s := &standIn{got: map[string]standInRequest{}}
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		route := r.Method + " " + r.URL.Path
+		s.mu.Lock()
+		s.got[route] = standInRequest{r.Header.Clone(), r.URL.Query(), raw}
+		s.mu.Unlock()
+		answer, ok := routes[route]
+		if !ok {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusNotFound)
+			io.WriteString(w, `{"status":404,"code":"core.not_found","detail":"Nothing is here."}`)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, answer)
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+// last is the last request to a route, and forgets it.
+func (s *standIn) last(route string) (standInRequest, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.got[route]
+	delete(s.got, route)
+	return r, ok
+}
+
+// run runs a command line against the stand-in.
+func (s *standIn) run(stdin string, args ...string) (string, error) {
+	root := newRootCommand()
+	var out strings.Builder
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetIn(strings.NewReader(stdin))
+	root.SetArgs(append(args, "--server", s.URL))
+	err := root.ExecuteContext(context.Background())
+	return out.String(), err
+}
+
+// preview is a change set previewed, as a stand-in answers a change.
+const preview = `{"id":"chg_1","title":"Preview","changes":[],"effects":[],"risk":"low","estimate":{},"state":"planned","dryRun":true,"createdAt":"2026-12-01T10:00:00Z"}`
+
+// A workflow goes out as the file it is, so that > saves it, and comes
+// back in from that file; a delivery passed on to one of its webhooks goes
+// as it came, with the type and sender it names.
+func TestWorkflowsAsFiles(t *testing.T) {
+	const workflow = "format: 1\nworkflow:\n  name: Deploy\n  description: |\n    Ships the site.\n    @ the top: {\"not\": \"JSON\"}\n"
+	export, _ := json.Marshal(map[string]string{"filename": "deploy.yaml", "yaml": workflow})
+	s := newStandIn(t, map[string]string{
+		"GET /api/v1/automations/workflows/wf_1/export": string(export),
+		"POST /api/v1/automations/import":               preview,
+		"POST /api/v1/automations/webhooks/wf_1/trg_1":  `{"run":"run_1"}`,
+	})
+	out, err := s.run("", "automations", "workflow", "export", "wf_1")
+	if err != nil || out != workflow {
+		t.Fatalf("export = %q, %v", out, err)
+	}
+	file := filepath.Join(t.TempDir(), "deploy.yaml")
+	if err := os.WriteFile(file, []byte(out), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range []struct{ stdin, set string }{{"", "yaml=" + file}, {workflow, "yaml=-"}} {
+		if out, err := s.run(source.stdin, "automations", "workflow", "import", "--scope", "server", "--set-file", source.set, "--dry-run"); err != nil {
+			t.Fatalf("import --set-file %s = %s, %v", source.set, out, err)
+		}
+		var body struct {
+			YAML  string         `json:"yaml"`
+			Scope map[string]any `json:"scope"`
+		}
+		r, _ := s.last("POST /api/v1/automations/import")
+		if err := json.Unmarshal(r.body, &body); err != nil || body.YAML != workflow || body.Scope["level"] != "server" || r.query.Get("dryRun") != "true" {
+			t.Errorf("import --set-file %s sent %s with %v: %v", source.set, r.body, r.query, err)
+		}
+	}
+
+	delivery := `{"ref":"refs/heads/main"}`
+	if out, err := s.run(delivery, "automations", "workflow", "webhook", "wf_1", "trg_1", "--signature", "sig",
+		"--file", "-", "--content-type", "application/json", "--user-agent", "GitHub-Hookshot/1"); err != nil {
+		t.Fatalf("webhook = %s, %v", out, err)
+	}
+	r, _ := s.last("POST /api/v1/automations/webhooks/wf_1/trg_1")
+	if string(r.body) != delivery || r.header.Get("Content-Type") != "application/json" || r.header.Get("User-Agent") != "GitHub-Hookshot/1" || r.query.Get("signature") != "sig" {
+		t.Errorf("delivered %q as %s from %s, with %v", r.body, r.header.Get("Content-Type"), r.header.Get("User-Agent"), r.query)
+	}
+}
+
+// A module's secret fields stay off the command line too, whether or not
+// its forms take them as passwords: a backup destination's S3 secret key
+// is read from a file or standard input.
+func TestSecretsStayOffTheCommandLine(t *testing.T) {
+	const route = "POST /api/v1/backups/destinations"
+	s := newStandIn(t, map[string]string{route: preview})
+	create := []string{"backups", "destination", "create", "--name", "offsite", "--type", "s3",
+		"--s3-bucket", "backups", "--s3-access-key-id", "AKIDEXAMPLE", "--dry-run"}
+	_, err := s.run("", append(create, "--s3-secret-access-key", "written-out")...)
+	if err == nil || !strings.Contains(err.Error(), "--s3-secret-access-key takes @file") {
+		t.Errorf("a secret key on the command line = %v", err)
+	}
+	if _, sent := s.last(route); sent {
+		t.Error("a secret key on the command line was sent")
+	}
+	file := filepath.Join(t.TempDir(), "key")
+	if err := os.WriteFile(file, []byte("from-a-file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--s3-secret-access-key", "@" + file}, {"--s3-secret-access-key", "-"}} {
+		if out, err := s.run("from-a-file\n", append(create, args...)...); err != nil {
+			t.Fatalf("%v = %s, %v", args, out, err)
+		}
+		var body struct {
+			Secrets map[string]string `json:"secrets"`
+		}
+		r, _ := s.last(route)
+		if err := json.Unmarshal(r.body, &body); err != nil || body.Secrets["s3.secretAccessKey"] != "from-a-file" {
+			t.Errorf("%v sent %s: %v", args, r.body, err)
+		}
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
@@ -49,17 +50,55 @@ func (oc *opCommand) request(ctx context.Context, c *Client, cmd *cobra.Command,
 			}
 		}
 	}
-	if op.Body != nil {
+	switch {
+	case op.Body != nil:
 		body, err := oc.body(ctx, c, cmd, &req)
 		if err != nil {
 			return req, err
 		}
 		req.Body = body
+	case op.FileType != "":
+		if err := oc.file(cmd, &req); err != nil {
+			return req, err
+		}
 	}
 	if _, media := op.Success(); media != "" && media != "application/json" {
 		req.Accept = media
 	}
 	return req, nil
+}
+
+// file makes a body that is a file: the one --file names, or standard
+// input for -, sent as it is.
+func (oc *opCommand) file(cmd *cobra.Command, req *Request) error {
+	name := oc.in.file.String()
+	switch name {
+	case "":
+		return fmt.Errorf("racksail %s sends a file, as %s: name it with --file, or read it from standard input with --file -",
+			strings.Join(CommandPath(oc.op), " "), oc.op.FileType)
+	case "-":
+		req.File, req.fileName = cmd.InOrStdin(), "standard input"
+	default:
+		f, err := os.Open(name)
+		if err != nil {
+			return err
+		}
+		oc.opened = f
+		info, err := f.Stat()
+		if err != nil {
+			return err
+		}
+		switch {
+		case info.IsDir():
+			return fmt.Errorf("--file %s is a folder, not a file", name)
+		case info.Mode().IsRegular():
+			req.FileSize = info.Size()
+		}
+		// A pipe, such as <(zip -r - site), goes with no length up front.
+		req.File, req.fileName = f, name
+	}
+	req.FileType = oc.op.FileType
+	return nil
 }
 
 // body makes the request body: what --file holds, or for a change to
@@ -94,19 +133,24 @@ func (oc *opCommand) body(ctx context.Context, c *Client, cmd *cobra.Command, re
 		if err != nil {
 			return nil, err
 		}
-		if f.password {
+		switch text := fmt.Sprint(v); {
+		case f.secret && text == "":
+			// Clearing a secret writes nothing secret.
+		case f.password:
 			if v, err = readPassword(cmd, f); err != nil {
 				return nil, err
+			}
+		case f.secret && writtenOut(text):
+			return nil, fmt.Errorf("--%s takes @file to read it from a file, or - to read it from standard input, so it stays out of the shell's history", f.flag)
+		case f.secret:
+			if v, err = readSecret(text, cmd.InOrStdin()); err != nil {
+				return nil, fmt.Errorf("--%s: %w", f.flag, err)
 			}
 		}
 		where := f.path
 		if f.secret {
 			// Secret fields' values go apart from the settings.
-			text, err := readSecret(fmt.Sprint(v), cmd.InOrStdin())
-			if err != nil {
-				return nil, fmt.Errorf("--%s: %w", f.flag, err)
-			}
-			where, v = []string{"secrets", strings.Join(f.path[1:], ".")}, text
+			where = []string{"secrets", strings.Join(f.path[1:], ".")}
 		}
 		set := make([]step, len(where))
 		for i, p := range where {
@@ -129,7 +173,51 @@ func (oc *opCommand) body(ctx context.Context, c *Client, cmd *cobra.Command, re
 			return nil, fmt.Errorf("--set %s: %w", where, err)
 		}
 	}
+	for _, s := range oc.in.setFiles.values {
+		where, name, ok := strings.Cut(s, "=")
+		if !ok || where == "" || name == "" {
+			return nil, fmt.Errorf("--set-file takes path=file, such as yaml=workflow.yaml, not %q", s)
+		}
+		steps, err := parsePath(where)
+		if err != nil {
+			return nil, fmt.Errorf("--set-file %s: %w", where, err)
+		}
+		text, err := readText(name, cmd.InOrStdin())
+		if err != nil {
+			return nil, fmt.Errorf("--set-file %s: %w", where, err)
+		}
+		if _, err := setAt(doc, steps, text); err != nil {
+			return nil, fmt.Errorf("--set-file %s: %w", where, err)
+		}
+	}
 	return doc, nil
+}
+
+// maxText bounds what --set-file reads into one field.
+const maxText = 16 << 20
+
+// readText reads a file whole, or standard input for -, as the text a
+// field takes, such as a workflow's YAML, kept as it is.
+func readText(name string, stdin io.Reader) (string, error) {
+	r := stdin
+	if name != "-" {
+		f, err := os.Open(name)
+		if err != nil {
+			return "", err
+		}
+		defer f.Close()
+		r = f
+	}
+	raw, err := io.ReadAll(io.LimitReader(r, maxText+1))
+	switch {
+	case err != nil:
+		return "", err
+	case len(raw) > maxText:
+		return "", fmt.Errorf("%s is larger than the %s a field may take", name, humanBytes(maxText))
+	case !utf8.Valid(raw):
+		return "", fmt.Errorf("%s isn't text; a file to send as it is goes with --file to a command that takes one", name)
+	}
+	return string(raw), nil
 }
 
 // currentBody reads what an update starts from: the fields of the thing as
@@ -291,6 +379,14 @@ func describeRequest(w io.Writer, c *Client, req Request) error {
 		u += "?" + req.Query.Encode()
 	}
 	fmt.Fprintf(w, "This would send %s %s", req.Method, u)
+	if req.Body == nil && req.File != nil {
+		what := req.FileType
+		if req.FileSize > 0 {
+			what += ", " + humanBytes(req.FileSize)
+		}
+		fmt.Fprintf(w, " with %s as its body (%s), and nothing was sent.\n", req.fileName, what)
+		return nil
+	}
 	if req.Body == nil {
 		fmt.Fprintln(w, ", and nothing was sent.")
 		return nil

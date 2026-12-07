@@ -32,6 +32,8 @@ var keyless = map[string]string{
 	"signOut":                ceremony,
 	"stepUp":                 ceremony,
 	"beginStepUpPasskey":     ceremony,
+	"beginStepUpMfa":         ceremony,
+	"startStepUpRedirect":    ceremony,
 	"impersonateUser":        ceremony,
 	"stopImpersonating":      ceremony,
 

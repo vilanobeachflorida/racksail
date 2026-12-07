@@ -232,9 +232,10 @@ func keyID(fingerprint string) store.ID {
 }
 
 // validateUser checks a user's settings, and, in the change pipeline, that
-// whoever changes them may: grants stay where the user belongs and the
-// actor could use each grant they give or take away, nobody turns
-// themselves off, and the server keeps an admin who can sign in.
+// whoever changes them may: grants stay where the user belongs, the actor
+// could use each grant they give or take away, and every grant of someone
+// else they change, nobody turns themselves off, and the server keeps an
+// admin who can sign in.
 func validateUser(ctx context.Context, obj, old *store.Object[UserSpec, UserStatus]) error {
 	spec := obj.Spec
 	fields := checkSpec(spec)
@@ -268,11 +269,18 @@ func validateUser(ctx context.Context, obj, old *store.Object[UserSpec, UserStat
 	if len(fields) > 0 {
 		return i18n.Invalid(fields...)
 	}
-	added, removed := spec.Grants, []auth.Grant(nil)
+	needed := spec.Grants
 	if old != nil {
-		added, removed = diffGrants(old.Spec.Grants, spec.Grants)
+		added, removed := diffGrants(old.Spec.Grants, spec.Grants)
+		if actor.Person() != obj.ID {
+			// Changing someone else at all takes every grant they hold, as
+			// helping them back in does: their email address, an SSH key
+			// or turning them off reaches all of it.
+			removed = old.Spec.Grants
+		}
+		needed = append(added, removed...)
 	}
-	for _, g := range append(added, removed...) {
+	for _, g := range needed {
 		if err := gc.CanGrant(ctx, actor, g); err != nil {
 			return err
 		}
@@ -402,19 +410,21 @@ func adminsLeft(ctx context.Context, r store.Reader, except store.ID) (bool, err
 // diffGrants returns the grants next has that prev doesn't, and the other
 // way round.
 func diffGrants(prev, next []auth.Grant) (added, removed []auth.Grant) {
-	same := func(a, b auth.Grant) bool {
-		return a.Role == b.Role && a.Scope == b.Scope && a.Object == b.Object &&
-			slices.Equal(a.Permissions, b.Permissions) && slices.Equal(a.Limit, b.Limit)
-	}
 	for _, g := range next {
-		if !slices.ContainsFunc(prev, func(p auth.Grant) bool { return same(p, g) }) {
+		if !slices.ContainsFunc(prev, func(p auth.Grant) bool { return sameGrant(p, g) }) {
 			added = append(added, g)
 		}
 	}
 	for _, g := range prev {
-		if !slices.ContainsFunc(next, func(n auth.Grant) bool { return same(n, g) }) {
+		if !slices.ContainsFunc(next, func(n auth.Grant) bool { return sameGrant(n, g) }) {
 			removed = append(removed, g)
 		}
 	}
 	return added, removed
+}
+
+// sameGrant reports whether two grants are the same in every part.
+func sameGrant(a, b auth.Grant) bool {
+	return a.Role == b.Role && a.Scope == b.Scope && a.Object == b.Object &&
+		slices.Equal(a.Permissions, b.Permissions) && slices.Equal(a.Limit, b.Limit)
 }

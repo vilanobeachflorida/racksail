@@ -325,9 +325,9 @@ So an add-on needs no settings of its own: everything a call needs comes with it
 
 | Capability | Method | Takes | Answers |
 |---|---|---|---|
-| `auth-provider` | `describe` | nothing | `{"method": "password"}` for a username and password typed on the panel's own screen, or `{"method": "redirect"}` for the provider's own page |
+| `auth-provider` | `describe` | nothing | `{"method": "password"}` for a username and password typed on the panel's own screen, or `{"method": "redirect"}` for the provider's own page, with `"fresh": true` when `begin` takes `fresh` |
 | | `check-password` | `{"username", "password"}` | `{"identity": {...}}`, or `{"refused": true, "reason"}` |
-| | `begin` | `{"callback"}`, where the provider sends the browser back to | `{"redirect", "state"}`: where to send the browser, and what the panel keeps until it comes back |
+| | `begin` | `{"callback", "fresh"}`: where the provider sends the browser back to, and whether to have the person sign in again, which the panel asks when someone confirms it's them, and only of providers whose `describe` says `fresh` | `{"redirect", "state"}`: where to send the browser, and what the panel keeps until it comes back |
 | | `complete` | `{"state", "callback", "query"}` | `{"identity": {...}}`, or `{"refused": true, "reason"}` |
 | `mfa` | `challenge` | `{"user": {"id", "username", "name", "email"}}` | `{"prompt", "input", "state"}`: what to ask the person, whether they type an answer, and what the panel keeps |
 | | `verify` | `{"user", "state", "response"}` | `{"result": "passed"}`, `"pending"` while the person hasn't answered yet, or `"failed"` |
@@ -342,7 +342,7 @@ So an add-on needs no settings of its own: everything a call needs comes with it
 | `failover-ip` | `list` | nothing | `{"addresses": [{"address", "target", "id"}]}`: the account's movable addresses, each once, with the provider's ID of the server each is routed to |
 | | `route` | `{"address", "server"}` | Nothing, once the address is routed to the server, by the provider's ID of it |
 
-An identity is `{"subject", "username", "name", "email", "groups"}`, where `subject` never changes for the person at the provider. A refusal is a wrong password, or someone the provider doesn't know or turned down; a provider that can't answer, or settings that can't work, answer with problem details instead. The official [LDAP and OpenID Connect add-ons](https://github.com/vilanobeachflorida/racksail/tree/main/addons) implement `auth-provider` in Go.
+An identity is `{"subject", "username", "name", "email", "groups", "signedInAt"}`, where `subject` never changes for the person at the provider, and `signedInAt`, an RFC 3339 time, is when they last signed in there, as OpenID Connect's `auth_time` says. After a fresh `begin`, the panel refuses an identity that doesn't say, and one that signed in before the browser left for the provider's page. In the SDKs, a provider that can have people sign in again has `BeginFresh` in Go, `beginFresh` in TypeScript or `begin_fresh` in Python besides `begin`, which `describe` then says. A refusal is a wrong password, or someone the provider doesn't know or turned down; a provider that can't answer, or settings that can't work, answer with problem details instead. The official [LDAP and OpenID Connect add-ons](https://github.com/vilanobeachflorida/racksail/tree/main/addons) implement `auth-provider` in Go.
 
 A DNS provider's names are fully qualified, without the final dot, and its values are written as a zone file writes them: `10 mail.example.com` for an MX record, the text of a TXT record without quotes. The panel checks what it sends and what comes back, and refuses zones that aren't zones' names or come twice, and records that aren't valid or aren't in the zone asked about.
 

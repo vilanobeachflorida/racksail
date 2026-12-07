@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 func TestNames(t *testing.T) {
@@ -183,6 +185,48 @@ func TestTables(t *testing.T) {
 	for _, s := range []string{"owner.grants:  1 item\n", "owner.keys:    2 items\n"} {
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("detail lacks %q:\n%s", s, out.String())
+		}
+	}
+
+	// A kind's column through a list shows what each item has there, named
+	// after the list, and no two columns read the same, as a site's
+	// domains beside its name.
+	site := &store.KindInfo{UI: store.UIHints{TitleField: "name",
+		Columns: []store.Column{{Field: "spec.domains.name"}, {Field: "status.name"}, {Field: "status.phase", Format: "status"}}}}
+	v, _ = decodeOrdered([]byte(`{"items":[{"id":"site_1","spec":{"name":"blog","domains":[{"name":"blog.example"},{"name":"www.blog.example"}]},
+		"status":{"name":"blog-1","phase":"ready"}},{"id":"site_2","spec":{"name":"shop","domains":[]},"status":{"phase":"pending"}}]}`))
+	out.Reset()
+	printTable(&out, v, site)
+	lines = strings.Split(out.String(), "\n")
+	if got := strings.Join(strings.Fields(lines[0]), " "); got != "ID NAME DOMAINS STATUS NAME PHASE" {
+		t.Errorf("header = %q", got)
+	}
+	if got := strings.Join(strings.Fields(lines[1]), " "); got != "site_1 blog blog.example, www.blog.example blog-1 ready" {
+		t.Errorf("row = %q", got)
+	}
+	if got := strings.Join(strings.Fields(lines[2]), " "); got != "site_2 shop pending" {
+		t.Errorf("row without domains = %q", got)
+	}
+
+	// Text of several lines keeps them, as a configuration file does.
+	v, _ = decodeOrdered([]byte(`{"peer":"phone","config":"[Interface]\nAddress = 10.8.0.2/32\n\n[Peer]\nEndpoint = vpn.example:51820\n","qr":"x"}`))
+	out.Reset()
+	printTable(&out, v, nil)
+	if want := "peer:  phone\nconfig:\n  [Interface]\n  Address = 10.8.0.2/32\n\n  [Peer]\n  Endpoint = vpn.example:51820\nqr:  x\n"; out.String() != want {
+		t.Errorf("detail =\n%s\nwant\n%s", out.String(), want)
+	}
+
+	// An answer that is a file is the file.
+	for raw, want := range map[string]string{
+		`{"filename":"deploy.yaml","yaml":"format: 1\n"}`:    "format: 1\n",
+		`{"config":"[Interface]\n","fileName":"phone.conf"}`: "[Interface]\n",
+		`{"filename":"deploy.yaml","yaml":"a","more":"b"}`:   "",
+		`{"name":"deploy","yaml":"format: 1\n"}`:             "",
+		`{"filename":"deploy.yaml","size":3}`:                "",
+	} {
+		v, _ := decodeOrdered([]byte(raw))
+		if text, ok := fileOf(v); text != want || ok != (want != "") {
+			t.Errorf("fileOf(%s) = %q, %v", raw, text, ok)
 		}
 	}
 

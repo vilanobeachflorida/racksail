@@ -16,6 +16,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -462,6 +463,90 @@ func TestOwnSignInTakesThePanel(t *testing.T) {
 	}
 }
 
+// Managing users reaches those whose every grant the manager holds, as
+// helping them back in does: a helpdesk that may change users and give
+// read-only access can't change an admin's email address, give them an SSH
+// key or turn them off, nor make read-only access carry more by naming it.
+func TestManagersReachOnlyWhomTheyOutrank(t *testing.T) {
+	h := newHarness(t)
+	ada := h.admin("ada")
+	hana := h.user("hana", store.ServerScope(), auth.Grant{Role: auth.RoleCollaborator, Scope: store.ServerScope(), Permissions: []auth.Permission{
+		auth.PermUserRead, auth.PermUserUpdate, auth.PermUserCreate, auth.PermUserReset, auth.PermUserAddSSHKey, "*.read"}})
+	rita := h.user("rita", store.ServerScope(), auth.Grant{Role: auth.RoleReadOnly, Scope: store.ServerScope()})
+	desk, deskSession := h.signIn("hana")
+
+	escalate := auth.Grant{Role: auth.RoleReadOnly, Scope: store.ServerScope(), Permissions: []auth.Permission{
+		"core.module.turn_on", "core.module.update", "core.signin_policy.create", "core.signin_policy.update", "core.user.delete"}}
+	if _, err := h.update(desk, hana.ID, func(s *UserSpec) { s.Grants = append(s.Grants, escalate) }); !i18n.ErrInvalid.Is(err) {
+		t.Errorf("read-only access naming the server's modules = %v", err)
+	}
+	// One saved before that was refused carries nothing it names, and
+	// whoever may give read-only access takes it away.
+	h.saveAsIs(hana.ID, func(s *UserSpec) { s.Grants = append(s.Grants, escalate) })
+	az := auth.NewRoleAuthorizer(nil)
+	for _, perm := range escalate.Permissions {
+		if err := az.Authorize(h.ctx, h.actor(deskSession), perm, auth.Target{Scope: store.ServerScope()}); !errors.Is(err, i18n.ErrForbidden) {
+			t.Errorf("a saved read-only grant naming %s = %v", perm, err)
+		}
+	}
+	if _, err := h.update(desk, hana.ID, func(s *UserSpec) {
+		s.Grants = slices.DeleteFunc(s.Grants, func(g auth.Grant) bool { return g.Role == auth.RoleReadOnly })
+	}); err != nil {
+		t.Errorf("taking the saved grant away = %v", err)
+	}
+
+	// Nobody she doesn't outrank is hers to change.
+	for what, change := range map[string]func(*UserSpec){
+		"email address":     func(s *UserSpec) { s.Email = "desk@example.net" },
+		"allowed addresses": func(s *UserSpec) { s.AllowFrom = []string{"203.0.113.0/24"} },
+		"switch":            func(s *UserSpec) { s.Disabled = true },
+		"name":              func(s *UserSpec) { s.Name = "Ada L." },
+	} {
+		if _, err := h.update(desk, ada.ID, change); !auth.ErrGrantNotAllowed.Is(err) {
+			t.Errorf("changing an admin's %s = %v", what, err)
+		}
+	}
+	addKey := func(id store.ID, key string) changeset.Change {
+		return changeset.Change{Op: changeset.OpAction, Kind: KindUser, ID: id, Action: "add_ssh_key", Input: json.RawMessage(`{"name":"desk","publicKey":"` + key + `"}`)}
+	}
+	if _, err := h.submit(desk, "Add a key for ada", addKey(ada.ID, keys[0])); !auth.ErrGrantNotAllowed.Is(err) {
+		t.Errorf("giving an admin an SSH key = %v", err)
+	}
+	if u := h.get(ada.ID); u.Email != "" || len(u.AllowFrom) != 0 || len(u.SSHKeys) != 0 || u.Disabled || u.Name != "Ada" {
+		t.Errorf("ada = %+v", u)
+	}
+	// Whom she outranks she manages.
+	if _, err := h.update(desk, rita.ID, func(s *UserSpec) { s.Email = "rita@example.net" }); err != nil {
+		t.Errorf("a read-only user's email address = %v", err)
+	}
+	if _, err := h.submit(desk, "Add a key for rita", addKey(rita.ID, keys[1])); err != nil {
+		t.Errorf("giving a read-only user an SSH key = %v", err)
+	}
+	if u := h.get(rita.ID); u.Email != "rita@example.net" || len(u.SSHKeys) != 1 {
+		t.Errorf("rita = %+v", u)
+	}
+}
+
+// saveAsIs changes a user's settings straight in the resource store, as
+// settings saved before a check that refuses them now would be there.
+func (h *harness) saveAsIs(id store.ID, change func(*UserSpec)) {
+	h.t.Helper()
+	obj, err := UserKind.Get(h.ctx, h.resources, id)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	spec := obj.Spec
+	change(&spec)
+	r, err := h.resources.Get(h.ctx, id)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	r.Spec = specJSON(h.t, spec)
+	if err := h.resources.Write(h.ctx, store.WriteMeta{}, func(tx store.Tx) error { return tx.Update(h.ctx, r) }); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
 // What outside sign-in matches people by is a user's username and email
 // address, in whatever case; their name, language and the rest aren't.
 func TestSignInMatch(t *testing.T) {
@@ -721,6 +806,43 @@ func TestTokens(t *testing.T) {
 	}
 }
 
+// A token of someone whose grant names only a special permission gets
+// nothing of that grant unless it names the permission too: in particular
+// not the looking at everything a collaborator's grant naming nothing has.
+func TestTokensOfSpecialPermissionsOnly(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	shop := h.createAccount("shop", "")
+	h.user("sid", store.AccountScope(shop), auth.Grant{Role: auth.RoleCollaborator, Scope: store.AccountScope(shop), Permissions: []auth.Permission{auth.PermSecretsRead}})
+	sid, _ := h.signIn("sid")
+	az := h.svc.opts.Authorizer
+	where := auth.Target{Scope: store.AccountScope(shop)}
+	if az.Authorize(ctx, sid, "web.site.read", where) == nil {
+		t.Fatal("the grant itself looks at the account")
+	}
+	plain, err := h.svc.CreateToken(ctx, sid, TokenInput{Name: "plain"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor, err := h.bearer(plain.Token, client.IP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actor.Grants) != 0 || az.Authorize(ctx, actor, "web.site.read", where) == nil || az.Authorize(ctx, actor, auth.PermSecretsRead, where) == nil {
+		t.Errorf("a token without the permission = %+v", actor.Grants)
+	}
+	named, err := h.svc.CreateToken(ctx, sid, TokenInput{Name: "named", Permissions: []string{string(auth.PermSecretsRead)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if actor, err = h.bearer(named.Token, client.IP); err != nil {
+		t.Fatal(err)
+	}
+	if az.Authorize(ctx, actor, auth.PermSecretsRead, where) != nil || az.Authorize(ctx, actor, "web.site.read", where) == nil {
+		t.Errorf("a token naming the permission = %+v", actor.Grants)
+	}
+}
+
 func TestImpersonation(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
@@ -823,6 +945,86 @@ func TestImpersonation(t *testing.T) {
 	}
 }
 
+// Viewing the panel as someone lasts only while whoever views could start
+// it: every request asks again, so losing core.impersonate, or the user
+// gaining what the viewer doesn't hold, ends it at once, and what goes on
+// acting for the viewing, such as an add-on's screen, stops with it.
+func TestViewingEndsWithTheRightToIt(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	reseller := store.NewID("rsl")
+	shop := h.createAccount("shop", reseller)
+	h.user("rex", store.ResellerScope(reseller), auth.Grant{Role: auth.RoleReseller, Scope: store.ResellerScope(reseller), Permissions: []auth.Permission{auth.PermImpersonate}})
+	bob := h.user("bob", store.AccountScope(shop), auth.Grant{Role: auth.RoleOwner, Scope: store.AccountScope(shop)})
+	checker := h.svc.Directory().(auth.SignInChecker)
+
+	view := func() (*auth.Actor, string) {
+		t.Helper()
+		rex, _ := h.signIn("rex")
+		issued, err := h.svc.Impersonate(ctx, rex, bob.ID, client)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h.actor(issued.Secret), issued.Secret
+	}
+	ended := func(what string, as *auth.Actor, secret string) {
+		t.Helper()
+		if checker.SignedIn(ctx, as) {
+			t.Errorf("%s: what acts for the viewing still works", what)
+		}
+		if _, err := h.authenticate(secret); !auth.ErrSessionExpired.Is(err) {
+			t.Errorf("%s: viewing as bob = %v", what, err)
+		}
+	}
+
+	// Taking core.impersonate away ends a viewing already going on.
+	as, secret := view()
+	if !checker.SignedIn(ctx, as) {
+		t.Fatal("a viewing just started")
+	}
+	rexID := as.Impersonator
+	if _, err := h.update(root(), rexID, func(s *UserSpec) {
+		s.Grants = []auth.Grant{{Role: auth.RoleReseller, Scope: store.ResellerScope(reseller)}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ended("without core.impersonate", as, secret)
+	if !slices.ContainsFunc(h.audit(string(auth.PermImpersonate)), func(r events.AuditRecord) bool {
+		return r.Outcome == events.OutcomeDenied && r.Actor.Impersonator == rexID && strings.HasPrefix(r.Summary, "Keep viewing")
+	}) {
+		t.Error("the end of the viewing isn't in the audit log")
+	}
+
+	// So does bob gaining what rex can't give.
+	if _, err := h.update(root(), rexID, func(s *UserSpec) {
+		s.Grants = []auth.Grant{{Role: auth.RoleReseller, Scope: store.ResellerScope(reseller), Permissions: []auth.Permission{auth.PermImpersonate}}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	as, secret = view()
+	if _, err := h.update(root(), bob.ID, func(s *UserSpec) {
+		s.Grants = []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(shop), Permissions: []auth.Permission{auth.PermSecretsRead}}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ended("bob holding more than rex", as, secret)
+
+	// And whoever views signing in only from some addresses views from
+	// those only.
+	if _, err := h.update(root(), bob.ID, func(s *UserSpec) {
+		s.Grants = []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(shop)}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, secret = view()
+	if _, err := h.update(root(), rexID, func(s *UserSpec) { s.AllowFrom = []string{"203.0.113.0/24"} }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.authenticate(secret); !auth.ErrAddressNotAllowed.Is(err) {
+		t.Errorf("viewing from an address the viewer may not sign in from = %v", err)
+	}
+}
+
 func TestDirectory(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
@@ -899,8 +1101,11 @@ func TestAccountsTakeTheirUsersAlong(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
 	shop := h.createAccount("shop", "")
-	bob := h.user("bob", store.AccountScope(shop), auth.Grant{Role: auth.RoleOwner, Scope: store.AccountScope(shop)})
-	zed := h.user("zed", store.ServerScope(), auth.Grant{Role: auth.RoleReadOnly, Scope: store.AccountScope(shop)}, auth.Grant{Role: auth.RoleReadOnly, Scope: store.ServerScope()})
+	// Taking away what they hold takes holding it, special permissions
+	// included, so the panel holds those too.
+	bob := h.user("bob", store.AccountScope(shop), auth.Grant{Role: auth.RoleOwner, Scope: store.AccountScope(shop), Permissions: []auth.Permission{auth.PermSecretsRead}})
+	zed := h.user("zed", store.ServerScope(), auth.Grant{Role: auth.RoleReadOnly, Scope: store.AccountScope(shop)},
+		auth.Grant{Role: auth.RoleAdmin, Scope: store.ServerScope(), Permissions: []auth.Permission{auth.PermImpersonate}})
 	if err := h.resources.Write(ctx, store.WriteMeta{}, func(tx store.Tx) error {
 		if err := tx.Delete(ctx, shop, 0); err != nil {
 			return err
@@ -920,6 +1125,111 @@ func TestAccountsTakeTheirUsersAlong(t *testing.T) {
 	removed := h.audit("core.user.delete")
 	if len(removed) != 1 || removed[0].Actor.Name != "accounts" {
 		t.Errorf("the account's users were removed through the change pipeline: %+v", removed)
+	}
+}
+
+// Grants saved before Grant.Validate refused permission names their roles
+// don't take lose those names at the next cleanup, through the change
+// pipeline, so whatever holds them can be changed again. The special
+// permissions they name, and a collaborator's names, stay.
+func TestCleanupDropsNamesGrantsDontTake(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	shop := h.createAccount("shop", "")
+	on := store.AccountScope(shop)
+	owner := auth.Grant{Role: auth.RoleOwner, Scope: on}
+	bob := h.user("bob", on, owner)
+	h.saveAsIs(bob.ID, func(s *UserSpec) {
+		s.Grants = []auth.Grant{
+			{Role: auth.RoleOwner, Scope: on, Permissions: []auth.Permission{"files.write"}},
+			owner,
+			{Role: auth.RoleReadOnly, Scope: on, Permissions: []auth.Permission{"web.site.deploy", auth.PermSecretsRead}},
+			{Role: auth.RoleCollaborator, Scope: on, Permissions: []auth.Permission{"web.site.deploy"}},
+		}
+	})
+	email := func(s *UserSpec) { s.Email = "bob@example.test" }
+	if _, err := h.update(root(), bob.ID, email); err == nil {
+		t.Fatal("a user whose grants name what their roles don't take was changed before the cleanup")
+	}
+	h.provide(hooks.AuthProvider, "ldap", func(json.RawMessage) (any, error) { return ldap{secret: "x"}, nil })
+	directory := h.connect(ProviderSpec{
+		Capability: "identity", Provider: "ldap", Title: "Company directory", Match: "username", NewUsers: true,
+		NewUserGrants: []auth.Grant{{Role: auth.RoleReadOnly, Scope: on, Permissions: []auth.Permission{"files.read"}}},
+	})
+	if _, err := h.svc.SignIn(ctx, SignInInput{Username: "carol", Password: "directory pass x"}, "", client); err == nil {
+		t.Fatal("a provider added a user with grants that name what their roles don't take")
+	}
+	// One nothing provides can't go through the pipeline, so it waits.
+	gone := h.connect(ProviderSpec{
+		Capability: "identity", Provider: "gone", Title: "Old directory", Match: "username", NewUsers: true,
+		NewUserGrants: []auth.Grant{{Role: auth.RoleReadOnly, Scope: on, Permissions: []auth.Permission{"files.read"}}},
+	})
+
+	h.svc.cleanup(ctx)
+	want := []auth.Grant{
+		owner,
+		{Role: auth.RoleReadOnly, Scope: on, Permissions: []auth.Permission{auth.PermSecretsRead}},
+		{Role: auth.RoleCollaborator, Scope: on, Permissions: []auth.Permission{"web.site.deploy"}},
+	}
+	if got := h.get(bob.ID).Grants; !slices.EqualFunc(got, want, sameGrant) {
+		t.Errorf("bob's grants = %+v, want %+v", got, want)
+	}
+	updated := func() (out []events.AuditRecord) {
+		for _, r := range h.audit("core.user.update") {
+			if r.Outcome == events.OutcomeSuccess {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	if changed := updated(); len(changed) != 1 || changed[0].Actor.Name != "identity" {
+		t.Errorf("the names were dropped through the change pipeline: %+v", changed)
+	}
+	if _, err := h.update(root(), bob.ID, email); err != nil {
+		t.Errorf("changing bob after the cleanup = %v", err)
+	}
+	p, err := ProviderKind.Get(ctx, h.resources, directory)
+	if err != nil || !slices.EqualFunc(p.Spec.NewUserGrants, []auth.Grant{{Role: auth.RoleReadOnly, Scope: on}}, sameGrant) {
+		t.Errorf("the provider's grants = %+v, %v", p, err)
+	}
+	res, err := h.svc.SignIn(ctx, SignInInput{Username: "carol", Password: "directory pass x"}, "", client)
+	if err != nil || res.Issued == nil {
+		t.Fatalf("a first sign-in after the cleanup = %+v, %v", res, err)
+	}
+	if carol := h.actor(res.Issued.Secret); len(carol.Grants) != 1 || len(carol.Grants[0].Permissions) != 0 {
+		t.Errorf("carol's grants = %+v", carol.Grants)
+	}
+	if p, err := ProviderKind.Get(ctx, h.resources, gone); err != nil || len(p.Spec.NewUserGrants[0].Permissions) != 1 {
+		t.Errorf("a provider nothing provides = %+v, %v", p, err)
+	}
+
+	// With nothing left to drop, a later cleanup changes nothing.
+	before := len(updated())
+	h.svc.cleanup(ctx)
+	if after := len(updated()); after != before {
+		t.Errorf("a cleanup with nothing to drop changed %d users", after-before)
+	}
+}
+
+func TestCarriedGrantsKeepOneOfWhatTheyMadeTheSame(t *testing.T) {
+	on := store.AccountScope(store.NewID("acct"))
+	owner := auth.Grant{Role: auth.RoleOwner, Scope: on}
+	named := auth.Grant{Role: auth.RoleOwner, Scope: on, Permissions: []auth.Permission{"files.write"}}
+	for _, tc := range []struct {
+		name    string
+		in      []auth.Grant
+		want    []auth.Grant
+		changed bool
+	}{
+		{"nothing to drop", []auth.Grant{owner, owner}, []auth.Grant{owner, owner}, false},
+		{"a name first", []auth.Grant{named, owner}, []auth.Grant{owner}, true},
+		{"a name last", []auth.Grant{owner, named}, []auth.Grant{owner}, true},
+		{"a copy kept as it was", []auth.Grant{owner, owner, named}, []auth.Grant{owner, owner}, true},
+	} {
+		got, changed := carriedGrants(tc.in)
+		if changed != tc.changed || !slices.EqualFunc(got, tc.want, sameGrant) {
+			t.Errorf("%s: %+v, %v, want %+v, %v", tc.name, got, changed, tc.want, tc.changed)
+		}
 	}
 }
 

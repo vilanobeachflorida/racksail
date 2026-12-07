@@ -53,7 +53,7 @@ A collaborator gets the permissions their grant names, as names or patterns, suc
 
 ### Special permissions
 
-Three permissions are never part of a role, even an admin's `*`, and are given by name:
+Three permissions are never part of a role, even an admin's `*`, and are given by name. They're the only names a role other than collaborator takes: an owner or read-only user carries what their role does, and naming more on their grant is refused, since whoever hands out the role needn't have it. Other names on grants saved by an earlier version give nothing, and the panel takes them off by itself, in a change of its own you'll find in the history, so whoever holds those grants can be changed again.
 
 | Permission | What it lets someone do |
 |---|---|
@@ -63,7 +63,7 @@ Three permissions are never part of a role, even an admin's `*`, and are given b
 
 ### What you can give
 
-Nobody can give more than they have: you can only give a role somewhere if you have all of its permissions there yourself, and taking one away takes the same. A reseller can make their customers' users account owners, but never admins; an account owner can add collaborators to their own account. The panel also keeps one admin who can sign in: the last one can't be turned off, deleted or lose the role, and nobody can turn off or delete themselves.
+Nobody can give more than they have: you can only give a role somewhere if you have all of its permissions there yourself, and taking one away takes the same. Changing someone else at all, their email address, SSH keys, where they may sign in from, or turning them off, takes every role they have, since any of it reaches all they may do: you manage only the people you could give all their roles to. A reseller can make their customers' users account owners, but never admins; an account owner can add collaborators to their own account. The panel also keeps one admin who can sign in: the last one can't be turned off, deleted or lose the role, and nobody can turn off or delete themselves.
 
 When someone's roles change, their sessions get a new secret on their next request, carrying what they may do now; nobody keeps acting with roles they lost.
 
@@ -98,7 +98,8 @@ To see what a customer sees, someone with `core.impersonate` opens the customer'
 - a banner across the top of every screen says whose panel it is, in colors no theme can change, its button included;
 - everything done is recorded with both names;
 - what the person signs in with, their password, second steps, recovery codes, passkeys, outside sign-ins, tokens, SSH keys and email address, stays out of reach, and so do where their security alerts go, their sessions and their trusted browsers: none of them can be changed, ended or forgotten from there, so their screens show them without offering to, and helping others back in waits until the viewing ends;
-- it ends after an hour at most, or with **Stop viewing as** in the banner or the command bar.
+- the addresses the person viewing may sign in from hold for it too;
+- it ends after an hour at most, with **Stop viewing as** in the banner or the command bar, or as soon as the person viewing couldn't start it any more: when they lose `core.impersonate` or are turned off, or the user gains a role they don't have.
 
 ## The audit log
 

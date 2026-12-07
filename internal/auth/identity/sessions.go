@@ -147,9 +147,22 @@ func (s *Service) authenticateSession(ctx context.Context, secret string, client
 			return nil, auth.ErrSessionExpired.New()
 		}
 		actor.Impersonator = x.Impersonator
-		if by, err := s.User(ctx, x.Impersonator); err == nil {
-			actor.ImpersonatorName = by.Username
+		// It also ends once whoever views couldn't start it any more, such
+		// as when they lose core.impersonate or a grant it took.
+		by, err := s.viewerOf(ctx, x, u)
+		if refusal(err) {
+			s.opts.Store.DeleteSession(ctx, x.ID)
+			s.audit(ctx, actor, string(auth.PermImpersonate), u.ID, u.Home, events.OutcomeDenied, i18n.From(err).Message, "Keep viewing the panel as "+u.Username)
+			return nil, auth.ErrSessionExpired.New()
 		}
+		if err != nil {
+			return nil, err
+		}
+		// Where they may sign in from is theirs as much as the user's.
+		if err := s.checkAddress(by, client.IP); err != nil {
+			return nil, err
+		}
+		actor.ImpersonatorName = by.Username
 		// Confirming it's them is the impersonator's, from their session.
 		actor.SteppedUpAt = parent.SteppedUpAt
 	}
