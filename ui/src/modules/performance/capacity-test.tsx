@@ -50,6 +50,7 @@ function CapacityTest() {
   if (test.isError || !test.data) {
     return isMissing(test.error) ? (
       <EmptyState
+        headingLevel={1}
         icon={Activity}
         title={intl.formatMessage(m("performance.capacityTest.missing"))}
         action={

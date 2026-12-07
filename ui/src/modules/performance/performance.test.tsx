@@ -484,6 +484,30 @@ describe("the performance screens", () => {
     expect(await screen.findByRole("dialog")).toHaveTextContent("Roll back: Raise PHP workers");
   });
 
+  it("title a comparison that isn't here as missing", async () => {
+    renderShell({
+      modules: [performance],
+      messages,
+      path: "/performance/comparisons/perfcmp_09",
+      api: fakeApi({ "GET /api/v1/kinds": () => json({ kinds }) }),
+    });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "This comparison isn't here" }),
+    ).toBeInTheDocument();
+  });
+
+  it("title a capacity test that isn't here as missing", async () => {
+    renderShell({
+      modules: [performance],
+      messages,
+      path: "/performance/capacity/perfload_09",
+      api: fakeApi({ "GET /api/v1/kinds": () => json({ kinds }) }),
+    });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "This capacity test isn't here" }),
+    ).toBeInTheDocument();
+  });
+
   it("add a capacity test only within the module's bounds", async () => {
     let body: { id?: string; spec?: unknown; scope?: unknown } | undefined;
     renderShell({

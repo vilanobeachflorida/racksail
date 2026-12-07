@@ -116,6 +116,7 @@ function ItemScreen() {
         {back}
         {isMissing(query.error) ? (
           <EmptyState
+            headingLevel={1}
             icon={PackageX}
             title={intl.formatMessage(m("marketplace.item.missing"))}
             description={intl.formatMessage(m("marketplace.item.missingHelp"))}

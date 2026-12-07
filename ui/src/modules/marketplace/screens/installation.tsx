@@ -364,6 +364,7 @@ function InstallationScreen() {
         {back}
         {isMissing(query.error) ? (
           <EmptyState
+            headingLevel={1}
             icon={PackageX}
             title={intl.formatMessage(m("marketplace.installation.missing"))}
             description={intl.formatMessage(m("marketplace.installation.missingHelp"))}

@@ -492,6 +492,13 @@ describe("a machine's screen", () => {
     expect(screen.queryByRole("combobox", { name: "PCI device" })).toBeNull();
   });
 
+  it("is titled as missing once the machine is gone", async () => {
+    show("/vms/machines/vm_01k0000000000000000000gone");
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "This machine isn't here" }),
+    ).toBeInTheDocument();
+  });
+
   it("offers to start a machine that isn't running instead of its console", async () => {
     show(`/vms/machines/${box.id}?tab=console`);
     expect(await screen.findByText("box isn't running")).toBeInTheDocument();

@@ -301,6 +301,16 @@ describe("the marketplace's screens", () => {
     );
   });
 
+  it("title an item its catalog no longer lists as gone", async () => {
+    show(`/marketplace/items/${catalog}/retired`);
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "This item isn't in the catalog any more",
+      }),
+    ).toBeInTheDocument();
+  });
+
   it("keep what doesn't fit from being installed, and say why", async () => {
     show(`/marketplace/items/${catalog}/notes`, {
       [`GET /api/v1/marketplace/items/${catalog}/notes`]: () =>
@@ -426,6 +436,13 @@ describe("the marketplace's screens", () => {
     expect(within(row).getByText("1.0.0 in Acme")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Needs attention (0)" }));
     expect(await screen.findByText("Nothing needs attention.")).toBeInTheDocument();
+  });
+
+  it("title what was uninstalled as gone", async () => {
+    show("/marketplace/installed/inst_01k70000000000000000000009");
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "It isn't installed any more" }),
+    ).toBeInTheDocument();
   });
 
   it("upgrade and uninstall what is installed, each previewed", async () => {

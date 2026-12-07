@@ -160,6 +160,7 @@ function MachineDetail({ kind, isoKind, id }: { kind: Kind; isoKind: Kind; id: s
     if (isMissing(resource.error)) {
       return (
         <EmptyState
+          headingLevel={1}
           title={intl.formatMessage(m("vms.machine.notFound"))}
           description={intl.formatMessage(m("vms.machine.notFoundHelp"))}
           action={

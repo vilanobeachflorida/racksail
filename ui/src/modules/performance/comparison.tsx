@@ -66,6 +66,7 @@ function Comparison() {
   if (comparison.isError || !comparison.data) {
     return isMissing(comparison.error) ? (
       <EmptyState
+        headingLevel={1}
         icon={GitCompare}
         title={intl.formatMessage(m("performance.comparison.missing"))}
         action={
