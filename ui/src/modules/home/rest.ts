@@ -44,6 +44,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["wireguard", "vpn", "phone", "laptop", "qr"],
       permission: "home.vpn_peer.create",
+      start: true,
       run: ({ navigate }) => navigate("/home/vpns"),
     },
     {

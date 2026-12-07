@@ -15,6 +15,7 @@ import { resourcesKey } from "@/app/screens/resources/queries";
 import { Alert } from "@/design/components/ui/display";
 import { ErrorState, type Status } from "@/design/components/ui/states";
 import type { ChangeSet } from "@/lib/changes";
+import { createFormatters } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { kindNames, statusKey } from "./api";
 import { AiMessages } from "./catalog";
@@ -237,8 +238,15 @@ export function useAiChange(): { launch: (change: AiChange) => void; dialog: Rea
   return { launch, dialog };
 }
 
-/** A count of bytes for people: "2.4 GB". */
-export function formatBytes(intl: IntlShape, bytes: number): string {
+/**
+ * A count of bytes for people: "2.4 GB". Memory is counted in binary
+ * units, "16 GiB", as everywhere else in the panel.
+ */
+export function formatBytes(
+  intl: IntlShape,
+  bytes: number,
+  { binary = false }: { binary?: boolean } = {},
+): string {
   const units = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte"] as const;
   let value = bytes;
   let unit = 0;
@@ -246,11 +254,15 @@ export function formatBytes(intl: IntlShape, bytes: number): string {
     value /= 1000;
     unit++;
   }
+  // Intl's short byte unit is the word ("0 byte"); the panel's sizes read "B".
+  if (binary || unit === 0) {
+    return createFormatters(intl).bytes(bytes, { binary });
+  }
   return intl.formatNumber(value, {
     style: "unit",
     unit: units[unit],
     unitDisplay: "short",
-    maximumFractionDigits: value >= 100 || unit === 0 ? 0 : 1,
+    maximumFractionDigits: value >= 100 ? 0 : 1,
   });
 }
 

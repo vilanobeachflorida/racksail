@@ -22,6 +22,7 @@ import { type ChangeSet, jobDone, type ResourceChange } from "@/lib/changes";
 import { codedText } from "@/lib/coded";
 import { useFollowJob } from "../jobs/follow";
 import { changeMessages as m } from "../messages";
+import { useKindLabels } from "../resources/labels";
 import type { ChangeFlow } from "./flow";
 import { useChangeSet } from "./queries";
 
@@ -165,6 +166,9 @@ export function ChangeDialog({
 }: ChangeDialogProps) {
   const intl = useIntl();
   const tracker = useChangeTracker();
+  // Every preview names kinds, actions and resources for people, whether
+  // or not the screen that opened it says how.
+  const labels = useKindLabels();
   const { state, reset } = flow;
   const close = () => {
     if (state.step === "applied") {
@@ -210,8 +214,10 @@ export function ChangeDialog({
           <ChangePreview
             changeSet={state.preview}
             className="border-0 p-0 shadow-none"
-            {...(kindLabel ? { kindLabel } : {})}
-            {...(resourceName ? { resourceName } : {})}
+            kindLabel={kindLabel ?? labels.kind}
+            actionLabel={labels.action}
+            resourceName={resourceName ?? labels.resourceName}
+            resourceLabel={(change) => labels.resourceLabel(change, resourceName)}
             {...(confirmText ? { confirmText } : {})}
             applying={state.step === "applying"}
             onApply={async () => {

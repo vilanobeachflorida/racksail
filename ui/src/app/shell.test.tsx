@@ -75,6 +75,7 @@ const web: ModuleUI = {
       label: { id: "web.newSite" },
       icon: Plus,
       shortcut: "mod+shift+n",
+      start: true,
       run: ({ navigate }) => navigate("/web/sites"),
     },
   ],
@@ -440,6 +441,62 @@ describe("the home screen", () => {
       }),
     );
     expect(await screen.findByRole("dialog", { name: "Command bar" })).toBeInTheDocument();
+  });
+
+  it("offers what modules start, each module's first in turn, and none of where they go", async () => {
+    const command = (id: string, start = false) => ({
+      id,
+      label: { id: `test.${id}` },
+      ...(start ? { start } : {}),
+      run: () => {},
+    });
+    const module = (id: ModuleUI["id"], commands: ReturnType<typeof command>[]): ModuleUI => ({
+      id,
+      name: { id: `test.${id}` },
+      description: { id: `test.${id}` },
+      icon: Globe,
+      commands,
+    });
+    const words = [
+      "network",
+      "web",
+      "mail",
+      "dns",
+      "addresses",
+      "keep",
+      "new-site",
+      "sites",
+      "new-domain",
+      "new-mailbox",
+      "new-zone",
+    ];
+    renderShell({
+      modules: [
+        module("network", [command("addresses"), command("keep")]),
+        module("web", [command("new-site", true), command("sites")]),
+        module("mail", [command("new-domain", true), command("new-mailbox", true)]),
+        module("dns", [command("new-zone", true)]),
+      ],
+      messages: {
+        ...messages,
+        ...Object.fromEntries(words.map((w) => [`test.${w}`, `Do ${w}`])),
+      },
+      api,
+    });
+    const card = await screen.findByRole("region", { name: "Quick actions" });
+    await within(card).findByRole("button", { name: "Do new-site" });
+    const buttons = within(card).getAllByRole("button");
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      "Do new-site",
+      "Do new-domain",
+      "Do new-zone",
+      "Do new-mailbox",
+      "Search or run a command",
+    ]);
+    // A long label wraps inside its button rather than running out of it.
+    for (const button of buttons) {
+      expect(button).toHaveClass("whitespace-normal", "h-auto");
+    }
   });
 
   it("shows recent activity in the user's language as it happens", async () => {

@@ -130,8 +130,11 @@ export function ConfirmDialog({
                 {cancelLabel ?? intl.formatMessage(designMessages.cancel)}
               </Button>
             </AlertDialogPrimitive.Cancel>
+            {/* It repeats the action, which can be a long one, so its words
+                wrap rather than run out of the dialog. */}
             <Button
               variant={destructive ? "critical" : "default"}
+              className="h-auto min-h-control-md whitespace-normal py-2"
               disabled={!matches}
               busy={busy}
               onClick={() => {

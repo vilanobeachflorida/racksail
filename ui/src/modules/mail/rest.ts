@@ -49,6 +49,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["email", "domain", "mx"],
       permission: "mail.domain.create",
+      start: true,
       run: ({ navigate }) => navigate("/mail/domains/new"),
     },
     {
@@ -57,6 +58,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["email", "account", "inbox"],
       permission: "mail.mailbox.create",
+      start: true,
       run: ({ navigate }) => navigate("/mail/mailboxes/new"),
     },
     {
@@ -65,6 +67,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["email", "forwarder", "redirect"],
       permission: "mail.alias.create",
+      start: true,
       run: ({ navigate }) => navigate("/mail/aliases/new"),
     },
     {
@@ -73,6 +76,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["email", "out of office", "vacation"],
       permission: "mail.autoresponder.create",
+      start: true,
       run: ({ navigate }) => navigate("/mail/autoresponders/new"),
     },
     {

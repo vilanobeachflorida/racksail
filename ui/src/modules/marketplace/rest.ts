@@ -34,6 +34,7 @@ export default defineRest({
       icon: Plus,
       keywords: ["wordpress", "nextcloud", "application", "one-click"],
       permission: "core.installation.create",
+      start: true,
       run: ({ navigate }) => navigate("/marketplace?kind=app"),
     },
     {
@@ -64,6 +65,7 @@ export default defineRest({
       icon: Library,
       keywords: ["third-party", "source", "repository", "key"],
       permission: "core.catalog.create",
+      start: true,
       run: ({ navigate }) => navigate("/marketplace/catalogs?new=1"),
     },
   ],
