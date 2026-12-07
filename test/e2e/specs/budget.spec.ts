@@ -1,5 +1,5 @@
 import { gzipSync } from "node:zlib";
-import { expect, test } from "@playwright/test";
+import { type APIRequestContext, expect, test } from "@playwright/test";
 
 // The first screen, the shell and what the home screen loads with it, stays
 // under 250 KB compressed (docs/architecture/conventions.md), as npm run
@@ -9,8 +9,30 @@ const budget = 250_000;
 
 const kb = (bytes: number) => `${(bytes / 1000).toFixed(1)} KB`;
 
-test("the first screen loads within the bundle budget", async ({ page, baseURL }) => {
+type ModuleInfo = { state?: string; manifest?: { id?: string; required?: boolean } };
+
+/**
+ * The modules on that a fresh panel keeps off. The budget is a fresh
+ * panel's (docs/architecture/internals.md), whose home screen shows only
+ * the cards of the modules that are always on; any other module on adds
+ * its rest and card. A panel that won't say, as an installed server
+ * before anyone signs in, shows the sign-in screen, which loads none.
+ */
+async function optionalModulesOn(request: APIRequestContext): Promise<string[]> {
+  const answer = await request.get("/api/v1/modules");
+  if (!answer.ok()) {
+    return [];
+  }
+  const { modules } = (await answer.json()) as { modules: ModuleInfo[] | null };
+  return (modules ?? [])
+    .filter((m) => !m.manifest?.required && m.state !== undefined && m.state !== "off")
+    .map((m) => m.manifest?.id ?? "");
+}
+
+test("the first screen loads within the bundle budget", async ({ page, request, baseURL }) => {
   test.skip(test.info().project.name !== "desktop", "the bundle is the same on every device");
+  const on = await optionalModulesOn(request);
+  test.skip(on.length > 0, `the budget is a fresh panel's, and this one has ${on.join(", ")} on`);
   const origin = new URL(baseURL ?? "").origin;
   const loads: Promise<[string, number]>[] = [];
   page.on("response", (response) => {
