@@ -108,6 +108,32 @@ func (m *Module) addressAssigned(ctx context.Context, a capabilities.AddressAssi
 	if err != nil || len(sites) == 0 {
 		return err
 	}
+	// What a site listens on comes from the addresses it is reached at, not
+	// from its records, so the sites are reconciled again whether or not
+	// their records could be moved; the records are planned afresh when
+	// another change to the zones got in first.
+	for range recordAttempts {
+		if err = m.pointSites(ctx, a, sites); !store.ErrConflict.Is(err) {
+			break
+		}
+	}
+	if svc.Modules != nil {
+		for _, s := range sites {
+			svc.Modules.Enqueue(s.ID, "the address it is reached at changed")
+		}
+	}
+	return err
+}
+
+// recordAttempts is how many times the records an assignment moves are
+// planned and submitted while other changes to the zones keep getting in
+// first.
+const recordAttempts = 3
+
+// pointSites submits the change set that points the sites' names at where
+// they are reached now.
+func (m *Module) pointSites(ctx context.Context, a capabilities.AddressAssignment, sites []*store.Object[SiteSpec, SiteStatus]) error {
+	svc := m.svc()
 	var changes []changeset.Change
 	for _, s := range sites {
 		records, err := m.siteRecords(ctx, svc.Store, changeset.ResourceChange{ID: s.ID, Kind: Site.Name(), Scope: s.Scope}, s.Spec)
@@ -116,21 +142,15 @@ func (m *Module) addressAssigned(ctx context.Context, a capabilities.AddressAssi
 		}
 		changes = append(changes, records...)
 	}
-	if len(changes) > 0 && svc.Pipeline != nil {
-		actor := &auth.Actor{Type: auth.ActorSystem, Name: "web hosting", Source: auth.SourceSystem,
-			Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
-		title := "Point the sites reached at " + a.Address + " at it"
-		if a.Owner == "" {
-			title = "Point the sites that were reached at " + a.Address + " at their addresses"
-		}
-		if _, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: actor, Title: title, Changes: changes}); err != nil {
-			return err
-		}
+	if len(changes) == 0 || svc.Pipeline == nil {
+		return nil
 	}
-	if svc.Modules != nil {
-		for _, s := range sites {
-			svc.Modules.Enqueue(s.ID, "the address it is reached at changed")
-		}
+	actor := &auth.Actor{Type: auth.ActorSystem, Name: "web hosting", Source: auth.SourceSystem,
+		Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
+	title := "Point the sites reached at " + a.Address + " at it"
+	if a.Owner == "" {
+		title = "Point the sites that were reached at " + a.Address + " at their addresses"
 	}
-	return nil
+	_, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: actor, Title: title, Changes: changes})
+	return err
 }

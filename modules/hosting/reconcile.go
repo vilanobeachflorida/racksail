@@ -450,7 +450,7 @@ func (r *customerReconciler) PlanAction(ctx context.Context, req reconcile.Actio
 	}
 	spec := obj.Spec
 	state := spec.effectiveState()
-	wrong := func() error { return ErrWrongState.New("state", string(state), "action", actionWord(req.Action)) }
+	wrong := func() error { return ErrWrongState.New("state", string(state), "action", req.Action) }
 	switch req.Action {
 	case ActionSuspendAccount:
 		var in SuspendInput
@@ -497,7 +497,7 @@ func (r *customerReconciler) PlanAction(ctx context.Context, req reconcile.Actio
 			return reconcile.ActionPlan{}, err
 		}
 		if spec.Throttle != nil {
-			return reconcile.ActionPlan{}, ErrWrongState.New("state", "slowed down", "action", actionWord(req.Action))
+			return reconcile.ActionPlan{}, ErrWrongState.New("state", "throttled", "action", req.Action)
 		}
 		if in.Meter != "" && !meterNamePattern.MatchString(in.Meter) {
 			return reconcile.ActionPlan{}, i18n.Invalid(i18n.Field("input.meter", i18n.ErrBadValue, "reason", "name a meter as <module>.<meter>, such as hosting.bandwidth"))
@@ -505,7 +505,7 @@ func (r *customerReconciler) PlanAction(ctx context.Context, req reconcile.Actio
 		spec.Throttle = &Throttle{Reason: in.Reason, Meter: in.Meter, Automatic: in.Meter != ""}
 	case ActionUnthrottle:
 		if spec.Throttle == nil {
-			return reconcile.ActionPlan{}, ErrWrongState.New("state", "at full speed", "action", actionWord(req.Action))
+			return reconcile.ActionPlan{}, ErrWrongState.New("state", "full_speed", "action", req.Action)
 		}
 		spec.Throttle = nil
 	case ActionNotifyCustomer:

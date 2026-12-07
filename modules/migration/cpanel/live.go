@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,8 +42,8 @@ import (
 // tarRoot is where pkgacct writes the archives.
 const tarRoot = "/home"
 
-// scanParallel is how many accounts a scan has pkgacct pack the settings
-// of at once, and how many it reads at once on the server.
+// scanParallel is how many accounts a scan packs, copies and reads at
+// once.
 const scanParallel = 4
 
 // archivePath is where pkgacct writes an account's archive.
@@ -128,11 +129,11 @@ func newLive(env source.Env) *live {
 	return &live{api: env.API, session: env.Session}
 }
 
-// Waiting on pkgacct: how often it is asked after, for how long at most,
-// and, on a WHM that can't say how a session stands, how long it may
-// print and write nothing before it is taken to have stopped. It is
-// asked after sooner at first, as packing an account's settings alone
-// takes seconds. Tests shorten them.
+// Waiting on pkgacct: how often it is asked after, for how long at most
+// when it packs the home or the databases, and how long it may print and
+// write nothing before it is taken to have stopped. It is asked after
+// sooner at first, as packing an account's settings alone takes seconds.
+// Tests shorten them.
 var (
 	pollEvery  = 5 * time.Second
 	pollFor    = 12 * time.Hour
@@ -159,11 +160,17 @@ func (r *refusal) Error() string { return "WHM refused " + r.fn + ": " + r.reaso
 
 // whm asks a WHM API 1 function and decodes its data into v.
 func (l *live) whm(ctx context.Context, fn string, query url.Values, v any) error {
+	return l.whmUpTo(ctx, fn, query, 0, v)
+}
+
+// whmUpTo is whm for a function that may answer with up to max bytes, or
+// as much as the API client takes when max is zero.
+func (l *live) whmUpTo(ctx context.Context, fn string, query url.Values, max int64, v any) error {
 	q := url.Values{"api.version": {"1"}}
 	for k, vs := range query {
 		q[k] = vs
 	}
-	raw, err := l.api.Get(ctx, "json-api/"+fn, q, 0)
+	raw, err := l.api.Get(ctx, "json-api/"+fn, q, max)
 	if err != nil {
 		return err
 	}
@@ -239,11 +246,12 @@ func planOf(p whmPackage) (planInfo, bool) {
 }
 
 // loadLive lists the server's accounts and packages and finds each
-// account's settings: a scan has pkgacct pack them and copies them into
-// the staging directory, where they stay for the copies' transfers to be
-// worked out from; an account whose settings can't be had is left out,
-// and the plan says why. Otherwise they are read as the scan left them.
-// Either way the account's home and databases are read on the server.
+// account's settings: a scan has pkgacct pack them, copies them into the
+// staging directory, where they stay for the copies' transfers to be
+// worked out from, and reads the account (scanLive); an account whose
+// settings can't be had is left out, and the plan says why. Otherwise
+// they are read as the scan left them. Either way the account's home and
+// databases are read on the server.
 func (im *Importer) loadLive(ctx context.Context, scan bool) error {
 	l := newLive(im.env)
 	im.live = l
@@ -260,10 +268,8 @@ func (im *Importer) loadLive(ctx context.Context, scan bool) error {
 	if err := l.whm(ctx, "gethostname", nil, &host); err == nil {
 		im.server.hostname = host.Hostname
 	}
-	var accts struct {
-		Acct []whmAccount `json:"acct"`
-	}
-	if err := l.whm(ctx, "listaccts", nil, &accts); err != nil {
+	users, err := l.accounts(ctx)
+	if err != nil {
 		return err
 	}
 	var pkgs struct {
@@ -277,65 +283,24 @@ func (im *Importer) loadLive(ctx context.Context, scan bool) error {
 			}
 		}
 	}
-	var users []string
-	for _, a := range accts.Acct {
-		if validUser(a.User) && !slices.Contains(users, a.User) {
-			users = append(users, a.User)
-		}
-	}
-	slices.Sort(users)
-	if len(users) == 0 {
-		return fmt.Errorf("WHM lists no accounts this token may see")
-	}
-	failed := make([]error, len(users))
 	if scan {
-		// pkgacct packs a few accounts' settings at once, each session
-		// mostly waiting on the next time it is asked after.
-		var wg sync.WaitGroup
-		slots := make(chan struct{}, scanParallel)
-		for i, user := range users {
-			wg.Go(func() {
-				select {
-				case slots <- struct{}{}:
-				case <-ctx.Done():
-					return
+		if err := im.scanLive(ctx, users); err != nil {
+			return err
+		}
+	} else {
+		for _, user := range users {
+			p, err := im.settingsOf(ctx, user)
+			if err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
 				}
-				defer func() { <-slots }()
-				failed[i] = im.copySettings(ctx, user, im.scratch()+"/"+user+".tar.gz")
-			})
-		}
-		wg.Wait()
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-	}
-	for i, user := range users {
-		dest := im.scratch() + "/" + user + ".tar.gz"
-		if failed[i] != nil {
-			im.notes.add("", "%s doesn't come over: %v; scan again once that is seen to", user, failed[i])
-			continue
-		}
-		ar, err := l.session.Archive(dest)
-		if err != nil {
-			return err
-		}
-		p, err := livePack(ctx, ar, user)
-		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
+				// An account the scan left out has no settings to read, and
+				// what is chosen of one whose settings can't be read now is
+				// refused by the transfers.
+				continue
 			}
-			// An account the scan left out has no settings to read, and
-			// what is chosen of one whose settings can't be read now is
-			// refused by the transfers.
-			if scan {
-				im.notes.add("", "%s doesn't come over: %v; scan again once that is seen to", user, err)
-			}
-			continue
+			im.packs = append(im.packs, p)
 		}
-		// The home is read on the server, and the archives the copies
-		// make keep it in homedir.tar, as pkgacct packs it.
-		p.session, p.homeTar = l.session, true
-		im.packs = append(im.packs, p)
 	}
 	if len(im.packs) == 0 {
 		if scan {
@@ -347,6 +312,189 @@ func (im *Importer) loadLive(ctx context.Context, scan bool) error {
 		im.notes.add("", "pkgacct leaves each account's archive on the old server as /home/cpmove-<account>.tar.gz, which each copy of the data replaces with a new one; delete them there once the migration is finished")
 	}
 	return nil
+}
+
+// listMax is the most listaccts may answer with. It is asked for each
+// account's name alone, but a WHM that doesn't take want answers with
+// every field of every account, a few KiB each.
+const listMax = 64 << 20
+
+// accounts are the names of the accounts WHM lists, sorted.
+func (l *live) accounts(ctx context.Context) ([]string, error) {
+	var accts struct {
+		Acct []whmAccount `json:"acct"`
+	}
+	if err := l.whmUpTo(ctx, "listaccts", url.Values{"want": {"user"}}, listMax, &accts); err != nil {
+		return nil, err
+	}
+	var users []string
+	for _, a := range accts.Acct {
+		if validUser(a.User) {
+			users = append(users, a.User)
+		}
+	}
+	slices.Sort(users)
+	users = slices.Compact(users)
+	if len(users) == 0 {
+		return nil, fmt.Errorf("WHM lists no accounts this token may see")
+	}
+	return users, nil
+}
+
+// A scan keeps to its job's time, two hours however many accounts the
+// server has. Each account is packed, copied and read in one go, a few at
+// a time, so the accounts done by the time the scan has to end are done
+// whole, and those it isn't done with then are left out and named in the
+// plan rather than failing the scan. The accounts are taken in turn,
+// those read longest ago first (scanOrder), so on a server too large for
+// one scan the next one starts with those this one left out. pkgacct is
+// given settingsFor to pack an account's settings, which takes seconds,
+// so one stuck on a hung mount or on MySQL doesn't keep its turn for
+// long, and the scan ends scanReserve before its job's time runs out, or
+// a quarter of what is left when that is less, for the plan to be worked
+// out from what it read. Tests shorten them.
+var (
+	settingsFor = 15 * time.Minute
+	scanReserve = 10 * time.Minute
+)
+
+// errScanTime says a scan had to end before it was done with an account.
+var errScanTime = errors.New("the scan's time ran out")
+
+// scanEnd is when a live scan has to be done with the accounts, by its
+// context's deadline, and whether it has one.
+func scanEnd(ctx context.Context) (time.Time, bool) {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return time.Time{}, false
+	}
+	return deadline.Add(-min(scanReserve, time.Until(deadline)/4)), true
+}
+
+// settingsPath is where a scan keeps an account's settings.
+func (im *Importer) settingsPath(user string) string { return im.scratch() + "/" + user + ".tar.gz" }
+
+// scanned is how a scan went for an account: its settings and the account
+// read, or why it can't be, whether its settings were copied, and whether
+// the scan's time ran out before it was done with it.
+type scanned struct {
+	p            *pack
+	a            *account
+	err          error
+	copied, late bool
+}
+
+// scanLive has pkgacct pack each account's settings, copies them and reads
+// the account on the server, scanParallel accounts at a time, each in one
+// go and in the order scanOrder gives, until the scan has to end
+// (scanEnd). It keeps the accounts read, in WHM's order, and those whose
+// settings can't be read with why, and notes why each other account
+// doesn't come over. Settings copied of an account that isn't read, as
+// one the scan's time ran out on while it was read, aren't kept, so the
+// next scan takes the account as one no scan read rather than as one
+// read just now.
+func (im *Importer) scanLive(ctx context.Context, users []string) error {
+	sctx := ctx
+	if end, ok := scanEnd(ctx); ok {
+		var cancel context.CancelFunc
+		sctx, cancel = context.WithDeadlineCause(ctx, end, errScanTime)
+		defer cancel()
+	}
+	order := im.scanOrder(sctx, users)
+	res := make(map[string]*scanned, len(order))
+	for _, user := range order {
+		res[user] = &scanned{}
+	}
+	// Each pkgacct session mostly waits on the next time it is asked
+	// after, and each read on the server, so a few accounts are scanned at
+	// once, each taking the next in the order.
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range min(scanParallel, len(order)) {
+		wg.Go(func() {
+			for i := next.Add(1) - 1; i < int64(len(order)); i = next.Add(1) - 1 {
+				r := res[order[i]]
+				if r.err = context.Cause(sctx); r.err == nil {
+					im.scanAccount(sctx, order[i], r)
+				}
+				r.late = r.err != nil && errors.Is(context.Cause(sctx), errScanTime)
+			}
+		})
+	}
+	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	var late []string
+	for _, user := range users {
+		r := res[user]
+		if r.copied && (r.late || r.p == nil) {
+			if err := im.live.session.Unstage(ctx, im.settingsPath(user)); err != nil {
+				im.notes.add("", "the next scan may not start with %s, as the settings this one copied of it can't be removed: %v", user, err)
+			}
+		}
+		switch {
+		case r.late:
+			late = append(late, user)
+		case r.p == nil:
+			im.notes.add("", "%s doesn't come over: %v; scan again once that is seen to", user, r.err)
+		default:
+			im.packs = append(im.packs, r.p)
+			if r.err != nil {
+				im.unread[r.p] = r.err
+			} else {
+				im.accounts[r.p] = r.a
+			}
+		}
+	}
+	if len(late) > 0 {
+		names := strings.Join(late[:min(len(late), 50)], ", ")
+		if len(late) > 50 {
+			names += fmt.Sprintf(" and %d more", len(late)-50)
+		}
+		im.notes.add("", "%d of the %d accounts don't come over, as the scan's time ran out before it was done with them: %s; scan again for them, as the next scan starts with them",
+			len(late), len(users), names)
+	}
+	return nil
+}
+
+// scanOrder is the order a scan takes the accounts in: those whose
+// settings it has kept longest first, and before them those it keeps
+// none of, which no scan has read or whose settings couldn't be had. The
+// accounts a scan's time ran out before keep the settings of an earlier
+// scan, if any, or none when it had copied theirs anew (scanLive), so the
+// next scan starts with them, and a server with more accounts than one
+// scan reads has them all read in turn. Accounts read at the same time,
+// and all of them when the settings can't be listed, keep WHM's order.
+func (im *Importer) scanOrder(ctx context.Context, users []string) []string {
+	kept := map[string]time.Time{}
+	files, err := im.live.session.Staged(ctx, im.scratch())
+	if err == nil {
+		for _, f := range files {
+			if user, ok := strings.CutSuffix(path.Base(f.Path), ".tar.gz"); ok && f.Mode.IsRegular() {
+				kept[user] = f.ModTime
+			}
+		}
+	}
+	out := slices.Clone(users)
+	slices.SortStableFunc(out, func(a, b string) int { return kept[a].Compare(kept[b]) })
+	return out
+}
+
+// scanAccount has pkgacct pack an account's settings, copies them and
+// reads the account on the server, into r: whether the settings were
+// copied, the settings, and the account read or why it can't be.
+func (im *Importer) scanAccount(ctx context.Context, user string, r *scanned) {
+	if r.err = im.copySettings(ctx, user, im.settingsPath(user)); r.err != nil {
+		return
+	}
+	r.copied = true
+	if r.p, r.err = im.settingsOf(ctx, user); r.err != nil {
+		return
+	}
+	if r.a, r.err = im.readPack(ctx, r.p, true); r.err == nil {
+		r.err = r.a.scan(ctx)
+	}
 }
 
 // copySettings has pkgacct pack an account's settings alone and copies
@@ -363,6 +511,22 @@ func (im *Importer) copySettings(ctx context.Context, user, dest string) error {
 	}
 	_, err = im.live.fetch(ctx, user, dest, im.env.BandwidthKiB)
 	return err
+}
+
+// settingsOf is an account's settings as the scan copied them.
+func (im *Importer) settingsOf(ctx context.Context, user string) (*pack, error) {
+	ar, err := im.live.session.Archive(im.settingsPath(user))
+	if err != nil {
+		return nil, err
+	}
+	p, err := livePack(ctx, ar, user)
+	if err != nil {
+		return nil, err
+	}
+	// The home is read on the server, and the archives the copies make
+	// keep it in homedir.tar, as pkgacct packs it.
+	p.session, p.homeTar = im.live.session, true
+	return p, nil
 }
 
 // livePack is the account's archive pkgacct made, as it lays it out:
@@ -387,6 +551,16 @@ type packing struct{ home, databases bool }
 
 // whole is an account's archive with everything in it.
 var whole = packing{home: true, databases: true}
+
+// waitFor is how long pkgacct is given to make an archive: hours for one
+// with the home or the databases, as a large account takes, and
+// settingsFor for the settings alone.
+func (p packing) waitFor() time.Duration {
+	if p == (packing{}) {
+		return settingsFor
+	}
+	return pollFor
+}
 
 // Session states, as get_pkgacct_session_state says them.
 const (
@@ -416,9 +590,32 @@ func (l *live) pkgacct(ctx context.Context, user string, what packing) (int64, e
 	if id == "" || len(id) > 256 {
 		return 0, fmt.Errorf("%w: WHM didn't say which session makes it", ErrBackup)
 	}
-	deadline := time.Now().Add(pollFor)
+	limit := what.waitFor()
+	deadline := time.Now().Add(limit)
 	wait := min(time.Second, pollEvery)
 	quiet, lastLen, lastSize := time.Now(), -1, int64(-1)
+	// going says whether pkgacct is still at it: its log, as it is now,
+	// grew, or, once it has printed nothing for stallAfter, it wrote more
+	// since it was last asked, as it prints nothing while it packs a large
+	// home.
+	going := func(log string) (bool, error) {
+		if len(log) != lastLen {
+			lastLen, quiet = len(log), time.Now()
+			return true, nil
+		}
+		if time.Since(quiet) <= stallAfter {
+			return true, nil
+		}
+		size, err := l.written(ctx, user)
+		if err != nil {
+			return false, fmt.Errorf("checking over SSH what pkgacct wrote of %s's archive: %w", user, err)
+		}
+		if size == lastSize {
+			return false, nil
+		}
+		lastSize, quiet = size, time.Now()
+		return true, nil
+	}
 	for {
 		state, err := l.state(ctx, id)
 		switch {
@@ -427,36 +624,45 @@ func (l *live) pkgacct(ctx context.Context, user string, what packing) (int64, e
 		case err == nil && state == stateFailed:
 			return 0, fmt.Errorf("%w: pkgacct failed%s", ErrBackup, l.lastLine(ctx, id))
 		case err == nil && state == stateRunning:
+			// A pkgacct stuck on a hung mount or on MySQL runs all the
+			// same, so its log and what it writes are looked at too, at
+			// first and whenever it has been quiet for stallAfter; a log
+			// that can't be read is looked at the next time.
+			if lastLen >= 0 && time.Since(quiet) <= stallAfter {
+				break
+			}
+			log, err := l.log(ctx, id)
+			if err != nil {
+				break
+			}
+			on, err := going(log)
+			if err != nil {
+				return 0, err
+			}
+			if !on {
+				return 0, fmt.Errorf("%w: pkgacct stopped after %q", ErrBackup, ParsePkgacctLog(log).Last)
+			}
 		default:
 			// A WHM that doesn't say how the session stands: its log says
-			// when pkgacct is done, and what it writes that it is still at
-			// it, as it prints nothing while it packs a large home.
-			var res struct {
-				Log string `json:"log"`
-			}
-			if err := l.whm(ctx, "fetch_pkgacct_master_log", url.Values{"session_id": {id}}, &res); err != nil {
+			// when pkgacct is done.
+			log, err := l.log(ctx, id)
+			if err != nil {
 				return 0, fmt.Errorf("%w: %v", ErrBackup, err)
 			}
-			st := ParsePkgacctLog(res.Log)
+			st := ParsePkgacctLog(log)
 			if st.Done {
 				return l.made(ctx, user)
 			}
-			switch {
-			case len(res.Log) != lastLen:
-				lastLen, quiet = len(res.Log), time.Now()
-			case time.Since(quiet) > stallAfter:
-				size, err := l.written(ctx, user)
-				if err != nil {
-					return 0, fmt.Errorf("checking over SSH what pkgacct wrote of %s's archive: %w", user, err)
-				}
-				if size == lastSize {
-					return 0, fmt.Errorf("%w: pkgacct stopped after %q", ErrBackup, st.Last)
-				}
-				lastSize, quiet = size, time.Now()
+			on, err := going(log)
+			if err != nil {
+				return 0, err
+			}
+			if !on {
+				return 0, fmt.Errorf("%w: pkgacct stopped after %q", ErrBackup, st.Last)
 			}
 		}
 		if time.Now().After(deadline) {
-			return 0, fmt.Errorf("%w: pkgacct wasn't done after %s", ErrBackup, pollFor)
+			return 0, fmt.Errorf("%w: pkgacct wasn't done after %s", ErrBackup, limit)
 		}
 		select {
 		case <-ctx.Done():
@@ -488,17 +694,24 @@ func (l *live) state(ctx context.Context, id string) (string, error) {
 	return strings.ToUpper(strings.TrimSpace(res.State)), nil
 }
 
-// lastLine is the last line a session's log has, to say where a pkgacct
-// that failed stopped: `: after "<line>"`, or nothing when the log can't
-// be read.
-func (l *live) lastLine(ctx context.Context, id string) string {
+// log is what a pkgacct session has printed so far.
+func (l *live) log(ctx context.Context, id string) (string, error) {
 	var res struct {
 		Log string `json:"log"`
 	}
-	if err := l.whm(ctx, "fetch_pkgacct_master_log", url.Values{"session_id": {id}}, &res); err != nil {
+	err := l.whm(ctx, "fetch_pkgacct_master_log", url.Values{"session_id": {id}}, &res)
+	return res.Log, err
+}
+
+// lastLine is the last line a session's log has, to say where a pkgacct
+// that failed stopped: ` after "<line>"`, or nothing when the log can't
+// be read.
+func (l *live) lastLine(ctx context.Context, id string) string {
+	log, err := l.log(ctx, id)
+	if err != nil {
 		return ""
 	}
-	if last := ParsePkgacctLog(res.Log).Last; last != "" {
+	if last := ParsePkgacctLog(log).Last; last != "" {
 		return fmt.Sprintf(" after %q", last)
 	}
 	return ""

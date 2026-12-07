@@ -71,7 +71,7 @@ import {
   withTTL,
   zoneTTL,
 } from "../model";
-import { FindingLine, TypeSelect, useDnsChange } from "../parts";
+import { DnsName, FindingLine, TypeSelect, useDnsChange } from "../parts";
 import { TemplatesDialog } from "./templates";
 
 /** How many rows show before the rest are a button away. */
@@ -87,12 +87,19 @@ function useSettled<T>(value: T, delay: number): T {
   return settled;
 }
 
-/** A record's name, with the zone it is in. */
+/** A record's name, with the zone it is in, wrapping between labels. */
 function NameCell({ name, zone }: { name: string; zone: string }) {
   return (
-    <span className="break-all" translate="no">
-      <span className="font-medium">{name}</span>
-      {name === apex ? null : <span className="text-muted-foreground">.{zone}</span>}
+    <span className="wrap-anywhere" translate="no">
+      <span className="font-medium">
+        <DnsName name={name} />
+      </span>
+      {name === apex ? null : (
+        <span className="text-muted-foreground">
+          .<wbr />
+          <DnsName name={zone} />
+        </span>
+      )}
     </span>
   );
 }

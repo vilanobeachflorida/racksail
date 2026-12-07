@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/netip"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -564,5 +565,42 @@ func TestReadsInTurns(t *testing.T) {
 	}
 	if _, ok := got["link.txt"]; ok {
 		t.Error("a link was read through")
+	}
+}
+
+// lateFiles says the directories of late aren't there the first time each
+// is looked for, as another call makes it just after this one looked.
+type lateFiles struct {
+	system.Files
+	late map[string]bool
+}
+
+func (f lateFiles) Stat(ctx context.Context, p string) (system.FileInfo, error) {
+	if f.late[p] {
+		delete(f.late, p)
+		return system.FileInfo{}, system.ErrNotFound
+	}
+	return f.Files.Stat(ctx, p)
+}
+
+// A staging directory another call made between a call's look for it and
+// its making it, as calls at once for one migration do, such as a scan's
+// copies of several accounts' settings, is the call's to write in all the
+// same through the view of the staging root the operations write in.
+func TestStagingParentsMadeMeanwhileBeneathTheRoot(t *testing.T) {
+	ctx := context.Background()
+	files := sim.New(sim.Options{}).Backend().Files
+	dir := StagingDir(store.NewID("mig")) + "/.cpanel"
+	for _, d := range []string{"/srv", "/srv/racksail", StagingRoot, path.Dir(dir), dir} {
+		if err := files.Mkdir(ctx, d, 0o700, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+	}
+	late := lateFiles{Files: files.Beneath(StagingRoot), late: map[string]bool{path.Dir(dir): true, dir: true}}
+	if err := stagingParents(ctx, late, dir+"/acme.tar.gz"); err != nil {
+		t.Fatalf("a directory made meanwhile: %v", err)
+	}
+	if len(late.late) != 0 {
+		t.Errorf("%v weren't looked for", late.late)
 	}
 }

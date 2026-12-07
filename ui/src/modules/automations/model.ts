@@ -152,7 +152,8 @@ export function wordsOf(text: string): string[] {
 export type RecipientType = "email" | "person" | "channel";
 
 export function recipientType(r: Recipient): RecipientType {
-  return r.person ? "person" : r.channel ? "channel" : "email";
+  // A row just added names its type with an empty value.
+  return r.person !== undefined ? "person" : r.channel !== undefined ? "channel" : "email";
 }
 
 export function recipientValue(r: Recipient): string {

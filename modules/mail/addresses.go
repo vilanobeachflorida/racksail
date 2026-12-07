@@ -80,42 +80,13 @@ func (m *Module) addressAssigned(ctx context.Context, a capabilities.AddressAssi
 	if err != nil {
 		return err
 	}
-	var changes []changeset.Change
-	if dns, err := capabilities.DNS.Get(svc.Capabilities); err == nil {
-		if srv != nil {
-			owner := capabilities.Owner{ID: srv.ID, Kind: kindServer, Scope: store.ServerScope()}
-			plan, err := dns.Ensure(ctx, rd, capabilities.DNSRecordsRequest{Owner: owner, Records: m.hostRecords(ctx, rd, srv.Spec)})
-			if err != nil {
-				return err
-			}
-			changes = append(changes, plan.Changes...)
-		}
-		for _, d := range domains {
-			if d.Spec.DNS == "manual" {
-				continue
-			}
-			// The domain's keys are in its status once applied, so this
-			// derives none.
-			info, err := m.domainDNSKnown(ctx, rd, nil, d, true)
-			if err != nil {
-				return err
-			}
-			plan, err := dns.Ensure(ctx, rd, capabilities.DNSRecordsRequest{
-				Owner: capabilities.Owner{ID: d.ID, Kind: d.Kind, Scope: d.Scope}, Records: dnsRecords(render.Records(info.dns)),
-			})
-			if err != nil {
-				return err
-			}
-			changes = append(changes, plan.Changes...)
-		}
-	}
-	if len(changes) > 0 && svc.Pipeline != nil {
-		title := "Point mail's records at " + a.Address
-		if a.Owner == "" {
-			title = "Point mail's records away from " + a.Address
-		}
-		if _, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("mail"), Title: title, Changes: changes}); err != nil {
-			return err
+	// Postfix's transports and greeting name come from the assignments, not
+	// from the records, so the mail server and the domains are reconciled
+	// again whether or not the records could be moved; they are planned
+	// afresh when another change to the zones got in first.
+	for range recordAttempts {
+		if err = m.pointRecords(ctx, svc, a, srv, domains); !store.ErrConflict.Is(err) {
+			break
 		}
 	}
 	if svc.Modules != nil {
@@ -128,7 +99,59 @@ func (m *Module) addressAssigned(ctx context.Context, a capabilities.AddressAssi
 			svc.Modules.Enqueue(d.ID, "the address its mail leaves from changed")
 		}
 	}
-	return nil
+	return err
+}
+
+// recordAttempts is how many times the records an assignment moves are
+// planned and submitted while other changes to the zones keep getting in
+// first.
+const recordAttempts = 3
+
+// pointRecords submits the change set that points the mail hostname's
+// address records and the domains' SPF records at the addresses mail is
+// reached at and leaves from now.
+func (m *Module) pointRecords(ctx context.Context, svc *modules.Services, a capabilities.AddressAssignment, srv *store.Object[ServerSpec, ServerStatus], domains []*store.Object[DomainSpec, DomainStatus]) error {
+	dns, err := capabilities.DNS.Get(svc.Capabilities)
+	if err != nil {
+		return nil
+	}
+	rd := svc.Store
+	var changes []changeset.Change
+	if srv != nil {
+		owner := capabilities.Owner{ID: srv.ID, Kind: kindServer, Scope: store.ServerScope()}
+		plan, err := dns.Ensure(ctx, rd, capabilities.DNSRecordsRequest{Owner: owner, Records: m.hostRecords(ctx, rd, srv.Spec)})
+		if err != nil {
+			return err
+		}
+		changes = append(changes, plan.Changes...)
+	}
+	for _, d := range domains {
+		if d.Spec.DNS == "manual" {
+			continue
+		}
+		// The domain's keys are in its status once applied, so this
+		// derives none.
+		info, err := m.domainDNSKnown(ctx, rd, nil, d, true)
+		if err != nil {
+			return err
+		}
+		plan, err := dns.Ensure(ctx, rd, capabilities.DNSRecordsRequest{
+			Owner: capabilities.Owner{ID: d.ID, Kind: d.Kind, Scope: d.Scope}, Records: dnsRecords(render.Records(info.dns)),
+		})
+		if err != nil {
+			return err
+		}
+		changes = append(changes, plan.Changes...)
+	}
+	if len(changes) == 0 || svc.Pipeline == nil {
+		return nil
+	}
+	title := "Point mail's records at " + a.Address
+	if a.Owner == "" {
+		title = "Point mail's records away from " + a.Address
+	}
+	_, err = svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("mail"), Title: title, Changes: changes})
+	return err
 }
 
 // concernedDomains are the domains an assignment may move to another

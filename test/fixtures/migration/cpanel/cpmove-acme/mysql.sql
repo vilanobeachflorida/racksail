@@ -10,4 +10,5 @@ CREATE USER 'acme_shop'@'localhost' IDENTIFIED WITH 'mysql_native_password' AS '
 GRANT SELECT, INSERT, UPDATE, DELETE ON `acme\_shop`.* TO 'acme_shop'@'localhost';
 GRANT SELECT ON `acme\_%`.* TO 'acme_shop'@'localhost';
 GRANT SELECT ON `acme_shop`.`orders` TO 'acme_shop'@'localhost';
-GRANT USAGE ON *.* TO 'other_user'@'localhost' IDENTIFIED BY PASSWORD '*0000000000000000000000000000000000000000';
+GRANT USAGE ON *.* TO 'wordpress'@'localhost' IDENTIFIED BY PASSWORD '*9B500343BC52E2911172EB52AE5CF4847604C6E5';
+GRANT SELECT ON `acme\_wp`.* TO 'wordpress'@'localhost';

@@ -18,7 +18,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -30,7 +29,8 @@ import (
 // The simulated server runs restic as the real one would, against
 // repositories it keeps as files: a local repository in its directory, and
 // one elsewhere under simRemotes, as storage reached over the network
-// would keep it, on the disk of the server whose network it shares.
+// would keep it, on the machine that stands for what the server's network
+// reaches (sim.LAN), or on its own disk when it is on none.
 // Backups hold the files they read, deduplicated by their contents;
 // restores write them back with their modes and owners; keys, retention,
 // checks and locks behave as restic's do, and so do its exit codes and its
@@ -45,22 +45,13 @@ func init() {
 // over the network.
 const simRemotes = "/var/lib/racksail-sim/remote"
 
-// simNetworks links simulated servers to the one whose disk keeps the
-// repositories they reach over the network, as the servers of a cluster
-// reach the same remote destinations.
-var simNetworks sync.Map
-
-// simShareRemotes has m reach over the network the repositories that the
-// server with reaches.
-func simShareRemotes(m, with *sim.Machine) {
-	simNetworks.Store(m, with)
-}
-
-// simNetworkOf is the server whose disk keeps the repositories m reaches
-// over the network: m's own unless it shares another's.
+// simNetworkOf is the machine whose disk keeps the repositories m reaches
+// over the network: the outside of the network it is on, which every
+// server on it reaches, as the servers of a cluster reach the same remote
+// destinations, and m itself when it is on none.
 func simNetworkOf(m *sim.Machine) *sim.Machine {
-	if with, ok := simNetworks.Load(m); ok {
-		return with.(*sim.Machine)
+	if lan := m.LAN(); lan != nil {
+		return lan.Outside()
 	}
 	return m
 }

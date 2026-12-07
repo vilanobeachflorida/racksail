@@ -4687,7 +4687,7 @@
             "type": "string"
           },
           "reason": {
-            "description": "turn: for a run before it to end; wait: for a time or a condition; approval: for a decision; retry: to try a step again; change: for a change set's job",
+            "description": "turn: queued, for runs before it to end, as a limit on runs at once holds it; wait: for a time or a condition; approval: for a decision; retry: to try a step again; change: for a change set's job",
             "enum": [
               "turn",
               "wait",
@@ -6164,6 +6164,16 @@
           "job": {
             "description": "The job that puts the archive's data in place once the change applied; a preview's starts once it is applied",
             "type": "string"
+          },
+          "notes": {
+            "description": "What of the archive comes over otherwise than it has it, with why",
+            "items": {
+              "$ref": "#/components/schemas/ItemNote"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "skipped": {
             "description": "What of the archive wasn't imported, with why",
@@ -21141,7 +21151,8 @@
           },
           "replica": {
             "$ref": "#/components/schemas/DatabasesReplicaPlace",
-            "description": "Where it keeps a replica of itself on another server of the cluster, which a standby pair of the server it runs on sets; MariaDB and PostgreSQL servers on a port keep one"
+            "description": "Where it keeps a replica of itself on another server of the cluster, which only a standby pair of the server it runs on sets; MariaDB and PostgreSQL servers on a port keep one",
+            "readOnly": true
           },
           "settings": {
             "additionalProperties": {
@@ -36563,6 +36574,36 @@
         ],
         "type": "object"
       },
+      "ItemNote": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "What it is, as a code the screens translate",
+            "type": "string"
+          },
+          "key": {
+            "description": "The item's key",
+            "type": "string"
+          },
+          "message": {
+            "description": "What came over otherwise and what to do about it, in English",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What the note names",
+            "type": "object"
+          }
+        },
+        "required": [
+          "key",
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "Job": {
         "additionalProperties": false,
         "properties": {
@@ -43565,6 +43606,16 @@
             "description": "The steps that put the imported data in place, by module",
             "items": {
               "$ref": "#/components/schemas/MigrationModuleLoad"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "notes": {
+            "description": "What the importers made otherwise than the source has it, with why",
+            "items": {
+              "$ref": "#/components/schemas/ItemNote"
             },
             "type": [
               "array",

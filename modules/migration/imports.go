@@ -193,6 +193,7 @@ func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpe
 			loads[module] = append(loads[module], plan.Steps...)
 		}
 		p.record.Skipped = append(p.record.Skipped, plan.Skipped...)
+		p.record.Notes = append(p.record.Notes, plan.Notes...)
 		return nil
 	}
 

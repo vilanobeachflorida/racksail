@@ -164,12 +164,11 @@ func (a *account) databaseUserItems(dbs []string, items *[]capabilities.ArchiveI
 	if len(a.databases) > 0 {
 		engine = a.databases[0].engine
 	}
+	// Live, WHM says whose users are, and an archive's mysql.sql holds
+	// the account's alone, however they are named: cPanel names them
+	// after the account only while database prefixing is on, and after
+	// its first eight characters on servers that have had it long.
 	for _, u := range a.dbUsers {
-		// Live, WHM says whose users are; an archive's are the account's
-		// by the prefix cPanel gives them.
-		if a.dbUserNames == nil && u.User != a.user && !strings.HasPrefix(u.User, a.user+"_") {
-			continue
-		}
 		it := byUser[u.User]
 		if it == nil {
 			it = &capabilities.DatabaseUserItem{Engine: engine, Username: u.User}
@@ -233,7 +232,10 @@ func (a *account) certificateItems(items *[]capabilities.ArchiveItem, keep keepe
 			}
 		}
 	}
-	if a.unmatchedCerts > 0 {
+	switch {
+	case a.unmatchedCerts == 1:
+		w.add("", "%s has a certificate in sslcerts/ without its key in sslkeys/, which doesn't come over; the edge obtains a new one", a.user)
+	case a.unmatchedCerts > 1:
 		w.add("", "%s has %d certificates in sslcerts/ without their keys in sslkeys/, which don't come over; the edge obtains new ones", a.user, a.unmatchedCerts)
 	}
 	return out

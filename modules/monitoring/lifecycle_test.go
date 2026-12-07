@@ -63,3 +63,22 @@ func TestLifecycle(t *testing.T) {
 		modulestest.StandIn("hosting", capabilities.Plans.Provide(capabilitiestest.NewPlans())),
 	)
 }
+
+// The module stops cleanly however soon after it started, even before its
+// background work has begun, as the panel stopping at once does.
+func TestStopRightAfterStart(t *testing.T) {
+	te := newTestEnv(t)
+	te.m.background = true
+	ctx := context.Background()
+	for range 300 {
+		if err := te.m.Start(ctx, te.Services); err != nil {
+			t.Fatal(err)
+		}
+		if err := te.m.Stop(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if te.m.running() {
+		t.Error("the module's background work runs after it stopped")
+	}
+}

@@ -58,7 +58,7 @@ The boot menu offers:
 | Install Racksail with basic graphics | Screens that stay black with the first entry |
 | Utilities | Check the medium for errors, open the firmware settings, boot from a disk, restart or shut down |
 
-The installer runs on the screen and on the serial console at the same time, so you can use whichever you can reach. Only one of them can install or rescue at a time: the other keeps its own screens, and installing there too says the installer is busy on another console. An [unattended install](../unattended/) shows its progress on both. The installed server keeps the consoles the installer was started with: its boot messages and a login prompt show on the serial console too, while its screen shows Racksail's status.
+The installer runs on the screen and on the serial console at the same time, so you can use whichever you can reach. Only one of them can install or rescue at a time: the other keeps its own screens, and installing there too says the installer is busy on another console. An [unattended install](../unattended/) shows its progress on both. The installed server keeps the consoles the installer was started with: its boot messages and a login prompt show on the serial console too, while its screen shows Racksail's status, and its boot menu shows on the serial port as well when the installer finds the port on the server, so a server without one shows no errors for it at boot. A server installed with basic graphics keeps them.
 
 ## Answer five questions
 

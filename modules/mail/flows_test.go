@@ -499,6 +499,11 @@ func TestArchiveMailNames(t *testing.T) {
 		"a_2b@example.com":          "example.com/a_5f2b",
 		"a+@example.com":            "example.com/a_2b",
 		"{}|~^=?!#$%&*@example.com": "example.com/_7b_7d_7c_7e_5e_3d_3f_21_23_24_25_26_2a",
+		"info@cust001.example.com":  "cust001.example.com/info",
+		"first.last@example.com":    "example.com/first.last",
+		"first_last@example.com":    "example.com/first_5flast",
+		"jo+lists@example.com":      "example.com/jo_2blists",
+		"a-b@example.com":           "example.com/a-b",
 	} {
 		domain, local, err := archiveMailName(address)
 		if err != nil || domain+"/"+local != want {
@@ -509,7 +514,24 @@ func TestArchiveMailNames(t *testing.T) {
 			t.Errorf("%s: %v", address, err)
 		}
 	}
-	for _, bad := range []string{"", "jo", "jo@", "@example.com", "a/b@example.com"} {
+	// Addresses a lossier spelling would give the same name.
+	seen := map[string]string{}
+	for _, address := range []string{
+		"a+b@example.com", "a_2bb@example.com", "a_b@example.com", "a__b@example.com", "a.b@example.com",
+		"a-b@example.com", "_2d@example.com", "-@example.com", "_@example.com", "a+b@example.org", "a&b@example.com",
+	} {
+		domain, local, err := archiveMailName(address)
+		if err != nil {
+			t.Errorf("%s: %v", address, err)
+			continue
+		}
+		name := domain + "/" + local
+		if other, ok := seen[name]; ok {
+			t.Errorf("%s and %s both go by %s", other, address, name)
+		}
+		seen[name] = address
+	}
+	for _, bad := range []string{"", "jo", "jo@", "@example.com", "a/b@example.com", "jo/../x@example.com", "jo@exa mple.com"} {
 		if _, _, err := archiveMailName(bad); err == nil {
 			t.Errorf("%q has a name", bad)
 		}

@@ -130,4 +130,4 @@ racksail builder recipe offers
 
 ## Removing the builder
 
-Turning the builder off stops builds that run, which start again when it is turned back on; recipes and their builds stay. Removing it with its data deleted removes every build it installed, the links, the build roots and the cache, and the user builds run as, after a preview. Sites that ran on builds need another runtime first, while the builder is still on: turn **Build with the builder** off, or remove the custom build, in their runtime settings.
+Turning the builder off stops builds that run, which start again when it is turned back on; recipes and their builds stay. Removing it with its data deleted removes every build it installed, the links, the build roots and the cache, and the user builds run as, after a preview. Sites that ran on builds need another runtime first, while the builder is still on: turn **Build with the builder** off, or remove the custom build, in their runtime settings. While a site still builds with the builder, removing it with its data is refused, on or off, and the refusal names the site, since the site runs from its own recipe's build.

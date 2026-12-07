@@ -190,6 +190,17 @@ type BridgeLeaver interface {
 	Leave(ctx context.Context, rd store.Reader, owner, bridge store.ID) ([]changeset.Change, error)
 }
 
+// LANUplinks is what a provider of network.bridges may also offer: telling,
+// before anything asks for one, whether a bridge on the local network can be
+// had, as an import checks to put a card it can't bridge elsewhere rather
+// than fail.
+type LANUplinks interface {
+	// LANUplink returns the interface a lan bridge asked for with uplink,
+	// the default route's when it is empty, would bridge, and false when
+	// there is none such a bridge could be made on.
+	LANUplink(ctx context.Context, rd store.Reader, uplink string) (string, bool, error)
+}
+
 // BridgeMode is how a bridge reaches the network.
 type BridgeMode string
 

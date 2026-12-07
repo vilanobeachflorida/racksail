@@ -13,6 +13,7 @@ package cpanel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -79,7 +80,7 @@ func init() {
 					return nil, fmt.Errorf("a cPanel archive is read from an upload or a download")
 				}
 			}
-			return &Importer{env: env, accounts: map[*pack]*account{}, packing: map[string]packing{}}, nil
+			return &Importer{env: env, accounts: map[*pack]*account{}, unread: map[*pack]error{}, packing: map[string]packing{}}, nil
 		},
 	})
 }
@@ -127,11 +128,13 @@ type Importer struct {
 	env  source.Env
 	live *live
 	// packs are the accounts' archives, found once per opening, and
-	// accounts what each holds, read once too.
+	// accounts what each holds, read once too; unread are the accounts a
+	// live scan couldn't read, with why, which aren't read again.
 	packs    []*pack
 	loaded   bool
 	scanned  bool
 	accounts map[*pack]*account
+	unread   map[*pack]error
 	server   serverInfo
 	// notes are what finding the archives told the plan, such as the
 	// accounts a live scan couldn't read.
@@ -178,7 +181,7 @@ func (im *Importer) load(ctx context.Context, scan bool) error {
 		return nil
 	}
 	if im.env.Reach == source.ReachAPI {
-		im.packs, im.accounts, im.notes = nil, map[*pack]*account{}, warnings{}
+		im.packs, im.accounts, im.unread, im.notes = nil, map[*pack]*account{}, map[*pack]error{}, warnings{}
 		if err := im.loadLive(ctx, scan); err != nil {
 			return err
 		}
@@ -200,12 +203,16 @@ func (im *Importer) load(ctx context.Context, scan bool) error {
 	return nil
 }
 
-// account is what an archive holds, read once (readPack).
+// account is what an archive holds, read once (readPack), for a scan when
+// the archives were found for one.
 func (im *Importer) account(ctx context.Context, p *pack) (*account, error) {
 	if a, ok := im.accounts[p]; ok {
 		return a, nil
 	}
-	a, err := im.readPack(ctx, p)
+	if err, ok := im.unread[p]; ok {
+		return nil, err
+	}
+	a, err := im.readPack(ctx, p, im.scanned)
 	if err != nil {
 		return nil, err
 	}
@@ -214,14 +221,14 @@ func (im *Importer) account(ctx context.Context, p *pack) (*account, error) {
 }
 
 // readPack reads what an archive holds, with a live account's databases
-// as the server has them.
-func (im *Importer) readPack(ctx context.Context, p *pack) (*account, error) {
+// as the server has them, for a scan or for a copy (liveDatabases).
+func (im *Importer) readPack(ctx context.Context, p *pack, scan bool) (*account, error) {
 	a, err := readAccount(ctx, p)
 	if err != nil {
 		return nil, err
 	}
 	if p.session != nil {
-		if err := im.liveDatabases(ctx, a); err != nil {
+		if err := im.liveDatabases(ctx, a, scan); err != nil {
 			return nil, err
 		}
 	}
@@ -229,47 +236,17 @@ func (im *Importer) readPack(ctx context.Context, p *pack) (*account, error) {
 }
 
 // scanAll reads and scans each account the scan found, keeping those
-// read, with the error that left each out. Live, a few are read at once,
-// each read mostly waiting on the server.
+// read, with the error that left each out. A live scan has read its
+// accounts as it found them (scanLive).
 func (im *Importer) scanAll(ctx context.Context) ([]*account, []error) {
 	read := make([]*account, len(im.packs))
 	errs := make([]error, len(im.packs))
-	scan := func(i int) {
-		a, ok := im.accounts[im.packs[i]]
-		var err error
-		if !ok {
-			a, err = im.readPack(ctx, im.packs[i])
-		}
+	for i, p := range im.packs {
+		a, err := im.account(ctx, p)
 		if err == nil {
 			err = a.scan(ctx)
 		}
 		read[i], errs[i] = a, err
-	}
-	if im.env.Reach != source.ReachAPI {
-		for i := range im.packs {
-			scan(i)
-		}
-	} else {
-		var wg sync.WaitGroup
-		slots := make(chan struct{}, scanParallel)
-		for i := range im.packs {
-			wg.Go(func() {
-				select {
-				case slots <- struct{}{}:
-				case <-ctx.Done():
-					errs[i] = ctx.Err()
-					return
-				}
-				defer func() { <-slots }()
-				scan(i)
-			})
-		}
-		wg.Wait()
-	}
-	for i, p := range im.packs {
-		if read[i] != nil {
-			im.accounts[p] = read[i]
-		}
 	}
 	return read, errs
 }
@@ -494,11 +471,13 @@ func (o owners) of(it capabilities.ArchiveItem) *account {
 
 // Transfers implements hooks.Importer: everything comes out of the
 // accounts' archives, the home directory out of homedir.tar, which is
-// taken out first, when the archive keeps one. Live, each account's
-// archive is had first, made by pkgacct anew and copied over SSH by the
-// importer itself (Copy), with the home and the databases only when what
-// is chosen of the account needs them; what it takes is worked out from
-// the data, as the archive isn't made yet.
+// taken out first, when the archive keeps one, but for certificates'
+// chains, which the importer writes from the settings it read (Copy).
+// Live, each account's archive is had first, made by pkgacct anew and
+// copied over SSH by the importer itself, with the home and the databases
+// only when what is chosen of the account needs them, and none is made of
+// an account only certificates are chosen of; what it takes is worked out
+// from the data, as the archive isn't made yet.
 func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveItem) ([]hooks.ImportTransfer, error) {
 	if err := im.load(ctx, false); err != nil {
 		return nil, err
@@ -546,7 +525,7 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 			}
 		}
 		needs[a] = need
-		if p.from != "" {
+		if p.from != "" && slices.ContainsFunc(ts, func(t hooks.ImportTransfer) bool { return !chainOf(t) }) {
 			keep(hooks.ImportTransfer{ID: p.from, Method: hooks.TransferArchive, Path: p.user + ".tar.gz"})
 		}
 		if p.homeTar && need.home {
@@ -638,7 +617,9 @@ func (im *Importer) itemTransfers(ctx context.Context, a *account, it capabiliti
 			if !ok {
 				continue
 			}
-			t.Path = p.member("sslcerts/" + c.file)
+			// Its chain is written from the settings, taken out of no
+			// archive (copyChain).
+			t.Archive, t.Path = "", p.member("sslcerts/"+c.file)
 		default:
 			continue
 		}
@@ -808,20 +789,33 @@ func (o owners) holds(accounts []*account, it capabilities.ArchiveItem) bool {
 	})
 }
 
-// Copies implements source.Copier: live, the importer has each account's
-// archive made and copies it itself.
+// Copies implements source.Copier: the importer writes each
+// certificate's chain itself, which it joins from the certificate and the
+// CA bundle cPanel keeps beside it, and, live, has each account's archive
+// made and copies it.
 func (im *Importer) Copies(t hooks.ImportTransfer) bool {
-	return im.env.Reach == source.ReachAPI && t.Method == hooks.TransferArchive && t.KeepsArchive() && strings.HasPrefix(t.ID, liveID(""))
+	return chainOf(t) || im.env.Reach == source.ReachAPI && t.Method == hooks.TransferArchive && t.KeepsArchive() && strings.HasPrefix(t.ID, liveID(""))
 }
 
-// Copy implements source.Copier: it has pkgacct make the account's
-// archive anew through the WHM API, with the home and the databases only
-// when what the transfers take of the account needs them, and copies it
-// over SSH into the staging directory, so each copy, the last before the
-// switch among them, brings what the account has then. The data comes
-// out of it where pkgacct puts it, which the scan's transfers name, and
-// the secrets are read on the server, so the archive isn't read here.
+// chainOf reports whether a transfer is a certificate's chain.
+func chainOf(t hooks.ImportTransfer) bool {
+	return t.Method == hooks.TransferArchive && !t.KeepsArchive() && t.Data == "pem" && strings.HasPrefix(t.Item, string(capabilities.ItemCertificate)+":")
+}
+
+// Copy implements source.Copier. A certificate's chain is written as the
+// account's settings have it, its certificate with the CA bundle of its
+// name after it (copyChain). An account's archive is made anew by pkgacct
+// through the WHM API, with the home and the databases only when what the
+// transfers take of the account needs them, and copied over SSH into the
+// staging directory, so each copy, the last before the switch among them,
+// brings what the account has then, but for its certificates, which come
+// as the scan read them. The data comes out of it where pkgacct puts it,
+// which the scan's transfers name, and the secrets are read on the
+// server, so the archive isn't read here.
 func (im *Importer) Copy(ctx context.Context, t hooks.ImportTransfer, to source.CopyTarget) (source.CopyStats, error) {
+	if chainOf(t) {
+		return im.copyChain(ctx, t, to)
+	}
 	user := strings.TrimPrefix(t.ID, liveID(""))
 	if !validUser(user) {
 		return source.CopyStats{}, fmt.Errorf("%s isn't an account's archive", t.ID)
@@ -846,6 +840,46 @@ func (im *Importer) Copy(ctx context.Context, t hooks.ImportTransfer, to source.
 		return source.CopyStats{}, err
 	}
 	return source.CopyStats{Files: 1, Bytes: stats.Bytes}, nil
+}
+
+// copyChain writes the chain of the certificate a transfer takes, as the
+// settings of its account read it: the certificate, then those of the CA
+// bundle of its name it doesn't have, in PEM, whatever else the file of
+// either holds left out. Live, those are the settings the scan copied, as
+// the key kept with the chain is read from, so the two always match and a
+// certificate renewed since comes over once a scan has read it. Each
+// account's files are below a top directory of its own, so the path
+// alone says whose settings to read.
+func (im *Importer) copyChain(ctx context.Context, t hooks.ImportTransfer, to source.CopyTarget) (source.CopyStats, error) {
+	if err := im.load(ctx, false); err != nil {
+		return source.CopyStats{}, err
+	}
+	for _, p := range im.packs {
+		if !strings.HasPrefix(t.Path, p.member("sslcerts/")) {
+			continue
+		}
+		a, err := im.account(ctx, p)
+		if err != nil {
+			return source.CopyStats{}, fmt.Errorf("%s's archive can't be read: %w", p.user, err)
+		}
+		i := slices.IndexFunc(a.certs, func(c namedCert) bool { return p.member("sslcerts/"+c.file) == t.Path })
+		if i < 0 {
+			continue
+		}
+		chain := a.certs[i].Chain
+		switch {
+		case to.Write == nil:
+			return source.CopyStats{}, errors.New("the migration gives no way to write a certificate's chain")
+		case to.MaxBytes > 0 && int64(len(chain)) > to.MaxBytes:
+			return source.CopyStats{}, fmt.Errorf("%s's chain takes %s, and the staging directory's disk has room for %s; free some space and copy again",
+				a.certs[i].Hosts[0], sizeText(int64(len(chain))), sizeText(to.MaxBytes))
+		}
+		if err := to.Write(ctx, chain); err != nil {
+			return source.CopyStats{}, err
+		}
+		return source.CopyStats{Files: 1, Bytes: int64(len(chain))}, nil
+	}
+	return source.CopyStats{}, fmt.Errorf("no account's settings have the certificate %s", t.Path)
 }
 
 // liveID names the archive transfer of an account's archive made live.

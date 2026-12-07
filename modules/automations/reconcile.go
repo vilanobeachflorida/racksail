@@ -22,7 +22,10 @@ type workflowReconciler struct{ m *Module }
 
 // Plan checks, in the change pipeline, that whoever saves the workflow
 // may hand its runs what its identity names, where it belongs, may name
-// the person responsible for them, and may tell those it tells.
+// the person responsible for them, and may tell those it tells. A change
+// is checked for what it adds to the version saved before: pausing,
+// resuming or renaming a workflow hands its runs nothing new, so it needs
+// nobody to be allowed what the workflow was allowed already.
 func (r *workflowReconciler) Plan(ctx context.Context, obj *store.Object[WorkflowSpec, WorkflowStatus], req reconcile.Request) (reconcile.Plan, error) {
 	if obj.Deleted() {
 		return reconcile.Plan{}, nil
@@ -31,8 +34,19 @@ func (r *workflowReconciler) Plan(ctx context.Context, obj *store.Object[Workflo
 	if !ok {
 		return reconcile.Plan{}, nil
 	}
-	// A workflow changing itself, or another, can't widen what it may do.
-	if az, ok := auth.AuthorizerFrom(ctx); ok {
+	svc := r.m.services()
+	// The pipeline's view already holds the new version, so the one saved
+	// before is read from the store.
+	var before *store.Object[WorkflowSpec, WorkflowStatus]
+	if svc != nil {
+		if stored, err := Workflow.Get(ctx, svc.Store, obj.ID); err == nil && !stored.Deleted() {
+			before = stored
+		}
+	}
+	// A workflow changing itself, or another, can't widen what it may do,
+	// nor can anyone change what runs do with the identity unless they
+	// could give it.
+	if az, ok := auth.AuthorizerFrom(ctx); ok && !sameRuns(before, obj) {
 		gc, ok := az.(auth.GrantChecker)
 		if !ok {
 			return reconcile.Plan{}, i18n.ErrInternal.New()
@@ -43,7 +57,7 @@ func (r *workflowReconciler) Plan(ctx context.Context, obj *store.Object[Workflo
 	}
 	// The person responsible is one the saver may name, and notifications
 	// go only to those who may see the workflow.
-	if svc := r.m.services(); svc != nil {
+	if svc != nil {
 		rd := req.Read
 		if rd == nil {
 			rd = svc.Store
@@ -51,15 +65,47 @@ func (r *workflowReconciler) Plan(ctx context.Context, obj *store.Object[Workflo
 		if err := checkOwner(ctx, svc, actor, obj); err != nil {
 			return reconcile.Plan{}, err
 		}
-		if err := checkRecipients(ctx, svc, rd, obj.Meta, obj.Spec); err != nil {
+		var kept *WorkflowSpec
+		if before != nil {
+			kept = &before.Spec
+		}
+		if err := checkRecipients(ctx, svc, rd, obj.Meta, obj.Spec, kept); err != nil {
 			return reconcile.Plan{}, err
 		}
 	}
 	return reconcile.Plan{}, nil
 }
 
+// whatRunsDo is what decides what a workflow's runs do with its identity:
+// where it belongs, the identity's permissions, what starts runs and what
+// they are handed, and their steps.
+func whatRunsDo(wf *store.Object[WorkflowSpec, WorkflowStatus]) ([]byte, error) {
+	return json.Marshal(struct {
+		Scope       store.Scope       `json:"scope"`
+		Permissions []string          `json:"permissions,omitempty"`
+		Triggers    []Trigger         `json:"triggers,omitempty"`
+		Inputs      []Input           `json:"inputs,omitempty"`
+		Variables   map[string]string `json:"variables,omitempty"`
+		Steps       []Step            `json:"steps,omitempty"`
+	}{wf.Scope, wf.Spec.Identity.Permissions, wf.Spec.Triggers, wf.Spec.Inputs, wf.Spec.Variables, wf.Spec.Steps})
+}
+
+// sameRuns reports whether a change leaves what a workflow's runs do as
+// the version saved before had it; with nothing saved before, it doesn't.
+func sameRuns(before, after *store.Object[WorkflowSpec, WorkflowStatus]) bool {
+	if before == nil {
+		return false
+	}
+	x, err := whatRunsDo(before)
+	if err != nil {
+		return false
+	}
+	y, err := whatRunsDo(after)
+	return err == nil && sameJSON(x, y)
+}
+
 // Apply keeps the workflow's status, when its schedules next fire. A
-// deleted workflow's runs go with it.
+// deleted workflow's open runs end, and its history stays.
 func (r *workflowReconciler) Apply(ctx context.Context, obj *store.Object[WorkflowSpec, WorkflowStatus], plan reconcile.Plan, ex reconcile.Executor) (WorkflowStatus, error) {
 	st := obj.Status
 	now := r.m.clock()
@@ -67,11 +113,7 @@ func (r *workflowReconciler) Apply(ctx context.Context, obj *store.Object[Workfl
 		return st, err
 	}
 	if obj.Deleted() {
-		rec := r.m.records()
-		if err := rec.DeleteRuns(ctx, obj.ID); err != nil {
-			return st, err
-		}
-		return st, rec.DeleteMarks(ctx, markSchedule+string(obj.ID)+"/")
+		return st, r.m.workflowDeleted(ctx, obj.ID)
 	}
 	st.Next = r.m.nextRuns(ctx, obj)
 	r.m.kick()

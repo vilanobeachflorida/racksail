@@ -20697,7 +20697,7 @@ export interface components {
             /** @description What the people asked are asked */
             message?: string;
             /**
-             * @description turn: for a run before it to end; wait: for a time or a condition; approval: for a decision; retry: to try a step again; change: for a change set's job
+             * @description turn: queued, for runs before it to end, as a limit on runs at once holds it; wait: for a time or a condition; approval: for a decision; retry: to try a step again; change: for a change set's job
              * @enum {string}
              */
             reason: "turn" | "wait" | "approval" | "retry" | "change";
@@ -21433,6 +21433,8 @@ export interface components {
             changeSet: components["schemas"]["ChangeSet"];
             /** @description The job that puts the archive's data in place once the change applied; a preview's starts once it is applied */
             job?: string;
+            /** @description What of the archive comes over otherwise than it has it, with why */
+            notes?: components["schemas"]["ItemNote"][] | null;
             /** @description What of the archive wasn't imported, with why */
             skipped?: components["schemas"]["SkippedItem"][] | null;
         };
@@ -28825,8 +28827,8 @@ export interface components {
             port?: number;
             /** @description Whether it listens on every address, so users allowed to connect from other machines can; the firewall still only lets their networks in */
             remoteAccess?: boolean;
-            /** @description Where it keeps a replica of itself on another server of the cluster, which a standby pair of the server it runs on sets; MariaDB and PostgreSQL servers on a port keep one */
-            replica?: components["schemas"]["DatabasesReplicaPlace"];
+            /** @description Where it keeps a replica of itself on another server of the cluster, which only a standby pair of the server it runs on sets; MariaDB and PostgreSQL servers on a port keep one */
+            readonly replica?: components["schemas"]["DatabasesReplicaPlace"];
             /** @description Further engine settings, by the engine's name for them, such as max_allowed_packet or work_mem */
             settings?: {
                 [key: string]: string;
@@ -36075,6 +36077,18 @@ export interface components {
             /** @description The items of every catalog that is on, featured first and then by name */
             items: components["schemas"]["ListedItem"][] | null;
         };
+        ItemNote: {
+            /** @description What it is, as a code the screens translate */
+            code: string;
+            /** @description The item's key */
+            key: string;
+            /** @description What came over otherwise and what to do about it, in English */
+            message: string;
+            /** @description What the note names */
+            params?: {
+                [key: string]: string;
+            };
+        };
         Job: {
             /** @description Who started it, and what acted for them */
             actor?: components["schemas"]["Actor"];
@@ -39223,6 +39237,8 @@ export interface components {
             job?: string;
             /** @description The steps that put the imported data in place, by module */
             loads?: components["schemas"]["MigrationModuleLoad"][] | null;
+            /** @description What the importers made otherwise than the source has it, with why */
+            notes?: components["schemas"]["ItemNote"][] | null;
             /** @description What it made of each item, by the item's key */
             resources?: {
                 [key: string]: string;

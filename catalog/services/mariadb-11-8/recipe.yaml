@@ -4,6 +4,7 @@ kind: service
 id: mariadb-11-8
 name: MariaDB 11.8
 version: "11.8"
+revision: 1
 summary: MariaDB 11.8 as a database server the server's accounts share.
 description: >-
   MariaDB 11.8, the community fork of MySQL, compatible with what MySQL clients and apps expect. Racksail
@@ -13,7 +14,9 @@ description: >-
   from 3306; databases, users and grants are then made on it in the panel. The server stays on MariaDB 11.8:
   upgrading the item brings a new revision of its recipe, which leaves the server's version and its databases
   as they are, and uninstalling it keeps the server and its databases until you delete them. 11.8 is the
-  version new MariaDB servers get.
+  version new MariaDB servers get. Upstream fixes MariaDB 11.8 until its end of life on 4 June 2028, and
+  Debian 13's package follows upstream's fixes; plan to move its databases to a newer version's server by
+  then.
 license: GPL-2.0-only
 licenseClass: open-source
 homepage: https://mariadb.org/

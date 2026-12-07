@@ -2,6 +2,7 @@ package system
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"io/fs"
 	"time"
@@ -63,6 +64,58 @@ type FileInfo struct {
 	ModTime time.Time   `json:"modTime"`
 	// Target is the destination of a symbolic link.
 	Target string `json:"target,omitempty"`
+}
+
+// Access the permission bits grant, as Allows takes them.
+const (
+	AccessRead    fs.FileMode = 4
+	AccessWrite   fs.FileMode = 2
+	AccessExecute fs.FileMode = 1
+)
+
+// Allows reports whether the file's permission bits let a user who isn't
+// root, with uid and gid and no other group, do all that want asks, as
+// the kernel decides: the owner's bits for its owner, the group's for its
+// group, and everyone else's for anyone else.
+func (f FileInfo) Allows(uid, gid int, want fs.FileMode) bool {
+	perm := f.Mode.Perm()
+	var bits fs.FileMode
+	switch {
+	case f.UID == uid:
+		bits = (perm >> 6) & 7
+	case f.GID == gid:
+		bits = (perm >> 3) & 7
+	default:
+		bits = perm & 7
+	}
+	return bits&want == want
+}
+
+// ReadsAs is implemented by the views Beneath returns, which the agent
+// reads through for a user who isn't root.
+type ReadsAs interface {
+	// ReadingAs returns the same view reading for the user with uid and
+	// gid, as ReadingAs describes.
+	ReadingAs(uid, gid int) Files
+}
+
+// ReadingAs returns a view Beneath returned reading for a user who isn't
+// root, with uid and gid and no other group, as the kernel lets them: it
+// resolves a path only through directories at or below the view's root
+// that the user may search, lists only directories the user may read and
+// search, and opens for reading only files the user may read, refusing
+// anything else with ErrDenied; trees it opens do the same. It
+// decides on the directories and files as it opened them, never on their
+// names, so nothing an account swaps in after a check is read for its
+// user: the agent reads as root, and only this keeps what it reads for an
+// account to what the account's user could read itself. Writes through
+// the view are left to the caller to check.
+func ReadingAs(files Files, uid, gid int) (Files, error) {
+	v, ok := files.(ReadsAs)
+	if !ok {
+		return nil, fmt.Errorf("these files can't be read for a user who isn't root: %w", ErrInvalid)
+	}
+	return v.ReadingAs(uid, gid), nil
 }
 
 // IsDir reports whether the file is a directory.
