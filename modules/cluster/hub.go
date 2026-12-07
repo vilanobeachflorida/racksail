@@ -268,6 +268,15 @@ func (m *Module) running() (*agent.Hub, string) {
 	return m.hub.hub, m.hub.addr
 }
 
+// HubAddress is the address the hub listens on while it runs, and empty
+// otherwise. The hub is a listener of the panel's own process, so racksail
+// dev, whose server is simulated, has monitoring's check of it reach it
+// there.
+func (m *Module) HubAddress() string {
+	_, addr := m.running()
+	return addr
+}
+
 // hubError says why the hub couldn't start, if it couldn't.
 func (m *Module) hubError() error {
 	m.hub.mu.Lock()

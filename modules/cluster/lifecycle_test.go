@@ -35,8 +35,8 @@ func TestLifecycle(t *testing.T) {
 			}
 		},
 		Check: func(t *testing.T, e *modulestest.Env) {
-			if h, _ := m.running(); h == nil {
-				t.Error("the hub doesn't run while a server waits to join")
+			if h, addr := m.running(); h == nil || m.HubAddress() != addr {
+				t.Errorf("while a server waits to join, the hub runs at %q, and says %q", addr, m.HubAddress())
 			}
 			list, _, err := Server.List(t.Context(), e.Store, store.Query{})
 			if err != nil || len(list) != 1 || list[0].Status.Phase != store.PhasePending {
@@ -57,8 +57,8 @@ func TestLifecycle(t *testing.T) {
 			}
 		},
 	}, withStandIns([]modules.Module{modulestest.StandIn("network", capabilities.Firewall.Provide(fw)), modulestest.StandIn("dns")})...)
-	if h, _ := m.running(); h != nil {
-		t.Error("the hub still runs after the module was removed")
+	if h, _ := m.running(); h != nil || m.HubAddress() != "" {
+		t.Errorf("the hub still runs at %q after the module was removed", m.HubAddress())
 	}
 }
 

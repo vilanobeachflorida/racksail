@@ -72,6 +72,9 @@ type Module struct {
 	// client makes the module's own requests to the world: osv.dev and
 	// the OpenTelemetry collector.
 	client *http.Client
+	// net is what checks reach what they check through; the panel's own
+	// network when nil.
+	net Network
 	// osvURL is osv.dev's API, which tests point at a server of their own.
 	osvURL string
 

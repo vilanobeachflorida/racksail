@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
-	"github.com/vilanobeachflorida/racksail/internal/notify"
 )
 
 // Checks run from the panel, as visitors' requests would reach what they
@@ -87,31 +86,6 @@ func failed(code, format string, args ...any) error {
 	return problem{code: code, err: fmt.Errorf(format, args...)}
 }
 
-// errNotPublic is why an account's check didn't connect. It doesn't say
-// where the name led, since that may be an address only the server's own
-// network knows.
-var errNotPublic = problem{code: ProblemNotPublic, err: errors.New("it leads to an address that isn't public, and an account's checks may only reach public addresses")}
-
-// publicOnly refuses connections to addresses that aren't public, checked
-// once a name is resolved, so a name that resolves to a private address
-// is refused however it was written.
-func publicOnly(network, address string, _ syscall.RawConn) error {
-	ap, err := netip.ParseAddrPort(address)
-	if err != nil || !(notify.Guard{}).Allowed(ap.Addr()) {
-		return errNotPublic
-	}
-	return nil
-}
-
-// dialer is how the run connects: anywhere for the server's own checks,
-// public addresses only for accounts'.
-func (p probe) dialer() *net.Dialer {
-	if p.Public {
-		return &net.Dialer{Timeout: p.Timeout, Control: publicOnly}
-	}
-	return &net.Dialer{Timeout: p.Timeout}
-}
-
 // run runs a check once.
 func (m *Module) runProbe(ctx context.Context, p probe) CheckResult {
 	if p.Timeout <= 0 {
@@ -163,7 +137,11 @@ func probeError(err error) (string, string) {
 	return ProblemOther, err.Error()
 }
 
+// attempt runs a check once. What it reaches, it reaches through the
+// module's network: anywhere for the server's own checks, public
+// addresses only for accounts'.
 func (m *Module) attempt(ctx context.Context, p probe) (string, *CertificateInfo, error) {
+	n := m.network()
 	switch p.Type {
 	case CheckUnit:
 		svc := m.services()
@@ -183,7 +161,7 @@ func (m *Module) attempt(ctx context.Context, p probe) (string, *CertificateInfo
 		}
 		return st.ActiveState, nil, nil
 	case CheckTCP:
-		conn, err := p.dialer().DialContext(ctx, "tcp", p.Target)
+		conn, err := n.Dial(ctx, "tcp", p.Target, p.Public)
 		if err != nil {
 			return "", nil, err
 		}
@@ -199,19 +177,22 @@ func (m *Module) attempt(ctx context.Context, p probe) (string, *CertificateInfo
 		if name == "" {
 			name = host
 		}
-		d := tls.Dialer{NetDialer: p.dialer(), Config: &tls.Config{ServerName: name, MinVersion: tls.VersionTLS12}}
-		conn, err := d.DialContext(ctx, "tcp", p.Target)
+		raw, err := n.Dial(ctx, "tcp", p.Target, p.Public)
 		if err != nil {
 			return "", nil, err
 		}
+		conn := tls.Client(raw, &tls.Config{ServerName: name, MinVersion: tls.VersionTLS12, RootCAs: n.RootCAs()})
 		defer conn.Close()
-		cert := certificateOf(conn.(*tls.Conn).ConnectionState().PeerCertificates, m.now())
+		if err := conn.HandshakeContext(ctx); err != nil {
+			return "", nil, err
+		}
+		cert := certificateOf(conn.ConnectionState().PeerCertificates, m.now())
 		if err := p.checkCertificate(cert); err != nil {
 			return "", cert, err
 		}
 		return conn.RemoteAddr().String(), cert, nil
 	case CheckDNS:
-		addrs, err := net.DefaultResolver.LookupHost(ctx, strings.TrimSuffix(p.Target, "."))
+		addrs, err := n.LookupHost(ctx, strings.TrimSuffix(p.Target, "."))
 		if err != nil {
 			return "", nil, err
 		}
@@ -220,7 +201,7 @@ func (m *Module) attempt(ctx context.Context, p probe) (string, *CertificateInfo
 			// only the server's own network knows.
 			addrs = slices.DeleteFunc(addrs, func(a string) bool {
 				ip, err := netip.ParseAddr(a)
-				return err != nil || !(notify.Guard{}).Allowed(ip)
+				return err != nil || !n.Public(ctx, ip)
 			})
 			if len(addrs) == 0 {
 				return "", nil, failed(ProblemNoPublic, "%s resolves to no public address", p.Target)
@@ -233,12 +214,12 @@ func (m *Module) attempt(ctx context.Context, p probe) (string, *CertificateInfo
 		}
 		return detail, nil, nil
 	case CheckHTTP:
-		return m.attemptHTTP(ctx, p)
+		return m.attemptHTTP(ctx, n, p)
 	}
 	return "", nil, fmt.Errorf("%q isn't a type of check", p.Type)
 }
 
-func (m *Module) attemptHTTP(ctx context.Context, p probe) (string, *CertificateInfo, error) {
+func (m *Module) attemptHTTP(ctx context.Context, n Network, p probe) (string, *CertificateInfo, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.Target, nil)
 	if err != nil {
 		return "", nil, err
@@ -246,7 +227,12 @@ func (m *Module) attemptHTTP(ctx context.Context, p probe) (string, *Certificate
 	req.Header.Set("User-Agent", checkUserAgent)
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
-	transport.DialContext = p.dialer().DialContext
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		return n.Dial(ctx, network, address, p.Public)
+	}
+	if roots := n.RootCAs(); roots != nil {
+		transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+	}
 	transport.DisableKeepAlives = true
 	// A check that expects a redirect sees it; the others follow up to
 	// five, as browsers would.

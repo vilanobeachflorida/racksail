@@ -31,7 +31,9 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
+	"github.com/vilanobeachflorida/racksail/modules/cluster"
 	"github.com/vilanobeachflorida/racksail/modules/dns"
+	"github.com/vilanobeachflorida/racksail/modules/monitoring"
 )
 
 func newDevCommand() *cobra.Command {
@@ -119,7 +121,9 @@ type devServer struct {
 	edge    *edge.Edge
 	// upstreams are where the edge reaches apps on the simulated server.
 	upstreams *devUpstreams
-	cancel    context.CancelFunc
+	// network is what monitoring's checks reach what they check through.
+	network devNetwork
+	cancel  context.CancelFunc
 	// done is closed once the edge and the simulated agent stopped, and err
 	// is then why, when they stopped before racksail dev stopped them.
 	done chan struct{}
@@ -183,9 +187,18 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 	reach := outside{downloads: simulatedUpstream(backend), visits: edgeVisitor(d.edge)}
 	// What the world's DNS answers, which deliverability and propagation
 	// checks ask, is what the simulated server's name server serves.
+	world := dns.SimulatedWorld(machine)
 	if m, ok := modules.Default().Get("dns"); ok {
 		if names, ok := m.(*dns.Module); ok {
-			names.UseResolver(dns.SimulatedWorld(machine))
+			names.UseResolver(world)
+		}
+	}
+	// Monitoring's checks find that same world, and reach the simulated
+	// server and the edge here rather than the developer's own network.
+	d.network = devNetwork{machine: machine, edge: d.edge, world: world, listening: d.listening(cfg)}
+	if m, ok := modules.Default().Get("monitoring"); ok {
+		if checks, ok := m.(*monitoring.Module); ok {
+			checks.UseNetwork(d.network)
 		}
 	}
 	if d.core, err = newCore(ctx, cfg, log, agent.NewLocalRuntime(d.runtime), devRouter{Table: table, edge: d.edge}, passedSockets{}, reach); err != nil {
@@ -231,6 +244,22 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 		}
 	}()
 	return d, nil
+}
+
+// listening lists, each time it is asked, the addresses racksail dev's
+// process itself listens on for the server: the panel's, the edge's and,
+// once it runs, the cluster hub's.
+func (d *devServer) listening(cfg config.Config) func() []string {
+	return func() []string {
+		httpAddr, httpsAddr := d.edge.Addrs()
+		out := []string{cfg.Panel.Listen, httpAddr, httpsAddr}
+		if m, ok := modules.Default().Get("cluster"); ok {
+			if hub, ok := m.(*cluster.Module); ok {
+				out = append(out, hub.HubAddress())
+			}
+		}
+		return out
+	}
 }
 
 // simulatedUpstream is what the panel checks recipes' downloads with in
