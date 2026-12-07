@@ -342,6 +342,14 @@ function panel() {
       json({
         sources: [
           {
+            name: "acmepanel",
+            title: "Acme Panel",
+            description: "Sites and mail from an Acme Panel server.",
+            reach: "addon",
+            reaches: ["addon"],
+            owner: "acmepanel-import",
+          },
+          {
             name: "ssh",
             title: "Any server over SSH",
             description: "Mapped by hand.",
@@ -364,10 +372,9 @@ function panel() {
           {
             name: "plesk",
             title: "Plesk",
-            description: "Sites and mail from a Plesk server.",
-            reach: "addon",
-            reaches: ["addon"],
-            owner: "plesk-import",
+            description: "Subscriptions from a Plesk server.",
+            reach: "ssh",
+            reaches: ["ssh"],
           },
         ],
       }),
@@ -715,7 +722,9 @@ describe("the migrations", () => {
     expect(screen.getByText(screens["migration.source.hestiacp.description"])).toBeInTheDocument();
     expect(screen.queryByText("Read from a backup.")).not.toBeInTheDocument();
     expect(screen.getByText(screens["migration.source.ssh.title"])).toBeInTheDocument();
-    expect(screen.getByText("Sites and mail from a Plesk server.")).toBeInTheDocument();
+    expect(screen.getByText(screens["migration.source.plesk.description"])).toBeInTheDocument();
+    expect(screen.queryByText("Subscriptions from a Plesk server.")).not.toBeInTheDocument();
+    expect(screen.getByText("Sites and mail from an Acme Panel server.")).toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: /Server/ }), "old.example.net");
     await user.type(screen.getByLabelText(/Password/, { selector: "input" }), "secret");
     const create = screen.getByRole("button", { name: "Create the migration" });
@@ -739,7 +748,7 @@ describe("the migrations", () => {
       api,
       states: { migration: "on" },
     });
-    await user.click(await screen.findByText("Plesk"));
+    await user.click(await screen.findByText("Acme Panel"));
     const overSSH = screen.getByRole("checkbox", {
       name: /The importer reads the server over SSH/,
     });
@@ -767,9 +776,51 @@ describe("the migrations", () => {
     await user.click(create);
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.body).toEqual({
-      spec: { name: "From plesk", source: "plesk", settings: { options: { account: "acme" } } },
+      spec: {
+        name: "From acmepanel",
+        source: "acmepanel",
+        settings: { options: { account: "acme" } },
+      },
       scope: { level: "server" },
       secrets: { "settings.options.token": "panel-t0ken" },
+    });
+  });
+
+  it("start from Plesk over SSH, as a source Racksail comes with", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: "/migration/new",
+      api,
+      states: { migration: "on" },
+    });
+    await user.click(await screen.findByText(screens["migration.source.plesk.title"]));
+    // It is read over SSH as root, with the host key confirmed, rather
+    // than with settings an add-on describes.
+    expect(
+      screen.queryByRole("checkbox", { name: /The importer reads the server over SSH/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add a setting" })).not.toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: /Server/ }), "plesk.example.net");
+    await user.type(screen.getByLabelText(/Password/, { selector: "input" }), "secret");
+    const create = screen.getByRole("button", { name: "Create the migration" });
+    expect(create).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: /Look up its host key/ }));
+    expect(await screen.findByText("SHA256:fingerprint")).toBeInTheDocument();
+    expect(sent[0]?.body).toEqual({ host: "plesk.example.net" });
+    await user.click(
+      screen.getByRole("checkbox", { name: "The fingerprint matches what the server shows" }),
+    );
+    expect(create).toBeEnabled();
+    await user.click(create);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]?.body).toMatchObject({
+      spec: {
+        source: "plesk",
+        settings: { ssh: { host: "plesk.example.net", hostKey: "SHA256:fingerprint" } },
+      },
     });
   });
 

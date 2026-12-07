@@ -205,7 +205,10 @@ func (b *backup) transfers(items []capabilities.ArchiveItem) []hooks.ImportTrans
 			if it.Key == system {
 				if !homeKept {
 					homeKept = true
-					out = append(out, hooks.ImportTransfer{ID: homeArchive, Method: hooks.TransferArchive, Path: b.at(b.home)})
+					// The archive is kept whole while the mailbox is taken
+					// out of it, so the copy needs room for its listed size.
+					out = append(out, hooks.ImportTransfer{ID: homeArchive, Method: hooks.TransferArchive, Path: b.at(b.home),
+						SizeBytes: max(b.entries[b.home].Size, 0)})
 				}
 				out = append(out, hooks.ImportTransfer{Item: it.Key, Data: "mail", Method: hooks.TransferArchive, Archive: homeArchive, Path: "Maildir",
 					SizeBytes: sizeOf(it, "mail")})
