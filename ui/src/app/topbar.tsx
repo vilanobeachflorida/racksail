@@ -10,6 +10,7 @@ import {
   Search,
   Sun,
 } from "lucide-react";
+import { useRef } from "react";
 import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import { DeferredMenu } from "@/design/components/ui/deferred-menu";
@@ -142,11 +143,18 @@ function AppearanceMenu() {
 function HelpMenu() {
   const intl = useIntl();
   const shell = useShell();
+  // What focus goes back to once the documentation's search closes.
+  const button = useRef<HTMLButtonElement>(null);
   return (
     <DeferredMenu
       tooltip={intl.formatMessage(messages.help)}
       trigger={
-        <Button variant="ghost" size="icon" aria-label={intl.formatMessage(messages.help)}>
+        <Button
+          ref={button}
+          variant="ghost"
+          size="icon"
+          aria-label={intl.formatMessage(messages.help)}
+        >
           <CircleHelp aria-hidden="true" />
         </Button>
       }
@@ -162,7 +170,8 @@ function HelpMenu() {
           kind: "item",
           key: "search",
           content: intl.formatMessage(messages.helpSearch),
-          onSelect: () => shell.searchDocs(),
+          opensDialog: true,
+          onSelect: () => shell.searchDocs("", button.current),
         },
         {
           kind: "item",

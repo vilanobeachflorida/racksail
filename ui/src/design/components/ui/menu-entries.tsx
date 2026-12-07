@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import type { LoadedMenuProps, MenuEntry } from "./deferred-menu";
 import {
   DropdownMenu,
@@ -11,7 +12,7 @@ import {
 } from "./menu";
 import { Tooltip } from "./tooltip";
 
-function Entry({ entry }: { entry: MenuEntry }) {
+function Entry({ entry, onDialog }: { entry: MenuEntry; onDialog: () => void }) {
   switch (entry.kind) {
     case "label":
       return <DropdownMenuLabel className={entry.className}>{entry.content}</DropdownMenuLabel>;
@@ -27,16 +28,27 @@ function Entry({ entry }: { entry: MenuEntry }) {
           ))}
         </DropdownMenuRadioGroup>
       );
-    case "item":
+    case "item": {
+      const select = entry.onSelect;
       return (
         <DropdownMenuItem
           asChild={entry.link}
           destructive={entry.destructive}
-          {...(entry.onSelect ? { onSelect: entry.onSelect } : {})}
+          {...(select
+            ? {
+                onSelect: () => {
+                  if (entry.opensDialog) {
+                    onDialog();
+                  }
+                  select();
+                },
+              }
+            : {})}
         >
           {entry.content}
         </DropdownMenuItem>
       );
+    }
   }
 }
 
@@ -51,13 +63,32 @@ export default function LoadedMenu({
   align,
   contentClassName,
 }: LoadedMenuProps) {
+  // The menu gives focus back to its button once it has gone, which can be
+  // after a dialog one of its items opened has taken focus, and would take
+  // it from the dialog.
+  const openingDialog = useRef(false);
   const button = <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>;
   return (
     <DropdownMenu defaultOpen>
       {tooltip ? <Tooltip content={tooltip}>{button}</Tooltip> : button}
-      <DropdownMenuContent align={align} className={contentClassName}>
+      <DropdownMenuContent
+        align={align}
+        className={contentClassName}
+        onCloseAutoFocus={(event) => {
+          if (openingDialog.current) {
+            event.preventDefault();
+            openingDialog.current = false;
+          }
+        }}
+      >
         {entries.map((entry) => (
-          <Entry key={entry.key} entry={entry} />
+          <Entry
+            key={entry.key}
+            entry={entry}
+            onDialog={() => {
+              openingDialog.current = true;
+            }}
+          />
         ))}
       </DropdownMenuContent>
     </DropdownMenu>

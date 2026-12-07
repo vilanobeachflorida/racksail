@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { shellMessages } from "@/lib/i18n";
 import { axeTimeout, axeViolations } from "@/test/axe";
+import { holdMenuExits, menuShown } from "@/test/menus";
 import { fakeApi, json, renderShell } from "@/test/render";
 import { docsURL } from "./topbar";
 
@@ -50,6 +51,42 @@ async function openFromHelp(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("the documentation's search", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("takes focus when it opens from the help menu by keyboard, and gives it back to Help when it closes", async () => {
+    const user = userEvent.setup();
+    const endExits = holdMenuExits();
+    await shell();
+    screen.getByRole("button", { name: "Help" }).focus();
+    await user.keyboard("{Enter}");
+    const item = await screen.findByRole("menuitem", { name: "Search the documentation" });
+    for (let i = 0; i < 5 && document.activeElement !== item; i++) {
+      await user.keyboard("{ArrowDown}");
+    }
+    expect(item).toHaveFocus();
+    await user.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog", { name: "Search the documentation" });
+    const field = within(dialog).getByRole("searchbox", { name: "What to look for" });
+    await waitFor(() => expect(field).toHaveFocus());
+    // The menu finishes closing once the dialog, which loads the first time
+    // it opens, has taken focus.
+    endExits();
+    await waitFor(() => expect(menuShown()).toBe(false));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(field).toHaveFocus();
+    // What is typed goes to the field, without clicking it first.
+    await user.keyboard("backups");
+    expect(field).toHaveValue("backups");
+    expect(
+      await within(dialog).findByRole("link", { name: "Backups: Policies" }),
+    ).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Help" })).toHaveFocus());
+  });
+
   it("opens from the help menu without the assistant, and leads to each section on the documentation site", async () => {
     const user = userEvent.setup();
     const asked = await shell();

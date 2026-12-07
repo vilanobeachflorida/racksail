@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { BookOpen, ExternalLink, Search } from "lucide-react";
-import { useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import {
   Dialog,
@@ -42,7 +42,7 @@ function useDocsSearch(q: string) {
 }
 
 /** The search itself, which starts again with the shell's text each time the dialog opens. */
-function DocsSearchBody() {
+function DocsSearchBody({ field }: { field: RefObject<HTMLInputElement | null> }) {
   const intl = useIntl();
   const shell = useShell();
   const [text, setText] = useState(shell.docsQuery);
@@ -56,9 +56,9 @@ function DocsSearchBody() {
           aria-hidden="true"
         />
         <Input
+          ref={field}
           type="search"
           value={text}
-          autoFocus
           aria-label={intl.formatMessage(m.label)}
           placeholder={intl.formatMessage(m.placeholder)}
           className="ps-9"
@@ -131,14 +131,31 @@ function DocsSearchBody() {
 export default function DocsSearch() {
   const intl = useIntl();
   const shell = useShell();
+  const field = useRef<HTMLInputElement>(null);
   return (
     <Dialog open={shell.docsOpen} onOpenChange={shell.setDocsOpen}>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent
+        className="sm:max-w-xl"
+        // The dialog puts focus in the field itself, rather than the field
+        // taking it as it mounts, so it knows to bring focus back should
+        // anything take it as the dialog opens, such as a menu closing.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          field.current?.focus();
+        }}
+        onCloseAutoFocus={(event) => {
+          const back = shell.docsReturn;
+          if (back?.isConnected) {
+            event.preventDefault();
+            back.focus();
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{intl.formatMessage(messages.helpSearch)}</DialogTitle>
           <DialogDescription>{intl.formatMessage(m.description)}</DialogDescription>
         </DialogHeader>
-        <DocsSearchBody />
+        <DocsSearchBody field={field} />
       </DialogContent>
     </Dialog>
   );

@@ -42,12 +42,20 @@ export interface ShellState {
   showJob: (id: string) => void;
   shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
-  /** Whether the documentation's search shows, and the text it opened with. */
+  /**
+   * Whether the documentation's search shows, the text it opened with, and
+   * what focus goes back to when it closes.
+   */
   docsOpen: boolean;
   docsQuery: string;
+  docsReturn: HTMLElement | null;
   setDocsOpen: (open: boolean) => void;
-  /** Opens the documentation's search, looking for the text given, such as what the command bar has. */
-  searchDocs: (query?: string) => void;
+  /**
+   * Opens the documentation's search, looking for the text given, such as
+   * what the command bar has; focus goes back to the element given when it
+   * closes, such as the button of the menu it was opened from.
+   */
+  searchDocs: (query?: string, returnTo?: HTMLElement | null) => void;
   navOpen: boolean;
   setNavOpen: (open: boolean) => void;
   /** The assistant module's contribution, while the module is on. */
@@ -96,7 +104,11 @@ export function ShellStateProvider({
     setJobsOpenState(true);
   }, []);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [docs, setDocs] = useState({ open: false, query: "" });
+  const [docs, setDocs] = useState<{ open: boolean; query: string; returnTo: HTMLElement | null }>({
+    open: false,
+    query: "",
+    returnTo: null,
+  });
   const [navOpen, setNavOpen] = useState(false);
   const [dock, setDock] = useState<DockState>(loadDock);
   // The sheet covers most of a phone's screen, so it opens only when asked
@@ -134,8 +146,9 @@ export function ShellStateProvider({
       setShortcutsOpen,
       docsOpen: docs.open,
       docsQuery: docs.query,
+      docsReturn: docs.returnTo,
       setDocsOpen: (open) => setDocs((d) => ({ ...d, open })),
-      searchDocs: (query = "") => setDocs({ open: true, query }),
+      searchDocs: (query = "", returnTo = null) => setDocs({ open: true, query, returnTo }),
       navOpen,
       setNavOpen,
       assistant: available,

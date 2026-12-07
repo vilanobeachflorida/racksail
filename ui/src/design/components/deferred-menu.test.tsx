@@ -1,7 +1,8 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { holdMenuExits, menuShown } from "@/test/menus";
 import { renderWithProviders } from "@/test/render";
 import { Button } from "./ui/button";
 import { DeferredMenu } from "./ui/deferred-menu";
@@ -46,7 +47,43 @@ function Appearance({ onPick }: { onPick: (mode: string) => void }) {
   );
 }
 
+/**
+ * A menu one of whose items opens something that takes focus as it shows,
+ * a moment later, as a dialog that loads the first time it opens does, and
+ * another that opens nothing.
+ */
+function Help() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <DeferredMenu
+        trigger={
+          <Button variant="ghost" size="icon" aria-label="Help">
+            ?
+          </Button>
+        }
+        entries={[
+          {
+            kind: "item",
+            key: "search",
+            content: "Search",
+            opensDialog: true,
+            onSelect: () => setTimeout(() => setOpen(true)),
+          },
+          { kind: "item", key: "nothing", content: "Nothing", onSelect: () => {} },
+        ]}
+      />
+      {/* biome-ignore lint/a11y/noAutofocus: it stands in for a dialog's field, which takes focus as it opens. */}
+      {open ? <input aria-label="Search for" autoFocus /> : null}
+    </>
+  );
+}
+
 describe("deferred menus", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("load their code only once someone reaches for one", async () => {
     // A copy of its own, whose menus haven't loaded anything yet.
     vi.resetModules();
@@ -112,5 +149,28 @@ describe("deferred menus", () => {
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Appearance" })).toHaveFocus();
+  });
+
+  it("leave focus to the dialog an item opens, once they have gone", async () => {
+    const endExits = holdMenuExits();
+    const user = userEvent.setup();
+    renderWithProviders(<Help />);
+    await user.click(screen.getByRole("button", { name: "Help" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Search" }));
+    // The menu hides the rest of the page from assistive technology until
+    // it has gone.
+    const field = await screen.findByLabelText("Search for");
+    await waitFor(() => expect(field).toHaveFocus());
+    // The menu has gone once its exit ends, after the field took focus.
+    endExits();
+    await waitFor(() => expect(menuShown()).toBe(false));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(field).toHaveFocus();
+
+    // An item that opens nothing gives focus back to the menu's button.
+    await user.click(screen.getByRole("button", { name: "Help" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Nothing" }));
+    endExits();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Help" })).toHaveFocus());
   });
 });
