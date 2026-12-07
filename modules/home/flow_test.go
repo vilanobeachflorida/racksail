@@ -3,6 +3,8 @@ package home
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -503,6 +505,33 @@ func TestMeshFlow(t *testing.T) {
 	}
 	if pubs, _ := te.edge.Publications(ctx, te.Store, mesh); len(pubs) != 0 {
 		t.Errorf("Headscale is still published: %+v", pubs)
+	}
+}
+
+// A mesh network on a host an account's site publishes is refused with the
+// edge's own answer however often it's asked for, as previews are.
+// Refusing isn't failing, so the hook that publishes Headscale stays on
+// and goes on refusing the host.
+func TestMeshOnATakenHostIsRefused(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	site := capabilities.Owner{ID: store.NewID("site"), Kind: "web.site", Scope: te.Account(t)}
+	if _, err := te.edge.Publish(ctx, te.Store, capabilities.PublishRequest{Owner: site, Publications: []capabilities.EdgePublication{{
+		Name: "site", Host: "mesh.example.com", Access: capabilities.EdgePublic,
+		Upstream: capabilities.EdgeUpstream{Network: "unix", Address: "/run/racksail/site.sock"},
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	mesh := create(t, Mesh.Name(), "", MeshSpec{Host: "mesh.example.com"}, nil)
+	for i := range hooks.BreakerThreshold + 1 {
+		_, err := te.Submit(t, changeset.Request{Title: "Set up the mesh network", DryRun: i < hooks.BreakerThreshold, Changes: []changeset.Change{mesh}})
+		if !capabilities.ErrHostTaken.Is(err) || errors.Is(err, hooks.ErrHookFailed) || i18n.From(err).Status != http.StatusConflict {
+			t.Fatalf("the mesh network on a taken host, the %d. time: %v", i+1, err)
+		}
+	}
+	point := hooks.KindPoint(Mesh.Name(), "create", changeset.StagePlan)
+	if off := te.Hooks.Registry.Disabled(); len(off) != 0 || len(te.Hooks.Registry.For(point, hooks.Modify)) == 0 {
+		t.Errorf("refusals switched hooks off: %+v", off)
 	}
 }
 

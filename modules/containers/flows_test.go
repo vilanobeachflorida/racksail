@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/netip"
 	"path"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
@@ -592,6 +594,30 @@ func TestPortsAndNamesArentShared(t *testing.T) {
 	})})
 	if !has(err, ErrNameClash) && !has(err, ErrNameTaken) {
 		t.Errorf("a stack named as an app: %v", err)
+	}
+}
+
+// A host someone else publishes is refused with the edge's own answer
+// however often it's asked for, as previews anyone may send are. Refusing
+// isn't failing, so the hook that publishes apps stays on for everyone and
+// goes on refusing the host.
+func TestAHostSomeoneElsePublishesIsRefused(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	web := func(name string) AppSpec {
+		return AppSpec{Name: name, Image: "jellyfin/jellyfin:10.10", Web: &AppWeb{Port: 8096, Publish: true, Access: AccessPublic, Host: "media.example.com"}}
+	}
+	create(t, e, AppKind.Name(), store.ServerScope(), web("media"), nil)
+	taken := changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: e.Account(t), Spec: spec(t, web("mine"))}
+	for i := range hooks.BreakerThreshold + 1 {
+		_, err := e.Submit(t, changeset.Request{Title: "Add an app", DryRun: i < hooks.BreakerThreshold, Changes: []changeset.Change{taken}})
+		if !capabilities.ErrHostTaken.Is(err) || errors.Is(err, hooks.ErrHookFailed) || i18n.From(err).Status != http.StatusConflict {
+			t.Fatalf("asking for the host the %d. time: %v", i+1, err)
+		}
+	}
+	point := hooks.KindPoint(AppKind.Name(), "create", changeset.StagePlan)
+	if off := e.Hooks.Registry.Disabled(); len(off) != 0 || len(e.Hooks.Registry.For(point, hooks.Modify)) == 0 {
+		t.Errorf("refusals switched hooks off: %+v", off)
 	}
 }
 
