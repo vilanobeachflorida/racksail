@@ -210,6 +210,31 @@ var EnsurePostgresRepository = agent.Register(agent.Def[RepositoryInput, agent.R
 	},
 })
 
+// RemoveClusterConfig removes what EnsurePostgresRepository tells
+// PostgreSQL's packages.
+var RemoveClusterConfig = agent.Register(agent.Def[RepositoryInput, agent.Result]{
+	Name:        "databases.RemoveClusterConfig",
+	Summary:     "Let PostgreSQL's packages make clusters again",
+	Description: "Removes the file EnsurePostgresRepository wrote to tell PostgreSQL's packages not to make clusters of their own.",
+	Effects: func(RepositoryInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "remove", Target: clusterConfigPath}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, _ RepositoryInput) (agent.Result, error) {
+		files := env.System.Files.Beneath("/etc")
+		if _, err := files.Stat(ctx, clusterConfigPath); errors.Is(err, system.ErrNotFound) {
+			return agent.Unchanged(), nil
+		} else if err != nil {
+			return agent.Result{}, err
+		}
+		if !env.Check {
+			if err := files.Remove(ctx, clusterConfigPath); err != nil {
+				return agent.Result{}, err
+			}
+		}
+		return agent.Changed(system.Effect{Type: system.EffectFile, Action: "remove", Target: clusterConfigPath}), nil
+	},
+})
+
 // ReleaseInput names an engine version that comes as a vendor archive.
 type ReleaseInput struct {
 	Engine  string `json:"engine" enum:"mariadb,mysql,percona" doc:"The engine"`

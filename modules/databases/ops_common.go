@@ -19,9 +19,12 @@ import (
 )
 
 func init() {
-	// PostgreSQL's packages read whether to make a cluster of their own
-	// from here; servers keep everything else under Racksail's own roots.
-	agent.AllowWrite("/etc/postgresql-common/createcluster.d")
+	// Servers keep everything under Racksail's own roots. createcluster.d,
+	// where PostgreSQL's packages read whether and where to make a cluster
+	// of their own as root, is no write root: only
+	// EnsurePostgresRepository and RemoveClusterConfig change it, and only
+	// Racksail's own file there.
+	//
 	// The packages start servers of their own when they're installed,
 	// which Racksail stops: every server is one of its units.
 	agent.AllowUnit("mariadb.service")

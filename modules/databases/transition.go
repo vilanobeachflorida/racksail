@@ -128,7 +128,7 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 	return reconcile.Plan{Steps: append(plan.Steps,
 		agent.RemoveUnit.Step(agent.UnitInput{Name: serversSlice}),
 		agent.RemovePath.Titled("Remove the servers' configuration and the vendors' keys", agent.RemovePathInput{Path: configRoot, Recursive: true}),
-		agent.RemovePath.Step(agent.RemovePathInput{Path: clusterConfigPath}),
+		RemoveClusterConfig.Step(RepositoryInput{}),
 	), Effects: plan.Effects}, nil
 }
 
