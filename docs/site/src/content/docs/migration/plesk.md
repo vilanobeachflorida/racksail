@@ -53,7 +53,7 @@ A password Racksail can't read or use is listed in the plan, and its owner sets 
 
 ## Where the data comes from
 
-- Site files from each document root, such as `/var/www/vhosts/<domain>/httpdocs`, with rsync. When the document root is a `public`, `web` or `htdocs` directory, its parent comes over with it, as Laravel's does. They are read as the subscription's own system user, never as root, so a link the subscription makes leads nowhere it couldn't read anyway. A file only root reads stays behind, and the **Copies** tab says how many did.
+- Site files from each document root, such as `/var/www/vhosts/<domain>/httpdocs`, with rsync. When the document root is a `public`, `web`, `htdocs`, `www`, `html` or `webroot` directory, its parent comes over with it, as Laravel's does. They are read as the subscription's own system user, never as root, so a link the subscription makes leads nowhere it couldn't read anyway. A file only root reads stays behind, and the **Copies** tab says how many did.
 - Nothing else of a subscription's directory is copied: files beside the document roots, such as `/var/www/vhosts/<domain>/private`, `bin` or `logs`, stay on the Plesk server. Copy what you need of them yourself.
 - MySQL and MariaDB databases with `plesk db dump`, in one transaction rather than with the tables locked, with their routines, triggers and events, streamed from the Plesk server. Those are mysqldump's options, which `plesk db dump` passes on, written after the database's name as Plesk's command-line reference writes them.
 - PostgreSQL databases with `pg_dump` as `postgres`, without their owners and grants, which come over as the database users'.

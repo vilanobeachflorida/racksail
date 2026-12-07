@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -34,9 +35,10 @@ func (r *providerReconciler) Apply(ctx context.Context, obj *store.Object[Provid
 		st.Phase, st.Message, st.Code, st.Params = store.PhaseDegraded, e.Message, e.Code, e.Params
 		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "Degraded", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: obj.Generation}, r.m.clock())
 	case obj.Spec.Type == TypeAddon:
-		st.Message = fmt.Sprintf("Offers %d models through the add-on's provider %s.", len(obj.Spec.Models), obj.Spec.Addon)
+		st.Message = i18n.Format("{count, plural, one {Offers # model} other {Offers # models}} through the add-on's provider {addon}.",
+			map[string]any{"count": len(obj.Spec.Models), "addon": obj.Spec.Addon})
 	default:
-		st.Message = fmt.Sprintf("Offers %d models.", len(obj.Spec.Models))
+		st.Message = i18n.Format("{count, plural, one {Offers # model.} other {Offers # models.}}", map[string]any{"count": len(obj.Spec.Models)})
 	}
 	return st, nil
 }

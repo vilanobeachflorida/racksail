@@ -116,16 +116,20 @@ export function CopiesPanel(props: PanelProps) {
           <TableBody>
             {transfers.map((t) => (
               <TableRow key={`${t.item} ${t.data}`}>
+                {/* The spaces keep each cell's words apart for screen readers and copying. */}
                 <TableCell>
                   <span className="font-medium">{items.get(t.item)?.title ?? t.item}</span>
                   {items.has(t.item) ? (
-                    <span className="ms-2 text-muted-foreground text-sm">
-                      {itemWords(items.get(t.item)?.type ?? "")}
-                    </span>
+                    <>
+                      {" "}
+                      <span className="ms-1 text-muted-foreground text-sm">
+                        {itemWords(items.get(t.item)?.type ?? "")}
+                      </span>
+                    </>
                   ) : null}
                 </TableCell>
                 <TableCell>
-                  {dataWords(t.data, t.method)}
+                  {dataWords(t.data, t.method)}{" "}
                   {t.readAs ? (
                     <span className="block text-muted-foreground text-sm">
                       {intl.formatMessage(m("migration.copies.readAs"), { user: t.readAs })}
@@ -140,7 +144,7 @@ export function CopiesPanel(props: PanelProps) {
                     </span>
                   ) : (
                     intl.formatNumber(t.copied ?? 0)
-                  )}
+                  )}{" "}
                   {!t.error && t.unreadable ? (
                     <span className="block text-sm text-warning">
                       {intl.formatMessage(m("migration.copies.unreadable"), {
@@ -148,14 +152,14 @@ export function CopiesPanel(props: PanelProps) {
                         user: t.readAs ?? "",
                       })}
                     </span>
-                  ) : null}
+                  ) : null}{" "}
                   {!t.error && t.ownersKept ? (
                     <span className="block text-muted-foreground text-sm">
                       {intl.formatMessage(m("migration.copies.ownersKept"), {
                         count: t.ownersKept,
                       })}
                     </span>
-                  ) : null}
+                  ) : null}{" "}
                   {!t.error && t.ownersRefused ? (
                     <span className="block text-sm text-warning">
                       {intl.formatMessage(m("migration.copies.ownersRefused"), {
@@ -187,11 +191,21 @@ export function CopiesPanel(props: PanelProps) {
                   >
                     {intl.formatMessage(importWords[r.state])}
                   </Badge>
-                  <span>
-                    {intl.formatMessage(m("migration.copies.importAccounts"), {
-                      count: Object.keys(r.accounts ?? {}).length,
-                    })}
-                  </span>
+                  {/* A home server's import brings the server's own items, with no accounts. */}
+                  {Object.keys(r.accounts ?? {}).length > 0 || list(r.serverItems).length === 0 ? (
+                    <span>
+                      {intl.formatMessage(m("migration.copies.importAccounts"), {
+                        count: Object.keys(r.accounts ?? {}).length,
+                      })}
+                    </span>
+                  ) : null}
+                  {list(r.serverItems).length > 0 ? (
+                    <span>
+                      {intl.formatMessage(m("migration.copies.importItems"), {
+                        count: list(r.serverItems).length,
+                      })}
+                    </span>
+                  ) : null}
                   <span className="text-muted-foreground text-sm">
                     {format.dateTime(new Date(r.at))}
                   </span>

@@ -49,6 +49,7 @@ import {
   moduleCommands,
   navEntries,
   resourceCommands,
+  runContributed,
   useActiveModules,
   useModules,
   usePermission,
@@ -150,6 +151,10 @@ export default function CommandBar() {
   const ask = (question: string) => {
     close();
     shell.ask(question);
+  };
+  const runCommand = (command: () => void | Promise<void>) => {
+    close();
+    runContributed(intl, command);
   };
   const settingsPages = modules.flatMap((m) =>
     (m.settings ?? [])
@@ -325,14 +330,15 @@ export default function CommandBar() {
                           <CommandItem
                             key={c.key}
                             value={`${label} ${(c.keywords ?? []).join(" ")}`}
-                            onSelect={() => {
-                              close();
-                              void c.run({
-                                navigate: (to) => void navigate({ to }),
-                                kind: shown.kind.name,
-                                resource: shown.resource,
-                              });
-                            }}
+                            onSelect={() =>
+                              runCommand(() =>
+                                c.run({
+                                  navigate: (to) => void navigate({ to }),
+                                  kind: shown.kind.name,
+                                  resource: shown.resource,
+                                }),
+                              )
+                            }
                           >
                             {c.icon ? <c.icon aria-hidden="true" /> : <Play aria-hidden="true" />}
                             {label}
@@ -434,10 +440,9 @@ export default function CommandBar() {
                           key={c.key}
                           value={`${intl.formatMessage(c.label)} ${(c.keywords ?? []).join(" ")}`}
                           aria-keyshortcuts={c.shortcut ? ariaKeyShortcuts(c.shortcut) : undefined}
-                          onSelect={() => {
-                            close();
-                            void c.run({ navigate: (to) => void navigate({ to }) });
-                          }}
+                          onSelect={() =>
+                            runCommand(() => c.run({ navigate: (to) => void navigate({ to }) }))
+                          }
                         >
                           {c.icon ? <c.icon aria-hidden="true" /> : null}
                           {intl.formatMessage(c.label)}

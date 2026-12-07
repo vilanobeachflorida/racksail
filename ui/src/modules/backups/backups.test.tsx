@@ -1,11 +1,11 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createIntl } from "react-intl";
 import { describe, expect, it } from "vitest";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import { ApiError } from "@/lib/api/client";
 import { shellMessages } from "@/lib/i18n";
-import { fakeApi, json, renderShell } from "@/test/render";
+import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import {
   destinationProblems,
@@ -432,6 +432,47 @@ describe("the backups screens", () => {
     expect(await screen.findByRole("dialog")).toHaveTextContent("Restore 2 things");
   });
 
+  it("name a database's dump in the time browser by the database, not its ID", async () => {
+    const user = userEvent.setup();
+    const dumps = "/var/lib/racksail/backups/staging/acct1/dumps/db1";
+    renderShell({
+      modules: [backups],
+      messages,
+      path: "/backups/restore",
+      api: api({
+        [`GET /api/v1/backups/points/${encodeURIComponent(point.id)}/files`]: (request) => {
+          const dir = new URL(request.url).searchParams.get("dir");
+          return json(
+            dir
+              ? {
+                  dir,
+                  entries: [
+                    { name: "shopdb.sql", type: "file", path: `${dir}/shopdb.sql`, size: 54 },
+                  ],
+                }
+              : {
+                  entries: [
+                    { name: "shop", type: "dir", path: "/srv/racksail/accounts/acme/sites/shop" },
+                    { name: "db1", type: "dir", path: dumps },
+                  ],
+                },
+          );
+        },
+      }),
+    });
+    expect(
+      await screen.findByRole("checkbox", { name: "Choose The dump of shopdb" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "db1" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "The dump of shopdb" }));
+    expect(await screen.findByText("shopdb.sql")).toBeInTheDocument();
+    expect(screen.getByText("54 B")).toBeInTheDocument();
+    // The breadcrumb starts at the dump, under the same name.
+    const where = screen.getByRole("navigation", { name: "Where you are in the restore point" });
+    expect(within(where).getByText("The dump of shopdb")).toHaveAttribute("aria-current", "page");
+    expect(within(where).queryByText(/db1/)).toBeNull();
+  });
+
   it("show the backup key once and keep it only once it's typed back", async () => {
     let confirmed: unknown;
     let url = "";
@@ -606,5 +647,50 @@ describe("the backups screens", () => {
     await user.click(screen.getByRole("button", { name: "Back up now" }));
     await waitFor(() => expect(new URL(url).searchParams.get("dryRun")).toBe("true"));
     expect(await screen.findByRole("dialog")).toHaveTextContent("Back up nightly now");
+  });
+
+  it("show a backup that ran as its policy says it started and ended", async () => {
+    const { live, sources } = fakeLive();
+    const run = {
+      id: "bkrun_2",
+      policy: "bkpol_1",
+      frequency: "daily",
+      manual: true,
+      started: "2026-10-27T09:00:00Z",
+      outcome: "running",
+      destinations: [{ destination: "bkdest_1", name: "offsite", outcome: "running" }],
+    };
+    let runs: unknown[] = [];
+    renderShell({
+      modules: [backups],
+      messages,
+      live,
+      path: "/backups/policies/bkpol_1",
+      api: api({ "GET /api/v1/backups/runs": () => json({ runs }) }),
+    });
+    expect(await screen.findByText("No backups yet")).toBeInTheDocument();
+    const stream = sources.find((source) => source.url.startsWith("/api/v1/resources/stream"));
+    act(() => stream?.open());
+
+    runs = [run];
+    act(() => stream?.emit("notice", { op: "status", id: "bkpol_1", kind: "backups.policy" }));
+    const table = await screen.findByRole("table", { name: "Backups that ran" });
+    // The newest backup is the first row after the header.
+    const newest = () => within(table).getAllByRole("row")[1] as HTMLElement;
+    const row = newest();
+    expect(row).toHaveTextContent("started by hand");
+    expect(within(row).getAllByRole("cell")[1]).toHaveTextContent(/^Running/);
+
+    // Another policy's notice says nothing about this one's backups.
+    runs = [{ ...run, outcome: "succeeded", finished: "2026-10-27T09:01:00Z" }];
+    act(() => stream?.emit("notice", { op: "status", id: "bkpol_2", kind: "backups.policy" }));
+    act(() => stream?.emit("notice", { op: "status", id: "bkpol_1", kind: "backups.destination" }));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(within(row).getAllByRole("cell")[1]).toHaveTextContent(/^Running/);
+
+    act(() => stream?.emit("notice", { op: "status", id: "bkpol_1", kind: "backups.policy" }));
+    await waitFor(() =>
+      expect(within(newest()).getAllByRole("cell")[1]).toHaveTextContent(/^Worked/),
+    );
   });
 });

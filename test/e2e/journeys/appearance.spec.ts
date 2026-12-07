@@ -71,7 +71,7 @@ test("keeps a person's appearance and preferences in every browser", async ({ pa
   });
 });
 
-test("gives the server a theme of its own, and goes back to Racksail's", async ({ page }) => {
+test("gives the server a theme of its own, and goes back to Racksail's", async ({ page, browser, panel }) => {
   // The Compact theme from the official catalog, packaged as anyone
   // packages a theme: its theme.yaml in a zip.
   const theme = readFileSync(path.join(repo, "catalog", "themes", "compact", "theme.yaml"), "utf8");
@@ -81,34 +81,25 @@ test("gives the server a theme of its own, and goes back to Racksail's", async (
   const chooser = page.waitForEvent("filechooser");
   await server.getByRole("button", { name: "Upload a theme package" }).click();
   await (await chooser).setFiles({ name: "compact.zip", mimeType: "application/zip", buffer: zip({ "theme.yaml": theme }) });
-  const previewed = await page
-    .getByRole("dialog")
-    .filter({ has: page.getByRole("button", { name: "Apply", exact: true }) })
-    .waitFor({ timeout: 5_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (previewed) {
-    await applyPreview(page);
-  }
+  // A new theme is a change like any other, previewed before it applies.
+  await applyPreview(page);
   await expect(server.getByText(/Now: Compact 1\.0\.0/)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("list", { name: "Theme layers, from the bottom" })).toContainText("The server's theme: Compact");
-  // Everyone gets it, a new browser included.
-  await page.reload();
-  await expect(page.getByRole("list", { name: "Theme layers, from the bottom" })).toContainText("The server's theme: Compact");
 
+  await test.step("in another browser", async () => {
+    // Everyone gets it, in a browser with nothing of its own saved too.
+    const other = await browser.newContext({ baseURL: panel.url });
+    try {
+      const elsewhere = await other.newPage();
+      await elsewhere.goto("/settings/appearance");
+      await expect(elsewhere.getByRole("list", { name: "Theme layers, from the bottom" })).toContainText("The server's theme: Compact");
+    } finally {
+      await other.close();
+    }
+  });
+
+  // Going back is previewed too.
   await server.getByRole("button", { name: "Go back to Racksail's theme" }).click();
-  const confirm = page.getByRole("alertdialog");
-  if (await confirm.isVisible().catch(() => false)) {
-    await confirm.getByRole("button").last().click();
-  }
-  const reset = await page
-    .getByRole("dialog")
-    .filter({ has: page.getByRole("button", { name: "Apply", exact: true }) })
-    .waitFor({ timeout: 5_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (reset) {
-    await applyPreview(page);
-  }
+  await applyPreview(page);
   await expect(server.getByText("Racksail's own theme, for now.")).toBeVisible({ timeout: 30_000 });
 });

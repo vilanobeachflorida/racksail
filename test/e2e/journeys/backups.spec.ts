@@ -122,11 +122,9 @@ test("schedules a backup, runs it, and restores a file and a database from it", 
     const job = page.getByRole("dialog", { name: "Back up nightly now" });
     await expect(job.getByText("Done", { exact: true })).toBeVisible({ timeout: 60_000 });
     await job.getByRole("button", { name: "Close" }).first().click();
+    // The table keeps itself current: the backup shows how it went without a reload.
     const ran = page.getByRole("table", { name: "Backups that ran" }).getByRole("row").filter({ hasText: "started by hand" });
-    await expect(async () => {
-      await page.reload();
-      await expect(ran.getByRole("cell").nth(1)).toHaveText(/^Worked/, { timeout: 2_000 });
-    }).toPass({ timeout: 120_000 });
+    await expect(ran.getByRole("cell").nth(1)).toHaveText(/^Worked/, { timeout: 120_000 });
     // Every account's data was there to take, the mail and sites included.
     await expect(ran.getByRole("cell").nth(1)).toHaveText("Worked");
   });
