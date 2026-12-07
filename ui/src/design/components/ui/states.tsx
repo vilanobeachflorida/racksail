@@ -1,11 +1,17 @@
-import { ArrowDown, ArrowRight, ArrowUp, CircleAlert, type LucideIcon } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  ChevronRight,
+  CircleAlert,
+  type LucideIcon,
+} from "lucide-react";
+import { type ComponentProps, type ReactNode, useId, useState } from "react";
 import { useIntl } from "react-intl";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { designMessages } from "../../messages";
 import { Button } from "./button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./display";
 
 export interface EmptyStateProps extends Omit<ComponentProps<"div">, "title"> {
   icon?: LucideIcon;
@@ -72,6 +78,38 @@ export interface ErrorStateProps extends Omit<ComponentProps<"div">, "title"> {
   headingLevel?: 1 | 2 | 3;
 }
 
+/**
+ * What a failure keeps folded until it's asked for. It opens and closes as
+ * the collapsible in display.tsx does, without that code, since the
+ * shell's own error screens show it.
+ */
+function Details({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const state = open ? "open" : "closed";
+  return (
+    <div data-state={state}>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        data-state={state}
+        onClick={() => setOpen(!open)}
+        className="group inline-flex items-center gap-1.5 rounded-md font-medium text-muted-foreground text-xs hover:text-foreground focus-visible:focus-ring"
+      >
+        <ChevronRight
+          className="size-4 transition-transform group-data-[state=open]:rotate-90 rtl:-scale-x-100 rtl:group-data-[state=open]:-rotate-90"
+          aria-hidden="true"
+        />
+        {label}
+      </button>
+      <div id={id} data-state={state} hidden={!open}>
+        {open ? children : null}
+      </div>
+    </div>
+  );
+}
+
 /** What a list or screen shows when loading it failed. */
 export function ErrorState({
   title,
@@ -100,16 +138,11 @@ export function ErrorState({
       </Title>
       {error !== undefined ? <p className="text-sm">{errorMessage(intl, error)}</p> : null}
       {details ? (
-        <Collapsible>
-          <CollapsibleTrigger className="text-muted-foreground text-xs">
-            {intl.formatMessage(designMessages.details)}
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-surface-sunken p-3 font-mono text-xs">
-              {details}
-            </pre>
-          </CollapsibleContent>
-        </Collapsible>
+        <Details label={intl.formatMessage(designMessages.details)}>
+          <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-surface-sunken p-3 font-mono text-xs">
+            {details}
+          </pre>
+        </Details>
       ) : null}
       {onRetry ? (
         <Button variant="outline" size="sm" onClick={onRetry}>

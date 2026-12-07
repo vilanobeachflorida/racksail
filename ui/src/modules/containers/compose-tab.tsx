@@ -1,21 +1,21 @@
-import { useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
-import { ChangeDialog } from "@/app/screens/changes/dialog";
 import { useChangeFlow } from "@/app/screens/changes/flow";
 import { updateResource } from "@/app/screens/resources/api";
 import { useKinds } from "@/app/screens/resources/kinds";
-import { useKindLabels } from "@/app/screens/resources/labels";
 import { CodeEditor } from "@/design/components/code-editor";
 import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
+import { Skeleton } from "@/design/components/ui/skeleton";
 import { useApi } from "@/lib/api/context";
+import { whenIdle } from "@/lib/idle";
 import type { ResourceContext } from "@/modules/types";
 import { parseCompose } from "./api";
-import { ProblemAlert, RiskWarnings } from "./components";
+import { ProblemAlert, ReviewDialog } from "./components";
 import { messages as m } from "./messages";
 import { type ComposeSummary, composeRisks, type Owner, type Risk, type StackSpec } from "./model";
-import { ComposeSummaryView } from "./stack-form";
+import { ComposeSummaryView, preloadReadParts, RiskWarnings } from "./read-parts";
 
 /** The edits to a stack's compose file, and the revision they started from. */
 interface Edit {
@@ -33,7 +33,6 @@ export default function ComposeTab({ kind, resource }: ResourceContext) {
   const intl = useIntl();
   const api = useApi();
   const allowed = usePermission();
-  const labels = useKindLabels();
   const kinds = useKinds();
   const own = kinds.data?.find((k) => k.name === kind);
   const spec = resource.spec as StackSpec;
@@ -55,7 +54,10 @@ export default function ComposeTab({ kind, resource }: ResourceContext) {
   const needed = summary ? composeRisks(summary).filter((r) => !known.has(r)) : [];
   const moved = edit !== null && edit.revision !== resource.revision;
 
+  useEffect(() => whenIdle(preloadReadParts), []);
+
   const check = async (): Promise<ComposeSummary | null> => {
+    preloadReadParts();
     setChecking(true);
     setError(null);
     try {
@@ -123,8 +125,16 @@ export default function ComposeTab({ kind, resource }: ResourceContext) {
         height="24rem"
         onSave={() => void review()}
       />
-      {summary ? <ComposeSummaryView summary={summary} /> : null}
-      <RiskWarnings needed={needed} accepted={accepted} onChange={setAccepted} />
+      {summary ? (
+        <Suspense fallback={<Skeleton className="h-24 w-full" />}>
+          <ComposeSummaryView summary={summary} />
+        </Suspense>
+      ) : null}
+      {needed.length > 0 ? (
+        <Suspense fallback={<Skeleton className="h-24 w-full" />}>
+          <RiskWarnings needed={needed} accepted={accepted} onChange={setAccepted} />
+        </Suspense>
+      ) : null}
       {may ? (
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant="outline" disabled={checking} onClick={() => void check()}>
@@ -148,13 +158,11 @@ export default function ComposeTab({ kind, resource }: ResourceContext) {
           )}
         </div>
       ) : null}
-      <ChangeDialog
+      <ReviewDialog
         open={open}
         onOpenChange={setOpen}
         title={intl.formatMessage(m.composeTabTitle, { name: spec.name })}
         flow={flow}
-        kindLabel={labels.kind}
-        resourceName={labels.resourceName}
       />
     </div>
   );

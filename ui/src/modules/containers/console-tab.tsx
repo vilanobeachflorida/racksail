@@ -10,19 +10,17 @@ import { Alert } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
 import { Input } from "@/design/components/ui/input";
 import type { ResourceContext } from "@/modules/types";
-import { execURL, workloadOf } from "./api";
-import { ChoiceField } from "./components";
+import { execPermission, execURL, workloadOf } from "./api";
 import { messages as m } from "./messages";
 import type { AppStatus, StackStatus } from "./model";
+import { ChoiceField } from "./select-fields";
 
 const shells = ["sh", "bash", "ash"] as const;
 
-/** Who may open a shell in a container. */
-export const execPermission = "containers.app.exec";
-
 /**
  * A shell in a running container of an app or a stack, in the panel's
- * terminal over a WebSocket. It opens when asked, after the person
+ * terminal over a WebSocket, which the screens load with the terminal
+ * when the tab opens (lazy-tabs.tsx). It opens when asked, after the person
  * confirms it's them when the panel asks for that, since what the shell
  * does is the container's to do.
  */

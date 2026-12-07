@@ -7,19 +7,17 @@ import { Terminal, webSocketTransport } from "@/design/components/terminal";
 import { Button } from "@/design/components/ui/button";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState } from "@/design/components/ui/states";
-import { consolePath, type Machine } from "../api";
+import { consolePath, consolePermission, type Machine } from "../api";
 import { m } from "../m";
 import type { RunAction } from "../shared";
 
 // The SPICE client loads the first time someone looks at a screen.
 const SpiceScreen = lazy(() => import("./screen"));
 
-/** The permission a machine's console takes. */
-export const consolePermission = "vms.machine.console";
-
 /**
  * A machine's console: a virtual machine's screen, or the serial console
- * of a virtual machine or a system container, in the browser.
+ * of a virtual machine or a system container, in the browser. The
+ * machine's screen loads it when its tab opens, with the terminal.
  */
 export function ConsoleTab({
   kind,

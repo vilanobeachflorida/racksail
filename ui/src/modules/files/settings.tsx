@@ -13,8 +13,9 @@ import { ErrorState } from "@/design/components/ui/states";
 import { unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import type { JSONSchema } from "@/lib/schema";
+import { useChange } from "./change";
 import { FilesMessages } from "./i18n";
-import { m, useChange } from "./parts";
+import { m } from "./parts";
 
 /**
  * The module's own settings: how long terminals stay open idle, whether

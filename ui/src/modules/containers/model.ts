@@ -934,3 +934,114 @@ export function publishedPorts(summary: ComposeSummary): { port: number; protoco
   }
   return out;
 }
+
+/** A published web interface of a stack's service, as the form edits it. */
+export interface WebChoice {
+  publish: boolean;
+  host: string;
+  access: "public" | "panel";
+}
+
+/** The web interfaces a stack publishes, as the form edits them, by service:port. */
+export function webChoicesOf(spec: StackSpec): Record<string, WebChoice> {
+  const out: Record<string, WebChoice> = {};
+  for (const w of spec.web ?? []) {
+    out[`${w.service}:${w.port}`] = {
+      publish: Boolean(w.publish),
+      host: w.host ?? "",
+      access: w.access === "public" ? "public" : "panel",
+    };
+  }
+  return out;
+}
+
+/** A port of a stack as the form edits it: whether the firewall opens it, and to whom. */
+export interface OpeningChoice {
+  open: boolean;
+  /** The networks it lets in, as typed; everyone when empty. */
+  from: string;
+}
+
+/** The ports a stack opens in the firewall, as the form edits them, by port/protocol. */
+export function openingsOf(spec: StackSpec): Record<string, OpeningChoice> {
+  return Object.fromEntries(
+    (spec.openings ?? []).map((o) => [
+      `${o.port}/${o.protocol ?? "tcp"}`,
+      { open: true, from: networksText(o.from) },
+    ]),
+  );
+}
+
+/**
+ * The ports the compose file publishes, by port/protocol, that are open
+ * to networks that aren't all networks.
+ */
+export function badOpenings(
+  summary: ComposeSummary,
+  openings: Readonly<Record<string, OpeningChoice>>,
+): string[] {
+  return publishedPorts(summary).flatMap((p) => {
+    const key = `${p.port}/${p.protocol}`;
+    const choice = openings[key];
+    return choice?.open && parseNetworks(choice.from).bad ? [key] : [];
+  });
+}
+
+/**
+ * The web interfaces to publish, from what the compose file publishes,
+ * keeping what the stack had for each service and port: its host name and
+ * the local port the edge reaches it at.
+ */
+export function stackWeb(
+  summary: ComposeSummary,
+  web: Readonly<Record<string, WebChoice>>,
+  before: StackSpec["web"] = [],
+): NonNullable<StackSpec["web"]> {
+  return webChoices(summary).flatMap(({ service, port }) => {
+    const choice = web[`${service}:${port}`];
+    if (!choice?.publish) {
+      return [];
+    }
+    const old = (before ?? []).find((w) => w.service === service && w.port === port);
+    const host = choice.host.trim();
+    const out = {
+      ...(old ?? {}),
+      service,
+      port,
+      publish: true,
+      access: choice.access,
+      ...(host ? { host } : {}),
+    };
+    if (!host) {
+      delete out.host;
+    }
+    return [out];
+  });
+}
+
+/**
+ * The ports to open in the firewall, from what the compose file
+ * publishes, each with the networks it lets in.
+ */
+export function stackOpenings(
+  summary: ComposeSummary,
+  openings: Readonly<Record<string, OpeningChoice>>,
+  before: StackSpec["openings"] = [],
+): NonNullable<StackSpec["openings"]> {
+  return publishedPorts(summary).flatMap((p) => {
+    const choice = openings[`${p.port}/${p.protocol}`];
+    if (!choice?.open) {
+      return [];
+    }
+    const protocol = p.protocol === "udp" ? "udp" : "tcp";
+    const old = (before ?? []).find((o) => o.port === p.port && (o.protocol ?? "tcp") === protocol);
+    const out: StackOpening = { ...(old ?? {}), port: p.port, protocol };
+    const from = parseNetworks(choice.from).values;
+    if (from.length > 0) {
+      out.from = from;
+    } else {
+      delete out.from;
+    }
+    return [out];
+  });
+}

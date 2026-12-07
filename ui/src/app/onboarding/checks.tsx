@@ -1,7 +1,8 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { CheckCircle2, CircleAlert, CircleX, LoaderCircle } from "lucide-react";
+import { CheckCircle2, CircleAlert, CircleX } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useIntl } from "react-intl";
+import { Skeleton } from "@/design/components/ui/skeleton";
 import { useApi } from "@/lib/api/context";
 import { type CheckInput, type NameCheck, runChecks } from "./api";
 import { onboardingMessages as m } from "./messages";
@@ -40,12 +41,8 @@ const icons = {
   good: <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />,
   warning: <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />,
   problem: <CircleX className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden="true" />,
-  checking: (
-    <LoaderCircle
-      className="mt-0.5 size-4 shrink-0 animate-spin text-muted-foreground"
-      aria-hidden="true"
-    />
-  ),
+  // A placeholder where the outcome's icon will be, as loading looks everywhere.
+  checking: <Skeleton className="mt-0.5 size-4 shrink-0 rounded-full" />,
 } satisfies Record<Tone, ReactNode>;
 
 /** What one check found: good, a warning or a problem, with what to do about it. */

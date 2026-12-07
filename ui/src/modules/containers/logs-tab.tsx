@@ -11,9 +11,9 @@ import { errorMessage } from "@/lib/errors";
 import { useLiveEvents } from "@/lib/live";
 import type { ResourceContext } from "@/modules/types";
 import { logStreamURL, workloadOf } from "./api";
-import { ChoiceField } from "./components";
 import { messages as m } from "./messages";
 import type { LogLine, StackStatus } from "./model";
+import { ChoiceField } from "./select-fields";
 
 /** How many lines the tab keeps; older ones scroll away. */
 export const keptLines = 2000;
