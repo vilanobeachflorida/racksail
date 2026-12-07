@@ -160,6 +160,69 @@ func TestOnlyTheAgentsProcessMakesThePlatformsUsers(t *testing.T) {
 	}
 }
 
+// The core's own directories keep the owners and modes the installer and
+// the agent's unit gave them: a panel on the agent's socket can't take
+// /run/racksail, where the agent's socket and the panel's and the edge's
+// are, or make a missing one its own. The installer, in the agent's own
+// process, still makes them as it needs.
+func TestOnlyTheAgentsProcessChangesThePlatformsRoots(t *testing.T) {
+	ctx := context.Background()
+	m := sim.New(sim.Options{Hostname: "platform-roots"})
+	b := m.Backend()
+	srv := NewServer(b, "test", nil)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	socket := NewHTTPClient(ts.URL, ts.Client())
+	panel := system.Owner{User: "racksail", Group: "racksail"}
+	for _, check := range []bool{true, false} {
+		for name, in := range map[string]EnsureDirInput{
+			"taking /run/racksail":        {Path: system.RunDir, Mode: 0o755, Owner: panel},
+			"opening /run/racksail":       {Path: system.RunDir, Mode: 0o777},
+			"opening the panel's state":   {Path: system.StateDir, Mode: 0o777, Owner: panel},
+			"taking the accounts' parent": {Path: "/srv/racksail", Mode: 0o755, Owner: panel},
+		} {
+			if _, err := EnsureDir.Call(ctx, socket, in, CallOptions{Check: check}); !errors.Is(err, ErrNotAllowed) {
+				t.Errorf("%s on the socket (check %v): %v", name, check, err)
+			}
+		}
+	}
+	if info, err := b.Files.Stat(ctx, system.RunDir); err != nil || info.Owner != "root" || info.Mode.Perm() != 0o755 {
+		t.Errorf("/run/racksail is now %+v, %v", info, err)
+	}
+	// What the installer asks again changes nothing, and what is below the
+	// roots is still the panel's to make.
+	if res, err := EnsureDir.Call(ctx, socket, EnsureDirInput{Path: system.StateDir, Mode: 0o750, Owner: panel}, CallOptions{}); err != nil || res.Changed {
+		t.Errorf("the panel's state as installed, on the socket = %+v, %v", res, err)
+	}
+	if res, err := EnsureDir.Call(ctx, socket, EnsureDirInput{Path: system.RunDir + "/panel", Mode: 0o750, Owner: panel}, CallOptions{}); err != nil || !res.Changed {
+		t.Errorf("a directory in /run/racksail, on the socket = %+v, %v", res, err)
+	}
+
+	// A root that went missing is made again as root's only.
+	if err := b.Files.RemoveAll(ctx, system.StateDir); err != nil {
+		t.Fatal(err)
+	}
+	installed := EnsureDirInput{Path: system.StateDir, Mode: 0o750, Owner: panel}
+	if _, err := EnsureDir.Call(ctx, socket, installed, CallOptions{}); !errors.Is(err, ErrNotAllowed) {
+		t.Errorf("the panel's state made the panel's on the socket: %v", err)
+	}
+	if _, err := b.Files.Stat(ctx, system.StateDir); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the socket made the panel's state: %v", err)
+	}
+	if res, err := EnsureDir.Call(ctx, NewLocalRuntime(srv.Runtime()), installed, CallOptions{}); err != nil || !res.Changed {
+		t.Errorf("the panel's state in the agent's process = %+v, %v", res, err)
+	}
+	if info, err := b.Files.Stat(ctx, system.StateDir); err != nil || info.Owner != "racksail" || info.Mode.Perm() != 0o750 {
+		t.Errorf("the installer made the panel's state %+v, %v", info, err)
+	}
+	if err := b.Files.RemoveAll(ctx, "/var/log/racksail"); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := EnsureDir.Call(ctx, socket, EnsureDirInput{Path: "/var/log/racksail", Mode: 0o750}, CallOptions{}); err != nil || !res.Changed {
+		t.Errorf("a missing root as root's, on the socket = %+v, %v", res, err)
+	}
+}
+
 // A new system user or group must take a racksail-* name, and a new account
 // an account-range ID, so a name a distribution package might take later
 // can't be claimed in advance with panel-chosen settings.

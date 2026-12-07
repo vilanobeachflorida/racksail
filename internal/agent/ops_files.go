@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -169,7 +170,7 @@ func (in EnsureDirInput) Validate() error {
 var EnsureDir = Register(Def[EnsureDirInput, Result]{
 	Name:        "EnsureDir",
 	Summary:     "Create a directory",
-	Description: "Creates a directory, or fixes the mode and owner of an existing one.",
+	Description: "Creates a directory, or fixes the mode and owner of an existing one. The core's own directories, such as /run/racksail, stay as the installer made them.",
 	Effects: func(in EnsureDirInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "mkdir", Target: in.Path}}
 	},
@@ -178,6 +179,9 @@ var EnsureDir = Register(Def[EnsureDirInput, Result]{
 		if err != nil {
 			return Result{}, err
 		}
+		// The core's own roots are as the installer and the agent's unit
+		// made them; nobody outside the agent's process changes them.
+		platformRoot := slices.Contains(platformRoots, in.Path) && !env.InProcess
 		info, err := f.Stat(ctx, in.Path)
 		if err == nil {
 			if !info.IsDir() {
@@ -187,6 +191,9 @@ var EnsureDir = Register(Def[EnsureDirInput, Result]{
 			sameMode := info.Perm() == want.Perm() && info.Mode&fs.ModeSticky == want&fs.ModeSticky
 			if sameMode && ownedBy(info, in.Owner) {
 				return Unchanged(), nil
+			}
+			if platformRoot {
+				return Result{}, ErrNotAllowed.New("op", "EnsureDir", "target", in.Path)
 			}
 			effect := system.Effect{Type: system.EffectFile, Action: "chmod", Target: in.Path}
 			if env.Check {
@@ -202,6 +209,9 @@ var EnsureDir = Register(Def[EnsureDirInput, Result]{
 		}
 		if !errors.Is(err, system.ErrNotFound) {
 			return Result{}, err
+		}
+		if platformRoot && !rootsOnly(in.Mode, in.Owner) {
+			return Result{}, ErrNotAllowed.New("op", "EnsureDir", "target", in.Path)
 		}
 		var missing []string
 		if in.Parents {

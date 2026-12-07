@@ -5,6 +5,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/modules/backups"
 )
 
 // Configuration a root service reads to decide what it runs is no write
@@ -38,6 +39,9 @@ func TestRootServicesConfigurationIsNoWriteRoot(t *testing.T) {
 		// assembles what its configuration names and smartd runs its
 		// mail program, both as root.
 		system.SnapraidConfigPath("media"), system.MDConfigPath("tank"), system.SmartdConfigFile,
+		// systemd reads a run of restic's environment file as root, and
+		// restic runs what it names.
+		backups.RunDir + "/racksail-backup-list-usb-0a1b2c3d/env",
 		// What systemd, cron, sudo and sshd run as root.
 		"/etc/systemd/system/racksail.service", "/etc/systemd/system/racksail.service.d/racksail.conf",
 		"/etc/cron.d/racksail", "/etc/sudoers.d/racksail", "/etc/ssh/sshd_config.d/racksail.conf",

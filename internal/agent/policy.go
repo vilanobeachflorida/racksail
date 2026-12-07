@@ -41,14 +41,22 @@ var policy = struct {
 	// directory (PinArchive), by pinKey.
 	pinned map[string]bool
 }{
-	writeRoots: []string{
-		system.ConfigDir, system.StateDir, "/var/lib/racksail-db", "/srv/racksail", "/opt/racksail",
-		system.RunDir, system.DataDisksDir, "/var/log/racksail", SnapshotDir,
-	},
+	writeRoots:  slices.Clone(platformRoots),
 	units:       []string{"racksail*", "systemd-networkd.service", "systemd-timesyncd.service", "nftables.service"},
 	aptSources:  map[string]system.AptSource{},
 	signingKeys: map[string][]byte{},
 	pinned:      map[string]bool{},
+}
+
+// platformRoots are the core's write roots, which the installer and the
+// agent's own unit make with the owners and modes Racksail's services rely
+// on: /run/racksail, for one, holds the agent's socket and those systemd
+// makes for the panel and the edge, which whoever owned it could swap.
+// Only the agent's own process changes them; for anyone else EnsureDir
+// makes a missing one root's and leaves an existing one as it is.
+var platformRoots = []string{
+	system.ConfigDir, system.StateDir, "/var/lib/racksail-db", "/srv/racksail", "/opt/racksail",
+	system.RunDir, system.DataDisksDir, "/var/log/racksail", SnapshotDir,
 }
 
 // agentOnly are the agent's own: its state, its audit trail and the

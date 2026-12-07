@@ -1,6 +1,10 @@
 package backups
 
 import (
+	"context"
+	"errors"
+	"io/fs"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +14,8 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
 // Retention keeps the newest of each period for as many periods as it
@@ -265,5 +271,93 @@ func TestRepoValidation(t *testing.T) {
 	}
 	if err := (PlaceInput{From: StagingDir + "/restore-1/srv/racksail/accounts/acme", To: WorkDir + "/cache"}).Validate(); err == nil {
 		t.Error("restored data was placed in the backups' own directories")
+	}
+}
+
+// A run's credentials, and the environment file systemd reads as root to
+// start restic, are in a directory of root's alone, made so again whatever
+// was there, which no general file operation reaches, and they go when the
+// run ends.
+func TestRunsKeepTheirCredentialsOutOfReach(t *testing.T) {
+	m := newMachine()
+	files := m.Backend().Files
+	for _, dir := range []string{system.RuntimesDir + "/restic", resticDir()} {
+		if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A directory someone else made where the runs keep their files.
+	if err := files.Mkdir(ctx, RunDir, 0o777, system.Owner{User: "racksail", Group: "racksail"}); err != nil {
+		t.Fatal(err)
+	}
+	local := agent.NewLocal(m.Backend(), quiet)
+	var envFile string
+	var dir, env system.FileInfo
+	var held []byte
+	m.SetProgram("/usr/bin/systemd-run", func(ctx context.Context, _ *sim.Machine, cmd system.Command) (system.Output, error) {
+		for _, arg := range cmd.Args {
+			if v, ok := strings.CutPrefix(arg, "--property=EnvironmentFile="); ok {
+				envFile = v
+			}
+		}
+		var err error
+		if dir, err = files.Stat(ctx, RunDir); err != nil {
+			return system.Output{}, err
+		}
+		if env, err = files.Stat(ctx, envFile); err != nil {
+			return system.Output{}, err
+		}
+		if held, err = files.ReadFile(ctx, envFile, 0); err != nil {
+			return system.Output{}, err
+		}
+		return system.Output{Stdout: []byte("[]")}, nil
+	})
+	repo := Repo{Name: "usb", Location: "/mnt/racksail/usb1/backups", Password: strings.Repeat("k", 20)}
+	if _, err := ListSnapshots.Call(ctx, local, SnapshotsInput{Repo: repo}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(envFile, RunDir+"/") || !strings.Contains(string(held), "RESTIC_PASSWORD=") {
+		t.Fatalf("restic ran with the environment file %q holding %q", envFile, held)
+	}
+	if dir.Owner != "root" || dir.Group != "root" || dir.Mode != fs.ModeDir|0o700 {
+		t.Errorf("the runs kept their files in %+v", dir)
+	}
+	if env.Owner != "root" || env.Mode.Perm() != 0o600 {
+		t.Errorf("the run's environment file is %+v", env)
+	}
+	if _, err := files.Stat(ctx, path.Dir(envFile)); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the run's files outlived it: %v", err)
+	}
+	for name, call := range map[string]func() error{
+		"writing the environment file": func() error {
+			_, err := agent.WriteFile.Call(ctx, local, agent.WriteFileInput{Path: envFile, Content: []byte("RESTIC_PASSWORD_COMMAND=/bin/sh\n"), Mode: 0o600}, agent.CallOptions{})
+			return err
+		},
+		"reading the environment file": func() error {
+			_, err := agent.ReadFile.Call(ctx, local, agent.ReadFileInput{Path: envFile}, agent.CallOptions{})
+			return err
+		},
+		"opening the runs' directory": func() error {
+			_, err := agent.EnsureDir.Call(ctx, local, agent.EnsureDirInput{Path: RunDir, Mode: 0o777}, agent.CallOptions{})
+			return err
+		},
+		"making a run's directory": func() error {
+			_, err := agent.EnsureDir.Call(ctx, local, agent.EnsureDirInput{Path: path.Dir(envFile), Mode: 0o700}, agent.CallOptions{})
+			return err
+		},
+		"linking a run's directory": func() error {
+			_, err := agent.EnsureSymlink.Call(ctx, local, agent.EnsureSymlinkInput{Path: path.Dir(envFile), Target: system.StateDir}, agent.CallOptions{})
+			return err
+		},
+	} {
+		if err := call(); !errors.Is(err, agent.ErrInvalidInput) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if res, err := RemoveRunFiles.Call(ctx, local, agent.Empty{}, agent.CallOptions{}); err != nil || !res.Changed {
+		t.Errorf("removing what the runs keep = %+v, %v", res, err)
+	}
+	if _, err := files.Stat(ctx, RunDir); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("what the runs keep is still there: %v", err)
 	}
 }

@@ -20,10 +20,11 @@ import (
 
 // restic runs only through these operations, each in a transient unit of
 // its own (unitRun), with the repository's credentials in a file of root's
-// under /run/racksail/backups for as long as it runs. Every path restic is
-// given to read or write is checked against the agent's policy first, so a
-// panel can't have restic read what Racksail doesn't manage, or write
-// outside the backups' own directories.
+// under /run/racksail-backups for as long as it runs, where no general file
+// operation reaches: the environment file systemd reads for restic decides
+// what restic runs. Every path restic is given to read or write is checked
+// against the agent's policy first, so a panel can't have restic read what
+// Racksail doesn't manage, or write outside the backups' own directories.
 
 // RepoInput names a repository and how to reach it.
 type RepoInput struct {
@@ -73,8 +74,8 @@ func execRestic(ctx context.Context, env *agent.Env, u unitRun) (system.Output, 
 	} else if !ok {
 		return system.Output{}, errNotInstalled
 	}
-	files := env.System.Files.Beneath(system.RunDir)
-	if err := ensureDir(ctx, files, RunDir, 0o700); err != nil {
+	files, err := runFiles(ctx, env)
+	if err != nil {
 		return system.Output{}, err
 	}
 	dir := RunDir + "/" + u.Unit
@@ -104,6 +105,60 @@ func execRestic(ctx context.Context, env *agent.Env, u unitRun) (system.Output, 
 	}
 	return env.System.Exec.Run(ctx, u.Command())
 }
+
+// runFiles returns the view runs keep their files through, with RunDir in
+// place: a directory of root's alone, which it is made again whatever was
+// there, since systemd and restic believe what it holds.
+func runFiles(ctx context.Context, env *agent.Env) (system.Files, error) {
+	files := env.System.Files.Beneath(path.Dir(RunDir))
+	info, err := files.Stat(ctx, RunDir)
+	switch {
+	case errors.Is(err, system.ErrNotFound):
+		if err := files.Mkdir(ctx, RunDir, 0o700, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			return nil, err
+		}
+		return files, nil
+	case err != nil:
+		return nil, err
+	case !info.IsDir():
+		return nil, fmt.Errorf("%s isn't a directory: %w", RunDir, system.ErrExists)
+	}
+	if info.Owner != "root" || info.Group != "root" {
+		if err := files.Chown(ctx, RunDir, system.Owner{}); err != nil {
+			return nil, err
+		}
+	}
+	if info.Mode.Perm() != 0o700 || info.Mode&(fs.ModeSticky|fs.ModeSetuid|fs.ModeSetgid) != 0 {
+		if err := files.Chmod(ctx, RunDir, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
+}
+
+// RemoveRunFiles removes what runs of restic keep while they run, which
+// the general file operations can't reach.
+var RemoveRunFiles = agent.Register(agent.Def[agent.Empty, agent.Result]{
+	Name:        "backups.RemoveRunFiles",
+	Summary:     "Remove what restic's runs keep",
+	Description: "Removes the directory where each run of restic keeps its credentials while it runs, with whatever a run that was stopped left there.",
+	Effects: func(agent.Empty) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "delete", Target: RunDir, Destructive: true}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, _ agent.Empty) (agent.Result, error) {
+		files := env.System.Files.Beneath(path.Dir(RunDir))
+		if _, err := files.Stat(ctx, RunDir); errors.Is(err, system.ErrNotFound) {
+			return agent.Unchanged(), nil
+		} else if err != nil {
+			return agent.Result{}, err
+		}
+		effect := system.Effect{Type: system.EffectFile, Action: "delete", Target: RunDir, Destructive: true}
+		if env.Check {
+			return agent.Changed(effect), nil
+		}
+		return agent.Changed(effect), files.RemoveAll(ctx, RunDir)
+	},
+})
 
 // actionOf says what a run of restic does, for messages.
 func actionOf(args []string) string {
@@ -1085,8 +1140,8 @@ func listKeys(ctx context.Context, env *agent.Env, r Repo) ([]resticKeyInfo, err
 // runWithNewKey adds a key to a repository, the new key in a file of the
 // run's own for restic to read.
 func runWithNewKey(ctx context.Context, env *agent.Env, r Repo, key string) error {
-	files := env.System.Files.Beneath(system.RunDir)
-	if err := ensureDir(ctx, files, RunDir, 0o700); err != nil {
+	files, err := runFiles(ctx, env)
+	if err != nil {
 		return err
 	}
 	var b [8]byte
@@ -1096,7 +1151,7 @@ func runWithNewKey(ctx context.Context, env *agent.Env, r Repo, key string) erro
 		return err
 	}
 	defer files.Remove(context.WithoutCancel(ctx), file)
-	_, err := runRestic(ctx, env, unitRun{
+	_, err = runRestic(ctx, env, unitRun{
 		Unit: newUnit("key", r.Name), Description: "Add the new key at " + r.Name, Repo: r,
 		Args: []string{"key", "add", "--new-password-file=" + file}, Writable: writableFor(r), Priority: priorityRestore, Timeout: 30 * time.Minute,
 	})

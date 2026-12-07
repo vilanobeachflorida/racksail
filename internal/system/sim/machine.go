@@ -371,7 +371,7 @@ func (m *Machine) seed(opts Options) {
 		{"/home", 0o755, "root"}, {"/mnt", 0o755, "root"}, {system.DataDisksDir, 0o755, "root"},
 		{"/opt", 0o755, "root"}, {"/opt/racksail", 0o755, "root"}, {system.RuntimesDir, 0o755, "root"},
 		{system.ModulesDir, 0o755, "root"}, {"/root", 0o700, "root"}, {"/run", 0o755, "root"},
-		{system.RunDir, 0o750, "racksail"}, {"/srv", 0o755, "root"}, {"/srv/racksail", 0o755, "root"},
+		{system.RunDir, 0o755, "root"}, {"/srv", 0o755, "root"}, {"/srv/racksail", 0o755, "root"},
 		{system.AccountsDir, 0o755, "root"}, {"/tmp", 0o1777, "root"}, {"/usr", 0o755, "root"},
 		{"/usr/bin", 0o755, "root"}, {"/usr/sbin", 0o755, "root"}, {"/var", 0o755, "root"},
 		{"/var/lib", 0o755, "root"}, {system.StateDir, 0o750, "racksail"}, {"/var/lib/racksail-db", 0o755, "root"},
