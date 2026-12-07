@@ -307,7 +307,6 @@ func (m *Module) appNetwork(ctx context.Context, rd store.Reader, n AppNetwork, 
 	return defaultNetworkName, []agent.Step{EnsureNetwork.Titled("Make the default network", NetworkInput{Engine: e, Name: spec.Name, Network: spec})}, nil
 }
 
-// secretOf resolves one of a resource's secrets.
 // rootAllows refuses a container of the server's engine that could take
 // the server over while root on the server hasn't allowed such containers,
 // before anything runs, as the agent refuses it whoever asks.
@@ -321,6 +320,7 @@ func rootAllows(facts system.MachineFacts, e system.EngineRef, spec system.Conta
 	return nil
 }
 
+// secretOf resolves one of a resource's secrets.
 func secretOf(ctx context.Context, req reconcile.Request, ref string) (string, error) {
 	if ref == "" || req.Secrets == nil {
 		return "", nil
