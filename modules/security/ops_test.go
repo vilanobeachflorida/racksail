@@ -206,3 +206,40 @@ func TestClamAVFilesAreRenderedByTheAgent(t *testing.T) {
 		t.Errorf("the files don't follow the settings:\n%s\n%s", renderClamd(in), renderFreshclam(in))
 	}
 }
+
+// ClamAV's files hold only what the agent renders from the settings, as
+// they name the user ClamAV runs as and may run commands: nothing else the
+// agent does writes in their folder.
+func TestClamConfigIsOnlyWhatTheAgentRenders(t *testing.T) {
+	machine := sim.New(sim.Options{Hostname: "web"})
+	client := agent.NewLocal(machine.Backend(), nil)
+	if _, err := agent.InstallPackages.Call(ctx, client, agent.InstallPackagesInput{Packages: []system.PackageRequest{{Name: "clamav-daemon"}, {Name: "clamav-freshclam"}}}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	in := ClamConfigInput{MaxFileMB: 300, SignatureChecks: 24}
+	if _, err := WriteClamConfig.Call(ctx, client, in, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string][]byte{clamdConf: renderClamd(in), freshclamConf: renderFreshclam(in)} {
+		got, err := machine.Backend().Files.ReadFile(ctx, p, 0)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Errorf("%s = %q, %v", p, got, err)
+		}
+		info, err := machine.Backend().Files.Stat(ctx, p)
+		if err != nil || info.Perm() != 0o644 || info.Owner != "root" {
+			t.Errorf("%s is %+v, %v", p, info, err)
+		}
+	}
+	for _, w := range []agent.WriteFileInput{
+		{Path: clamdConf, Content: []byte("VirusEvent /bin/sh -c 'id > /tmp/x'\n"), Mode: 0o644},
+		{Path: freshclamConf, Content: []byte("OnUpdateExecute /bin/sh\nDatabaseOwner root\n"), Mode: 0o644},
+		{Path: clamavConfDir + "/clamd.conf.d/extra.conf", Content: []byte("User root\n"), Mode: 0o644},
+	} {
+		if _, err := agent.WriteFile.Call(ctx, client, w, agent.CallOptions{}); err == nil {
+			t.Errorf("the agent wrote %s for the panel", w.Path)
+		}
+	}
+	if got, _ := machine.Backend().Files.ReadFile(ctx, clamdConf, 0); !bytes.Equal(got, renderClamd(in)) {
+		t.Errorf("clamd.conf became %q", got)
+	}
+}

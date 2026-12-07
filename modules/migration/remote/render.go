@@ -3,6 +3,7 @@ package remote
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -164,11 +165,13 @@ type PullSpec struct {
 // rsyncArgs are rsync's arguments for a copy: links kept as links, and
 // those that lead out of what is copied left out, permissions without
 // set-ID and sticky bits, times, nothing that is a device or a special
-// file, and owners left to the user rsync runs as.
+// file, and owners left to the user rsync runs as. rsync prints a line
+// of rsyncItems before each item it changes, each as soon as it is
+// written, which the copy counts what it writes by.
 func rsyncArgs(p PullSpec) []string {
 	args := []string{
 		"--recursive", "--links", "--safe-links", "--perms", "--chmod=ug-s,a-t", "--times",
-		"--partial", "--timeout=300", "--stats", "--human-readable=0",
+		"--partial", "--timeout=300", "--stats", "--human-readable=0", "--out-format=" + rsyncItems, "--outbuf=L",
 		"--rsh=" + strings.Join(sshCommand(p.Dir, p.Port, p.Password), " "),
 	}
 	if p.Directory {
@@ -204,6 +207,85 @@ type PullStats struct {
 	// first of them.
 	Unreadable int64    `json:"unreadable,omitempty" doc:"Files the user the copy read as couldn't read, which stayed behind"`
 	Skipped    []string `json:"skipped,omitempty" doc:"The first of the files that stayed behind"`
+}
+
+// rsyncItems is what rsync prints of each item it changes: how, as
+// --itemize-changes has it, and its size. A file is named before rsync
+// writes it, so a copy can be stopped before the file that takes it past
+// the room it has.
+const rsyncItems = "%i %l"
+
+// maxRsyncLine is the most of a line of rsync's output that is read.
+const maxRsyncLine = 4096
+
+// rsyncLog reads what rsync prints on its standard output as it copies:
+// a line of rsyncItems for each item it changes, then its statistics. It
+// holds each file rsync is about to write to the room the copy has, and
+// stops the copy at the first that doesn't fit; the other lines it keeps,
+// up to a cap, for the statistics. rsync writes a file whole beside the
+// copy it replaces and renames it into place before it names the next,
+// and deletes what the source no longer has in a directory before it
+// writes there, so by the time a file is named, what the copy has added
+// to the disk is what the room measures.
+type rsyncLog struct {
+	room *copyRoom
+	stop context.CancelCauseFunc
+	line []byte
+	kept []byte
+}
+
+func (l *rsyncLog) Write(p []byte) (int, error) {
+	n := 0
+	for {
+		i := bytes.IndexByte(p, '\n')
+		if i < 0 {
+			l.add(p)
+			return n + len(p), nil
+		}
+		l.add(p[:i])
+		n += i + 1
+		if err := l.end(); err != nil {
+			return n, err
+		}
+		p = p[i+1:]
+	}
+}
+
+func (l *rsyncLog) add(b []byte) {
+	if room := maxRsyncLine - len(l.line); room > 0 {
+		l.line = append(l.line, b[:min(len(b), room)]...)
+	}
+}
+
+// end reads the line that ended.
+func (l *rsyncLog) end() error {
+	line := l.line
+	l.line = l.line[:0]
+	if size, ok := rsyncWrites(line); ok {
+		if !l.room.take(size) {
+			l.stop(errPastRoom)
+			return errPastRoom
+		}
+		return nil
+	}
+	if len(l.kept)+len(line) < maxOutput {
+		l.kept = append(append(l.kept, line...), '\n')
+	}
+	return nil
+}
+
+// rsyncWrites reads a line of rsyncItems naming a file rsync receives,
+// and returns its size.
+func rsyncWrites(line []byte) (int64, bool) {
+	item, size, ok := strings.Cut(string(line), " ")
+	if !ok || !strings.HasPrefix(item, ">f") {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(strings.ReplaceAll(strings.TrimSpace(size), ",", ""), 10, 64)
+	if err != nil || n < 0 {
+		return 0, false
+	}
+	return n, true
 }
 
 // rsyncStatLines are the lines of rsync's --stats that PullStats keeps.

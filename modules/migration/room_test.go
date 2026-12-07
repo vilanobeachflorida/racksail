@@ -7,6 +7,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 )
 
 func TestToCopy(t *testing.T) {
@@ -53,6 +54,28 @@ func TestRoomFits(t *testing.T) {
 		if got := sizeText(n); got != want {
 			t.Errorf("sizeText(%d) = %q, want %q", n, got, want)
 		}
+	}
+}
+
+// A copy is given what the disk has free, however many TiB that is, as a
+// share of media or a VM's disk image can take more than an extraction
+// may write; a server that can't tell gives no limit a disk could reach.
+func TestRoomForCopies(t *testing.T) {
+	for _, c := range []struct {
+		r    room
+		want int64
+	}{
+		{room{free: 2 << 30, ok: true}, 2 << 30},
+		{room{free: 12 << 40, ok: true}, 12 << 40},
+		{room{free: 0, ok: true}, 1},
+		{room{}, remote.MaxCopyBytes},
+	} {
+		if got := c.r.forCopies(); got != c.want {
+			t.Errorf("%+v gives copies %d, want %d", c.r, got, c.want)
+		}
+	}
+	if got := (room{free: 12 << 40, ok: true}).forCopies(); got <= remote.MaxExtractBytes {
+		t.Errorf("12 TiB free gives copies %d", got)
 	}
 }
 

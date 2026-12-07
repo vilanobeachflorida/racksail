@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -110,7 +111,7 @@ func (r *previewReconciler) Plan(ctx context.Context, req reconcile.Request) (re
 		return reconcile.Plan{}, err
 	}
 	if p.Spec.Commit == "" && p.Status.Release == "" || p.Spec.Commit != "" && p.Spec.Commit != p.Status.Commit {
-		deploy, err := r.planDeploy(c, site, p)
+		deploy, err := r.planDeploy(ctx, req.Read, c, site, p)
 		if err != nil {
 			return reconcile.Plan{}, err
 		}
@@ -161,9 +162,9 @@ func (r *previewReconciler) planRun(ctx context.Context, c *siteConfig, p *store
 	return steps, nil
 }
 
-// planDeploy plans fetching, building and switching to the branch's
-// commit.
-func (r *previewReconciler) planDeploy(c *siteConfig, site *store.Object[SiteSpec, SiteStatus], p *store.Object[PreviewSpec, PreviewStatus]) ([]agent.Step, error) {
+// planDeploy plans fetching, building, checking and switching to the
+// branch's commit.
+func (r *previewReconciler) planDeploy(ctx context.Context, rd store.Reader, c *siteConfig, site *store.Object[SiteSpec, SiteStatus], p *store.Object[PreviewSpec, PreviewStatus]) ([]agent.Step, error) {
 	id := "r1"
 	for _, rel := range p.Status.Releases {
 		if n := releaseNumber(rel.ID); n >= releaseNumber(id) {
@@ -175,9 +176,12 @@ func (r *previewReconciler) planDeploy(c *siteConfig, site *store.Object[SiteSpe
 		ref = p.Spec.Branch
 	}
 	sd := c.siteDir()
-	steps := []agent.Step{Checkout.Titled("Fetch "+p.Spec.Branch, CheckoutInput{
-		Site: sd, Release: id, URL: site.Spec.Source.Git.URL, Ref: ref, Path: site.Spec.Source.Git.Path, Key: site.Spec.Source.Git.DeployKey != "",
-	})}
+	steps := []agent.Step{
+		ClearRelease.Step(ClearReleaseInput{Site: sd, Release: id}),
+		Checkout.Titled("Fetch "+p.Spec.Branch, CheckoutInput{
+			Site: sd, Release: id, URL: site.Spec.Source.Git.URL, Ref: ref, Path: site.Spec.Source.Git.Path, Key: site.Spec.Source.Git.DeployKey != "",
+		}),
+	}
 	shared := slices.Clone(site.Spec.Shared)
 	if c.Preset != nil {
 		shared = mergeStrings(c.Preset.Shared, shared)
@@ -193,6 +197,17 @@ func (r *previewReconciler) planDeploy(c *siteConfig, site *store.Object[SiteSpe
 	root, _ := cleanRelative(strings.TrimPrefix(strings.TrimPrefix(c.Root, c.Live), "/"))
 	steps = append(steps,
 		Build.Titled("Build "+p.Spec.Branch, BuildInput{Run: run, Release: id, Commands: build, Framework: site.Spec.Framework, Programs: programsOf(c), Root: root, Log: "deploy-" + id + ".log", What: "build"}),
+	)
+	// A preview is served at an address of its own, so its release is read
+	// before it is marked complete, as a site's is.
+	checks, err := r.site.m.releaseChecks(ctx, rd, capabilities.ReleaseCheckRequest{
+		Resource: p.ID, Name: site.Spec.Name + " (" + p.Spec.Branch + ")", Account: p.Scope.ID, Dir: accountRelative(c.Account, releaseDir(c.Dir, id)), Release: id,
+	})
+	if err != nil {
+		return nil, err
+	}
+	steps = append(steps, checks...)
+	steps = append(steps,
 		FinishRelease.Step(FinishReleaseInput{Site: sd, Release: id, Source: "git", Ref: p.Spec.Branch, Framework: c.Framework}),
 		SwitchRelease.Titled("Make the preview's release "+id+" live", SwitchInput{Site: sd, Release: id}),
 	)
@@ -285,7 +300,7 @@ func (r *previewReconciler) PlanAction(ctx context.Context, req reconcile.Action
 	}
 	head := *p
 	head.Spec.Commit = ""
-	steps, err := r.planDeploy(c, site, &head)
+	steps, err := r.planDeploy(ctx, req.Read, c, site, &head)
 	return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: steps}}, err
 }
 

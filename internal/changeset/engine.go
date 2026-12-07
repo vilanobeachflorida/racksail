@@ -230,8 +230,10 @@ func (e *Engine) plan(ctx context.Context, req Request, id, undoOf store.ID) (*d
 	}
 	now := e.opts.Now().UTC()
 	p := &draft{
+		// Hooks see a preview as one while it is planned, so what they
+		// record of a change, such as a refusal, isn't recorded for it.
 		cs: &ChangeSet{
-			ID: id, Actor: req.Actor, Risk: store.RiskRead,
+			ID: id, Actor: req.Actor, Risk: store.RiskRead, DryRun: req.DryRun,
 			State: StatePlanned, CreatedAt: now, Effects: []system.Effect{},
 		},
 		view:      store.NewOverlay(e.opts.Store, e.opts.Kinds),

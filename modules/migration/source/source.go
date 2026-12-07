@@ -87,8 +87,9 @@ type Env struct {
 	// Places opens where the places of the source's pools are mounted
 	// here, by the names transfers' paths start with, for a source that
 	// reads its disks once a copy has the storage module mount them; it
-	// opens none before.
-	Places func(ctx context.Context) (map[string]*remote.Mounted, error)
+	// opens none before. Each place opens on its own: one that can't be
+	// read, as when its disk didn't mount, is left out with why.
+	Places func(ctx context.Context) (map[string]*remote.Mounted, map[string]error)
 	// Secret resolves one of the migration's secret settings to its
 	// value, such as a secret field's, OptionSecret(name).
 	Secret func(ctx context.Context, setting hooks.SecretSetting) (string, error)

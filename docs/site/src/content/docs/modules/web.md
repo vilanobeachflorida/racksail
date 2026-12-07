@@ -73,10 +73,11 @@ A deploy:
 2. links the shared folders into it,
 3. runs the build as the site's account in a transient unit with the build's limits, its memory, CPU and time capped,
 4. runs the commands set to run before the release goes live,
-5. switches the site's `current` link to the release in one step, so visitors see the old release or the new one and never half of each,
-6. restarts the site's processes one copy at a time, reloading PHP-FPM gracefully, and runs the commands set to run after.
+5. with [security scanning](../security/#deploys) on, reads the whole release for known web shells, and marks it complete,
+6. switches the site's `current` link to the release in one step, so visitors see the old release or the new one and never half of each,
+7. restarts the site's processes one copy at a time, reloading PHP-FPM gracefully, and runs the commands set to run after.
 
-A release that doesn't build never goes live, and the inbox says so with its log. The last five releases are kept, or as many as the site's settings say, and **Go back to this** on the **Deploys** tab makes an older one live again.
+A release that doesn't build, or that holds a known web shell, never goes live, and the inbox says so with its log. The next deploy builds a new release, clearing what one that stopped left of its folder. The last five releases are kept, or as many as the site's settings say, and **Go back to this** on the **Deploys** tab makes an older one live again.
 
 `racksail dev` runs against a simulated server with no network, which deploys from one simulated repository, `https://git.example.com/demo/site.git`: a static site whose `main` branch has its first page and whose `next` branch a newer one. None of it exists outside development.
 

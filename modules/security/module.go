@@ -37,7 +37,8 @@ type Module struct {
 	// lastScan is when ClamAV's scanner last scanned, or may have been
 	// started, so it stops once it has been idle a while. Scans hold
 	// clamLock shared while they use the scanner, which a long scan can do
-	// for longer than that, and stopping it takes the lock alone.
+	// for longer than that, and stopping it takes the lock alone, as does
+	// restarting it to read new settings.
 	lastScan time.Time
 	clamLock sync.RWMutex
 	// clamInfo is what was last learned of ClamAV, at clamAt.
@@ -49,8 +50,22 @@ type Module struct {
 	// checkKey, so a release reached by several hooks, or seen going live
 	// by the module itself as well, is checked once.
 	checking map[string]time.Time
-	stop     context.CancelFunc
-	done     chan struct{}
+	// planned are the resources whose releases' checks were planned
+	// lately, by the server each runs on, and staged the releases those
+	// checks read before they went live, by checkKey.
+	planned map[store.ID]plannedCheck
+	staged  map[string]time.Time
+	// sweep holds the servers what checks refused was taken from since the
+	// module started, until it was taken from every server of the cluster,
+	// when it is nil again: records a check left before the panel stopped,
+	// or while a server couldn't be reached, are taken from there.
+	sweep map[store.ID]bool
+	// collecting is held while what checks refused is taken, so a record
+	// taken by one collection is recorded and said once it returns, and no
+	// other takes it meanwhile.
+	collecting sync.Mutex
+	stop       context.CancelFunc
+	done       chan struct{}
 	// now is the module's clock, which tests set.
 	now func() time.Time
 	// counts are the module's own metrics.
@@ -136,10 +151,14 @@ func (m *Module) Reconcilers() []reconcile.Reconciler {
 }
 
 // Capabilities implements modules.CapabilityProvider: what monitoring
-// watches of the module.
+// watches of the module, and the checks of the releases web hosting's
+// plans build.
 func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 	m.use(svc)
-	return []capabilities.Provision{capabilities.Monitoring.Provide(&monitor{m: m})}
+	return []capabilities.Provision{
+		capabilities.Monitoring.Provide(&monitor{m: m}),
+		capabilities.ReleaseChecks.Provide(releaseChecks{m: m}),
+	}
 }
 
 // caps returns the registry of what other modules provide.
@@ -166,6 +185,7 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	}
 	loop, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	m.stop, m.done = cancel, make(chan struct{})
+	m.sweep = map[store.ID]bool{}
 	// A scanner left running when the panel last stopped is stopped once
 	// it has been idle a while, as if it had just scanned.
 	if m.lastScan.IsZero() {

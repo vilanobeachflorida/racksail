@@ -615,18 +615,20 @@ func ParseStat(out []byte) map[string]statLine {
 }
 
 // PullFile copies one file from the source into the migration's staging
-// directory, read as the user as names on the source when it isn't empty.
-func (s *Session) PullFile(ctx context.Context, as, src, dest string, bandwidthKiB int) (PullStats, error) {
-	return Pull.Call(ctx, s.client, PullInput{Conn: s.conn, Source: src, Dest: dest, BandwidthKiB: bandwidthKiB, As: as}, s.opts())
+// directory, read as the user as names on the source when it isn't empty,
+// writing no more than maxBytes.
+func (s *Session) PullFile(ctx context.Context, as, src, dest string, bandwidthKiB int, maxBytes int64) (PullStats, error) {
+	return Pull.Call(ctx, s.client, PullInput{Conn: s.conn, Source: src, Dest: dest, BandwidthKiB: bandwidthKiB, MaxBytes: maxBytes, As: as}, s.opts())
 }
 
 // Pull copies a directory's contents or a file from the source into the
 // migration's staging directory, read as the user as names on the source
-// when it isn't empty, which the session signs in to as root. A copy that
-// would write more than maxBytes copies nothing (ErrNoRoom); zero is no
-// cap.
+// when it isn't empty, which the session signs in to as root, writing no
+// more than maxBytes.
 func (s *Session) Pull(ctx context.Context, as, src, dest string, directory bool, exclude []string, bandwidthKiB int, maxBytes int64) (PullStats, error) {
-	return Pull.Call(ctx, s.client, PullInput{Conn: s.conn, Source: src, Dest: dest, Directory: directory, Exclude: exclude, BandwidthKiB: bandwidthKiB, As: as, MaxBytes: maxBytes}, s.opts())
+	return Pull.Call(ctx, s.client, PullInput{
+		Conn: s.conn, Source: src, Dest: dest, Directory: directory, Exclude: exclude, BandwidthKiB: bandwidthKiB, MaxBytes: maxBytes, As: as,
+	}, s.opts())
 }
 
 // Dump keeps the output of a dump command on the source in dest, at no

@@ -325,7 +325,9 @@ func putClamFile(ctx context.Context, env *agent.Env, files system.Files, f clam
 
 // WriteClamConfig renders ClamAV's configuration and has its services read
 // it: the signature updater, which reads its settings only as it starts,
-// is restarted when they changed, as is the scanner when it may be.
+// is restarted when they changed, as is the scanner when it may be. The
+// panel can't write in /etc/clamav otherwise, so these files only ever
+// hold what the module renders.
 var WriteClamConfig = agent.Register(agent.Def[ClamConfigInput, agent.Result]{
 	Name:    "security.WriteClamConfig",
 	Summary: "Write ClamAV's configuration",
@@ -973,12 +975,15 @@ const (
 	onlyUnnamed = "unnamed"
 )
 
+// releaseFormats are what a release check reads.
+var releaseFormats = []string{"zip", "tar", "tar.gz", "dir"}
+
 // Validate implements agent.Input.
 func (in ScanReleaseInput) Validate() error {
 	switch {
 	case !slugPattern.MatchString(in.Account):
 		return fmt.Errorf("%q isn't an account", in.Account)
-	case in.Format != "zip" && in.Format != "tar" && in.Format != "tar.gz" && in.Format != "dir":
+	case !slices.Contains(releaseFormats, in.Format):
 		return fmt.Errorf("format %q", in.Format)
 	case in.From < 0:
 		return fmt.Errorf("from %d", in.From)

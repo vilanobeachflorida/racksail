@@ -252,6 +252,32 @@ func (m *Module) Round(ctx context.Context) error {
 	return roundErr
 }
 
+// measureEvery is how often a target is measured on request at most:
+// measuring runs programs in its PHP pool or on its database server.
+const measureEvery = time.Minute
+
+// measureTurn takes a target's turn to be measured on request, or only
+// checks that it has one when take is false. Without one, it says how many
+// seconds are left before the target may be measured again.
+func (m *Module) measureTurn(id store.ID, take bool) (int, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	if wait := m.asked[id].Add(measureEvery).Sub(now); wait > 0 {
+		return int(math.Ceil(wait.Seconds())), false
+	}
+	if !take {
+		return 0, true
+	}
+	// Turns that are over are forgotten, so the map holds the last minute's.
+	maps.DeleteFunc(m.asked, func(_ store.ID, at time.Time) bool { return !at.Add(measureEvery).After(now) })
+	if m.asked == nil {
+		m.asked = map[store.ID]time.Time{}
+	}
+	m.asked[id] = now
+	return 0, true
+}
+
 // measureNow measures one site or database server now, for whoever asked,
 // and runs the rules again on what it found. Its own failure is the
 // answer. It isn't one of the collection loop's rounds, whose counts and

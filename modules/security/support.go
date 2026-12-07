@@ -63,14 +63,16 @@ type RunAfter struct {
 
 // DeployRefusal is what security.deploy.refused says.
 type DeployRefusal struct {
-	Site  store.ID `json:"site" doc:"The site whose deploy was refused"`
-	File  string   `json:"file" doc:"The file that holds a web shell"`
-	Rule  string   `json:"rule" doc:"The rule that matched"`
-	Title string   `json:"title" doc:"What the rule finds"`
+	Site store.ID `json:"site" doc:"The site, or the preview of one, whose new files were refused"`
+	// Release is the release a plan built that was kept from going live.
+	Release string `json:"release,omitempty" doc:"The release a deploy, push, refresh or an app's install or upgrade built and kept from going live, when it was one"`
+	File    string `json:"file" doc:"The file that holds a web shell"`
+	Rule    string `json:"rule" doc:"The rule that matched"`
+	Title   string `json:"title" doc:"What the rule finds"`
 	// Finding can be marked as safe when the rule is wrong about the file.
 	Finding string `json:"finding,omitempty" doc:"The finding of the file, which can be marked as safe when the rule is wrong about it"`
 	// RolledBack says the files went live and the release was rolled back,
-	// as a release fetched from Git is once it is checked.
+	// as one no check read before it went live is once it is checked.
 	RolledBack bool `json:"rolledBack,omitempty" doc:"Whether the files went live first and the site was rolled back to its previous release"`
 	// Live says the files went live and stay, on a site edited in place or
 	// one with no release to go back to.
