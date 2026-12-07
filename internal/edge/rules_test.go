@@ -71,7 +71,7 @@ func TestRulesValidation(t *testing.T) {
 func TestClassifyBot(t *testing.T) {
 	for ua, want := range map[string]BotClass{
 		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36": BotHuman,
-		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)":      BotAI,
+		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2)":                                  BotAI,
 		"Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)":                           BotAI,
 		"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)":                                    BotSearch,
 		"Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)":                                     BotSearch,
@@ -96,7 +96,7 @@ func TestClassifyBotWithAddedNames(t *testing.T) {
 		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ExampleCrawler/1.0; +https://example.com/bot)": BotAI,
 		"Mozilla/5.0 (compatible; FindItBot/3.1)":                                                                     BotSearch,
 		"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)":                                    BotOther,
-		"Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot)":                                            BotAI,
+		"Mozilla/5.0 (compatible; GPTBot/1.2)":                                                                        BotAI,
 		"Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)":                                     BotSearch,
 		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36": BotHuman,
 		"": BotOther,
@@ -190,7 +190,7 @@ func TestRulesAtTheEdge(t *testing.T) {
 		t.Errorf("AI crawlers are blocked: %d", resp.StatusCode)
 	}
 	if resp, _ := do("GET", "/added", http.Header{"User-Agent": {"Helper-User/1.0; +helper-user@example.com"}}); resp.StatusCode != http.StatusForbidden {
-		t.Errorf("a crawler the site counts as an AI crawler is blocked: %d", resp.StatusCode)
+		t.Errorf("a crawler the site adds to the AI class is blocked: %d", resp.StatusCode)
 	}
 	if resp, _ := do("GET", "/intranet/page", nil); resp.StatusCode != http.StatusForbidden {
 		t.Errorf("denied addresses get 403: %d", resp.StatusCode)
@@ -280,7 +280,7 @@ func TestRulesAtTheEdge(t *testing.T) {
 		t.Errorf("the blocked crawler is in the log: %+v", blocked)
 	}
 	if !sawAdded {
-		t.Errorf("the crawler the site added is in the log as an AI crawler: %+v", blocked)
+		t.Errorf("the crawler the site added is in the log in the AI class: %+v", blocked)
 	}
 }
 
