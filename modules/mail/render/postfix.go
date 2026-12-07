@@ -204,7 +204,8 @@ func CheckLine(what, v string) error {
 }
 
 // CheckMain checks main.cf as a hook left it: setting names Postfix could
-// have, and values on one line.
+// have, values on one line, and nothing the agent would refuse to write
+// (CheckPostfixFile).
 func CheckMain(doc Patched) error {
 	var errs []error
 	for _, k := range sortedKeys(doc) {
@@ -215,7 +216,8 @@ func CheckMain(doc Patched) error {
 		if err := CheckLine(k, scalar(doc[k])); err != nil {
 			errs = append(errs, err)
 		}
-		errs = append(errs, checkSetting("main.cf", k, scalar(doc[k])))
+		// The value as WriteMain writes it, its white space run together.
+		errs = append(errs, checkSetting("main.cf", k, oneLine(scalar(doc[k]))))
 	}
 	return errors.Join(errs...)
 }
@@ -388,7 +390,9 @@ var guarded = map[string][]string{
 	LocalCleanup + "/unix": {"header_checks"},
 }
 
-// CheckMaster checks master.cf as a hook left it.
+// CheckMaster checks master.cf as a hook left it: what keeps mail safe as
+// the module has it, and every service as the agent would check it once
+// written (CheckPostfixFile).
 func CheckMaster(doc Patched) error {
 	services, ok := doc["services"].(map[string]any)
 	if !ok {
@@ -426,18 +430,35 @@ func CheckMaster(doc Patched) error {
 				errs = append(errs, err)
 			}
 		}
-		if command := strings.Fields(scalar(s["command"])); len(command) > 0 {
-			errs = append(errs, checkService(name, command[0], command[1:]))
+		// The service as WriteMaster writes it: the command with its
+		// arguments, then each option as -o name=value.
+		command, err := postfixArgs(oneLine(scalar(s["command"])))
+		if err != nil {
+			errs = append(errs, fmt.Errorf("service %s: %w", name, err))
+			continue
+		}
+		var args []string
+		if len(command) > 1 {
+			args = slices.Clone(command[1:])
 		}
 		if opts, ok := s["options"].(map[string]any); ok {
 			for _, k := range sortedKeys(opts) {
 				v := scalar(opts[k])
 				if !optionPattern.MatchString(k) || strings.ContainsAny(v, " \t\r\n") {
 					errs = append(errs, fmt.Errorf("service %s: option %s=%q", name, k, v))
+					continue
 				}
-				errs = append(errs, checkSetting("service "+name, k, v))
+				args = append(args, "-o", k+"="+v)
 			}
 		}
+		if len(command) == 0 {
+			continue
+		}
+		svc, typ, _ := strings.Cut(name, "/")
+		errs = append(errs, masterService{
+			name: svc, typ: typ, private: scalar(s["private"]), unpriv: scalar(s["unpriv"]), chroot: scalar(s["chroot"]),
+			wakeup: scalar(s["wakeup"]), maxproc: scalar(s["maxproc"]), command: command[0], args: args,
+		}.check())
 	}
 	return errors.Join(errs...)
 }
