@@ -2958,7 +2958,7 @@
       "module": "backups",
       "title": "Backup key",
       "plural": "keys",
-      "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.",
+      "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.",
       "prefix": "bkkey",
       "scope": "server",
       "path": "/api/v1/backups/keys",

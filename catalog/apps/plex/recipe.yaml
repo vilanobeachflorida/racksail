@@ -35,10 +35,12 @@ inputs:
     type: secret
     label: Claim token
     description: >-
-      A token from https://plex.tv/claim that links the server to your Plex account on its first start, before
-      anyone else can claim it. It lasts four minutes, so get it just before you install. Without one, or if it
-      runs out first, open the domain yourself right after installing and claim the server there.
+      A token from https://plex.tv/claim, starting with claim-, that links the server to your Plex account on its
+      first start, before anyone else can claim it. It lasts four minutes, so get it just before you install.
+      Without one, or if it runs out first, open the domain yourself right after installing and claim the server
+      there.
     default: ""
+    pattern: "claim-[A-Za-z0-9_-]+"
   - name: advertise
     type: string
     label: Addresses to advertise
@@ -83,6 +85,7 @@ resources:
       # renovate: datasource=docker depName=plexinc/pms-docker versioning=regex:^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)\.(?<build>\d+)-[0-9a-f]+$
       image: plexinc/pms-docker:1.43.5.11079-b3b13e506
       digest: sha256:6d778d41daae68f89115aa87a44ae14a96b23e71a2093da173b5a9aac4091336
+      updates: {policy: manual}
       gpu: "${inputs.gpu}"
       env:
         TZ: "${inputs.timezone}"

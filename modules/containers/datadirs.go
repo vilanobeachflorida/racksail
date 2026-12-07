@@ -45,11 +45,14 @@ func appsRoot(settings EngineSpec, dataDir string) (string, bool) {
 
 // dataDirSteps make an owner's data directory and the directories of its
 // volumes that are missing; the server's app data location is kept for
-// root alone first.
+// root alone first, by a step of its own, which the step that makes the
+// data directories then leaves it to.
 func dataDirSteps(e system.EngineRef, settings EngineSpec, dataDir string, dirs []string) []agent.Step {
 	var steps []agent.Step
+	in := DataDirsInput{Engine: e, DataDir: dataDir}
 	if root, ok := appsRoot(settings, dataDir); ok && !e.Rootless() {
 		steps = append(steps, agent.EnsureDir.Titled("Keep "+root+" for root alone", agent.EnsureDirInput{Path: root, Mode: appsRootMode, Parents: true}))
+		in.Root = root
 	}
 	var below []string
 	for _, d := range dirs {
@@ -58,7 +61,8 @@ func dataDirSteps(e system.EngineRef, settings EngineSpec, dataDir string, dirs 
 		}
 	}
 	slices.Sort(below)
-	return append(steps, MakeDataDirs.Titled("Make the data directories of "+path.Base(dataDir), DataDirsInput{Engine: e, DataDir: dataDir, Dirs: slices.Compact(below)}))
+	in.Dirs = slices.Compact(below)
+	return append(steps, MakeDataDirs.Titled("Make the data directories of "+path.Base(dataDir), in))
 }
 
 // DataDirsInput makes the directories an app or a stack keeps its data in.
@@ -67,6 +71,10 @@ type DataDirsInput struct {
 	// DataDir is the owner's data directory; Dirs are below it.
 	DataDir string   `json:"dataDir" doc:"The app's or the stack's data directory"`
 	Dirs    []string `json:"dirs,omitempty" doc:"The directories below it its volumes are kept in"`
+	// Root is the directory the data directory is in when a step before
+	// this one makes it, as the server's app data location is kept for
+	// root alone: a check leaves it, and what is above it, to that step.
+	Root string `json:"root,omitempty" doc:"The directory the data directory is in, when a step before makes it: a check doesn't say it makes it, or what is above it"`
 }
 
 // Validate implements agent.Input.
@@ -76,6 +84,9 @@ func (in DataDirsInput) Validate() error {
 	}
 	if _, err := dataBase(in.Engine, in.DataDir); err != nil {
 		return err
+	}
+	if in.Root != "" && (!path.IsAbs(in.Root) || path.Clean(in.Root) != in.Root || !under(in.DataDir, in.Root)) {
+		return fmt.Errorf("%s isn't a directory %s is in", in.Root, in.DataDir)
 	}
 	if len(in.Dirs) > maxDataDirs {
 		return fmt.Errorf("at most %d directories at once", maxDataDirs)
@@ -154,6 +165,12 @@ var MakeDataDirs = agent.Register(agent.Def[DataDirsInput, agent.Result]{
 			}
 			for _, d := range levels {
 				if made[d] {
+					continue
+				}
+				// The step before makes the root and what is above it, which
+				// a check, made without it, would say this one makes too.
+				if env.Check && in.Root != "" && !under(d, in.Root) {
+					made[d] = true
 					continue
 				}
 				m := fs.FileMode(volumeMode)

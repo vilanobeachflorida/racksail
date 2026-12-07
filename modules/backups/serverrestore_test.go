@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/installer/setupapi"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
@@ -95,6 +96,15 @@ func stateArchiveBytes(files map[string]string) []byte {
 	return buf.Bytes()
 }
 
+// The panel's state names the setup wizard's progress file itself, so
+// that backups doesn't link the setup API, and it has to be the file the
+// wizard keeps its progress in.
+func TestPanelStateNamesTheWizardsProgressFile(t *testing.T) {
+	if stateSetup != setupapi.ProgressFile {
+		t.Errorf("the panel's state keeps the wizard's progress as %q, but the wizard keeps it in %q", stateSetup, setupapi.ProgressFile)
+	}
+}
+
 // The running panel's state is copied from its SQLite database as it is
 // at one moment, with its secrets as they are kept, their key file, and
 // the credential the key is sealed in.
@@ -113,7 +123,7 @@ func TestLivePanelSavesItsState(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, stateSecrets, "bkdst_1"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for name, body := range map[string]string{stateSecrets + "/bkdst_1/password": "sealed", stateKeyFile: "a key"} {
+	for name, body := range map[string]string{stateSecrets + "/bkdst_1/password": "sealed", stateKeyFile: "a key", setupapi.ProgressFile: `{"finished":true}`} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -138,6 +148,11 @@ func TestLivePanelSavesItsState(t *testing.T) {
 	files := readStateArchive(t, buf.Bytes())
 	if string(files[stateSecrets+"/bkdst_1/password"]) != "sealed" || string(files[stateKeyFile]) != "a key" || string(files[stateCredential]) != "the sealed key" {
 		t.Errorf("the copy holds %v", keysOf(files))
+	}
+	// The setup wizard's progress comes too, so the restored panel doesn't
+	// offer the wizard again.
+	if string(files[setupapi.ProgressFile]) != `{"finished":true}` {
+		t.Errorf("the copy holds the wizard's progress as %q", files[setupapi.ProgressFile])
 	}
 	copied := filepath.Join(t.TempDir(), "copy.db")
 	if err := os.WriteFile(copied, files[stateDatabase], 0o600); err != nil {
@@ -196,6 +211,7 @@ func TestRestorePanelState(t *testing.T) {
 	}
 	write(system.StateDir+"/"+stateDatabase, "the new panel's database")
 	write(system.StateDir+"/"+stateSecrets+"/new/secret", "new")
+	write(system.StateDir+"/"+setupapi.ProgressFile, "the new panel's wizard")
 	archive := StagingDir + "/server-restore/state.tar.gz"
 	marker := ServerRestoreMarker{Snapshot: strings.Repeat("ab", 32), Location: "/mnt/racksail/backups", Time: time.Now().UTC().Truncate(time.Second),
 		Server: ServerData{Paths: []string{"/srv/racksail/shared"}}}
@@ -217,6 +233,7 @@ func TestRestorePanelState(t *testing.T) {
 
 	write(archive, string(stateArchive(t, map[string]string{
 		stateDatabase: "the old panel's database", stateSecrets + "/bkdst_1/password": "old", stateKeyFile: "the old key", stateCredential: "the old sealed key",
+		setupapi.ProgressFile: "the old panel's wizard",
 	})))
 	if _, err := RestorePanelState.Call(ctx, local, PanelStateInput{Archive: archive, Marker: marker}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
@@ -230,6 +247,9 @@ func TestRestorePanelState(t *testing.T) {
 	}
 	if read(system.StateDir+"/"+stateSecrets+"/new/secret") != "" {
 		t.Error("the new panel's secrets stayed among the restored ones")
+	}
+	if got := read(system.StateDir + "/" + setupapi.ProgressFile); got != "the old panel's wizard" {
+		t.Errorf("the wizard's progress in place is %q", got)
 	}
 	cred, err := agent.UnsealCredential.Call(ctx, local, agent.CredentialInput{Name: secrets.CredentialName}, agent.CallOptions{})
 	if err != nil || string(cred.Value) != "the old sealed key" {
@@ -249,7 +269,8 @@ func TestRestorePanelState(t *testing.T) {
 			aside = e.Path
 		}
 	}
-	if aside == "" || read(aside+"/"+stateDatabase) != "the new panel's database" || read(aside+"/"+stateSecrets+"/new/secret") != "new" {
+	if aside == "" || read(aside+"/"+stateDatabase) != "the new panel's database" || read(aside+"/"+stateSecrets+"/new/secret") != "new" ||
+		read(aside+"/"+setupapi.ProgressFile) != "the new panel's wizard" {
 		t.Errorf("the replaced state wasn't kept aside: %q", aside)
 	}
 }

@@ -500,6 +500,8 @@ func TestForwards(t *testing.T) {
 	same.Networks[0].Address = web.Spec.Networks[0].Address
 	if err := submit(store.ServerScope(), same); !ErrAddressTaken.Is(err) {
 		t.Errorf("web1's address: %v", err)
+	} else {
+		wordedByTheMessage(t, err)
 	}
 	if err := submit(store.ServerScope(), forward("web2", 2222)); !ErrPortTaken.Is(err) || !strings.Contains(err.Error(), "web1") {
 		t.Errorf("a port web1 forwards: %v", err)
@@ -565,6 +567,8 @@ func TestForwards(t *testing.T) {
 	outside.Networks[0].Address = "10.64.0.40/24"
 	if err := submit(acct, outside); !ErrAddressTaken.Is(err) || !strings.Contains(err.Error(), "10.64.1.0/24") {
 		t.Errorf("an address outside the account's network: %v", err)
+	} else {
+		wordedByTheMessage(t, err)
 	}
 	outside.Networks[0].Address = "10.64.1.2/24"
 	if err := submit(acct, outside); !ErrAddressTaken.Is(err) {
@@ -611,6 +615,8 @@ func TestFixedAddressesStayOutOfTheLeases(t *testing.T) {
 		err := submit(acct, card("db", addr))
 		if !ErrAddressTaken.Is(err) || !strings.Contains(err.Error(), "DHCP server of rsbr0 hands out 10.64.0.128 to 10.64.0.254") {
 			t.Errorf("an account's card at %s, which the DHCP server hands out: %v", addr, err)
+		} else {
+			wordedByTheMessage(t, err)
 		}
 	}
 	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: acct, Spec: spec(t, card("db", "10.64.0.127/24"))}}})

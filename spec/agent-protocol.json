@@ -4270,6 +4270,10 @@
           "engine": {
             "$ref": "#/components/schemas/EngineRef",
             "description": "The engine whose containers mount them"
+          },
+          "root": {
+            "description": "The directory the data directory is in, when a step before makes it: a check doesn't say it makes it, or what is above it",
+            "type": "string"
           }
         },
         "required": [

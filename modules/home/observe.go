@@ -19,6 +19,7 @@ const (
 	meshEvery  = 2 * time.Minute
 	namesEvery = 30 * time.Second
 	firstLook  = 5 * time.Second
+	sweepEvery = 24 * time.Hour
 	// connectedFor is how recent a peer's handshake is while it is
 	// connected; WireGuard repeats one every two minutes while traffic
 	// flows.
@@ -26,11 +27,12 @@ const (
 )
 
 // observe reads the UPSes, the VPNs' peers, the mesh network, the sensors
-// and the public address, each as often as it needs, until ctx ends.
+// and the public address, each as often as it needs, and removes the
+// secrets of clients long gone, until ctx ends.
 func (m *Module) observe(ctx context.Context) {
 	next := map[string]time.Time{}
 	start := time.Now().Add(firstLook)
-	for _, task := range []string{"ups", "vpn", "mesh", "sensors", "names"} {
+	for _, task := range []string{"ups", "vpn", "mesh", "sensors", "names", "sweep"} {
 		next[task] = start
 	}
 	timer := time.NewTimer(firstLook)
@@ -47,6 +49,7 @@ func (m *Module) observe(ctx context.Context) {
 		now := time.Now()
 		every := map[string]time.Duration{
 			"ups": upsEvery, "vpn": vpnEvery, "mesh": meshEvery, "sensors": m.sensorPeriod(ctx), "names": namesEvery,
+			"sweep": sweepEvery,
 		}
 		for task, at := range next {
 			if now.Before(at) {
@@ -89,6 +92,8 @@ func (m *Module) runTask(ctx context.Context, task string, now time.Time) {
 		err = m.watchSensors(ctx, now)
 	case "names":
 		err = m.watchNames(ctx, now)
+	case "sweep":
+		err = m.keepMadeSecrets(ctx, now)
 	}
 	if err != nil && ctx.Err() == nil && svc.Log != nil {
 		svc.Log.Warn("watching home extras", "task", task, "error", err)

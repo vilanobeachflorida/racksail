@@ -25,7 +25,7 @@ On a server that sells hosting with the **Hosting business** module, an account 
 
 Name the image and its tag, such as `jellyfin/jellyfin:10.10` or `ghcr.io/home-assistant/home-assistant:stable`; the app's name is suggested from it. The name names the container and the app's data directory, so it can't change later. Then add what the app needs:
 
-- **Ports** it publishes on the server. **Open in the firewall** lets other devices reach a port: everyone, or only the networks you name beside it, such as `192.168.1.0/24, 10.8.0.0/24`. A server app's open port listens on the **Address** you give, one of the server's such as `192.168.1.10`, or on every one of them when you leave it empty. A port that isn't open is published on the server's loopback address only, for the server itself, as [Ports and the firewall](#ports-and-the-firewall) explains. An account's apps and stacks publish ports from 57000 to 61999, a range nothing else on the server hands out, so one account can't take a port that sites, the server's services, accounts' database servers or another account's apps are reached at.
+- **Ports** it publishes on the server. **Open in the firewall** lets other devices reach a port: everyone, or only the networks you name beside it, such as `192.168.1.0/24, 10.8.0.0/24`. A server app's open port listens on the **Address** you give, one of the server's such as `192.168.1.10`, or on every one of them when you leave it empty. A port that isn't open is published on the server's loopback address only, for the server itself, as [Ports and the firewall](#ports-and-the-firewall) explains. An account's apps and stacks publish ports from 57000 to 61999, a range the panel hands out to nothing else, so an account's app is never given a port that sites, the server's services, accounts' database servers or another account's apps are reached at. That is what the panel allocates: a program an account runs itself, from its shell or in its own Podman outside the panel, can still listen on a port of the range that is free at the time, as on any free port, and an app whose port it took then can't start until it lets go.
 - **Volumes**. **App data** is a directory kept in the app's data directory and backed up with it, unless it is left out of backups, as for caches. A **server directory** mounts a path below `/srv/racksail` or on a data disk under `/mnt/racksail`, such as a media library, read-only if you like; the server's apps mount nothing in an account's directory. The directory has to be there already, since nothing makes it for the app: a change that mounts one that isn't is refused when you review it, naming the path. **Memory** is a tmpfs that is gone when the app stops. A **file share** mounts one of the server's shares from the Shares module while that module is on, wherever the share's data is. An account's apps mount no shares, since they run as the account's user, and a share's files are for the users of the share alone.
 - **Environment variables**, one `NAME=value` per line, and **secret variables** for passwords and API keys, which are kept as secrets, never shown again and left out of change previews.
 - Its **web interface**: the port it listens on inside the container, and whether to publish it, as below.
@@ -95,7 +95,7 @@ An app with an address of its own on the LAN, on a macvlan or ipvlan network, is
 
 ## Web interfaces
 
-A published web interface is served by the server's edge with HTTPS and a certificate of its own, at the host name you give, such as `media.example.com`, or at a temporary name under the server's while you have none. **Who can reach it** chooses between everyone, for interfaces with a sign-in of their own, and only people signed in to the panel who may use the app: the edge asks the panel about every request that comes through it first, and passes on who the person is. The edge reaches the interface on a port of the server's loopback address, from 56000 to 56999, so the app's own port needn't be published at all, and other machines can't reach that port, since the firewall drops what they send to the loopback address. Programs running on the server itself can reach that port without going through the edge, so on a server shared with other accounts, keep the interface's own sign-in on as well.
+A published web interface is served by the server's edge with HTTPS and a certificate of its own, at the host name you give, such as `media.example.com`, or at a temporary name under the server's while you have none. **Who can reach it** chooses between everyone, for interfaces with a sign-in of their own, and only people signed in to the panel who may use the app: the edge asks the panel about every request that comes through it first, and passes on who the person is. The edge reaches the interface on a port of the server's loopback address, from 56000 to 56999, so the app's own port needn't be published at all, and other machines can't reach that port, since the firewall drops what they send to the loopback address. Programs running on the server itself can reach that port without going through the edge, and one an account runs can listen on it while it is free, such as while the app is stopped or being updated, and so take the requests the edge sends there: on a server shared with other accounts, keep the interface's own sign-in on as well.
 
 The edge is the panel's own, so web interfaces are published whichever modules are on. Should an interface the app asks to publish not be served, as after the panel's state was restored from a backup, which keeps no publications, the app's screen says so and Racksail publishes it again within a few minutes.
 
@@ -110,6 +110,8 @@ Images are checked against their registries every 12 hours by default: the panel
 | Only when I ask | Nothing, until someone checks on the app's **Updates** tab. |
 | On a schedule, and tell me | Checked on the schedule; a newer image shows in the attention inbox, where **Update now** applies it. This is the default. |
 | On a schedule, and update in the update window | Also updated by itself in the engine's update window, 03:00 to 05:00 UTC unless you change it. |
+
+Apps and stacks installed from the catalog are checked only when you ask: their new versions come from the catalog, as upgrades in the marketplace, with the images each release pins, while **Update** would move them off those pins to whatever their tag points to now.
 
 **Update** pulls the newest image of the tag, takes a snapshot of the app's data first when the Backups module is on, and starts the app on the new image. The images it ran before are kept, two by default, and **Roll back** pins the app to the one before, or to a digest you name, optionally putting its data back as the snapshot before the update had it. A pinned app stays on that image until it is updated again. Images nothing uses or keeps are removed after updates unless the engine's settings keep them, and **Remove unused images** clears them at once.
 
@@ -153,7 +155,7 @@ For recipe authors: a recipe makes a `containers.app` resource, and a password o
 ```yaml
 inputs:
   - {name: domain, type: domain, label: Domain, required: true}
-  - {name: adminToken, type: password, label: Admin token, required: true}
+  - {name: adminToken, type: password, label: Admin token, required: true, pattern: "[!#-~][ -~]{18,254}[!-~]"}
 resources:
   - name: app
     kind: containers.app
@@ -165,9 +167,12 @@ resources:
       secretEnvNames: [ADMIN_TOKEN]
       volumes: [{name: data, path: /data}]
       web: {port: 80, publish: true, host: "${inputs.domain}", access: public}
+      updates: {policy: manual}
 ```
 
 A password input anywhere else, such as in `env`, is refused, since it would be kept in plain text.
+
+`secretEnv` is read as an env file is, a variable to a line: the spaces a line ends with go, a value in double quotes loses them, and a line break starts another variable. Give each input written into it a `pattern` that refuses those, so a value is refused rather than reach the app changed: `[!#-~]([ -~]{0,254}[!-~])?` takes letters, digits, spaces and symbols, with no space at either end and no double quote first.
 
 ## From the API
 

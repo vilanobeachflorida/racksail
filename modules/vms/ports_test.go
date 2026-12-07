@@ -1,6 +1,7 @@
 package vms
 
 import (
+	"errors"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/config"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -50,16 +52,59 @@ func TestReservedOn(t *testing.T) {
 		"10.64.0.0": true, "10.64.0.1": true, "10.64.0.255": true,
 		"10.64.0.2": false, "10.64.0.254": false,
 	} {
-		if got := reservedOn(sub, netip.MustParseAddr(addr)) != ""; got != reserved {
+		if got := reservedOn(sub, netip.MustParseAddr(addr)) != nil; got != reserved {
 			t.Errorf("%s reserved = %v, want %v", addr, got, reserved)
 		}
 	}
 	v6 := netip.MustParsePrefix("fd42::/64")
-	if reservedOn(v6, netip.MustParseAddr("fd42::1")) == "" || reservedOn(v6, netip.MustParseAddr("fd42::2")) != "" {
+	if reservedOn(v6, netip.MustParseAddr("fd42::1")) == nil || reservedOn(v6, netip.MustParseAddr("fd42::2")) != nil {
 		t.Error("IPv6 gateway handling is wrong")
 	}
-	if reservedOn(netip.MustParsePrefix("192.0.2.7/32"), netip.MustParseAddr("192.0.2.7")) != "" {
+	if reservedOn(netip.MustParsePrefix("192.0.2.7/32"), netip.MustParseAddr("192.0.2.7")) != nil {
 		t.Error("a single address is no network with a gateway")
+	}
+	for addr, want := range map[string]string{
+		"10.64.0.0":   "it's the address of the 10.64.0.0/24 network itself",
+		"10.64.0.1":   "it's the gateway of 10.64.0.0/24",
+		"10.64.0.255": "it's the broadcast address of 10.64.0.0/24",
+	} {
+		a := netip.MustParseAddr(addr)
+		err := refuseAddress(a, "eth0", reservedOn(sub, a))
+		if got := err.Error(); got != addr+" can't be the address of the card eth0: "+want+"." {
+			t.Errorf("%s is refused as %q", addr, got)
+		}
+		wordedByTheMessage(t, err)
+	}
+}
+
+// wordedByTheMessage checks that an address refused is worded by the
+// message of vms.address_taken alone, as each language's translation of it
+// words it: the error says which reason, one the message has words for,
+// and names nothing but addresses, names and modes, never words of its
+// own, which a translation would leave in English.
+func wordedByTheMessage(t *testing.T, err error) {
+	t.Helper()
+	var refused *i18n.Error
+	for e := err; e != nil; e = errors.Unwrap(e) {
+		if ie, ok := e.(*i18n.Error); ok && ie.Code == ErrAddressTaken.Code {
+			refused = ie
+			break
+		}
+	}
+	if refused == nil {
+		t.Errorf("no address is refused: %v", err)
+		return
+	}
+	if refused.Params["why"] == nil {
+		t.Errorf("the refusal says no reason: %v", refused.Params)
+	}
+	for k, v := range refused.Params {
+		if s, ok := v.(string); !ok || strings.ContainsAny(s, " \t") {
+			t.Errorf("the refusal's %s is %q, words of its own", k, v)
+		}
+	}
+	if strings.HasSuffix(i18n.Format(addressTakenMessage, refused.Params), ": it's taken.") {
+		t.Errorf("the message has no words for the reason %v", refused.Params["why"])
 	}
 }
 
@@ -88,12 +133,13 @@ func TestAssignedAddressesStayOutOfTheLeases(t *testing.T) {
 	if a, ok := previousAddress(before, "eth1", b, sub, map[netip.Addr]bool{}); !ok || a != netip.MustParseAddr("10.64.1.20") {
 		t.Errorf("a card's address before = %v, %v", a, ok)
 	}
-	if why := leasedOn(b, netip.MustParseAddr("10.64.1.128")); !strings.Contains(why, "10.64.1.128 to 10.64.1.254") {
+	first := netip.MustParseAddr("10.64.1.128")
+	if why := refuseAddress(first, "eth0", leasedOn(b, first)).Error(); !strings.Contains(why, "hands out 10.64.1.128 to 10.64.1.254") {
 		t.Errorf("why the first lease can't be fixed: %q", why)
 	}
 	for _, addr := range []string{"10.64.1.127", "10.64.1.255", "10.64.2.130"} {
-		if why := leasedOn(b, netip.MustParseAddr(addr)); why != "" {
-			t.Errorf("%s is leased: %q", addr, why)
+		if why := leasedOn(b, netip.MustParseAddr(addr)); why != nil {
+			t.Errorf("%s is leased: %v", addr, why)
 		}
 	}
 }

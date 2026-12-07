@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
+import type { PanelSession } from "@/lib/api/session";
 import { shellMessages } from "@/lib/i18n";
 import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, fakeLive, json, renderShell, renderWithProviders } from "@/test/render";
@@ -193,9 +194,26 @@ function panel(routes: Record<string, Route> = {}) {
   return { api, sent };
 }
 
-function render(path: string, api = panel().api) {
-  return renderShell({ modules: [containers], messages, path, api });
+function render(path: string, api = panel().api, session: PanelSession | null = null) {
+  return renderShell({ modules: [containers], messages, path, api, session });
 }
+
+/** The accounts the person can see, as the panel lists them. */
+const accounts = () =>
+  json({
+    items: [
+      {
+        id: "acct_01jq0000000000000000000001",
+        kind: "core.account",
+        scope: { level: "account", id: "acct_01jq0000000000000000000001" },
+        revision: 1,
+        generation: 1,
+        createdAt: "2026-10-01T10:00:00Z",
+        spec: { name: "Acme", slug: "acme" },
+        status: { phase: "ready" },
+      },
+    ],
+  });
 
 /** What was sent to a path, by method. */
 const bodies = (sent: ReturnType<typeof panel>["sent"], method: string, path: string) =>
@@ -223,7 +241,7 @@ describe("the apps screen", () => {
   it("lists apps and stacks with their state, updates and web interfaces", {
     timeout: axeTimeout(1),
   }, async () => {
-    render("/containers");
+    render("/containers", panel({ "GET /api/v1/core/accounts": accounts }).api);
     expect(
       await screen.findByRole("heading", { level: 1, name: "Containers" }),
     ).toBeInTheDocument();
@@ -242,7 +260,7 @@ describe("the apps screen", () => {
     expect(within(apps).getByText("This server")).toBeInTheDocument();
     const stacks = await screen.findByRole("table", { name: "Compose stacks" });
     expect(within(stacks).getByText("1 of 2 running")).toBeInTheDocument();
-    expect(within(stacks).getByText("Account acct_01jq0000000000000000000001")).toBeInTheDocument();
+    expect(await within(stacks).findByText("Account Acme (acme)")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Install an app" })[0]).toHaveAttribute(
       "href",
       "/containers/install",
@@ -252,6 +270,21 @@ describe("the apps screen", () => {
       "/settings/containers/engine",
     );
     expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it("names an account the person can't list by their own accounts, or else by its ID", async () => {
+    const who: PanelSession = {
+      user: { id: "user_ada", name: "Ada", username: "ada", home: { level: "server" } },
+      permissions: ["*"],
+      modules: {},
+      accounts: [{ id: "acct_01jq0000000000000000000001", name: "Acme", slug: "acme" }],
+    };
+    const view = render("/containers", panel().api, who);
+    const stacks = await screen.findByRole("table", { name: "Compose stacks" });
+    expect(await within(stacks).findByText("Account Acme (acme)")).toBeInTheDocument();
+    view.unmount();
+    render("/containers/stacks/stack_01jq0000000000000000000001");
+    expect(await screen.findByText("Account acct_01jq0000000000000000000001")).toBeInTheDocument();
   });
 
   it("says how to start when there is nothing yet", async () => {
