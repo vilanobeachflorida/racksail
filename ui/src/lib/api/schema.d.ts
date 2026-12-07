@@ -395,7 +395,7 @@ export interface paths {
         put?: never;
         /**
          * Talk to the MCP server
-         * @description The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools that change something take dryRun, to preview the change as a change set first; those that route mail or reach an address they name, or bring back what the call doesn't show, are only previewed. Tools that send email or requests of someone's choosing, run commands, or submit, apply or undo change sets are never offered.
+         * @description The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools that change something take dryRun, to preview the change as a change set first; those that route mail or reach an address they name, run a command, let in a key, a person or an address they name, change who may reach the server or what it serves, set a secret, or bring back what the call doesn't show, are only previewed, and those of them that can't be previewed, such as those that answer with a key or a link that signs in, don't run. A preview that carries secret values, which previews don't keep, can't be applied: the person makes the change from its form in the panel. Tools that send email or requests of someone's choosing, open a terminal or run a command the call names, or submit, apply or undo change sets are never offered.
          */
         post: operations["callAiMcp"];
         delete?: never;
@@ -657,7 +657,7 @@ export interface paths {
         };
         /**
          * List the assistant's tools
-         * @description Lists the API operations the assistant may call for you, each with its group and risk: those of the page you name first. Operations that send email or requests of your choosing, run commands, stream, or need you in the panel are never tools.
+         * @description Lists the API operations the assistant may call for you, each with its group and risk: those of the page you name first. Operations that send email or requests of your choosing, open a terminal or run a command you name, stream, or need you in the panel are never tools.
          */
         get: operations["listAiTools"];
         put?: never;
@@ -7630,6 +7630,26 @@ export interface paths {
          * @description Adds the records an import read to a zone, leaving those it has already, as one change you can preview and undo; with replace, the records people added that the import doesn't have go too.
          */
         post: operations["importDnsRecords"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/docs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search the documentation
+         * @description Searches Racksail's documentation, which the panel carries, with SQLite's full-text search, and answers with the sections that match, best first, with their addresses on the documentation site. The panel's help searches with it, whether the assistant is on or not, in the index the assistant searches.
+         */
+        get: operations["searchDocs"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -19783,9 +19803,9 @@ export interface components {
             type: "delta" | "message" | "state";
         };
         AiTool: {
-            /** @description Whether every call needs your approval, in auto mode too: what it changes routes mail or reaches addresses its arguments name, or isn't all in its arguments, as with a restore or an add-on's kind */
+            /** @description Whether every call needs your approval, in auto mode too: what it changes routes mail, reaches addresses its arguments name, makes new ways in or decides who may reach the server, or isn't all in its arguments, as with a restore or an add-on's kind, or what it answers with lets someone in */
             approval?: boolean;
-            /** @description The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names, or accept something for you, such as a license */
+            /** @description The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names, run a command it names, let in a key or an address it names, change who may reach the server or what it serves, set a secret, or accept something for you, such as a license */
             asksFor?: string[] | null;
             /** @description What it does, in full */
             description?: string;
@@ -30721,6 +30741,18 @@ export interface components {
             };
             /** @description The zone's new settings, which replace the old ones whole */
             spec: components["schemas"]["DnsZoneSpec"];
+        };
+        DocHit: {
+            /** @description The section's address on the documentation site */
+            link: string;
+            /** @description The words around what matched, as text without the pages' Markdown */
+            snippet: string;
+            /** @description The page's title and the section's heading */
+            title: string;
+        };
+        DocSearchOutputBody: {
+            /** @description The sections that match, best first */
+            items: components["schemas"]["DocHit"][] | null;
         };
         DocsOutputBody: {
             /** @description The sections that match, best first */
@@ -76261,6 +76293,40 @@ export interface operations {
                 };
             };
             /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    searchDocs: {
+        parameters: {
+            query: {
+                /** @description What to look for */
+                q: string;
+                /** @description How many sections to answer with at most */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocSearchOutputBody"];
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;

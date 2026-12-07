@@ -158,6 +158,7 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"listJobs":        {open: true},
 		"streamResources": {open: true},
 		"searchResources": {open: true, query: url.Values{"q": {string(installation)}}},
+		"searchDocs":      {open: true, query: url.Values{"q": {"backups"}}},
 		"listAudit":       {},
 		"exportAudit":     {},
 		"listEvents":      {},

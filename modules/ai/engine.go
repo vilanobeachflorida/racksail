@@ -877,17 +877,34 @@ func (e *engine) dispatchResult(ctx context.Context, tool Tool, args map[string]
 		tr.State, tr.Error = CallFailed, problemTitle(body)
 	}
 	var cards []Card
-	var cs struct {
+	type changeSetRef struct {
 		ID    string `json:"id"`
 		Title string `json:"title"`
-		State string `json:"state"`
+	}
+	// An action's answer can hold its change set beside what else it
+	// answers with, as adding a server to the cluster does.
+	var answer struct {
+		changeSetRef
+		ChangeSet *changeSetRef `json:"changeSet"`
 	}
 	text := wrapData("tool "+tool.Name+" answered "+itoa(status), truncate(string(clean), maxResult))
-	if json.Unmarshal(body, &cs) == nil && strings.HasPrefix(cs.ID, "chg_") {
-		cards = append(cards, Card{Type: "changeset", Title: cs.Title, ID: cs.ID})
-		if dryRun && status < 400 {
-			tr.State = CallPreviewed
-			text += "\nThis change set (" + cs.ID + ") is a preview: the person reviews and applies it in the panel. It isn't applied yet."
+	if json.Unmarshal(body, &answer) == nil {
+		cs := answer.changeSetRef
+		if !strings.HasPrefix(cs.ID, "chg_") && answer.ChangeSet != nil {
+			cs = *answer.ChangeSet
+		}
+		if strings.HasPrefix(cs.ID, "chg_") {
+			cards = append(cards, Card{Type: "changeset", Title: cs.Title, ID: cs.ID})
+			switch {
+			case !dryRun || status >= 400:
+			case carriesSecrets(args, body):
+				tr.State = CallPreviewed
+				text += "\nThis change set (" + cs.ID + ") is a preview that carries secret values, which previews don't keep, so it can't be " +
+					"applied: the person makes the change from its form in the panel, which the change set's page links to. It isn't made yet."
+			default:
+				tr.State = CallPreviewed
+				text += "\nThis change set (" + cs.ID + ") is a preview: the person reviews and applies it in the panel. It isn't applied yet."
+			}
 		}
 	}
 	if status < 400 && strings.Contains(tool.Path, "/logs") {

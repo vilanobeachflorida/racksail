@@ -2551,11 +2551,11 @@
         "additionalProperties": false,
         "properties": {
           "approval": {
-            "description": "Whether every call needs your approval, in auto mode too: what it changes routes mail or reaches addresses its arguments name, or isn't all in its arguments, as with a restore or an add-on's kind",
+            "description": "Whether every call needs your approval, in auto mode too: what it changes routes mail, reaches addresses its arguments name, makes new ways in or decides who may reach the server, or isn't all in its arguments, as with a restore or an add-on's kind, or what it answers with lets someone in",
             "type": "boolean"
           },
           "asksFor": {
-            "description": "The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names, or accept something for you, such as a license",
+            "description": "The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names, run a command it names, let in a key or an address it names, change who may reach the server or what it serves, set a secret, or accept something for you, such as a license",
             "items": {
               "type": "string"
             },
@@ -25018,6 +25018,48 @@
         },
         "required": [
           "spec"
+        ],
+        "type": "object"
+      },
+      "DocHit": {
+        "additionalProperties": false,
+        "properties": {
+          "link": {
+            "description": "The section's address on the documentation site",
+            "type": "string"
+          },
+          "snippet": {
+            "description": "The words around what matched, as text without the pages' Markdown",
+            "type": "string"
+          },
+          "title": {
+            "description": "The page's title and the section's heading",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "link",
+          "snippet"
+        ],
+        "type": "object"
+      },
+      "DocSearchOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "The sections that match, best first",
+            "items": {
+              "$ref": "#/components/schemas/DocHit"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -76927,7 +76969,7 @@
     },
     "/api/v1/ai/mcp": {
       "post": {
-        "description": "The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools that change something take dryRun, to preview the change as a change set first; those that route mail or reach an address they name, or bring back what the call doesn't show, are only previewed. Tools that send email or requests of someone's choosing, run commands, or submit, apply or undo change sets are never offered.",
+        "description": "The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools that change something take dryRun, to preview the change as a change set first; those that route mail or reach an address they name, run a command, let in a key, a person or an address they name, change who may reach the server or what it serves, set a secret, or bring back what the call doesn't show, are only previewed, and those of them that can't be previewed, such as those that answer with a key or a link that signs in, don't run. A preview that carries secret values, which previews don't keep, can't be applied: the person makes the change from its form in the panel. Tools that send email or requests of someone's choosing, open a terminal or run a command the call names, or submit, apply or undo change sets are never offered.",
         "operationId": "callAiMcp",
         "parameters": [
           {
@@ -78392,7 +78434,7 @@
     },
     "/api/v1/ai/tools": {
       "get": {
-        "description": "Lists the API operations the assistant may call for you, each with its group and risk: those of the page you name first. Operations that send email or requests of your choosing, run commands, stream, or need you in the panel are never tools.",
+        "description": "Lists the API operations the assistant may call for you, each with its group and risk: those of the page you name first. Operations that send email or requests of your choosing, open a terminal or run a command you name, stream, or need you in the panel are never tools.",
         "operationId": "listAiTools",
         "parameters": [
           {
@@ -118310,6 +118352,77 @@
         "x-racksail-permission": "dns.record.create",
         "x-racksail-reversible": true,
         "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/docs": {
+      "get": {
+        "description": "Searches Racksail's documentation, which the panel carries, with SQLite's full-text search, and answers with the sections that match, best first, with their addresses on the documentation site. The panel's help searches with it, whether the assistant is on or not, in the index the assistant searches.",
+        "operationId": "searchDocs",
+        "parameters": [
+          {
+            "description": "What to look for",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "description": "What to look for",
+              "maxLength": 300,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many sections to answer with at most",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 8,
+              "description": "How many sections to answer with at most",
+              "format": "int64",
+              "maximum": 20,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocSearchOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Search the documentation",
+        "tags": [
+          "System"
+        ],
+        "x-racksail-operation": "search-docs",
+        "x-racksail-risk": "read"
       }
     },
     "/api/v1/events": {

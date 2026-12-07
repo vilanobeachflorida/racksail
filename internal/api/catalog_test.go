@@ -258,10 +258,11 @@ func TestEveryOperationIsAuthorized(t *testing.T) {
 	}
 	s := newStackWith(t, RateLimit{}, mods)
 	// Operations that only describe the API, searches whose answers are
-	// filtered to what the caller may see, and the caller's own session and
-	// dismissals need nothing more than a sign-in.
+	// filtered to what the caller may see or are the same for everyone, and
+	// the caller's own session and dismissals need nothing more than a
+	// sign-in.
 	open := []string{"listOperations", "listKinds", "getKind", "listEventTypes", "streamResources", "listChangeSets", "listJobs", "listRoles",
-		"getSession", "searchResources", "listInbox", "streamInbox", "restoreInboxItem"}
+		"getSession", "searchResources", "searchDocs", "listInbox", "streamInbox", "restoreInboxItem"}
 	// IDs that look right for each path, of things that exist or not.
 	prefixOf := func(path string) string {
 		switch {
@@ -298,7 +299,7 @@ func TestEveryOperationIsAuthorized(t *testing.T) {
 			}
 		}
 		query := "?dryRun=true"
-		if op.ID == "searchResources" {
+		if op.ID == "searchResources" || op.ID == "searchDocs" {
 			query += "&q=x"
 		}
 		if resp := s.call("", op.Method, path+query, body, nil); resp.StatusCode != http.StatusUnauthorized {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/help"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -38,9 +39,9 @@ type Module struct {
 	recFor store.Store
 	// chat runs the assistant's answers.
 	chat *engine
-	// docs is the documentation's search index, made the first time it
-	// is searched.
-	docs *docsIndex
+	// docs is the documentation's search index, which the panel's help
+	// shares; tests put one of their own pages in its place.
+	docs *help.Index
 	// chatters makes the client of a provider; tests put scripted ones in
 	// its place.
 	chatters func(ctx context.Context, p resolvedModel) (Chatter, error)
@@ -54,7 +55,7 @@ type Module struct {
 func New() *Module {
 	m := &Module{Base: modules.NewBase(manifest), now: time.Now}
 	m.chat = newEngine(m)
-	m.docs = newDocsIndex()
+	m.docs = help.Docs()
 	return m
 }
 

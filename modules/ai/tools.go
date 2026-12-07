@@ -12,7 +12,6 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
-	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -34,12 +33,14 @@ type Tool struct {
 	Destructive bool       `json:"destructive,omitempty" doc:"Whether it removes data"`
 	// Approval says every call needs the person's approval, in auto mode
 	// too, and AsksFor the fields that make a call need it: they route mail
-	// to, send data to or fetch from an address the call names, or accept
-	// something for the person, such as a license. Calls whose arguments
-	// don't show all they change, such as a restore's or an add-on kind's,
-	// always need it.
-	Approval bool     `json:"approval,omitempty" doc:"Whether every call needs your approval, in auto mode too: what it changes routes mail or reaches addresses its arguments name, or isn't all in its arguments, as with a restore or an add-on's kind"`
-	AsksFor  []string `json:"asksFor,omitempty" doc:"The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names, or accept something for you, such as a license"`
+	// to, send data to or fetch from an address the call names, run a
+	// command it names, let in a key or an address it names, change who may
+	// reach the server or what it serves, set a secret, or accept something
+	// for the person, such as a license. Calls whose arguments don't show
+	// all they change, such as a restore's or an add-on kind's, and those
+	// that answer with a way in always need it.
+	Approval bool     `json:"approval,omitempty" doc:"Whether every call needs your approval, in auto mode too: what it changes routes mail, reaches addresses its arguments name, makes new ways in or decides who may reach the server, or isn't all in its arguments, as with a restore or an add-on's kind, or what it answers with lets someone in"`
+	AsksFor  []string `json:"asksFor,omitempty" doc:"The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names, run a command it names, let in a key or an address it names, change who may reach the server or what it serves, set a secret, or accept something for you, such as a license"`
 	// Schema is what the tool takes: the operation's path and query
 	// parameters, and its body under body.
 	Schema json.RawMessage `json:"schema" doc:"What it takes, as a JSON schema: the operation's parameters, and its body under body"`
@@ -114,8 +115,6 @@ var deniedKinds = map[string]bool{"core.notification_channel": true, "core.smtp_
 
 // deniedActions are actions that send a message, whatever their kind.
 var deniedActions = map[string]bool{"notify": true, "send": true, "send_test": true, "test": true, "redeliver": true}
-
-var deniedPattern = lazyregexp.New(`(?i)(terminal|console|exec|shell)`)
 
 // catalog is the tools of the panel's API, made once for each API. They
 // come from its whole document, which the panel builds when asked for
@@ -278,13 +277,18 @@ func catalogFrom(raw []byte, ops []api.Operation) ([]Tool, map[string]string) {
 	return tools, held
 }
 
+// panelDocsSearch is the panel's help's search of the documentation, in
+// the index search_docs searches.
+const panelDocsSearch = "searchDocs"
+
 // heldBack says why the assistant may not call an operation, or nothing
-// when it may: not its own, nothing only a person in the panel may do,
-// nothing that streams, nothing critical, no email, outside requests or
-// commands, and nothing whose changes its arguments don't show. What
-// toolsFrom finds in an operation's parameters and body holds back the
-// rest (fileBody, deniedField), so every operation of the API is a tool
-// or held back for a stated reason.
+// when it may: not its own, nor the search of the documentation it runs
+// itself, nothing only a person in the panel may do, nothing that streams,
+// nothing critical, no email, outside requests or commands, and nothing
+// whose changes its arguments don't show. What toolsFrom finds in an
+// operation's parameters and body holds back the rest (fileBody,
+// deniedField), so every operation of the API is a tool or held back for a
+// stated reason.
 func heldBack(op api.Operation) string {
 	switch {
 	case op.ID == "":
@@ -301,12 +305,12 @@ func heldBack(op api.Operation) string {
 		return "it is critical, which people do themselves in the panel"
 	case strings.HasPrefix(op.Path, api.Prefix+"/ai/"):
 		return "it is the assistant's own, which people manage in the panel"
+	case op.ID == panelDocsSearch:
+		return "it searches the documentation the assistant searches itself, with " + toolSearchDocs
 	case deniedTools[op.ID] != "":
 		return deniedTools[op.ID]
 	case opaqueTools[op.ID] != "":
 		return opaqueTools[op.ID]
-	case deniedPattern.MatchString(op.ID) || deniedPattern.MatchString(op.Path):
-		return "it opens or runs a terminal, a console or commands, which the assistant has no tool for"
 	case op.Mutating && deniedKinds[op.Kind]:
 		return "it changes where the panel sends its notifications, mail, webhooks or billing events"
 	case op.Mutating && deniedActions[op.Operation]:

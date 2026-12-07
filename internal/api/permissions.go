@@ -103,6 +103,7 @@ var SignedInOperations = map[string]string{
 	"testMyAlerts":              "the caller's own security alerts",
 
 	"searchResources":            "shows only resources the caller may read",
+	"searchDocs":                 "the panel's documentation, the same for everyone",
 	"listInbox":                  "shows only what the caller may see",
 	"streamInbox":                "shows only what the caller may see",
 	"dismissInboxItem":           "the caller's own dismissals",

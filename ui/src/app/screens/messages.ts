@@ -264,6 +264,21 @@ export const commandMessages = {
   recent: m("app.commandBar.recent"),
   create: m("app.commandBar.create"),
   undoLast: m("app.commandBar.undoLast"),
+  docs: m("app.commandBar.docs"),
+  docsFor: m("app.commandBar.docsFor"),
+};
+
+/** The search of the documentation, which the help menu and the command bar open. */
+export const docsSearchMessages = {
+  description: m("app.docsSearch.description"),
+  label: m("app.docsSearch.label"),
+  placeholder: m("app.docsSearch.placeholder"),
+  hint: m("app.docsSearch.hint"),
+  failed: m("app.docsSearch.failed"),
+  none: m("app.docsSearch.none"),
+  noneHelp: m("app.docsSearch.noneHelp"),
+  results: m("app.docsSearch.results"),
+  site: m("app.docsSearch.site"),
 };
 
 /** The general settings. */

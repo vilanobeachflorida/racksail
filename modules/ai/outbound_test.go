@@ -151,8 +151,6 @@ var reachesNothing = map[string]string{
 	"cluster.move to":                       "a server of the cluster, which only joins with a certificate",
 	"cluster.standby failover.address":      "a failover address the panel keeps, which its provider routes to the standby",
 	"containers.app hostname":               "the container's own host name",
-	"containers.app ports[].address":        "the server's own address a port listens on",
-	"containers.app ports[].host":           "a port of the server",
 	"containers.app web.host":               "the name the edge serves it at",
 	"containers.stack web[].host":           "the name the edge serves it at",
 	"core.account to":                       "a folder of the account",
@@ -175,15 +173,11 @@ var reachesNothing = map[string]string{
 	"migration.migration mapping.mailboxes": "mailboxes read from the IMAP server the settings name, which ask",
 	"monitoring.alert_rule target":          "what a metric is about, such as a resource or a mount point",
 	"network.address address":               "an address of the server itself",
-	"network.firewall address":              "an address banned from reaching the server, or let back in",
-	"network.firewall to":                   "the server's own addresses a rule is for",
-	"network.opening to":                    "the server's own addresses an opening is for",
 	"network.settings hostname":             "the server's own host name",
 	"performance.capacity_test host":        "a name the edge serves the tested site at, which the test checks",
 	"performance.comparison target":         "the site or database server compared",
 	"performance.profile target":            "the site or database server the settings are for",
 	"vms.machine address":                   "the machine's own address on its network, or a device's PCI address",
-	"vms.machine forwards":                  "ports of the server sent on to the machine itself",
 	"vms.machine source.image":              "an alias on images.linuxcontainers.org, the one image server machines come from",
 	"vms.template image":                    "an alias on images.linuxcontainers.org, the one image server machines come from",
 	"web.site to":                           "where visitors are sent, or the path served; the server sends nothing there",
@@ -259,6 +253,72 @@ func fieldFormats(raw json.RawMessage, components map[string]json.RawMessage, pr
 	}
 }
 
+// bodyFields lists the body fields of every tool of the whole API, by
+// tool, with their schema formats, as schemaPaths walks them.
+func bodyFields(t *testing.T) ([]Tool, map[string]map[string]string) {
+	t.Helper()
+	tools, raw := generatedTools(t)
+	var doc struct {
+		Paths      map[string]map[string]json.RawMessage `json:"paths"`
+		Components struct {
+			Schemas map[string]json.RawMessage `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]map[string]string{}
+	for _, tool := range tools {
+		var op struct {
+			RequestBody struct {
+				Content map[string]struct {
+					Schema json.RawMessage `json:"schema"`
+				} `json:"content"`
+			} `json:"requestBody"`
+		}
+		_ = json.Unmarshal(doc.Paths[tool.Path][strings.ToLower(tool.Method)], &op)
+		fields := map[string]string{}
+		fieldFormats(op.RequestBody.Content["application/json"].Schema, doc.Components.Schemas, "body", 0, nil, fields)
+		out[tool.Name] = fields
+	}
+	return tools, out
+}
+
+// changeFields calls fn with every body field of the tools that change
+// something without asking every time, with the field's own name and its
+// schema format.
+func changeFields(t *testing.T, fn func(tool Tool, path, leaf, format string)) {
+	t.Helper()
+	tools, fields := bodyFields(t)
+	for _, tool := range tools {
+		if !tool.Mutating || tool.Risk == store.RiskRead || tool.Approval {
+			continue
+		}
+		for path, format := range fields[tool.Name] {
+			leaf := path[strings.LastIndexByte(path, '.')+1:]
+			fn(tool, path, strings.TrimSuffix(leaf, "[]"), format)
+		}
+	}
+}
+
+// reviewedField reports whether a list of fields checked by hand, keyed by
+// the kind or operation and the end of their path, names a tool's field,
+// and marks the entries that do as used.
+func reviewedField(reviewed map[string]string, used map[string]bool, tool Tool, path string) bool {
+	on := tool.Kind
+	if on == "" {
+		on = tool.Name
+	}
+	found := false
+	for key := range reviewed {
+		k, field, _ := strings.Cut(key, " ")
+		if (k == on || k == tool.Name) && within(path, field) {
+			found, used[key] = true, true
+		}
+	}
+	return found
+}
+
 // Every parameter and field of a change the assistant may make that names
 // an address or a host either makes the call wait for the person's
 // approval, keeps the tool from being offered, or is one checked to send
@@ -316,10 +376,6 @@ func TestAddressFieldsAreAccountedFor(t *testing.T) {
 			if !read && covered(tool.AsksFor, path) {
 				continue
 			}
-			on := tool.Kind
-			if on == "" {
-				on = tool.Name
-			}
 			reviewed := false
 			if read {
 				reads++
@@ -330,12 +386,7 @@ func TestAddressFieldsAreAccountedFor(t *testing.T) {
 					}
 				}
 			} else {
-				for key := range reachesNothing {
-					k, field, _ := strings.Cut(key, " ")
-					if (k == on || k == tool.Name) && within(path, field) {
-						reviewed, used[key] = true, true
-					}
-				}
+				reviewed = reviewedField(reachesNothing, used, tool, path)
 			}
 			switch {
 			case reviewed:

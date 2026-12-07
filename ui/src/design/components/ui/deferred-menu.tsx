@@ -21,6 +21,12 @@ export type MenuEntry =
       /** Whether content is a link the item becomes, such as a router Link. */
       link?: boolean;
       destructive?: boolean;
+      /**
+       * Whether selecting the item opens a dialog, which takes focus: the
+       * menu then leaves focus to it as it closes, rather than giving it
+       * back to the menu's button.
+       */
+      opensDialog?: boolean;
     }
   | {
       kind: "radio";

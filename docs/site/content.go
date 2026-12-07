@@ -1,5 +1,5 @@
 // Package site holds the documentation site's pages for the panel itself,
-// whose assistant searches them.
+// whose help and assistant search them through internal/help.
 package site
 
 import "embed"

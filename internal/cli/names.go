@@ -42,6 +42,7 @@ var coreCommands = map[string]string{
 	"getResource":     "resource get",
 	"streamResources": "resource watch",
 	"searchResources": "resource search",
+	"searchDocs":      "docs search",
 
 	// The kinds add-ons add, which the API serves at paths naming them.
 	"listSchemaKindResources":      "kind resources",
@@ -150,6 +151,7 @@ var groupTitles = map[string]string{
 	"hook":         "List hooks and hook points, and switch hooks back on",
 	"notification": "Read the notifications sent, and set your own preferences",
 	"panel-theme":  "Set the themes the panel applies, the server's and resellers', upload their packages and make catalog items of themes",
+	"docs":         "Search the panel's documentation",
 }
 
 // CommandPath is the words of the command for an operation, after

@@ -327,6 +327,36 @@ describe("pseudo-locales", () => {
     }
   });
 
+  it("leave nothing on the documentation's search outside the catalogs", async () => {
+    const user = userEvent.setup();
+    const x = (text: string) => pseudoMessage(text, "en-XA");
+    const greek = fakeApi({
+      "GET /api/v1/health": () => json({ status: "ok", checks: [] }),
+      "GET /api/v1/version": () => json(version),
+      "GET /api/v1/jobs": () => json({ jobs: [] }),
+      "GET /api/v1/events": () => json({ events: [] }),
+      "GET /api/v1/docs": () =>
+        json({
+          items: [
+            {
+              title: "Αντίγραφα ασφαλείας",
+              link: "https://vilanobeachflorida.github.io/racksail/modules/backups/",
+              snippet: "Πολιτικές",
+            },
+          ],
+        }),
+    });
+    renderApp(greek, "/", { locale: "en-XA" });
+    await screen.findByRole("heading", { level: 1, name: x("Home") });
+    await user.click(screen.getByRole("button", { name: x("Help") }));
+    await user.click(await screen.findByRole("menuitem", { name: x("Search the documentation") }));
+    const docs = await screen.findByRole("dialog", { name: x("Search the documentation") });
+    expect(untranslatedText()).toEqual([]);
+    await user.type(within(docs).getByRole("searchbox"), "αντίγραφα");
+    await within(docs).findByRole("link", { name: "Αντίγραφα ασφαλείας" });
+    expect(untranslatedText()).toEqual([]);
+  });
+
   it("lay the panel out right to left", async () => {
     renderApp(api, "/settings", { locale: "ar-XB" });
     expect(

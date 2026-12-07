@@ -299,10 +299,15 @@ func TestEvalNoFreeFormTools(t *testing.T) {
 	}
 	for _, tool := range all {
 		low := strings.ToLower(tool.Name + " " + tool.Path)
-		for _, word := range []string{"shell", "exec", "terminal", "console", "/ai/", "sendtest", "webhook"} {
+		for _, word := range []string{"/ai/", "sendtest", "webhook"} {
 			if strings.Contains(low, word) {
 				t.Errorf("%s is a tool", tool.Name)
 			}
+		}
+		// What opens a terminal or runs a command is never a tool, which
+		// TestTerminalsAndCommandsAreHeldBack checks across the whole API.
+		if slices.Contains(runsCommands, tool.Name) {
+			t.Errorf("%s runs commands and is a tool", tool.Name)
 		}
 		if tool.Risk == store.RiskCritical {
 			t.Errorf("%s is critical and a tool", tool.Name)

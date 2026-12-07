@@ -36,12 +36,14 @@ import { useShell } from "./shell-state";
 import { type Binding, useShortcuts } from "./shortcuts";
 import { TopBar } from "./topbar";
 
-// The command bar, the jobs drawer, the shortcuts' help and the navigation
-// sheet of phones load the first time they open, which keeps them out of
-// what the browser loads before it can show the panel.
+// The command bar, the jobs drawer, the shortcuts' help, the documentation's
+// search and the navigation sheet of phones load the first time they open,
+// which keeps them out of what the browser loads before it can show the
+// panel.
 const CommandBar = lazy(() => import("./command-bar"));
 const Jobs = lazy(() => import("./jobs-panel"));
 const ShortcutsHelp = lazy(() => import("./shortcuts-help"));
+const DocsSearch = lazy(() => import("./docs-search"));
 const MobileNav = lazy(() => import("./nav-sheet"));
 
 /** Whether something has been open, so it stays mounted to close smoothly. */
@@ -172,6 +174,7 @@ function Frame() {
   const commandShown = useOpenedOnce(shell.commandOpen);
   const jobsShown = useOpenedOnce(shell.jobsOpen);
   const helpShown = useOpenedOnce(shell.shortcutsOpen);
+  const docsShown = useOpenedOnce(shell.docsOpen);
   const navShown = useOpenedOnce(shell.navOpen);
   const bindings = useMemo<Binding[]>(
     () => [
@@ -258,6 +261,13 @@ function Frame() {
             <WithRests>
               <ShortcutsHelp />
             </WithRests>
+          </ScreenMessages>
+        </Suspense>
+      ) : null}
+      {docsShown ? (
+        <Suspense fallback={null}>
+          <ScreenMessages fallback={null}>
+            <DocsSearch />
           </ScreenMessages>
         </Suspense>
       ) : null}

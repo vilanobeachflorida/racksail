@@ -10,6 +10,7 @@ import {
   Search,
   Sun,
 } from "lucide-react";
+import { useRef } from "react";
 import { useIntl } from "react-intl";
 import { Badge } from "@/design/components/ui/badge";
 import { Button } from "@/design/components/ui/button";
@@ -135,15 +136,25 @@ function AppearanceMenu() {
   );
 }
 
-/** Help: the keyboard shortcuts and the documentation. */
+/**
+ * Help: the keyboard shortcuts, the documentation's search, which shares
+ * the assistant's, and the documentation.
+ */
 function HelpMenu() {
   const intl = useIntl();
   const shell = useShell();
+  // What focus goes back to once the documentation's search closes.
+  const button = useRef<HTMLButtonElement>(null);
   return (
     <DeferredMenu
       tooltip={intl.formatMessage(messages.help)}
       trigger={
-        <Button variant="ghost" size="icon" aria-label={intl.formatMessage(messages.help)}>
+        <Button
+          ref={button}
+          variant="ghost"
+          size="icon"
+          aria-label={intl.formatMessage(messages.help)}
+        >
           <CircleHelp aria-hidden="true" />
         </Button>
       }
@@ -154,6 +165,13 @@ function HelpMenu() {
           key: "shortcuts",
           content: intl.formatMessage(messages.shortcutsTitle),
           onSelect: () => shell.setShortcutsOpen(true),
+        },
+        {
+          kind: "item",
+          key: "search",
+          content: intl.formatMessage(messages.helpSearch),
+          opensDialog: true,
+          onSelect: () => shell.searchDocs("", button.current),
         },
         {
           kind: "item",

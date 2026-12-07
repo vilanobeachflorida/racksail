@@ -36,7 +36,7 @@ func (f fakeModule) RegisterAPI(a huma.API, _ *modules.Services) { f.register(a)
 // fakeNames are what the panel calls the modules the fakes take the place
 // of, which a diagnosis names when one is off.
 var fakeNames = map[string]string{"web": "Web hosting", "mail": "Mail", "dns": "DNS", "migration": "Migration", "storage": "Storage",
-	"monitoring": "Monitoring and analytics", "backups": "Backups"}
+	"monitoring": "Monitoring and analytics", "backups": "Backups", "home": "Home extras"}
 
 func newFakeModule(id string, register func(a huma.API)) fakeModule {
 	manifest := fmt.Sprintf(`id: %s

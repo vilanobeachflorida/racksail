@@ -107,6 +107,7 @@ export const messages = {
 
   help: m("app.help"),
   helpDocs: m("app.help.docs"),
+  helpSearch: m("app.help.search"),
   shortcutsTitle: m("app.shortcuts.title"),
   keyName: m("app.key.name"),
   keyThen: m("app.key.then"),

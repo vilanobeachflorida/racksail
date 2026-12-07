@@ -1,5 +1,6 @@
 import { useMatches, useNavigate } from "@tanstack/react-router";
 import {
+  BookOpen,
   Boxes,
   Clock,
   Contrast,
@@ -35,6 +36,7 @@ import {
   CommandList,
   CommandSeparator,
   CommandShortcut,
+  useCommandState,
 } from "@/design/components/ui/command";
 import { DialogOverlay } from "@/design/components/ui/dialog";
 import { useTheme } from "@/design/theme/provider";
@@ -103,12 +105,32 @@ function useShownResource() {
 }
 
 /**
+ * Offers to search the documentation for the text when no page or command
+ * matches it, below the bar saying so. It shows only then: an offer that
+ * is always there would come before the pages that match, as what the bar
+ * forces into its list does, and take Enter from them.
+ */
+function DocsWhenNothingMatches({ text, onSelect }: { text: string; onSelect: () => void }) {
+  const intl = useIntl();
+  const nothing = useCommandState((state) => state.filtered.count === 0);
+  return nothing ? (
+    <CommandGroup heading={intl.formatMessage(cm.docs)} forceMount>
+      <CommandItem value="search the documentation for the text" forceMount onSelect={onSelect}>
+        <BookOpen aria-hidden="true" />
+        {intl.formatMessage(cm.docsFor, { q: text })}
+      </CommandItem>
+    </CommandGroup>
+  ) : null;
+}
+
+/**
  * The command bar (⌘K): go anywhere, find resources of any kind, start a
  * new one, run what the screen's resource offers and the actions modules
  * add, reach people and access and your own account, open what was opened
- * recently, undo the last change, change the appearance, and, with the
- * assistant on, ask a question or run one of its / commands from the same
- * input.
+ * recently, undo the last change, change the appearance, search the
+ * documentation, for what was typed when nothing else matches it, and,
+ * with the assistant on, ask a question or run one of its / commands from
+ * the same input.
  */
 export default function CommandBar() {
   const intl = useIntl();
@@ -155,6 +177,10 @@ export default function CommandBar() {
   const runCommand = (command: () => void | Promise<void>) => {
     close();
     runContributed(intl, command);
+  };
+  const searchDocs = (q?: string) => {
+    close();
+    shell.searchDocs(q);
   };
   const settingsPages = modules.flatMap((m) =>
     (m.settings ?? [])
@@ -283,6 +309,9 @@ export default function CommandBar() {
                         {intl.formatMessage(cm.allResults, { q: text })}
                       </CommandItem>
                     </CommandGroup>
+                  ) : null}
+                  {searching ? (
+                    <DocsWhenNothingMatches text={text} onSelect={() => searchDocs(text)} />
                   ) : null}
                   {shown ? (
                     <CommandGroup
@@ -589,6 +618,13 @@ export default function CommandBar() {
                       <CommandShortcut>
                         <ShortcutKeys keys="shift+?" />
                       </CommandShortcut>
+                    </CommandItem>
+                    <CommandItem
+                      value={intl.formatMessage(messages.helpSearch)}
+                      onSelect={() => searchDocs()}
+                    >
+                      <BookOpen aria-hidden="true" />
+                      {intl.formatMessage(messages.helpSearch)}
                     </CommandItem>
                   </CommandGroup>
                 </>
