@@ -692,6 +692,87 @@ func TestRoutesCantReadTheEdgesFiles(t *testing.T) {
 	}
 }
 
+// The edge reads every account's sites, so a site whose root, or a
+// directory on the way to it, an account turned into a link must still be
+// served only from the account's own directory: a link to another
+// account's site serves nothing, while links within the account's own
+// directory, such as current to a release, keep working.
+func TestARootsLinksStayInItsAccount(t *testing.T) {
+	ctx := context.Background()
+	dir := shortTemp(t)
+	accounts := filepath.Join(dir, "accounts")
+	alice := filepath.Join(accounts, "alice")
+	aliceFiles := filepath.Join(alice, "sites", "blog", "files")
+	os.MkdirAll(filepath.Join(alice, "sites", "blog", "shared", "config"), 0o750)
+	os.MkdirAll(aliceFiles, 0o750)
+	os.WriteFile(filepath.Join(aliceFiles, "wp-config.php"), []byte("define('DB_PASSWORD','alice-db-secret');"), 0o640)
+	os.WriteFile(filepath.Join(alice, "sites", "blog", "shared", "config", "database.yml"), []byte("password: alice-db-secret"), 0o640)
+
+	bob := filepath.Join(accounts, "bob")
+	bobSites := filepath.Join(bob, "sites")
+	// A site of files whose files are a link to alice's.
+	os.MkdirAll(filepath.Join(bobSites, "www"), 0o750)
+	os.Symlink("../../../alice/sites/blog/files", filepath.Join(bobSites, "www", "files"))
+	// A site whose whole directory is a link to alice's.
+	os.Symlink("../../alice/sites/blog", filepath.Join(bobSites, "shop"))
+	// A deployed site whose release brings a docroot that is a link out.
+	os.MkdirAll(filepath.Join(bobSites, "app", "releases", "r1"), 0o750)
+	os.Symlink(aliceFiles, filepath.Join(bobSites, "app", "releases", "r1", "public"))
+	os.Symlink("releases/r1", filepath.Join(bobSites, "app", "current"))
+	// A deployed site whose links stay in bob's directory.
+	os.MkdirAll(filepath.Join(bobSites, "own", "releases", "r2", "public"), 0o750)
+	os.WriteFile(filepath.Join(bobSites, "own", "releases", "r2", "public", "index.html"), []byte("bob's own"), 0o644)
+	os.Symlink("releases/r2", filepath.Join(bobSites, "own", "current"))
+	os.MkdirAll(filepath.Join(bobSites, "mirror"), 0o750)
+	os.Symlink("../own/current/public", filepath.Join(bobSites, "mirror", "files"))
+
+	te := startEdge(t, Options{Dev: true})
+	static := func(id, root string) Route {
+		return Route{ID: id, Hosts: []string{id + ".bob.test"}, Handler: Handler{Type: HandleStatic, Root: root, Within: bob}}
+	}
+	routes := []Route{
+		static("www", filepath.Join(bobSites, "www", "files")),
+		static("shop", filepath.Join(bobSites, "shop", "files")),
+		static("shared", filepath.Join(bobSites, "shop")),
+		static("app", filepath.Join(bobSites, "app", "current", "public")),
+		static("own", filepath.Join(bobSites, "own", "current", "public")),
+		static("mirror", filepath.Join(bobSites, "mirror", "files")),
+	}
+	if err := te.admin.SetRoutes(ctx, store.NewID("site"), routes); err != nil {
+		t.Fatal(err)
+	}
+	te.waitRunning(t, true)
+	c := te.client(t)
+	for _, u := range []string{
+		"https://www.bob.test/wp-config.php",
+		"https://shop.bob.test/wp-config.php",
+		"https://shared.bob.test/shared/config/database.yml",
+		"https://shared.bob.test/files/wp-config.php",
+		"https://app.bob.test/wp-config.php",
+	} {
+		if r, b := get(t, c, u); r.StatusCode == http.StatusOK || strings.Contains(b, "alice-db-secret") {
+			t.Errorf("%s = %d %q", u, r.StatusCode, b)
+		}
+	}
+	for _, u := range []string{"https://own.bob.test/", "https://mirror.bob.test/index.html"} {
+		if r, b := get(t, c, u); r.StatusCode != http.StatusOK || b != "bob's own" {
+			t.Errorf("%s = %d %q", u, r.StatusCode, b)
+		}
+	}
+	// The root must be inside the directory it is kept within.
+	for _, h := range []Handler{
+		{Type: HandleStatic, Root: aliceFiles, Within: bob},
+		{Type: HandleStatic, Root: filepath.Join(bobSites, "www"), Within: "/"},
+		{Type: HandleStatic, Root: filepath.Join(bobSites, "www"), Within: bob + "/../alice"},
+		{Type: HandleProxy, Within: bob, Upstreams: []Upstream{{Network: "tcp", Address: "127.0.0.1:80"}}},
+	} {
+		r := Route{ID: "x", Owner: store.NewID("site"), Hosts: []string{"x.test"}, Handler: h}
+		if err := r.Validate(); err == nil {
+			t.Errorf("Validate(%+v) should refuse it", h)
+		}
+	}
+}
+
 func TestEdgeStartsWithTheFirstRouteAndStopsWithTheLast(t *testing.T) {
 	ctx := context.Background()
 	te := startEdge(t, Options{Dev: true})

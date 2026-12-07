@@ -400,14 +400,19 @@ func routeTLS(ask bool) edge.TLS {
 	return edge.TLS{Mode: edge.TLSAuto}
 }
 
+// within is the directory the edge keeps the files it serves for a site
+// in: its account's own, which the account can't replace, while it can
+// make anything below it, its site's root included, a link to anywhere.
+func (c *siteConfig) within() string { return system.AccountDir(c.Account) }
+
 // siteHandler is how the edge answers a site's requests.
 func siteHandler(c *siteConfig) (edge.Handler, error) {
 	switch c.Stack {
 	case StackStatic:
-		return edge.Handler{Type: edge.HandleStatic, Root: c.Root}, nil
+		return edge.Handler{Type: edge.HandleStatic, Root: c.Root, Within: c.within()}, nil
 	case StackPHP:
 		h := edge.Handler{
-			Type: edge.HandleFastCGI, Root: c.Root, Index: "index.php", WakeTimeout: startTimeout,
+			Type: edge.HandleFastCGI, Root: c.Root, Within: c.within(), Index: "index.php", WakeTimeout: startTimeout,
 			Upstreams: []edge.Upstream{{Network: "unix", Address: c.edgeSocket(0)}},
 		}
 		if c.Preset != nil {
@@ -486,7 +491,7 @@ func siteRoutes(c *siteConfig) ([]edge.Route, error) {
 		for i, s := range c.Static {
 			static := edge.Route{
 				Path: s.Path, Priority: 1, Headers: c.Headers,
-				Handler: edge.Handler{Type: edge.HandleStatic, Root: path.Join(c.Live, s.Dir), StripPath: true},
+				Handler: edge.Handler{Type: edge.HandleStatic, Root: path.Join(c.Live, s.Dir), Within: c.within(), StripPath: true},
 			}
 			add("static-"+strconv.Itoa(i), c.Hosts.Serve, false, static)
 			add("static-"+strconv.Itoa(i), c.Hosts.ServeAsk, true, static)

@@ -55,7 +55,13 @@ func loopbackHost(host string) bool {
 type Handler struct {
 	Type HandlerType `json:"type" enum:"static,proxy,fastcgi,redirect,respond,preview"`
 	// Root is the document root for static files and FastCGI scripts.
-	Root      string     `json:"root,omitempty"`
+	Root string `json:"root,omitempty"`
+	// Within is a directory that holds Root and that every file the edge
+	// serves from it must be found in, wherever links on the way lead: for
+	// a root whose owner can change it, such as a site's in its account's
+	// directory, since the edge may read other accounts' sites too. It is
+	// one its owner can't replace, such as the account's directory itself.
+	Within    string     `json:"within,omitempty" doc:"A directory holding the root that every file served from it must be in, wherever links lead; one its owner can't replace"`
 	Upstreams []Upstream `json:"upstreams,omitempty"`
 	// Index is the front controller for FastCGI, such as index.php.
 	Index string `json:"index,omitempty"`
@@ -400,6 +406,14 @@ func (r Route) Validate() error {
 	}
 	if h.Preview != nil && h.Type != HandlePreview {
 		return fmt.Errorf("route %s: only a preview route shows another site", r.ID)
+	}
+	if h.Within != "" {
+		switch {
+		case h.Type != HandleStatic && h.Type != HandleFastCGI:
+			return fmt.Errorf("route %s: only static and FastCGI roots are kept within a directory", r.ID)
+		case !cleanFSPath(h.Within) || h.Within == "/" || !within(h.Root, h.Within):
+			return fmt.Errorf("route %s: the root %s must be inside %q", r.ID, h.Root, h.Within)
+		}
 	}
 	if h.HealthPath != "" && !cleanURLPath(h.HealthPath) {
 		return fmt.Errorf("route %s: health path %q must start with /", r.ID, h.HealthPath)

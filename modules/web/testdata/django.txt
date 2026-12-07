@@ -208,6 +208,7 @@ WantedBy=sockets.target
     "handler": {
       "type": "static",
       "root": "/srv/racksail/accounts/acme/sites/app/current/staticfiles",
+      "within": "/srv/racksail/accounts/acme",
       "stripPath": true
     },
     "tls": {
@@ -239,6 +240,7 @@ WantedBy=sockets.target
     "handler": {
       "type": "static",
       "root": "/srv/racksail/accounts/acme/sites/app/current/staticfiles",
+      "within": "/srv/racksail/accounts/acme",
       "stripPath": true
     },
     "tls": {

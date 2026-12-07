@@ -173,7 +173,7 @@ func (h *caddyRouter) compiled(r Route) (*compiledRoute, error) {
 	fsName := ""
 	if root := h.edge.staticRoot(r); root != "" {
 		fsName = fsKey(r, hash)
-		ctx.FileSystems().Register(fsName, rootFS{dir: root, protected: h.edge.protectedDirs()})
+		ctx.FileSystems().Register(fsName, h.edge.staticFS(r))
 	}
 	cleanup := func() {
 		cancel()

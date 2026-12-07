@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -202,6 +203,41 @@ func TestRenderStaticWithRules(t *testing.T) {
 		in.Credentials = credentials{"/internal": {"ann": "$2a$10$7EqJtq98hPqEX7fNZaFWoOhi5BWgeQ0Q6nKkS7LmTQ5Q5yYQZj1Wy"}}
 	})
 	golden(t, "static-rules.txt", renderAll(t, c))
+}
+
+// The edge reads every account's sites, and an account can make anything
+// below its own directory a link, so every route the edge serves a site's
+// files on keeps them within the account's directory.
+func TestSitesFilesStayInTheirAccount(t *testing.T) {
+	sites := []SiteSpec{
+		{Name: "docs", Domains: []SiteDomain{{Name: "docs.example.com"}}, Stack: StackStatic},
+		{Name: "blog", Domains: []SiteDomain{{Name: "example.org"}}, Stack: StackPHP, Framework: "wordpress", Runtime: RuntimeRef{Version: "8.4"}},
+		{Name: "app", Domains: []SiteDomain{{Name: "app.example.com"}}, Stack: StackPython, Framework: "django", Runtime: RuntimeRef{Version: "3.13"},
+			Source: SiteSource{Type: SourceUpload}, Release: "r1"},
+	}
+	for i, spec := range sites {
+		st := verified(spec.Domains[0].Name)
+		st.EntryPoints = map[string]string{"wsgi": "shop.wsgi", "asgi": "shop.asgi:application"}
+		c := configFor(t, testID(20+i), spec, st)
+		routes, err := siteRoutes(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files := 0
+		for _, r := range routes {
+			h := r.Handler
+			if h.Type != edge.HandleStatic && h.Type != edge.HandleFastCGI {
+				continue
+			}
+			files++
+			if h.Within != system.AccountDir("acme") || !strings.HasPrefix(h.Root, h.Within+"/") {
+				t.Errorf("%s: route %s serves %s within %q", spec.Name, r.ID, h.Root, h.Within)
+			}
+		}
+		if files == 0 {
+			t.Errorf("%s: no route serves its files: %+v", spec.Name, routes)
+		}
+	}
 }
 
 func TestRenderApache(t *testing.T) {

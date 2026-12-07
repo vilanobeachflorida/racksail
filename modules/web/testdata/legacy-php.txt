@@ -218,6 +218,7 @@ WantedBy=sockets.target
     "handler": {
       "type": "fastcgi",
       "root": "/srv/racksail/accounts/acme/sites/old/files",
+      "within": "/srv/racksail/accounts/acme",
       "upstreams": [
         {
           "network": "unix",

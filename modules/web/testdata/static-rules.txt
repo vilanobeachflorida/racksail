@@ -19,7 +19,8 @@ TMPDIR="/srv/racksail/accounts/acme/sites/docs/tmp"
     ],
     "handler": {
       "type": "static",
-      "root": "/srv/racksail/accounts/acme/sites/docs/files"
+      "root": "/srv/racksail/accounts/acme/sites/docs/files",
+      "within": "/srv/racksail/accounts/acme"
     },
     "tls": {
       "mode": "auto"
@@ -105,7 +106,8 @@ TMPDIR="/srv/racksail/accounts/acme/sites/docs/tmp"
     ],
     "handler": {
       "type": "static",
-      "root": "/srv/racksail/accounts/acme/sites/docs/files"
+      "root": "/srv/racksail/accounts/acme/sites/docs/files",
+      "within": "/srv/racksail/accounts/acme"
     },
     "tls": {
       "mode": "on-demand",
