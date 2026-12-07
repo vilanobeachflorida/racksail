@@ -279,23 +279,59 @@ func simServer(ctx context.Context, m *sim.Machine, socket string) (string, bool
 
 func dataDirOf(name string) string { return dataRoot + "/" + name + "/data" }
 
+// simMySQLInit makes a data directory as mariadb-install-db and mysqld
+// --initialize do: their options come from the option file their first
+// argument names, unless it is --no-defaults, then from their command
+// line; and mysqld reads its --init-file once it has become the user it
+// runs as.
 func simMySQLInit(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
-	cnf := strings.TrimPrefix(cmd.Args[0], "--defaults-file=")
-	data, err := m.Backend().Files.ReadFile(ctx, cnf, 0)
-	if err != nil {
-		return fail(1, "Could not open required defaults file: %s", cnf)
+	var defaults []byte
+	if len(cmd.Args) == 0 || cmd.Args[0] != "--no-defaults" {
+		if len(cmd.Args) == 0 || !strings.HasPrefix(cmd.Args[0], "--defaults-file=") {
+			return fail(1, "an option file of the server's own is read, which the simulated server has none of")
+		}
+		cnf := strings.TrimPrefix(cmd.Args[0], "--defaults-file=")
+		data, err := m.Backend().Files.ReadFile(ctx, cnf, 0)
+		if err != nil {
+			return fail(1, "Could not open required defaults file: %s", cnf)
+		}
+		defaults = data
 	}
 	dir := option(cmd.Args, "datadir")
-	if match := simDatadir.FindSubmatch(data); dir == "" && match != nil {
+	if match := simDatadir.FindSubmatch(defaults); dir == "" && match != nil {
 		dir = string(match[1])
 	}
 	if dir == "" {
 		return fail(1, "no data directory")
 	}
+	if init := option(cmd.Args, "init-file"); init != "" {
+		if err := simReadAs(ctx, m, option(cmd.Args, "user"), init); err != nil {
+			return fail(1, "[ERROR] [MY-010455] [Server] Failed to open the bootstrap file %s", init)
+		}
+	}
 	engineID, version := simEngineOf(cmd.Path)
 	st := newState(engineID, version)
 	st.Users["root@localhost"] = &simUser{Password: "socket"}
 	return system.Output{}, saveState(ctx, m, dir, st)
+}
+
+// simReadAs reads a file as a user would, or as root when none is named.
+func simReadAs(ctx context.Context, m *sim.Machine, user, path string) error {
+	files := m.Backend().Files
+	if user == "" || user == "root" {
+		_, err := files.ReadFile(ctx, path, 0)
+		return err
+	}
+	u, err := m.Backend().Users.LookupUser(ctx, user)
+	if err != nil {
+		return err
+	}
+	view, err := system.ReadingAs(files.Beneath("/"), u.UID, u.GID)
+	if err != nil {
+		return err
+	}
+	_, err = view.ReadFile(ctx, path, 0)
+	return err
 }
 
 func simInitdb(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {

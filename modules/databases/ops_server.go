@@ -74,15 +74,12 @@ var InitServer = agent.Register(agent.Def[ServerInput, agent.Result]{
 		case e.mysqlFamily():
 			// root signs in by who runs the client from the start: the
 			// data directory never has an administrator without one.
-			initFile := s.StagingDir() + "/init.sql"
-			if err := env.System.Files.Beneath(s.StagingDir()).WriteFile(ctx, initFile,
-				[]byte("ALTER USER 'root'@'localhost' IDENTIFIED WITH auth_socket;\n"), 0o644, system.Owner{}); err != nil {
+			if err := writeInitSQL(ctx, env, s); err != nil {
 				return agent.Result{}, err
 			}
-			defer env.System.Files.Beneath(s.StagingDir()).Remove(ctx, initFile)
-			cmd = &system.Command{Path: bin.Init, Args: []string{
-				"--defaults-file=" + s.ConfigDir() + "/my.cnf", "--initialize-insecure", "--user=" + s.OSUser(), "--init-file=" + initFile,
-			}}
+			defer env.System.Files.Beneath(runRoot).Remove(context.WithoutCancel(ctx), s.initSQL())
+			c := mysqlInit(s)
+			cmd = &c
 		case s.Engine == enginePostgreSQL:
 			cmd = &system.Command{Path: bin.Init, User: s.OSUser(), Args: []string{
 				"--pgdata=" + s.DataDir(), "--username=" + s.Superuser(), "--auth-local=peer", "--auth-host=scram-sha-256",
@@ -99,20 +96,54 @@ var InitServer = agent.Register(agent.Def[ServerInput, agent.Result]{
 	},
 })
 
+// The initializers of the MySQL family start as root, and mariadb-install-db
+// runs the server and its tools from the base directory it is given and
+// makes PAM's helper there setuid root. So they read no option file, the
+// server's my.cnf included, which the agent's file operations write and
+// backups restore: everything they need is on their command line, from the
+// server's reference alone. The server itself reads my.cnf once systemd has
+// started it as its own user.
+
 // mariadbInit makes a MariaDB server's data directory with root signing in
-// by who runs the client over the socket.
+// by who runs the client over the socket. The base directory is Debian's
+// /usr, or where a version from MariaDB's archives was unpacked.
 func mariadbInit(s ServerRef) system.Command {
 	bin := binariesOf(s.Engine, s.Version)
-	cmd := system.Command{Path: bin.Init, Args: []string{
-		"--defaults-file=" + s.ConfigDir() + "/my.cnf", "--user=" + s.OSUser(), "--datadir=" + s.DataDir(),
+	return system.Command{Path: bin.Init, Args: []string{
+		"--no-defaults", "--user=" + s.OSUser(), "--basedir=" + bin.Basedir, "--datadir=" + s.DataDir(),
 		"--auth-root-authentication-method=socket", "--skip-test-db",
 	}}
-	if bin.Basedir != "/usr" {
-		// A version from MariaDB's archives finds its server and files
-		// where it was unpacked.
-		cmd.Args = append(cmd.Args, "--basedir="+bin.Basedir)
+}
+
+// mysqlInit makes a MySQL or Percona Server data directory. The plugin
+// root signs in with is loaded as it initializes, for the statement that
+// switches root to it.
+func mysqlInit(s ServerRef) system.Command {
+	bin := binariesOf(s.Engine, s.Version)
+	return system.Command{Path: bin.Init, Args: []string{
+		"--no-defaults", "--initialize-insecure", "--user=" + s.OSUser(), "--basedir=" + bin.Basedir, "--datadir=" + s.DataDir(),
+		"--plugin-load-add=auth_socket.so", "--init-file=" + s.initSQL(),
+	}}
+}
+
+// initStatements are what a MySQL or Percona Server initializer runs once
+// it has made the data directory.
+const initStatements = "ALTER USER 'root'@'localhost' IDENTIFIED WITH auth_socket;\n"
+
+// initSQL is where a MySQL or Percona Server initializer reads
+// initStatements. The server reads the file once it has become the user it
+// runs as, so the file is that user's group's to read; and it runs what the
+// file says with every privilege, so it is outside the roots the agent's
+// file operations write.
+func (s ServerRef) initSQL() string { return runRoot + "/" + s.Name + ".init.sql" }
+
+// writeInitSQL writes initStatements where the server's initializer reads
+// them.
+func writeInitSQL(ctx context.Context, env *agent.Env, s ServerRef) error {
+	if err := ensureDirs(ctx, env.System.Files, "/run", runRoot, 0o755); err != nil {
+		return err
 	}
-	return cmd
+	return env.System.Files.Beneath(runRoot).WriteFile(ctx, s.initSQL(), []byte(initStatements), 0o640, system.Owner{Group: s.OSUser()})
 }
 
 // takeOver gives a server's data and logs to the user it runs as, when
