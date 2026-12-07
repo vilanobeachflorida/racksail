@@ -272,9 +272,9 @@ var ErrManaged = i18n.Define("edge.managed", http.StatusForbidden,
 
 // ManagedHooks are the core's validate hooks that keep publications and
 // service certificates to what Publish and Request make of them: people,
-// API tokens, add-ons and rules can read them, never write them, so nobody
-// points a publication of theirs at another upstream or puts the panel's
-// sign-in check out of the way.
+// API tokens, add-ons, workflows and rules can read them, never write
+// them, so nobody points a publication of theirs at another upstream or
+// puts the panel's sign-in check out of the way.
 func ManagedHooks() []hooks.Registration {
 	var out []hooks.Registration
 	for _, kind := range []store.Kind{PublicationKind, CertificateKind} {

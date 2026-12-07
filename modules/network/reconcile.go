@@ -957,10 +957,24 @@ func (r openingReconciler) Apply(ctx context.Context, obj *store.Object[OpeningS
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: obj.Generation}, time.Now())
 	st.ObservedGeneration = obj.Generation
 	err := r.m.applyFirewall(ctx, ex, obj.Generation, &st.Status)
-	if err == nil {
-		r.m.refreshFirewall("an opening changed")
+	if err != nil {
+		return st, err
 	}
-	return st, err
+	r.m.refreshFirewall("an opening changed")
+	// Routes kept for an owner that has moved to another server since are
+	// in no firewall, which the opening says rather than standing ready.
+	if svc := r.m.services(); svc != nil && !obj.Deleted() {
+		elsewhere, err := routesElsewhere(ctx, svc.Store, obj.Spec)
+		if err != nil {
+			return st, err
+		}
+		if elsewhere {
+			e := ErrRouteElsewhere.New()
+			st.Phase, st.Message, st.Code = store.PhaseDegraded, e.Message, e.Code
+			st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "Degraded", Message: e.Message, Code: e.Code, ObservedGeneration: obj.Generation}, time.Now())
+		}
+	}
+	return st, nil
 }
 
 // settingsReconciler applies network.settings: the host name, and the

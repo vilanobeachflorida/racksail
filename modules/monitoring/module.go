@@ -296,9 +296,12 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 		return nil
 	}
 	bg, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	m.stop, m.done = cancel, make(chan struct{})
+	// The goroutine closes its own channel: a Stop that comes before it
+	// runs takes m.done away.
+	done := make(chan struct{})
+	m.stop, m.done = cancel, done
 	go func() {
-		defer close(m.done)
+		defer close(done)
 		m.run(bg)
 	}()
 	return nil

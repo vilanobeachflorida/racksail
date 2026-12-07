@@ -23,6 +23,7 @@ func onDB1(t *testing.T) (*testEnv, store.ID, *sim.Machine) {
 	cluster.Join(capabilities.ClusterServer{ID: db1, Name: "db1", Address: netip.MustParseAddr("10.0.0.13"), Online: true, Roles: []string{"databases"}},
 		agent.NewLocal(machine.Backend(), slog.New(slog.DiscardHandler)))
 	te := newEnvWith(t, modulestest.Options{Capabilities: map[string][]capabilities.Provision{"cluster": {capabilities.Servers.Provide(cluster)}}})
+	te.cluster = cluster
 	return te, db1, machine
 }
 

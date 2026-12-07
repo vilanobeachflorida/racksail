@@ -19432,9 +19432,6 @@
           "password": {
             "sensitive": true
           },
-          "replica": {
-            "advanced": true
-          },
           "version": {
             "createOnly": true
           }
@@ -19582,7 +19579,8 @@
           },
           "replica": {
             "$ref": "#/$defs/DatabasesReplicaPlace",
-            "description": "Where it keeps a replica of itself on another server of the cluster, which a standby pair of the server it runs on sets; MariaDB and PostgreSQL servers on a port keep one"
+            "description": "Where it keeps a replica of itself on another server of the cluster, which only a standby pair of the server it runs on sets; MariaDB and PostgreSQL servers on a port keep one",
+            "readOnly": true
           },
           "settings": {
             "additionalProperties": {

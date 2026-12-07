@@ -77,7 +77,7 @@ func sampleReport(t *testing.T) *Report {
 			Name: "core", Title: "every module off", Data: "3 admins and 25 accounts",
 			Checks: []Check{
 				startCheck("start-up, fresh", 900*time.Millisecond, []string{"network.firewall"}),
-				jobsCheck([]failedJob{archiveJob(archiveError(t, "data/web/cust001.example.com.tar.zst", "data/mail/box0@cust001.example.com.tar"))}),
+				jobsCheck([]failedJob{archiveJob(archiveError(t, "data/web/cust001.example.com.tar.zst", "data/mail/box0@cust001.example.com.tar"))}, sampleFaults),
 				startCheck("start-up, with its data", 6*time.Second, nil),
 				latencyCheck(latency),
 				coverageCheck(latency),
