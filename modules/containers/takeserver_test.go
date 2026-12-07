@@ -28,24 +28,24 @@ func allowPrivileged(t *testing.T, e *modulestest.Env) {
 }
 
 // The server's engines run as root, so a container of theirs that runs
-// privileged, gets the engine's socket, a capability such as SYS_ADMIN or
-// the server's input devices could take the server over. Accepting the
-// warning in the panel isn't enough for one: root on the server must have
-// allowed such containers, which the panel can't do for itself. The panel
-// says so before anything runs, and the agent refuses one whoever asks, in
-// a preview too.
+// privileged, gets the engine's socket, a capability such as SYS_ADMIN,
+// the server's input devices, its USB bus or its own serial ports could
+// take the server over. Accepting the warning in the panel isn't enough
+// for one: root on the server must have allowed such containers, which
+// the panel can't do for itself. The panel says so before anything runs,
+// and the agent refuses one whoever asks, in a preview too.
 func TestContainersThatCouldTakeTheServerNeedRoot(t *testing.T) {
 	f := newFakes()
 	e := newEnv(t, f)
 	ctx := context.Background()
 
 	// The server's network isn't one of them: its warning is enough. Nor
-	// are devices such as a Zigbee stick.
+	// are devices such as a Zigbee stick, a USB serial adapter.
 	create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{
 		Name: "pihole", Image: "pihole/pihole", Network: AppNetwork{Mode: NetworkHost}, AcceptRisks: []string{RiskHostNetwork},
 	}, nil)
 	create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{
-		Name: "zigbee", Image: "koenkk/zigbee2mqtt", Devices: []string{"/dev/ttyACM0", "/dev/serial/by-id/usb-zigbee-if00"},
+		Name: "zigbee", Image: "koenkk/zigbee2mqtt", Devices: []string{"/dev/ttyACM0", "/dev/serial/by-id/usb-zigbee-if00", "/dev/ttyUSB0"},
 	}, nil)
 	risky := []changeset.Change{
 		{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(), Spec: spec(t, AppSpec{
@@ -62,6 +62,15 @@ func TestContainersThatCouldTakeTheServerNeedRoot(t *testing.T) {
 		})},
 		{Op: changeset.OpCreate, Kind: StackKind.Name(), Scope: store.ServerScope(), Spec: spec(t, StackSpec{
 			Name: "games", Compose: "services:\n  games:\n    image: alpine\n    devices: [/dev/uinput]\n",
+		})},
+		{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(), Spec: spec(t, AppSpec{
+			Name: "usb", Image: "alpine", Devices: []string{"/dev/bus/usb"},
+		})},
+		{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(), Spec: spec(t, AppSpec{
+			Name: "console", Image: "alpine", Devices: []string{"/dev/ttyS0"},
+		})},
+		{Op: changeset.OpCreate, Kind: StackKind.Name(), Scope: store.ServerScope(), Spec: spec(t, StackSpec{
+			Name: "serial", Compose: "services:\n  serial:\n    image: alpine\n    devices: [/dev/ttyAMA0]\n",
 		})},
 		{Op: changeset.OpCreate, Kind: StackKind.Name(), Scope: store.ServerScope(), Spec: spec(t, StackSpec{
 			Name: "agent", AcceptRisks: []string{RiskDockerSocket},
@@ -82,6 +91,8 @@ func TestContainersThatCouldTakeTheServerNeedRoot(t *testing.T) {
 		{Engine: docker, Name: "root3", Running: true, Spec: system.ContainerSpec{Name: "root3", Image: "nginx:1.27", Network: "none",
 			Mounts: []system.ContainerMount{{Type: "bind", Source: system.DockerSocket, Target: "/var/run/docker.sock"}}}},
 		{Engine: docker, Name: "root4", Running: true, Spec: system.ContainerSpec{Name: "root4", Image: "nginx:1.27", Network: "none", Devices: []string{"/dev/hidraw0"}}},
+		{Engine: docker, Name: "root5", Running: true, Spec: system.ContainerSpec{Name: "root5", Image: "nginx:1.27", Network: "none", Devices: []string{"/dev/bus/usb/001/002"}}},
+		{Engine: docker, Name: "root6", Running: true, Spec: system.ContainerSpec{Name: "root6", Image: "nginx:1.27", Network: "none", Devices: []string{"/dev/ttyAMA0"}}},
 	} {
 		for _, check := range []bool{true, false} {
 			if _, err := EnsureContainer.Call(ctx, e.Agent, in, agent.CallOptions{Check: check}); !agent.ErrTakesServer.Is(err) {
@@ -105,5 +116,30 @@ func TestContainersThatCouldTakeTheServerNeedRoot(t *testing.T) {
 	if _, err := EnsureContainer.Call(ctx, e.Agent, EnsureContainerInput{Engine: docker, Name: "root2", Running: true,
 		Spec: system.ContainerSpec{Name: "root2", Image: "nginx:1.27", Network: "none", CapAdd: []string{"cap_sys_module"}}}, agent.CallOptions{}); err != nil {
 		t.Errorf("with root's leave: %v", err)
+	}
+}
+
+// Of the devices apps may be given, the server's input devices, its USB
+// bus and its own serial ports need root's leave on the server's engine;
+// the rest, USB serial adapters such as Zigbee sticks among them, don't.
+func TestDevicesThatCouldTakeTheServer(t *testing.T) {
+	for d, takes := range map[string]bool{
+		"/dev/dri": false, "/dev/dri/card0": false, "/dev/dri/renderD128": false,
+		"/dev/ttyUSB0": false, "/dev/ttyACM1": false,
+		"/dev/serial/by-id/usb-ITead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_1234-if00-port0": false,
+		"/dev/serial/by-path/pci-0000:00:14.0-usb-0:2:1.0-port0":                        false,
+		"/dev/snd": false, "/dev/net/tun": false, "/dev/kvm": false, "/dev/video0": false, "/dev/apex_0": false, "/dev/fuse": false,
+
+		"/dev/ttyS0": true, "/dev/ttyAMA0": true,
+		"/dev/serial/by-path/platform-fe201000.serial": true, "/dev/serial/by-id/pci-serial-port0": true,
+		"/dev/bus/usb": true, "/dev/bus/usb/001": true, "/dev/bus/usb/001/004": true,
+		"/dev/hidraw0": true, "/dev/uinput": true, "/dev/input/event3": true,
+	} {
+		if !devicePattern.MatchString(d) {
+			t.Errorf("%s isn't a device apps may have", d)
+		}
+		if got := (system.ContainerSpec{Devices: []string{d}}).TakesServer(); (got != "") != takes {
+			t.Errorf("%s: %q", d, got)
+		}
 	}
 }
