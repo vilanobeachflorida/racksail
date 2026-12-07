@@ -3,10 +3,17 @@ import userEvent from "@testing-library/user-event";
 import { createIntl } from "react-intl";
 import { describe, expect, it } from "vitest";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
+import { ApiError } from "@/lib/api/client";
 import { shellMessages } from "@/lib/i18n";
 import { fakeApi, json, renderShell } from "@/test/render";
 import { changeSet } from "@/test/resources";
-import { draftProblem, draftSecrets, draftSpec } from "./destination-fields";
+import {
+  destinationProblems,
+  draftProblem,
+  draftSecrets,
+  draftSpec,
+  problemsAfter,
+} from "./destination-fields";
 import backups from "./index";
 import catalogEntry from "./messages/en.json";
 import catalogRest from "./messages/rest/en.json";
@@ -280,6 +287,57 @@ describe("the backups module's words", () => {
       "backups.dest.badSettings",
     );
     expect(draftProblem({ ...vault, fields: {} })).toBe("backups.dest.chooseProvider");
+  });
+
+  it("place what the panel finds wrong by field, and let a field's problem go once it changes", () => {
+    const words = createIntl({ locale: "en", messages: shellMessages });
+    const bad = (location: string, reason: string) => ({
+      code: "core.bad_value",
+      location,
+      message: `This value isn't valid: ${reason}.`,
+      params: { reason },
+    });
+    const error = new ApiError(422, {
+      type: "about:blank",
+      status: 422,
+      code: "core.invalid",
+      errors: [
+        bad("body.spec.name", "use lowercase letters"),
+        bad("body.spec.s3.endpoint", "use the storage's host name"),
+        bad("body.secrets.s3.secretAccessKey", "give the secret"),
+        { code: "core.forbidden", location: "body.scope", message: "Not here." },
+      ],
+    });
+    const problems = destinationProblems(words, error);
+    expect(problems).toEqual({
+      name: "This value isn't valid: use lowercase letters.",
+      "s3.endpoint": "This value isn't valid: use the storage's host name.",
+      "s3.secretAccessKey": "This value isn't valid: give the secret.",
+    });
+    expect(destinationProblems(words, new Error("offline"))).toEqual({});
+    const s3 = {
+      type: "s3" as const,
+      fields: { endpoint: "s3", bucket: "b" },
+      secrets: { "s3.secretAccessKey": "x" },
+    };
+    expect(
+      problemsAfter(problems, s3, { ...s3, fields: { ...s3.fields, endpoint: "s3.x" } }),
+    ).toEqual({
+      name: problems.name,
+      "s3.secretAccessKey": problems["s3.secretAccessKey"],
+    });
+    expect(problemsAfter(problems, s3, { ...s3, secrets: { "s3.secretAccessKey": "y" } })).toEqual({
+      name: problems.name,
+      "s3.endpoint": problems["s3.endpoint"],
+    });
+    // Another type asks for other fields, so the old type's problems go.
+    expect(problemsAfter(problems, s3, { type: "sftp", fields: {}, secrets: {} })).toEqual({
+      name: problems.name,
+    });
+    const local = { type: "local" as const, fields: { path: "/srv" }, secrets: {} };
+    expect(
+      problemsAfter({ "local.path": "Wrong." }, local, { ...local, fields: { pool: "pool_1" } }),
+    ).toEqual({});
   });
 });
 

@@ -53,7 +53,7 @@ A server with too little memory for any local model can connect a provider in th
 Turn the backups module on, then:
 
 1. **Make the backup key.** Backups are encrypted with it, and restoring a server whose panel is gone needs it. The wizard shows it **once**: write it down or keep it in a password manager, away from the server. Then type it back, so nobody keeps a key they never saved. Making the key may ask you to confirm your password first.
-2. **Choose where backups go**: another disk, an SFTP server, a rest-server, or object storage such as S3 or Backblaze B2. Backups are encrypted with the key before they go anywhere, so the wizard asks for a destination once the key is kept.
+2. **Choose where backups go**: a disk of this server, an SFTP server, a rest-server, object storage such as S3 or Backblaze B2, or storage an add-on connects. The form asks only for what the place you choose needs, keeps its password or key apart from its settings, and shows under each field what the panel couldn't take. For an SFTP server, read its keys and compare the fingerprint with what the server's owner says before you keep one. Backups are encrypted with the key before they go anywhere, so the wizard asks for a destination once the key is kept.
 
 **Continue** waits until there are both.
 

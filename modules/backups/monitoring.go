@@ -182,9 +182,9 @@ func (m *Module) checkRestic(ctx context.Context, svc *modules.Services) error {
 // Hints implements modules.HintProvider.
 func (m *Module) Hints() []modules.Hint {
 	return []modules.Hint{
-		{Kind: Destination.Name(), Description: "Where backups go: a restic repository on a disk of this server, S3-compatible storage, an SFTP server " +
-			"(whose host key scanBackupsHostKey reads), a rest-server or Backblaze B2. The backup key must be made first, with the key ceremony; " +
-			"secrets go in the change's secrets, never in the spec.",
+		{Kind: Destination.Name(), Description: "Where backups go: a restic repository on a disk of this server, S3-compatible storage, an SFTP server, " +
+			"a rest-server or Backblaze B2. An SFTP server's host key is the person's to give: they read it in the panel's form and check it with the " +
+			"server's owner. The backup key must be made first, with the key ceremony; secrets go in the change's secrets, never in the spec.",
 			Examples: []string{"Add a Backblaze B2 bucket called acme-backups as a backup destination", "Limit uploads to offsite to 5 MB a second",
 				"Back up to the USB disk mounted at /mnt/racksail/usb1"}},
 		{Kind: Destination.Name(), Action: "check", Description: "Checks a destination's repository and test-restores a sample of its newest backup, as the monthly test does.",

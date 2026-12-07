@@ -215,7 +215,8 @@ func (m *Module) HealthChecks() []modules.HealthCheck {
 func (m *Module) Hints() []modules.Hint {
 	return []modules.Hint{
 		{Kind: KindMigration, Description: "A move from another server: a CWP or Plesk server read over SSH, any SSH server mapped by hand, or another source the sources list names. " +
-			"Create one with the source's address, user, password or key and the host key fingerprint the hostKeys operation finds; " +
+			"Create one with the source's address, user, password or key and the host key fingerprint the person gives, which they read in the " +
+			"panel's form and check with the server's owner; " +
 			"then scan, adjust the selection, copy the data, import, check the previews, switch and finish.",
 			Examples: []string{"Migrate everything from my old CWP server at old.example.net", "Which accounts on the old server can't come over as they are?"}},
 		{Kind: KindMigration, Action: ActionScan, Description: "Reads the source again, changing nothing there, and remakes the plan with its warnings.",

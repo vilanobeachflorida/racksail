@@ -1,8 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, KeyRound } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { useIntl } from "react-intl";
-import { SchemaForm } from "@/design/components/schema-form";
 import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
@@ -12,49 +11,121 @@ import { toast } from "@/design/components/ui/toaster";
 import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
-import type { JSONSchema } from "@/lib/schema";
+import { kindNames, useKind } from "@/modules/backups/api";
+import { BackupsMessages } from "@/modules/backups/catalog";
+import {
+  type DestinationDraft,
+  DestinationFields,
+  destinationProblems,
+  draftProblem,
+  draftSecrets,
+  draftSpec,
+  emptyDraft,
+  problemsAfter,
+} from "@/modules/backups/destination-fields";
+import { m as backupsMessage } from "@/modules/backups/ids";
 import { useStepUp } from "../identity/step-up";
 import { isOn, useModuleStates } from "../modules";
 import { createResource } from "../screens/resources/api";
-import { formHints, useKindSchemas } from "../screens/resources/kinds";
-import { kindFormWords } from "../screens/resources/words";
 import { ChangeDialog, useChangeFlow } from "../settings/change-flow";
 import { onboardingMessages as m } from "./messages";
 import type { StepProps } from "./step";
 
 type Ceremony = Schemas["BackupsCeremony"];
 
-/** Where backups go: the first destination, made from its kind's form. */
-function Destination() {
+/**
+ * The first destination, described as the backups screens describe one:
+ * the chosen type's fields alone, in the order people fill them in, with
+ * what the panel finds wrong under each.
+ */
+function DestinationForm() {
   const intl = useIntl();
   const api = useApi();
-  const kind = useKindSchemas("backups.destination");
+  const kind = useKind(kindNames.destination).kind;
   const flow = useChangeFlow();
-  const hints = useMemo(() => (kind.data ? formHints(kind.data) : undefined), [kind.data]);
-  if (kind.isPending) {
-    return <Skeleton className="h-48 w-full" />;
-  }
-  if (!kind.data?.spec) {
-    return null;
-  }
-  const destinationKind = kind.data;
+  const [name, setName] = useState("");
+  const [draft, setDraft] = useState<DestinationDraft>(emptyDraft);
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  const blocked = draftProblem(draft);
+  const { name: nameProblem, ...fieldProblems } = problems;
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!kind || blocked) {
+      return;
+    }
+    const spec = draftSpec(name.trim(), draft);
+    const secrets = draftSecrets(draft);
+    const carriesSecrets = Object.keys(secrets).length > 0;
+    setProblems({});
+    void flow.preview(
+      async (dryRun) => {
+        try {
+          return await createResource(
+            api,
+            kind,
+            { spec, scope: { level: "server" }, ...(carriesSecrets ? { secrets } : {}) },
+            { dryRun },
+          );
+        } catch (error) {
+          // The fields show what is wrong with them; the flow says the rest.
+          setProblems(destinationProblems(intl, error));
+          throw error;
+        }
+      },
+      { resend: carriesSecrets },
+    );
+  };
   return (
     <>
-      <SchemaForm
-        schema={destinationKind.spec as JSONSchema}
-        hints={hints}
-        {...kindFormWords(intl, destinationKind.name)}
-        submitLabel={intl.formatMessage(m.backupsAddDestination)}
-        busy={flow.busy}
-        onSubmit={({ spec, secrets }) =>
-          void flow.preview(
-            (dryRun) => createResource(api, destinationKind, { spec, secrets }, { dryRun }),
-            { resend: Object.keys(secrets).length > 0 },
-          )
-        }
-      />
+      <form className="flex flex-col gap-4" onSubmit={submit}>
+        <Field
+          label={intl.formatMessage(backupsMessage("backups.dest.name"))}
+          description={intl.formatMessage(backupsMessage("backups.form.nameHelp"))}
+          error={nameProblem}
+        >
+          <Input
+            value={name}
+            required
+            pattern="[a-z][a-z0-9\-]{0,39}"
+            placeholder={intl.formatMessage(backupsMessage("backups.dest.namePlaceholder"))}
+            onChange={(e) => {
+              setName(e.target.value.toLowerCase());
+              setProblems((current) =>
+                Object.fromEntries(Object.entries(current).filter(([path]) => path !== "name")),
+              );
+            }}
+          />
+        </Field>
+        <DestinationFields
+          draft={draft}
+          problems={fieldProblems}
+          onChange={(next) => {
+            setProblems((current) => problemsAfter(current, draft, next));
+            setDraft(next);
+          }}
+        />
+        <div>
+          <Button
+            type="submit"
+            aria-haspopup="dialog"
+            busy={flow.busy}
+            disabled={!kind || name.trim() === "" || blocked !== null}
+          >
+            {intl.formatMessage(m.backupsAddDestination)}
+          </Button>
+        </div>
+      </form>
       <ChangeDialog flow={flow} />
     </>
+  );
+}
+
+/** Where backups go, in the words of the backups screens, which load with it. */
+function Destination() {
+  return (
+    <BackupsMessages fallback={<Skeleton className="h-48 w-full" />}>
+      <DestinationForm />
+    </BackupsMessages>
   );
 }
 

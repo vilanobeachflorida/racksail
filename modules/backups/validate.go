@@ -109,7 +109,7 @@ func validateDestination(ctx context.Context, obj, old *store.Object[Destination
 			fields = append(fields, bad("spec.sftp.path", "use an absolute path without spaces, quotes or colons"))
 		}
 		if !hostKeyPattern.MatchString(strings.TrimSpace(t.HostKey)) {
-			fields = append(fields, bad("spec.sftp.hostKey", "paste one of the keys scanBackupsHostKey reads, such as ssh-ed25519 AAAA..."))
+			fields = append(fields, bad("spec.sftp.hostKey", "paste one of the server's SSH public keys, such as ssh-ed25519 AAAA..."))
 		}
 	case TypeREST:
 		t := s.REST
