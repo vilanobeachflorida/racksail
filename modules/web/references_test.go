@@ -291,10 +291,11 @@ func TestSitesSayWhichNamesTheyServe(t *testing.T) {
 	shop := e.create(t, SiteSpec{Name: "shop", Domains: []SiteDomain{{Name: "shop.example"}, {Name: "*.apps.shop.example"}}, Stack: StackStatic}, nil)
 	e.create(t, SiteSpec{Name: "blog", Domains: []SiteDomain{{Name: "blog.example.net"}}, Stack: StackStatic}, nil)
 	for domain, want := range map[string][]string{
-		"shop.example":      {"*.apps.shop.example", "shop.example", "www.shop.example"},
-		"www.shop.example":  {"www.shop.example"},
-		"apps.shop.example": {"*.apps.shop.example"},
-		"example.org":       nil,
+		"shop.example":        {"*.apps.shop.example", "shop.example", "www.shop.example"},
+		"www.shop.example":    {"www.shop.example"},
+		"apps.shop.example":   {"*.apps.shop.example"},
+		"x.apps.shop.example": {"*.apps.shop.example"},
+		"example.org":         nil,
 	} {
 		uses, err := dnsNames{}.NamesUnder(context.Background(), e.Store, domain)
 		if err != nil {

@@ -19,8 +19,9 @@ var DNSNames = Define[DNSNameUsers](Info{
 
 // DNSNameUsers is what one module serves names for.
 type DNSNameUsers interface {
-	// NamesUnder lists the names the module's resources serve that are
-	// domain or below it, those of resources being deleted left out.
+	// NamesUnder lists the names the module's resources serve that a zone
+	// of domain would hold, as NameUnder tells, those of resources being
+	// deleted left out.
 	NamesUnder(ctx context.Context, rd store.Reader, domain string) ([]DNSNameUse, error)
 }
 
@@ -32,11 +33,22 @@ type DNSNameUse struct {
 	Scope    store.Scope
 }
 
-// NameUnder reports whether a name a resource serves is domain or below
-// it, ignoring case. A wildcard name, such as *.example.com, counts as the
-// name it covers names below.
+// NameUnder reports whether a zone of domain would hold a name a resource
+// serves, ignoring case: the name is domain or below it. A wildcard name,
+// such as *.example.com, serves the names one label below example.com, so
+// a zone of example.com or above holds it, and so does a zone of one of
+// the names it serves, such as shop.example.com.
 func NameUnder(name, domain string) bool {
-	name = strings.TrimPrefix(strings.ToLower(strings.TrimSuffix(name, ".")), "*.")
+	name = strings.ToLower(strings.TrimSuffix(name, "."))
 	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
-	return domain != "" && (name == domain || strings.HasSuffix(name, "."+domain))
+	if domain == "" {
+		return false
+	}
+	if base, wildcard := strings.CutPrefix(name, "*."); wildcard {
+		if _, parent, ok := strings.Cut(domain, "."); ok && parent == base {
+			return true
+		}
+		name = base
+	}
+	return name == domain || strings.HasSuffix(name, "."+domain)
 }

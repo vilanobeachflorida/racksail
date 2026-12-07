@@ -25,7 +25,8 @@ func TestZonesStayOffNamesOthersUse(t *testing.T) {
 		capabilities.DNSNameUse{Name: "*.apps.alice-mail.example", Resource: store.NewID("site"), Kind: "web.site", Scope: alice},
 		capabilities.DNSNameUse{Name: "alice-mail.example", Resource: store.NewID("maildomain"), Kind: "mail.domain", Scope: alice},
 	)
-	for _, name := range []string{"alice-own.example", "alice-mail.example", "apps.alice-mail.example"} {
+	// The wildcard serves x.apps.alice-mail.example too.
+	for _, name := range []string{"alice-own.example", "alice-mail.example", "apps.alice-mail.example", "x.apps.alice-mail.example"} {
 		_, err := e.Submit(t, changeset.Request{Title: "Create " + name, Actor: owner(bob), DryRun: true,
 			Changes: []changeset.Change{zoneChange(t, bob, ZoneSpec{Name: name})}})
 		refused(t, err, name+" from another account", "someone else's site or mail domain")
