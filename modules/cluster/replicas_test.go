@@ -652,6 +652,67 @@ func TestRemovingAPairDropsItsReplicas(t *testing.T) {
 	}
 }
 
+// The cluster says which servers its standby pairs join, either way round,
+// which is where the databases module lets database servers keep their
+// replicas: a pair that is being removed, or that a change set removes,
+// joins none.
+func TestStandbyPairsJoinTheirServers(t *testing.T) {
+	ctx := t.Context()
+	e, m := apiEnv(t)
+	web2 := storeServer(t, e, ServerSpec{Name: "web2", Address: "10.0.0.12"}, true)
+	web3 := storeServer(t, e, ServerSpec{Name: "web3", Address: "10.0.0.13"}, true)
+	web4 := storeServer(t, e, ServerSpec{Name: "web4", Address: "10.0.0.14"}, true)
+	put := func(spec StandbySpec, deleted bool) *store.Resource {
+		t.Helper()
+		r := &store.Resource{Meta: store.Meta{ID: store.NewID(Standby.Info().Prefix), Kind: Standby.Name(), Scope: store.ServerScope()}, Spec: modulestest.JSON(t, spec)}
+		if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+			if err := tx.Create(ctx, r); err != nil || !deleted {
+				return err
+			}
+			// Removed, with what its removal does still to come.
+			return tx.Delete(ctx, r.ID, 0)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	put(StandbySpec{Name: "panel-standby", Standby: web2}, false)
+	pair := put(StandbySpec{Name: "web3-standby", Primary: web3, Standby: web4}, false)
+	put(StandbySpec{Name: "going", Primary: web2, Standby: web4}, true)
+
+	c := &servers{m: m}
+	for _, tc := range []struct {
+		a, b store.ID
+		want bool
+	}{
+		{"", web2, true},
+		{web2, "", true},
+		{web3, web4, true},
+		{web4, web3, true},
+		{web2, web3, false},
+		{web2, web4, false},
+		{"", web4, false},
+		{web2, web2, false},
+	} {
+		if got, err := c.Paired(ctx, e.Store, tc.a, tc.b); err != nil || got != tc.want {
+			t.Errorf("Paired(%q, %q) = %v, %v; want %v", tc.a, tc.b, got, err, tc.want)
+		}
+	}
+	if got, err := capabilities.StandbyPaired(ctx, e.Capabilities, e.Store, web3, web4); err != nil || !got {
+		t.Errorf("through the capability, web3 and web4 are paired = %v, %v", got, err)
+	}
+
+	// While a change set removes the pair, what it plans finds it gone.
+	view := store.NewOverlay(e.Store, e.Kinds)
+	gone := pair.Clone()
+	now := time.Now().UTC()
+	gone.DeletedAt = &now
+	view.Put(gone)
+	if got, err := c.Paired(ctx, view, web3, web4); err != nil || got {
+		t.Errorf("with the pair removed, web3 and web4 are paired = %v, %v", got, err)
+	}
+}
+
 // The watch records how the replicas of a pair that stands by stand, when
 // that changed, and forgets those of servers that keep none any more.
 func TestReadingReplicas(t *testing.T) {

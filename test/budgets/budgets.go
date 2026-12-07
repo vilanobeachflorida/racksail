@@ -177,20 +177,13 @@ type fault struct {
 
 // faults are the faults the run reports the jobs of without failing on
 // them; any other job that fails fails it, since the data is then short of
-// what the report says it holds.
-var faults = []fault{{
-	Type: "backups.archive",
-	// The archive job's check of its manifest, which finds nothing wrong
-	// but mailboxes' data named with an @.
-	Error: regexp.MustCompile(`^the archive's manifest: the document doesn't match the archive schema: jsonschema validation failed with '[^'\n]*'` +
-		`(\n- at '/contents/[0-9]+/path': 'data/mail/[^'/@\n]+@[^'/\n]+\.tar' does not match pattern '[^'\n]*')+$`),
-	Why: "the mail module names each mailbox's data in an account's archive by the mailbox's address, " +
-		"and the archive schema's paths can't have an @, so archiving an account with mailboxes fails",
-}}
+// what the report says it holds. None is known today.
+var faults []fault
 
-// knownFault returns the fault a failed job failed through, if any.
-func knownFault(j failedJob) (fault, bool) {
-	for _, f := range faults {
+// knownFault returns the fault of named a failed job failed through, if
+// any.
+func knownFault(j failedJob, named []fault) (fault, bool) {
+	for _, f := range named {
 		if f.Type == j.Type && j.Logged != "" && f.Error.MatchString(j.Logged) {
 			return f, true
 		}
@@ -199,11 +192,11 @@ func knownFault(j failedJob) (fault, bool) {
 }
 
 // jobsCheck holds the data to every job it started succeeding, but those
-// that failed through one of the faults.
-func jobsCheck(failed []failedJob) Check {
+// that failed through one of the faults named, as in faults.
+func jobsCheck(failed []failedJob, named []fault) Check {
 	var unknown, known []string
 	for _, j := range failed {
-		f, ok := knownFault(j)
+		f, ok := knownFault(j, named)
 		switch {
 		case ok:
 			known = append(known, j.String()+", through a known fault: "+f.Why)

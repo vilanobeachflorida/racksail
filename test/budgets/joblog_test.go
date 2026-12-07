@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -52,11 +53,22 @@ func archiveError(t *testing.T, site string, paths ...string) string {
 	return fmt.Errorf("the archive's manifest: %w", err).Error()
 }
 
+// sampleFaults stand for faults of the product's that the harness names
+// until they're fixed: here mailboxes' data named with an @ in an
+// account's archive, which the archive's checks refuse although nothing
+// else is wrong with it.
+var sampleFaults = []fault{{
+	Type: "backups.archive",
+	Error: regexp.MustCompile(`^the archive's manifest: the document doesn't match the archive schema: jsonschema validation failed with '[^'\n]*'` +
+		`(\n- at '/contents/[0-9]+/path': 'data/mail/[^'/@\n]+@[^'/\n]+\.tar' does not match pattern '[^'\n]*')+$`),
+	Why: "the archive schema refuses the paths the export writes for mailboxes' data",
+}}
+
 func archiveJob(logged string) failedJob {
 	return failedJob{ID: "job_1", Type: "backups.archive", Title: "Make an archive of the account", Error: "Something went wrong on the server.", Logged: logged}
 }
 
-// The fault the harness excuses is the one it names: an archive whose
+// A fault the harness names excuses only its own error: an archive whose
 // manifest has nothing wrong with it but mailboxes' data named with an @.
 // Any other failure of an archive fails the run.
 func TestOnlyTheKnownFaultIsExcused(t *testing.T) {
@@ -67,7 +79,7 @@ func TestOnlyTheKnownFaultIsExcused(t *testing.T) {
 	if known == "" {
 		t.Fatal("the archive's checks take a mailbox's data named with an @")
 	}
-	if f, ok := knownFault(archiveJob(known)); !ok || !strings.Contains(f.Why, "archive schema") {
+	if f, ok := knownFault(archiveJob(known), sampleFaults); !ok || !strings.Contains(f.Why, "archive schema") {
 		t.Errorf("the known fault isn't excused:\n%s", known)
 	}
 	for what, job := range map[string]failedJob{
@@ -76,7 +88,7 @@ func TestOnlyTheKnownFaultIsExcused(t *testing.T) {
 		"an archive whose job logged nothing":                         archiveJob(""),
 		"another job failing with the fault's error":                  {ID: "job_2", Type: "backups.run", Title: "Back up the server", Error: "Something went wrong on the server.", Logged: known},
 	} {
-		if _, ok := knownFault(job); ok {
+		if _, ok := knownFault(job, sampleFaults); ok {
 			t.Errorf("%s is excused as the known fault: %s", what, job.Logged)
 		}
 	}
@@ -107,7 +119,7 @@ func TestFailedJobsAreExplainedFromTheLog(t *testing.T) {
 	if failed[0].Logged != known || failed[1].Logged != "the disk is full" || failed[2].Logged != "" {
 		t.Errorf("explained %+v", failed)
 	}
-	c := jobsCheck(failed)
+	c := jobsCheck(failed, sampleFaults)
 	if c.Passed || c.Measured != "2 failed, 1 through known faults" || !strings.Contains(c.Detail, "Deploy shop (web.deploy, job_2): Something went wrong on the server. (racksail dev logged: the disk is full)") ||
 		!strings.Contains(c.Detail, "Make an archive of the account (backups.archive, job_1): Something went wrong on the server., through a known fault") {
 		t.Errorf("the check: %+v", c)

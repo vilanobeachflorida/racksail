@@ -200,7 +200,10 @@ func (c *netConfig) firewallPolicy(in firewallInputs) (system.FirewallPolicy, []
 	for _, o := range c.openings {
 		if c.owners[o.Spec.Owner].Server != "" {
 			// It runs on another server of the cluster, whose firewall the
-			// cluster opens for it (capabilities.AllFirewallOpenings).
+			// cluster opens for it (capabilities.AllFirewallOpenings). What
+			// it routes would arrive on that server's interfaces, so this
+			// firewall leaves it out too, and the opening says its routes
+			// aren't applied (routesElsewhere).
 			continue
 		}
 		// What an account's resource opens to every address is open on the

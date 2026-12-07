@@ -128,7 +128,7 @@ jobs:
           # What reads the day or the items passes here first, as the pull
           # request's checks will run it.
           make catalog-check
-          go test ./internal/recipes/... ./catalog/... ./modules/web/... ./modules/builder/... ./modules/databases/... ./modules/marketplace/...
+          go test ./internal/recipes/... ./catalog/... ./modules/web/... ./modules/builder/... ./modules/databases/... ./modules/marketplace/... ./modules/all/...
           branch=catalog/end-of-life
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

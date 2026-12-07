@@ -25,7 +25,7 @@ import { useApi } from "@/lib/api/context";
 import { checkDelegation, type DelegationReport, type Zone } from "../api";
 import { m } from "../i18n";
 import { isReverseZone } from "../model";
-import { CopyButton } from "../parts";
+import { CopyButton, DnsName } from "../parts";
 
 /** Whether what was found matches what was expected, in words and with an icon. */
 function Match({ match, label }: { match: boolean; label?: string }) {
@@ -51,8 +51,8 @@ function Values({ values }: { values: readonly string[] | null | undefined }) {
   return (
     <ul className="flex flex-col">
       {values.map((v) => (
-        <li key={v} className="break-all font-mono text-xs" translate="no">
-          {v}
+        <li key={v} className="wrap-anywhere font-mono text-xs" translate="no">
+          <DnsName name={v} />
         </li>
       ))}
     </ul>

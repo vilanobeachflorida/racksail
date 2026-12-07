@@ -4,6 +4,7 @@ kind: service
 id: percona-server-8-4
 name: Percona Server 8.4
 version: "8.4"
+revision: 1
 summary: Percona Server 8.4 as a database server the server's accounts share.
 description: >-
   Percona Server 8.4, Percona's build of MySQL with its own instrumentation and performance features, a
@@ -14,7 +15,8 @@ description: >-
   from 3306; databases, users and grants are then made on it in the panel. The server stays on Percona Server
   8.4: upgrading the item brings a new revision of its recipe, which leaves the server's version and its
   databases as they are, and uninstalling it keeps the server and its databases until you delete them. 8.4 is
-  the version new Percona Server servers get.
+  the version new Percona Server servers get. Upstream fixes Percona Server 8.4 until its end of life on 30
+  April 2032; plan to move its databases to a newer version's server by then.
 license: GPL-2.0-only
 licenseClass: open-source
 homepage: https://www.percona.com/mysql/software/percona-server-for-mysql

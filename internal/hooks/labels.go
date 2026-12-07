@@ -18,8 +18,8 @@ var ErrReservedLabel = i18n.Define("hooks.reserved_label", http.StatusForbidden,
 // FromPanel reports whether a change comes from the panel's own code: one a
 // request asked for that the panel's code built, rather than one from
 // outside it (store.OutsideChanges), or one a module's or the core's own
-// hook added. Changes people, API tokens and add-ons ask for, and those
-// add-ons' and rules' hooks add, don't.
+// hook added. Changes people, API tokens, add-ons and workflows' steps ask
+// for, and those add-ons' and rules' hooks add, don't.
 func FromPanel(ctx context.Context, c *changeset.ResourceChange) bool {
 	if c == nil {
 		return false

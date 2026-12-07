@@ -27,6 +27,8 @@ type testEnv struct {
 	firewall *capabilitiestest.Firewall
 	edge     *capabilitiestest.Edge
 	snaps    *capabilitiestest.Snapshots
+	// cluster is the cluster the panel is in, when a test put it in one.
+	cluster *capabilitiestest.Cluster
 }
 
 func newEnv(t *testing.T) *testEnv {

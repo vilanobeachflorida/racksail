@@ -499,7 +499,42 @@ var (
 	_ capabilities.ClusterServers   = (*servers)(nil)
 	_ capabilities.ClusterPlacement = (*servers)(nil)
 	_ capabilities.ClusterAddresses = (*servers)(nil)
+	_ capabilities.ClusterStandby   = (*servers)(nil)
 )
+
+// Paired implements capabilities.ClusterStandby, by the pairs rd has, so a
+// change planned with a pair's removal finds it gone.
+func (c *servers) Paired(ctx context.Context, rd store.Reader, a, b store.ID) (bool, error) {
+	if a == b {
+		return false, nil
+	}
+	if rd == nil {
+		svc := c.m.services()
+		if svc == nil || svc.Store == nil {
+			return false, nil
+		}
+		rd = svc.Store
+	}
+	q := store.Query{Limit: store.MaxLimit}
+	for {
+		pairs, next, err := Standby.List(ctx, rd, q)
+		if err != nil {
+			return false, err
+		}
+		for _, p := range pairs {
+			if p.Deleted() {
+				continue
+			}
+			if (p.Spec.Primary == a && p.Spec.Standby == b) || (p.Spec.Primary == b && p.Spec.Standby == a) {
+				return true, nil
+			}
+		}
+		if next == "" {
+			return false, nil
+		}
+		q.Cursor = next
+	}
+}
 
 // Place implements capabilities.ClusterPlacement.
 func (c *servers) Place(ctx context.Context, rd store.Reader, r *store.Resource) (store.ID, error) {

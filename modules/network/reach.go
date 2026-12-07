@@ -124,3 +124,15 @@ func (c *netConfig) loadOwners(ctx context.Context, rd store.Reader) error {
 	}
 	return nil
 }
+
+// routesElsewhere reports whether an opening routes traffic for an owner
+// that runs on another server of the cluster, which nothing routes: the
+// firewall this module keeps is the panel's own server's, and the cluster
+// opens another server's for what runs there without routes.
+func routesElsewhere(ctx context.Context, rd store.Reader, spec OpeningSpec) (bool, error) {
+	if len(spec.Routes) == 0 || !spec.Owner.Valid() {
+		return false, nil
+	}
+	info, known, err := ownerOf(ctx, rd, spec.Owner)
+	return known && info.Server != "", err
+}
